@@ -4,6 +4,7 @@
     </ng-template>
     <ng-template pTemplate="end" >
         <div class="top-nav-buttons">
+            <app-whatsapp-support />
             @if (!isOnDocCreate() && access.createDocument().visible) {
                 <app-p-button [buttonText]="'הפקת מסמך'" [buttonColor]="ButtonColor.BLACK" [buttonSize]="ButtonSize.SMALL" (onButtonClicked)="onCreateDocumentClick()"></app-p-button>
             }

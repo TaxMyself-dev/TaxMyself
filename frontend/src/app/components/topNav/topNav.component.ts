@@ -1,3 +1,4 @@
+import { WhatsappSupportComponent } from '../whatsapp-support/whatsapp-support.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, output, ViewChild } from '@angular/core';
 import { Menubar, MenubarModule } from 'primeng/menubar';
 import { ButtonModule } from 'primeng/button';
@@ -21,7 +22,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [ButtonModule, MenubarModule, ImageModule, ButtonComponent, MenuButtonComponent],
+    imports: [WhatsappSupportComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, MenuButtonComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
