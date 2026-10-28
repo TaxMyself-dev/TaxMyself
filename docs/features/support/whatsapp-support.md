@@ -36,7 +36,7 @@ one assignee per conversation, new conversations unassigned, transferable owner.
 Presence of both admin accounts verified via MCP; shared visibility of assigned
 conversations has not been tested between accounts.
 
-## Implemented in this checkpoint
+## Initial implementation checkpoint (2026-10-26)
 
 - Accessible WhatsApp navigation anchor (desktop text/mobile icon) in existing top
   navigation; normal click opens an external tab, without opening a network call
@@ -57,7 +57,7 @@ Its durable authenticated ingress must resolve workflow BEFORE document import.
 Current document code can import any PDF/image from a matched phone; therefore
 this support link must not be released before the shared router is integrated.
 
-Proposed adapter responsibilities (not yet implemented):
+Integration responsibilities (persistence/OTP implemented below; shared ingress/sender still pending):
 1. Shared signed/deduplicated ingress resolves quoted prompt owner, active owner
    and explicit workflow intent. Conflicts prompt an explicit choice.
 2. Under a per-contact transaction/lock, load state and apply support transition.
@@ -89,10 +89,9 @@ Proposed adapter responsibilities (not yet implemented):
 
 ## Outstanding approval/access boundaries
 
-Repository docs/coordination/AUTHORITY.md explicitly requires approval for schema
-additions. Durable support cases/outbox/OTP storage are needed, but no schema SQL
-was added or executed. Obtain concrete approval for development schema design
-and migration before implementing persistence; production DB remains prohibited.
+User explicitly approved the four development tables on 2026-10-28. Their
+additive migration was executed and verified in keepintax-dev only. Production
+access, schema changes and deployment remain prohibited. No application boot.
 
 MCP exposes eight read operations only. Browser access was restored in a separate
 Chrome tab. Created one custom contact field keepintax_support_category and saved
@@ -121,14 +120,87 @@ approves pushing that revision. No local integration into main in this checkpoin
   about existing component budgets, CommonJS dependencies and 3.18 MB initial bundle.
 - git diff --check: passed. UI visual check on desktop/mobile remains outstanding.
 
-## Persistence proposal requiring approval
+## Approved persistence design (2026-10-28)
 
-Proposed new development-only tables: support_cases (channel/contact, category,
+Approved development-only tables: support_cases (channel/contact, category,
 status, assignee, state version, timestamps and verified-account reference),
 support_events (unique provider event ID, case association and message references),
 support_outbox (idempotency key, effect, delivery status and retry lease), and
 support_otp_challenges (case/account scope, keyed code hash, expiry, attempts,
 resend cooldown and consumed timestamp). Prefer message/media references over
 copies. Do not store plaintext OTP or national ID. Explicit transaction boundaries
-protect event consumption, case transitions and outbox enqueue. No SQL prepared or
-executed in this checkpoint. Production changes remain outside the request.
+protect event consumption, case transitions and outbox enqueue. The migration
+was applied twice to verify repeatability. Production changes remain outside scope.
+
+## Persistence and OTP implementation (2026-10-28)
+
+- scripts/migrations/2026-10-28_support.sql defines only the four approved tables.
+  No TypeORM entities; no synchronize and no changes to existing domain tables.
+- scripts/migrate-support.js refuses connections without --apply-dev, exact
+  DB_DATABASE=keepintax-dev and a non-production NODE_ENV. It checks DATABASE()
+  before DDL, uses single statements, verifies expected columns and InnoDB engine.
+  Re-running is additive and safe for the existing matching schema. No down/drop.
+- SupportCaseStore serializes state changes under the current contact row lock,
+  fingerprints provider events, rejects reused IDs with different payloads and
+  commits state, history and outbox effects together. A generated unique current
+  contact key prevents parallel requests creating two current cases.
+- NEW_TOPIC archives the prior case, removes its pending messages from that old
+  snapshot, preserves those messages in the new case and cancels old pending
+  effects. Leased effects require sender-side current-case revalidation before
+  any future network dispatch. No sender/worker is registered here.
+- Outbox claim(channelId) is explicitly channel-scoped, ordered within a case,
+  has five-minute leases, stable idempotency keys and a five-attempt ceiling.
+  Delivery requires the current unexpired token. Provider errors are not stored.
+  Actual outbound provider-message acknowledgement advances the idle clock.
+  DELIVERED here means completion of this effect, NOT a WhatsApp read receipt.
+- SupportOtpService issues six-digit cryptographically random codes, stored as
+  HMAC-SHA256 with a dedicated >=32-byte pepper and challenge/case/account scope.
+  Codes expire after ten minutes, allow five failed attempts, have a sixty-second
+  resend cooldown and a maximum of five issue attempts per account/case per hour.
+  User primary-key locking plus current rate-budget reads serialize account-wide
+  issuance; no user record is changed. Only the registered email is accepted.
+- OTP delivery happens outside the DB transaction, is opt-in, returns a common
+  accepted response and invalidates failed-delivery challenges. Code text is never
+  persisted in history, events, outbox or logs. A crash after email acceptance and
+  before sent_at may require a later resend; no plaintext mail retry queue exists.
+- verify(scope,caseId,accountId,code,eventKey) consumes the challenge, writes an
+  OTP outcome event, marks the scoped case and enqueues effects atomically. Shared
+  ingress MUST pass the original stable provider event key; retrying the same bad
+  input does not consume another attempt. Do NOT call ordinary apply(MESSAGE)
+  first for an OTP event, which would prematurely consume its event key.
+- verifiedAccount(scope,caseId) returns an account only for the same current
+  contact/channel, queued case and unexpired fifteen-minute verification. It is
+  not a general Firebase login or delegation grant. All business access still
+  requires the existing account/business authorization checks.
+- SupportModule composes the existing MailModule; OTP uses the new additive
+  MailService.sendSensitiveMail method, which never logs codes/provider bodies.
+  Existing email methods remain unchanged. No duplicate mail or Lychee client.
+- Before importing SupportModule, securely configure SUPPORT_OTP_PEPPER. Never
+  paste it in chat or commit it. SUPPORT_EMAIL_ENABLED defaults off; enabling and
+  actual test sends remain separate from this development schema approval.
+- SupportModule is exported for shared ingress integration but is NOT imported
+  into AppModule, and exposes no HTTP routes or scheduled/background tasks.
+
+## Validation of persistence checkpoint
+
+- Development migration applied successfully and rerun successfully; no Nest boot.
+- Migration guard test: passed (wrong databases and production rejected before driver use).
+- Support flow/OTP/persistence tests: 30 passed, including twelve real MySQL tests
+  on random synthetic contacts. Synthetic cases and child rows cleaned in teardown.
+- Sensitive mail logging regression: 1 passed, exit 0; final backend npm run build passed, exit 0.
+- Early test runs exposed a stale account-lookup mock after narrowing the lock;
+  fixture corrected; affected OTP tests and full thirty-test run subsequently pass.
+- No frontend source change in this checkpoint; its previous production build stands.
+- No credentials changed, emails/WhatsApp sent, live callbacks altered, main changes,
+  activation, production access or push. The existing Lychee prototype stays disabled.
+
+## Next integration boundary
+
+Shared document ingress must choose SUPPORT/DOCUMENTS before importing media,
+then call the store using its verified channel/contact scope and stable provider
+IDs. The same common sender must dispatch support effects with outbox idempotency
+keys and WhatsApp-window checks; there is deliberately no second sender here.
+Registered-account resolution, parsed category/continuation choices, agent actions,
+Lychee field updates and end-to-end delivery are NOT wired yet. Establish that
+adapter in coordination with the document owner before enabling the website entry
+or any automated messaging for customers.

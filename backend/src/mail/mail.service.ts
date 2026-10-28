@@ -40,6 +40,16 @@ export class MailService {
     }
   }
 
+  /** Authentication secrets must never enter provider-error or response logs. */
+  async sendSensitiveMail(to: string, subject: string, text: string): Promise<void> {
+    await this.client.sendTransacEmail({
+      sender: { email: process.env.BREVO_SENDER, name: 'Keepintax' },
+      to: [{ email: to }],
+      subject,
+      textContent: text,
+    });
+  }
+
   async sendMailWithAttachment(
     to: string,
     subject: string,

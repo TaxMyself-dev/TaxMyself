@@ -57,6 +57,8 @@ export function advanceSupport(state: SupportState, event: SupportEvent): Suppor
       (state.stage === 'QUEUED' && state.lastMessageAt !== undefined && event.at - state.lastMessageAt >= INACTIVITY_MS)) {
       return { state: { ...state, stage: 'CONTINUE_OR_NEW', pending: [message], lastMessageAt }, effects: ['ASK_CONTINUE_OR_NEW'] };
     }
+    // OTP input must be consumed by the verifier and never retained in case history.
+    if (state.stage === 'VERIFY') return { state: { ...state, lastMessageAt }, effects: [] };
     const next = { ...state, messages: [...state.messages, message], lastMessageAt };
     if (state.stage === 'CATEGORY') return { state: next, effects: state.messages.length ? [] : ['ASK_CATEGORY'] };
     if (state.stage === 'DESCRIPTION') return enqueue(next);

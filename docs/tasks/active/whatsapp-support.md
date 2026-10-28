@@ -18,22 +18,31 @@ support in Lychee without interfering with accounting document intake.
 - [x] Implement/test intake, optional verification boundary, acknowledgement timing,
   continuation after inactivity, explicit new topic and workflow separation rules.
 - [ ] Integrate durable support routing with the existing shared Lychee ingress.
-- [ ] Implement registered-email OTP with durable limited single-use challenges.
+- [x] Implement registered-email OTP with durable limited single-use challenges (internal module; live adapter pending).
 - [ ] Prepare unpublished Lychee configuration and validate shared visibility.
 - [ ] Test end-to-end using an explicitly authorized phone and test environment.
 
 ## Scope and constraints
 
 No duplicate Lychee client/webhook. No main modification, push, production data,
-live automation activation or outbound messages. Schema needs explicit approval.
+live automation activation or outbound messages. Four development tables approved 2026-10-28 and created only in keepintax-dev.
 No AI agent. Existing document worktree is read-only to this task.
 
 ## Handoff
 
-- Result: first implementation checkpoint; remaining persistence and live integration
-  require schema approval and restored Lychee browser/write access.
+- Result: persistence and OTP checkpoint complete; remaining live integration
+  require shared ingress/sender integration and authorized end-to-end test delivery.
 - Validation: recorded in docs/features/support/whatsapp-support.md after final checks.
-- Schema / production / security / accounting / external impact: no schema execution,
+- Schema / production / security / accounting / external impact: approved development-only schema executed,
   no runtime security change, no accounting change, no external account mutation.
 - Manual checks: confirm navigation on desktop/mobile and both-account visibility;
   do not release support entry until shared workflow router is integrated.
+
+## Approved persistence checkpoint — 2026-10-28
+
+Four approved tables created and verified; transactional cases/events/outbox,
+scoped expiring OTP, no-logging mail adapter and internal SupportModule implemented.
+Thirty support tests passed including twelve real development-database tests;
+final build and sensitive-mail test results are recorded in the feature document.
+No AppModule registration or live sends. Shared webhook/client remain owned by
+the document feature. No integration to main and no push.
