@@ -1,3 +1,8 @@
+import {
+  interpretSupportInput,
+  SupportInput,
+  SupportVerificationRequired,
+} from './support-input';
 import { createHash, randomUUID } from 'crypto';
 import { DataSource, EntityManager } from 'typeorm';
 import {
@@ -69,6 +74,7 @@ export class SupportCaseStore {
     scope: SupportScope,
     eventKey: string,
     event: Exclude<SupportEvent, { type: 'VERIFIED' }>,
+    interpretIncoming = false,
   ) {
     assertScope(scope);
     if (
@@ -98,11 +104,17 @@ export class SupportCaseStore {
         [scope.channelId, scope.contactId],
       );
       const [prior] = await tx.query(
-        `SELECT case_id,contact_id,event_hash FROM support_events
+        `SELECT case_id,contact_id,event_hash,event_type FROM support_events
         WHERE channel_id=? AND event_key=? FOR UPDATE`,
         [scope.channelId, eventKey],
       );
       if (prior) {
+        if (
+          interpretIncoming &&
+          prior.contact_id === scope.contactId &&
+          ['OTP_SUCCESS', 'OTP_FAILURE'].includes(prior.event_type)
+        )
+          throw new SupportVerificationRequired(prior.case_id);
         if (prior.contact_id !== scope.contactId || prior.event_hash !== hash)
           throw new Error('Support event identifier reused');
         return { caseId: prior.case_id as string, duplicate: true };
@@ -115,9 +127,16 @@ export class SupportCaseStore {
       ) {
         state.verified = false;
       }
-      const transition = advanceSupport(state, event);
+      if (interpretIncoming && state.stage === 'VERIFY')
+        throw new SupportVerificationRequired(row.id);
+      const resolved =
+        interpretIncoming && event.type === 'MESSAGE'
+          ? interpretSupportInput(state, event)
+          : { event, transition: advanceSupport(state, event) };
+      const transition = resolved.transition;
+      const effectiveEvent = resolved.event;
       let target = row as CaseRow;
-      if (event.type === 'NEW_TOPIC' && transition.state !== state) {
+      if (effectiveEvent.type === 'NEW_TOPIC' && transition.state !== state) {
         await tx.query(
           `UPDATE support_cases SET is_current=0,handling_status='ARCHIVED',
           state_json=?,verified_account_id=NULL,verified_until=NULL WHERE id=?`,
@@ -156,12 +175,38 @@ export class SupportCaseStore {
           scope.contactId,
           eventKey,
           hash,
-          event.type,
+          effectiveEvent.type,
         ],
       );
       await this.persistTransition(tx, target, transition, eventKey);
       return { caseId: target.id, duplicate: false };
     });
+  }
+
+  receive(scope: SupportScope, eventKey: string, input: SupportInput) {
+    return this.apply(scope, eventKey, input, true);
+  }
+
+  async dispatchContext(job: SupportJob) {
+    const [row] = await this.db.query(
+      `SELECT c.* FROM support_cases c JOIN support_outbox o ON o.case_id=c.id
+      WHERE o.id=? AND o.status='LEASED' AND o.lease_token=? AND o.lease_until>?
+        AND c.is_current=1 AND c.handling_status<>'CLOSED'`,
+      [job.id, job.lease_token, this.clock()],
+    );
+    if (!row) return null;
+    return {
+      scope: { channelId: row.channel_id, contactId: row.contact_id },
+      caseId: row.id as string,
+    };
+  }
+
+  async cancel(job: SupportJob): Promise<void> {
+    await this.db.query(
+      `UPDATE support_outbox SET status='CANCELLED',lease_token=NULL,lease_until=NULL
+      WHERE id=? AND status='LEASED' AND lease_token=?`,
+      [job.id, job.lease_token],
+    );
   }
 
   /** Used inside the same transaction that consumes a server-validated OTP. Not a public HTTP API. */

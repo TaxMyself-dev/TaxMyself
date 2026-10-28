@@ -14,3 +14,9 @@ ordinary apply(MESSAGE) beforehand. Never persist or log OTP text.
 Verification results must come from a server-side OTP validator, never customer
 text or a client-provided verified flag. Account-specific data remains blocked
 until verification succeeds. Never route attachments to accounting by MIME type.
+
+SupportConversationAdapter.receive decisions run under the case row lock. Branch
+on explicit route; NEEDS_VERIFICATION remains support-owned and must never fall
+through into document intake. SupportOutboxDispatcher needs an injected common
+sender, is disabled by default and has no timer. requireOpenWindow must be honored
+by the common sender against actual last customer activity. No second API client.

@@ -46,3 +46,11 @@ Thirty support tests passed including twelve real development-database tests;
 final build and sensitive-mail test results are recorded in the feature document.
 No AppModule registration or live sends. Shared webhook/client remain owned by
 the document feature. No integration to main and no push.
+
+## Conversation adapter checkpoint
+
+Implemented transactional incoming choice interpretation, a shared-ingress adapter
+and disabled injected-port outbox dispatch. Forty-two support tests passed including
+synthetic end-to-end conversation/DB tests and OTP provider redelivery. Concrete
+shared sender and ingress registration remain pending; no API key is configured in
+either local .env. Public outbound contract verified, no live requests executed.

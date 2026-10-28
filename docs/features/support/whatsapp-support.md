@@ -204,3 +204,55 @@ Registered-account resolution, parsed category/continuation choices, agent actio
 Lychee field updates and end-to-end delivery are NOT wired yet. Establish that
 adapter in coordination with the document owner before enabling the website entry
 or any automated messaging for customers.
+
+## Conversation adapter and simulated end-to-end checkpoint
+
+SupportConversationAdapter.accept(scope,eventKey,input,routing) now routes only
+explicitly owned SUPPORT traffic to SupportCaseStore.receive. DOCUMENTS and
+conflicting/unknown ownership return their explicit route without touching support
+storage. A caller MUST switch on route, never fall through to accounting merely
+because handled=false. NEEDS_VERIFICATION is still SUPPORT-owned; pass the raw
+code and original key to scoped OTP.verify, not to document intake.
+
+Category numbers and continuation choices are interpreted under the same case
+row lock as event deduplication, history and effects. A numeric reply in an active
+conversation is ordinary content unless that stage asked a numeric question.
+Attachments with a numeric caption remain attachments. Existing description can
+be confirmed by סיום; it is not requested twice. Control messages advance activity
+time but are not copied into the description. Provider OTP event redeliveries
+return to the scoped verifier, preserving its keyed fingerprint and deduplication.
+
+SupportOutboxDispatcher is disabled by default and has NO scheduler/HTTP client.
+It accepts a SupportDeliveryPort supplied by the common Lychee sender. Before each
+dispatch, it revalidates the current case and lease; obsolete jobs are cancelled.
+The port must enforce the customer's actual WhatsApp window (not the broader
+conversation idle clock), current workflow and stable idempotency. Missing provider
+acknowledgement or transport failure retries; human handoff is a separate effect.
+REQUEST_EMAIL_VERIFICATION must fail/retry if identity resolution or delivery is
+not ready; it must never mark a disabled/no-op verification request as delivered.
+
+Validation: 42 support/conversation/OTP tests passed, including fourteen real-DB
+cases. The new synthetic conversation runs hello -> category -> description ->
+acknowledgement -> handoff -> 24-hour return -> new topic -> category -> confirm
+preserved description -> second acknowledgement/handoff. The transport is mocked;
+there were no WhatsApp/email requests or customer contacts. A second scenario
+checks the adapter-to-OTP boundary including successful provider redelivery.
+
+Live prerequisites confirmed missing: LYCHEE_API_KEY and LYCHEE_CHANNEL_ID in both
+local feature .env files, and SUPPORT_OTP_PEPPER in support. No secret was printed,
+created or changed. Root AppModule remains unchanged; common ingress and concrete
+shared sender integration are still required before any live end-to-end run.
+
+Public API contract re-read from https://lychee-ltd.com/docs on 2026-10-28:
+POST /api/wap/make-send-text, Authorization Bearer, Idempotency-Key, JSON with
+phone + channel_id + text (or contact_id instead of phone), conversations:write.
+Successful provider acceptance is {ok:true,message_id}; it is not a delivery receipt.
+The input scope must use the shared contact mapping consistently; never assume an
+internal support contact key is a Lychee UUID or a verified account identifier.
+No second client has been implemented; the documented request belongs in the
+single common outbound adapter shared with the document flow.
+
+Final backend npm run build passed (exit 0) after exporting the adapter; git diff
+--check passed. Current live blockers are shared ingress/sender composition and
+missing local API credentials, not failing automated tests. No outbound/live test
+was executed. Existing Lychee automation was not changed in this checkpoint.

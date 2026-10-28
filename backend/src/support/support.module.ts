@@ -1,3 +1,4 @@
+import { SupportConversationAdapter } from './support-conversation.adapter';
 import { Module } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { MailModule } from '../mail/mail.module';
@@ -11,6 +12,12 @@ import { SupportOtpService } from './support-otp.service';
 @Module({
   imports: [MailModule],
   providers: [
+    {
+      provide: SupportConversationAdapter,
+      inject: [SupportCaseStore],
+      useFactory: (store: SupportCaseStore) =>
+        new SupportConversationAdapter(store),
+    },
     {
       provide: SupportCaseStore,
       inject: [DataSource],
@@ -31,6 +38,6 @@ import { SupportOtpService } from './support-otp.service';
         ),
     },
   ],
-  exports: [SupportCaseStore, SupportOtpService],
+  exports: [SupportCaseStore, SupportOtpService, SupportConversationAdapter],
 })
 export class SupportModule {}

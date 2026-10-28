@@ -1,3 +1,7 @@
+import { SupportConversationAdapter } from './support-conversation.adapter';
+import { SupportOutboxDispatcher } from './support-outbox.dispatcher';
+import { SupportVerificationRequired } from './support-input';
+jest.setTimeout(90000);
 import { DataSource } from 'typeorm';
 import { readFileSync } from 'fs';
 import { join } from 'path';
@@ -371,6 +375,103 @@ integration(
         );
         expect(Number(budget.total)).toBe(0);
       });
+    });
+    it('runs a complete support conversation through real persistence and a simulated shared sender', async () => {
+      const isolatedChannel = 'support-test-' + randomUUID();
+      const s = { channelId: isolatedChannel, contactId: 'simulated-customer' };
+      now = new Date(Date.now() + 60000);
+      const adapter = new SupportConversationAdapter(store);
+      const texts: string[] = [];
+      const port = {
+        sendText: jest.fn(async (request: any) => {
+          expect(request.requireOpenWindow).toBe(true);
+          texts.push(request.text);
+          return { messageId: 'simulated-' + texts.length };
+        }),
+        handoff: jest.fn().mockResolvedValue(undefined),
+        requestVerification: jest.fn().mockResolvedValue(undefined),
+      };
+      const dispatcher = new SupportOutboxDispatcher(store, port, true);
+      const receive = async (id: string, text: string) => {
+        now = new Date(now.getTime() + 1000);
+        return adapter.accept(s, id, msg(id, now.getTime(), text), {
+          explicitIntent: 'SUPPORT',
+        });
+      };
+      const drain = async () => {
+        for (let i = 0; i < 20; i++)
+          if (!(await dispatcher.runOnce(isolatedChannel))) return;
+        throw new Error('Unexpected dispatch loop');
+      };
+      try {
+        await receive('hello', 'שלום, צריך עזרה');
+        await drain();
+        expect(texts).toHaveLength(1);
+        expect(texts[0]).toContain('דיווח על תקלה');
+        await receive('choose-bug', '1');
+        await drain();
+        expect(texts[1]).toContain('לתאר את הפנייה');
+        await receive('describe', 'יש שגיאה בפתיחת דוח');
+        await drain();
+        expect(texts[2]).toContain('יום עסקים אחד');
+        expect(port.handoff).toHaveBeenCalledTimes(1);
+        now = new Date(now.getTime() + INACTIVITY_MS);
+        await receive('later', 'יש לי שאלה מקצועית נוספת');
+        await drain();
+        expect(texts[3]).toContain('פנייה הקודמת');
+        await receive('new-topic', '2');
+        await drain();
+        expect(texts[4]).toContain('שאלה מקצועית');
+        await receive('choose-professional', '3');
+        await drain();
+        await receive('confirm-existing', 'סיום');
+        await drain();
+        expect(texts.filter((t) => t.includes('יום עסקים אחד'))).toHaveLength(
+          2,
+        );
+        expect(port.handoff).toHaveBeenCalledTimes(2);
+        const rows = await db.query(
+          'SELECT * FROM support_cases WHERE channel_id=? ORDER BY is_current',
+          [isolatedChannel],
+        );
+        expect(rows).toHaveLength(2);
+        expect(rows[0].handling_status).toBe('ARCHIVED');
+        expect(decodeSupportState(rows[1]).category).toBe('PROFESSIONAL');
+        expect(decodeSupportState(rows[1]).messages.map((m) => m.text)).toEqual(
+          ['יש לי שאלה מקצועית נוספת'],
+        );
+        expect(port.requestVerification).not.toHaveBeenCalled();
+      } finally {
+        await db.query('DELETE FROM support_cases WHERE channel_id=?', [
+          isolatedChannel,
+        ]);
+      }
+    });
+    it('leaves OTP event consumption to the scoped verifier including provider redeliveries', async () => {
+      const s = scope();
+      const c = await challenge(s);
+      const adapter = new SupportConversationAdapter(store);
+      const key = 'adapter-otp-' + s.contactId;
+      const incoming = msg('otp-provider', now.getTime(), '123456');
+      const pending = await adapter.accept(s, key, incoming, {
+        activeOwner: 'SUPPORT',
+      });
+      expect('status' in pending && pending.status).toBe('NEEDS_VERIFICATION');
+      const [before] = await db.query(
+        'SELECT COUNT(*) AS n FROM support_events WHERE channel_id=? AND event_key=?',
+        [s.channelId, key],
+      );
+      expect(Number(before.n)).toBe(0);
+      expect(
+        await c.service.verify(s, c.caseId, 'test-account', '123456', key),
+      ).toBe(true);
+      const replay = await adapter.accept(s, key, incoming, {
+        activeOwner: 'SUPPORT',
+      });
+      expect('status' in replay && replay.status).toBe('NEEDS_VERIFICATION');
+      expect(
+        await c.service.verify(s, c.caseId, 'test-account', '123456', key),
+      ).toBe(true);
     });
   },
 );
