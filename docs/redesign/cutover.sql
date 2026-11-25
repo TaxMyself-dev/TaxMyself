@@ -3115,3 +3115,8 @@ ALTER TABLE full_transactions_cache ADD COLUMN classificationSource varchar(10) 
 -- Before dropping, export the legacy table if it has rows that must be kept
 -- and verify that no foreign key in the target schema references it.
 DROP TABLE IF EXISTS `transactions`;
+
+-- Legacy subcategory retirement. Apply this block separately. In production,
+-- wait for the Phase 7 rollback window and a release without the old entities.
+-- Verify dependencies and take a backup of any rows to retain before running.
+DROP TABLE IF EXISTS `default_sub_category`, `user_sub_category`;

@@ -53,9 +53,7 @@ import { Expense } from './expenses/expenses.entity';
 import { Income } from './expenses/incomes.entity';
 import { Supplier } from './expenses/suppliers.entity';
 import { DefaultCategory } from './expenses/default-categories.entity';
-import { DefaultSubCategory } from './expenses/default-sub-categories.entity';
 import { UserCategory } from './expenses/user-categories.entity';
-import { UserSubCategory } from './expenses/user-sub-categories.entity';
 import { User } from './users/user.entity';
 import { Child } from './users/child.entity';
 import { Bill } from './transactions/bill.entity';
@@ -178,7 +176,7 @@ new Logger('Bootstrap').log(
       entities: [User, Child, , Business, Expense, Income, Supplier, ClassifiedTransactions,
         SlimTransaction, FullTransactionCache, UserTransactionCacheState, UserSyncState, UserSourceSyncState,
         Bill, Source,
-        DefaultCategory, DefaultSubCategory, UserCategory, UserSubCategory, Delegation, SettingDocuments,
+        DefaultCategory, UserCategory, Delegation, SettingDocuments,
         Clients, Documents, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
         AccountingSection, AccountCodeMigration, Category, SubCategory,
         FeezbackWebhookEvent, UserModuleSubscription, AccountantTask, AnnualReport, AnnualReportFile, ReportWorkflow,
@@ -205,10 +203,6 @@ new Logger('Bootstrap').log(
       Bill,
       Source,
       Expense,
-      // (Phase 4.6: the four legacy catalog entities left this forFeature —
-      // no provided service injects their repos anymore. They stay in the
-      // forRoot entities list above only so the frozen tables remain
-      // schema-managed for rollback until the Phase 7 drop.)
       Delegation,
       SettingDocuments,
       Clients,

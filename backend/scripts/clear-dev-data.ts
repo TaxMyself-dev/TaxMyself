@@ -11,7 +11,6 @@ import { Income } from '../src/expenses/incomes.entity';
 import { Bill } from '../src/transactions/bill.entity';
 import { Source } from '../src/transactions/source.entity';
 import { UserCategory } from '../src/expenses/user-categories.entity';
-import { UserSubCategory } from '../src/expenses/user-sub-categories.entity';
 import { Delegation } from '../src/delegation/delegation.entity';
 import { SettingDocuments } from '../src/documents/settingDocuments.entity';
 import { Supplier } from '../src/expenses/suppliers.entity';
@@ -41,7 +40,6 @@ async function clearDevData() {
   await dataSource.getRepository(Bill).clear();
   await dataSource.getRepository(Source).clear();
   await dataSource.getRepository(UserCategory).clear();
-  await dataSource.getRepository(UserSubCategory).clear();
   await dataSource.getRepository(Delegation).clear();
   await dataSource.getRepository(SettingDocuments).clear();
   await dataSource.getRepository(Documents).clear();
