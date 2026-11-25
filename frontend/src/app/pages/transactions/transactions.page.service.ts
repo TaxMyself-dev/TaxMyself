@@ -3,7 +3,6 @@ import { BehaviorSubject, EMPTY, Observable, Subject, catchError, finalize, map,
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
 import { IClassifyTrans, IClassifyTransMinimal, IRowDataTable, ISelectItem, ITransactionData } from 'src/app/shared/interface';
-import * as XLSX from 'xlsx';
 import { ca } from 'date-fns/locale';
 import { paymentIdentifierType } from 'src/app/shared/enums';
 
@@ -219,17 +218,6 @@ export class TransactionsService implements OnInit {
   addBill(billName: string, businessNumber: string): Observable<any> {
     const url = `${environment.apiUrl}transactions/add-bill`;
     return this.http.post<any[]>(url, { billName, businessNumber });
-  }
-
-  uploadFile(fileBuffer: ArrayBuffer): Observable<any> {
-    console.log("file buffer in service: ", fileBuffer);
-    const url = `${environment.apiUrl}transactions/load-file`;
-    const formData = new FormData();
-    const blob = new Blob([fileBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    console.log("blob: ", blob);
-    formData.append('file', blob, 'file.xlsx');
-    console.log("form data: ", formData.get('file'));
-    return this.http.post<any>(url, formData);
   }
 
   addClassifiction(formData: IClassifyTrans | IClassifyTransMinimal, date?: any): Observable<any> {

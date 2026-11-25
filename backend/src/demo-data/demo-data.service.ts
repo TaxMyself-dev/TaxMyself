@@ -35,7 +35,6 @@ import { FullTransactionCache } from 'src/transactions/full-transaction-cache.en
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { UserSyncState } from 'src/transactions/user-sync-state.entity';
 import { ClassifiedTransactions } from 'src/transactions/classified-transactions.entity';
-import { Transactions } from 'src/transactions/transactions.entity';
 import { UserTransactionCacheState } from 'src/transactions/user-transaction-cache-state.entity';
 import {
   SourceSyncStatus,
@@ -2079,7 +2078,6 @@ export class DemoDataService {
     await inc('userTxCacheState', this.deleteAndCount(m, UserTransactionCacheState, { userId: firebaseId }));
     await inc('userSyncState', this.deleteAndCount(m, UserSyncState, { userId: firebaseId }));
     await inc('userSourceSyncState', this.deleteAndCount(m, UserSourceSyncState, { userId: firebaseId }));
-    await inc('legacyTransactions', this.deleteAndCount(m, Transactions, { userId: firebaseId }));
     await inc('sources', this.deleteAndCount(m, Source, { userId: firebaseId }));
     await inc('bills', this.deleteAndCount(m, Bill, { userId: firebaseId }));
 

@@ -5,7 +5,7 @@ describe('bill association by permanent source', () => {
     const bill = { id: 7, userId: 'u', billName: 'Business', businessNumber: '123' };
     const sources = { find: jest.fn().mockResolvedValue(rows), save: jest.fn() };
     const cache = { update: jest.fn() };
-    const service = new TransactionsService({} as any, {} as any, {} as any, {} as any,
+    const service = new TransactionsService({} as any, {} as any,
       { findOne: jest.fn().mockResolvedValue(bill) } as any, sources as any, {} as any,
       {} as any, cache as any, {} as any, {} as any, {} as any);
     return { service, sources, cache };

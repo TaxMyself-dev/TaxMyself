@@ -2,7 +2,6 @@ import 'reflect-metadata';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from '../src/app.module';
 import { Business } from '../src/business/business.entity';
-import { Transactions } from '../src/transactions/transactions.entity';
 import { DataSource } from 'typeorm';
 import { User } from '../src/users/user.entity';
 import { Child } from '../src/users/child.entity';
@@ -36,7 +35,6 @@ async function clearDevData() {
   await dataSource.getRepository(User).clear();
   await dataSource.getRepository(Child).clear();
   await dataSource.getRepository(Business).clear();
-  await dataSource.getRepository(Transactions).clear();
   await dataSource.getRepository(ClassifiedTransactions).clear();
   await dataSource.getRepository(Expense).clear();
   await dataSource.getRepository(Income).clear();

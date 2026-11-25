@@ -28,5 +28,4 @@ Manages accountant-client relationships ("delegations"): granting/viewing permis
 - google-drive (indirectly, via `UsersService.provisionDriveStructure` / `revokeAccountantDriveAccess`)
 - documents (`SettingDocuments` entity registered in module)
 - expenses (`Expense` entity registered in module, for `SharedService`)
-- transactions (`Transactions` entity registered only to satisfy `SharedService` DI — marked as legacy leftover)
 - shared (`SharedService`)

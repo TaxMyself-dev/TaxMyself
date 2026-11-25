@@ -5,8 +5,6 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, EntityTarget, FindOptionsWhere, Between, Timestamp } from 'typeorm';
 import { parse, format, getDayOfYear } from 'date-fns';
 import { Expense } from '../expenses/expenses.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: Transactions is injected into SharedService solely to power the generic getRepository() helper. Remove the import, the @InjectRepository injection, and the Transactions case in getRepository() when the legacy table is dropped.
-import { Transactions } from '../transactions/transactions.entity';
 import { VATReportingType, SingleMonthReport, DualMonthReport, VAT_RATES, BusinessType, ReportPeriodLabel, isExemptBusinessType, UserRole } from 'src/enum';
 import * as annualParams from 'src/annual.params.json';
 import { SettingDocuments } from '../documents/settingDocuments.entity';
@@ -22,8 +20,6 @@ export class SharedService {
     constructor(
         @InjectRepository(Expense)
         private readonly expenseRepository: Repository<Expense>,
-        @InjectRepository(Transactions)
-        private readonly transactionRepository: Repository<Transactions>,
         @InjectRepository(SettingDocuments)
         private readonly settingDocumentsRepo: Repository<SettingDocuments>,
         @InjectRepository(Delegation)
@@ -59,8 +55,6 @@ export class SharedService {
         switch (entity) {
             case Expense:
                 return this.expenseRepository as unknown as Repository<T>;
-            case Transactions:
-                return this.transactionRepository as unknown as Repository<T>;
             default:
                 throw new Error('Repository not found for given entity');
         }

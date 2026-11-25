@@ -3109,3 +3109,9 @@ ALTER TABLE classified_transactions ADD COLUMN createdBySource varchar(10) NULL,
 ALTER TABLE slim_transactions ADD COLUMN classificationSource varchar(10) NULL;
 
 ALTER TABLE full_transactions_cache ADD COLUMN classificationSource varchar(10) NULL;
+
+-- Legacy transactions retirement. Run only this block after deploying the
+-- release that removes the Excel import, income lookup, and reset dependency.
+-- Before dropping, export the legacy table if it has rows that must be kept
+-- and verify that no foreign key in the target schema references it.
+DROP TABLE IF EXISTS `transactions`;

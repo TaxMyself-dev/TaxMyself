@@ -134,7 +134,7 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   email paths are unchanged. Missing periods retain the single-line fallback.
 - bookkeeping (`JournalEntry`/`JournalLine`/`BookingAccount` — renamed from `DefaultBookingAccount`, Phase 1.2 of the categories redesign — `BookkeepingService` — journal entries posted for issued documents; `CatalogService.getMergedExpenseCatalog` — the OCR extraction catalog, since 2026-07-12)
 - expenses (`Expense`, `Supplier` — OCR'd documents become expenses)
-- transactions (`SlimTransaction` — matching extracted documents to bank transactions; legacy `Transactions` registered only for `SharedService`)
+- transactions (`SlimTransaction` — matching extracted documents to bank transactions)
 - business (`Business`, `BusinessService` — per-business folders and settings)
 - users (`UsersModule`, `User` entity)
 - billing (`BillingModule` — subscription/module gating)

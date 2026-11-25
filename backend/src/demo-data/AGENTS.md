@@ -39,7 +39,7 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 ## Related topics
 - users (`UsersModule`, `UsersService` — trial subscription creation, admin/demo checks, `User`/`Child` entities)
 - business (`Business` entity)
-- transactions (`Bill`, `Source`, `FullTransactionCache`, `SlimTransaction`, `ClassifiedTransactions`, `UserSyncState`, `UserSourceSyncState`, `UserTransactionCacheState`, legacy `Transactions` entities)
+- transactions (`Bill`, `Source`, `FullTransactionCache`, `SlimTransaction`, `ClassifiedTransactions`, `UserSyncState`, `UserSourceSyncState`, `UserTransactionCacheState` entities)
 - expenses (`ExpensesModule`/`ExpensesService.addExpense`, `Expense`, `Income`, `Supplier` entities)
 - bookkeeping catalog (`Category`/`SubCategory`/`BookingAccount`/`AccountingSection` — reset wipes the demo user's CLIENT-scoped catalog rows since Phase 4.6; the old `UserCategory`/`UserSubCategory` wipes are gone, those tables are frozen)
 - documents (`DocumentsModule`/`DocumentsService.createDoc`, `Documents`, `DocLines`, `DocPayments`, `SettingDocuments`, `ExtractedDocument` entities)
