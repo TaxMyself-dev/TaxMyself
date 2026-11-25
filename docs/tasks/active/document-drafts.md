@@ -1,6 +1,6 @@
 # Document workspace preservation and explicit drafts
 
-- Status: `READY_FOR_REVIEW`
+- Status: `LOCAL_MAIN_INTEGRATED`
 - Worktree: `TaxMyself-document-drafts`
 - Branch: `codex/document-drafts`
 - Base commit: `c46490a71dca24ca07250b1ae9233047b72b4a41` (main and origin/main verified equal after fetch)
@@ -104,3 +104,25 @@ Verification:
 No main integration, push, deployment, or worktree cleanup. Feature worktree retained.
 
 Final production build: Build at: 2026-11-25T12:36:59.550Z - Hash: 332469fc3e2e89ff - Time: 44341ms
+
+## Authorized local main integration — 2026-11-25
+
+Elazar explicitly approved integrating the complete draft feature into local main and explicitly prohibited GitHub push. Local main before integration: 902d335afe2cb00f01571fac2c0aa96e0bc7b1e6. Feature tip before integration: eaa1cbeec5e207c63db71111e6b559e97b2c9c1b. Both checkouts were clean.
+
+Combined current local main into codex/document-drafts, preserving all newer main commits. Resolved five files: additive backend/frontend topic documentation and cutover DDL retained both sections; SCSS retained draft and bank-decision styles with separate closing media blocks; TypeScript retained both imports and combined savingDraft/savingTransferDefaults in documentRequestBusy. Restoring a draft now explicitly resets transfer fields before applying its snapshot, so even an empty saved snapshot wins over current business bank defaults. Added two direct combined-feature regression cases for empty/nonempty snapshot precedence and both saving locks.
+
+Tested executable integration revision: f397a0431032980e9d438571a78bd0d412032506. Local main was fast-forwarded to this exact commit after checks; no feature changes were pushed or deployed. Subsequent delivery commit changes this task documentation only; executable inputs remain the tested revision.
+
+Required port preflight in primary checkout passed: `node frontend/scripts/start-local.js --print-config` returned frontend 4200, backend 3000, apiUrl http://localhost:3000/, source main defaults. `node backend/scripts/start-watch.js --print-config` returned backend 3000, source process/environment, synchronize false. Confirmed backend/.env PORT=3000, no current-process PORT override, no main ignored port override; normal Angular development serve config and API target preserved. Feature-local 4201/3001 overrides remain ignored in its own .local-ai-dev directory; they were not copied to main.
+
+Integration checks on f397a043 (all exit 0):
+
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=../.local-ai-dev/tsconfig.draft-integration.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --include=src/app/pages/doc-create/doc-create-transfer.spec.ts --include=src/app/components/create-doc-success-dialog/create-doc-success-dialog.component.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: 89/89 passed. Config is ignored and includes only these four specs plus declarations; includes explicit frontend @types roots because the config lives outside frontend. It covers drafts, request guards, bank defaults/snapshots, and existing success-dialog download behavior.
+- Frontend `npm run build -- --configuration production`: passed, hash bb931140194c4220, 146.976 seconds. Warning categories: component/initial size budgets (document stylesheet 11.48 kB versus 6 kB warning, below 16 kB error), unused import, CommonJS dependencies. No thresholds changed.
+- Backend `npm test -- --runInBand --runTestsByPath src/documents/document-drafts.service.spec.ts src/documents/document-drafts.controller.spec.ts src/documents/documents.controller.scope.spec.ts src/documents/documents-explicit-draft-issuance.spec.ts src/documents/documents-draft-issuance.spec.ts src/business/business-transfer-details.spec.ts --silent`: 6 suites, 55/55 tests passed; 142.647 seconds.
+- Backend `npm run build`: passed. No backend boot, live database writes, schema application, PDF signing, mail, deployment or authenticated end-to-end main test performed as part of verification. Existing feature development processes remain active independently.
+- Reviewed resolved diff, original draft persistence/ownership/version/issuance wiring, `git diff --check`, and `git show --check`. No conflict markers remain. Broad unrelated suites skipped; no passing checks rerun after documentation-only delivery changes.
+
+Cleanup audit: feature worktree is exactly C:/Users/user/Keepintax/TaxMyself-document-drafts, branch codex/document-drafts, HEAD f397a0431032980e9d438571a78bd0d412032506; tracked/staged/untracked-important status clean and commits reachable from local main. Retained rather than removed because its development servers are actively listening on 4201/3001. Removing it would disrupt those servers and potentially the user's current tab-local work. Primary main checkout and feature branch preserved; ignored backend/.env and local config remain intact in place. No deletion, backup-for-removal or storage recovery performed. Cleanup can proceed once no active task/server needs that worktree.
+
+GitHub push remains prohibited until Elazar personally tests the current local main revision and separately explicitly approves push. No inference from the earlier feature test or merge authorization.
