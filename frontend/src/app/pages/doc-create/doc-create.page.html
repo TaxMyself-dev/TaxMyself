@@ -682,6 +682,41 @@
   <!-- p-toast (key="br") is provided globally in app.component.html -->
 
   <!-- Confirmation Dialog for PrimeNG ConfirmationService -->
+  <p-dialog [visible]="transferDecisionVisible()" (visibleChange)="closeTransferDecision()"
+    [modal]="true" [draggable]="false" [resizable]="false" [closable]="!savingTransferDefaults()"
+    [closeOnEscape]="!savingTransferDefaults()" [style]="{width: '42rem', maxWidth: 'calc(100vw - 2rem)'}"
+    [contentStyle]="{maxHeight: '70dvh', overflow: 'auto'}" styleClass="transfer-decision-dialog"
+    [header]="transferDecision?.previous ? 'פרטי חשבון הבנק השתנו' : 'שמירת פרטי חשבון הבנק'">
+    @if (transferDecision; as decision) {
+      <div class="transfer-decision" dir="rtl" [attr.aria-busy]="savingTransferDefaults()">
+        <p>{{ decision.previous
+          ? 'פרטי החשבון במסמך שונים מהפרטים השמורים לעסק. האם לעדכן את פרטי העסק לשימוש גם במסמכים הבאים, או להשתמש בשינוי רק במסמך הזה?'
+          : 'האם לשמור את פרטי חשבון הבנק עבור עסק זה לשימוש במסמכים הבאים?' }}</p>
+        @if (!decision.next) { <p>פרטי החשבון הוסרו מהמסמך. עדכון קבוע יסיר אותם גם מהפרטים השמורים לעסק.</p> }
+        <div class="transfer-comparison">
+          @if (decision.previous) {
+            <section aria-label="הפרטים השמורים"><h3>הפרטים השמורים</h3><dl>
+              @for (field of transferDetailsFields; track field.key) {
+                <div [class.changed]="transferFieldChanged(field.key)"><dt>{{ field.label }}</dt><dd><bdi>{{ decision.previous[field.key] }}</bdi></dd></div>
+              }
+            </dl></section>
+          }
+          <section aria-label="הפרטים במסמך"><h3>הפרטים במסמך</h3><dl>
+            @for (field of transferDetailsFields; track field.key) {
+              <div [class.changed]="transferFieldChanged(field.key)"><dt>{{ field.label }}</dt><dd><bdi>{{ decision.next?.[field.key] || 'ללא פרטים' }}</bdi></dd></div>
+            }
+          </dl></section>
+        </div>
+        @if (transferDecisionError()) { <p role="alert">{{ transferDecisionError() }}</p> }
+        <p>בהמשך תתבקשו לאשר את הפקת המסמך הרשמי.</p>
+        <div class="transfer-decision-actions">
+          <button type="button" class="primary" [disabled]="savingTransferDefaults()" (click)="chooseTransferDetails(true)">{{ savingTransferDefaults() ? 'שומר...' : (decision.previous ? 'עדכון קבוע והמשך להפקה' : 'שמירה והמשך להפקה') }}</button>
+          <button type="button" [disabled]="savingTransferDefaults()" (click)="chooseTransferDetails(false)">המשך עם השינוי למסמך זה בלבד</button>
+          <button type="button" [disabled]="savingTransferDefaults()" (click)="closeTransferDecision()">חזרה לעריכה</button>
+        </div>
+      </div>
+    }
+  </p-dialog>
   <p-confirmDialog></p-confirmDialog>
 
 

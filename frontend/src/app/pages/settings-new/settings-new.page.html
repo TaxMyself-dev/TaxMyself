@@ -149,6 +149,18 @@
                     <app-new-settings-field [group]="group" [disabled]="savingBusinessId() === biz?.id" [field]="field" [readonly]="!editing" (valueChanged)="businessFieldChanged(group, field)" />
                   }
                 </div>
+                <section class="business-payment-details" aria-label="פרטי תשלום">
+                  <h4>פרטי תשלום</h4>
+                  <p>פרטי חשבון הבנק ימולאו אוטומטית בחשבונות עסקה ובחשבוניות מס של העסק.</p>
+                  <div class="business-fields">
+                    @for (field of transferFields; track field.key) {
+                      <app-new-settings-field [group]="transferGroup(group)" [field]="field" [readonly]="!editing" />
+                    }
+                  </div>
+                  @if (editing && transferGroup(group).invalid) {
+                    <p role="alert">יש למלא את כל ארבעת פרטי החשבון בצורה תקינה או להשאיר את כולם ריקים.</p>
+                  }
+                </section>
                 @if (editing) {
                   <div class="actions"><button class="primary" type="button" (click)="saveNewBusiness(i)">{{ savingBusinessId() === biz?.id ? 'שומר...' : 'שמור ועדכן' }}</button>
                     <button type="button" (click)="cancelBusiness()">ביטול</button></div>

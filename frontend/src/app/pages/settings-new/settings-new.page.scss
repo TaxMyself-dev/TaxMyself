@@ -87,3 +87,9 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 
 // Keep the lazy agent anchor reachable before its first activation.
 .agent-panel { margin-top:32px; min-height:300px; }
+
+.business-payment-details { margin-top:24px; padding-top:20px; border-top:1px solid var(--new-stroke); }
+.business-payment-details h4 { margin:0 0 8px; font-size:18px; }
+.business-payment-details p { font-size:14px; line-height:1.6; color:var(--new-muted); }
+.business-payment-details [role=alert] { color:#a12626; }
+@media(max-width:700px) { .business-payment-details .business-fields { grid-template-columns:1fr; } }

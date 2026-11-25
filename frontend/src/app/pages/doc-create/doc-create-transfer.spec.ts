@@ -1,3 +1,4 @@
+import { sameTransferDetails } from '../../shared/transfer-details';
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormControl, FormGroup } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -12,7 +13,7 @@ const details = { bank: 'בנק לדוגמה', branch: '001', accountNumber: '00
 describe('document transfer details form', () => {
   let page: any;
   beforeEach(() => {
-    const gs = { mapLabelToName: () => [], isMobile: () => false };
+    const gs = { mapLabelToName: () => [], isMobile: () => false, businesses: () => [], updateBusiness: jasmine.createSpy().and.resolveTo({}) };
     TestBed.configureTestingModule({providers: [
       {provide: GenericService, useValue: gs}, {provide: DocumentsService, useValue: {}},
       {provide: ShaamService, useValue: {}}, {provide: ConfirmationService, useValue: {}},
@@ -103,5 +104,100 @@ describe('document transfer details form', () => {
       expect(() => page.buildDocPayload()).toThrow();
     });
   }
+
+  function prepareDecision(previous: any = null) {
+    page.gs.businesses = () => [{id: 42, businessNumber: '123456789', transferDetails: previous}];
+    page.requiresAllocationNumber = () => false;
+    page.shouldRequestAllocation = () => false;
+    page.showDocumentCreationConfirmation = jasmine.createSpy('legal confirmation');
+    page.gs.updateBusiness.and.resolveTo({id:42});
+  }
+  it('autofills only the selected business and preserves leading zeros', () => {
+    prepareDecision(details);
+    page.setSelectedBusiness({businessNumber: '123456789'});
+    expect(page.collectTransferDetails()).toEqual(details);
+    page.setSelectedBusiness({businessNumber: '987654321'});
+    expect(page.collectTransferDetails()).toBeNull();
+  });
+  it('fills defaults on a supported type and never uses them for a receipt', () => {
+    prepareDecision(details); page.handleDocIndexes = () => {};
+    page.onSelectedDoc(DocumentType.TRANSACTION_INVOICE);
+    expect(page.collectTransferDetails()).toEqual(details);
+    page.onSelectedDoc(DocumentType.RECEIPT);
+    expect(page.collectTransferDetails()).toBeNull();
+  });
+  it('asks before first-time save and closes without creating or saving on edit return', () => {
+    prepareDecision(); page.restoreTransferDetails(details); page.confirmCreateDoc();
+    expect(page.transferDecisionVisible()).toBeTrue();
+    expect(page.transferDecision.previous).toBeNull();
+    expect(page.showDocumentCreationConfirmation).not.toHaveBeenCalled();
+    page.closeTransferDecision();
+    expect(page.collectTransferDetails()).toEqual(details);
+    expect(page.gs.updateBusiness).not.toHaveBeenCalled();
+  });
+  it('continues document-only without changing business defaults', async () => {
+    prepareDecision(details); const changed = {...details, accountNumber:'000999'};
+    page.restoreTransferDetails(changed); page.confirmCreateDoc();
+    expect(page.transferFieldChanged('accountNumber')).toBeTrue();
+    expect(page.transferFieldChanged('bank')).toBeFalse();
+    await page.chooseTransferDetails(false);
+    expect(page.gs.updateBusiness).not.toHaveBeenCalled();
+    expect(page.showDocumentCreationConfirmation).toHaveBeenCalledTimes(1);
+    expect(page.collectTransferDetails()).toEqual(changed);
+  });
+  it('saves by business id only after explicit permanent choice', async () => {
+    prepareDecision(); page.restoreTransferDetails(details); page.confirmCreateDoc();
+    await page.chooseTransferDetails(true);
+    expect(page.gs.updateBusiness).toHaveBeenCalledOnceWith({id:42, transferDetails: details});
+    expect(page.showDocumentCreationConfirmation).toHaveBeenCalledTimes(1);
+  });
+  it('retains the decision and allows document-only after a failed save', async () => {
+    prepareDecision(); page.gs.updateBusiness.and.rejectWith(new Error('offline'));
+    page.restoreTransferDetails(details); page.confirmCreateDoc();
+    await page.chooseTransferDetails(true);
+    expect(page.transferDecisionVisible()).toBeTrue();
+    expect(page.transferDecisionError()).toBeTruthy();
+    expect(page.savingTransferDefaults()).toBeFalse();
+    expect(page.showDocumentCreationConfirmation).not.toHaveBeenCalled();
+    await page.chooseTransferDetails(false);
+    expect(page.showDocumentCreationConfirmation).toHaveBeenCalledTimes(1);
+  });
+  it('rejects duplicate saves and does not continue under a changed business context', async () => {
+    prepareDecision(); let finish: () => void;
+    page.gs.updateBusiness.and.returnValue(new Promise<void>(resolve => finish = resolve));
+    page.restoreTransferDetails(details); page.confirmCreateDoc();
+    const pending = page.chooseTransferDetails(true);
+    await page.chooseTransferDetails(true);
+    expect(page.documentRequestBusy()).toBeTrue();
+    page.selectedBusinessNumber = '987654321'; finish!(); await pending;
+    expect(page.gs.updateBusiness).toHaveBeenCalledTimes(1);
+    expect(page.showDocumentCreationConfirmation).not.toHaveBeenCalled();
+  });
+  it('does not prompt for identical defaults or an empty first-time form', () => {
+    prepareDecision(details); page.restoreTransferDetails(details); page.confirmCreateDoc();
+    expect(page.transferDecisionVisible()).toBeFalse();
+    expect(page.showDocumentCreationConfirmation).toHaveBeenCalledTimes(1);
+    prepareDecision(); page.resetTransferDetails(); page.confirmCreateDoc();
+    expect(page.transferDecisionVisible()).toBeFalse();
+  });
+  it('asks before clearing defaults and can clear them permanently', async () => {
+    prepareDecision(details); page.resetTransferDetails(); page.confirmCreateDoc();
+    expect(page.transferDecision.next).toBeNull();
+    await page.chooseTransferDetails(true);
+    expect(page.gs.updateBusiness).toHaveBeenCalledOnceWith({id:42, transferDetails:null});
+  });
+  it('restored draft snapshot wins over current defaults', () => {
+    prepareDecision({...details, accountNumber:'999'});
+    page.setSelectedBusiness({businessNumber:'123456789'});
+    page.restoreTransferDetails(details);
+    expect(page.collectTransferDetails()).toEqual(details);
+    page.confirmCreateDoc();
+    expect(page.transferDecision.next).toEqual(details);
+  });
+  it('ignores identifier formatting but detects meaningful changes and leading zeros', () => {
+    expect(sameTransferDetails(details, {...details, accountNumber:'000-123 45', beneficiary:' ישראל  ישראלי '})).toBeTrue();
+    expect(sameTransferDetails(details, {...details, branch:'01'})).toBeFalse();
+    expect(sameTransferDetails(details, {...details, beneficiary:'ישראל-ישראלי'})).toBeFalse();
+  });
 
 });

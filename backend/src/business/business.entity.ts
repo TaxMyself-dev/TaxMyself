@@ -1,3 +1,4 @@
+import type { TransferDetails } from '../documents/transfer-details';
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, Index } from 'typeorm';
 import { BusinessType, BusinessFieldType, BusinessProprietorRole, TaxReportingType, VATReportingType } from 'src/enum';
 
@@ -7,6 +8,9 @@ import { BusinessType, BusinessFieldType, BusinessProprietorRole, TaxReportingTy
 @Entity('business')
 @Index('ux_business_number', ['businessNumber'], { unique: true })
 export class Business {
+  @Column({ type: 'json', nullable: true })
+  transferDetails: TransferDetails | null;
+
   @Column({ type: 'varchar', length: 255, nullable: true, default: null })
   logoPath: string | null;
 

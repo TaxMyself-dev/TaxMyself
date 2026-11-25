@@ -1,3 +1,4 @@
+import { TransferDetails, transferFields, allOrNoTransferDetails, sameTransferDetails, sameTransferField } from '../../shared/transfer-details';
 import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
@@ -23,11 +24,6 @@ import { DocCreateBuilderService } from './doc-create-builder.service';
 import { IClient, IDocCreateFieldData, SectionKeysEnum } from './doc-create.interface';
 import { DocCreateService } from './doc-create.service';
 
-function allOrNoTransferDetails(control: AbstractControl): ValidationErrors | null {
-  const values = Object.values(control.value as Record<string, string | null>);
-  const filled = values.filter(value => !!value?.trim()).length;
-  return filled === 0 || filled === values.length ? null : { incompleteTransferDetails: true };
-}
 
 interface DocPayload {
   docData: any[];
@@ -125,10 +121,55 @@ export class DocCreatePage implements OnInit, OnDestroy {
   readonly transferDetailsValid = signal(true);
   readonly supportsTransferDetails = computed(() =>
     this.fileSelected() === DocumentType.TRANSACTION_INVOICE || this.fileSelected() === DocumentType.TAX_INVOICE);
-  readonly transferDetailsFields = [
-    { key: 'bank', label: 'בנק' }, { key: 'branch', label: 'סניף' },
-    { key: 'accountNumber', label: 'מספר חשבון' }, { key: 'beneficiary', label: 'שם המוטב' },
-  ];
+  readonly transferDetailsFields = transferFields;
+  readonly transferDecisionVisible = signal(false);
+  readonly savingTransferDefaults = signal(false);
+  readonly transferDecisionError = signal('');
+  transferDecision: { businessId: number; businessNumber: string; docType: DocumentType; previous: TransferDetails | null; next: TransferDetails | null } | null = null;
+
+  private selectedBusinessDefaults(): Business | undefined {
+    return this.gs.businesses?.()?.find(b => b.businessNumber === this.selectedBusinessNumber);
+  }
+
+  private fillBusinessTransferDetails(): void {
+    this.restoreTransferDetails(this.selectedBusinessDefaults()?.transferDetails);
+  }
+
+  transferFieldChanged(key: keyof TransferDetails): boolean {
+    return !sameTransferField(key, this.transferDecision?.previous?.[key], this.transferDecision?.next?.[key]);
+  }
+
+  closeTransferDecision(): void {
+    if (this.savingTransferDefaults()) return;
+    this.transferDecisionVisible.set(false);
+    this.transferDecision = null;
+    this.transferDecisionError.set('');
+  }
+
+  async chooseTransferDetails(saveForBusiness: boolean): Promise<void> {
+    const decision = this.transferDecision;
+    if (!decision || this.savingTransferDefaults()) return;
+    const contextUnchanged = () => this.selectedBusinessNumber === decision.businessNumber
+      && this.fileSelected() === decision.docType
+      && this.selectedBusinessDefaults()?.id === decision.businessId
+      && sameTransferDetails(this.collectTransferDetails() as unknown as TransferDetails, decision.next);
+    if (!contextUnchanged()) { this.closeTransferDecision(); return; }
+    if (saveForBusiness) {
+      this.savingTransferDefaults.set(true);
+      this.transferDecisionError.set('');
+      try {
+        await this.gs.updateBusiness({ id: decision.businessId, transferDetails: decision.next });
+      } catch {
+        this.transferDecisionError.set('לא ניתן לשמור את פרטי החשבון. אפשר לנסות שוב או להפיק למסמך זה בלבד.');
+        return;
+      } finally {
+        this.savingTransferDefaults.set(false);
+      }
+    }
+    if (!contextUnchanged()) { this.closeTransferDecision(); return; }
+    this.closeTransferDecision();
+    this.confirmCreateDoc(true);
+  }
   readonly transferDetailsForm = new FormGroup({
     bank: new FormControl('', [Validators.maxLength(100)]),
     branch: new FormControl('', [Validators.maxLength(20)]),
@@ -147,10 +188,10 @@ export class DocCreatePage implements OnInit, OnDestroy {
     }
   }
 
-  private collectTransferDetails(): Record<string, string> | null {
+  private collectTransferDetails(): TransferDetails | null {
     if (!this.supportsTransferDetails()) return null;
     const details = Object.fromEntries(Object.entries(this.transferDetailsForm.getRawValue())
-      .map(([key, value]) => [key, (value ?? '').trim()]));
+      .map(([key, value]) => [key, (value ?? '').trim()])) as unknown as TransferDetails;
     if (this.transferDetailsForm.invalid) throw new Error('Incomplete transfer details');
     return Object.values(details).some(value => !!value) ? details : null;
   }
@@ -177,7 +218,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
   pdfPreviewVisible = signal(false); // In-app PDF preview (mobile / PWA)
   pdfPreviewBlob = signal<Blob | null>(null);
   showCreateDocErrorDialog = signal(false); // Error dialog when document creation fails
-  documentRequestBusy = computed(() => this.createPDFIsLoading() || this.createPreviewPDFIsLoading() || this.allocationNumberLoading());
+  documentRequestBusy = computed(() => this.createPDFIsLoading() || this.createPreviewPDFIsLoading() || this.allocationNumberLoading() || this.savingTransferDefaults());
   allocationNumberLoading = signal(false); // Loading state for allocation number request
   allocationFlowLoading = signal(false);
   allocationConnectionCheckLoading = signal(false);
@@ -545,6 +586,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
     this.selectedBusinessPhone = business.businessPhone;
     this.selectedBusinessEmail = business.businessEmail;
     this.applyDocTypeFilterForBusiness();
+    this.fillBusinessTransferDetails();
     // this.selectedBankBeneficiary = business.bankBeneficiary;
     // this.selectedBankName = business.bankName;
     // this.selectedBankBranch = business.bankBranch;
@@ -588,6 +630,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
     this.isDocWithPayments.set(event === DocumentType.RECEIPT || event === DocumentType.TAX_INVOICE_RECEIPT);
     if (this.fileSelected() !== event) this.resetTransferDetails();
     this.fileSelected.set(event);
+    this.fillBusinessTransferDetails();
     this.HebrewNameFileSelected = this.getHebrewNameDoc(this.fileSelected());
     this.handleDocIndexes(this.fileSelected());
 
@@ -652,8 +695,22 @@ export class DocCreatePage implements OnInit, OnDestroy {
   }
 
 
-  confirmCreateDoc(): void {
-    if (this.documentRequestBusy()) return;
+  confirmCreateDoc(transferReviewed = false): void {
+    if (this.documentRequestBusy() || this.transferDecisionVisible()) return;
+    if (!transferReviewed && this.supportsTransferDetails()) {
+      if (this.transferDetailsForm.invalid) { this.transferDetailsForm.markAllAsTouched(); return; }
+      const business = this.selectedBusinessDefaults();
+      const next = this.collectTransferDetails();
+      const previous = business?.transferDetails ?? null;
+      // Clearing an existing account is also a deliberate change, never an implicit deletion.
+      if (business?.id != null && !sameTransferDetails(previous, next)) {
+        this.transferDecision = { businessId: business.id, businessNumber: business.businessNumber,
+          docType: this.fileSelected(), previous, next };
+        this.transferDecisionError.set('');
+        this.transferDecisionVisible.set(true);
+        return;
+      }
+    }
 
     const requiresAlloc = this.requiresAllocationNumber();
     const shouldRequestAlloc = this.shouldRequestAllocation();
