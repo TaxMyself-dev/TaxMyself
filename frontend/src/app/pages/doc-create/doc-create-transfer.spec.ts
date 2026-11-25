@@ -210,7 +210,7 @@ describe('transfer bank choices', () => {
     expect(options).toContain({name:'יהב (04)',value:'יהב'});
   });
   it('preserves historical free-text and numeric values until explicitly changed', () => {
-    expect(transferBankOptions('בנק ישן')[0]).toEqual({name:'בנק ישן (ערך שמור)',value:'בנק ישן'});
+    expect(transferBankOptions('בנק ישן')[0]).toEqual({name:'בנק ישן',value:'בנק ישן'});
     expect(transferBankOptions('12')[0]).toEqual({name:'הפועלים (12)',value:'12'});
     expect(transferBankOptions('הפועלים').length).toBe(8);
   });

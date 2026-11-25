@@ -44,7 +44,7 @@ export function transferBankOptions(current?: string | null): {name:string;value
   const options = bankOptionsList.map(bank => ({name:`${bank.name} (${bank.value})`,value:String(bank.name)}));
   if (current && !options.some(option => option.value === current)) {
     const bank = bankOptionsList.find(bank => bank.value === current);
-    options.unshift({name:bank ? `${bank.name} (${bank.value})` : `${current} (ערך שמור)`,value:current});
+    options.unshift({name:bank ? `${bank.name} (${bank.value})` : current,value:current});
   }
   return options;
 }

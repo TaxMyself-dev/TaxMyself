@@ -118,3 +118,34 @@ The confirmed schema gap and inactive local renderer were diagnosed independentl
 
 No main integration or push performed. Backend source was unchanged, so its
 previous focused tests/build were reused; this follow-up changes frontend only.
+
+## Download loading and bank label — 2026-11-25
+
+### Download loading
+
+The creation-success dialog now sets a separate loading signal for original and
+certified-copy download. The existing application button shows its PrimeNG
+spinner and is disabled while that file is being fetched; a polite status says
+the file is downloading. The handler itself guards repeated calls. A finally
+block resets loading on success or failure; errors show a retryable inline alert.
+The two files have independent state. Loading finishes when FilesService has
+retrieved the Blob and handed it to the browser download action; it cannot track
+the browser's subsequent operating-system save operation. FilesService itself
+is unchanged. No actual client file was downloaded during automated tests.
+
+### Bank label
+
+Historical bank values remain selectable by their original text, without the
+extra Hebrew saved-value suffix. Known bank names and codes retain their normal
+labels. Stored values and document snapshots are unchanged.
+
+### Verification
+
+Base: 6b3d25ad plus this follow-up. Component-behavior tier and directly affected
+bank-option regression, without unrelated service or backend suites.
+
+- `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.doc-download.spec.json --include=src/app/components/create-doc-success-dialog/create-doc-success-dialog.component.spec.ts --include=src/app/pages/doc-create/doc-create-transfer.spec.ts --progress=false` — 41 passed, exit 0 (4 download-component cases + 37 transfer cases). The real component template test verifies the PrimeNG loading icon appears/disappears, disabled state, live status, duplicate guard, independent downloads, failure/retry and missing-file handling. Replaced the existing stale component spec, which imported a non-exported class name; no failed snapshot was updated.
+- `npm run build -- --configuration production` — passed, exit 0. Budget, CommonJS and unused-component warnings remain; not a warning-free build.
+- `git diff --check` and final commit `git show --check` passed.
+- No schema, backend, authorization, provider, accounting or production change.
+  No main integration or push. No manual browser/download verification claimed.

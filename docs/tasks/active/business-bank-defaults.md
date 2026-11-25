@@ -30,3 +30,10 @@ Feature commit recorded in Git history; task file intentionally does not self-em
 
 ## Bank selector and preview repair
 Bank selection uses the existing application select/list in both screens. 43 focused frontend tests and production build passed. DEV documents.transfer_details was absent and added after explicit approval. Configured loopback PDF renderer on 8082 was stopped; started it and verified HTTP 200 + synthetic PDF through the backend client. See ../../features/business-bank-defaults.md for exact commands, results and limits. Main/push remain unapproved.
+
+## Download loading and bank label
+Added independent original/copy loading spinners, duplicate-call guards and
+retryable failure state in the existing success dialog. Removed the saved-value
+bank-label suffix without changing stored values. 41 focused frontend tests and
+production build passed; exact commands and scope in the feature document.
+No main integration or push performed.
