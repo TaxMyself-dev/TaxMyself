@@ -642,9 +642,11 @@
 
   <div class="buttons-container" role="region" aria-label="פעולות המסמך">
     <div class="document-actions">
+      @if (!isMobile()) {
       <button class="draft-action" type="button" (click)="saveDocumentDraft()" [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"><i class="pi pi-save" aria-hidden="true"></i>{{ savingDraft() ? 'שומר...' : 'שמור כטיוטה' }}</button>
       @if (draftConflict) {
         <button class="draft-action" type="button" (click)="saveAsSeparateDraft()" [disabled]="documentRequestBusy()">שמור כטיוטה נפרדת</button>
+      }
       }
       @if (isFileSelected()) {
       <div>
@@ -661,11 +663,19 @@
       </div>
       }
     </div>
+    @if (!isMobile()) {
     <div class="draft-actions" aria-label="פעולות טיוטה">
       <button class="draft-action" type="button" (click)="openDrafts()" [disabled]="documentRequestBusy()"><i class="pi pi-folder" aria-hidden="true"></i>טיוטות שמורות</button>
       <span class="draft-actions__divider" aria-hidden="true"></span>
       <button class="draft-action draft-action--clear" type="button" (click)="clearDocument()" [disabled]="documentRequestBusy()"><i class="pi pi-eraser" aria-hidden="true"></i>נקה</button>
     </div>
+    } @else {
+      <app-menu-button class="mobile-draft-menu" icon="pi pi-file-edit" ariaLabel="פעולות טיוטה"
+        [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [buttonSize]="buttonSize.ICON"
+        [items]="mobileDraftMenuItems" [positions]="mobileDraftMenuPositions"
+        [disabled]="documentRequestBusy()">
+      </app-menu-button>
+    }
   </div>
 
   <!-- Loading Dialog for Allocation Number Request -->

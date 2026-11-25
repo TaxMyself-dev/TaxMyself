@@ -1,3 +1,5 @@
+import { ConnectedPosition } from '@angular/cdk/overlay';
+import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentWorkspaceStore, DocumentWorkspaceState } from './document-workspace-state';
 import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
 import { Component, computed, inject, OnDestroy, OnInit, DoCheck, HostListener, signal } from '@angular/core';
@@ -627,6 +629,32 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.savedDraftVersion = undefined;
     this.draftConflict = false;
     this.saveDocumentDraft();
+  }
+
+  readonly mobileDraftMenuPositions: ConnectedPosition[] = [
+    { originX: 'start', originY: 'top', overlayX: 'start', overlayY: 'bottom', offsetY: -8 },
+    { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -8 },
+  ];
+
+  get mobileDraftMenuItems(): MenuButtonItem[] {
+    const busy = this.documentRequestBusy();
+    const items: MenuButtonItem[] = [
+      { type: 'action', id: 'save-draft', label: 'שמור כטיוטה', icon: 'pi pi-save',
+        disabled: busy || !this.generalDetailsForm?.get('docType')?.value || !this.generalDetailsForm?.get('businessNumber')?.value,
+        action: () => this.saveDocumentDraft() },
+    ];
+    if (this.draftConflict) {
+      items.push({ type: 'action', id: 'save-separate-draft', label: 'שמור כטיוטה נפרדת', icon: 'pi pi-copy',
+        disabled: busy, action: () => this.saveAsSeparateDraft() });
+    }
+    items.push(
+      { type: 'action', id: 'saved-drafts', label: 'טיוטות שמורות', icon: 'pi pi-folder',
+        disabled: busy, action: () => this.openDrafts() },
+      { type: 'separator' },
+      { type: 'action', id: 'clear-document', label: 'נקה', icon: 'pi pi-eraser',
+        disabled: busy, action: () => this.clearDocument() },
+    );
+    return items;
   }
 
   openDrafts(): void {

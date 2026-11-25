@@ -104,6 +104,34 @@ describe('explicit document drafts and workspace coordination', () => {
     expect(page.draftRows).toEqual([{id: 2}]);
     expect(page.draftsLoading()).toBeFalse();
   });
+  it('routes mobile draft menu actions to the existing save, list and confirmed clear flows', () => {
+    for (const name of ['saveDocumentDraft', 'openDrafts', 'clearDocument']) page[name] = jasmine.createSpy(name);
+    const actions = page.mobileDraftMenuItems.filter((item: any) => item.type === 'action');
+    expect(actions.map((item: any) => item.id)).toEqual(['save-draft', 'saved-drafts', 'clear-document']);
+    actions.forEach((item: any) => item.action());
+    expect(page.saveDocumentDraft).toHaveBeenCalledTimes(1);
+    expect(page.openDrafts).toHaveBeenCalledTimes(1);
+    expect(page.clearDocument).toHaveBeenCalledTimes(1);
+  });
+  it('requires a business and document type for mobile save and disables all actions while busy', () => {
+    page.generalDetailsForm.get('docType').setValue(null);
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeTrue();
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'saved-drafts').disabled).toBeFalse();
+    page.generalDetailsForm.get('docType').setValue(DocumentType.RECEIPT);
+    page.generalDetailsForm.get('businessNumber').setValue(null);
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeTrue();
+    page.generalDetailsForm.get('businessNumber').setValue('b1');
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeFalse();
+    page.createPDFIsLoading.set(true);
+    expect(page.mobileDraftMenuItems.filter((item: any) => item.type === 'action').every((item: any) => item.disabled)).toBeTrue();
+  });
+  it('offers mobile separate-save only on conflict and reuses the existing conflict action', () => {
+    page.saveAsSeparateDraft = jasmine.createSpy();
+    expect(page.mobileDraftMenuItems.some((item: any) => item.id === 'save-separate-draft')).toBeFalse();
+    page.draftConflict = true;
+    page.mobileDraftMenuItems.find((item: any) => item.id === 'save-separate-draft').action();
+    expect(page.saveAsSeparateDraft).toHaveBeenCalledTimes(1);
+  });
   it('captures business/type and entries still being edited without issuance validation', () => {
     const state = page.captureWorkspace();
     expect(state.businessNumber).toBe('b1');

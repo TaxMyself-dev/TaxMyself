@@ -773,16 +773,21 @@
 
 @media (max-width: 768px) {
   .buttons-container {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: center;
+    min-height: 0;
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+    padding: 0 8px env(safe-area-inset-bottom, 0px);
   }
 
-  .document-actions,
-  .draft-actions { justify-content: center; gap: 8px; }
+  .document-actions { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+  .mobile-draft-menu { margin-left: auto; flex-shrink: 0; }
 
-  .draft-action { padding-inline: 12px; font-size: 14px; }
+  .page-wrapper { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+}
 
-  .page-wrapper { padding-bottom: calc(180px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 360px) {
+  .buttons-container { gap: 4px; padding-inline: 4px; }
+  .document-actions { gap: 4px; }
 }
