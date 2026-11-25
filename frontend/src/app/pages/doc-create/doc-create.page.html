@@ -1,12 +1,4 @@
 <div class="page-wrapper" [attr.inert]="savingDraft() ? '' : null">
-  <div class="draft-toolbar" aria-label="פעולות טיוטה">
-    <button type="button" (click)="saveDocumentDraft()" [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value">{{ savingDraft() ? 'שומר...' : 'שמור כטיוטה' }}</button>
-    @if (draftConflict) {
-      <button type="button" (click)="saveAsSeparateDraft()" [disabled]="documentRequestBusy()">שמור כטיוטה נפרדת</button>
-    }
-    <button type="button" (click)="openDrafts()" [disabled]="documentRequestBusy()">טיוטות שמורות</button>
-    <button type="button" (click)="clearDocument()" [disabled]="documentRequestBusy()">נקה</button>
-  </div>
   <p-dialog header="טיוטות שמורות" [(visible)]="draftsVisible" [modal]="true" [rtl]="true" [style]="{width: 'min(760px, 95vw)'}">
     <label for="draft-business">עסק</label>
     <select id="draft-business" [(ngModel)]="draftBusinessNumber" (ngModelChange)="refreshDrafts()">
@@ -620,7 +612,18 @@
       }
     </div>
 
-    <div class="buttons-container">
+
+    }
+
+  </div>
+
+  <div class="buttons-container" role="region" aria-label="פעולות המסמך">
+    <div class="document-actions">
+      <button class="draft-action" type="button" (click)="saveDocumentDraft()" [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"><i class="pi pi-save" aria-hidden="true"></i>{{ savingDraft() ? 'שומר...' : 'שמור כטיוטה' }}</button>
+      @if (draftConflict) {
+        <button class="draft-action" type="button" (click)="saveAsSeparateDraft()" [disabled]="documentRequestBusy()">שמור כטיוטה נפרדת</button>
+      }
+      @if (isFileSelected()) {
       <div>
         <app-p-button class="pnl-pdf-button" [buttonText]="'תצוגה מקדימה'" [buttonSize]="buttonSize.AUTO"
           [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="!createDocIsValid() || documentRequestBusy()" (onButtonClicked)="previewDoc()"
@@ -633,10 +636,13 @@
           [buttonColor]="buttonColor.BLACK">
         </app-p-button>
       </div>
-
+      }
     </div>
-    }
-
+    <div class="draft-actions" aria-label="פעולות טיוטה">
+      <button class="draft-action" type="button" (click)="openDrafts()" [disabled]="documentRequestBusy()"><i class="pi pi-folder" aria-hidden="true"></i>טיוטות שמורות</button>
+      <span class="draft-actions__divider" aria-hidden="true"></span>
+      <button class="draft-action draft-action--clear" type="button" (click)="clearDocument()" [disabled]="documentRequestBusy()"><i class="pi pi-eraser" aria-hidden="true"></i>נקה</button>
+    </div>
   </div>
 
   <!-- Loading Dialog for Allocation Number Request -->
