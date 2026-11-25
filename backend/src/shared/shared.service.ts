@@ -2,9 +2,8 @@
 
 import { Injectable, BadRequestException, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, EntityTarget, FindOptionsWhere, Between, Timestamp } from 'typeorm';
+import { Repository } from 'typeorm';
 import { parse, format, getDayOfYear } from 'date-fns';
-import { Expense } from '../expenses/expenses.entity';
 import { VATReportingType, SingleMonthReport, DualMonthReport, VAT_RATES, BusinessType, ReportPeriodLabel, isExemptBusinessType, UserRole } from 'src/enum';
 import * as annualParams from 'src/annual.params.json';
 import { SettingDocuments } from '../documents/settingDocuments.entity';
@@ -18,8 +17,6 @@ import { User } from '../users/user.entity';
 export class SharedService {
 
     constructor(
-        @InjectRepository(Expense)
-        private readonly expenseRepository: Repository<Expense>,
         @InjectRepository(SettingDocuments)
         private readonly settingDocumentsRepo: Repository<SettingDocuments>,
         @InjectRepository(Delegation)
@@ -41,36 +38,6 @@ export class SharedService {
             if (agent?.role?.includes(UserRole.ACCOUNTANT)) return true;
         }
         return false;
-    }
-
-
-    async findEntities<T>(entity: EntityTarget<T>, conditions: any): Promise<T[]> {
-        const repository = this.getRepository(entity);
-        const whereConditions = this.buildWhereConditions<T>(conditions);
-        return repository.find({ where: whereConditions });
-    }
-
-
-    private getRepository<T>(entity: EntityTarget<T>): Repository<T> {
-        switch (entity) {
-            case Expense:
-                return this.expenseRepository as unknown as Repository<T>;
-            default:
-                throw new Error('Repository not found for given entity');
-        }
-    }
-
-
-    private buildWhereConditions<T>(conditions: any): FindOptionsWhere<T> {
-        const whereConditions: FindOptionsWhere<T> = {};
-        for (const [key, value] of Object.entries(conditions)) {
-            if (key === 'startDate' || key === 'endDate') continue;
-            whereConditions[key] = value;
-        }
-        if (conditions.startDate && conditions.endDate) {
-            whereConditions['date'] = Between(new Date(conditions.startDate), new Date(conditions.endDate));
-        }
-        return whereConditions;
     }
 
 

@@ -630,9 +630,7 @@ export class ExpensesController {
   }
 
   /**
-   * Subcategory-wide P&L config from the bookkeeping expenses page. Upserts a
-   * UserSubCategory override for (categoryName, subCategoryName). Applies to
-   * ALL of that subcategory's expenses (P&L resolves pnlCategory live).
+   * Ensures a client-scoped subcategory override for the bookkeeping expenses page.
    */
   @Post('sub-category-report-config')
   @UseGuards(FirebaseAuthGuard, SubscriptionGuard)

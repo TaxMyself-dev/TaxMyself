@@ -2081,9 +2081,7 @@ export class DemoDataService {
     await inc('sources', this.deleteAndCount(m, Source, { userId: firebaseId }));
     await inc('bills', this.deleteAndCount(m, Bill, { userId: firebaseId }));
 
-    // User-scoped catalog rows — the NEW model (Phase 4.6: the old
-    // user_category/user_sub_category wipes are gone; those tables are
-    // frozen and nothing writes them since Phase 2.5). Order respects FKs:
+    // User-scoped catalog rows. Delete in foreign-key order:
     // sub_category → category / booking_account → accounting_section.
     await inc('catalogSubCategories', this.deleteAndCount(m, SubCategory, { userId: firebaseId }));
     await inc('catalogCategories', this.deleteAndCount(m, Category, { userId: firebaseId }));

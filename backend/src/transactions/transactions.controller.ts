@@ -609,9 +609,7 @@ export class TransactionsController {
 
   @Get('get-all-user-sub-categories')
   @UseGuards(FirebaseAuthGuard)
-  // Returns legacy-shaped (subCategoryName/categoryName) objects mapped from
-  // the new catalog by ExpensesService — the UserSubCategory ENTITY type was
-  // only ever nominal here (Phase 4.6 removed the last legacy-table reads).
+  // ExpensesService maps active catalog rows to the existing API field names.
   async getAllUserSubCategories(
     @Req() request: AuthenticatedRequest,
     @Query('billId') billId?: string,
@@ -897,7 +895,7 @@ export class TransactionsController {
    * GET /transactions/get-trans-to-classify
    *
    * Returns cache rows that have no matching slim_transactions row.
-   * Response is mapped to the legacy Transactions shape for frontend compat.
+   * Returns the transaction response format used by the frontend.
    */
   @Get('get-trans-to-classify')
   @UseGuards(FirebaseAuthGuard)

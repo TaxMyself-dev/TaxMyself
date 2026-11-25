@@ -251,8 +251,7 @@ export const LEDGER_TEST_PROFILE: DemoProfile = {
 
     // ───────────────────────────────────────────────────────────────────────
     // Multi-account expenses — spread across expense accounts (Jan–Mar 2026).
-    // category/subCategory drive the journal accountCode via default_sub_category
-    // (pnlCategory → accountCode, seeded by AccountSeedService).
+    // Category and subcategory names resolve to a booking account in the catalog.
     // ───────────────────────────────────────────────────────────────────────
 
     // EXEMPT (111111118) — עוסק פטור, no VAT.

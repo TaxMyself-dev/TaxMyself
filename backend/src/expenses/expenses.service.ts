@@ -2423,16 +2423,6 @@ export class ExpensesService {
     }
 
     /**
-     * Subcategory-wide P&L config, set from the bookkeeping expenses page
-     * (applies to ALL of that subcategory's expenses, current and future,
-     * since the P&L resolves pnlCategory live from the subcategory).
-     *
-     * Upserts a UserSubCategory override: if the user already has a row for
-     * this (category, subCategory) it is updated; otherwise we clone the
-     * matching DefaultSubCategory's attributes into a new user row carrying
-     * the override (so the default stays untouched and shared).
-     */
-    /**
      * D3 note: `config.pnlCategory` is accepted for wire compatibility but
      * ignored — the pnlCategory string namespace is retired (accounting_
      * section replaces it); deleting the field entirely is Phase 4.4 scope.

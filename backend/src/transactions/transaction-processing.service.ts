@@ -60,9 +60,6 @@ interface BillInfo {
  *  - Manage full_transactions_cache UPSERTs and slim_transactions INSERTs.
  *  - Manage user_transaction_cache_state lifecycle.
  *  - Implement classifyManually() with VAT lock and billId guard.
- *
- * NOTE: getBillIdByBillName / getBillNameByBillId from TransactionsService
- * are legacy transition helpers and are NOT used here.
  */
 @Injectable()
 export class TransactionProcessingService {
@@ -1056,8 +1053,7 @@ export class TransactionProcessingService {
    *
    * Uses LEFT JOIN ... IS NULL (not NOT IN) for SQL safety.
    *
-   * Returns the rows mapped to the legacy Transactions response shape so the
-   * frontend can consume them without changes.
+   * Returns cache rows in the transaction response format used by the frontend.
    */
   async getTransactionsToClassify(
     userId: string,
@@ -1110,9 +1106,8 @@ export class TransactionProcessingService {
 
   /**
    * Finds a single cache row by its stable provider transaction ID.
-   * This is the stable lookup used by classification endpoints, since the
-   * frontend row may carry either a legacy Transactions.id or a cache id,
-   * but externalTransactionId is consistent across both.
+   * Classification endpoints use externalTransactionId because cache row IDs
+   * can change during a refresh.
    */
   async findCacheRowByExternalId(
     externalTransactionId: string,
@@ -1127,7 +1122,7 @@ export class TransactionProcessingService {
 
   /**
    * Returns income rows (amount > 0) from full_transactions_cache, mapped to
-   * the legacy Transactions response shape so the frontend needs no changes.
+   * the transaction response format used by the frontend.
    *
    * Filters:
    *   - userId (always scoped)
@@ -1152,7 +1147,7 @@ export class TransactionProcessingService {
 
   /**
    * Returns expense rows (amount < 0) from full_transactions_cache, mapped to
-   * the legacy Transactions response shape so the frontend needs no changes.
+   * the transaction response format used by the frontend.
    */
   async getExpensesFromCache(
     userId: string,
@@ -1881,8 +1876,7 @@ export class TransactionProcessingService {
   }
 
   /**
-   * Maps a FullTransactionCache row to the legacy Transactions response shape.
-   * Keeps the frontend working without changes during the cutover.
+   * Maps a cache row to the existing frontend transaction response fields.
    */
   private mapCacheToLegacyShape(row: FullTransactionCache): Record<string, any> {
     return {

@@ -56,38 +56,6 @@ export class TransactionsService {
     return bill?.businessNumber ?? null;
   }
 
-  async getBillIdByBillName(userId: string, billName: string): Promise<number | null> {
-    if (!billName) return null;
-    const bill = await this.billRepo.findOne({
-      where: { userId, billName },
-      select: ['id'],
-    });
-    return bill ? bill.id : null;
-  }
-
-  async getBillNameByBillId(userId: string, billId: number): Promise<string | null> {
-    if (!billId) return null;
-    const bill = await this.billRepo.findOne({
-      where: { userId, id: billId },
-      select: ['billName'],
-    });
-    return bill ? bill.billName : null;
-  }
-
-  async getBillNameBySourceName(userId: string, sourceName: string): Promise<string | null> {
-    const source = await this.sourceRepo.findOne({
-      where: { sourceName, userId },
-      relations: ['bill'],
-    });
-
-    if (!source || !source.bill || source.bill.userId !== userId) {
-      return null;
-    }
-
-    return source.bill.billName;
-  }
-
-
   async updateTransaction(updateDto: UpdateTransactionsDto, userId: string, startDate: Date, endDate: Date): Promise<void> {
     const {
       id,

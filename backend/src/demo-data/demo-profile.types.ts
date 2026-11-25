@@ -433,8 +433,7 @@ export interface DemoExpenseTemplate {
   /** Bookkeeping category name — drives the sub-category accountCode lookup in
    *  addExpense. Falls back to a generic placeholder when omitted. */
   category?: string;
-  /** Bookkeeping sub-category name (matched with `category` against
-   *  default_sub_category to resolve the journal accountCode). */
+  /** Bookkeeping subcategory name, resolved with `category` against the business's catalog. */
   subCategory?: string;
   /** When true the expense is routed to the equipment/depreciation account (6300)
    *  instead of the regular expense accounts. Defaults to false. */
