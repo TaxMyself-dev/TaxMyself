@@ -1,6 +1,6 @@
 # Business bank defaults
 
-- Status: VERIFIED_FOR_AUTHORIZED_LOCAL_MAIN_INTEGRATION
+- Status: INTEGRATED_LOCAL_AWAITING_MANUAL_MAIN_TEST
 - Worktree: C:/Users/user/Keepintax/TaxMyself-business-bank-defaults
 - Branch: codex/business-bank-defaults
 - Base commit: c46490a7
@@ -79,3 +79,5 @@ Its active Angular server (4200), Nest watch/server (3000), and local PDF render
 inspecting the running DEV flow. Removing it would disrupt active work.
 No worktree or branch deleted, no storage recovery claimed. Environment backup
 and removal remain deferred until those processes/tasks no longer need it.
+
+Local integration completed: main fast-forwarded to f3724148 after a guarded check of the prior main HEAD 254ec5ed. The deploy-cache commit remains an ancestor, and both checkouts were clean. This final documentation-only status does not change tested application inputs. No push performed.
