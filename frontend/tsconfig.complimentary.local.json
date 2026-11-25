@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/app/services/billing-state.service.spec.ts",
+    "src/app/shared/guard/billing.guard.spec.ts",
+    "src/app/app.component.complimentary.spec.ts",
+    "src/app/app.component.reconnect.spec.ts",
+    "src/**/*.d.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  }
+}

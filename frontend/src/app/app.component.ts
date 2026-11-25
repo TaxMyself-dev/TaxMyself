@@ -60,7 +60,8 @@ export class AppComponent implements OnInit {
     }
     // Verified accountant delegation and verified admin impersonation never
     // see this dialog, regardless of the client's own billing status.
-    if (this.billingStateService.hasBillingOverride()) {
+    // Complimentary owners retain access even when their trial status is expired.
+    if (this.billingStateService.hasBillingOverride() || this.billingStateService.isComplimentaryAccess()) {
       return false;
     }
     // The checkout-return page owns payment-result presentation. Showing the

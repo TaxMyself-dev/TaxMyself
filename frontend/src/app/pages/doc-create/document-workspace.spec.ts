@@ -264,6 +264,40 @@ describe('complete partial document route round trip', () => {
     expect(restored.lineItemsDraft()).toEqual([]);
     expect(restored.isFileSelected()).toBeTrue();
   });
+  it('draft snapshots override business transfer defaults, including an explicitly empty snapshot', () => {
+    const defaults = {bank: 'בנק לאומי', branch: '001', accountNumber: '000123', beneficiary: 'business'};
+    const gs = TestBed.inject(GenericService) as any;
+    gs.businesses = () => businesses.map(b => b.businessNumber === 'b2' ? {...b, transferDetails: defaults} : b);
+    const page = create();
+    page.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
+    page.onBusinessSelection('b2'); page.onSelectedDoc(DocumentType.TAX_INVOICE);
+    expect(page.transferDetailsForm.getRawValue()).toEqual(defaults);
+    const state = page.captureWorkspace();
+    const snapshot = {...defaults, accountNumber: '009999', beneficiary: 'draft'};
+    state.forms.transfer = snapshot;
+    expect(page.restoreWorkspace(state)).toBeTrue();
+    expect(page.transferDetailsForm.getRawValue()).toEqual(snapshot);
+    state.forms.transfer = {};
+    expect(page.restoreWorkspace(state)).toBeTrue();
+    expect(Object.values(page.transferDetailsForm.getRawValue()).every(value => value === null)).toBeTrue();
+  });
+  it('blocks draft actions during bank-default saving and bank issuance during draft saving', () => {
+    const page = create();
+    page.docCreateService.createDocumentDraft = jasmine.createSpy();
+    page.savingTransferDefaults.set(true);
+    expect(page.documentRequestBusy()).toBeTrue();
+    page.saveDocumentDraft(); page.clearDocument();
+    expect(page.docCreateService.createDocumentDraft).not.toHaveBeenCalled();
+    expect(page.confirmationService.confirm).not.toHaveBeenCalled();
+    page.savingTransferDefaults.set(false);
+    page.savingDraft.set(true);
+    expect(page.documentRequestBusy()).toBeTrue();
+    page.confirmCreateDoc();
+    expect(page.transferDecisionVisible()).toBeFalse();
+    expect(page.confirmationService.confirm).not.toHaveBeenCalled();
+    page.savingDraft.set(false);
+    expect(page.documentRequestBusy()).toBeFalse();
+  });
   it('resets business/type and every editable row after an explicit clear', () => {
     const page = create();
     page.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});

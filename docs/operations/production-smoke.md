@@ -164,12 +164,23 @@ backend. The script performs no schema migration or cutover SQL.
 Run `scripts\deploy` again normally. Completed backend verification/build and
 frontend production builds are recorded independently under the git-ignored
 `deployment-logs/build-cache/` directory. A failed build is never recorded as
-complete. Reuse requires the same Git commit, Node/npm versions, test policy,
+complete. Reuse requires the same component Git tree (backend or frontend), shared root
+files/release scripts, Node/npm versions, test policy,
 deployment settings and hashed local environment/configuration, plus identical
-output file hashes. Changing a tracked file/commit or test policy, modifying or
+output file hashes. A backend-only commit can reuse unchanged frontend output;
+a frontend-only commit can reuse backend verification and its immutable image.
+Changing relevant component/shared inputs or test policy, modifying or
 removing output, or an unreadable cache causes a fresh build. No credentials or
 environment values are stored in these records. Existing builds from before
-this mechanism was installed cannot be adopted safely and will rebuild once.
+this cache-key version was installed cannot be adopted safely and will rebuild once.
+
+When source changes require a build, dependency installation is cached separately.
+A successful npm ci is reusable only while package.json/package-lock.json, npm
+configuration, Node/npm, and hashed local environment match. The installed hidden
+lock and all recorded installed package manifests are fingerprinted; npm ls must
+also validate the dependency tree. Missing/invalid proof triggers npm ci. Unrecorded
+node_modules is never adopted. -Rebuild forces dependency installation as well.
+The full commit guard still blocks any working-tree/HEAD mutation during a run.
 
 When a previous attempt also produced a verified immutable backend image, the
 retry checks its availability and deploys it to a new zero-traffic revision
@@ -209,3 +220,9 @@ run before another signup deployment. Terminating the deployment parent itself
 can prevent automatic recovery; the saved state remains diagnostic evidence,
 not permission to delete a different run's user. This feature's verification
 uses offline mocks; no live production smoke or cleanup is part of its tests.
+
+Cleanup waits for the shared Drive lock in at most four 30-second attempts
+(up to 120 seconds), logging SMOKE_DRIVE_LOCK_BUSY between attempts. Only
+lock timeout results are retried; SQL errors and invalid results fail closed.
+The existing five-minute cleanup job timeout and rollback fallback remain.
+This bounds transient provisioning contention without skipping identity checks.

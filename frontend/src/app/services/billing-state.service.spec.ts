@@ -23,6 +23,17 @@ describe('BillingStateService professional-access override', () => {
     } as any);
   }
 
+  it('recognizes complimentary access independently of trial status and clears it on revocation', () => {
+    service.billingState.set({ subscription: { status: 'TRIAL_EXPIRED', billingAccessMode: 'COMPLIMENTARY_FULL' } } as any);
+    expect(service.isComplimentaryAccess()).toBeTrue();
+    expect(service.effectiveStatus()).toBe('TRIAL_EXPIRED');
+    expect(service.hasBillingOverride()).toBeFalse();
+    service.billingState.set({ subscription: { status: 'TRIAL_EXPIRED', billingAccessMode: 'STANDARD' } } as any);
+    expect(service.isComplimentaryAccess()).toBeFalse();
+    service.billingState.set(null);
+    expect(service.isComplimentaryAccess()).toBeFalse();
+  });
+
   it('recognizes the explicit server-provided admin impersonation state', () => {
     setAccessState(false, true);
     expect(service.isAdminImpersonation()).toBeTrue();

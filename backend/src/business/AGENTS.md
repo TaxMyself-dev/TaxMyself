@@ -22,3 +22,13 @@ Owns the `Business` entity — a user's registered business(es): identity/contac
 
 ## Identity logo uploads
 POST/GET/DELETE /business/:id/logo are Firebase-authenticated and use DOCUMENTS_READ like business updates. Lookups include the guard-resolved firebaseId. Multipart field is file (5 MB maximum), validated by full sharp raster decoding (PNG/JPEG/WebP, single frame, <=16 MP), resized within 1600 px and stored as immutable PNG. logoPath is nullable; removal clears the association and never deletes historical logo blobs. Generic business update DTO does not accept logoPath. Manual schema SQL: backend/scripts/migrations/2026-10-13_identity-images.sql.
+
+## Business bank transfer defaults (2026-11-25)
+Each existing business card has Payment Details (bank, branch, account number,
+beneficiary), edited through its existing business Save/Cancel flow. All four
+must be blank or complete. Nullable business.transferDetails is business-owned;
+PATCH omission preserves it and null clears it under existing authorization.
+The document form asks explicitly before changing defaults and keeps document
+snapshots independent. Apply the approved additive SQL manually before boot;
+this task did not apply schema. See docs/features/business-bank-defaults.md
+from repository root for behavior, commands, results and rollout limits.

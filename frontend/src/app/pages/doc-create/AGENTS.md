@@ -108,8 +108,9 @@ separate from received payments; it never affects accounting or payment totals.
 The four fields are always visible on supported document forms. They must be all
 blank or all complete; blank forms send null and omit the PDF section. Text
 preserves leading zeros. Drafts
-and pending-allocation finalization retain the snapshot. Business/type/reset
-changes clear the frontend form. PDF output escapes values and isolates account
+and pending-allocation finalization retain the snapshot. Business/type changes reload business defaults; reset clears the form.
+Draft restoration retains its own snapshot. See `docs/features/business-bank-defaults.md`
+from repository root for the explicit pre-issuance save decision and schema rollout. PDF output escapes values and isolates account
 and branch identifiers LTR. Apply the additive nullable JSON column SQL before
 boot/deployment; see `docs/features/document-bank-details.md` from repository root.
 
@@ -134,3 +135,16 @@ Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
 --ts-config=tsconfig.document-workspace.spec.json
 --include=src/app/pages/doc-create/document-workspace.spec.ts
 --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false.
+
+## Business-owned transfer defaults (2026-11-25)
+Supported new document forms fill the selected business's saved transferDetails;
+draft snapshots take precedence. Before issuance, new/changed/cleared defaults
+require an explicit permanent vs document-only vs return-to-edit choice.
+Preview does not save defaults. Existing issued snapshots are unchanged.
+See docs/features/business-bank-defaults.md from repository root.
+
+Bank transfer fields use app-input-select with the existing document bank list.
+Store bank names in transfer snapshots; retain legacy saved values as a visible
+choice until explicitly replaced. Local preview requires the configured PDF
+renderer (currently loopback 8082) as well as backend/frontend. See
+docs/features/business-bank-defaults.md from repository root for repair evidence.

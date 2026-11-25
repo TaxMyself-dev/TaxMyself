@@ -1,3 +1,4 @@
+import { allOrNoTransferDetails, transferFields, trimmedTransferDetails } from '../../shared/transfer-details';
 import { OpenBankingManagementComponent } from 'src/app/components/open-banking-management/open-banking-management.component';
 import { savedConsentLabel, BankingSupportError, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
@@ -1028,6 +1029,7 @@ export class SettingsFormBase implements OnInit {
         vatReportingType,
         taxReportingType:    (v.taxReportingType as string)        || undefined,
         nationalInsRequired: (v.nationalInsRequired as boolean | null) ?? undefined,
+        transferDetails: trimmedTransferDetails(v.transferDetails),
       });
       const updated = this.genericService.businesses();
       this.businesses.set(updated);
@@ -1221,6 +1223,9 @@ export class SettingsFormBase implements OnInit {
   /** Builds a single-business FormGroup. Pass no argument for an empty (new) business row. */
   buildBusinessForm(business?: Partial<Business>) {
     return this.fb.group({
+      transferDetails: this.fb.group(Object.fromEntries(transferFields.map(field => [field.key,
+        this.fb.nonNullable.control(business?.transferDetails?.[field.key] ?? '', Validators.maxLength(field.limit))
+      ])), { validators: allOrNoTransferDetails }),
       proprietorRole:     this.fb.nonNullable.control<BusinessProprietorRole>(
         business?.proprietorRole ?? BusinessProprietorRole.PRIMARY,
         Validators.required,

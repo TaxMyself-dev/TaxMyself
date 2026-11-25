@@ -1,3 +1,4 @@
+import { transferFields, transferBankOptions } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { MyAgentComponent } from '../../components/my-agent/my-agent.component';
 import { ActivatedRoute } from '@angular/router';
@@ -77,6 +78,11 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   private savedChild: { group: FormGroup; values: Record<string, unknown>; draft: boolean } | null = null;
   readonly spouseEditing = signal(false);
   readonly businessEditing = signal<number | null>(null);
+  readonly transferFields = transferFields;
+  transferBankField(group: FormGroup): SettingsField {
+    return {key:'bank',label:'בנק',options:transferBankOptions(this.transferGroup(group).get('bank')?.value)};
+  }
+  transferGroup(group: FormGroup): FormGroup { return group.get('transferDetails') as FormGroup; }
   readonly childEditing = signal<number | null>(null);
   private resizeObserver?: ResizeObserver;
   private savedBusiness: Record<string, unknown> | null = null;

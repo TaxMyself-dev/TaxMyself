@@ -1,3 +1,6 @@
+import { IsObject, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
+import { TransferDetailsDto } from '../../documents/dtos/doc-data.dto';
 import { IsIsraeliPhone } from 'src/shared/israeli-phone';
 import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString, Matches, Min, Max } from 'class-validator';
 import { BusinessProprietorRole } from 'src/enum';
@@ -11,6 +14,12 @@ const BUSINESS_NUMBER_PATTERN = /^\d*$/;
 const BUSINESS_NUMBER_MESSAGE = 'מספר עסק חייב להכיל ספרות בלבד';
 
 export class UpdateBusinessDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TransferDetailsDto)
+  transferDetails?: TransferDetailsDto | null;
+
   @IsOptional()
   @IsEnum(BusinessProprietorRole)
   proprietorRole?: BusinessProprietorRole;

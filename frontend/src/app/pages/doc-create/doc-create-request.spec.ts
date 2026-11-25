@@ -166,6 +166,8 @@ describe('voluntary SHAAM allocation', () => {
   } = {}): any {
     const page = Object.create(DocCreatePage.prototype);
     page.documentRequestBusy = () => false;
+    page.transferDecisionVisible = signal(false);
+    page.supportsTransferDetails = () => false;
     page.requiresAllocationNumber = () => options.required ?? false;
     page.requestAllocationVoluntarily = signal(options.voluntary ?? false);
     page.shouldRequestAllocation = () => page.requiresAllocationNumber() || page.requestAllocationVoluntarily();

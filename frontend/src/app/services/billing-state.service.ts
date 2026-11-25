@@ -277,6 +277,10 @@ export class BillingStateService {
   readonly hasBillingOverride = computed(
     () => this.isDelegatedAccess() || this.isAdminImpersonation()
   );
+  /** Server-granted no-charge access is independent of payment lifecycle status. */
+  readonly isComplimentaryAccess = computed(
+    () => this.billingState()?.subscription?.billingAccessMode === 'COMPLIMENTARY_FULL'
+  );
   readonly isTrialExpired = computed(
     () => this.billingState()?.subscription?.status === 'TRIAL_EXPIRED'
   );

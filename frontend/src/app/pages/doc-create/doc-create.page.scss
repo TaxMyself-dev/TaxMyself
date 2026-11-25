@@ -791,3 +791,24 @@
   .buttons-container { gap: 4px; padding-inline: 4px; }
   .document-actions { gap: 4px; }
 }
+
+.transfer-decision { min-width:0; line-height:1.6; }
+.transfer-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.transfer-comparison section { min-width:0; padding:12px; border:1px solid #ddd; border-radius:8px; }
+.transfer-comparison h3 { font-size:18px; margin:0 0 8px; }
+.transfer-comparison dl { margin:0; }
+.transfer-comparison dl div { padding:6px; border-radius:4px; }
+.transfer-comparison .changed { background:#fff3d6; }
+.transfer-comparison dt { font-weight:600; }
+.transfer-comparison dd { margin:0; overflow-wrap:anywhere; }
+.transfer-decision-actions { display:flex; flex-wrap:wrap; gap:10px; padding-block:12px; }
+.transfer-decision-actions button { font:inherit; min-height:44px; padding:10px 16px; border:1px solid #222; border-radius:8px; background:white; color:#222; white-space:normal; }
+.transfer-decision-actions .primary { background:#222; color:white; }
+.transfer-decision-actions button:disabled { opacity:.6; }
+.transfer-decision [role=alert] { color:#a12626; }
+@media(max-width:700px) {
+  .transfer-comparison { grid-template-columns:1fr; }
+  .transfer-decision-actions { flex-direction:column; }
+  .transfer-decision-actions button { width:100%; }
+  .transfer-details-section .user-details-section { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+}

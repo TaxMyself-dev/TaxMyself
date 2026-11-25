@@ -13,6 +13,7 @@ describe('BillingGuard professional-access override', () => {
     loadBillingState: jasmine.Spy;
     billingState: jasmine.Spy;
     hasBillingOverride: jasmine.Spy;
+    isComplimentaryAccess: jasmine.Spy;
     effectiveStatus: jasmine.Spy;
     isPaymentRequired: jasmine.Spy;
   };
@@ -22,6 +23,7 @@ describe('BillingGuard professional-access override', () => {
       loadBillingState: jasmine.createSpy().and.resolveTo(),
       billingState: jasmine.createSpy().and.returnValue({}),
       hasBillingOverride: jasmine.createSpy().and.returnValue(false),
+      isComplimentaryAccess: jasmine.createSpy().and.returnValue(false),
       effectiveStatus: jasmine.createSpy().and.returnValue('TRIAL_EXPIRED'),
       isPaymentRequired: jasmine.createSpy().and.returnValue(true),
     };
@@ -46,6 +48,19 @@ describe('BillingGuard professional-access override', () => {
   it('allows an admin impersonating an expired client to enter protected routes', async () => {
     billingState.hasBillingOverride.and.returnValue(true);
     expect(await activate('/transactions')).toBeTrue();
+  });
+
+  it('allows a complimentary owner with an expired trial into protected routes', async () => {
+    billingState.isComplimentaryAccess.and.returnValue(true);
+    billingState.isPaymentRequired.and.returnValue(false);
+    expect(await activate('/transactions')).toBeTrue();
+  });
+
+  it('keeps pending checkout recovery for a complimentary owner', async () => {
+    billingState.isComplimentaryAccess.and.returnValue(true);
+    billingState.billingState.and.returnValue({ pendingCheckout: { status: 'PENDING', flow: 'PLANS' } });
+    const result = await activate('/transactions');
+    expect(router.serializeUrl(result as UrlTree)).toBe('/billing/payment-status');
   });
 
   it('still redirects the same expired client when accessing directly', async () => {

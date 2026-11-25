@@ -3200,3 +3200,15 @@ CREATE TABLE IF NOT EXISTS document_draft (
   PRIMARY KEY (id),
   INDEX ix_document_draft_owner_business_status_updated (ownerFirebaseId, businessNumber, status, updatedAt)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Business-owned transfer defaults. Approved 2026-11-25; NOT applied by this task.
+-- Run manually on the intended database before boot/deployment.
+SET @bank_defaults_sql = IF(
+  EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'business' AND column_name = 'transferDetails'),
+  'SELECT 1',
+  'ALTER TABLE `business` ADD COLUMN `transferDetails` JSON NULL'
+);
+PREPARE bank_defaults_stmt FROM @bank_defaults_sql;
+EXECUTE bank_defaults_stmt;
+DEALLOCATE PREPARE bank_defaults_stmt;
