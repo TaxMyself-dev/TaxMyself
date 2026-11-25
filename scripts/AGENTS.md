@@ -59,11 +59,20 @@ and promotion, live compatibility smoke, and frontend rollback.
   after cloning succeeds; rollback must use that same channel. Retain it after
   success or rollback until automatic expiry. Backend-only runs create none.
 - Completed local builds and backend image digests may be reused only with
-  matching commit, runtime, test policy, deployment context and hashed local
+  matching component Git tree (backend or frontend), shared root/release-script
+  inputs, runtime, test policy, deployment context and hashed local
   environment/configuration. Verify local output hashes and remote image
   availability; missing, corrupt or mismatched records rebuild. `-Rebuild`
   bypasses all reuse. Never infer completion from old logs or adopt unrecorded
   artifacts. Keep cache records under ignored `deployment-logs/build-cache/`.
+- Dependency reuse requires a recorded successful npm ci with matching package
+  manifests/lockfile, Node/npm, hashed local configuration/environment, installed
+  hidden-lock hash, installed package-manifest fingerprint and successful npm ls.
+  Missing/invalid evidence reinstalls; -Rebuild forces installs too. Do not adopt
+  pre-existing node_modules without success evidence or share it between worktrees.
+- Keep the full commit/environment key as the in-flight mutation guard, even when
+  component content is unchanged. Component cache reuse never relaxes main/origin,
+  readiness, exact-image, smoke or rollback protections.
 - Every retry rechecks clean main and cloud access, deploys a fresh zero-traffic
   revision (using `--image` for a verified cached digest), and reruns readiness,
   private-job setup, browser/live smoke and rollback protection. Never resume

@@ -7,6 +7,10 @@ function Write-ReleaseLog { param($Record) }
 function Write-ReleaseStatus { param($State, $Message, $Color) }
 function Get-CommandName { param($Name) return "$Name-stub" }
 $script:mockCommit = 'commit-a'
+$script:mockBackendTree = 'backend-a'
+$script:mockFrontendTree = 'frontend-a'
+$script:mockShared = '100644 blob shared-a`tpackage.json'
+$script:invalidDependencies = $false
 $script:mockNode = 'v24.13.0'
 $script:remoteAvailable = $true
 $script:failCommand = ''
@@ -16,11 +20,22 @@ $image = "me-west1-docker.pkg.dev/test/cloud-run-source-deploy/backend@$digest"
 function Invoke-NativeCapture {
   param($Command, $Arguments)
   if ($Command -eq 'git-stub') {
-    if ($Arguments[0] -eq 'rev-parse') { return $script:mockCommit }
+    if ($Arguments[0] -eq 'rev-parse') {
+      if ($Arguments[1] -eq 'HEAD:backend') { return $script:mockBackendTree }
+      if ($Arguments[1] -eq 'HEAD:frontend') { return $script:mockFrontendTree }
+      return $script:mockCommit
+    }
+    if ($Arguments[0] -eq 'ls-tree') { return $script:mockShared }
     if ($Arguments[0] -eq 'status') { return '' }
   }
   if ($Command -eq 'node-stub') { return $script:mockNode }
-  if ($Command -eq 'npm-stub') { return '11.0.0' }
+  if ($Command -eq 'npm-stub') {
+    if ($Arguments[0] -eq 'ls') {
+      if ($script:invalidDependencies) { throw 'Installed dependency missing' }
+      return 'valid tree'
+    }
+    return '11.0.0'
+  }
   if ($Arguments[0] -eq 'artifacts') {
     if (!$script:remoteAvailable) { throw 'Image deleted or access denied' }
     return $digest
@@ -38,6 +53,13 @@ function Invoke-Native {
   param($Command, $Arguments)
   $script:calls.Add(@($Arguments))
   if ($Arguments[0] -eq $script:failCommand) { throw 'Simulated command failure' }
+  if ($Command -eq 'npm-stub' -and $Arguments[0] -eq 'ci') {
+    $modules = Join-Path (Get-Location).Path 'node_modules'
+    New-Item -ItemType Directory -Path $modules -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $modules '.package-lock.json') '{"packages":{"node_modules/fixture":{"version":"1.0.0"}}}'
+    New-Item -ItemType Directory -Path (Join-Path $modules 'fixture') -Force | Out-Null
+    Set-Content -LiteralPath (Join-Path $modules 'fixture/package.json') '{"name":"fixture","version":"1.0.0"}'
+  }
   if ($Command -eq 'npm-stub' -and $Arguments[0] -eq 'run') {
     if ((Get-Location).Path -eq $backendDirectory) { Set-Content -LiteralPath (Join-Path $backendDirectory 'dist/main.js') 'compiled backend' }
     else { Set-Content -LiteralPath (Join-Path $frontendDirectory 'dist/app/index.html') 'compiled frontend' }
@@ -104,6 +126,67 @@ try {
   $Project = 'other'
   Assert-CacheTest ((Get-BuildInputKey) -ne $originalKey) 'Deployment context changes must invalidate reuse'
   $Project = 'test'
+  # A new commit invalidates the in-flight guard, but not unchanged components.
+  $backendKey = Get-BuildInputKey 'backend'
+  $frontendKey = Get-BuildInputKey 'frontend'
+  $script:mockCommit = 'commit-new-backend'
+  $script:mockBackendTree = 'backend-b'
+  Assert-CacheTest ((Get-BuildInputKey 'backend') -ne $backendKey) 'Backend source edits must invalidate backend'
+  Assert-CacheTest ((Get-BuildInputKey 'frontend') -eq $frontendKey) 'Backend edits must preserve frontend cache'
+  $script:mockBackendTree = 'backend-a'
+  $script:mockFrontendTree = 'frontend-b'
+  Assert-CacheTest ((Get-BuildInputKey 'backend') -eq $backendKey) 'Frontend edits must preserve backend/image cache'
+  Assert-CacheTest ((Get-BuildInputKey 'frontend') -ne $frontendKey) 'Frontend source edits must invalidate frontend'
+  $script:mockFrontendTree = 'frontend-a'
+  $script:mockShared = '100644 blob changed-root package.json'
+  Assert-CacheTest ((Get-BuildInputKey 'backend') -ne $backendKey) 'Shared config edits must invalidate backend'
+  Assert-CacheTest ((Get-BuildInputKey 'frontend') -ne $frontendKey) 'Shared config edits must invalidate frontend'
+  $script:mockShared = '100644 blob shared-a`tpackage.json'
+  $script:mockCommit = 'commit-a'
+  # Replay real stage bodies across a commit change, preserving frontend evidence.
+  & $frontendStage
+  $script:calls.Clear()
+  $script:mockCommit = 'commit-backend-only'
+  $script:mockBackendTree = 'backend-edited'
+  $script:BuildCacheKey = Get-BuildInputKey
+  & $frontendStage
+  Assert-CacheTest ($script:calls.Count -eq 0) 'Backend-only commit must actually skip frontend stage commands'
+  & $backendStage
+  Assert-CacheTest ($script:calls.Count -eq 2) 'Backend-only commit must test/build but reuse dependencies'
+  $script:mockBackendTree = 'backend-a'
+  $script:mockCommit = 'commit-a'
+  $script:BuildCacheKey = Get-BuildInputKey
+  # Dependency installation is independent of source code, and requires its own success proof.
+  Push-Location $backendDirectory
+  try {
+    $script:calls.Clear()
+    Install-LockedDependencies 'backend'
+    Assert-CacheTest ($script:calls.Count -eq 0) 'Valid locked dependencies must skip npm ci'
+    Set-Content -LiteralPath (Join-Path $backendDirectory 'package-lock.json') 'changed-lock'
+    Install-LockedDependencies 'backend'
+    Assert-CacheTest ($script:calls.Count -eq 1) 'Lockfile changes must reinstall'
+    $script:calls.Clear()
+    $script:invalidDependencies = $true
+    Install-LockedDependencies 'backend'
+    Assert-CacheTest ($script:calls.Count -eq 1) 'Missing installed package must reinstall'
+    $script:invalidDependencies = $false
+    $script:calls.Clear()
+    Remove-Item -LiteralPath (Join-Path $backendDirectory 'node_modules/.package-lock.json')
+    Install-LockedDependencies 'backend'
+    Assert-CacheTest ($script:calls.Count -eq 1) 'Missing installed lock must reinstall'
+    $script:calls.Clear()
+    $Rebuild = $true
+    Install-LockedDependencies 'backend'
+    Assert-CacheTest ($script:calls.Count -eq 1) 'Rebuild must force npm ci too'
+    $Rebuild = $false
+    $script:failCommand = 'ci'
+    Set-Content -LiteralPath (Join-Path $backendDirectory 'package-lock.json') 'new-failing-lock'
+    $failed = $false
+    try { Install-LockedDependencies 'backend' } catch { $failed = $true }
+    Assert-CacheTest $failed 'Failed install must abort'
+    Assert-CacheTest ($null -eq (Read-BuildCache 'backend-dependencies')) 'Failed install must not retain success proof'
+    $script:failCommand = ''
+  } finally { Pop-Location }
   Write-BuildCache 'image' @{ image = $image }
   Assert-CacheTest ((Get-ReusableBackendImage) -eq $image) 'Available immutable image must be reusable'
   $script:remoteAvailable = $false
@@ -113,6 +196,11 @@ try {
   & (Get-BuildStage 'Create clean backend source snapshot')
   Assert-CacheTest ($null -eq $script:ReleaseDirectory) 'An available image must skip source packaging'
   Assert-CacheTest ($script:ReusableBackendImage -eq $image) 'Source stage must select the verified image'
+  $script:mockCommit = 'mid-build-change'
+  $failed = $false
+  try { Assert-BuildInputsUnchanged } catch { $failed = $true }
+  Assert-CacheTest $failed 'Commit changes during a run must still abort despite component cache reuse'
+  $script:mockCommit = 'commit-a'
   $Rebuild = $true
   Assert-CacheTest (!(Test-CachedBuild 'backend' $backendOutput)) 'Rebuild must bypass local output cache'
   Assert-CacheTest ($null -eq (Get-ReusableBackendImage)) 'Rebuild must bypass remote image cache'
@@ -139,6 +227,7 @@ try {
   Assert-CacheTest $failed 'Failed backend tests must abort the stage'
   Assert-CacheTest ($null -eq (Read-BuildCache 'backend')) 'Failed backend stage must not be cached as complete'
   Assert-CacheTest ($null -eq (Read-BuildCache 'image')) 'Failed backend rebuild must invalidate its old image'
+  Set-Content -LiteralPath (Join-Path $frontendOutput 'index.html') 'modified before failed rebuild'
   $script:failCommand = 'run'
   $failed = $false
   try { & $frontendStage } catch { $failed = $true }
