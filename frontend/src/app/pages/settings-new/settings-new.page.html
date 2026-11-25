@@ -154,7 +154,9 @@
                   <p>פרטי חשבון הבנק ימולאו אוטומטית בחשבונות עסקה ובחשבוניות מס של העסק.</p>
                   <div class="business-fields">
                     @for (field of transferFields; track field.key) {
-                      <app-new-settings-field [group]="transferGroup(group)" [field]="field" [readonly]="!editing" />
+                      <app-new-settings-field [group]="transferGroup(group)"
+                        [field]="field.key === 'bank' ? transferBankField(group) : field"
+                        [disabled]="savingBusinessId() === biz?.id" [readonly]="!editing" />
                     }
                   </div>
                   @if (editing && transferGroup(group).invalid) {

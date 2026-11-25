@@ -27,3 +27,6 @@ Feature commit recorded in Git history; task file intentionally does not self-em
 
 ## Authorized DEV SQL follow-up
 2026-11-25: Elazar explicitly requested SQL execution. Applied docs/features/business-bank-defaults.sql to keepintax-dev only. Verified business.transferDetails is nullable JSON; command exit 0. Main integration and push remain unapproved.
+
+## Bank selector and preview repair
+Bank selection uses the existing application select/list in both screens. 43 focused frontend tests and production build passed. DEV documents.transfer_details was absent and added after explicit approval. Configured loopback PDF renderer on 8082 was stopped; started it and verified HTTP 200 + synthetic PDF through the backend client. See ../../features/business-bank-defaults.md for exact commands, results and limits. Main/push remain unapproved.

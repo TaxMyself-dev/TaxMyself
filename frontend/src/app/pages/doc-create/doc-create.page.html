@@ -553,9 +553,15 @@
       </div>
       <div class="user-details-section">
         @for (field of transferDetailsFields; track field.key) {
+        @if (field.key === 'bank') {
+        <app-input-select controlName="bank" labelText="בנק" ariaLabel="בנק להעברת תשלום" placeholder="בחר בנק"
+          [parentForm]="transferDetailsForm" [items]="transferBankOptions()" [filter]="true"
+          [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-select>
+        } @else {
         <app-input-text [controlName]="field.key" [labelText]="field.label" [placeholder]="field.label"
           [parentForm]="transferDetailsForm" [type]="'text'" [errorText]="'נא למלא ' + field.label + ' תקין'"
           [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-text>
+        }
         }
       </div>
       @if (!transferDetailsValid()) {

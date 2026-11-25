@@ -120,3 +120,9 @@ draft snapshots take precedence. Before issuance, new/changed/cleared defaults
 require an explicit permanent vs document-only vs return-to-edit choice.
 Preview does not save defaults. Existing issued snapshots are unchanged.
 See docs/features/business-bank-defaults.md from repository root.
+
+Bank transfer fields use app-input-select with the existing document bank list.
+Store bank names in transfer snapshots; retain legacy saved values as a visible
+choice until explicitly replaced. Local preview requires the configured PDF
+renderer (currently loopback 8082) as well as backend/frontend. See
+docs/features/business-bank-defaults.md from repository root for repair evidence.

@@ -67,3 +67,54 @@ tax calculation or document rendering contract was added.
 After the implementation commit, Elazar explicitly requested SQL execution.
 Ran the chat-workspace command node apply-business-bank-dev.cjs (exit 0), which reads the approved SQL file, refuses every database except keepintax-dev before connecting, executes the four statements sequentially, and verifies information_schema.COLUMNS.
 Result at 10:35 Israel time: business.transferDetails added; DATA_TYPE=json, IS_NULLABLE=YES. No existing business rows were updated. No production connection, backend boot, main integration or push. Private evidence: chat workspace output/business-bank-defaults/schema-apply.json. The earlier no-application statements above describe the initial implementation checkpoint; this follow-up supersedes them for DEV only.
+
+## Bank selector and local preview/issuance repair — 2026-11-25
+
+### Bank selection
+
+Document transfer instructions and My Businesses payment details now use the
+existing app-input-select and bankOptionsList from document creation. Labels
+include bank name/code; new choices store the human-readable name expected by
+existing PDF snapshots. Historical free text or numeric bank values remain a
+visible saved option until explicitly replaced. No document data is rewritten.
+
+Verified on 1d5ab0df plus this follow-up:
+- `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.business-bank.spec.json --include=src/app/pages/doc-create/doc-create-transfer.spec.ts --include=src/app/pages/settings-new/business-bank-settings.spec.ts --progress=false` — 43 passed, exit 0. Chrome launcher emitted cleanup warnings after test success.
+- `npm run build -- --configuration production` — passed, exit 0. Budget/CommonJS/unused-component warnings remain; not a warning-free build.
+- Temporary real Angular/PrimeNG fixture: 1 passed. Mobile 390px screenshot of the actual settings selector inspected; desktop/320px/short-height dialog regression checks retained. Harness warned about the existing shared input-select disabled binding with reactive forms. No shared input component changed. Screenshots and harness archived in chat output/business-bank-defaults, outside Git.
+
+### Preview and issuance diagnosis
+
+User confirmed the failed actions were preview and issuance, not explicit draft
+saving. Ports 4200/3000 run from this feature worktree. Metadata-only DEV check
+found business.transferDetails present but documents.transfer_details absent.
+After explicit user approval, `node apply-business-bank-dev.cjs --documents`
+in the chat workspace executed docs/features/document-bank-details.sql on
+keepintax-dev and verified transfer_details is nullable JSON. No existing row
+data was changed. The initial combined PowerShell command returned 1 because
+its subsequent listener check found no PDF server; SQL application and its
+post-verification completed successfully (document-schema-apply.json).
+
+Separately, the configured PDF_SERVICE_URL points to loopback HTTP port 8082,
+but no server listened there. This directly prevents preview PDF rendering.
+Installed independent pdf-service dependencies (`npm ci --no-audit --no-fund`)
+and compiled its existing template (`npm run build`), both exit 0. Host Node
+24.13.0 emits the package Node 22 engine warning; the following actual render
+succeeded on this host.
+
+Started existing `node scripts/dev.cjs` hidden with working directory pdf-service,
+bound to 127.0.0.1:8082. PID at repair: 16248. Logs are in the chat workspace
+output/business-bank-defaults/pdf-dev.stdout.log and pdf-dev.stderr.log. Service
+is intentionally left running for user testing; frontend/backend were not restarted.
+For future local sessions the renderer must be started alongside backend/frontend.
+
+Validated health HTTP 200 and an actual backend DocumentPdfClient call to the
+configured loopback service: synthetic preview returned a valid %PDF- file,
+19,504 bytes (pdf-service-dev-check.pdf in chat evidence). No real accounting
+document, signing, email or production request was made. Authenticated end-to-end
+issuance was not executed; user can retry the current form on 4200. Computer Use
+could not inspect the browser because it could not establish the active URL.
+The confirmed schema gap and inactive local renderer were diagnosed independently.
+
+No main integration or push performed. Backend source was unchanged, so its
+previous focused tests/build were reused; this follow-up changes frontend only.

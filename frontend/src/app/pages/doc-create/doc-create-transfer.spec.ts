@@ -1,4 +1,4 @@
-import { sameTransferDetails } from '../../shared/transfer-details';
+import { sameTransferDetails, transferBankOptions } from '../../shared/transfer-details';
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder, FormControl, FormGroup } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -200,4 +200,18 @@ describe('document transfer details form', () => {
     expect(sameTransferDetails(details, {...details, beneficiary:'ישראל-ישראלי'})).toBeFalse();
   });
 
+});
+
+describe('transfer bank choices', () => {
+  it('uses the existing document bank list and stores bank names for PDFs', () => {
+    const options=transferBankOptions();
+    expect(options.length).toBe(8);
+    expect(options).toContain({name:'הפועלים (12)',value:'הפועלים'});
+    expect(options).toContain({name:'יהב (04)',value:'יהב'});
+  });
+  it('preserves historical free-text and numeric values until explicitly changed', () => {
+    expect(transferBankOptions('בנק ישן')[0]).toEqual({name:'בנק ישן (ערך שמור)',value:'בנק ישן'});
+    expect(transferBankOptions('12')[0]).toEqual({name:'הפועלים (12)',value:'12'});
+    expect(transferBankOptions('הפועלים').length).toBe(8);
+  });
 });

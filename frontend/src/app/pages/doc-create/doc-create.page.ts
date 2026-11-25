@@ -1,4 +1,4 @@
-import { TransferDetails, transferFields, allOrNoTransferDetails, sameTransferDetails, sameTransferField } from '../../shared/transfer-details';
+import { TransferDetails, transferFields, allOrNoTransferDetails, sameTransferDetails, sameTransferField, transferBankOptions } from '../../shared/transfer-details';
 import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
@@ -122,6 +122,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
   readonly supportsTransferDetails = computed(() =>
     this.fileSelected() === DocumentType.TRANSACTION_INVOICE || this.fileSelected() === DocumentType.TAX_INVOICE);
   readonly transferDetailsFields = transferFields;
+  transferBankOptions() { return transferBankOptions(this.transferDetailsForm.controls.bank.value); }
   readonly transferDecisionVisible = signal(false);
   readonly savingTransferDefaults = signal(false);
   readonly transferDecisionError = signal('');

@@ -1,3 +1,4 @@
+import { bankOptionsList } from '../pages/doc-create/doc-cerate.enum';
 import { AbstractControl, ValidationErrors } from '@angular/forms';
 
 export interface TransferDetails {
@@ -35,4 +36,15 @@ export function sameTransferField(key: keyof TransferDetails, a: string, b: stri
 export function sameTransferDetails(a: TransferDetails | null | undefined, b: TransferDetails | null | undefined): boolean {
   if (!a || !b) return !a && !b;
   return transferFields.every(({key}) => sameTransferField(key, a[key], b[key]));
+}
+
+/** Store the human-readable bank name, as expected by existing document PDFs.
+ * Retain a legacy saved value until the operator explicitly selects another bank. */
+export function transferBankOptions(current?: string | null): {name:string;value:string}[] {
+  const options = bankOptionsList.map(bank => ({name:`${bank.name} (${bank.value})`,value:String(bank.name)}));
+  if (current && !options.some(option => option.value === current)) {
+    const bank = bankOptionsList.find(bank => bank.value === current);
+    options.unshift({name:bank ? `${bank.name} (${bank.value})` : `${current} (ערך שמור)`,value:current});
+  }
+  return options;
 }
