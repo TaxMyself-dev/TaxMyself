@@ -72,3 +72,25 @@ the expired-trial payment dialog, even when their lifecycle status remains expir
   Only documentation changed after the passing test/build runs.
 - Integration and push remain pending Elazar's separate approvals, including
   personal verification of the current main revision before any push.
+
+
+## Authorized local main integration (2026-11-25)
+
+- Elazar explicitly approved merging into local main in this chat.
+- Preflight: main and feature worktree clean; main a35ec4ab; feature fca25dbb.
+- Effective main local config: frontend 4200, backend .env PORT=3000,
+  frontend API http://localhost:3000/. start-local --print-config reports main
+  defaults; no PORT or NG_PORT process overrides. Feature does not alter configs.
+- git merge --ff-only codex/complimentary-billing-block succeeded: main fca25dbb.
+- git diff --exit-code fca25dbb HEAD passed; exact tested tree reused, with
+  19 passing focused tests and passing production build. No duplicate full run.
+- Current changes after integration are documentation only. Push remains gated
+  on Elazar personally testing current main and explicitly approving push.
+- Cleanup: verified exact feature path, branch codex/complimentary-billing-block,
+  clean status, HEAD equal to main, and no active processes requiring the tree.
+  Ignored inventory contained only backend/.env and frontend build/dependency
+  caches. Backed up backend/.env to the private non-Git directory
+  C:\Users\user\Keepintax\.codex-private-backups\complimentary-billing-block-2026-11-25;
+  verified SHA-256 equality without printing secrets. git worktree remove
+  completed without force; measured removed file bytes: 2,411,109,755 (2.25 GiB).
+  Feature branch and commits preserved. Primary main checkout retained.
