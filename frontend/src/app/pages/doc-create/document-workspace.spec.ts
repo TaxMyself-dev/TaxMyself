@@ -78,6 +78,32 @@ describe('explicit document drafts and workspace coordination', () => {
     page.resetDocFormsAndDrafts = jasmine.createSpy();
     page.confirmationService = {confirm: jasmine.createSpy()};
   });
+  it('opens saved drafts with the selected business in the shared selector and loads its drafts', () => {
+    page.draftFilterForm = new FormGroup({businessNumber: new FormControl('old')});
+    page.gs = {businesses: () => [{businessNumber: 'fallback'}]};
+    Object.defineProperty(page, 'selectedBusinessNumber', {value: 'b1', configurable: true});
+    page.refreshDrafts = jasmine.createSpy();
+    page.openDrafts();
+    expect(page.draftsVisible).toBeTrue();
+    expect(page.draftFilterForm.controls.businessNumber.value).toBe('b1');
+    expect(page.draftBusinessNumber).toBe('b1');
+    expect(page.refreshDrafts).toHaveBeenCalledTimes(1);
+  });
+  it('loads only the newly selected business drafts and discards a late previous response', () => {
+    page.draftsLoading = signal(false);
+    page.draftFilterForm = new FormGroup({businessNumber: new FormControl('b1')});
+    const first = new Subject<any[]>(), second = new Subject<any[]>();
+    page.docCreateService.listDocumentDrafts = jasmine.createSpy().and.returnValues(first, second);
+    page.onDraftBusinessChanged();
+    page.draftFilterForm.controls.businessNumber.setValue('b2');
+    page.onDraftBusinessChanged();
+    second.next([{id: 2}]); second.complete();
+    first.next([{id: 1}]); first.complete();
+    expect(page.docCreateService.listDocumentDrafts.calls.allArgs()).toEqual([['b1'], ['b2']]);
+    expect(page.draftBusinessNumber).toBe('b2');
+    expect(page.draftRows).toEqual([{id: 2}]);
+    expect(page.draftsLoading()).toBeFalse();
+  });
   it('captures business/type and entries still being edited without issuance validation', () => {
     const state = page.captureWorkspace();
     expect(state.businessNumber).toBe('b1');

@@ -1,25 +1,48 @@
 <div class="page-wrapper" [attr.inert]="savingDraft() ? '' : null">
-  <p-dialog header="טיוטות שמורות" [(visible)]="draftsVisible" [modal]="true" [rtl]="true" [style]="{width: 'min(760px, 95vw)'}">
-    <label for="draft-business">עסק</label>
-    <select id="draft-business" [(ngModel)]="draftBusinessNumber" (ngModelChange)="refreshDrafts()">
-      @for (business of businessOptions(); track business.value) {
-        <option [value]="business.value">{{ business.name }}</option>
+  <p-dialog header="טיוטות שמורות" [(visible)]="draftsVisible" [modal]="true" [rtl]="true"
+    styleClass="saved-drafts-dialog" [style]="{width: 'min(760px, 95vw)'}" [draggable]="false">
+    <div class="saved-drafts">
+      <p class="saved-drafts__intro">בחר טיוטה כדי להמשיך מהמקום שבו עצרת.</p>
+      <div class="saved-drafts__filters">
+        <app-input-select [parentForm]="draftFilterForm" [controlName]="'businessNumber'"
+          [labelText]="'עסק'" [ariaLabel]="'בחירת עסק לטיוטות'" [placeholder]="'בחר עסק'"
+          [items]="businessOptions()" [size]="inputsSize.AUTO" [disabled]="draftsLoading()"
+          (onChangeInputSelect)="onDraftBusinessChanged()">
+        </app-input-select>
+        <app-p-button [buttonText]="'רענן'" [icon]="'pi pi-refresh'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="draftsLoading()"
+          (onButtonClicked)="refreshDrafts()">
+        </app-p-button>
+      </div>
+      @if (draftsLoading()) {
+      <div class="saved-drafts__state" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i>טוען טיוטות...</div>
       }
-    </select>
-    <button type="button" (click)="refreshDrafts()" [disabled]="draftsLoading()">רענן</button>
-    @if (draftsLoading()) { <p role="status">טוען טיוטות...</p> }
-    @if (draftError) { <p role="alert">{{ draftError }}</p> }
-    @if (!draftsLoading() && !draftRows.length && !draftError) { <p>אין טיוטות שמורות לעסק זה</p> }
-    <div class="draft-list">
-      @for (draft of draftRows; track draft.id) {
-        <article class="draft-row">
-          <div><strong>{{ getHebrewNameDoc(draft.docType) }}</strong><span>{{ draft.recipientName || 'ללא לקוח' }}</span>
-            @if (draft.amount != null) { <span>סכום: {{ draft.amount | number:'1.2-2' }}</span> }
-            <small>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm' }} · {{ draft.source === 'AGENT' ? 'נוצרה על ידי הסוכן' : 'נוצרה על ידי משתמש' }}</small></div>
-          <button type="button" (click)="openDocumentDraft(draft)" [disabled]="draftsLoading()">המשך עריכה</button>
-          <button type="button" (click)="deleteDocumentDraft(draft)" [disabled]="draftsLoading()">מחק</button>
-        </article>
+      @if (draftError) { <p class="saved-drafts__state saved-drafts__state--error" role="alert">{{ draftError }}</p> }
+      @if (!draftsLoading() && !draftRows.length && !draftError) {
+      <div class="saved-drafts__state"><i class="pi pi-folder-open" aria-hidden="true"></i><span>אין טיוטות שמורות לעסק זה</span></div>
       }
+      <div class="draft-list">
+        @for (draft of draftRows; track draft.id) {
+          <article class="saved-draft">
+            <div class="saved-draft__details">
+              <div class="saved-draft__heading">
+                <strong>{{ draft.recipientName || 'ללא לקוח' }}</strong>
+                <span class="saved-draft__type">{{ getHebrewNameDoc(draft.docType) }}</span>
+              </div>
+              @if (draft.amount != null) { <span class="saved-draft__amount">סכום: {{ draft.amount | number:'1.2-2' }}</span> }
+              <small class="saved-draft__meta"><span dir="ltr">{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm' }}</span><span aria-hidden="true">·</span><span>{{ draft.source === 'AGENT' ? 'נוצרה על ידי הסוכן' : 'נוצרה על ידי משתמש' }}</span></small>
+            </div>
+            <div class="saved-draft__actions">
+              <app-p-button [buttonText]="'המשך עריכה'" [buttonSize]="buttonSize.AUTO"
+                [buttonColor]="buttonColor.BLACK" [disabled]="draftsLoading()"
+                (onButtonClicked)="openDocumentDraft(draft)"></app-p-button>
+              <app-p-button [buttonText]="'מחק'" [icon]="'pi pi-trash'" [buttonSize]="buttonSize.AUTO"
+                [buttonColor]="buttonColor.TRANSPARET" [disabled]="draftsLoading()"
+                (onButtonClicked)="deleteDocumentDraft(draft)"></app-p-button>
+            </div>
+          </article>
+        }
+      </div>
     </div>
   </p-dialog>
 

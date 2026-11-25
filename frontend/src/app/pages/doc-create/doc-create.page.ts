@@ -123,6 +123,9 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   draftsLoading = signal(false);
   draftRows: any[] = [];
   draftBusinessNumber = '';
+  readonly draftFilterForm = new FormGroup({
+    businessNumber: new FormControl('', { nonNullable: true }),
+  });
   draftError = '';
   draftConflict = false;
   private gs = inject(GenericService);
@@ -630,6 +633,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     if (this.documentRequestBusy()) return;
     this.draftsVisible = true;
     this.draftBusinessNumber = this.selectedBusinessNumber || this.gs.businesses()[0]?.businessNumber || '';
+    this.draftFilterForm.controls.businessNumber.setValue(this.draftBusinessNumber);
+    this.refreshDrafts();
+  }
+
+  onDraftBusinessChanged(): void {
+    this.draftBusinessNumber = this.draftFilterForm.controls.businessNumber.value;
     this.refreshDrafts();
   }
 

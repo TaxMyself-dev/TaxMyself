@@ -664,11 +664,48 @@
 
 .transfer-details-section [role="alert"] { color: red; }
 
-.draft-row button { border:1px solid #d8dce3; border-radius:8px; padding:9px 14px; background:white; color:#202632; cursor:pointer; }
-.draft-row button:disabled { opacity:.5; cursor:default; }
-.draft-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid #e5e7eb; padding:14px 0; }
-.draft-row > div { flex:1; min-width:160px; display:flex; flex-direction:column; gap:4px; }
-.draft-row small { color:#626b79; }
+// Saved drafts use the application's shared input and button components.
+.saved-drafts { direction: rtl; color: #363636; }
+.saved-drafts__intro { margin: 0 0 24px; color: #808080; }
+.saved-drafts__filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #ebebeb;
+}
+.saved-drafts__filters app-input-select { flex: 1; min-width: 0; }
+.saved-drafts__state {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 120px;
+  margin: 0;
+  color: #808080;
+  text-align: center;
+}
+.saved-drafts__state--error { color: #b91c1c; }
+.saved-draft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 24px 0;
+  border-bottom: 1px solid #ebebeb;
+}
+.saved-draft:last-child { border-bottom: 0; padding-bottom: 8px; }
+.saved-draft__details { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 10px; }
+.saved-draft__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.saved-draft__heading strong { font-size: 18px; overflow-wrap: anywhere; }
+.saved-draft__type { background: #f5f5f5; border-radius: 30px; padding: 4px 12px; font-size: 14px; }
+.saved-draft__amount { font-size: 16px; }
+.saved-draft__meta { display: flex; flex-wrap: wrap; gap: 6px; color: #808080; font-size: 13px; }
+.saved-draft__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+:host ::ng-deep .saved-drafts-dialog .p-dialog-content { padding-top: 0; }
+:host ::ng-deep .saved-drafts__filters .p-select.auto { width: 100%; min-width: 0; }
+:host ::ng-deep .saved-drafts__filters .p-select-label { min-width: 0; }
 
 // Option 2: document actions on the left, saved drafts and clear on the right.
 .page-wrapper {

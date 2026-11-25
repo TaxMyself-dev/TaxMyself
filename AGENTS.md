@@ -1,5 +1,18 @@
 # Keepintax — AGENTS.md
 
+## Reuse application UI components (all frontend work)
+
+- Always use the existing application UI components for buttons, inputs, selects,
+  date fields, dialogs and other controls. Inspect matching implementations first
+  (for example app-p-button, app-input-text and app-input-select) and reuse their
+  supported variants, sizes, loading/disabled states and accessibility behavior.
+- Do not introduce native controls or duplicate their styling when an application
+  component already provides the required control. Prefer composing existing
+  components; extend a shared component only when the approved task requires it.
+- Keep page-local CSS for layout and spacing. Preserve the shared controls' visual
+  language rather than rebuilding their appearance for each screen.
+
+
 ## Required local port check before main integration
 
 - Before any merge, cherry-pick, rebase, fast-forward or other feature integration
