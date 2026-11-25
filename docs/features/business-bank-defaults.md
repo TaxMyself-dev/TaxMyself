@@ -61,3 +61,9 @@ tax calculation or document rendering contract was added.
 - No repository-wide tests, live database persistence, real-device check or manual main verification were executed. Focused behavior/service/settings coverage and both builds were selected for this backend + component/state change.
 
 - Final static checks: `git diff --check` passed; chat-workspace `verify-business-bank-docs.py` checked relative Markdown links in changed docs. No repository-provided Markdown checker was found.
+
+## Authorized DEV schema application — 2026-11-25
+
+After the implementation commit, Elazar explicitly requested SQL execution.
+Ran the chat-workspace command node apply-business-bank-dev.cjs (exit 0), which reads the approved SQL file, refuses every database except keepintax-dev before connecting, executes the four statements sequentially, and verifies information_schema.COLUMNS.
+Result at 10:35 Israel time: business.transferDetails added; DATA_TYPE=json, IS_NULLABLE=YES. No existing business rows were updated. No production connection, backend boot, main integration or push. Private evidence: chat workspace output/business-bank-defaults/schema-apply.json. The earlier no-application statements above describe the initial implementation checkpoint; this follow-up supersedes them for DEV only.

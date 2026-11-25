@@ -24,3 +24,6 @@ no horizontal overflow; actions reachable by scrolling. No full authenticated E2
 Exact commands, warnings, skips and impacts: ../../features/business-bank-defaults.md.
 No main integration, push, database application or production access performed.
 Feature commit recorded in Git history; task file intentionally does not self-embed its hash.
+
+## Authorized DEV SQL follow-up
+2026-11-25: Elazar explicitly requested SQL execution. Applied docs/features/business-bank-defaults.sql to keepintax-dev only. Verified business.transferDetails is nullable JSON; command exit 0. Main integration and push remain unapproved.
