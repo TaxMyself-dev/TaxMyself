@@ -656,7 +656,7 @@ try {
     Clear-CachedBuild 'backend'
     Push-Location $backendDirectory
     try {
-      Invoke-Native $script:NpmCommand @('ci')
+      Install-LockedDependencies 'backend'
       if ($SkipLocalTests) {
         Write-Output 'Skipping backend Jest suite by explicit operator request'
       } else {
@@ -679,7 +679,7 @@ try {
     Clear-CachedBuild 'frontend'
     Push-Location $frontendDirectory
     try {
-      Invoke-Native $script:NpmCommand @('ci')
+      Install-LockedDependencies 'frontend'
       Invoke-Native $script:NpmCommand @('run', 'build', '--', '--configuration', 'production')
       if (!(Test-Path -LiteralPath (Join-Path $frontendDirectory 'dist/app/index.html'))) {
         throw 'Frontend production build did not create dist/app/index.html'
@@ -694,7 +694,7 @@ try {
   Invoke-Stage 'Smoke dependencies and local configuration tests' {
     Push-Location $smokeDirectory
     try {
-      Invoke-Native $script:NpmCommand @('ci')
+      Install-LockedDependencies 'smoke-tests'
       if ($SkipLocalTests) {
         Write-Output 'Skipping smoke configuration unit tests by explicit operator request'
       } else {
