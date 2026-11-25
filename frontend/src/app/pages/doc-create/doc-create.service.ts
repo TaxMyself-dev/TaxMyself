@@ -11,6 +11,22 @@ import { IClient } from './doc-create.interface';
 })
 export class DocCreateService {
 
+  createDocumentDraft(body: any): Observable<any> {
+    return this.http.post<any>(`${environment.apiUrl}documents/drafts`, body);
+  }
+  updateDocumentDraft(id: number, body: any): Observable<any> {
+    return this.http.patch<any>(`${environment.apiUrl}documents/drafts/${id}`, body);
+  }
+  listDocumentDrafts(businessNumber: string): Observable<any[]> {
+    return this.http.get<any[]>(`${environment.apiUrl}documents/drafts`, {params: {businessNumber}});
+  }
+  getDocumentDraft(id: number, businessNumber: string): Observable<any> {
+    return this.http.get<any>(`${environment.apiUrl}documents/drafts/${id}`, {params: {businessNumber}});
+  }
+  removeDocumentDraft(id: number, businessNumber: string, version: number): Observable<any> {
+    return this.http.delete(`${environment.apiUrl}documents/drafts/${id}`, {params: {businessNumber, version}});
+  }
+
   token: string;
 
 

@@ -1,3 +1,4 @@
+import { DocumentDraftsService } from './document-drafts.service';
 import { normalizeTransferDetails } from './transfer-details';
 import { EmailIntakeStore, EmailWork } from '../email-intake/email-intake.store';
 import { EmailRoutingService } from '../email-intake/email-routing.service';
@@ -230,6 +231,7 @@ export class DocumentsService {
     @Optional() private readonly analysisQueue?: DocumentAiStore,
     @Optional() private readonly queuedMatching?: MatchingService,
     @Optional() private readonly emailRouting?: EmailRoutingService,
+    @Optional() private readonly drafts?: DocumentDraftsService,
   ) { }
 
   isIncrement: boolean = false;
@@ -1195,6 +1197,7 @@ export class DocumentsService {
       docData: transformedDocData,
       linesData: transformedLinesData,
       paymentData: transformedPaymentData,
+      ...(dto.draftId !== undefined ? {draftId: dto.draftId, draftVersion: dto.draftVersion} : {}),
     };
   }
 
@@ -1223,6 +1226,12 @@ export class DocumentsService {
     pdfTimings.mark('DB_CONNECT_BEGIN');
 
     try {
+
+      // Lock this exact draft before counters; rollback preserves it on any issuance failure.
+      const workingDraft = data.draftId !== undefined
+        ? await this.drafts.lockForIssuance(queryRunner.manager, userId, data.docData.issuerBusinessNumber,
+            data.draftId, data.draftVersion, data.docData.docType)
+        : null;
 
       // 1. Increment general index (use manager for DB operation)
       const updatedGeneralIndex = await this.incrementGeneralIndex(userId, data.docData.issuerBusinessNumber, queryRunner.manager);
@@ -1477,6 +1486,7 @@ ${finalOwnerName}`;
       }
 
       pdfTimings.mark('OPTIONAL_EMAIL');
+      if (workingDraft) await this.drafts.consume(queryRunner.manager, workingDraft, newDoc.id);
       // ✅ All good – commit the transaction
       await queryRunner.commitTransaction();
       pdfTimings.mark('COMMIT');

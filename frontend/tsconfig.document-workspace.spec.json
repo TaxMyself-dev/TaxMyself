@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.spec.json","compilerOptions":{"skipLibCheck":true,"types":["jasmine","node"]},"include":["src/app/pages/doc-create/document-workspace.spec.ts","src/app/pages/doc-create/doc-create-request.spec.ts","src/**/*.d.ts"]}

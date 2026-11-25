@@ -1,3 +1,6 @@
+import { DocumentDraft } from './document-draft.entity';
+import { DocumentDraftsService } from './document-drafts.service';
+import { DocumentDraftsController } from './document-drafts.controller';
 import { DocumentSchedulerController } from '../document-ai/document-ai-scheduler.controller';
 import { DocumentSchedulerGuard } from '../document-ai/document-ai-scheduler.guard';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
@@ -62,13 +65,13 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     ProtectedPdfModule,
     EmailIntakeModule,
     IdentityImagesModule,
-    TypeOrmModule.forFeature([SettingDocuments, Documents, Expense, Transactions, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
+    TypeOrmModule.forFeature([SettingDocuments, Documents, DocumentDraft, Expense, Transactions, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
     MailModule,
     GoogleDriveModule,
     forwardRef(() => UsersModule),
     forwardRef(() => BillingModule),
   ],
-  controllers: [DocumentsController, DocumentSchedulerController],
+  controllers: [DocumentDraftsController, DocumentsController, DocumentSchedulerController],
   providers: [
     AnthropicDocumentProvider,
     {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider)=>[provider],inject:[AnthropicDocumentProvider]},
@@ -80,6 +83,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     DocumentPdfRenderer,
     FillFasterSigner,
     DocumentsService,
+    DocumentDraftsService,
     SharedService,
     FxRateService,
     BookkeepingService,
@@ -92,6 +96,6 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     DocumentPairingService,
     InboxOcrCronService,
   ],
-  exports: [DocumentsService, DocumentPairingService], // The provider client is private to queued workers.
+  exports: [DocumentsService, DocumentDraftsService, DocumentPairingService], // The provider client is private to queued workers.
 })
 export class DocumentsModule {}

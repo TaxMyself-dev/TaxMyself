@@ -1,4 +1,35 @@
-<div class="page-wrapper">
+<div class="page-wrapper" [attr.inert]="savingDraft() ? '' : null">
+  <div class="draft-toolbar" aria-label="פעולות טיוטה">
+    <button type="button" (click)="saveDocumentDraft()" [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value">{{ savingDraft() ? 'שומר...' : 'שמור כטיוטה' }}</button>
+    @if (draftConflict) {
+      <button type="button" (click)="saveAsSeparateDraft()" [disabled]="documentRequestBusy()">שמור כטיוטה נפרדת</button>
+    }
+    <button type="button" (click)="openDrafts()" [disabled]="documentRequestBusy()">טיוטות שמורות</button>
+    <button type="button" (click)="clearDocument()" [disabled]="documentRequestBusy()">נקה</button>
+  </div>
+  <p-dialog header="טיוטות שמורות" [(visible)]="draftsVisible" [modal]="true" [rtl]="true" [style]="{width: 'min(760px, 95vw)'}">
+    <label for="draft-business">עסק</label>
+    <select id="draft-business" [(ngModel)]="draftBusinessNumber" (ngModelChange)="refreshDrafts()">
+      @for (business of businessOptions(); track business.value) {
+        <option [value]="business.value">{{ business.name }}</option>
+      }
+    </select>
+    <button type="button" (click)="refreshDrafts()" [disabled]="draftsLoading()">רענן</button>
+    @if (draftsLoading()) { <p role="status">טוען טיוטות...</p> }
+    @if (draftError) { <p role="alert">{{ draftError }}</p> }
+    @if (!draftsLoading() && !draftRows.length && !draftError) { <p>אין טיוטות שמורות לעסק זה</p> }
+    <div class="draft-list">
+      @for (draft of draftRows; track draft.id) {
+        <article class="draft-row">
+          <div><strong>{{ getHebrewNameDoc(draft.docType) }}</strong><span>{{ draft.recipientName || 'ללא לקוח' }}</span>
+            @if (draft.amount != null) { <span>סכום: {{ draft.amount | number:'1.2-2' }}</span> }
+            <small>{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm' }} · {{ draft.source === 'AGENT' ? 'נוצרה על ידי הסוכן' : 'נוצרה על ידי משתמש' }}</small></div>
+          <button type="button" (click)="openDocumentDraft(draft)" [disabled]="draftsLoading()">המשך עריכה</button>
+          <button type="button" (click)="deleteDocumentDraft(draft)" [disabled]="draftsLoading()">מחק</button>
+        </article>
+      }
+    </div>
+  </p-dialog>
 
   @if (isInitial) {
   <p-dialog header="הגדרת מספור" [(visible)]="showInitialIndexDialog" [modal]="true" [rtl]="true"

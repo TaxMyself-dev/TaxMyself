@@ -692,3 +692,11 @@
 .transfer-details-section p { margin: 1rem 0; }
 
 .transfer-details-section [role="alert"] { color: red; }
+
+.draft-toolbar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+.draft-toolbar button, .draft-row button { border:1px solid #d8dce3; border-radius:8px; padding:9px 14px; background:white; color:#202632; cursor:pointer; }
+.draft-toolbar button:first-child { background:#202632; color:white; }
+.draft-toolbar button:disabled, .draft-row button:disabled { opacity:.5; cursor:default; }
+.draft-row { display:flex; align-items:center; flex-wrap:wrap; gap:10px; border-bottom:1px solid #e5e7eb; padding:14px 0; }
+.draft-row > div { flex:1; min-width:160px; display:flex; flex-direction:column; gap:4px; }
+.draft-row small { color:#626b79; }

@@ -180,3 +180,7 @@ and pending-allocation finalization retain the snapshot. Business/type/reset
 changes clear the frontend form. PDF output escapes values and isolates account
 and branch identifiers LTR. Apply the additive nullable JSON column SQL before
 boot/deployment; see `docs/features/document-bank-details.md` from repository root.
+
+## Explicit saved drafts (2026-11-25)
+
+DocumentDraftsService/Controller use a separate document_draft table for partial, multiple drafts. All operations verify effective-user business ownership; writes use existing DOCUMENTS_WRITE authority. Updates and deletes require the exact version. create-doc accepts paired draftId/draftVersion, locks before counters and consumes the exact source within the same transaction, including PENDING_ALLOCATION. Rollback preserves the source draft. Official identities are never saved in mutable draft payloads. The exported service is the future agent boundary; no agent tools are implemented. Apply docs/features/document-drafts.sql manually before boot; no DB writes are part of code verification. See docs/features/document-drafts.md.

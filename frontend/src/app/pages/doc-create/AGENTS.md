@@ -112,3 +112,25 @@ and pending-allocation finalization retain the snapshot. Business/type/reset
 changes clear the frontend form. PDF output escapes values and isolates account
 and branch identifiers LTR. Apply the additive nullable JSON column SQL before
 boot/deployment; see `docs/features/document-bank-details.md` from repository root.
+
+
+## Partial workspace and explicit drafts
+
+The tab-local DocumentWorkspaceStore preserves business/type selection, partial
+forms, uncommitted item/payment inputs, expanded fields and editing positions.
+Snapshots are keyed by authenticated actor and effective owner, and logout clears
+the namespace. Restore uses currently available businesses and fresh server indexes;
+it does not trust saved official numbering/allocation. Explicit Save as Draft clears
+the whole page only on successful server confirmation. Clear asks for confirmation
+and resets all choices without deleting any server draft. A committed pending
+allocation also clears the mutable workspace to prevent a second issuance.
+
+Durable drafts use /documents/drafts with id/version. Opening replaces work only
+after explicit confirmation. Conflict responses preserve the local work and expose
+Save as Separate Draft. The agent is unchanged; its future adapter can use the
+shared backend contract in docs/features/document-drafts.md from repository root.
+
+Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
+--ts-config=tsconfig.document-workspace.spec.json
+--include=src/app/pages/doc-create/document-workspace.spec.ts
+--include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false.

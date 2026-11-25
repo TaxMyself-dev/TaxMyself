@@ -243,6 +243,7 @@ describe('voluntary SHAAM allocation', () => {
     page.selectedBusinessNumber = '';
     page.fileSelected = () => DocumentType.TAX_INVOICE;
     page.requestAllocationForPersistedDocument = jasmine.createSpy();
+    page.resetDocFormsAndDrafts = jasmine.createSpy();
 
     page.createPendingAllocationDoc({requestAllocation: true});
 

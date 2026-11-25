@@ -1,3 +1,4 @@
+import { DocumentDraft } from './documents/document-draft.entity';
 import { assertDevCompletionEnvironment, devCompletionScheduleOptions } from './billing/domain/dev-completion-mode';
 import { Module, Logger } from '@nestjs/common';
 import { FeezbackLifecycle } from './feezback/lifecycle/feezback-lifecycle.entity';
@@ -182,7 +183,7 @@ new Logger('Bootstrap').log(
         SlimTransaction, FullTransactionCache, UserTransactionCacheState, UserSyncState, UserSourceSyncState,
         Bill, Source,
         DefaultCategory, DefaultSubCategory, UserCategory, UserSubCategory, Delegation, SettingDocuments,
-        Clients, Documents, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
+        Clients, Documents, DocumentDraft, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
         AccountingSection, AccountCodeMigration, Category, SubCategory,
         FeezbackLifecycle, FeezbackWebhookEvent, UserModuleSubscription, AccountantTask, AnnualReport, AnnualReportFile, ReportWorkflow,
         FxRate,
