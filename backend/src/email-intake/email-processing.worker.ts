@@ -1,3 +1,4 @@
+import { writeEmailWorkAudit } from './email-work-audit';
 import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
 import { Injectable, Logger } from '@nestjs/common';
@@ -57,8 +58,8 @@ export class EmailProcessingWorker {
               const group = queue.shift();
               for (const work of group) {
                 if (Date.now() >= deadline) break;
-                await this.runOne(work).catch(() =>
-                  this.logger.warn('Gmail processing retained for retry'),
+                await this.runOne(work).catch((error) =>
+                  this.recordFailure(work, undefined, 'worker_cleanup', error),
                 );
               }
             }
@@ -69,7 +70,7 @@ export class EmailProcessingWorker {
                   'gmail-durable-slot:' + slot,
                 ]);
             } finally {
-              await runner.release();
+              await runner.release().catch(error=>{throw new EmailWorkStageError('release_worker_connection',error)});
             }
           }
         }),
@@ -78,26 +79,58 @@ export class EmailProcessingWorker {
       this.running = false;
     }
   }
+  private runtime() {
+    return {
+      pid: process.pid,
+      workerHash: createHash('sha256')
+        .update(this.runOne.toString() + this.recordFailure.toString())
+        .digest('hex')
+        .slice(0, 16),
+    };
+  }
+  async onModuleInit() {
+    const event = {
+      event: 'email.work.runtime',
+      at: new Date().toISOString(),
+      ...this.runtime(),
+    };
+    this.logger.warn(JSON.stringify(event));
+    await this.audit(event);
+  }
+  private async audit(record: Record<string, unknown>) {
+    try {
+      await writeEmailWorkAudit(record);
+    } catch (error) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'email.work.audit_failed',
+          ...emailWorkFailure({ id: null }, 'save_local_audit', error),
+          ...this.runtime(),
+        }),
+      );
+    }
+  }
   private async recordFailure(
     work: EmailWork,
     token: string | undefined,
     stage: string,
     error: unknown,
   ) {
-    const failure = emailWorkFailure(work, stage, error);
-    this.logger.warn(
-      JSON.stringify({ event: 'email.work.failure', ...failure }),
-    );
+    const failure = emailWorkFailure(work, stage, error),
+      event = { event: 'email.work.failure', ...failure, ...this.runtime() };
+    this.logger.warn(JSON.stringify(event));
+    await this.audit(event);
     if (!token) return;
     try {
       await this.store.recordWorkFailure(work, token, failure);
     } catch (storageError) {
-      this.logger.warn(
-        JSON.stringify({
-          event: 'email.work.failure_persistence_failed',
-          ...emailWorkFailure(work, 'save_failure_diagnostic', storageError),
-        }),
-      );
+      const persistence = {
+        event: 'email.work.failure_persistence_failed',
+        ...emailWorkFailure(work, 'save_failure_diagnostic', storageError),
+        ...this.runtime(),
+      };
+      this.logger.warn(JSON.stringify(persistence));
+      await this.audit(persistence);
     }
   }
   async runOne(work: EmailWork) {
@@ -256,27 +289,39 @@ export class EmailProcessingWorker {
           email_next_at: new Date(Date.now() + 60000),
           email_attempts: (work.email_attempts || 0) + 1,
           email_error_code: 'WORK_RETRY',
-        });
+        }).catch(error=>{throw new EmailWorkStageError('save_retry_state',error)});
     } finally {
       try {
         if (token)
-          await this.store.query(
-            'UPDATE imported_documents SET email_lease_token=NULL,email_lease_expires_at=NULL WHERE id=? AND email_lease_token=?',
-            [work.id, token],
-          );
+          await this.store
+            .query(
+              'UPDATE imported_documents SET email_lease_token=NULL,email_lease_expires_at=NULL WHERE id=? AND email_lease_token=?',
+              [work.id, token],
+            )
+            .catch((error) => {
+              throw new EmailWorkStageError('release_work_lease', error);
+            });
       } finally {
         try {
-          if (locked) await runner.query('SELECT RELEASE_LOCK(?)', [lock]);
+          if (locked)
+            await runner
+              .query('SELECT RELEASE_LOCK(?)', [lock])
+              .catch((error) => {
+                throw new EmailWorkStageError('release_business_lock', error);
+              });
         } finally {
-          await runner.release();
+          await runner.release().catch(error=>{throw new EmailWorkStageError('release_worker_connection',error)});
         }
       }
       if (work.email_run_id) {
         const runs = await this.store.query(
           'SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?',
           [work.email_run_id, work.firebase_id],
-        );
-        if (runs[0]) await this.store.refreshRun(runs[0]);
+        ).catch(error=>{throw new EmailWorkStageError('read_run_summary',error)});
+        if (runs[0])
+          await this.store.refreshRun(runs[0]).catch((error) => {
+            throw new EmailWorkStageError('refresh_run_summary', error);
+          });
       }
     }
   }

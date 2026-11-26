@@ -298,3 +298,12 @@ it('does not treat string zero in the derived completion flag as finished',async
  const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:null,run_work_finished:'0'}];
  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'file'}])).toEqual([]);
 });
+
+it('does not silently accept a zero-row diagnostic write',async()=>{
+ const store=new EmailIntakeStore({query:async()=>({affectedRows:0})} as any);
+ await expect(store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'b'} as any,'lost-lease',{} as any)).rejects.toMatchObject({code:'WORK_DIAGNOSTIC_NOT_SAVED'});
+});
+
+it('rejects a diagnostic write without an affected-row acknowledgment',async()=>{
+ const store=new EmailIntakeStore({query:async()=>({})} as any);await expect(store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'b'} as any,'lease',{} as any)).rejects.toMatchObject({code:'WORK_DIAGNOSTIC_NOT_SAVED'});
+});

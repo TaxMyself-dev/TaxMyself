@@ -426,3 +426,38 @@ read-only derivation instead. No data repair, deletion, extra retry, paid AI,
 schema change, main integration or push.
 
 Final frontend result: 12/12 passed. Both package builds exited 0.
+
+
+## 2026-11-26 — missing retry diagnostics: independent audit and cleanup capture
+
+Inspected app terminal connector (no attached terminal), local app logs, narrow
+read-only app log storage searches and owner-scoped MySQL error history; none
+retained the original failure. Temporary loopback-only runtime inspection read
+loaded worker/store fingerprints: updated worker and recordWorkFailure method
+were loaded. Inspector closed with the subsequent watch reload; no public debug
+listener was enabled. No claim that a specific historical SQL/Drive cause was
+recovered.
+
+Found diagnostic gaps: zero affected rows silently counted as success, and
+errors escaping retry-state/cleanup/summary work ended in a generic tick warning.
+Fix: explicit zero/missing-row-ack error; independent serialized bounded local
+JSONL; original and persistence error events saved independently; startup PID +
+code fingerprint; escaped stage/cause capture. Existing DB/source history,
+leases/retries/deletion authorization and AI dispatch unchanged. New audit file
+observed in live app with runtime fingerprints. No schema or settings added.
+
+Final backend command: npm test -- --runInBand --runTestsByPath
+src/email-intake/email-work-audit.spec.ts
+src/email-intake/email-work-failure.spec.ts
+src/email-intake/email-processing.spec.ts
+src/email-intake/email-intake.store.spec.ts
+src/email-intake/document-retry.policy.spec.ts
+--globals '{"ts-jest":{"isolatedModules":true}}': 5 suites / 101 passed.
+Backend npm run build passed. Frontend unchanged for this task, checks not rerun.
+No model invocation, real retry, document deletion, source outcome repair or push.
+
+Automatic approval review rejected a live debugger invocation of the real worker
+even with intended rollback: separate connections/external actions were not
+fully controlled, so Drive/provider side effects could occur. The command was
+not executed or bypassed. Actual processing root cause remains unproven without
+a new explicitly approved real attempt.

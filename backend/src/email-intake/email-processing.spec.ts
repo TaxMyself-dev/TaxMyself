@@ -1,3 +1,5 @@
+import { writeEmailWorkAudit } from './email-work-audit';
+jest.mock('./email-work-audit',()=>({writeEmailWorkAudit:jest.fn().mockResolvedValue(undefined)}));
 import { createHash } from 'crypto';
 import { EmailProcessingWorker } from './email-processing.worker';
 import { EmailIntakeStore } from './email-intake.store';
@@ -282,4 +284,31 @@ describe('preserved processing failure diagnostics',()=>{
   const update=t.store.query.mock.calls.find(([sql])=>sql.startsWith('UPDATE email_import_items'));
   expect(update[0]).toContain('processingFailureHistory');expect(update[0]).not.toContain('SET source_metadata_json=NULL');expect(t.work.email_work_state).toBe('DELETED');
  });
+});
+
+describe('independent diagnostic fallback',()=>{
+ it('writes the original failure and failed persistence to the audit independently',async()=>{
+  const t=subject();(writeEmailWorkAudit as jest.Mock).mockClear();t.documents.queueEmailWork.mockRejectedValue(Object.assign(new Error('private payload'),{code:'ETIMEDOUT'}));t.store.recordWorkFailure.mockRejectedValue(Object.assign(new Error('Diagnostic source or lease missing'),{code:'WORK_DIAGNOSTIC_NOT_SAVED'}));
+  await t.worker.runOne(t.work);const events=(writeEmailWorkAudit as jest.Mock).mock.calls.map(([r])=>r);
+  expect(events).toEqual(expect.arrayContaining([expect.objectContaining({event:'email.work.failure',stage:'queue_analysis',pid:process.pid}),expect.objectContaining({event:'email.work.failure_persistence_failed'})]));expect(JSON.stringify(events)).toContain('ETIMEDOUT');expect(JSON.stringify(events)).not.toContain('private payload');
+ });
+ it('emits a startup fingerprint so the loaded worker version is observable',async()=>{
+  const t=subject();(writeEmailWorkAudit as jest.Mock).mockClear();await t.worker.onModuleInit();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.runtime',pid:process.pid,workerHash:expect.stringMatching(/^[a-f0-9]{16}$/)}));
+ });
+});
+
+it('captures cleanup exceptions escaping runOne instead of logging a generic warning',async()=>{
+ const t=subject();t.store.dueWork=async()=>[t.work];(writeEmailWorkAudit as jest.Mock).mockClear();
+ jest.spyOn(t.worker,'runOne').mockRejectedValue(new (require('./email-work-failure').EmailWorkStageError)('refresh_run_summary',Object.assign(new Error('private SQL'),{code:'ER_LOCK_WAIT_TIMEOUT'})));
+ await t.worker.tick();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.failure',stage:'refresh_run_summary',causes:expect.arrayContaining([expect.objectContaining({code:'ER_LOCK_WAIT_TIMEOUT'})])}));
+});
+it('still attempts DB persistence if the local audit disk fails',async()=>{
+ const t=subject();(writeEmailWorkAudit as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('private path'),{code:'EACCES'}));t.documents.queueEmailWork.mockRejectedValue(new Error('Email lease changed'));
+ await t.worker.runOne(t.work);expect(t.store.recordWorkFailure).toHaveBeenCalled();expect(t.work.email_attempts).toBe(1);
+});
+
+it('persists the precise lease-cleanup error to the independent audit',async()=>{
+ const t=subject();t.store.dueWork=async()=>[t.work];(writeEmailWorkAudit as jest.Mock).mockClear();
+ const original=t.store.query.getMockImplementation();t.store.query.mockImplementation(async(sql:string,...args:any[])=>{if(sql.startsWith('UPDATE imported_documents SET email_lease_token=NULL'))throw Object.assign(new Error('private SQL'),{code:'ECONNRESET'});return original(sql,...args)});
+ await t.worker.tick();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.failure',stage:'release_work_lease',causes:expect.arrayContaining([expect.objectContaining({code:'ECONNRESET'})])}));
 });

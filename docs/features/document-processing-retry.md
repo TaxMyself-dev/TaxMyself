@@ -43,3 +43,15 @@ explicitly. Only the active retried file is withheld until its next final result
 Archive refreshes retain the same-business rows on failure, ignore stale manual
 and periodic responses, keep existing filters on partial apply events, and ignore
 a retry response after business navigation. Business changes clear old rows.
+
+## Independent failure audit
+
+The worker now also writes sanitized JSONL under backend/logs/
+email-work-failures.jsonl (5 MiB plus one bounded previous file). Writes are
+serialized and independent of the DB/lease. A zero-row or missing-acknowledgment
+DB diagnostic update is an explicit WORK_DIAGNOSTIC_NOT_SAVED failure. Original
+failure and persistence failure events both reach the local sink. Startup logs
+record process id and worker fingerprint to prove which version is loaded.
+Escaped cleanup, retry-state persistence, connection release and summary errors
+retain precise stage tags instead of a generic warning. Disk errors cannot stop
+the DB attempt or alter retry behavior. No raw SQL/provider bodies/secrets added.

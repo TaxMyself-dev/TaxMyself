@@ -410,7 +410,8 @@ export class EmailIntakeStore implements OnModuleInit {
     const history="COALESCE(JSON_EXTRACT(i.source_metadata_json,'$.processingFailureHistory'),JSON_ARRAY())";
     const bounded="IF(JSON_LENGTH("+history+")>=5,JSON_REMOVE("+history+",'$[0]'),"+history+")";
     const serialized=JSON.stringify(failure);
-    await this.query("UPDATE email_import_items i JOIN email_import_runs r ON r.id=i.run_id JOIN imported_documents d ON d.id=i.imported_document_id AND d.firebase_id=r.firebase_id SET i.source_metadata_json=JSON_SET(COALESCE(i.source_metadata_json,JSON_OBJECT()),'$.processingFailure',CAST(? AS JSON),'$.processingFailureHistory',JSON_ARRAY_APPEND("+bounded+",'$',CAST(? AS JSON))) WHERE d.id=? AND d.firebase_id=? AND d.business_number=? AND d.email_lease_token=?",[serialized,serialized,work.id,work.firebase_id,work.business_number,token]);
+    const result=await this.query("UPDATE email_import_items i JOIN email_import_runs r ON r.id=i.run_id JOIN imported_documents d ON d.id=i.imported_document_id AND d.firebase_id=r.firebase_id SET i.source_metadata_json=JSON_SET(COALESCE(i.source_metadata_json,JSON_OBJECT()),'$.processingFailure',CAST(? AS JSON),'$.processingFailureHistory',JSON_ARRAY_APPEND("+bounded+",'$',CAST(? AS JSON))) WHERE d.id=? AND d.firebase_id=? AND d.business_number=? AND d.email_lease_token=?",[serialized,serialized,work.id,work.firebase_id,work.business_number,token]);
+    if(!Number.isFinite(Number(result?.affectedRows))||Number(result.affectedRows)<1)throw Object.assign(new Error('Diagnostic source or lease missing'),{code:'WORK_DIAGNOSTIC_NOT_SAVED'});
   }
   async updateWork(
     work: EmailWork,

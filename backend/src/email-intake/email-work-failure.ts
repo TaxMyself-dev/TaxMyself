@@ -21,6 +21,7 @@ const reasons = new Set([
   'Lease changed',
   'Invalid analysis identity',
   'Invalid work field',
+  'Diagnostic source or lease missing',
   'Durable Gmail storage unavailable',
   'Document analysis storage unavailable; reviewed schema is required',
   'DOCUMENT_ROUND_CANCELLED',
