@@ -1,3 +1,4 @@
+import { DocumentRetryMonitor } from 'src/app/services/document-retry-monitor.service';
 import { EMAIL_LINK_REASONS } from 'src/app/services/email-document-links.service';
 import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
@@ -80,6 +81,9 @@ const TRANSACTION_TYPE_LABEL = 'הוצאה';
 })
 export class ArchivedDocumentsPage implements OnInit {
   readonly archiveTable=viewChild(GenericTableComponent);
+  readonly retryMonitor=inject(DocumentRetryMonitor);
+  readonly sendingRows=signal<ArchivedItem[]>([]);
+  private sendingBusiness=signal('');
   readonly retryBusy=signal(false);
   readonly selectedRetryFiles=signal<string[]>([]);
   readonly retryFeedback=signal('');
@@ -90,16 +94,22 @@ export class ArchivedDocumentsPage implements OnInit {
   }
   retryProcessing(fileIds:string[]):void {
     if(this.retryBusy() || !this.canRetryDocuments() || !fileIds.length)return;
+    fileIds=fileIds.filter(id=>!this.retryMonitor.rows(this.selectedBusinessNumber()).some(r=>r.fileId===id));
+    if(!fileIds.length)return;
+    const requestOwner=this.retryMonitor.owner();this.sendingBusiness.set(this.selectedBusinessNumber());
+    const snapshots=this.rawItems().filter(row=>row.driveFileId && fileIds.includes(row.driveFileId)).map(row=>({...row,retryPosition:this.rawItems().indexOf(row)}));
+    this.sendingRows.set(snapshots);
     this.retryBusy.set(true);this.retryFeedback.set('');
     const business=this.selectedBusinessNumber();
-    this.driveDocsService.retryProcessing(business,[...new Set(fileIds)])
-      .pipe(finalize(()=>this.retryBusy.set(false)),takeUntilDestroyed(this.destroyRef))
+    this.retryMonitor.request(business,[...new Set(fileIds)],snapshots)
+      .pipe(finalize(()=>{this.retryBusy.set(false);this.sendingRows.set([]);}),takeUntilDestroyed(this.destroyRef))
       .subscribe({next:result=>{
+        if(requestOwner!==this.retryMonitor.owner())return;
         if(business!==this.selectedBusinessNumber())return;
         this.retryFeedback.set(documentRetryMessage(result));this.selectedRetryFiles.set([]);this.archiveTable()?.clearSelection();
         this.messageService.add({severity:result.skipped?'warn':'success',summary:'ניסיון עיבוד חוזר',detail:this.retryFeedback(),key:'br',life:10000});
-        this.fetchArchivedItems(this.selectedBusinessNumber());
-      },error:error=>{this.retryFeedback.set(documentRetryError(error.status));this.messageService.add({severity:'error',summary:'העיבוד לא חודש',detail:this.retryFeedback(),key:'br'});}});
+        this.fetchArchivedItems(this.selectedBusinessNumber(),true);
+      },error:error=>{this.retryFeedback.set(documentRetryError(error.status));}});
   }
 
   readonly sourceUpload=signal<ArchivedItem|null>(null);
@@ -192,6 +202,13 @@ export class ArchivedDocumentsPage implements OnInit {
   private expenseDataService = inject(ExpenseDataService);
   private reportReviewService = inject(ReportReviewService);
   private destroyRef = inject(DestroyRef);
+  constructor() {
+    this.retryMonitor.completed.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(result=>{
+      if(result.business===this.selectedBusinessNumber()) {
+        this.retryFeedback.set('');this.fetchArchivedItems(result.business,true);
+      }
+    });
+  }
 
   // ===========================
   // Global state
@@ -246,6 +263,7 @@ export class ArchivedDocumentsPage implements OnInit {
     'documentTypeLabel',
     'statusLabel',
     'statusDetail',
+    'retryOriginalSearchText',
     'documentDate',
     'uploadDate',
     'sourceLabel',
@@ -267,24 +285,38 @@ export class ArchivedDocumentsPage implements OnInit {
         BusinessType.AUTHORIZED_PARTNERSHIP,
       ].includes(selectedBusiness.businessType)
       && selectedBusiness.vatReportingType !== VATReportingType.NOT_REQUIRED;
-    return this.rawItems()
+    const active=this.retryMonitor.rows(this.selectedBusinessNumber());
+    const sending=this.sendingBusiness()===this.selectedBusinessNumber()?this.sendingRows():[];
+    const pinned=[...active.flatMap(r=>r.row?[r.row]:[]),...sending];
+    const activeFiles=new Set([...active.map(r=>r.fileId),...sending.map(r=>r.driveFileId)]);
+    const rows=[...this.rawItems()];
+    for(const row of pinned)if(!rows.some(current=>current.driveFileId===row.driveFileId))rows.splice(Math.min((row as any).retryPosition ?? rows.length,rows.length),0,row);
+    return rows
       // "All" means all ACTIVE archive items, never soft-deleted items.
       // Deleted documents are visible only through the dedicated option.
       .filter(item => {
+        if(item.driveFileId && activeFiles.has(item.driveFileId))return true;
         if (status === 'DELETED') return item.status === 'DELETED';
         if (item.status === 'DELETED') return false;
         if (status === 'ERROR') return item.status === 'ERROR' && (!item.processingIssue || item.processingIssue === 'ANALYSIS_FAILED');
         return status === 'ACTIVE' || item.status === status;
       })
-      .filter(item => !docType || (
+      .filter(item => (item.driveFileId && activeFiles.has(item.driveFileId)) || !docType || (
         item.documentType
           ?? (item.itemType === 'DOCUMENT' ? 'unknown' : TRANSACTION_TYPE_VALUE)
       ) === docType)
-      .filter(item => !source || item.source === source)
+      .filter(item => (item.driveFileId && activeFiles.has(item.driveFileId)) || !source || item.source === source)
       .map(item => {
+        const retryInProgress=!!item.driveFileId && activeFiles.has(item.driveFileId);
         const sourceIcon = RECORD_SOURCE_ICONS[item.source];
         return {
           ...item,
+          retryInProgress,
+          retryOriginalSearchText:retryInProgress ? 'ניתוח נכשל '+(pinned.find(row=>row.driveFileId===item.driveFileId)?.name || item.name) : '',
+          canRetryProcessing:!retryInProgress && item.canRetryProcessing,
+          canResolve:!retryInProgress && item.canResolve,
+          canReclassify:!retryInProgress && item.canReclassify,
+          canManageExpenses:!retryInProgress && item.canManageExpenses,
           archiveSelectionKey: item.itemType + '-' + item.id,
         documentTypeLabel: item.documentType
           ? (DOCUMENT_TYPE_LABELS[item.documentType] ?? item.documentType)
@@ -294,8 +326,8 @@ export class ArchivedDocumentsPage implements OnInit {
         sourceLabel: this.recordSourceLabels[item.source] ?? item.source,
         sourceIconClass: sourceIcon?.iconClass ?? null,
         sourceIconUrl: sourceIcon?.iconUrl ?? null,
-        statusLabel: item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
-        statusDetail: item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
+        statusLabel: retryInProgress ? 'ניתוח חוזר בתהליך' : item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
+        statusDetail: retryInProgress ? (this.retryMonitor.unavailable().includes(this.selectedBusinessNumber()) ? 'לא ניתן לעדכן כרגע את מצב הניתוח. נמשיך לבדוק אוטומטית.' : 'בסיום תוצג הודעה עם תוצאת הניתוח.') : item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
           ? 'העיבוד הסתיים ללא מסמך חשבונאי מזוהה. המסמך נשמר לבדיקה; זו אינה שגיאה טכנית.'
           : item.status === 'PASSWORD_REQUIRED'
           ? 'נדרש עותק PDF שניתן לפתוח ללא סיסמה. המקור נשמר.'
@@ -472,12 +504,12 @@ export class ArchivedDocumentsPage implements OnInit {
   // ===========================
   // Fetch archived items from server
   // ===========================
-  fetchArchivedItems(businessNumber: string): void {
+  fetchArchivedItems(businessNumber: string, background=false): void {
     if(this.archiveBusiness&&this.archiveBusiness!==businessNumber)this.rawItems.set([]);
     this.archiveBusiness=businessNumber;
     const generation=++this.fetchGeneration;
     if(this.sourceUpload()&&this.sourceBusiness!==businessNumber){this.sourceUpload.set(null);this.sourceFile=null;this.sourceFileReady.set(false);}
-    this.isLoadingDataTable.set(true);
+    if(!background)this.isLoadingDataTable.set(true);
 
     this.driveDocsService
       .getArchivedItems(businessNumber)
@@ -493,8 +525,9 @@ export class ArchivedDocumentsPage implements OnInit {
 
   private setFileActions(): void {
     this.fileActions.set([
+      {name:'retry-in-progress',desktopDisplay:'icon',icon:'pi pi-spin pi-spinner',title:'ניתוח חוזר בתהליך',showWhen:row=>!!row['retryInProgress'],action:()=>{}},
       {name:'open-email-source',desktopDisplay:'icon',icon:'pi pi-external-link',title:'פתח מקור',showWhen:row=>!!row['sourceItemId']&&this.canRetryDocuments(),action:(_event,row)=>this.openEmailSource(row as unknown as ArchivedItem)},
-      {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
+      {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!row['retryInProgress']&&!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
       { name:'retry-processing',desktopDisplay:'icon',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
         showWhen:row=>!!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>this.retryProcessing([String(row['driveFileId'])]) },

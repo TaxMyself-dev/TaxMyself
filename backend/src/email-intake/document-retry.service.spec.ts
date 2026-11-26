@@ -472,3 +472,17 @@ describe('scoped and serialized retry requests', () => {
     );
   });
 });
+
+describe('read-only retry progress outcomes',()=>{
+ const owner='owner',business='business';
+ function reader(row:any){const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT * FROM business')?[{}]:row?[row]:[]);return {query,service:new DocumentRetryService({query} as any,{} as any,{} as any,{} as any)};}
+ it.each([
+  ['READY',null,'RUNNING'],['AI_QUEUED',null,'RUNNING'],['RESULT_SAVED','NOT_ACCOUNTING','RUNNING'],
+  ['DELETED','NOT_ACCOUNTING','NOT_ACCOUNTING'],['DELETED',null,'UNAVAILABLE'],
+  ['AWAITING_APPROVAL',null,'AWAITING_APPROVAL'],['WORK_BLOCKED',null,'FAILED'],['DELETE_UNCONFIRMED',null,'CLEANUP_FAILED'],
+  ['PASSWORD_REQUIRED',null,'PASSWORD_REQUIRED'],['BLOCKED_INVALID',null,'INVALID_FILE'],['BLOCKED_LIMIT',null,'LIMIT_EXCEEDED'],
+ ])('reports %s without interpreting a missing archive row as success',async(state,decision,outcome)=>{const t=reader({email_work_state:state,email_decision:decision});expect(await t.service.retryStatuses(owner,business,[{importId:7}])).toEqual([{tracking:{importId:7},outcome}]);expect(t.query).toHaveBeenLastCalledWith(expect.stringContaining('firebase_id=? AND business_number=?'),[7,owner,business]);expect(t.query.mock.calls.every(([sql])=>sql.startsWith('SELECT'))).toBe(true);});
+ it('does not disclose foreign or missing records',async()=>{const t=reader(null);expect((await t.service.retryStatuses(owner,business,[{importId:7}]))[0].outcome).toBe('UNAVAILABLE');});
+ it('supports stable standalone job IDs with owner and business fences',async()=>{const t=reader({state:'COMPLETED'}),id='12345678-1234-1234-1234-123456789012';expect((await t.service.retryStatuses(owner,business,[{jobId:id}]))[0].outcome).toBe('COMPLETED');expect(t.query).toHaveBeenLastCalledWith(expect.stringContaining("purpose<>'FORM_FILL'"),[id,owner,business]);});
+ it.each([[],[{importId:-1}],[{importId:1,jobId:'id'}],[{jobId:'invalid'}],Array(101).fill({importId:1})].map(batch=>[batch]))('rejects invalid identity batches',async batch=>{const t=reader(null);await expect(t.service.retryStatuses(owner,business,batch)).rejects.toBeInstanceOf(BadRequestException);expect(t.query).not.toHaveBeenCalled();});
+});

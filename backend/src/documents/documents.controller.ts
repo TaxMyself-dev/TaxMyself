@@ -44,6 +44,14 @@ export class DocumentsController {
     return this.documentRetry.retryFiles(user.firebaseId,body?.businessNumber,body?.fileIds);
   }
 
+  @Post('me/retry-processing/status')
+  async retryProcessingStatus(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; identities?: unknown }) {
+    const user=request.user;
+    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation || (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can follow processing');
+    if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    return this.documentRetry.retryStatuses(user.firebaseId,body?.businessNumber,body?.identities);
+  }
+
   @Post('me/protected/:documentId/replacement')
   @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
   @AllowRepresentedClientOperation()

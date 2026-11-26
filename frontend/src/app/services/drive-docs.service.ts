@@ -150,6 +150,9 @@ export class DriveDocsService {
   originalEmailSource(id:string,businessNumber:string){return new EmailDocumentLinksService(this.http).original(id,businessNumber);}
   uploadEmailSource(id:string,businessNumber:string,file:File){return new EmailDocumentLinksService(this.http).upload(id,businessNumber,file);}
   prepareManualReview(businessNumber:string,fileId:string){return this.http.post<{documentId:number}>(environment.apiUrl+'documents/me/manual-review',{businessNumber,fileId});}
+  retryProcessingStatus(businessNumber:string,identities:import('./document-retry').RetryIdentity[]) {
+    return this.http.post<import('./document-retry').RetryStatus[]>(environment.apiUrl+'documents/me/retry-processing/status',{businessNumber,identities}, {headers:new HttpHeaders({businessnumber:businessNumber})});
+  }
   retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
     return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
       {headers:new HttpHeaders({businessnumber:businessNumber})});

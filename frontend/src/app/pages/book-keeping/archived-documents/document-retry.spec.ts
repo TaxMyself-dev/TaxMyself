@@ -1,3 +1,4 @@
+import { DocumentRetryMonitor } from 'src/app/services/document-retry-monitor.service';
 import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { of, Subject, throwError } from "rxjs";
@@ -19,6 +20,7 @@ describe("archive single and selected retry controls", () => {
     send = jasmine.createSpy().and.returnValue(new Subject());
     TestBed.configureTestingModule({
       providers: [
+        {provide:DocumentRetryMonitor,useValue:{owner:()=> 'owner',rows:()=>[],request:jasmine.createSpy().and.callFake((business,ids)=>send(business,ids)),follow:jasmine.createSpy(),unavailable:signal([]),completed:new Subject()}},
         {
           provide: AuthService,
           useValue: { isViewingAsClient: () => viewing },
@@ -60,6 +62,17 @@ describe("archive single and selected retry controls", () => {
     action.action({} as any, row);
     expect(send).toHaveBeenCalledOnceWith("business", ["file"]);
     expect(page.retryBusy()).toBe(true);
+  });
+  it('keeps a sending row visible across status/type/source filters without table loading',()=>{
+    const row:any={id:7,itemType:'DOCUMENT',driveFileId:'file',name:'test.pdf',status:'ERROR',processingIssue:'ANALYSIS_FAILED',source:'EMAIL'};
+    page.rawItems.set([row]);page.selectedStatus.set('PENDING');page.selectedSource.set('DRIVE');page.selectedDocumentType.set('receipt');
+    page.retryProcessing(['file']);expect(page.filteredItems()).toHaveSize(1);expect(page.filteredItems()[0].statusLabel).toBe('ניתוח חוזר בתהליך');expect(page.isLoadingDataTable()).toBe(false);
+    page.rawItems.set([]);expect(page.filteredItems()).toHaveSize(1);page.selectedBusinessNumber.set('other');expect(page.filteredItems()).toHaveSize(0);
+  });
+  it('starts authoritative tracking after acceptance and refreshes in background',()=>{
+    const monitor=TestBed.inject(DocumentRetryMonitor);send.and.returnValue(of({results:[{fileId:'file',status:'REQUEUED',tracking:{importId:7}}],retried:1,skipped:0}));
+    const refresh=spyOn(page,'fetchArchivedItems');page.retryProcessing(['file']);expect(monitor.request).toHaveBeenCalledWith('business',['file'],[]);expect(refresh).toHaveBeenCalledWith('business',true);
+    monitor.completed.next({owner:'owner',business:'business',fileId:'file',tracking:{importId:7},outcome:'NOT_ACCOUNTING'});expect(refresh).toHaveBeenCalledTimes(2);
   });
   it("only retains selected eligible document files", () => {
     page.selectRetryRows([

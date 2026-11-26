@@ -18,6 +18,7 @@ import { documentRetryPlan, savedOutcome, isLiveLease } from './document-retry.p
 export interface DocumentRetryResult {
   fileId: string;
   status: string;
+  tracking?: { importId?: number; jobId?: string };
 }
 export interface DocumentRetrySummary {
   results: DocumentRetryResult[];
@@ -295,6 +296,34 @@ export class DocumentRetryService {
       }
     }
   }
+  async retryStatuses(owner: string, business: string, identities: unknown) {
+    if (typeof business !== 'string' || !business.trim() || business.length > 32 || !Array.isArray(identities) || !identities.length || identities.length > 100 || identities.some(t => !t || typeof t !== 'object' || !((Number.isSafeInteger(t.importId) && t.importId > 0 && t.jobId === undefined) || (typeof t.jobId === 'string' && /^[a-f0-9-]{36}$/i.test(t.jobId) && t.importId === undefined))))
+      throw new BadRequestException('Invalid retry identities');
+    await this.business(owner, business);
+    const results = [];
+    for (const tracking of identities) {
+      let outcome = 'UNAVAILABLE';
+      if (tracking.importId) {
+        const [work] = await this.db.query('SELECT email_work_state,email_decision FROM imported_documents WHERE id=? AND firebase_id=? AND business_number=?', [tracking.importId, owner, business]);
+        if (work) {
+          const state = work.email_work_state;
+          outcome = state === 'DELETED' && work.email_decision === 'NOT_ACCOUNTING' ? 'NOT_ACCOUNTING'
+            : state === 'AWAITING_APPROVAL' ? 'AWAITING_APPROVAL'
+            : state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED'
+            : state === 'BLOCKED_INVALID' ? 'INVALID_FILE'
+            : state === 'BLOCKED_LIMIT' ? 'LIMIT_EXCEEDED'
+            : ['DELETE_BLOCKED','DELETE_UNCONFIRMED'].includes(state) ? 'CLEANUP_FAILED'
+            : state === 'WORK_BLOCKED' ? 'FAILED'
+            : ['DELETED','REPLACED','LEGACY'].includes(state) ? 'UNAVAILABLE' : 'RUNNING';
+        }
+      } else {
+        const [job] = await this.db.query("SELECT state FROM document_processing_jobs WHERE id=? AND owner=? AND business=? AND purpose<>'FORM_FILL'", [tracking.jobId, owner, business]);
+        if (job) outcome = job.state === 'COMPLETED' ? 'COMPLETED' : job.state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED' : ['FAILED','BLOCKED','UNKNOWN'].includes(job.state) ? 'FAILED' : 'RUNNING';
+      }
+      results.push({tracking, outcome});
+    }
+    return results;
+  }
   private async retryBatch(
     owner: string,
     files: { fileId: string; business: string }[],
@@ -302,10 +331,9 @@ export class DocumentRetryService {
     const results: DocumentRetryResult[] = [];
     for (const file of files) {
       try {
-        results.push({
-          fileId: file.fileId,
-          status: await this.retryOne(owner, file.business, file.fileId),
-        });
+        let tracking: DocumentRetryResult['tracking'];
+        const status = await this.retryOne(owner, file.business, file.fileId, identity => { tracking = identity; });
+        results.push({ fileId: file.fileId, status, ...(tracking ? { tracking } : {}) });
       } catch (error) {
         if (error instanceof ServiceUnavailableException) throw error;
         results.push({ fileId: file.fileId, status: 'FAILED' });
@@ -320,6 +348,7 @@ export class DocumentRetryService {
     owner: string,
     businessNumber: string,
     fileId: string,
+    identify?: (tracking: NonNullable<DocumentRetryResult['tracking']>) => void,
   ): Promise<string> {
     const business = await this.business(owner, businessNumber);
     const runner = this.db.createQueryRunner();
@@ -372,6 +401,7 @@ export class DocumentRetryService {
         [owner, businessNumber, fileId, ...(work ? [work.content_hash] : [])],
       );
       if (!work && !jobs.length) return 'NOT_FOUND';
+      identify?.(work ? { importId: Number(work.id) } : { jobId: jobs[0].id });
       if (jobs.some((j) => j.drive_file_id !== fileId)) return 'NOT_RETRYABLE';
       const claims = await query(
         `SELECT e.* FROM extracted_document e JOIN user u ON u.\`index\`=e.user_id
