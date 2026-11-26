@@ -32,6 +32,12 @@ programmatic hide that occurs during the transition.
 
 ## Main flows
 
+- The archive uses one uniform table for final document and source outcomes.
+  Email rows appear only after both pull and analysis terminate. Download failures
+  share one status with per-row original-source/upload actions. No separate panel
+  or bulk retry toolbar. Owner/business checks and stale-response guards remain.
+  See ../../../../../docs/features/email-document-links.md.
+
 - Archive rows include the server's optional routingNote in a searchable 'שיוך
   לעסק' column. AI-driven business transfers retain source-mail identities and
   the existing Drive file ID; archive approval details show the same note.
@@ -68,4 +74,4 @@ programmatic hide that occurs during the transition.
 - Gated by `AppFeature`/`AppRoute` access-control (`ModuleAccessGuard`, `AccessService`) — ties into `billing` module plans.
 
 ## Manual retry in archive
-Blocked file rows expose a server-validated retry action; selected retry uses Drive identities and itemType/id checkbox keys. Never infer a paid-call retry from ERROR alone or change accounting approval. See ../../../../../docs/features/document-processing-retry.md.
+Final blocked rows expose server-validated per-row retry and manual review actions; there is no selection toolbar. Never infer a paid-call retry from ERROR alone or change accounting approval. See ../../../../../docs/features/document-processing-retry.md.

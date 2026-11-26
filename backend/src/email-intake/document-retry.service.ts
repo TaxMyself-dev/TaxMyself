@@ -1,6 +1,7 @@
 import { analysisContext } from '../document-ai/document-ai.types';
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -12,11 +13,12 @@ import { capacityProfile } from '../document-ai/document-ai.capacity';
 import { EmailIntakeStore } from './email-intake.store';
 import { EmailRoutingService } from './email-routing.service';
 import { emailWorkerScope } from './email-worker-scope';
-import { documentRetryPlan, savedOutcome } from './document-retry.policy';
+import { documentRetryPlan, savedOutcome, isLiveLease } from './document-retry.policy';
 
 export interface DocumentRetryResult {
   fileId: string;
   status: string;
+  tracking?: { importId?: number; jobId?: string };
 }
 export interface DocumentRetrySummary {
   results: DocumentRetryResult[];
@@ -73,7 +75,6 @@ export class DocumentRetryService {
       )
     )
       throw new BadRequestException('Select between 1 and 100 documents');
-    this.configuration();
     await this.business(owner, business);
     return this.retryBatch(
       owner,
@@ -111,6 +112,218 @@ export class DocumentRetryService {
     if (rows.length > 100) result.nextCursor = Number(page[page.length - 1].id);
     return result;
   }
+  async prepareManualReview(
+    owner: string,
+    businessNumber: string,
+    fileId: string,
+  ) {
+    if (
+      typeof businessNumber !== 'string' ||
+      !businessNumber.trim() ||
+      businessNumber.length > 32
+    )
+      throw new BadRequestException('Invalid business');
+    if (typeof fileId !== 'string' || !/^[a-zA-Z0-9_-]{1,255}$/.test(fileId))
+      throw new BadRequestException('Invalid file');
+    const business = await this.business(owner, businessNumber);
+    const runner = this.db.createQueryRunner();
+    let locked = false;
+    try {
+      await runner.connect();
+      locked =
+        Number(
+          (
+            await runner.query('SELECT GET_LOCK(?,0) acquired', [
+              'inbox-ocr:' +
+                createHash('sha256')
+                  .update(owner + '\0' + businessNumber)
+                  .digest('hex')
+                  .slice(0, 48),
+            ])
+          )[0]?.acquired,
+        ) === 1;
+      if (!locked) throw new ConflictException('Document is being processed');
+      await runner.startTransaction();
+      const query = (sql: string, p: any[] = []) =>
+        runner.manager.query(sql, p);
+      const [work] = await query(
+        'SELECT *,email_lease_token IS NOT NULL AND email_lease_expires_at>UTC_TIMESTAMP(3) live_lease FROM imported_documents WHERE firebase_id=? AND business_number=? AND drive_file_id=? FOR UPDATE',
+        [owner, businessNumber, fileId],
+      );
+      const jobs = await query(
+        "SELECT *,lease_token IS NOT NULL AND lease_expires_at>UTC_TIMESTAMP(3) live_lease FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? AND purpose<>'FORM_FILL' FOR UPDATE",
+        [owner, businessNumber, fileId],
+      );
+      if (!work && !jobs.length)
+        throw new NotFoundException('Document not found');
+      if (
+        isLiveLease(work?.live_lease) ||
+        jobs.some(
+          (j) =>
+            isLiveLease(j.live_lease) ||
+            [
+              'READY',
+              'UPLOADING',
+              'PREPARING',
+              'IN_FLIGHT',
+              'RESULT_SAVED',
+              'COMPLETING',
+            ].includes(j.state),
+        )
+      )
+        throw new ConflictException('Document is being processed');
+      if (
+        work &&
+        (work.email_decision === 'NOT_ACCOUNTING' ||
+          work.email_deleted_at ||
+          ![
+            'LEGACY',
+            'WORK_BLOCKED',
+            'BLOCKED_LIMIT',
+            'BLOCKED_INVALID',
+            'AWAITING_APPROVAL',
+          ].includes(work.email_work_state))
+      )
+        throw new BadRequestException('Document cannot be reviewed');
+      if (work?.email_run_id) {
+        const [run] = await query(
+          'SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?',
+          [work.email_run_id, owner],
+        );
+        if (
+          !run ||
+          (emailWorkerScope() && run.worker_scope !== emailWorkerScope())
+        )
+          throw new NotFoundException(
+            'Document not available in this environment',
+          );
+        await this.routing.assertImportedAllowed(
+          owner,
+          work.id,
+          runner.manager,
+        );
+      }
+      const meta = await this.drive.getIntakeFileMetadata(fileId);
+      if (meta.trashed || meta.parents?.length !== 1)
+        throw new NotFoundException('Document file unavailable');
+      let owned = [
+        business.drive_inbox_folder_id,
+        business.drive_processed_folder_id,
+        business.drive_folder_id,
+      ].includes(meta.parents[0]);
+      if (!owned) {
+        const parent = await this.drive.getIntakeFileMetadata(meta.parents[0]);
+        owned = parent.parents?.includes(business.drive_folder_id);
+      }
+      if (!owned) throw new NotFoundException('Document file unavailable');
+      const bytes = await this.drive.downloadFile(fileId),
+        digest = createHash('sha256').update(bytes).digest('hex');
+      if (
+        (work && work.content_hash !== digest) ||
+        jobs.some((j) => j.content_hash !== digest)
+      )
+        throw new ConflictException('Document content changed');
+      const [user] = await query(
+        'SELECT `index` FROM user WHERE firebaseId=?',
+        [owner],
+      );
+      if (!user) throw new NotFoundException('User not found');
+      const claims = await query(
+        'SELECT * FROM extracted_document WHERE drive_file_id=? ORDER BY sub_index FOR UPDATE',
+        [fileId],
+      );
+      if (
+        claims.some(
+          (c) =>
+            c.user_id !== user.index ||
+            c.business_number !== businessNumber ||
+            c.deleted_at ||
+            c.confirmed_expense_id ||
+            c.matched_transaction_id ||
+            !['error', 'processing', 'pending_review'].includes(c.status),
+        )
+      )
+        throw new BadRequestException('Document was already handled');
+      let id = claims[0]?.id;
+      if (!id) {
+        const result = await query(
+          "INSERT INTO extracted_document (user_id,business_number,drive_file_id,drive_file_name,drive_file_md5,sub_index,month,status,document_kind,source,upload_date) VALUES (?,?,?,?,?,0,?,'pending_review','UNIDENTIFIED',?,?)",
+          [
+            user.index,
+            businessNumber,
+            fileId,
+            meta.name || work?.filename || 'document.pdf',
+            meta.md5Checksum || null,
+            (meta.createdTime || new Date().toISOString()).slice(0, 7),
+            work?.source === 'GMAIL' ? 'EMAIL' : 'DRIVE',
+            meta.createdTime ? new Date(meta.createdTime) : new Date(),
+          ],
+        );
+        id = result.insertId;
+      } else
+        await query(
+          "UPDATE extracted_document SET status='pending_review',document_kind=COALESCE(document_kind,'UNIDENTIFIED') WHERE id=? AND user_id=? AND business_number=?",
+          [id, user.index, businessNumber],
+        );
+      if (jobs.length)
+        await query(
+          "UPDATE document_processing_jobs SET state='BLOCKED',error_code='MANUAL_REVIEW',lease_token=NULL,lease_expires_at=NULL,next_at=NULL WHERE owner=? AND business=? AND drive_file_id=? AND purpose<>'FORM_FILL' AND state<>'COMPLETED'",
+          [owner, businessNumber, fileId],
+        );
+      if (work)
+        await query(
+          "UPDATE imported_documents SET email_work_state='AWAITING_APPROVAL',email_claim_id=?,email_decision='UNCERTAIN',email_error_code=NULL,email_lease_token=NULL,email_lease_expires_at=NULL,email_next_at=NULL WHERE id=? AND firebase_id=? AND business_number=?",
+          [id, work.id, owner, businessNumber],
+        );
+      await runner.commitTransaction();
+      return { documentId: Number(id) };
+    } finally {
+      try {
+        if (runner.isTransactionActive) await runner.rollbackTransaction();
+      } finally {
+        try {
+          if (locked)
+            await runner.query('SELECT RELEASE_LOCK(?)', [
+              'inbox-ocr:' +
+                createHash('sha256')
+                  .update(owner + '\0' + businessNumber)
+                  .digest('hex')
+                  .slice(0, 48),
+            ]);
+        } finally {
+          await runner.release();
+        }
+      }
+    }
+  }
+  async retryStatuses(owner: string, business: string, identities: unknown) {
+    if (typeof business !== 'string' || !business.trim() || business.length > 32 || !Array.isArray(identities) || !identities.length || identities.length > 100 || identities.some(t => !t || typeof t !== 'object' || !((Number.isSafeInteger(t.importId) && t.importId > 0 && t.jobId === undefined) || (typeof t.jobId === 'string' && /^[a-f0-9-]{36}$/i.test(t.jobId) && t.importId === undefined))))
+      throw new BadRequestException('Invalid retry identities');
+    await this.business(owner, business);
+    const results = [];
+    for (const tracking of identities) {
+      let outcome = 'UNAVAILABLE';
+      if (tracking.importId) {
+        const [work] = await this.db.query('SELECT email_work_state,email_decision FROM imported_documents WHERE id=? AND firebase_id=? AND business_number=?', [tracking.importId, owner, business]);
+        if (work) {
+          const state = work.email_work_state;
+          outcome = state === 'DELETED' && work.email_decision === 'NOT_ACCOUNTING' ? 'NOT_ACCOUNTING'
+            : state === 'AWAITING_APPROVAL' ? 'AWAITING_APPROVAL'
+            : state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED'
+            : state === 'BLOCKED_INVALID' ? 'INVALID_FILE'
+            : state === 'BLOCKED_LIMIT' ? 'LIMIT_EXCEEDED'
+            : ['DELETE_BLOCKED','DELETE_UNCONFIRMED'].includes(state) ? 'CLEANUP_FAILED'
+            : state === 'WORK_BLOCKED' ? 'FAILED'
+            : ['DELETED','REPLACED','LEGACY'].includes(state) ? 'UNAVAILABLE' : 'RUNNING';
+        }
+      } else {
+        const [job] = await this.db.query("SELECT state FROM document_processing_jobs WHERE id=? AND owner=? AND business=? AND purpose<>'FORM_FILL'", [tracking.jobId, owner, business]);
+        if (job) outcome = job.state === 'COMPLETED' ? 'COMPLETED' : job.state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED' : ['FAILED','BLOCKED','UNKNOWN'].includes(job.state) ? 'FAILED' : 'RUNNING';
+      }
+      results.push({tracking, outcome});
+    }
+    return results;
+  }
   private async retryBatch(
     owner: string,
     files: { fileId: string; business: string }[],
@@ -118,11 +331,11 @@ export class DocumentRetryService {
     const results: DocumentRetryResult[] = [];
     for (const file of files) {
       try {
-        results.push({
-          fileId: file.fileId,
-          status: await this.retryOne(owner, file.business, file.fileId),
-        });
-      } catch {
+        let tracking: DocumentRetryResult['tracking'];
+        const status = await this.retryOne(owner, file.business, file.fileId, identity => { tracking = identity; });
+        results.push({ fileId: file.fileId, status, ...(tracking ? { tracking } : {}) });
+      } catch (error) {
+        if (error instanceof ServiceUnavailableException) throw error;
         results.push({ fileId: file.fileId, status: 'FAILED' });
       }
     }
@@ -135,6 +348,7 @@ export class DocumentRetryService {
     owner: string,
     businessNumber: string,
     fileId: string,
+    identify?: (tracking: NonNullable<DocumentRetryResult['tracking']>) => void,
   ): Promise<string> {
     const business = await this.business(owner, businessNumber);
     const runner = this.db.createQueryRunner();
@@ -187,6 +401,7 @@ export class DocumentRetryService {
         [owner, businessNumber, fileId, ...(work ? [work.content_hash] : [])],
       );
       if (!work && !jobs.length) return 'NOT_FOUND';
+      identify?.(work ? { importId: Number(work.id) } : { jobId: jobs[0].id });
       if (jobs.some((j) => j.drive_file_id !== fileId)) return 'NOT_RETRYABLE';
       const claims = await query(
         `SELECT e.* FROM extracted_document e JOIN user u ON u.\`index\`=e.user_id
@@ -196,7 +411,7 @@ export class DocumentRetryService {
       const plan = documentRetryPlan(work, jobs, claims);
       if (!['READY', 'SAVED_RESULT', 'EXISTING_RESULT'].includes(plan))
         return plan;
-      if (work?.live_lease) return 'BUSY';
+      if (isLiveLease(work?.live_lease)) return 'BUSY';
       const metadata = await this.drive.getIntakeFileMetadata(fileId);
       if (
         metadata.trashed ||
@@ -207,6 +422,43 @@ export class DocumentRetryService {
         ].includes(metadata.parents[0])
       )
         return 'FILE_UNAVAILABLE';
+      const ensureClaim = async () => {
+        if (claims.length) return claims[0];
+        const [user] = await query(
+          'SELECT `index` FROM user WHERE firebaseId=?',
+          [owner],
+        );
+        if (!user) throw new NotFoundException('User not found');
+        const result = await query(
+          "INSERT INTO extracted_document (user_id,business_number,drive_file_id,drive_file_name,drive_file_md5,sub_index,month,status,source,upload_date) VALUES (?,?,?,?,?,0,?,'processing',?,?)",
+          [
+            user.index,
+            businessNumber,
+            fileId,
+            metadata.name || work?.filename || 'document.pdf',
+            metadata.md5Checksum || null,
+            (metadata.createdTime || new Date().toISOString()).slice(0, 7),
+            work ? 'EMAIL' : 'DRIVE',
+            metadata.createdTime ? new Date(metadata.createdTime) : new Date(),
+          ],
+        );
+        const claim = {
+          id: result.insertId,
+          status: 'processing',
+          drive_file_md5: metadata.md5Checksum,
+        };
+        claims.push(claim);
+        return claim;
+      };
+      const wasTerminal = !!work && ['AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED'].includes(work.email_work_state);
+      const preservePublication = async () => { if (work?.email_run_id && wasTerminal) await query(
+        `UPDATE email_import_runs r SET processing_finished_at=COALESCE(processing_finished_at,UTC_TIMESTAMP(3))
+         WHERE r.id=? AND r.firebase_id=? AND r.scan_state='DONE' AND r.pull_state IN ('COMPLETE','PARTIAL')
+         AND NOT EXISTS (SELECT 1 FROM imported_documents d WHERE d.email_run_id=r.id AND d.firebase_id=r.firebase_id AND d.id<>?
+           AND d.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED'))
+         AND NOT EXISTS (SELECT 1 FROM email_import_items i WHERE i.run_id=r.id AND i.state IN ('DISCOVERED','RETRY'))`,
+        [work.email_run_id, owner, work.id]); };
+      if (plan === 'SAVED_RESULT' && !claims.length) await ensureClaim();
       if (plan === 'EXISTING_RESULT') {
         if (
           !work ||
@@ -232,36 +484,73 @@ export class DocumentRetryService {
               c.id === work.email_claim_id &&
               ['processing', 'pending_review'].includes(c.status),
           )
-        )
-          return 'UNKNOWN_OUTCOME';
+        ) {
+          const claim = await ensureClaim();
+          work.email_claim_id = claim.id;
+          await query(
+            'UPDATE imported_documents SET email_claim_id=? WHERE id=? AND firebase_id=? AND business_number=?',
+            [claim.id, work.id, owner, businessNumber],
+          );
+        }
+        if (claims.some((c) => c.status === 'error'))
+          await query(
+            "UPDATE extracted_document SET status='processing' WHERE id=? AND deleted_at IS NULL",
+            [work.email_claim_id],
+          );
         await query(
           `UPDATE imported_documents SET email_work_state='RESULT_SAVED',email_attempts=0,email_error_code=NULL,
           email_next_at=NULL,email_lease_token=NULL,email_lease_expires_at=NULL WHERE id=? AND firebase_id=? AND business_number=?`,
           [work.id, owner, businessNumber],
         );
       } else {
+        if (claims.some((c) => c.status === 'error'))
+          await query(
+            "UPDATE extracted_document SET status='processing',raw_response=NULL WHERE id IN (" +
+              claims
+                .filter((c) => c.status === 'error')
+                .map(() => '?')
+                .join(',') +
+              ') AND confirmed_expense_id IS NULL AND matched_transaction_id IS NULL AND deleted_at IS NULL',
+            claims.filter((c) => c.status === 'error').map((c) => c.id),
+          );
+        if (plan === 'READY') this.configuration();
         const job =
           plan === 'SAVED_RESULT'
-            ? jobs.find((j) => j.state !== 'COMPLETED' && savedOutcome(j.result_json))
-            : jobs.find((j) => ['BLOCKED', 'FAILED'].includes(j.state));
+            ? jobs.find((j) => savedOutcome(j.result_json))
+            : jobs.find((j) =>
+                [
+                  'BLOCKED',
+                  'FAILED',
+                  'UNKNOWN',
+                  'IN_FLIGHT',
+                  'PREPARING',
+                  'COMPLETING',
+                  'COMPLETED',
+                ].includes(j.state),
+              );
         if (job) {
-          const profile = this.configuration();
+          const profile =
+            plan === 'SAVED_RESULT' ? capacityProfile() : this.configuration();
           if (
             job.provider !== profile.provider ||
             job.model !== profile.model ||
             job.capacity_key !== profile.key
           )
             return 'CONFIGURATION_MISMATCH';
-          if (work && (job.purpose !== 'GMAIL' || Number(analysisContext(job.context_json).importId) !== work.id)) return 'NOT_RETRYABLE';
           if (
-            plan === 'SAVED_RESULT' &&
-            claims.some((c) => c.status === 'error')
+            work &&
+            (job.purpose !== 'GMAIL' ||
+              Number(analysisContext(job.context_json).importId) !== work.id)
           )
-            return 'UNKNOWN_OUTCOME';
+            return 'NOT_RETRYABLE';
           await query(
             `UPDATE document_processing_jobs SET state=?,attempts=IF(?='READY',0,attempts),completion_attempts=0,error_code=NULL,next_at=NULL,
-            lease_token=NULL,lease_expires_at=NULL,finished_at=NULL WHERE id=? AND owner=? AND business=?`,
+            lease_token=NULL,lease_expires_at=NULL,finished_at=NULL,claim_id=COALESCE(?,claim_id),attempt_id=IF(?='READY',NULL,attempt_id),started_at=IF(?='READY',NULL,started_at),ai_started_at=IF(?='READY',NULL,ai_started_at) WHERE id=? AND owner=? AND business=?`,
             [
+              plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
+              plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
+              claims[0]?.id || null,
+              plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
               plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
               plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
               job.id,
@@ -272,12 +561,19 @@ export class DocumentRetryService {
         }
         if (work)
           await query(
-            `UPDATE imported_documents SET email_work_state=?,email_attempts=0,email_error_code=NULL,
-          email_next_at=NULL,email_lease_token=NULL,email_lease_expires_at=NULL WHERE id=? AND firebase_id=? AND business_number=?`,
-            [job ? 'AI_QUEUED' : 'READY', work.id, owner, businessNumber],
+            `UPDATE imported_documents SET email_work_state=?,email_attempts=0,email_error_code='USER_RETRY',email_claim_id=COALESCE(?,email_claim_id),
+          email_next_at=NULL,email_lease_token=NULL,email_lease_expires_at=NULL,email_ai_state='NOT_SENT',email_ai_attempt_id=NULL WHERE id=? AND firebase_id=? AND business_number=?`,
+            [
+              job ? 'AI_QUEUED' : 'READY',
+              claims[0]?.id || null,
+              work.id,
+              owner,
+              businessNumber,
+            ],
           );
         if (!work && !job) return 'NOT_RETRYABLE';
       }
+      await preservePublication();
       await runner.commitTransaction();
       if (work?.email_run_id) {
         const [run] = await this.db.query(

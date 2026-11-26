@@ -1,3 +1,4 @@
+import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
   emailRunScope,
@@ -41,6 +42,7 @@ export interface EmailItem {
   attempts: number;
 }
 export interface EmailWork {
+  email_error_code?: string;
   email_routing_json?: any;
   source?: string;
   email_policy_version?: string;
@@ -93,9 +95,9 @@ export class EmailIntakeStore implements OnModuleInit {
       throw new ServiceUnavailableException('Durable Gmail intake disabled');
     try {
       return await (manager || this.db).query(sql, params);
-    } catch {
+    } catch (cause) {
       throw new ServiceUnavailableException(
-        'Durable Gmail storage unavailable',
+        'Durable Gmail storage unavailable', {cause},
       );
     }
   }
@@ -256,6 +258,11 @@ export class EmailIntakeStore implements OnModuleInit {
     await this.transaction(async (m) => {
       await this.fencedRun(run, token, m);
       for (const part of parts) {
+        if(part.path.startsWith('link:')){
+          // A new date-window run must not repeat paid/ambiguous attempts for the same source.
+          const previous=await this.query("SELECT i.id FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND r.integration_id=? AND i.message_id=? AND i.part_path=? AND i.state<>'FILTERED' AND i.run_id<>? LIMIT 1",[run.firebase_id,run.integration_id,message.message_id,part.path,run.id],m);
+          if(previous.length)continue;
+        }
         const known = part.skip
           ? []
           : await this.query(
@@ -307,6 +314,26 @@ export class EmailIntakeStore implements OnModuleInit {
         [state, importId || null, error || null, item.id, run.id],
         m,
       );
+    });
+  }
+  async beginLink(run:EmailRun,token:string,item:EmailItem){
+    return this.transaction(async m=>{
+      await this.fencedRun(run,token,m);
+      const result=await this.query("UPDATE email_import_items SET state='BLOCKED',error_code='LINK_ATTEMPT_INTERRUPTED',attempts=attempts+1 WHERE id=? AND run_id=? AND state IN ('DISCOVERED','RETRY') AND part_path LIKE 'link:%'",[item.id,run.id],m);
+      return result.affectedRows===1;
+    });
+  }
+  async withLinkLock<T>(id:string,operation:()=>Promise<T>):Promise<T|null>{
+    const runner=this.db.createQueryRunner();let held=false;await runner.connect();
+    try{
+      held=Number((await runner.query('SELECT GET_LOCK(?,0) AS acquired',['email-link-'+id]))[0]?.acquired)===1;
+      return held?await operation():null;
+    }finally{try{if(held)await runner.query('SELECT RELEASE_LOCK(?)',['email-link-'+id]);}finally{await runner.release();}}
+  }
+  async linkTelemetry(run:EmailRun,token:string,item:EmailItem,metrics:unknown){
+    await this.transaction(async m=>{
+      await this.fencedRun(run,token,m);
+      await this.query("UPDATE email_import_items SET source_metadata_json=JSON_SET(COALESCE(source_metadata_json,JSON_OBJECT()),'$.linkDownloadMetrics',CAST(? AS JSON)) WHERE id=? AND run_id=?",[JSON.stringify(metrics),item.id,run.id],m);
     });
   }
   async retryItem(
@@ -378,6 +405,13 @@ export class EmailIntakeStore implements OnModuleInit {
       ],
     );
     return r.affectedRows === 1 ? token : null;
+  }
+  async recordWorkFailure(work:EmailWork,token:string,failure:EmailWorkFailure){
+    const history="COALESCE(JSON_EXTRACT(i.source_metadata_json,'$.processingFailureHistory'),JSON_ARRAY())";
+    const bounded="IF(JSON_LENGTH("+history+")>=5,JSON_REMOVE("+history+",'$[0]'),"+history+")";
+    const serialized=JSON.stringify(failure);
+    const result=await this.query("UPDATE email_import_items i JOIN email_import_runs r ON r.id=i.run_id JOIN imported_documents d ON d.id=i.imported_document_id AND d.firebase_id=r.firebase_id SET i.source_metadata_json=JSON_SET(COALESCE(i.source_metadata_json,JSON_OBJECT()),'$.processingFailure',CAST(? AS JSON),'$.processingFailureHistory',JSON_ARRAY_APPEND("+bounded+",'$',CAST(? AS JSON))) WHERE d.id=? AND d.firebase_id=? AND d.business_number=? AND d.email_lease_token=?",[serialized,serialized,work.id,work.firebase_id,work.business_number,token]);
+    if(!Number.isFinite(Number(result?.affectedRows))||Number(result.affectedRows)<1)throw Object.assign(new Error('Diagnostic source or lease missing'),{code:'WORK_DIAGNOSTIC_NOT_SAVED'});
   }
   async updateWork(
     work: EmailWork,
@@ -470,7 +504,7 @@ export class EmailIntakeStore implements OnModuleInit {
         .filter(
           (row) =>
             row.email_decision === 'NOT_ACCOUNTING' ||
-            row.email_work_state === 'DELETED',
+            ['DELETED','REPLACED'].includes(row.email_work_state),
         )
         .map((row) => row.drive_file_id)
         .filter(Boolean),
@@ -480,7 +514,7 @@ export class EmailIntakeStore implements OnModuleInit {
         .filter(
           (row) =>
             row.email_decision === 'NOT_ACCOUNTING' ||
-            row.email_work_state === 'DELETED',
+            ['DELETED','REPLACED'].includes(row.email_work_state),
         )
         .map((row) => row.email_claim_id)
         .filter(Boolean),
@@ -490,9 +524,10 @@ export class EmailIntakeStore implements OnModuleInit {
         !hidden.has(item.driveFileId) &&
         !(item.itemType === 'DOCUMENT' && hiddenClaims.has(item.id)),
     );
+    const sourceRows=work.length?await this.query("SELECT i.id,i.imported_document_id,i.part_path FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND i.imported_document_id IN ("+work.map(()=>'?').join(',')+") ORDER BY i.created_at",[owner,...work.map(w=>w.id)]):[];
     for (const item of result) {
-      const row=work.find(w=>w.drive_file_id===item.driveFileId && w.email_work_state==='WORK_BLOCKED');
-      if(row) { item.canRetryProcessing=canManage; item.processingBlocked=true; }
+      const row=work.find(w=>w.drive_file_id===item.driveFileId && (w.email_work_state==='WORK_BLOCKED' || ['USER_RETRY','WORK_RETRY'].includes(w.email_error_code)));
+      if(row) { item.status='ERROR'; item.sourceItemId=sourceRows.find(s=>s.imported_document_id===row.id)?.id; item.canRetryProcessing=canManage && row.email_work_state==='WORK_BLOCKED'; item.processingBlocked=row.email_work_state==='WORK_BLOCKED'; item.analysisActive=!item.processingBlocked; item.manualReviewRequired=canManage && item.processingBlocked; item.canResolve=canManage && item.processingBlocked; item.processingIssue='ANALYSIS_FAILED'; }
     }
     for (const row of work) {
       if (
@@ -515,10 +550,14 @@ export class EmailIntakeStore implements OnModuleInit {
         source: 'EMAIL',
         canRetryProcessing: canManage && row.email_work_state === 'WORK_BLOCKED',
         processingBlocked: row.email_work_state === 'WORK_BLOCKED',
-        status: row.email_work_state === 'WORK_BLOCKED' || row.email_work_state.startsWith('BLOCKED_')
+        analysisActive: !['WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','AWAITING_APPROVAL'].includes(row.email_work_state),
+        status: row.email_work_state === 'WORK_BLOCKED' || row.email_work_state.startsWith('BLOCKED_') || ['USER_RETRY','WORK_RETRY'].includes(row.email_error_code)
           ? 'ERROR'
           : 'PENDING',
-        canResolve: false,
+        sourceItemId: sourceRows.find(s=>s.imported_document_id===row.id)?.id,
+        processingIssue: row.email_work_state==='BLOCKED_LIMIT'?'LIMIT_EXCEEDED':row.email_work_state==='BLOCKED_INVALID'?'INVALID_FILE':'ANALYSIS_FAILED',
+        manualReviewRequired: canManage && ['WORK_BLOCKED','BLOCKED_LIMIT'].includes(row.email_work_state),
+        canResolve: canManage && ['WORK_BLOCKED','BLOCKED_LIMIT'].includes(row.email_work_state),
         canReclassify: false,
         canManageExpenses: canManage,
         driveFileId: row.drive_file_id,
@@ -529,6 +568,15 @@ export class EmailIntakeStore implements OnModuleInit {
     }
     return result;
   }
+  async archiveSources(owner:string){
+    return this.query("SELECT i.*,r.integration_id FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND i.part_path<>'@message' AND i.state='BLOCKED' AND i.imported_document_id IS NULL AND r.scan_state='DONE' AND r.pull_state IN ('COMPLETE','PARTIAL') AND (r.processing_finished_at IS NOT NULL OR r.processing_state IN ('COMPLETE','ATTENTION') OR (NOT EXISTS (SELECT 1 FROM imported_documents pending WHERE pending.firebase_id=r.firebase_id AND pending.email_run_id=r.id AND pending.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED')) AND NOT EXISTS (SELECT 1 FROM email_import_items waiting WHERE waiting.run_id=r.id AND waiting.state IN ('DISCOVERED','RETRY')))) ORDER BY i.created_at,i.id",[owner]);
+  }
+  async completedArchive(owner:string,business:string,items:any[]) {
+    // Publication barrier belongs to the source run, not to an individual file.
+    const work=await this.query("SELECT d.id,d.drive_file_id,d.email_claim_id,d.email_work_state,r.id AS run_id,r.scan_state,r.pull_state,r.processing_state,r.processing_finished_at,(NOT EXISTS (SELECT 1 FROM imported_documents pending WHERE pending.firebase_id=r.firebase_id AND pending.email_run_id=r.id AND pending.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED')) AND NOT EXISTS (SELECT 1 FROM email_import_items waiting WHERE waiting.run_id=r.id AND waiting.state IN ('DISCOVERED','RETRY'))) AS run_work_finished FROM imported_documents d JOIN email_import_runs r ON r.id=d.email_run_id AND r.firebase_id=d.firebase_id WHERE d.firebase_id=? AND d.business_number=?",[owner,business]);
+    const hidden=work.filter(r=>r.email_work_state==='REPLACED'||r.scan_state!=='DONE'||!['COMPLETE','PARTIAL'].includes(r.pull_state)||(!r.processing_finished_at&&!['COMPLETE','ATTENTION'].includes(r.processing_state)&&Number(r.run_work_finished)!==1));
+    return items.filter(item=>!hidden.some(r=>(r.drive_file_id&&(item.driveFileId===r.drive_file_id||item.originalDriveFileId===r.drive_file_id))||(r.email_claim_id&&item.itemType==='DOCUMENT'&&item.id===r.email_claim_id)));
+  }
   async dispositions(owner: string, business: string) {
     if (!this.enabled()) return [];
     return this.query(
@@ -538,24 +586,28 @@ export class EmailIntakeStore implements OnModuleInit {
   }
   async summary(run: EmailRun) {
     const parts = await this.query(
-      "SELECT state,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path<>'@message' GROUP BY state",
+      "SELECT state,error_code,CASE WHEN part_path LIKE 'link:%' THEN 'link' ELSE 'attachment' END AS scope,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path<>'@message' GROUP BY state,error_code,scope",
       [run.id],
     );
     const messages = await this.query(
-      "SELECT state,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path='@message' GROUP BY state",
+      "SELECT state,error_code,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path='@message' GROUP BY state,error_code",
       [run.id],
     );
     const work = await this.query(
       "SELECT d.email_work_state AS state,COUNT(DISTINCT d.id) AS count FROM imported_documents d LEFT JOIN email_import_items i ON i.imported_document_id=d.id WHERE (d.email_run_id=? OR i.run_id=?) AND d.email_work_state<>'REPLACED' GROUP BY d.email_work_state",
       [run.id, run.id],
     );
+    const totals = (rows: any[]) => rows.reduce((out: Record<string,number>, row) => {
+      out[row.state] = (out[row.state] || 0) + Number(row.count); return out;
+    }, {});
     return {
-      messages: Object.fromEntries(
-        messages.map((r) => [r.state, Number(r.count)]),
-      ),
-      attachments: Object.fromEntries(
-        parts.map((r) => [r.state, Number(r.count)]),
-      ),
+      issues: [...parts, ...messages.map(row => ({...row, scope:'message'}))]
+        .filter(row => ['BLOCKED','RETRY'].includes(row.state))
+        .map(row => ({scope:row.scope, state:row.state, code:row.error_code || null, count:Number(row.count)})),
+      sourceCounts: { links: parts.filter(row=>row.scope==='link').reduce((sum,row)=>sum+Number(row.count),0),
+        attachments: parts.filter(row=>row.scope==='attachment').reduce((sum,row)=>sum+Number(row.count),0) },
+      messages: totals(messages),
+      attachments: totals(parts),
       documents: Object.fromEntries(
         work.map((r) => [r.state, Number(r.count)]),
       ),
@@ -569,7 +621,7 @@ export class EmailIntakeStore implements OnModuleInit {
       (summary.attachments.DISCOVERED || 0) +
       (summary.attachments.RETRY || 0);
     const blocked =
-      (summary.messages.BLOCKED || 0) + (summary.attachments.BLOCKED || 0);
+      (summary.messages.BLOCKED || 0);
     const processing = Object.entries(summary.documents).some(
       ([state, count]) =>
         count > 0 &&
@@ -586,7 +638,7 @@ export class EmailIntakeStore implements OnModuleInit {
         ].includes(state),
     );
     const attention =
-      blocked > 0 ||
+      blocked > 0 || (summary.attachments.BLOCKED || 0) > 0 ||
       [
         'DELETE_BLOCKED',
         'DELETE_UNCONFIRMED',
@@ -606,27 +658,8 @@ export class EmailIntakeStore implements OnModuleInit {
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(?='COMPLETE',COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),NULL) WHERE id=?",
-      [
-        JSON.stringify(summary),
-        pull,
-        processing
-          ? 'RUNNING'
-          : attention
-          ? 'ATTENTION'
-          : pending
-          ? 'WAITING'
-          : 'COMPLETE',
-        pull,
-        processing
-          ? 'RUNNING'
-          : attention
-          ? 'ATTENTION'
-          : pending
-          ? 'WAITING'
-          : 'COMPLETE',
-        run.id,
-      ],
+      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=?",
+      [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id],
     );
     return { pull, summary };
   }

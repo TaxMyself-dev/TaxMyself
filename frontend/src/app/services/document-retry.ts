@@ -1,6 +1,9 @@
+export interface RetryIdentity { importId?: number; jobId?: string; }
+export interface RetryStatus { tracking: RetryIdentity; outcome: 'RUNNING'|'AWAITING_APPROVAL'|'COMPLETED'|'NOT_ACCOUNTING'|'FAILED'|'PASSWORD_REQUIRED'|'INVALID_FILE'|'LIMIT_EXCEEDED'|'UNAVAILABLE'|'CLEANUP_FAILED'; }
 export interface DocumentRetryResult {
   fileId: string;
   status: string;
+  tracking?: RetryIdentity;
 }
 export interface DocumentRetrySummary {
   results: DocumentRetryResult[];
