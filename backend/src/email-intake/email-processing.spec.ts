@@ -48,6 +48,7 @@ function subject(state = 'READY') {
         release: async () => {},
       }),
     },
+    recordWorkFailure:jest.fn().mockResolvedValue(undefined),
     claimWork: jest.fn(async () => 'token'),
     updateWork: jest.fn(async (_w: any, _t: string, patch: any) =>
       Object.assign(work, patch),
@@ -244,4 +245,41 @@ describe('durable single-pass work and safe deletion (mocks only)', () => {
     expect(t.work.email_error_code).toBe('CONTENT_CHANGED');
     expect(t.drive.deleteIntakeFile).not.toHaveBeenCalled();
   });
+});
+
+
+describe('preserved processing failure diagnostics',()=>{
+ it('records the original queue error and stage before the fifth attempt is blocked',async()=>{
+  const t=subject();t.work.email_attempts=4;
+  const cause=Object.assign(new Error('secret SQL and document content'),{code:'ER_LOCK_DEADLOCK',errno:1213,sqlState:'40001'});
+  t.documents.queueEmailWork.mockRejectedValue(Object.assign(new Error('wrapper'),{cause}));
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'queue_analysis',attempt:5,causes:expect.arrayContaining([expect.objectContaining({code:'ER_LOCK_DEADLOCK',sqlState:'40001'})])}));
+  expect(t.work.email_work_state).toBe('WORK_BLOCKED');expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
+ });
+ it('distinguishes metadata failure from queue handoff failure',async()=>{
+  const t=subject();t.drive.getIntakeFileMetadata.mockRejectedValue(Object.assign(new Error('private URL'),{code:'ETIMEDOUT'}));
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'read_analysis_file'}));
+  expect(t.documents.queueEmailWork).not.toHaveBeenCalled();
+ });
+ it('preserves the real deletion HTTP failure and retry policy',async()=>{
+  const t=subject('DELETE_PENDING');Object.assign(t.work,{email_decision:'NOT_ACCOUNTING',email_ai_state:'RESULT_SAVED',email_result_json:{intakeDecision:'not_accounting',invoices:[],rawResponse:'{"decision":"not_accounting","invoices":[]}'}});
+  t.drive.deleteIntakeFile.mockRejectedValue({name:'GaxiosError',response:{status:403,data:{error:{errors:[{reason:'insufficientFilePermissions'}]}}},message:'secret bearer token'});
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'delete_drive_file',causes:expect.arrayContaining([expect.objectContaining({httpStatus:403,providerReason:'insufficientFilePermissions'})])}));
+  expect(t.work.email_work_state).toBe('DELETE_RETRY');expect(t.work.email_error_code).toBe('DELETION_RETRY');
+ });
+ it('records failure even if diagnostic storage itself is unavailable',async()=>{
+  const t=subject();const warn=jest.spyOn((t.worker as any).logger,'warn').mockImplementation(()=>{});
+  t.documents.queueEmailWork.mockRejectedValue(new Error('Email lease changed'));t.store.recordWorkFailure.mockRejectedValue(Object.assign(new Error('private SQL'),{code:'ER_LOCK_WAIT_TIMEOUT'}));
+  await t.worker.runOne(t.work);
+  expect(warn.mock.calls.join()).toContain('email.work.failure_persistence_failed');expect(warn.mock.calls.join()).toContain('ER_LOCK_WAIT_TIMEOUT');expect(t.work.email_attempts).toBe(1);warn.mockRestore();
+ });
+ it('keeps diagnostics when successful deletion scrubs source metadata',async()=>{
+  const t=subject('DELETE_PENDING');Object.assign(t.work,{email_decision:'NOT_ACCOUNTING',email_ai_state:'RESULT_SAVED',email_result_json:{intakeDecision:'not_accounting',invoices:[],rawResponse:'{"decision":"not_accounting","invoices":[]}'}});
+  await t.worker.deleteOne(t.work,'token',t.business);
+  const update=t.store.query.mock.calls.find(([sql])=>sql.startsWith('UPDATE email_import_items'));
+  expect(update[0]).toContain('processingFailureHistory');expect(update[0]).not.toContain('SET source_metadata_json=NULL');expect(t.work.email_work_state).toBe('DELETED');
+ });
 });

@@ -9,3 +9,23 @@ POST /documents/me/retry-processing accepts businessNumber and 1–100 Drive fil
 POST /documents/me/manual-review accepts businessNumber/fileId, validates retained bytes and ownership, rejects active or already handled records and prepares a pending-review claim. It opens the existing edit/approve dialog. It does not approve an expense, write journals or change accounting rules. Retained limits permit preview/manual approval; no new settings or limit changes. PDF download byte bounds remain in force. A file that could not be downloaded remains a source row for original-source/manual upload, without a false preview or approve button.
 
 No schema/configuration changes. Approval/deletion/replacement and retry remain tenant-scoped and serialized. No live DB, mail import or paid provider call is required for offline verification. The task record lists exact checks and their limitations. Main integration and pushes remain separately authorized.
+
+## Processing failure diagnostics
+
+Processing failures retain their bounded structured cause chain and exact stage
+(queue handoff, Drive reads/moves, result persistence, deletion authorization,
+reference checks, Drive deletion, deletion-state persistence). Existing public
+WORK_RETRY/DELETION_RETRY and retry limits remain unchanged.
+
+Email source metadata stores processingFailure plus the last five entries in
+processingFailureHistory, atomically scoped by owner/business/import/current
+lease. Successful negative deletion retains only this safe diagnostic metadata
+when scrubbing source details. No schema changes. Structured warning events are
+emitted before diagnostic persistence, including a separate event if storage
+itself fails. SQL/HTTP codes, safe provider reasons and local code locations
+are retained through wrapper causes; raw SQL, parameters, provider bodies,
+headers, signed URLs and document contents are excluded. Historical WORK_RETRY
+records cannot recover causes that were never saved.
+
+The archive retry action is icon-only (pi pi-refresh), with its existing title
+ניסיון ניתוח חוזר supplied to the shared table tooltip/accessibility label.

@@ -1,3 +1,4 @@
+import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -77,6 +78,28 @@ export class EmailProcessingWorker {
       this.running = false;
     }
   }
+  private async recordFailure(
+    work: EmailWork,
+    token: string | undefined,
+    stage: string,
+    error: unknown,
+  ) {
+    const failure = emailWorkFailure(work, stage, error);
+    this.logger.warn(
+      JSON.stringify({ event: 'email.work.failure', ...failure }),
+    );
+    if (!token) return;
+    try {
+      await this.store.recordWorkFailure(work, token, failure);
+    } catch (storageError) {
+      this.logger.warn(
+        JSON.stringify({
+          event: 'email.work.failure_persistence_failed',
+          ...emailWorkFailure(work, 'save_failure_diagnostic', storageError),
+        }),
+      );
+    }
+  }
   async runOne(work: EmailWork) {
     if (!this.enabled()) return;
     const runner = this.store.db.createQueryRunner();
@@ -88,17 +111,21 @@ export class EmailProcessingWorker {
         .update(work.firebase_id + '\0' + work.business_number)
         .digest('hex')
         .slice(0, 48);
+    let stage = 'connect_worker';
     try {
       await runner.connect();
+      stage = 'acquire_business_lock';
       locked =
         Number(
           (await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lock]))[0]
             ?.acquired,
         ) === 1;
       if (!locked) return;
+      stage = 'claim_work';
       token = await this.store.claimWork(work);
       if (!token) return;
       work.email_lease_token = token;
+      stage = 'load_business';
       const business = await this.businesses.findOneBy({
         firebaseId: work.firebase_id,
         businessNumber: work.business_number,
@@ -111,6 +138,7 @@ export class EmailProcessingWorker {
       )
         throw new Error('Business scope mismatch');
       if (work.email_work_state === 'MOVE_PENDING') {
+        stage = 'read_intake_file';
         const metadata = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -122,18 +150,21 @@ export class EmailProcessingWorker {
           )
         )
           throw new Error('File outside intake destination');
+        stage = 'move_to_inbox';
         if (parents[0] !== business.driveInboxFolderId)
           await this.drive.moveFile(
             work.drive_file_id,
             parents[0],
             business.driveInboxFolderId,
           );
+        stage = 'save_inbox_state';
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveInboxFolderId,
           email_work_state: 'READY',
         });
       }
       if (['READY', 'AI_PREPARED'].includes(work.email_work_state)) {
+        stage = 'read_analysis_file';
         const scopedFile = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -146,7 +177,8 @@ export class EmailProcessingWorker {
           ].includes(scopedFile.parents[0])
         )
           throw new Error('AI file outside business inbox');
-        await this.documents.queueEmailWork(work,token);
+        stage = 'queue_analysis';
+        await this.documents.queueEmailWork(work, token);
       } else if (work.email_work_state === 'AI_IN_FLIGHT') {
         const outcome = {
           intakeDecision: 'uncertain',
@@ -159,6 +191,7 @@ export class EmailProcessingWorker {
           email_ai_state: 'RESULT_SAVED',
           email_result_json: JSON.stringify(outcome),
         });
+        stage = 'persist_analysis_result';
         await this.documents.persistEmailWork(work, token, outcome);
       } else if (work.email_work_state === 'RESULT_SAVED') {
         let outcome: any;
@@ -178,8 +211,12 @@ export class EmailProcessingWorker {
           };
         await this.documents.persistEmailWork(work, token, outcome);
       }
-      if(work.email_work_state==='ROUTING_PENDING')await this.documents.completeEmailRouting(work,token);
+      if (work.email_work_state === 'ROUTING_PENDING') {
+        stage = 'complete_routing';
+        await this.documents.completeEmailRouting(work, token);
+      }
       if (work.email_work_state === 'MOVE_PROCESSED') {
+        stage = 'read_processed_file';
         const metadata = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -192,23 +229,24 @@ export class EmailProcessingWorker {
           ].includes(parents[0])
         )
           throw new Error('File outside processing destination');
+        stage = 'move_to_processed';
         if (parents[0] !== business.driveProcessedFolderId)
           await this.drive.moveFile(
             work.drive_file_id,
             parents[0],
             business.driveProcessedFolderId,
           );
+        stage = 'save_review_state';
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveProcessedFolderId,
           email_work_state: 'AWAITING_APPROVAL',
           email_result_json: null,
         });
       }
-      if (
-        ['DELETE_PENDING', 'DELETE_RETRY'].includes(work.email_work_state)
-      )
+      if (['DELETE_PENDING', 'DELETE_RETRY'].includes(work.email_work_state))
         await this.deleteOne(work, token, business);
-    } catch {
+    } catch (error) {
+      await this.recordFailure(work, token, stage, error);
       if (token)
         await this.store.updateWork(work, token, {
           email_work_state:
@@ -243,125 +281,138 @@ export class EmailProcessingWorker {
     }
   }
   async deleteOne(work: EmailWork, token: string, business: Business) {
-    if (!this.enabled())
-      return;
-    let outcome: any;
+    if (!this.enabled()) return;
+    let stage = 'authorize_delete';
     try {
-      outcome =
-        typeof work.email_result_json === 'string'
-          ? JSON.parse(work.email_result_json)
-          : work.email_result_json;
-    } catch {
-      throw new Error('Invalid saved decision');
-    }
-    if (
-      parseEmailAiOutcome(outcome?.rawResponse || '', true).decision !==
-        'not_accounting' ||
-      work.source !== 'GMAIL' ||
-      work.email_policy_version !== GMAIL_POLICY_VERSION ||
-      business.firebaseId !== work.firebase_id ||
-      business.businessNumber !== work.business_number ||
-      work.email_decision !== 'NOT_ACCOUNTING' ||
-      work.email_ai_state !== 'RESULT_SAVED' ||
-      !outcome ||
-      outcome.intakeDecision !== 'not_accounting' ||
-      !Array.isArray(outcome.invoices) ||
-      outcome.invoices.length ||
-      !work.email_upload_tag
-    )
-      throw new Error('No deletion authorization');
-    // Marking DELETE_PENDING already makes new import/approval links fail closed.
-    const references = await this.store.query(
-      `SELECT 'ledger' AS reason FROM imported_documents WHERE drive_file_id=? AND id<>?
+      let outcome: any;
+      try {
+        outcome =
+          typeof work.email_result_json === 'string'
+            ? JSON.parse(work.email_result_json)
+            : work.email_result_json;
+      } catch {
+        throw new Error('Invalid saved decision');
+      }
+      if (
+        parseEmailAiOutcome(outcome?.rawResponse || '', true).decision !==
+          'not_accounting' ||
+        work.source !== 'GMAIL' ||
+        work.email_policy_version !== GMAIL_POLICY_VERSION ||
+        business.firebaseId !== work.firebase_id ||
+        business.businessNumber !== work.business_number ||
+        work.email_decision !== 'NOT_ACCOUNTING' ||
+        work.email_ai_state !== 'RESULT_SAVED' ||
+        !outcome ||
+        outcome.intakeDecision !== 'not_accounting' ||
+        !Array.isArray(outcome.invoices) ||
+        outcome.invoices.length ||
+        !work.email_upload_tag
+      )
+        throw new Error('No deletion authorization');
+      // Marking DELETE_PENDING already makes new import/approval links fail closed.
+      stage = 'check_delete_references';
+      const references = await this.store.query(
+        `SELECT 'ledger' AS reason FROM imported_documents WHERE drive_file_id=? AND id<>?
     UNION ALL SELECT 'document' FROM extracted_document WHERE drive_file_id=? AND (id<>? OR confirmed_expense_id IS NOT NULL OR status='approved')
     UNION ALL SELECT 'expense' FROM expense WHERE source_document_id=? OR file LIKE ?
     UNION ALL SELECT 'protected' FROM protected_documents WHERE original_drive_id=?
     UNION ALL SELECT 'replacement' FROM document_replacement_operations WHERE candidate_drive_id=?
     UNION ALL SELECT 'analysis' FROM document_processing_jobs WHERE drive_file_id=? AND NOT (purpose='GMAIL' AND COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.importId')) AS UNSIGNED),-1)=?)`,
-      [
-        work.drive_file_id,
-        work.id,
-        work.drive_file_id,
-        work.email_claim_id,
-        work.email_claim_id,
-        '%' + work.drive_file_id + '%',
-        work.drive_file_id,
-        work.drive_file_id,
-        work.drive_file_id,
-        work.id,
-      ],
-    );
-    if (references.length) {
-      await this.store.updateWork(work, token, {
-        email_work_state: 'DELETE_BLOCKED',
-        email_error_code: 'FILE_REFERENCED',
-      });
-      return;
-    }
-    try {
-      const meta = await this.drive.getIntakeFileMetadata(work.drive_file_id);
-      if (
-        meta.appProperties?.keepintaxProtectedOperation !==
-          work.email_upload_tag ||
-        meta.parents?.length !== 1 ||
-        ![
-          business.driveInboxFolderId,
-          business.driveProcessedFolderId,
-        ].includes(meta.parents[0])
-      )
-        throw new Error('Deletion ownership mismatch');
-      const content = await this.drive.downloadFile(work.drive_file_id);
-      if (
-        createHash('sha256').update(content).digest('hex') !== work.content_hash
-      ) {
+        [
+          work.drive_file_id,
+          work.id,
+          work.drive_file_id,
+          work.email_claim_id,
+          work.email_claim_id,
+          '%' + work.drive_file_id + '%',
+          work.drive_file_id,
+          work.drive_file_id,
+          work.drive_file_id,
+          work.id,
+        ],
+      );
+      if (references.length) {
         await this.store.updateWork(work, token, {
           email_work_state: 'DELETE_BLOCKED',
-          email_error_code: 'CONTENT_CHANGED',
+          email_error_code: 'FILE_REFERENCED',
         });
         return;
       }
-      const result = await this.drive.deleteIntakeFile(work.drive_file_id);
-      if (result !== 'DELETED') {
+      try {
+        stage = 'read_delete_file';
+        const meta = await this.drive.getIntakeFileMetadata(work.drive_file_id);
+        stage = 'validate_delete_ownership';
+        if (
+          meta.appProperties?.keepintaxProtectedOperation !==
+            work.email_upload_tag ||
+          meta.parents?.length !== 1 ||
+          ![
+            business.driveInboxFolderId,
+            business.driveProcessedFolderId,
+          ].includes(meta.parents[0])
+        )
+          throw new Error('Deletion ownership mismatch');
+        stage = 'download_delete_file';
+        const content = await this.drive.downloadFile(work.drive_file_id);
+        stage = 'verify_delete_content';
+        if (
+          createHash('sha256').update(content).digest('hex') !==
+          work.content_hash
+        ) {
+          await this.store.updateWork(work, token, {
+            email_work_state: 'DELETE_BLOCKED',
+            email_error_code: 'CONTENT_CHANGED',
+          });
+          return;
+        }
+        stage = 'delete_drive_file';
+        const result = await this.drive.deleteIntakeFile(work.drive_file_id);
+        if (result !== 'DELETED') {
+          await this.store.updateWork(work, token, {
+            email_work_state: 'DELETE_UNCONFIRMED',
+            email_error_code: 'DELETION_UNCONFIRMED',
+          });
+          return;
+        }
+        stage = 'save_deletion_state';
+        await this.store.transaction(async (manager) => {
+          const current = await this.store.work(
+            work.id,
+            work.firebase_id,
+            work.business_number,
+            manager,
+          );
+          if (current.email_lease_token !== token)
+            throw new Error('Lease changed');
+          await this.store.query(
+            "UPDATE imported_documents SET email_work_state='DELETED',email_deleted_at=UTC_TIMESTAMP(3),drive_file_id=NULL,drive_file_name=NULL,drive_folder_id=NULL,email_result_json=NULL,gmail_subject=NULL,gmail_from=NULL,gmail_date=NULL,filename='removed',email_error_code=NULL WHERE id=? AND email_lease_token=?",
+            [work.id, token],
+            manager,
+          );
+          await this.store.query(
+            "UPDATE email_import_items SET source_metadata_json=IF(JSON_EXTRACT(source_metadata_json,'$.processingFailure') IS NULL,NULL,JSON_OBJECT('processingFailure',JSON_EXTRACT(source_metadata_json,'$.processingFailure'),'processingFailureHistory',JSON_EXTRACT(source_metadata_json,'$.processingFailureHistory'))),filename=NULL WHERE imported_document_id=?",
+            [work.id],
+            manager,
+          );
+          await this.store.query(
+            "UPDATE extracted_document SET raw_response=NULL,drive_file_name='removed',deleted_at=COALESCE(deleted_at,UTC_TIMESTAMP(3)) WHERE id=? AND drive_file_id=? AND confirmed_expense_id IS NULL",
+            [work.email_claim_id, work.drive_file_id],
+            manager,
+          );
+        });
+        work.email_work_state = 'DELETED';
+      } catch (error) {
+        await this.recordFailure(work, token, stage, error);
         await this.store.updateWork(work, token, {
-          email_work_state: 'DELETE_UNCONFIRMED',
-          email_error_code: 'DELETION_UNCONFIRMED',
+          email_work_state:
+            work.email_attempts >= 4 ? 'DELETE_UNCONFIRMED' : 'DELETE_RETRY',
+          email_next_at: new Date(Date.now() + 60000),
+          email_error_code: 'DELETION_RETRY',
+          email_attempts: (work.email_attempts || 0) + 1,
         });
-        return;
       }
-      await this.store.transaction(async (manager) => {
-        const current = await this.store.work(
-          work.id,
-          work.firebase_id,
-          work.business_number,
-          manager,
-        );
-        if (current.email_lease_token !== token)
-          throw new Error('Lease changed');
-        await this.store.query(
-          "UPDATE imported_documents SET email_work_state='DELETED',email_deleted_at=UTC_TIMESTAMP(3),drive_file_id=NULL,drive_file_name=NULL,drive_folder_id=NULL,email_result_json=NULL,gmail_subject=NULL,gmail_from=NULL,gmail_date=NULL,filename='removed',email_error_code=NULL WHERE id=? AND email_lease_token=?",
-          [work.id, token],
-          manager,
-        );
-        await this.store.query(
-          'UPDATE email_import_items SET source_metadata_json=NULL,filename=NULL WHERE imported_document_id=?',
-          [work.id],
-          manager,
-        );
-        await this.store.query(
-          "UPDATE extracted_document SET raw_response=NULL,drive_file_name='removed',deleted_at=COALESCE(deleted_at,UTC_TIMESTAMP(3)) WHERE id=? AND drive_file_id=? AND confirmed_expense_id IS NULL",
-          [work.email_claim_id, work.drive_file_id],
-          manager,
-        );
-      });
-      work.email_work_state = 'DELETED';
-    } catch {
-      await this.store.updateWork(work, token, {
-        email_work_state:
-          work.email_attempts >= 4 ? 'DELETE_UNCONFIRMED' : 'DELETE_RETRY',
-        email_next_at: new Date(Date.now() + 60000),
-        email_error_code: 'DELETION_RETRY',
-        email_attempts: (work.email_attempts || 0) + 1,
-      });
+    } catch (error) {
+      throw new EmailWorkStageError(stage, error);
     }
   }
 }

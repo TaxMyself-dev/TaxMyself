@@ -52,6 +52,9 @@ describe("archive single and selected retry controls", () => {
       driveFileId: "file",
       itemType: "DOCUMENT",
     };
+    expect(action.desktopDisplay).toBe("icon");
+    expect(action.icon).toBe("pi pi-refresh");
+    expect(action.title).toBe("ניסיון ניתוח חוזר");
     expect(action.showWhen!(row)).toBe(true);
     action.action({} as any, row);
     action.action({} as any, row);

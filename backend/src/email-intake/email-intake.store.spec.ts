@@ -258,3 +258,17 @@ describe('archive publication barrier',()=>{
   const sql=query.mock.calls[0][0];expect(sql).toContain("i.state='BLOCKED'");expect(sql).toContain('i.imported_document_id IS NULL');expect(sql).toContain("r.scan_state='DONE'");expect(sql).toContain("r.processing_state IN ('COMPLETE','ATTENTION')");expect(sql).toContain("i.part_path<>'@message'");
  });
 });
+
+
+describe('work diagnostic persistence',()=>{
+ it('atomically bounds history and scopes it by owner, business and current lease',async()=>{
+  const query=jest.fn(async()=>({affectedRows:1}));const store=new EmailIntakeStore({query} as any);
+  const failure:any={stage:'queue_analysis',causes:[{code:'ER_LOCK_DEADLOCK'}]};
+  await store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'business'} as any,'lease',failure);
+  const [sql,p]=query.mock.calls[0] as any;expect(sql).toContain('JSON_LENGTH');expect(sql).toContain('>=5');expect(sql).toContain('JSON_ARRAY_APPEND');expect(sql).toContain('d.email_lease_token=?');expect(p.slice(2)).toEqual([7,'owner','business','lease']);expect(JSON.parse(p[0])).toEqual(failure);
+ });
+ it('preserves the original storage exception as cause without exposing it in the HTTP message',async()=>{
+  const cause=Object.assign(new Error('private SQL'),{code:'ER_LOCK_DEADLOCK'});const store=new EmailIntakeStore({query:async()=>{throw cause}} as any);
+  try{await store.query('SELECT 1');throw Error('Expected failure')}catch(e){expect(e.cause).toBe(cause);expect(e.message).not.toContain('private SQL')}
+ });
+});

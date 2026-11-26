@@ -1,3 +1,4 @@
+import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
   emailRunScope,
@@ -94,9 +95,9 @@ export class EmailIntakeStore implements OnModuleInit {
       throw new ServiceUnavailableException('Durable Gmail intake disabled');
     try {
       return await (manager || this.db).query(sql, params);
-    } catch {
+    } catch (cause) {
       throw new ServiceUnavailableException(
-        'Durable Gmail storage unavailable',
+        'Durable Gmail storage unavailable', {cause},
       );
     }
   }
@@ -404,6 +405,12 @@ export class EmailIntakeStore implements OnModuleInit {
       ],
     );
     return r.affectedRows === 1 ? token : null;
+  }
+  async recordWorkFailure(work:EmailWork,token:string,failure:EmailWorkFailure){
+    const history="COALESCE(JSON_EXTRACT(i.source_metadata_json,'$.processingFailureHistory'),JSON_ARRAY())";
+    const bounded="IF(JSON_LENGTH("+history+")>=5,JSON_REMOVE("+history+",'$[0]'),"+history+")";
+    const serialized=JSON.stringify(failure);
+    await this.query("UPDATE email_import_items i JOIN email_import_runs r ON r.id=i.run_id JOIN imported_documents d ON d.id=i.imported_document_id AND d.firebase_id=r.firebase_id SET i.source_metadata_json=JSON_SET(COALESCE(i.source_metadata_json,JSON_OBJECT()),'$.processingFailure',CAST(? AS JSON),'$.processingFailureHistory',JSON_ARRAY_APPEND("+bounded+",'$',CAST(? AS JSON))) WHERE d.id=? AND d.firebase_id=? AND d.business_number=? AND d.email_lease_token=?",[serialized,serialized,work.id,work.firebase_id,work.business_number,token]);
   }
   async updateWork(
     work: EmailWork,

@@ -487,7 +487,7 @@ export class ArchivedDocumentsPage implements OnInit {
     this.fileActions.set([
       {name:'open-email-source',desktopDisplay:'icon',icon:'pi pi-external-link',title:'פתח מקור',showWhen:row=>!!row['sourceItemId']&&this.canRetryDocuments(),action:(_event,row)=>this.openEmailSource(row as unknown as ArchivedItem)},
       {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
-      { name:'retry-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
+      { name:'retry-processing',desktopDisplay:'icon',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
         showWhen:row=>!!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>this.retryProcessing([String(row['driveFileId'])]) },
       { name: 'upload-open-copy', desktopDisplay: 'icon', icon: 'pi pi-lock-open', title: 'העלה עותק ללא הגנה',

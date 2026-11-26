@@ -319,3 +319,46 @@ run build:dev. Frontend reports CommonJS and initial bundle budget warnings
 No full repository suite, live DB/import/provider call, paid analysis, signed-in
 archive visual test, main integration, push or deployment. Existing limits and
 automatic deletion rules unchanged; not a live mail end-to-end verification.
+
+
+## 2026-11-26 — preserve actual processing failures and retry icon
+
+Acceptance: retain the failing stage and underlying bounded SQL/HTTP/JS cause
+without document data/secrets; keep retry/deletion/AI behavior unchanged; show
+per-row refresh icon with tooltip. Existing source JSON holds last failure and
+up to five history entries, retained through later successful negative deletion.
+Store/queue/Drive wrappers now retain underlying causes. Diagnostic storage
+failure still emits a safe structured log and cannot suppress original retry.
+
+Verification on final requested executable changes:
+- Backend: npm test -- --runInBand --runTestsByPath
+  src/email-intake/email-work-failure.spec.ts
+  src/email-intake/email-processing.spec.ts
+  src/email-intake/email-intake.store.spec.ts
+  src/email-intake/email-outcome-persistence.spec.ts
+  src/document-ai/document-ai.store.spec.ts
+  src/email-intake/document-retry.policy.spec.ts
+  --globals '{"ts-jest":{"isolatedModules":true}}': 6 suites / 90 passed.
+- Frontend: npm test -- --watch=false --browsers=ChromeHeadless
+  --ts-config=tsconfig.email-document-links.spec.json
+  --karma-config=karma.email-document-links.conf.js
+  --include=src/app/pages/book-keeping/archived-documents/document-retry.spec.ts:
+  8/8 passed. Existing table template already binds icon-only action titles to
+  pTooltip; click behavior preserved.
+- Backend npm run build and frontend npm run build:dev passed. Frontend retains
+  CommonJS and 3.16 MB initial-bundle warning (2 MB warning threshold).
+- Initial malformed SQL insertion was reviewed and repaired in place before
+  passing tests/builds. One attempted full-file repair was auto-review rejected;
+  it was not executed. A bounded insertion-only repair preserved existing code.
+- Expanded tests exposed a local node_modules/typeorm VirtualColumn.js typo
+  (VirtualCOlumn vs exported VirtualColumn). Restored only that file from offline
+  typeorm@0.3.20 tarball after verifying package-lock SHA512 integrity; no package
+  version/lockfile change. The rejected/malformed test batches are not passes.
+- No live mail pull, AI retry, deletion, schema change, main integration or push.
+  No attempt to reconstruct missing historical causes. Offline tests simulate
+  SQL deadlock, metadata timeout, Drive 403, persistence failure, successful
+  later deletion, bounded/cyclic causes and exclusion of private payloads.
+- Concurrent edits to archive filters/deletion wording were preserved separately
+  and are not part of this task's icon hunk.
+
+Runtime note: the existing user watch process was asked to reload after the dependency repair, but port 3000 was still not listening at the final check. No replacement backend was started; the worktree must be restarted before the next live test.

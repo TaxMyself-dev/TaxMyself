@@ -57,9 +57,9 @@ export class DocumentAiStore {
   ): Promise<any> {
     try {
       return await (manager || this.db).query(sql, params);
-    } catch {
+    } catch (cause) {
       throw new ServiceUnavailableException(
-        'Document analysis storage unavailable; reviewed schema is required',
+        'Document analysis storage unavailable; reviewed schema is required', {cause},
       );
     }
   }
