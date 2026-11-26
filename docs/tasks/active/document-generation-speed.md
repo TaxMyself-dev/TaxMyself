@@ -296,3 +296,7 @@ No Belgium/cloud/production changes or main integration; local backend restored
 to after mode with queue active.
 
 Final backend focused checkpoint: 6 suites / 70 tests, exit 0, 80.522s. Backend root and PDF health returned 200; frontend 4204 compiled successfully.
+
+## Selected-business header logo — 2026-11-26
+
+Document creation header now uses the selected business logo/ID. Without a valid selection it falls back to the effective user's primary business, then PRIMARY/first available business. A selected business without a logo retains the placeholder. Issuance and PDF code unchanged. Verified with node node_modules/@angular/compiler-cli/bundles/src/bin/ngc.js -p tsconfig.app.json --noEmit (frontend), exit 0; existing unrelated NG8113 warning in settings-new. git diff --check passed. No application servers started for this change; no browser visual check.

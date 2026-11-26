@@ -88,7 +88,7 @@ Frontend pages: my-account (entry point via "create document" dashboard card)
 Frontend components: add-client (`AddClientComponent` — opened via PrimeNG `DialogService` for "add new client", in both create and edit mode), input-autoComplete (`app-input-autocomplete` — the recipient picker that selects an existing client)
 
 ## Profile avatar
-- The document-page header uses the application profile image with a fallback through `AccountImageComponent`. This image is separate from the issuing business logo used in PDF generation; document and payment editing flows are unchanged.
+- The document-page header uses the currently selected business logo through `AccountImageComponent` with its business ID. Without a valid selection it falls back to the effective user’s primary business number, then PRIMARY proprietor/first available business. A selected business without a logo shows the existing placeholder, never another business or the user profile image. The component reloads/cancels on business/context changes; issuance and payment flows are unchanged.
 
 ## Discount calculation
 

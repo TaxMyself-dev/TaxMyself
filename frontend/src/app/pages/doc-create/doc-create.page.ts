@@ -549,6 +549,17 @@ export class DocCreatePage implements OnInit, OnDestroy {
   }
 
 
+  get documentHeaderBusiness(): Business | undefined {
+    const businesses = this.gs.businesses();
+    const selected = this.selectedBusinessNumber
+      ? businesses.find(business => business.businessNumber === this.selectedBusinessNumber)
+      : undefined;
+    return selected
+      ?? businesses.find(business => !!this.userData?.businessNumber && business.businessNumber === this.userData.businessNumber)
+      ?? businesses.find(business => business.proprietorRole === 'PRIMARY')
+      ?? businesses[0];
+  }
+
   setSelectedBusiness(business: Business): void {
     if (this.selectedBusinessNumber !== business.businessNumber) this.resetTransferDetails();
     this.selectedBusinessNumber = business.businessNumber;

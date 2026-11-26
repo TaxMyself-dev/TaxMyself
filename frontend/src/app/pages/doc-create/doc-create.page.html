@@ -34,7 +34,11 @@
     </div> -->
     <!-- <p-card class="header-card"> -->
     <div class="header-content">
-      <app-account-image [imagePath]="userData?.profileImagePath" [contextKey]="userData?.firebaseId || ''"></app-account-image>
+      @let headerBusiness = documentHeaderBusiness;
+      <app-account-image [businessId]="headerBusiness?.id"
+        [imagePath]="headerBusiness?.id ? headerBusiness?.logoPath : null"
+        [contextKey]="(userData?.firebaseId || '') + ':' + (headerBusiness?.id || '')"
+        label="לוגו העסק"></app-account-image>
       <div class="text">
         <h3>הפקת מסמך</h3>
         <p>בחר איזה מסמך ברצונך להפיק</p>
