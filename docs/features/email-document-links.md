@@ -131,3 +131,15 @@ says that pulling finished and document analysis is running. Overlapping work,
 auto-retry waiting and partial scans are described separately; no active banner
 is shown for approval-only or attention-only results. This is a presentation
 change using existing states, not a scheduler or download-concurrency change.
+
+## Ready-work draining
+
+The scanner still wakes every 10 seconds when idle, but drains ready steps without
+an intervening timer while holding its scanner lock. Each burst starts at most
+100 leased steps and stops starting steps after 30 seconds. An in-flight step
+finishes under its existing limits; 30 seconds is a scheduling budget, not a
+cancellation timeout. The scanner reloads persisted runs each round and gives each
+selected run one step per round. Every step reacquires its run lease and selects
+only due source items. No-progress/lease contention/future retries stop the burst.
+Per-step bounds remain one metadata message and two file downloads; browser and
+AI limits are unchanged. No separate download queue was introduced.

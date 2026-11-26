@@ -211,3 +211,41 @@ Results on final executable source: focused frontend batch 45/45 passed; fronten
 production build exit 0, hash 4d0f7e2cdf5c3f07 (79.901 s), with the existing
 unused-import, style/initial-budget and CommonJS warnings. git diff --check passed.
 No scheduler/concurrency changes were made or benchmarked in this follow-up.
+
+## Follow-up: drain ready scan work without per-step cron delay (2026-11-26)
+
+Base b3d07578. Acceptance: successive ready steps execute in one scanner wake-up;
+no busy loop for unavailable/future work, no overlapping ticks or cross-worker
+ownership bypass, retry/backoff and paid-attempt reservation unchanged. Scope:
+scanner scheduling only; no new browser queue or concurrency, provider change,
+schema, accounting, production, live database/import/AI call, main merge or push.
+
+Implementation: up to 100 steps / 30-second scheduling budget under the existing
+advisory lock. Re-read persisted scoped runs each round, one step per selected run.
+Step reports useful work/completion versus no lease/no due work/error. Run lease
+and due-item SQL are unchanged and re-executed per step. Timer remains the idle
+wake-up and resumes after bounded bursts. Running steps are not interrupted at
+the burst deadline. Existing isolated DEV ownership remains mandatory.
+
+Verification on final executable source:
+- Backend npm test -- --runInBand --runTestsByPath
+  src/email-intake/email-scanner-burst.spec.ts
+  src/email-intake/email-intake-runs.spec.ts
+  src/email-intake/email-scanner-ownership.spec.ts
+  src/email-intake/email-worker-scope.spec.ts
+  src/email-intake/links/link-intake.spec.ts
+  --globals '{"ts-jest":{"isolatedModules":true}}': 5 suites, 49/49 passed.
+- Synthetic actual scanner tick+step+in-memory intake simulation processes 35
+  messages / 70 attachments in one wake-up, with max two active file imports and
+  one successful sync finalization. This verifies removal of scheduled gaps, not
+  real Composio throughput or a live end-to-end speedup claim.
+- Additional direct step regressions cover no due items with future retries and
+  failure to acquire a run lease; rerun only the two affected scanner/run suites.
+- Frontend and full repository suites not run: no frontend/shared infra change.
+  Existing browser simulations reused: downloader code and inputs unchanged.
+Final results: npm run build exit 0 on final executable source. Additional focused
+command (same Jest flags, only email-scanner-burst.spec.ts and
+email-intake-runs.spec.ts): 2 suites, 19/19 passed including two new cases. Earlier
+three unaffected suites retained from the passing 49-test batch; this is
+mixed-batch evidence, not a claim of a single final 51-test run. git diff --check
+passed. No live performance measurement was performed.

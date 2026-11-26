@@ -182,10 +182,26 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           JSON.stringify({ event: 'email.scanner.dev_exclusive_acquired' }),
         );
       }
-      for (const run of await this.store.runs())
-        await this.step(run).catch(() =>
-          this.logger.warn('Durable Gmail scan retained for retry'),
-        );
+      // Drain ready work immediately while retaining the scanner lock. Bound
+      // each burst so other workers can acquire the slot between bursts. Every
+      // step reacquires its own run lease and re-reads due items from storage.
+      const deadline = Date.now() + 30_000;
+      let steps = 0;
+      while (steps < 100 && Date.now() < deadline) {
+        const runs = await this.store.runs();
+        let progressed = false;
+        for (const run of runs) {
+          if (steps >= 100 || Date.now() >= deadline) break;
+          steps++;
+          try {
+            progressed = (await this.step(run)) || progressed;
+          } catch {
+            this.logger.warn('Durable Gmail scan retained for retry');
+          }
+        }
+        // Future retries and runs leased elsewhere must not produce a busy loop.
+        if (!progressed) break;
+      }
     } finally {
       try {
         if (held && !exclusive)
@@ -213,10 +229,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       await runner.release();
     }
   }
-  async step(run: EmailRun) {
-    if (!this.enabled()) return;
+  async step(run: EmailRun): Promise<boolean> {
+    if (!this.enabled()) return false;
     const token = await this.store.leaseRun(run.id);
-    if (!token) return;
+    if (!token) return false;
+    let progressed = false;
     let stage = 'load_integration';
     try {
       const integration = await this.integrations.findOwnedByIdOrThrow(
@@ -229,9 +246,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         });
       if (integration.lastSyncStatus === 'ERROR')
         await this.integrations.markSyncRunning(integration.id);
-      // One metadata message + at most two file downloads per tick, never a total cap.
+      // One metadata message + at most two downloads per leased step.
       stage = 'load_message';
       for (const item of await this.store.items(run.id, 'message', 1)) {
+        progressed = true;
         try {
           await this.store.recordParts(
             run,
@@ -262,6 +280,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           if(item.part_path.startsWith('link:')){
             return this.store.withLinkLock(item.id,async()=>{
             if(!await this.store.beginLink(run,token,item))return;
+            progressed = true;
             try{
               if(!this.links)throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
               const url=await this.reader.assertLinkedSource(integration,item.message_id,item.part_path);
@@ -286,6 +305,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             return;
             });
           }
+          progressed = true;
           try {
             const result = await this.storage.accept(
               run,
@@ -350,6 +370,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         if (page.nextPageToken && page.nextPageToken === current.page_token)
           throw new EmailProviderError('CONTRACT');
         await this.store.savePage(run, token, page.ids, page.nextPageToken);
+        progressed = true;
       }
       stage = 'refresh_run';
       const status = await this.store.refreshRun(run);
@@ -388,10 +409,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           run.integration_id,
           'Documents retained for manual handling; the mail cursor was not advanced.',
         );
+      return progressed || status.pull === 'COMPLETE' || status.pull === 'PARTIAL';
     } catch (error) {
       if (error instanceof EmailRulesChangedError) {
         await this.store.query("UPDATE email_import_runs SET query_text=?,page_token=NULL,page_history_json=NULL,scan_state='READY',error_code='RULES_CHANGED' WHERE id=? AND lease_token=?",[error.query,run.id,token]);
-        return;
+        return false;
       }
       const category =
         error instanceof EmailProviderError ? error.category : 'TRANSIENT';
@@ -442,6 +464,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             messageCode,
           );
       }
+      return false;
     } finally {
       await this.store.query(
         'UPDATE email_import_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?',
