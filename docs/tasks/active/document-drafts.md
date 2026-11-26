@@ -1,6 +1,6 @@
 # Document workspace preservation and explicit drafts
 
-- Status: `READY_FOR_REVIEW`
+- Status: `LOCAL_MAIN_INTEGRATED`
 - Worktree: `TaxMyself-document-drafts`
 - Branch: `codex/document-drafts`
 - Base commit: `c46490a71dca24ca07250b1ae9233047b72b4a41` (main and origin/main verified equal after fetch)
@@ -158,3 +158,11 @@ User requested pushing to main. Current main had advanced to 5216cccf7ee12245dc2
 - Automatic approval review rejected the local-main fast-forward: the push request did not explicitly satisfy the separate local integration gate. No workaround/retry, local-main mutation or remote push performed. Main remains at 5216cccf. Await explicit local integration approval, then personal verification of the resulting current main plus explicit main-push approval.
 - This delivery-note commit changes documentation only; executable source remains the tested 91297af8 candidate.
 Build at: 2026-11-26T14:58:39.312Z - Hash: 64dbd7049d991b43 - Time: 95294ms
+
+## Explicitly approved local update integration — 2026-11-26
+
+Elazar explicitly approved merging the draft update into local main. Verified both worktrees clean, primary checkout on main 5216cccf, and feature tip 153fd176. Required local ports/API preflight passed again (4200/3000/http://localhost:3000/, synchronize false). Verified frontend/backend/AGENTS/cutover executable inputs are identical to tested integration candidate 91297af883649866d31dd5cfc080e388eeb07498; only task documentation changed afterward. Reused the passing 56/56 frontend tests, production build and unchanged visual evidence rather than rerunning unchanged checks.
+
+Executed `git merge --ff-only 153fd176` in the primary main checkout: exit 0. Main now contains the updated header visibility/all-business check and removed Clear action while preserving newer email/uniform-file main commits. This delivery commit changes task documentation only. `git show --check`, clean status and tested-source equality verified. No remote push/deployment performed; main-push approval still requires Elazar's personal verification of this current code and explicit push authorization.
+
+Cleanup audit: retained C:/Users/user/Keepintax/TaxMyself-document-drafts, branch codex/document-drafts, integrated tip 153fd176, clean Git status. Its backend development server is actively listening on 3001 (PID 5596) with feature-local Node/watch processes still active. Removal would disrupt those processes. No files/environments/branches deleted, no backup-for-removal or storage reclamation performed; primary main checkout preserved.
