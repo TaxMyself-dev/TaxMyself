@@ -33,3 +33,7 @@ Live database concurrency, model conversation evals, and a full end-to-end issua
 ## Customer intake conversation principles
 
 The model is told why it collects identity before duplicate lookup: an unspecified creation request cannot be matched, so listing unrelated customers is unhelpful. A customer name is technically sufficient, while ID/tax number and contact details make future documents/delivery more useful. With only a name, it offers optional details once; supplied details, explicit name-only intent and a declined offer are respected across turns. Optional fields remain optional. Both customer tools describe the same purpose and tradeoffs. No state machine, required question flag, keyword route, new validation requirement or deterministic orchestration is added; existing ownership, validation, duplicate constraints and approval remain unchanged.
+
+## New-draft defaults
+
+When unspecified by the user or conversation, the model supplies today's document date from the current turn's server time in Asia/Jerusalem and quantity 1 for each item. It does not ask to fill/confirm these defaults. Explicit dates and quantities take precedence, and edits preserve existing draft values. This is an instruction/tool-description change, without a fixed conversation sequence or backend validation change. The document-date default does not establish payment receipt or payment date.

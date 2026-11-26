@@ -108,7 +108,7 @@ export const createClientTool = tool({
 
 export const prepareDocumentDraftTool = tool({
   description:
-    "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. Supply only user-provided or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
+    "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
   inputSchema: toStandardSchema(Schema.Struct(draftFields)),
   contextSchema: agentToolContextSchema,
   execute: async (input, { context, abortSignal }) => {
@@ -123,7 +123,7 @@ export const prepareDocumentDraftTool = tool({
 
 export const saveDocumentDraftTool = tool({
   description:
-    "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
+    "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first, applying its current-Israel-date and quantity-one defaults for new drafts only when the user has not specified otherwise. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       ...draftFields,
