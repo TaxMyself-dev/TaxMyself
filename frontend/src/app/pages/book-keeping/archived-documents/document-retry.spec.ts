@@ -108,6 +108,18 @@ describe("archive single and selected retry controls", () => {
     expect(actions.find(a=>a.name==='retry-processing')!.showWhen!(limit)).toBe(false);
     page.onApproveClicked(limit);expect(page.approvalDialogItem()?.id).toBe(91);
   });
+  it('analysis-failed filter excludes download, invalid-file and limit issues',()=>{
+    page.rawItems.set([
+      {id:1,status:'ERROR',processingIssue:'ANALYSIS_FAILED'},
+      {id:2,status:'ERROR',processingIssue:'DOWNLOAD_REQUIRED'},
+      {id:3,status:'ERROR',processingIssue:'INVALID_FILE'},
+      {id:4,status:'ERROR',processingIssue:'LIMIT_EXCEEDED'},
+      {id:5,status:'ERROR'},
+      {id:6,status:'PENDING'},
+    ].map(row=>({...row,itemType:'DOCUMENT'})) as any);
+    page.selectedStatus.set('ERROR');expect(page.filteredItems().map(row=>row.id)).toEqual([1,5]);
+    page.selectedStatus.set('ACTIVE');expect(page.filteredItems()).toHaveSize(6);
+  });
   it('retains uncertain output as ordinary pending approval',()=>{
     page.rawItems.set([{id:1,itemType:'DOCUMENT',status:'PENDING',canResolve:true}] as any);
     expect(page.filteredItems()[0].statusLabel).toBe('ממתין לאישור');

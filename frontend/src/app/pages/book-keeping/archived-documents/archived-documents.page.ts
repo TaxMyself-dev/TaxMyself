@@ -273,6 +273,7 @@ export class ArchivedDocumentsPage implements OnInit {
       .filter(item => {
         if (status === 'DELETED') return item.status === 'DELETED';
         if (item.status === 'DELETED') return false;
+        if (status === 'ERROR') return item.status === 'ERROR' && (!item.processingIssue || item.processingIssue === 'ANALYSIS_FAILED');
         return status === 'ACTIVE' || item.status === status;
       })
       .filter(item => !docType || (
