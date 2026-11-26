@@ -3341,7 +3341,8 @@ ${finalOwnerName}`;
     await this.emailStore.transaction(async manager=>{
       const current=await this.emailStore.work(work.id,work.firebase_id,work.business_number,manager);
       if(!current||current.email_lease_token!==token)throw new Error('Email lease changed');
-      await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      const queued=await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      if(current.email_error_code==='USER_RETRY'&&current.email_claim_id)await this.queueStore().patch(queued,{claim_id:current.email_claim_id},manager);
       const result=await this.emailStore.query("UPDATE imported_documents SET email_work_state='AI_QUEUED',email_ai_state='NOT_SENT',email_policy_version=? WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=?",[GMAIL_POLICY_VERSION,work.id,work.firebase_id,work.business_number,token],manager);
       if(result.affectedRows!==1)throw new Error('Email handoff lease changed');
     });
@@ -3510,11 +3511,14 @@ ${finalOwnerName}`;
     if(!this.analysisQueue)return items;
     const result=[...items];
     for(const job of await this.queueStore().pendingForBusiness(owner,business)){
-      const represented=result.find(item=>item.driveFileId===job.drive_file_id);
-      if(represented && ['BLOCKED','FAILED'].includes(job.state)) {represented.canRetryProcessing=canManage;represented.processingBlocked=true;}
-
-      if(!job.drive_file_id||result.some(item=>item.driveFileId===job.drive_file_id)||job.state==='PASSWORD_REQUIRED')continue;
-      result.push({id:-(2**41+Number(job.sequence)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:job.filename,documentDate:null,uploadDate:job.created_at,source:job.source==='GMAIL'?'EMAIL':'DRIVE',status:['BLOCKED','UNKNOWN','FAILED'].includes(job.state)?'ERROR':'PENDING',canResolve:false,canReclassify:false,canManageExpenses:canManage,driveFileId:job.drive_file_id,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null,analysisJobId:job.id,canRetryProcessing:canManage&&['BLOCKED','FAILED'].includes(job.state),processingBlocked:['BLOCKED','FAILED','UNKNOWN'].includes(job.state)});
+      if(job.error_code==='MANUAL_REVIEW')continue;
+      const active=['READY','UPLOADING','PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING'].includes(job.state);
+      const issue=job.error_code==='PDF_LIMIT'||job.error_code==='CONTENT_CHANGED_OR_TOO_LARGE'?'LIMIT_EXCEEDED':job.error_code==='INVALID_PDF'||job.error_code==='UNSUPPORTED_DOCUMENT'?'INVALID_FILE':'ANALYSIS_FAILED';
+      const extras={analysisActive:active,processingIssue:issue,processingBlocked:!active,canRetryProcessing:canManage&&!active&&issue==='ANALYSIS_FAILED',manualReviewRequired:canManage&&!active&&issue!=='INVALID_FILE',canResolve:canManage&&!active&&issue!=='INVALID_FILE'};
+      const represented=result.filter(item=>item.driveFileId===job.drive_file_id);
+      if(represented.length){if(job.state!=='PASSWORD_REQUIRED')represented.forEach(item=>Object.assign(item,extras));continue;}
+      if(!job.drive_file_id||job.state==='PASSWORD_REQUIRED')continue;
+      result.push({...extras,id:-(2**41+Number(job.sequence)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:job.filename,documentDate:null,uploadDate:job.created_at,source:job.source==='GMAIL'?'EMAIL':'DRIVE',status:'ERROR',canReclassify:false,canManageExpenses:canManage,driveFileId:job.drive_file_id,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null});
     }
     return result;
   }
@@ -4368,7 +4372,7 @@ ${finalOwnerName}`;
       linkedExpenses.map(e => [e.id, e.annualReportingYear ?? null]),
     );
 
-    const docItems: ArchivedItem[] = docs.map(d => ({
+    const docItems: ArchivedItem[] = docs.filter(d => d.status !== ExtractedDocStatus.PROCESSING && this.archiveRejectionReasonForDocument(d) !== 'קובץ כפול').map(d => ({
       id: d.id,
       itemType: 'DOCUMENT',
       documentType: d.documentType,
@@ -4401,62 +4405,8 @@ ${finalOwnerName}`;
       canManageExpenses,
   }));
 
-    // Files can be visible in Drive before OCR has persisted an
-    // ExtractedDocument. Surface those durable inbox files immediately using
-    // the existing PENDING archive status; approval actions stay disabled
-    // until the OCR row replaces this projection.
-    let pendingInboxItems: ArchivedItem[] = [];
-    const business = await this.businessRepo.findOne({
-      where: { firebaseId, businessNumber },
-      select: ['driveInboxFolderId'],
-    });
-    if (business?.driveInboxFolderId) {
-      try {
-        const inboxFiles = await this.googleDriveService.listFolderFiles(
-          business.driveInboxFolderId,
-        );
-        const representedDriveIds = new Set(docs.map(doc => doc.driveFileId));
-        const unrepresentedFiles = inboxFiles.filter(
-          file => !representedDriveIds.has(file.id),
-        );
-        const importRows = unrepresentedFiles.length
-          ? await this.importedDocumentRepo.find({
-              where: {
-                firebaseId,
-                businessNumber,
-                driveFileId: In(unrepresentedFiles.map(file => file.id)),
-              },
-            })
-          : [];
-        const sourceByDriveId = new Map(importRows.map(row => [
-          row.driveFileId,
-          this.recordSourceForImport(row.source),
-        ]));
-
-        pendingInboxItems = unrepresentedFiles.map(file => ({
-          id: this.pendingInboxArchiveId(file.id),
-          itemType: 'DOCUMENT',
-          documentType: null,
-          documentKind: null,
-          name: file.name,
-          documentDate: null,
-          uploadDate: file.createdTime,
-          source: sourceByDriveId.get(file.id) ?? RecordSource.DRIVE,
-          status: ArchiveItemStatus.PENDING,
-          canResolve: false,
-          canReclassify: false,
-          canManageExpenses,
-          driveFileId: file.id,
-          rejectionReason: null,
-          vatReportPeriod: null,
-          annualReportingYear: null,
-        }));
-      } catch (error: any) {
-        this.logger.warn(
-          `Archive inbox projection failed for biz=${businessNumber}: ${error?.message ?? error}`,
-        );
-      }
-    }
+    // Unprocessed inbox files are published only after their automatic work ends.
+    const pendingInboxItems: ArchivedItem[] = [];
 
     // Every Expense not backed by a source document: bank/card transactions
     // classified as an expense (approveTxNoDoc, source=OPEN_BANKING) AND
@@ -4535,7 +4485,22 @@ ${finalOwnerName}`;
       : archiveItems;
     const scopedVisibleItems=this.emailStore?.enabled()?await this.emailStore.decorateArchive(firebaseId,businessNumber,visibleItems,canManageExpenses):visibleItems;
     const projected=this.analysisQueue?await this.decorateQueuedArchive(firebaseId,businessNumber,scopedVisibleItems,canManageExpenses):scopedVisibleItems;
-    return projected.sort((a, b) => {
+    const completed=this.emailStore?.enabled()?await this.emailStore.completedArchive(firebaseId,businessNumber,projected):projected;
+    if(this.emailStore?.enabled() && this.emailRouting){
+      const seenSources=new Set<string>();
+      for(const row of await this.emailStore.archiveSources(firebaseId)){
+        try{
+          const meta=typeof row.source_metadata_json==='string'?JSON.parse(row.source_metadata_json):row.source_metadata_json||{};
+          const route=await this.emailRouting.initial(firebaseId,row.integration_id,meta.gmailFrom);
+          if(route.initialBusiness!==businessNumber)continue;
+          if(row.part_path.startsWith('link:')&&seenSources.has(row.part_path))continue;
+          seenSources.add(row.part_path);
+          await this.emailRouting.assertAllowed(firebaseId,row.integration_id,meta.gmailFrom);
+          completed.push({id:-(2**42+parseInt(createHash('sha256').update(row.id).digest('hex').slice(0,8),16)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:meta.gmailSubject||row.filename||'מסמך מהמייל',documentDate:null,uploadDate:row.created_at,source:RecordSource.EMAIL,status:ArchiveItemStatus.ERROR,sourceItemId:row.id,sourceIsLink:row.part_path.startsWith('link:'),processingIssue:row.error_code==='LINK_INVALID_FILE'?'INVALID_FILE':'DOWNLOAD_REQUIRED',sourceReason:row.error_code,canResolve:false,canReclassify:false,canManageExpenses,driveFileId:null,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null} as any);
+        }catch{}
+      }
+    }
+    return completed.filter(item=>!(item as any).analysisActive).sort((a, b) => {
       const at = a.uploadDate ? new Date(a.uploadDate).getTime() : 0;
       const bt = b.uploadDate ? new Date(b.uploadDate).getTime() : 0;
       return bt - at;

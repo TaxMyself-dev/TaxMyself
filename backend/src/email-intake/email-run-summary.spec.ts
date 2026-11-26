@@ -22,3 +22,10 @@ it('groups reasons without losing state totals or counting them twice; returns n
  expect(query.mock.calls.every(([,args]:any)=>args[0]==='run')).toBe(true);
  expect(JSON.stringify(result)).not.toContain('source_metadata');
 });
+
+it('finishes a scan with expected manual download cases and records its terminal analysis timestamp',async()=>{
+ const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:{affectedRows:1});const store=new EmailIntakeStore({query} as any);
+ jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:35},attachments:{BLOCKED:7,IMPORTED:9},documents:{AWAITING_APPROVAL:1,PASSWORD_REQUIRED:1}} as any);
+ expect((await store.refreshRun({id:'r'} as any)).pull).toBe('COMPLETE');
+ const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;expect(update[1][2]).toBe('ATTENTION');expect(update[0]).toContain("processing_finished_at=IF(? IN ('COMPLETE','ATTENTION')");
+});

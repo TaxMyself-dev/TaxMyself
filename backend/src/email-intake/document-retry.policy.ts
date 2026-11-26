@@ -1,4 +1,4 @@
-/** Never turn ambiguous paid work into a fresh provider call. */
+/** Explicit user retry: reuse durable results and live work before a new attempt. */
 export type RetryPlan =
   | 'READY'
   | 'SAVED_RESULT'
@@ -44,18 +44,14 @@ export function documentRetryPlan(
     return 'PASSWORD_REQUIRED';
   if (
     (work && work.email_work_state !== 'WORK_BLOCKED') ||
-    jobs.some(
-      (j) =>
-        ['READY', 'UPLOADING', 'PREPARING', 'IN_FLIGHT', 'COMPLETING'].includes(
-          j.state,
-        ) || j.live_lease,
-    )
+    work?.live_lease ||
+    jobs.some((j) => ['READY', 'UPLOADING'].includes(j.state) || j.live_lease)
   )
     return 'ALREADY_ACTIVE';
   if (
     claims.some(
       (c) =>
-        c.deleted_at ||
+        c.deleted_at || c.confirmed_expense_id || c.matched_transaction_id ||
         [
           'approved',
           'archived',
@@ -66,34 +62,26 @@ export function documentRetryPlan(
     )
   )
     return 'NOT_RETRYABLE';
-  if (
-    jobs.some(
-      (j) => j.state === 'UNKNOWN' || j.error_code === 'AI_UNKNOWN_OUTCOME',
-    ) ||
-    ['UNKNOWN', 'IN_FLIGHT'].includes(work?.email_ai_state) ||
-    work?.email_error_code === 'AI_UNKNOWN_OUTCOME'
-  )
-    return 'UNKNOWN_OUTCOME';
+  if (claims.length && claims.every((c) => c.status === 'pending_review'))
+    return 'EXISTING_RESULT';
   // A durable result resumes persistence; it is never sent to the provider again.
   if (
     savedOutcome(work?.email_result_json) ||
-    jobs.some((j) => j.state !== 'COMPLETED' && savedOutcome(j.result_json))
+    jobs.some((j) => savedOutcome(j.result_json))
   )
     return 'SAVED_RESULT';
-  if (
-    claims.length &&
-    claims.every((c) => c.status === 'pending_review') &&
-    claims.some((c) => !!c.raw_response)
-  )
-    return 'EXISTING_RESULT';
-  if (
-    claims.length ||
-    work?.email_ai_attempt_id ||
-    jobs.some((j) => j.attempt_id || j.state === 'COMPLETED') ||
-    (work?.email_ai_state && work.email_ai_state !== 'NOT_SENT')
-  )
-    return 'UNKNOWN_OUTCOME';
-  return work || jobs.some((j) => ['BLOCKED', 'FAILED'].includes(j.state))
+  return work ||
+    jobs.some((j) =>
+      [
+        'BLOCKED',
+        'FAILED',
+        'UNKNOWN',
+        'IN_FLIGHT',
+        'PREPARING',
+        'COMPLETING',
+        'COMPLETED',
+      ].includes(j.state),
+    )
     ? 'READY'
     : 'NOT_RETRYABLE';
 }

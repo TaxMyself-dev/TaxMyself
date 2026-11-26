@@ -130,14 +130,14 @@ describe('durable intake persistence boundaries (offline)', () => {
         },
       ]),
     };
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     await expect(store.assertRetained('candidate', manager)).rejects.toThrow(
       'linkage',
     );
     expect(manager.query.mock.calls[0][0]).toContain('FOR UPDATE');
   });
   it('hides a confirmed negative even after a protected/archive projection supplied it', async () => {
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     jest.spyOn(store, 'dispositions').mockResolvedValue([
       {
         id: 99,
@@ -184,7 +184,7 @@ describe('durable intake persistence boundaries (offline)', () => {
     expect(manager.query).toHaveBeenCalledTimes(1);
   });
   it('does not hide an unrelated expense whose numeric ID equals a removed document ID', async () => {
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     jest.spyOn(store, 'dispositions').mockResolvedValue([
       {
         id: 200,
@@ -231,8 +231,30 @@ describe('durable intake persistence boundaries (offline)', () => {
 });
 
 describe('blocked archive retry capabilities',()=>{
- function fixture(){const store=new EmailIntakeStore({} as any);jest.spyOn(store,'dispositions').mockResolvedValue([{id:400,filename:'invoice.pdf',drive_file_id:'file',email_work_state:'WORK_BLOCKED'}] as any);return store;}
+ function fixture(){const store=new EmailIntakeStore({query:async()=>[]} as any);jest.spyOn(store,'dispositions').mockResolvedValue([{id:400,filename:'invoice.pdf',drive_file_id:'file',email_work_state:'WORK_BLOCKED'}] as any);return store;}
  it('offers retry on an existing extraction that represents the blocked file',async()=>{const rows=await fixture().decorateArchive('owner','business',[{id:7,itemType:'DOCUMENT',driveFileId:'file',status:'ERROR'}],true);expect(rows).toHaveLength(1);expect(rows[0].canRetryProcessing).toBe(true);expect(rows[0].processingBlocked).toBe(true)});
  it('shows blocked imports as errors rather than indefinitely pending',async()=>{const rows=await fixture().decorateArchive('owner','business',[],true);expect(rows[0].status).toBe('ERROR');expect(rows[0].canRetryProcessing).toBe(true)});
  it('does not grant retry to read-only viewers',async()=>{const rows=await fixture().decorateArchive('owner','business',[],false);expect(rows[0].canRetryProcessing).toBe(false)});
+});
+
+
+describe('archive publication barrier',()=>{
+ const rows=[{id:7,itemType:'DOCUMENT',driveFileId:'file'},{id:8,itemType:'EXPENSE',driveFileId:'other'}];
+ it.each([['PAGING','RUNNING','RUNNING'],['DONE','COMPLETE','RUNNING'],['DONE','RETRY','ATTENTION']])('hides new rows while run is %s/%s/%s',async(scan_state,pull_state,processing_state)=>{
+  const query=jest.fn(async()=>[{drive_file_id:'file',email_claim_id:7,scan_state,pull_state,processing_state}]);
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
+  expect(query.mock.calls[0][0]).toContain('d.firebase_id=? AND d.business_number=?');
+ });
+ it.each(['COMPLETE','ATTENTION'])('publishes terminal %s including expected manual cases',async(processing_state)=>{
+  const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'COMPLETE',processing_state}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual(rows);
+ });
+ it('hides a replaced file after its origin run finished',async()=>{
+  const query=async()=>[{drive_file_id:'file',email_work_state:'REPLACED',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'ATTENTION'}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
+ });
+ it('only selects terminal source failures, excluding duplicates and whole-message failures',async()=>{
+  const query=jest.fn(async()=>[]);await new EmailIntakeStore({query} as any).archiveSources('owner');
+  const sql=query.mock.calls[0][0];expect(sql).toContain("i.state='BLOCKED'");expect(sql).toContain('i.imported_document_id IS NULL');expect(sql).toContain("r.scan_state='DONE'");expect(sql).toContain("r.processing_state IN ('COMPLETE','ATTENTION')");expect(sql).toContain("i.part_path<>'@message'");
+ });
 });

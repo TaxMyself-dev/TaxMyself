@@ -32,7 +32,7 @@ grant access to private Drive files or supplier accounts and adds no OAuth scope
 - Network/browser work has a 45-second cancellation budget. PDF inspection has its
   existing separate 15-second subprocess limit; cleanup may add a short tail.
   PDFs are capped at 10 MiB, parsed by the existing isolated inspector, and validated
-  as readable or password-required before storage. Password-required downloads enter
+  as readable, password-required, or over the analysis page limit before storage. Password-required downloads enter
   the existing protected-PDF lifecycle.
 
 ## Manual handling and recovery
@@ -43,9 +43,10 @@ access/expired/invalid/network/budget/manual reason or attaches the imported doc
 If the process dies, it never automatically repeats possibly paid work. This first
 version routes failed network attempts to manual handling too; no blind retries.
 
-The owner's archive includes a pending-email-links panel, scoped to the selected
-business using current sender/mailbox routing. It supports pagination, opening the
-original link and uploading a PDF against that exact source. Signed URLs are returned
+The owner's archive includes final source outcomes in the ordinary document table,
+scoped to the selected business using current sender/mailbox routing. Download
+failures use one status (לא ניתן להוריד את המסמך), with reason details and per-row
+opening of the original source and PDF upload. There is no separate links panel. Signed URLs are returned
 only by a separate authenticated no-store endpoint. Delegated and admin-impersonated
 mail access is denied. Revoked/blocked sources are not exposed.
 
@@ -60,8 +61,8 @@ has already completed.
 No new database columns/tables or live schema application are required. Existing
 reviewed durable-email tables and JSON metadata columns must already be present.
 No live imports, schema writes, main integration, push or deployment were performed.
-As with existing blocked intake items, unresolved link items keep their source
-run partial; uploading refreshes the run so initial/nightly finalization can resume.
+Expected manual download cases finish the pull with processing ATTENTION.
+Uploading refreshes the same source run and resumes analysis without rescanning.
 
 ## Network and runtime boundary
 
@@ -113,8 +114,8 @@ count) and `sourceCounts` (attachments/links). Existing state counts are preserv
 by summing grouped reason rows. No source URLs or mail bodies enter this summary.
 Settings displays reasons outside developer diagnostics, separates source intake,
 processing/password/approval and deletion outcomes, and no longer totals all of
-these as failures. DONE/PARTIAL means scanning finished with retained unimported
-items; provider access/configuration failures remain explicit. Processing retry
+these as failures. DONE/COMPLETE with processing ATTENTION includes expected manual download
+cases. PARTIAL remains for genuinely unread messages; provider access/configuration failures remain explicit. Processing retry
 controls apply only to retained imported documents, never blocked link downloads.
 The completion notification uses a warning for a completed partial scan.
 

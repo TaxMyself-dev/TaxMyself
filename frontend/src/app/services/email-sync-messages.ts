@@ -5,7 +5,7 @@ export function countStates(counts:Record<string,number>|undefined, states:strin
   return states.reduce((sum,state)=>sum+(counts?.[state]||0),0);
 }
 export function emailRunNeedsHandling(run?:GmailDurableRun):boolean {
-  return !!run && run.scan_state==='DONE' && !run.error_code && run.pull_state==='PARTIAL';
+  return !!run && run.scan_state==='DONE' && !run.error_code && ['COMPLETE','PARTIAL'].includes(run.pull_state) && ['COMPLETE','ATTENTION'].includes(run.processing_state) && (run.processing_state==='ATTENTION'||countStates(run.attachments,['BLOCKED'])>0);
 }
 export function emailSyncErrorMessage(code: string | null | undefined, run?:GmailDurableRun): string {
   const messages: Record<string, string> = {
@@ -17,8 +17,10 @@ export function emailSyncErrorMessage(code: string | null | undefined, run?:Gmai
   };
   if (messages[code||'']) return messages[code||''];
   if (messages[run?.error_code||'']) return messages[run?.error_code||''];
-  if (emailRunNeedsHandling(run) || code==='Documents retained for manual handling; the mail cursor was not advanced.')
+  if ((emailRunNeedsHandling(run) && countStates(run?.attachments,['BLOCKED'])>0) || code==='Documents retained for manual handling; the mail cursor was not advanced.')
     return 'סריקת המיילים הסתיימה. חלק מהקישורים או הקבצים לא נקלטו ודורשים טיפול; המסמכים שנקלטו נשמרו. פירוט הסיבות מופיע בפרטי המשיכה.';
+  if (emailRunNeedsHandling(run) && run?.pull_state==='PARTIAL')
+    return 'סריקת המיילים הסתיימה. יש פריטים לטיפול; ראו את פירוט הסיבות בפרטי המשיכה וברשימת המסמכים.';
   if (run?.processing_state==='ATTENTION' && run.pull_state==='COMPLETE')
     return 'משיכת המסמכים הסתיימה. חלק מהמסמכים שנשמרו דורשים טיפול בעיבוד; ראו את הפירוט בפרטי המשיכה.';
   return 'משיכת המסמכים לא הושלמה, וסיבת התקלה אינה זמינה כרגע. מסמכים שכבר נקלטו נשמרו. אפשר לנסות שוב; אם התקלה חוזרת, יש לפנות לתמיכה.';
@@ -28,7 +30,7 @@ export function emailConnectionIssueMessage(code: string | null | undefined): st
     : 'לא ניתן לאמת כרגע את הגישה לתיבת המייל. אפשר לאמת מחדש את החיבור. מסמכים שכבר נקלטו נשמרו.';
 }
 export function emailRunPullLabel(run:GmailDurableRun):string {
-  return emailRunNeedsHandling(run) ? 'הסריקה הסתיימה; חלק מהפריטים לא נקלטו' :
+  return run.pull_state==='COMPLETE' ? 'הושלם' : emailRunNeedsHandling(run) ? 'הסריקה הסתיימה; יש פריטים לטיפול' :
     ({COMPLETE:'הושלם',PARTIAL:'המשיכה לא הושלמה',RUNNING:'בתהליך',RETRY:'ממתין לניסיון נוסף'} as Record<string,string>)[run.pull_state]||run.pull_state;
 }
 export function emailRunIssueLines(run:GmailDurableRun):{label:string;count:number}[] {

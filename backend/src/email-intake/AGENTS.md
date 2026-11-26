@@ -43,7 +43,7 @@ in the target. Resolve classification against the final catalog or clear it.
 Three nullable JSON columns are prepared only; no database application authorized.
 
 ## Manual processing retry
-Owners can explicitly retry blocked imported files via DocumentRetryService. Preserve paid-call ambiguity guards, saved-result reuse, transaction/advisory locking, sender rules and worker scopes. Settings retries all eligible historical work of one exact mailbox; it must not reset scans or duplicate attachments. See ../../../docs/features/document-processing-retry.md.
+Owners can explicitly retry blocked imported files via DocumentRetryService. Explicit user retry reuses saved results, follows live/queued work, and otherwise permits another analysis even after an unknown attempt. Automatic paid replay remains prohibited. Preserve transaction/advisory locking, sender rules and worker scopes. Settings retries all eligible historical work of one exact mailbox; it must not reset scans or duplicate attachments. See ../../../docs/features/document-processing-retry.md.
 
 The scan worker drains ready leased steps within bounded bursts (100 steps or
 30 seconds between step starts), retaining existing advisory/run/item locks,

@@ -1,3 +1,4 @@
+import { EMAIL_LINK_REASONS } from 'src/app/services/email-document-links.service';
 import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
 import { ProtectedPdfUploadFlow } from 'src/app/services/protected-pdf-upload';
@@ -22,7 +23,7 @@ import { ReportReviewService } from 'src/app/services/report-review.service';
 
 /** Hebrew labels for `ArchiveItemStatus` (see backend `src/enum.ts`). */
 export const ARCHIVE_STATUS_LABELS: Record<ArchiveItemStatus, string> = {
-  PASSWORD_REQUIRED: 'נדרשת סיסמה',
+  PASSWORD_REQUIRED: 'PDF נעול בסיסמה',
   NO_INVOICE_FOUND: 'לא זוהה מסמך חשבונאי',
   DELETED: 'נמחק',
   PENDING: 'ממתין לאישור',
@@ -30,7 +31,7 @@ export const ARCHIVE_STATUS_LABELS: Record<ArchiveItemStatus, string> = {
   FILED_ANNUAL: 'שייך לדוח שנתי',
   ARCHIVED: 'לטיפול בהמשך',
   REJECTED: 'נדחה',
-  ERROR: 'שגיאה בעיבוד',
+  ERROR: 'ניתוח נכשל',
 };
 
 /** Hebrew labels for `RecordSource` (see backend `src/enum.ts`). */
@@ -99,6 +100,38 @@ export class ArchivedDocumentsPage implements OnInit {
       },error:error=>{this.retryFeedback.set(documentRetryError(error.status));this.messageService.add({severity:'error',summary:'העיבוד לא חודש',detail:this.retryFeedback(),key:'br'});}});
   }
 
+  readonly sourceUpload=signal<ArchivedItem|null>(null);
+  readonly sourceBusy=signal(false);
+  readonly sourceUploadError=signal('');
+  readonly sourceFileReady=signal(false);
+  private sourceFile:File|null=null;
+  private sourceBusiness='';
+  private fetchGeneration=0;
+  openEmailSource(row:ArchivedItem):void {
+    if(!row.sourceItemId||!this.canRetryDocuments())return;
+    const business=this.selectedBusinessNumber(),tab=window.open('about:blank','_blank');if(tab)tab.opener=null;
+    this.driveDocsService.originalEmailSource(row.sourceItemId,business).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({next:r=>{
+      if(business!==this.selectedBusinessNumber()){tab?.close();return;}
+      try{const url=new URL(r.url);if(url.protocol!=='https:'||url.username||url.password)throw Error();if(tab)tab.location.href=url.href;}
+      catch{tab?.close();this.messageService.add({severity:'error',summary:'לא ניתן לפתוח את המקור',key:'br'});}
+    },error:()=>{tab?.close();this.messageService.add({severity:'error',summary:'לא ניתן לפתוח את המקור',key:'br'});}});
+  }
+  openSourceUpload(row:ArchivedItem):void {if(this.sourceBusy())return;this.closeSourceUpload();this.sourceBusiness=this.selectedBusinessNumber();this.sourceUpload.set(row);}
+  closeSourceUpload():void {if(this.sourceBusy())return;this.sourceUpload.set(null);this.sourceFile=null;this.sourceFileReady.set(false);this.sourceUploadError.set('');}
+  selectSourceFile(event:Event):void {
+    const file=(event.target as HTMLInputElement).files?.[0];this.sourceFile=null;this.sourceFileReady.set(false);this.sourceUploadError.set('');
+    if(!file)return;if(file.size>10*1024*1024||!file.name.toLowerCase().endsWith('.pdf')){this.sourceUploadError.set('יש לבחור PDF עד 10MB.');return;}
+    this.sourceFile=file;this.sourceFileReady.set(true);
+  }
+  uploadSourceFile():void {
+    const row=this.sourceUpload(),file=this.sourceFile,business=this.sourceBusiness;
+    if(!row?.sourceItemId||!file||this.sourceBusy()||business!==this.selectedBusinessNumber()||!this.canRetryDocuments())return;
+    this.sourceBusy.set(true);
+    this.driveDocsService.uploadEmailSource(row.sourceItemId,business,file).pipe(finalize(()=>this.sourceBusy.set(false)),takeUntilDestroyed(this.destroyRef)).subscribe({next:()=>{
+      this.sourceBusy.set(false);this.closeSourceUpload();if(business!==this.selectedBusinessNumber())return;this.fetchArchivedItems(business);
+      this.messageService.add({severity:'success',summary:'המסמך התקבל',detail:'התוצאה תופיע בטבלה בסיום העיבוד.',key:'br'});
+    },error:()=>this.sourceUploadError.set('לא ניתן להעלות את הקובץ. בדקו שהוא PDF תקין ונסו שוב.')});
+  }
   readonly replacementFlow = new ProtectedPdfUploadFlow();
   readonly protectedReplacement = this.replacementFlow.document;
   readonly replacementBusy = this.replacementFlow.busy;
@@ -257,9 +290,8 @@ export class ArchivedDocumentsPage implements OnInit {
         sourceLabel: this.recordSourceLabels[item.source] ?? item.source,
         sourceIconClass: sourceIcon?.iconClass ?? null,
         sourceIconUrl: sourceIcon?.iconUrl ?? null,
-        statusLabel: item.status === 'ERROR' && item.rejectionReason === 'ai_uncertain'
-          ? 'נדרשת בדיקה' : this.archiveStatusLabels[item.status] ?? item.status,
-        statusDetail: item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
+        statusLabel: item.processingIssue ? ({DOWNLOAD_REQUIRED:'לא ניתן להוריד את המסמך',ANALYSIS_FAILED:'ניתוח נכשל',INVALID_FILE:'קובץ לא תקין',LIMIT_EXCEEDED:'המסמך חורג מהמגבלה'}[item.processingIssue]) : this.archiveStatusLabels[item.status] ?? item.status,
+        statusDetail: item.processingIssue==='DOWNLOAD_REQUIRED' ? (EMAIL_LINK_REASONS[item.sourceReason||'']||'הקובץ לא נקלט. ניתן לפתוח את המקור ולהעלות PDF ידנית.') : item.processingIssue==='LIMIT_EXCEEDED' ? 'המסמך נשמר. אפשר לצפות בו ולמלא פרטים לאישור ידני.' : item.processingIssue==='INVALID_FILE' ? 'לא ניתן לקרוא את הקובץ. אפשר להעלות קובץ חלופי.' : item.processingBlocked ? 'העיבוד נעצר. אפשר לנסות שוב; תוצאה קיימת תישמר.' : item.status === 'NO_INVOICE_FOUND'
           ? 'העיבוד הסתיים ללא מסמך חשבונאי מזוהה. המסמך נשמר לבדיקה; זו אינה שגיאה טכנית.'
           : item.status === 'PASSWORD_REQUIRED'
           ? 'נדרש עותק PDF שניתן לפתוח ללא סיסמה. המקור נשמר.'
@@ -435,6 +467,8 @@ export class ArchivedDocumentsPage implements OnInit {
   // Fetch archived items from server
   // ===========================
   fetchArchivedItems(businessNumber: string): void {
+    const generation=++this.fetchGeneration;
+    if(this.sourceUpload()&&this.sourceBusiness!==businessNumber){this.sourceUpload.set(null);this.sourceFile=null;this.sourceFileReady.set(false);}
     this.isLoadingDataTable.set(true);
 
     this.driveDocsService
@@ -444,14 +478,16 @@ export class ArchivedDocumentsPage implements OnInit {
           console.error("Error fetching archived items:", err);
           return of([]);
         }),
-        finalize(() => this.isLoadingDataTable.set(false))
+        finalize(() => {if(generation===this.fetchGeneration)this.isLoadingDataTable.set(false);})
       )
-      .subscribe(items => this.rawItems.set(items));
+      .subscribe(items => {if(generation===this.fetchGeneration && businessNumber===this.selectedBusinessNumber())this.rawItems.set(items);});
   }
 
   private setFileActions(): void {
     this.fileActions.set([
-      { name:'retry-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'נסה לעבד שוב',
+      {name:'open-email-source',desktopDisplay:'icon',icon:'pi pi-external-link',title:'פתח מקור',showWhen:row=>!!row['sourceItemId']&&this.canRetryDocuments(),action:(_event,row)=>this.openEmailSource(row as unknown as ArchivedItem)},
+      {name:'upload-email-source',desktopDisplay:'icon',icon:'pi pi-upload',title:'העלה מסמך',showWhen:row=>!!row['sourceItemId']&&!!row['processingIssue']&&this.canRetryDocuments(),action:(_event,row)=>this.openSourceUpload(row as unknown as ArchivedItem)},
+      { name:'retry-processing',desktopDisplay:'label',icon:'pi pi-refresh',title:'ניסיון ניתוח חוזר',
         showWhen:row=>!!row['canRetryProcessing'] && this.canRetryDocuments(),
         action:(_event,row)=>this.retryProcessing([String(row['driveFileId'])]) },
       { name: 'upload-open-copy', desktopDisplay: 'icon', icon: 'pi pi-lock-open', title: 'העלה עותק ללא הגנה',
@@ -467,7 +503,7 @@ export class ArchivedDocumentsPage implements OnInit {
         name: 'approve-expense',
         desktopDisplay: 'icon',
         icon: 'pi pi-check-circle',
-        title: 'אשר כהוצאה',
+        title: 'בדיקה ואישור',
         showWhen: (row: IRowDataTable) =>
           ['DOCUMENT', 'EXPENSE', 'TRANSACTION'].includes((row as any).itemType)
           && !!(row as any).canResolve
@@ -514,6 +550,7 @@ export class ArchivedDocumentsPage implements OnInit {
           (row as any).itemType === 'DOCUMENT'
           && (row as any).status !== 'DELETED'
           && (row as any).status !== 'APPROVED'
+          && Number(row.id)>0
           && !((row as any).protectedDocumentId && Number(row.id) < 0)
           && !!(row as any).canManageExpenses
           && !!(row as any).driveFileId,
@@ -540,6 +577,15 @@ export class ArchivedDocumentsPage implements OnInit {
   onApproveClicked(doc: IRowDataTable): void {
     const id = Number(doc.id ?? 0);
     if (!id || !(doc as any).canResolve) return;
+    if((doc as any).manualReviewRequired){
+      if(this.retryBusy()||!this.canRetryDocuments())return;
+      const business=this.selectedBusinessNumber();this.retryBusy.set(true);
+      this.driveDocsService.prepareManualReview(business,String(doc['driveFileId'])).pipe(finalize(()=>this.retryBusy.set(false)),takeUntilDestroyed(this.destroyRef)).subscribe({next:result=>{
+        if(business!==this.selectedBusinessNumber())return;
+        this.approvalDialogItem.set({...doc,id:result.documentId,manualReviewRequired:false,status:'PENDING'} as unknown as ArchivedItem);
+        this.fetchArchivedItems(business);
+      },error:()=>this.messageService.add({severity:'error',summary:'לא ניתן לפתוח לבדיקה',detail:'המסמך עשוי להיות בטיפול או שכבר אושר. רעננו ונסו שוב.',key:'br'})});return;
+    }
     if ((doc as any).itemType === 'TRANSACTION') {
       this.confirmationService.confirm({
         header: 'אישור הוצאה',

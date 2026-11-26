@@ -117,7 +117,7 @@ export class GmailSyncStateService {
       const needsAttention = runs[0]?.processing_state === 'ATTENTION' || runs[0]?.pull_state === 'PARTIAL';
       if ((previous === 'RUNNING' || wasActive) && account.lastSyncStatus === 'SUCCESS' && !processing && !needsAttention) {
         this.notifyFinished('success', account);
-      } else if (previous === 'RUNNING' && account.lastSyncStatus === 'ERROR') {
+      } else if ((previous === 'RUNNING'||wasActive) && !processing && (account.lastSyncStatus === 'ERROR'||needsAttention)) {
         this.notifyFinished('error', account, runs[0]);
       }
     }

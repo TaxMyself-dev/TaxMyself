@@ -29,7 +29,7 @@ describe("archive single and selected retry controls", () => {
         },
         {
           provide: DriveDocsService,
-          useValue: { retryProcessing: send, getArchivedItems: () => of([]) },
+          useValue: { retryProcessing: send, prepareManualReview:jasmine.createSpy().and.returnValue(of({documentId:91})), getArchivedItems: () => of([]) },
         },
         { provide: MessageService, useValue: { add: jasmine.createSpy() } },
         { provide: ConfirmationService, useValue: {} },
@@ -89,5 +89,24 @@ describe("archive single and selected retry controls", () => {
     page.retryProcessing(["a"]);
     expect(page.retryFeedback()).toContain("הגדרות");
     expect(page.retryBusy()).toBe(false);
+  });
+
+  it('uses one final status for all unavailable download reasons',()=>{
+    page.rawItems.set(['LINK_ACCESS_REQUIRED','LINK_EXPIRED','LINK_BROWSER_FAILED'].map((sourceReason,id)=>({id,itemType:'DOCUMENT',status:'ERROR',processingIssue:'DOWNLOAD_REQUIRED',sourceReason})) as any);
+    expect(page.filteredItems().map(r=>r.statusLabel)).toEqual(Array(3).fill('לא ניתן להוריד את המסמך'));
+  });
+  it('offers manual review and retry for analysis failure, and only review for a limit',()=>{
+    (page as any).setFileActions();const actions=page.fileActions();
+    const failed:any={id:-1,itemType:'DOCUMENT',processingIssue:'ANALYSIS_FAILED',canResolve:true,canRetryProcessing:true,manualReviewRequired:true,driveFileId:'file'};
+    expect(actions.find(a=>a.name==='approve-expense')!.showWhen!(failed)).toBe(true);
+    expect(actions.find(a=>a.name==='retry-processing')!.showWhen!(failed)).toBe(true);
+    const limit={...failed,processingIssue:'LIMIT_EXCEEDED',canRetryProcessing:false};
+    expect(actions.find(a=>a.name==='approve-expense')!.showWhen!(limit)).toBe(true);
+    expect(actions.find(a=>a.name==='retry-processing')!.showWhen!(limit)).toBe(false);
+    page.onApproveClicked(limit);expect(page.approvalDialogItem()?.id).toBe(91);
+  });
+  it('retains uncertain output as ordinary pending approval',()=>{
+    page.rawItems.set([{id:1,itemType:'DOCUMENT',status:'PENDING',canResolve:true}] as any);
+    expect(page.filteredItems()[0].statusLabel).toBe('ממתין לאישור');
   });
 });

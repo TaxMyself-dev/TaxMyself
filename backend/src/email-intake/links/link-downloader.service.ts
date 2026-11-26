@@ -169,7 +169,7 @@ export class LinkDownloader {
     if (!bytes.length || bytes.length > LINK_MAX_BYTES)
       throw new LinkDownloadError('LINK_INVALID_FILE');
     const inspection = await this.pdf.inspect(bytes);
-    if (!['readable', 'password_required'].includes(inspection.kind))
+    if (!['readable', 'password_required', 'limit'].includes(inspection.kind))
       throw new LinkDownloadError('LINK_INVALID_FILE');
     return bytes;
   }

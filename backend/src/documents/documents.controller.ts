@@ -28,6 +28,13 @@ export class DocumentsController {
     @Optional() private readonly documentRetry?: DocumentRetryService,
   ) { }
 
+  @Post('me/manual-review')
+  async prepareManualReview(@Req() request:AuthenticatedRequest,@Body() body:{businessNumber?:string;fileId?:string}){
+    const user=request.user;
+    if(!user?.firebaseId||request.isDelegatedAccess||request.isAdminImpersonation||(user.actorFirebaseId&&user.actorFirebaseId!==user.firebaseId))throw new ForbiddenException('Only the owner can prepare manual review');
+    if(!this.documentRetry)throw new BadRequestException('Manual review unavailable');
+    return this.documentRetry.prepareManualReview(user.firebaseId,body?.businessNumber,body?.fileId);
+  }
   @Post('me/retry-processing')
   async retryProcessing(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; fileIds?: unknown }) {
     const user=request.user;

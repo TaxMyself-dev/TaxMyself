@@ -10,20 +10,11 @@
         <span class="business-name">{{ selectedBusinessName() }}</span>
     </h2>
 
-    @if (canRetryDocuments()) {
-      <app-email-document-links [businessNumber]="selectedBusinessNumber()" (uploaded)="fetchArchivedItems(selectedBusinessNumber())" />
-      <div class="retry-toolbar">
-        <app-p-button [buttonText]="'נסה לעבד שוב מסמכים מסומנים (' + retrySelection().length + ')'"
-          icon="pi pi-refresh" [disabled]="retryBusy() || !retrySelection().length || retrySelection().length > 100"
-          [isLoading]="retryBusy()" (onButtonClicked)="retryProcessing(retrySelection())" />
-        <span>בחר עד 100 מסמכים שהעיבוד שלהם נחסם.</span>
-      </div>
-    }
     @if (retryFeedback()) { <p class="retry-feedback" role="status" aria-live="polite">{{retryFeedback()}}</p> }
     <!-- ARCHIVE TABLE -->
     <app-generic-table class="table" [isLoadingState]="isLoadingDataTable()" [columnsTitle]="archivedDocsTableFields()"
         [dataTable]="filteredItems()" [placeholderSearch]="'חיפוש חופשי בטבלה'"
-        [searchColumns]="archiveSearchColumns" [actions]="fileActions()" [showCheckbox]="canRetryDocuments()" [selectionModeCheckBox]="'multiple'" [selectionKey]="'archiveSelectionKey'" (rowsChecked)="selectRetryRows($event)"
+        [searchColumns]="archiveSearchColumns" [actions]="fileActions()" [showCheckbox]="false" [selectionModeCheckBox]="'multiple'" [selectionKey]="'archiveSelectionKey'"
         [tableHeight]="'500px'" [mobileCardConfig]="mobileCardConfig">
     </app-generic-table>
 
@@ -127,4 +118,11 @@
       <p>{{ operation.filename }} — {{ protectedOperationLabel(operation.status, operation.processing_status) }}</p>
     }
   }
+</p-dialog>
+
+<p-dialog header="העלאת מסמך" [visible]="sourceUpload() !== null" [modal]="true" [rtl]="true" [closable]="!sourceBusy()" [style]="{width:'min(460px,94vw)'}" (visibleChange)="!$event && closeSourceUpload()">
+  <p>בחרו קובץ PDF למסמך שבשורה. עד 10MB.</p>
+  <input type="file" accept="application/pdf,.pdf" aria-label="קובץ PDF למסמך" [disabled]="sourceBusy()" (change)="selectSourceFile($event)" />
+  @if(sourceUploadError()){<p role="alert">{{sourceUploadError()}}</p>}
+  <ng-template pTemplate="footer"><app-p-button buttonText="העלה מסמך" [disabled]="!sourceFileReady() || sourceBusy()" [isLoading]="sourceBusy()" (onButtonClicked)="uploadSourceFile()" /></ng-template>
 </p-dialog>

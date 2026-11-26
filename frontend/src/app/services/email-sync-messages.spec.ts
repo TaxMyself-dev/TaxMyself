@@ -22,7 +22,7 @@ describe('mail result messages',()=>{
   expect(emailRunPullLabel(run({scan_state:'PAGING'}))).toBe('המשיכה לא הושלמה');
  });
  it('distinguishes processing attention after a successful pull',()=>{
-  expect(emailSyncErrorMessage(null,run({pull_state:'COMPLETE'}))).toContain('בעיבוד');
+  expect(emailSyncErrorMessage(null,run({pull_state:'COMPLETE',attachments:{IMPORTED:9,BLOCKED:0}}))).toContain('בעיבוד');
  });
 });
 
@@ -33,7 +33,7 @@ describe('distinct pull and analysis progress',()=>{
  });
  it('describes overlap, partial scanning and retry without claiming the wrong stage',()=>{
   expect(emailRunProgressMessage(run({pull_state:'RUNNING',processing_state:'RUNNING'}))).toContain('במקביל');
-  expect(emailRunProgressMessage(run({processing_state:'RUNNING'}))).toContain('עם פריטים לטיפול');
+  expect(emailRunProgressMessage(run({processing_state:'RUNNING'}))).toContain('המשיכה לא הושלמה');
   expect(emailRunProgressMessage(run({pull_state:'RETRY',processing_state:'RUNNING'}))).toContain('המשיכה ממתינה לניסיון נוסף');
   expect(emailRunProgressMessage(run({pull_state:'RETRY',processing_state:'WAITING'}))).toBe('משיכת המסמכים ממתינה לניסיון נוסף.');
  });

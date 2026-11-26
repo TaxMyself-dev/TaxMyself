@@ -249,3 +249,73 @@ email-intake-runs.spec.ts): 2 suites, 19/19 passed including two new cases. Earl
 three unaffected suites retained from the passing 49-test batch; this is
 mixed-batch evidence, not a claim of a single final 51-test run. git diff --check
 passed. No live performance measurement was performed.
+
+
+## 2026-11-26 — unified final archive outcomes
+
+Implemented in existing codex/email-document-links worktree from 26e8d794.
+Acceptance: only terminal outcomes enter the normal archive table after the
+origin email run finishes pull and analysis. No separate source panel/bulk retry
+toolbar. No extra duplicate row. Retain existing confirmed-negative deletion and
+ordinary pending approval for uncertainty; no field flags or new settings.
+Per-row final statuses/actions cover unavailable source, PDF password, analysis
+failure, invalid PDF and existing analysis limits. Retained failed/limit files
+open the existing manual edit/approval dialog without approving or accounting
+writes. Explicit retry reuses durable output/live work, otherwise permits a new
+analysis for a missing response; automatic paid replay remains prohibited.
+
+Owner/business/sender/scope checks, locks and content identities remain. Source
+URLs are not exposed in archive lists. Replacement source linking and old-file
+REPLACED disposition commit atomically. No schema changes or limit increases.
+
+Verification (offline, final working tree; focused batches, not a single full
+repository or single final-revision aggregate run):
+
+15 suites / 184 passed before the final retry edge-case change; unaffected evidence retained.
+
+```powershell
+jest --runInBand --runTestsByPath src/email-intake/document-retry.policy.spec.ts src/email-intake/document-retry.service.spec.ts src/email-intake/document-retry.controllers.spec.ts src/email-intake/document-retry-status.spec.ts src/email-intake/email-intake.store.spec.ts src/email-intake/email-run-summary.spec.ts src/email-intake/email-intake-runs.spec.ts src/email-intake/links/link-intake.spec.ts src/email-intake/email-existing-result.spec.ts src/email-intake/email-processing.spec.ts src/documents/archive-final-outcomes.spec.ts src/documents/archived-document-delete.spec.ts src/documents/document-rejection-reason.spec.ts src/documents/documents.controller.scope.spec.ts src/document-ai/document-ai.sources.spec.ts --globals {"ts-jest":{"isolatedModules":true}}
+```
+
+2 suites / 59 passed, including added policy guards; later service candidate adjustment checked below.
+
+```powershell
+jest --runInBand --runTestsByPath src/email-intake/document-retry.policy.spec.ts src/email-intake/document-retry.service.spec.ts --globals {"ts-jest":{"isolatedModules":true}}
+```
+
+1 suite / 26 passed on final service source.
+
+```powershell
+jest --runInBand --runTestsByPath src/email-intake/document-retry.service.spec.ts --globals {"ts-jest":{"isolatedModules":true}}
+```
+
+1 suite / 16 passed with transaction-aware rollback/replacement cases.
+
+```powershell
+jest --runInBand --runTestsByPath src/email-intake/links/link-intake.spec.ts --globals {"ts-jest":{"isolatedModules":true}}
+```
+
+New PDF-limit suite: 2/2 passed. Replacement failure in this batch was inspected and corrected in the test transaction fixture; replacement rerun above passed.
+
+```powershell
+jest --runInBand --runTestsByPath src/email-intake/links/link-intake.spec.ts src/email-intake/links/link-retained-limit.spec.ts --globals {"ts-jest":{"isolatedModules":true}}
+```
+
+63/64 passed; legacy PARTIAL/no-count notification defect was inspected and corrected.
+
+```powershell
+ng test --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.email-document-links.spec.json --karma-config=karma.email-document-links.conf.js --include=src/app/pages/book-keeping/archived-documents/email-document-links.component.spec.ts --include=src/app/pages/book-keeping/archived-documents/document-retry.spec.ts --include=src/app/pages/book-keeping/archived-documents/protected-pdf.spec.ts --include=src/app/services/email-sync-messages.spec.ts --include=src/app/services/gmail-sync-state.spec.ts --include=src/app/pages/settings/gmail-integration/gmail-integration.component.spec.ts
+```
+
+13/13 affected message/state tests passed after the fix. Earlier unaffected component/action tests retained; no claim of a single final 64-test pass.
+
+```powershell
+ng test --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.email-document-links.spec.json --karma-config=karma.email-document-links.conf.js --include=src/app/services/email-sync-messages.spec.ts --include=src/app/services/gmail-sync-state.spec.ts
+```
+
+Both final package builds passed (exit 0): backend npm run build, frontend npm
+run build:dev. Frontend reports CommonJS and initial bundle budget warnings
+(3.16 MB versus 2 MB warning threshold), no build errors. git diff --check passed.
+No full repository suite, live DB/import/provider call, paid analysis, signed-in
+archive visual test, main integration, push or deployment. Existing limits and
+automatic deletion rules unchanged; not a live mail end-to-end verification.

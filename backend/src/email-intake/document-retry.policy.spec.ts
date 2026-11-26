@@ -7,37 +7,45 @@ const blocked = () => ({
   email_ai_state: 'NOT_SENT',
 });
 describe('safe document retry decisions', () => {
-  it('reuses multi-invoice results whose raw response is stored on the primary claim',()=>expect(plan(blocked(),[],[{status:'pending_review',raw_response:'saved'},{status:'pending_review',raw_response:null}])).toBe('EXISTING_RESULT'));
+  it('reuses multi-invoice results whose raw response is stored on the primary claim', () =>
+    expect(
+      plan(
+        blocked(),
+        [],
+        [
+          { status: 'pending_review', raw_response: 'saved' },
+          { status: 'pending_review', raw_response: null },
+        ],
+      ),
+    ).toBe('EXISTING_RESULT'));
 
   it('releases never-sent work', () =>
     expect(plan(blocked(), [], [])).toBe('READY'));
   it.each(['READY', 'UPLOADING', 'PREPARING', 'IN_FLIGHT', 'COMPLETING'])(
     'does not duplicate %s',
-    (state) => expect(plan(blocked(), [{ state }], [])).toBe('ALREADY_ACTIVE'),
+    (state) =>
+      expect(plan(blocked(), [{ state, live_lease: 1 }], [])).toBe(
+        'ALREADY_ACTIVE',
+      ),
   );
   it('respects live leases', () =>
     expect(plan(blocked(), [{ state: 'BLOCKED', live_lease: 1 }], [])).toBe(
       'ALREADY_ACTIVE',
     ));
   it.each(['UNKNOWN', 'IN_FLIGHT'])(
-    'preserves uncertain email state %s',
+    'explicitly retries missing email output %s',
     (email_ai_state) =>
-      expect(plan({ ...blocked(), email_ai_state }, [], [])).toBe(
-        'UNKNOWN_OUTCOME',
-      ),
+      expect(plan({ ...blocked(), email_ai_state }, [], [])).toBe('READY'),
   );
-  it('retains unknown provider jobs', () =>
-    expect(plan(blocked(), [{ state: 'UNKNOWN' }], [])).toBe(
-      'UNKNOWN_OUTCOME',
-    ));
-  it('retains a paid attempt without result', () =>
+  it('explicitly retries unknown provider jobs', () =>
+    expect(plan(blocked(), [{ state: 'UNKNOWN' }], [])).toBe('READY'));
+  it('explicitly retries a paid attempt without result', () =>
     expect(
       plan(blocked(), [{ state: 'BLOCKED', attempt_id: 'paid' }], []),
-    ).toBe('UNKNOWN_OUTCOME'));
+    ).toBe('READY'));
   it.each(['error', 'processing'])(
-    'does not repeat an ambiguous %s claim',
-    (status) =>
-      expect(plan(blocked(), [], [{ status }])).toBe('UNKNOWN_OUTCOME'),
+    'explicitly retries an unresolved %s claim',
+    (status) => expect(plan(blocked(), [], [{ status }])).toBe('READY'),
   );
   it('reuses existing reviewed extraction', () =>
     expect(
@@ -90,10 +98,10 @@ describe('safe document retry decisions', () => {
     ).toBe('PASSWORD_REQUIRED'));
   it('can retry a manual job before a paid call', () =>
     expect(plan(null, [{ state: 'BLOCKED' }], [])).toBe('READY'));
-  it('does not reopen completed analysis blindly', () =>
+  it('reuses a completed durable result', () =>
     expect(
       plan(null, [{ state: 'COMPLETED', result_json: { invoices: [] } }], []),
-    ).toBe('UNKNOWN_OUTCOME'));
+    ).toBe('SAVED_RESULT'));
   it('does not accept malformed/unknown saved output', () => {
     expect(savedOutcome('{bad')).toBe(false);
     expect(savedOutcome({})).toBe(false);
@@ -102,3 +110,6 @@ describe('safe document retry decisions', () => {
     ).toBe(false);
   });
 });
+
+it('permits explicit retry after a completion lease expired without a durable response',()=>expect(plan(null,[{state:'COMPLETING',live_lease:0}],[])).toBe('READY'));
+it('preserves accounting links even if a claim has an inconsistent error status',()=>expect(plan(blocked(),[],[{status:'error',confirmed_expense_id:9}])).toBe('NOT_RETRYABLE'));
