@@ -2745,3 +2745,14 @@ details in docs/tasks/active/outlook-email.md). Existing DEV schema remains; no
 production/schema/accounting data operations, deployment or push. User explicitly
 authorized local main merge and deletion of the unrelated local timing log. Final
 main/cleanup status is recorded in that task file.
+
+### Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.

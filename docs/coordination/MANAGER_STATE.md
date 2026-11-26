@@ -689,3 +689,14 @@ are still required before any future push. Feature worktree is retained.
 ## Email document links — local-main integration, 2026-11-26
 
 Explicit user approval: merge committed codex/email-document-links through 7e74d52d into local main. Current remote main 941379df was merged first, preserving local integrations; feature merge has no conflicts. Combined checks: backend build and 314 tests; frontend production build and 81 focused tests; 4200/3000/API port gate passed. No main push or deployment authorized. Feature worktree retained because archived-documents.page.ts has pre-existing unstaged edits and active frontend/backend servers still use it. Those edits were not merged. See docs/tasks/active/email-document-links.md for exact evidence and cleanup audit.
+
+## Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.

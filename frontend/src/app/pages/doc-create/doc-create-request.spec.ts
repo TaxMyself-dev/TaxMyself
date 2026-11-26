@@ -403,3 +403,41 @@ describe('SHAAM connection pre-flight', () => {
     );
   }));
 });
+
+describe('advisory document screen preload', () => {
+  it('starts once per selected business without locking issuance, switches and cleans up', () => {
+    const page:any=Object.create(DocCreatePage.prototype),requests:Subject<unknown>[]=[];
+    page.docCreateService={preloadPdf:jasmine.createSpy().and.callFake(()=>{const r=new Subject();requests.push(r);return r;})};
+    page.selectedBusinessNumber='first';page.preloadSelectedPdf();page.preloadSelectedPdf();
+    expect(page.docCreateService.preloadPdf).toHaveBeenCalledTimes(1);
+    page.selectedBusinessNumber='second';page.preloadSelectedPdf();
+    expect(requests[0].observers.length).toBe(0);expect(requests[1].observers.length).toBe(1);
+    requests[1].error(Error('offline')); // Background failure has no UI side effect.
+    page.selectedBusinessNumber='third';page.preloadSelectedPdf();page.ngOnDestroy();
+    expect(requests[2].observers.length).toBe(0);
+  });
+});
+
+describe('document header business branding after workspace changes', () => {
+  const primary={id:1,businessNumber:'primary',proprietorRole:'PRIMARY',logoPath:'primary-logo'};
+  const spouse={id:2,businessNumber:'spouse',proprietorRole:'SPOUSE',logoPath:'spouse-logo'};
+  function page(businesses:any[]=[spouse,primary]):any {
+    const page=Object.create(DocCreatePage.prototype);
+    page.gs={businesses:()=>businesses};page.userData={businessNumber:'primary',profileImagePath:'user-avatar'};
+    return page;
+  }
+  it('uses the selected issuer even when the primary business is different',()=>{
+    const p=page();p.selectedBusinessNumber='spouse';expect(p.documentHeaderBusiness).toBe(spouse);
+    p.selectedBusinessNumber='primary';expect(p.documentHeaderBusiness).toBe(primary);
+  });
+  it('falls back to the primary on reset/stale workspace selection, independently of list order',()=>{
+    const p=page();p.selectedBusinessNumber='';expect(p.documentHeaderBusiness).toBe(primary);
+    p.selectedBusinessNumber='removed-business';expect(p.documentHeaderBusiness).toBe(primary);
+    p.userData={};expect(p.documentHeaderBusiness).toBe(primary);
+  });
+  it('retains a selected issuer without a logo and tolerates no available businesses',()=>{
+    const withoutLogo={...spouse,logoPath:null},p=page([withoutLogo,primary]);
+    p.selectedBusinessNumber='spouse';expect(p.documentHeaderBusiness).toBe(withoutLogo);
+    expect(page([]).documentHeaderBusiness).toBeUndefined();
+  });
+});

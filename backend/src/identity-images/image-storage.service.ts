@@ -13,7 +13,25 @@ const OWNED_PATH =
 
 @Injectable()
 export class ImageStorageService {
-  async normalize(buffer: Buffer, kind: 'business' | 'user'): Promise<Buffer> {
+  private readonly downloads = new Map<string, {
+    value: { buffer: Buffer; contentType: string }; expires: number;
+  }>();
+  private readonly pendingDownloads = new Map<string, Promise<{ buffer: Buffer; contentType: string }>>();
+  private cachedBytes = 0;
+  private readonly maxCachedBytes = 32 * 1024 * 1024;
+  private readonly maxCachedImages = 128;
+  private readonly cacheTtlMs = 10 * 60 * 1000;
+
+  private expireDownloads() {
+    for (const [key, entry] of this.downloads) {
+      if (entry.expires <= Date.now()) {
+        this.cachedBytes -= entry.value.buffer.length;
+        this.downloads.delete(key);
+      }
+    }
+  }
+
+  async normalize(buffer: Buffer, kind: 'business' | 'user', forPdf = false): Promise<Buffer> {
     if (!buffer?.length || buffer.length > IMAGE_MAX_BYTES) {
       throw new BadRequestException('Image must be at most 5 MB');
     }
@@ -32,15 +50,23 @@ export class ImageStorageService {
       ) {
         throw new Error('Unsupported raster image');
       }
-      const size = kind === 'business' ? 1600 : 512;
+      // PDF template displays a centered cover crop at 38 mm. 640 pixels
+      // retain approximately 428 pixels/inch there; never enlarge small logos.
+      const size = forPdf ? 640 : kind === 'business' ? 1600 : 512;
       // Full decode + re-encode removes metadata and rejects corrupt payloads.
       const normalized = await image
         .rotate()
-        .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+        .resize(size, size, { fit: forPdf ? 'cover' : 'inside', position: 'centre', withoutEnlargement: true })
         .png()
         .toBuffer();
       if (normalized.length > IMAGE_MAX_BYTES)
         throw new Error('Normalized image too large');
+      // Opaque photographic logos dominate PDF size with lossless RGB PNG.
+      // Preserve transparent artwork and small/flat PNGs; never rewrite storage.
+      if (forPdf && !metadata.hasAlpha) {
+        const jpeg = await sharp(normalized).jpeg({ quality: 92, chromaSubsampling: '4:4:4' }).toBuffer();
+        if (jpeg.length < normalized.length * 0.8) return jpeg;
+      }
       return normalized;
     } catch {
       throw new BadRequestException(
@@ -75,22 +101,55 @@ export class ImageStorageService {
   /** Only accepts server-owned immutable asset paths, never URLs or arbitrary bucket paths. */
   async download(
     path: string,
+    purpose: 'original' | 'pdf' = 'original',
   ): Promise<{ buffer: Buffer; contentType: string }> {
     if (!OWNED_PATH.test(path ?? ''))
       throw new BadRequestException('Invalid image path');
+    const cacheKey = purpose === 'pdf' ? `pdf:${path}` : path;
+    this.expireDownloads();
+    const cached = this.downloads.get(cacheKey);
+    if (cached) {
+      this.downloads.delete(cacheKey);
+      this.downloads.set(cacheKey, cached);
+      return { ...cached.value, buffer: Buffer.from(cached.value.buffer) };
+    }
+    let pending = this.pendingDownloads.get(cacheKey);
+    if (!pending) {
+      pending = this.downloadUncached(path, purpose === 'pdf');
+      // Bound in-flight dedup bookkeeping as well as the retained image cache.
+      if (this.pendingDownloads.size < 128) this.pendingDownloads.set(cacheKey, pending);
+    }
+    try {
+      const value = await pending;
+      if (!this.downloads.has(cacheKey)) {
+        this.expireDownloads();
+        while (this.downloads.size && (this.cachedBytes + value.buffer.length > this.maxCachedBytes
+          || this.downloads.size >= this.maxCachedImages)) {
+          const key = this.downloads.keys().next().value;
+          this.cachedBytes -= this.downloads.get(key).value.buffer.length;
+          this.downloads.delete(key);
+        }
+        if (value.buffer.length <= this.maxCachedBytes) {
+          this.downloads.set(cacheKey, { value, expires: Date.now() + this.cacheTtlMs });
+          this.cachedBytes += value.buffer.length;
+        }
+      }
+      return { ...value, buffer: Buffer.from(value.buffer) };
+    } finally {
+      if (this.pendingDownloads.get(cacheKey) === pending) this.pendingDownloads.delete(cacheKey);
+    }
+  }
+
+  private async downloadUncached(path: string, forPdf: boolean): Promise<{ buffer: Buffer; contentType: string }> {
     try {
       const file = admin.storage().bucket().file(path);
       const [metadata] = await file.getMetadata();
       if (Number(metadata.size) > IMAGE_MAX_BYTES)
         throw new BadRequestException('Stored image too large');
       const [buffer] = await file.download();
-      return {
-        buffer: await this.normalize(
-          buffer,
-          path.startsWith('identity-images/business/') ? 'business' : 'user',
-        ),
-        contentType: 'image/png',
-      };
+      const normalized = await this.normalize(buffer,
+        path.startsWith('identity-images/business/') ? 'business' : 'user', forPdf);
+      return { buffer: normalized, contentType: normalized[0] === 0xff ? 'image/jpeg' : 'image/png' };
     } catch (error) {
       if (Number(error?.code) === 404)
         throw new NotFoundException('Image not found');

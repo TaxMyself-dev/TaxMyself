@@ -217,7 +217,7 @@ describe('complete partial document route round trip', () => {
     pages = [];
     auth = {getCurrentAuthUser: () => ({uid: 'actor-roundtrip'}),
       getUserDataFromLocalStorage: () => ({firebaseId: 'owner-roundtrip'})};
-    api = {getClients: () => of([]), listDocumentDrafts: () => of([]), getDocIndexes: () => of({docIndex: 101, generalIndex: 201, isInitial: false})};
+    api = {preloadPdf: () => of({accepted: true}), getClients: () => of([]), listDocumentDrafts: () => of([]), getDocIndexes: () => of({docIndex: 101, generalIndex: 201, isInitial: false})};
     store = new DocumentWorkspaceStore();
     TestBed.configureTestingModule({providers: [
       {provide: GenericService, useValue: {businesses: () => businesses, businessSelectItems: () => [],

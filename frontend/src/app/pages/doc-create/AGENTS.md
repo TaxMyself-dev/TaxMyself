@@ -88,7 +88,7 @@ Frontend pages: my-account (entry point via "create document" dashboard card)
 Frontend components: add-client (`AddClientComponent` — opened via PrimeNG `DialogService` for "add new client", in both create and edit mode), input-autoComplete (`app-input-autocomplete` — the recipient picker that selects an existing client)
 
 ## Profile avatar
-- The document-page header uses the application profile image with a fallback through `AccountImageComponent`. This image is separate from the issuing business logo used in PDF generation; document and payment editing flows are unchanged.
+- The document-page header uses the currently selected business logo through `AccountImageComponent` with its business ID. Without a valid selection it falls back to the effective user’s primary business number, then PRIMARY proprietor/first available business. A selected business without a logo shows the existing placeholder, never another business or the user profile image. The component reloads/cancels on business/context changes; issuance and payment flows are unchanged.
 
 ## Discount calculation
 
@@ -154,3 +154,11 @@ saved drafts in any available business. The availability scan is identity-scoped
 bounded to four concurrent existing business-list requests and refreshed on scope
 changes and draft mutations. Keep it independent of the selected editor business.
 Mobile retains the shared draft menu with no Clear action.
+
+## Advisory PDF entry preload
+
+`setSelectedBusiness` starts the selected issuer preload once per business
+selection/page entry, including draft/opposite context restoration. It sends
+only issuer number, does not join documentRequestBusy, and silently tolerates
+failure. Subscription cancels on business change/destruction; backend current
+ownership remains authoritative. See docs/features/pdf-entry-logo-2026-11-26.md.

@@ -447,6 +447,18 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
 
+  private pdfPreloadSubscription?: Subscription;
+  private pdfPreloadBusiness?: string;
+
+  private preloadSelectedPdf(): void {
+    if (!this.selectedBusinessNumber || this.pdfPreloadBusiness === this.selectedBusinessNumber) return;
+    this.pdfPreloadSubscription?.unsubscribe();
+    this.pdfPreloadBusiness = this.selectedBusinessNumber;
+    // Advisory only: never joins the create/preview lock or displays an error toast.
+    this.pdfPreloadSubscription = this.docCreateService.preloadPdf(this.selectedBusinessNumber)
+      .subscribe({ error: () => {} });
+  }
+
   async ngOnInit() {
 
     this.userData = this.authService.getUserDataFromLocalStorage();
@@ -514,6 +526,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.persistWorkspace();
     this.workspaceReady = false;
     if (this.oauthRestoreTimer) clearTimeout(this.oauthRestoreTimer);
+    this.pdfPreloadSubscription?.unsubscribe();
     if (this.dialogRef) {
       this.dialogRef.close();
     }
@@ -932,6 +945,17 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
 
+  get documentHeaderBusiness(): Business | undefined {
+    const businesses = this.gs.businesses();
+    const selected = this.selectedBusinessNumber
+      ? businesses.find(business => business.businessNumber === this.selectedBusinessNumber)
+      : undefined;
+    return selected
+      ?? businesses.find(business => !!this.userData?.businessNumber && business.businessNumber === this.userData.businessNumber)
+      ?? businesses.find(business => business.proprietorRole === 'PRIMARY')
+      ?? businesses[0];
+  }
+
   setSelectedBusiness(business: Business): void {
     if (this.selectedBusinessNumber !== business.businessNumber) this.resetTransferDetails();
     this.selectedBusinessNumber = business.businessNumber;
@@ -940,6 +964,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.selectedBusinessType.set(business.businessType);
     this.selectedBusinessPhone = business.businessPhone;
     this.selectedBusinessEmail = business.businessEmail;
+    this.preloadSelectedPdf();
     this.applyDocTypeFilterForBusiness();
     this.fillBusinessTransferDetails();
     // this.selectedBankBeneficiary = business.bankBeneficiary;
