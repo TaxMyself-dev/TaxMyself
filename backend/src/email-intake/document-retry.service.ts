@@ -13,7 +13,7 @@ import { capacityProfile } from '../document-ai/document-ai.capacity';
 import { EmailIntakeStore } from './email-intake.store';
 import { EmailRoutingService } from './email-routing.service';
 import { emailWorkerScope } from './email-worker-scope';
-import { documentRetryPlan, savedOutcome } from './document-retry.policy';
+import { documentRetryPlan, savedOutcome, isLiveLease } from './document-retry.policy';
 
 export interface DocumentRetryResult {
   fileId: string;
@@ -156,10 +156,10 @@ export class DocumentRetryService {
       if (!work && !jobs.length)
         throw new NotFoundException('Document not found');
       if (
-        work?.live_lease ||
+        isLiveLease(work?.live_lease) ||
         jobs.some(
           (j) =>
-            j.live_lease ||
+            isLiveLease(j.live_lease) ||
             [
               'READY',
               'UPLOADING',
@@ -381,7 +381,7 @@ export class DocumentRetryService {
       const plan = documentRetryPlan(work, jobs, claims);
       if (!['READY', 'SAVED_RESULT', 'EXISTING_RESULT'].includes(plan))
         return plan;
-      if (work?.live_lease) return 'BUSY';
+      if (isLiveLease(work?.live_lease)) return 'BUSY';
       const metadata = await this.drive.getIntakeFileMetadata(fileId);
       if (
         metadata.trashed ||

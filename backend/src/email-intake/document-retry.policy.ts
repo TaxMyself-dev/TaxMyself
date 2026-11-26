@@ -19,6 +19,11 @@ export function savedOutcome(value: any): boolean {
     return false;
   }
 }
+/** MySQL BIGINT boolean expressions arrive as strings with TypeORM's defaults. */
+export function isLiveLease(value:unknown):boolean {
+  // Unknown non-empty representations remain blocked rather than risking duplicate work.
+  return value!==undefined&&value!==null&&value!==false&&value!==0&&value!=='0';
+}
 export function documentRetryPlan(
   work: any,
   jobs: any[],
@@ -44,8 +49,8 @@ export function documentRetryPlan(
     return 'PASSWORD_REQUIRED';
   if (
     (work && work.email_work_state !== 'WORK_BLOCKED') ||
-    work?.live_lease ||
-    jobs.some((j) => ['READY', 'UPLOADING'].includes(j.state) || j.live_lease)
+    isLiveLease(work?.live_lease) ||
+    jobs.some((j) => ['READY', 'UPLOADING'].includes(j.state) || isLiveLease(j.live_lease))
   )
     return 'ALREADY_ACTIVE';
   if (

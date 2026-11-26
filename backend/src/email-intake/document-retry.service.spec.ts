@@ -150,6 +150,15 @@ describe('scoped and serialized retry requests', () => {
       false,
     );
   });
+  it('requeues an inactive string-zero lease through the actual service guards',async()=>{
+    const f=fixture();f.work.live_lease='0';
+    expect((await f.service.retryFiles('owner','business',['file'])).results[0].status).toBe('REQUEUED');
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
+  });
+  it('allows manual review of an inactive string-zero lease',async()=>{
+    const f=fixture();f.work.live_lease='0';f.work.content_hash=createHash('sha256').update('retained-document').digest('hex');
+    expect(await f.service.prepareManualReview('owner','business','file')).toEqual({documentId:8});
+  });
   it('checks business ownership', async () => {
     const f = fixture();
     await expect(

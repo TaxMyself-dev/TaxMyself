@@ -362,3 +362,25 @@ Verification on final requested executable changes:
   and are not part of this task's icon hunk.
 
 Runtime note: the existing user watch process was asked to reload after the dependency repair, but port 3000 was still not listening at the final check. No replacement backend was started; the worktree must be restarted before the next live test.
+
+
+## 2026-11-26 — false already-active retry response
+
+Read-only reproduction with the actual TypeORM MySQL configuration proved the
+SQL live_lease expression is returned as string "0". Four WORK_BLOCKED/NOT_SENT
+imports (534,535,537,539) had no active jobs or leases but the raw JavaScript
+truthiness check returned ALREADY_ACTIVE. MySQL2 diagnostic defaults had returned
+numeric 0, so earlier mock/default-driver checks missed the contract mismatch.
+
+Normalize zero/false/null/missing as inactive in both retry policy and service
+guards, including manual review; 1/"1"/true remain active, unexpected nonzero
+representations remain blocked. No global driver change, no queue/provider call
+or manual data repair. Existing accounting and live-work guards preserved.
+
+Validation: backend npm test -- --runInBand --runTestsByPath
+src/email-intake/document-retry.policy.spec.ts
+src/email-intake/document-retry.service.spec.ts
+--globals '{"ts-jest":{"isolatedModules":true}}': 2 suites / 70 passed.
+Backend npm run build passed. Actual read-only TypeORM reproduction after build
+returns READY for all four previously false ALREADY_ACTIVE documents. No new
+analysis was executed. Frontend unchanged; no frontend build/tests rerun.

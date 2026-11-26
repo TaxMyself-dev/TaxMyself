@@ -113,3 +113,14 @@ describe('safe document retry decisions', () => {
 
 it('permits explicit retry after a completion lease expired without a durable response',()=>expect(plan(null,[{state:'COMPLETING',live_lease:0}],[])).toBe('READY'));
 it('preserves accounting links even if a claim has an inconsistent error status',()=>expect(plan(blocked(),[],[{status:'error',confirmed_expense_id:9}])).toBe('NOT_RETRYABLE'));
+
+describe('actual MySQL lease value representations',()=>{
+ it.each([0,'0',false,null,undefined])('does not mistake inactive lease %p for work in progress',live_lease=>{
+  expect(plan({...blocked(),live_lease},[],[])).toBe('READY');
+  expect(plan({...blocked(),live_lease},[{state:'BLOCKED',live_lease}],[])).toBe('READY');
+ });
+ it.each([1,'1',true])('retains an active lease %p',live_lease=>{
+  expect(plan({...blocked(),live_lease},[],[])).toBe('ALREADY_ACTIVE');
+  expect(plan(blocked(),[{state:'BLOCKED',live_lease}],[])).toBe('ALREADY_ACTIVE');
+ });
+});
