@@ -1,5 +1,14 @@
 # Durable Gmail intake
 
+## Linked email documents
+
+`links/` discovers and downloads public linked PDFs into the same source-item and
+storage pipeline. See ../../../docs/features/email-document-links.md. Preserve
+pre-attempt durable reservation, no automatic paid replay, owner/current sender
+checks, scoped manual upload, pinned public-only network sockets and the separate
+sandboxed browser. New scans include link-only mail; frozen historical queries do
+not change. The offline browser fixture never grants production loopback access.
+
 Owns persisted scan/work state. Pull, processing and confirmed-negative deletion are always available; no runtime feature switches or test-subject override. The reviewed schema must be present before starting this release. Schema preparation is not schema authorization. All claims, decisions and tombstones are owner/business scoped; never use attachment IDs as content identity. Only a complete explicit negative permits an exact-file deletion, after ownership/reference/race checks. Unknown AI outcomes are never replayed blindly. Do not start Nest, connect live databases, run imports/AI or delete files during development. No main integration, push or deploy.
 
 
@@ -34,4 +43,9 @@ in the target. Resolve classification against the final catalog or clear it.
 Three nullable JSON columns are prepared only; no database application authorized.
 
 ## Manual processing retry
-Owners can explicitly retry blocked imported files via DocumentRetryService. Preserve paid-call ambiguity guards, saved-result reuse, transaction/advisory locking, sender rules and worker scopes. Settings retries all eligible historical work of one exact mailbox; it must not reset scans or duplicate attachments. See ../../../docs/features/document-processing-retry.md.
+Owners can explicitly retry blocked imported files via DocumentRetryService. Explicit user retry reuses saved results, follows live/queued work, and otherwise permits another analysis even after an unknown attempt. Automatic paid replay remains prohibited. Preserve transaction/advisory locking, sender rules and worker scopes. Settings retries all eligible historical work of one exact mailbox; it must not reset scans or duplicate attachments. See ../../../docs/features/document-processing-retry.md.
+
+The scan worker drains ready leased steps within bounded bursts (100 steps or
+30 seconds between step starts), retaining existing advisory/run/item locks,
+worker scope and due-time checks. The 10-second cron is an idle wake-up, not a
+mandatory gap after each ready step. No-progress work ends a burst immediately.

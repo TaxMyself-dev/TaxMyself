@@ -130,14 +130,14 @@ describe('durable intake persistence boundaries (offline)', () => {
         },
       ]),
     };
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     await expect(store.assertRetained('candidate', manager)).rejects.toThrow(
       'linkage',
     );
     expect(manager.query.mock.calls[0][0]).toContain('FOR UPDATE');
   });
   it('hides a confirmed negative even after a protected/archive projection supplied it', async () => {
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     jest.spyOn(store, 'dispositions').mockResolvedValue([
       {
         id: 99,
@@ -184,7 +184,7 @@ describe('durable intake persistence boundaries (offline)', () => {
     expect(manager.query).toHaveBeenCalledTimes(1);
   });
   it('does not hide an unrelated expense whose numeric ID equals a removed document ID', async () => {
-    const store = new EmailIntakeStore({} as any);
+    const store = new EmailIntakeStore({query:async()=>[]} as any);
     jest.spyOn(store, 'dispositions').mockResolvedValue([
       {
         id: 200,
@@ -231,8 +231,86 @@ describe('durable intake persistence boundaries (offline)', () => {
 });
 
 describe('blocked archive retry capabilities',()=>{
- function fixture(){const store=new EmailIntakeStore({} as any);jest.spyOn(store,'dispositions').mockResolvedValue([{id:400,filename:'invoice.pdf',drive_file_id:'file',email_work_state:'WORK_BLOCKED'}] as any);return store;}
+ function fixture(){const store=new EmailIntakeStore({query:async()=>[]} as any);jest.spyOn(store,'dispositions').mockResolvedValue([{id:400,filename:'invoice.pdf',drive_file_id:'file',email_work_state:'WORK_BLOCKED'}] as any);return store;}
  it('offers retry on an existing extraction that represents the blocked file',async()=>{const rows=await fixture().decorateArchive('owner','business',[{id:7,itemType:'DOCUMENT',driveFileId:'file',status:'ERROR'}],true);expect(rows).toHaveLength(1);expect(rows[0].canRetryProcessing).toBe(true);expect(rows[0].processingBlocked).toBe(true)});
  it('shows blocked imports as errors rather than indefinitely pending',async()=>{const rows=await fixture().decorateArchive('owner','business',[],true);expect(rows[0].status).toBe('ERROR');expect(rows[0].canRetryProcessing).toBe(true)});
  it('does not grant retry to read-only viewers',async()=>{const rows=await fixture().decorateArchive('owner','business',[],false);expect(rows[0].canRetryProcessing).toBe(false)});
+});
+
+
+describe('archive publication barrier',()=>{
+ const rows=[{id:7,itemType:'DOCUMENT',driveFileId:'file'},{id:8,itemType:'EXPENSE',driveFileId:'other'}];
+ it.each([['PAGING','RUNNING','RUNNING'],['DONE','COMPLETE','RUNNING'],['DONE','RETRY','ATTENTION']])('hides new rows while run is %s/%s/%s',async(scan_state,pull_state,processing_state)=>{
+  const query=jest.fn(async()=>[{drive_file_id:'file',email_claim_id:7,scan_state,pull_state,processing_state}]);
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
+  expect(query.mock.calls[0][0]).toContain('d.firebase_id=? AND d.business_number=?');
+ });
+ it.each(['COMPLETE','ATTENTION'])('publishes terminal %s including expected manual cases',async(processing_state)=>{
+  const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'COMPLETE',processing_state}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual(rows);
+ });
+ it('hides a replaced file after its origin run finished',async()=>{
+  const query=async()=>[{drive_file_id:'file',email_work_state:'REPLACED',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'ATTENTION'}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
+ });
+ it('only selects terminal source failures, excluding duplicates and whole-message failures',async()=>{
+  const query=jest.fn(async()=>[]);await new EmailIntakeStore({query} as any).archiveSources('owner');
+  const sql=query.mock.calls[0][0];expect(sql).toContain("i.state='BLOCKED'");expect(sql).toContain('i.imported_document_id IS NULL');expect(sql).toContain("r.scan_state='DONE'");expect(sql).toContain("r.processing_state IN ('COMPLETE','ATTENTION')");expect(sql).toContain("i.part_path<>'@message'");
+ });
+});
+
+
+describe('work diagnostic persistence',()=>{
+ it('atomically bounds history and scopes it by owner, business and current lease',async()=>{
+  const query=jest.fn(async()=>({affectedRows:1}));const store=new EmailIntakeStore({query} as any);
+  const failure:any={stage:'queue_analysis',causes:[{code:'ER_LOCK_DEADLOCK'}]};
+  await store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'business'} as any,'lease',failure);
+  const [sql,p]=query.mock.calls[0] as any;expect(sql).toContain('JSON_LENGTH');expect(sql).toContain('>=5');expect(sql).toContain('JSON_ARRAY_APPEND');expect(sql).toContain('d.email_lease_token=?');expect(p.slice(2)).toEqual([7,'owner','business','lease']);expect(JSON.parse(p[0])).toEqual(failure);
+ });
+ it('preserves the original storage exception as cause without exposing it in the HTTP message',async()=>{
+  const cause=Object.assign(new Error('private SQL'),{code:'ER_LOCK_DEADLOCK'});const store=new EmailIntakeStore({query:async()=>{throw cause}} as any);
+  try{await store.query('SELECT 1');throw Error('Expected failure')}catch(e){expect(e.cause).toBe(cause);expect(e.message).not.toContain('private SQL')}
+ });
+});
+
+describe('published archive remains stable during retry',()=>{
+ it('keeps other published documents visible while a retry is running',async()=>{
+  const query=async()=>[{drive_file_id:'failed-a',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:'2026-11-26 12:32:40'}];const store=new EmailIntakeStore({query} as any);
+  const rows=[{driveFileId:'failed-a'},{driveFileId:'failed-b'}];expect(await store.completedArchive('owner','business',rows)).toEqual(rows);
+ });
+ it('still hides initial analysis before its first terminal completion',async()=>{
+  const query=async()=>[{drive_file_id:'new-file',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:null}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'new-file'}])).toEqual([]);
+ });
+ it('does not clear first completion when restarting one file or stamp a still-running pull',async()=>{
+  const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:{affectedRows:1});const store=new EmailIntakeStore({query} as any);
+  jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:36},attachments:{BLOCKED:7},documents:{READY:1,WORK_BLOCKED:3}} as any);await store.refreshRun({id:'run'} as any);
+  const [sql,p]=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+  expect(p.slice(1)).toEqual(['COMPLETE','RUNNING','COMPLETE','COMPLETE','RUNNING','run']);expect(sql).toContain('COALESCE(processing_finished_at');expect(sql).toContain(',processing_finished_at) WHERE');
+ });
+});
+
+it('shows terminal existing work even if an older stored run status is stale',async()=>{
+ const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'PARTIAL',processing_state:'RUNNING',processing_finished_at:null,run_work_finished:'1'}];
+ expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'file'}])).toEqual([{driveFileId:'file'}]);
+});
+it('does not treat string zero in the derived completion flag as finished',async()=>{
+ const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:null,run_work_finished:'0'}];
+ expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'file'}])).toEqual([]);
+});
+
+it('does not silently accept a zero-row diagnostic write',async()=>{
+ const store=new EmailIntakeStore({query:async()=>({affectedRows:0})} as any);
+ await expect(store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'b'} as any,'lost-lease',{} as any)).rejects.toMatchObject({code:'WORK_DIAGNOSTIC_NOT_SAVED'});
+});
+
+it('rejects a diagnostic write without an affected-row acknowledgment',async()=>{
+ const store=new EmailIntakeStore({query:async()=>({})} as any);await expect(store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'b'} as any,'lease',{} as any)).rejects.toMatchObject({code:'WORK_DIAGNOSTIC_NOT_SAVED'});
+});
+
+it('keeps a previously failed row in the error filter during its retry',async()=>{
+ const work:any={id:7,filename:'file.pdf',drive_file_id:'file',email_work_state:'READY',email_error_code:'USER_RETRY'};
+ const store=new EmailIntakeStore({query:async()=>[]} as any);jest.spyOn(store,'dispositions').mockResolvedValue([work]);
+ const rows=await store.decorateArchive('owner','business',[],true);expect(rows[0]).toMatchObject({status:'ERROR',processingIssue:'ANALYSIS_FAILED',analysisActive:true,canRetryProcessing:false});
+ const existing=await store.decorateArchive('owner','business',[{driveFileId:'file',status:'PENDING'}],true);expect(existing[0]).toMatchObject({status:'ERROR',analysisActive:true,canRetryProcessing:false});
 });

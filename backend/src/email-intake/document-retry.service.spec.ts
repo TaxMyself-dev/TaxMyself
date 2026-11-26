@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { DocumentRetryService } from './document-retry.service';
 import {
   BadRequestException,
@@ -33,7 +34,16 @@ function fixture() {
     if (sql.startsWith('SELECT * FROM email_import_runs'))
       return [{ id: 'run', firebase_id: 'owner', worker_scope: 'local' }];
     if (sql.includes('FROM document_processing_jobs')) return jobs;
-    if (sql.startsWith('SELECT e.*')) return claims;
+    if (
+      sql.startsWith('SELECT e.*') ||
+      sql.startsWith('SELECT * FROM extracted_document')
+    )
+      return claims;
+    if (sql.startsWith('UPDATE email_import_runs')) return { affectedRows: 1 };
+    if (sql.startsWith('UPDATE extracted_document')) return { affectedRows: 1 };
+    if (sql.startsWith('SELECT `index`')) return [{ index: 7 }];
+    if (sql.startsWith('INSERT INTO extracted_document'))
+      return { insertId: 8 };
     if (sql.startsWith('UPDATE imported_documents')) {
       work.email_work_state = sql.includes('email_work_state=?')
         ? p[0]
@@ -87,6 +97,7 @@ function fixture() {
     },
   };
   const drive: any = {
+    downloadFile: jest.fn(async () => Buffer.from('retained-document')),
     getIntakeFileMetadata: jest.fn(async () => ({
       parents: ['inbox'],
       md5Checksum: 'md5',
@@ -129,13 +140,32 @@ describe('scoped and serialized retry requests', () => {
   afterEach(() => {
     process.env = original;
   });
+  it('preserves publication for terminal legacy runs in the successful retry transaction',async()=>{
+    const f=fixture();await f.service.retryFiles('owner','business',['file']);
+    const writes=f.execute.mock.calls.filter(([sql])=>sql.startsWith('UPDATE email_import_runs'));
+    expect(writes).toHaveLength(1);expect(writes[0][0]).toContain('COALESCE(processing_finished_at');
+    expect(writes[0][0]).toContain('d.id<>?');expect(writes[0][0]).toContain("r.scan_state='DONE'");expect(writes[0][1]).toEqual(['run','owner',1]);
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
+  });
   it('rejects missing capacity before any release', async () => {
     const f = fixture();
     delete process.env.DOCUMENT_AI_RPM;
     await expect(
       f.service.retryFiles('owner', 'business', ['file']),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
-    expect(f.runners).toHaveLength(0);
+    expect(f.runners[0].rollbackTransaction).toHaveBeenCalled();
+    expect(f.execute.mock.calls.some(([sql]) => sql.startsWith('UPDATE'))).toBe(
+      false,
+    );
+  });
+  it('requeues an inactive string-zero lease through the actual service guards',async()=>{
+    const f=fixture();f.work.live_lease='0';
+    expect((await f.service.retryFiles('owner','business',['file'])).results[0].status).toBe('REQUEUED');
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
+  });
+  it('allows manual review of an inactive string-zero lease',async()=>{
+    const f=fixture();f.work.live_lease='0';f.work.content_hash=createHash('sha256').update('retained-document').digest('hex');
+    expect(await f.service.prepareManualReview('owner','business','file')).toEqual({documentId:8});
   });
   it('checks business ownership', async () => {
     const f = fixture();
@@ -163,7 +193,7 @@ describe('scoped and serialized retry requests', () => {
       f.execute.mock.calls.find(([sql]) =>
         sql.startsWith('UPDATE imported_documents'),
       )?.[1],
-    ).toEqual(['READY', 1, 'owner', 'business']);
+    ).toEqual(['READY', null, 1, 'owner', 'business']);
     expect(
       (await f.service.retryFiles('owner', 'business', ['file'])).retried,
     ).toBe(0);
@@ -175,18 +205,25 @@ describe('scoped and serialized retry requests', () => {
     expect(f.store.refreshRun).toHaveBeenCalled();
     expect(f.runners[0].release).toHaveBeenCalled();
   });
-  it('keeps uncertain attempts blocked without Drive calls or writes', async () => {
+  it.each(['UNKNOWN','COMPLETING'])('explicitly requeues expired %s with no result', async (state) => {
     const f = fixture();
-    f.jobs.push({ state: 'UNKNOWN', drive_file_id: 'file' });
+    f.jobs.push({
+      id: 'job',
+      state,
+      drive_file_id: 'file',
+      purpose: 'GMAIL',
+      context_json: { importId: 1 },
+      provider: 'anthropic',
+      model: 'claude-test',
+      capacity_key: 'test',
+    });
     expect(
       (await f.service.retryFiles('owner', 'business', ['file'])).results[0]
         .status,
-    ).toBe('UNKNOWN_OUTCOME');
-    expect(f.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
-    expect(f.execute.mock.calls.some(([sql]) => sql.startsWith('UPDATE'))).toBe(
-      false,
-    );
-    expect(f.runners[0].rollbackTransaction).toHaveBeenCalled();
+    ).toBe('REQUEUED');
+    expect(f.drive.getIntakeFileMetadata).toHaveBeenCalled();
+    expect(f.jobs[0].state).toBe('READY');
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
   });
   it('does not mutate another file identity with matching content', async () => {
     const f = fixture();
@@ -335,11 +372,86 @@ describe('scoped and serialized retry requests', () => {
         .status,
     ).toBe('NOT_RETRYABLE');
   });
-  it('rolls back and releases the lock if a persistence update fails',async()=>{
-    const f=fixture();const original=f.execute.getMockImplementation()!;
-    f.execute.mockImplementation(async(sql:string,p:any[])=>{if(sql.startsWith('UPDATE imported_documents'))throw Error('storage failure');return original(sql,p)});
-    expect((await f.service.retryFiles('owner','business',['file'])).results[0].status).toBe('FAILED');
-    expect(f.runners[0].rollbackTransaction).toHaveBeenCalled();expect(f.runners[0].commitTransaction).not.toHaveBeenCalled();expect(f.runners[0].release).toHaveBeenCalled();
+  it('rolls back and releases the lock if a persistence update fails', async () => {
+    const f = fixture();
+    const original = f.execute.getMockImplementation()!;
+    f.execute.mockImplementation(async (sql: string, p: any[]) => {
+      if (sql.startsWith('UPDATE imported_documents'))
+        throw Error('storage failure');
+      return original(sql, p);
+    });
+    expect(
+      (await f.service.retryFiles('owner', 'business', ['file'])).results[0]
+        .status,
+    ).toBe('FAILED');
+    expect(f.runners[0].rollbackTransaction).toHaveBeenCalled();
+    expect(f.runners[0].commitTransaction).not.toHaveBeenCalled();
+    expect(f.runners[0].release).toHaveBeenCalled();
+  });
+
+  it('opens a retained over-limit file for manual approval without AI or deletion', async () => {
+    const f = fixture();
+    f.work.email_work_state = 'BLOCKED_LIMIT';
+    f.work.content_hash = createHash('sha256')
+      .update('retained-document')
+      .digest('hex');
+    expect(
+      await f.service.prepareManualReview('owner', 'business', 'file'),
+    ).toEqual({ documentId: 8 });
+    const writes = f.execute.mock.calls.filter(
+      ([sql]) => sql.startsWith('INSERT') || sql.startsWith('UPDATE'),
+    );
+    expect(
+      writes.some(([sql]) => sql.includes("'pending_review','UNIDENTIFIED'")),
+    ).toBe(true);
+    expect(
+      writes.some(([sql]) =>
+        sql.includes("email_work_state='AWAITING_APPROVAL'"),
+      ),
+    ).toBe(true);
+    expect(writes.some(([sql]) => /DELETE|expense|journal/i.test(sql))).toBe(
+      false,
+    );
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
+  });
+  it('does not turn active analysis into manual approval', async () => {
+    const f = fixture();
+    f.jobs.push({ state: 'IN_FLIGHT' });
+    await expect(
+      f.service.prepareManualReview('owner', 'business', 'file'),
+    ).rejects.toThrow('being processed');
+    expect(f.drive.downloadFile).not.toHaveBeenCalled();
+    expect(f.runners[0].rollbackTransaction).toHaveBeenCalled();
+  });
+  it('preserves a file whose bytes changed before manual review', async () => {
+    const f = fixture();
+    await expect(
+      f.service.prepareManualReview('owner', 'business', 'file'),
+    ).rejects.toThrow('content changed');
+    expect(
+      f.execute.mock.calls.some(
+        ([sql]) => sql.startsWith('INSERT') || sql.startsWith('UPDATE'),
+      ),
+    ).toBe(false);
+  });
+  it('reuses a saved job without provider credentials', async () => {
+    const f = fixture();
+    delete process.env.ANTHROPIC_API_KEY;
+    f.jobs.push({
+      id: 'job',
+      purpose: 'GMAIL',
+      context_json: { importId: 1 },
+      provider: 'anthropic',
+      model: 'claude-test',
+      capacity_key: 'test',
+      state: 'COMPLETED',
+      drive_file_id: 'file',
+      result_json: { invoices: [] },
+    });
+    expect(
+      (await f.service.retryFiles('owner', 'business', ['file'])).results[0]
+        .status,
+    ).toBe('RESUMED');
   });
   it('scopes mailbox-wide retry to the owned account', async () => {
     const f = fixture();
@@ -359,4 +471,18 @@ describe('scoped and serialized retry requests', () => {
       NotFoundException,
     );
   });
+});
+
+describe('read-only retry progress outcomes',()=>{
+ const owner='owner',business='business';
+ function reader(row:any){const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT * FROM business')?[{}]:row?[row]:[]);return {query,service:new DocumentRetryService({query} as any,{} as any,{} as any,{} as any)};}
+ it.each([
+  ['READY',null,'RUNNING'],['AI_QUEUED',null,'RUNNING'],['RESULT_SAVED','NOT_ACCOUNTING','RUNNING'],
+  ['DELETED','NOT_ACCOUNTING','NOT_ACCOUNTING'],['DELETED',null,'UNAVAILABLE'],
+  ['AWAITING_APPROVAL',null,'AWAITING_APPROVAL'],['WORK_BLOCKED',null,'FAILED'],['DELETE_UNCONFIRMED',null,'CLEANUP_FAILED'],
+  ['PASSWORD_REQUIRED',null,'PASSWORD_REQUIRED'],['BLOCKED_INVALID',null,'INVALID_FILE'],['BLOCKED_LIMIT',null,'LIMIT_EXCEEDED'],
+ ])('reports %s without interpreting a missing archive row as success',async(state,decision,outcome)=>{const t=reader({email_work_state:state,email_decision:decision});expect(await t.service.retryStatuses(owner,business,[{importId:7}])).toEqual([{tracking:{importId:7},outcome}]);expect(t.query).toHaveBeenLastCalledWith(expect.stringContaining('firebase_id=? AND business_number=?'),[7,owner,business]);expect(t.query.mock.calls.every(([sql])=>sql.startsWith('SELECT'))).toBe(true);});
+ it('does not disclose foreign or missing records',async()=>{const t=reader(null);expect((await t.service.retryStatuses(owner,business,[{importId:7}]))[0].outcome).toBe('UNAVAILABLE');});
+ it('supports stable standalone job IDs with owner and business fences',async()=>{const t=reader({state:'COMPLETED'}),id='12345678-1234-1234-1234-123456789012';expect((await t.service.retryStatuses(owner,business,[{jobId:id}]))[0].outcome).toBe('COMPLETED');expect(t.query).toHaveBeenLastCalledWith(expect.stringContaining("purpose<>'FORM_FILL'"),[id,owner,business]);});
+ it.each([[],[{importId:-1}],[{importId:1,jobId:'id'}],[{jobId:'invalid'}],Array(101).fill({importId:1})].map(batch=>[batch]))('rejects invalid identity batches',async batch=>{const t=reader(null);await expect(t.service.retryStatuses(owner,business,batch)).rejects.toBeInstanceOf(BadRequestException);expect(t.query).not.toHaveBeenCalled();});
 });

@@ -1,3 +1,5 @@
+import { writeEmailWorkAudit } from './email-work-audit';
+jest.mock('./email-work-audit',()=>({writeEmailWorkAudit:jest.fn().mockResolvedValue(undefined)}));
 import { createHash } from 'crypto';
 import { EmailProcessingWorker } from './email-processing.worker';
 import { EmailIntakeStore } from './email-intake.store';
@@ -48,6 +50,7 @@ function subject(state = 'READY') {
         release: async () => {},
       }),
     },
+    recordWorkFailure:jest.fn().mockResolvedValue(undefined),
     claimWork: jest.fn(async () => 'token'),
     updateWork: jest.fn(async (_w: any, _t: string, patch: any) =>
       Object.assign(work, patch),
@@ -244,4 +247,84 @@ describe('durable single-pass work and safe deletion (mocks only)', () => {
     expect(t.work.email_error_code).toBe('CONTENT_CHANGED');
     expect(t.drive.deleteIntakeFile).not.toHaveBeenCalled();
   });
+});
+
+
+describe('preserved processing failure diagnostics',()=>{
+ it('records the original queue error and stage before the fifth attempt is blocked',async()=>{
+  const t=subject();t.work.email_attempts=4;
+  const cause=Object.assign(new Error('secret SQL and document content'),{code:'ER_LOCK_DEADLOCK',errno:1213,sqlState:'40001'});
+  t.documents.queueEmailWork.mockRejectedValue(Object.assign(new Error('wrapper'),{cause}));
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'queue_analysis',attempt:5,causes:expect.arrayContaining([expect.objectContaining({code:'ER_LOCK_DEADLOCK',sqlState:'40001'})])}));
+  expect(t.work.email_work_state).toBe('WORK_BLOCKED');expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
+ });
+ it('distinguishes metadata failure from queue handoff failure',async()=>{
+  const t=subject();t.drive.getIntakeFileMetadata.mockRejectedValue(Object.assign(new Error('private URL'),{code:'ETIMEDOUT'}));
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'read_analysis_file'}));
+  expect(t.documents.queueEmailWork).not.toHaveBeenCalled();
+ });
+ it('preserves the real deletion HTTP failure and retry policy',async()=>{
+  const t=subject('DELETE_PENDING');Object.assign(t.work,{email_decision:'NOT_ACCOUNTING',email_ai_state:'RESULT_SAVED',email_result_json:{intakeDecision:'not_accounting',invoices:[],rawResponse:'{"decision":"not_accounting","invoices":[]}'}});
+  t.drive.deleteIntakeFile.mockRejectedValue({name:'GaxiosError',response:{status:403,data:{error:{errors:[{reason:'insufficientFilePermissions'}]}}},message:'secret bearer token'});
+  await t.worker.runOne(t.work);
+  expect(t.store.recordWorkFailure).toHaveBeenCalledWith(t.work,'token',expect.objectContaining({stage:'delete_drive_file',causes:expect.arrayContaining([expect.objectContaining({httpStatus:403,providerReason:'insufficientFilePermissions'})])}));
+  expect(t.work.email_work_state).toBe('DELETE_RETRY');expect(t.work.email_error_code).toBe('DELETION_RETRY');
+ });
+ it('records failure even if diagnostic storage itself is unavailable',async()=>{
+  const t=subject();const warn=jest.spyOn((t.worker as any).logger,'warn').mockImplementation(()=>{});
+  t.documents.queueEmailWork.mockRejectedValue(new Error('Email lease changed'));t.store.recordWorkFailure.mockRejectedValue(Object.assign(new Error('private SQL'),{code:'ER_LOCK_WAIT_TIMEOUT'}));
+  await t.worker.runOne(t.work);
+  expect(warn.mock.calls.join()).toContain('email.work.failure_persistence_failed');expect(warn.mock.calls.join()).toContain('ER_LOCK_WAIT_TIMEOUT');expect(t.work.email_attempts).toBe(1);warn.mockRestore();
+ });
+ it('keeps diagnostics when successful deletion scrubs source metadata',async()=>{
+  const t=subject('DELETE_PENDING');Object.assign(t.work,{email_decision:'NOT_ACCOUNTING',email_ai_state:'RESULT_SAVED',email_result_json:{intakeDecision:'not_accounting',invoices:[],rawResponse:'{"decision":"not_accounting","invoices":[]}'}});
+  await t.worker.deleteOne(t.work,'token',t.business);
+  const update=t.store.query.mock.calls.find(([sql])=>sql.startsWith('UPDATE email_import_items'));
+  expect(update[0]).toContain('processingFailureHistory');expect(update[0]).not.toContain('SET source_metadata_json=NULL');expect(t.work.email_work_state).toBe('DELETED');
+ });
+});
+
+describe('independent diagnostic fallback',()=>{
+ it('writes the original failure and failed persistence to the audit independently',async()=>{
+  const t=subject();(writeEmailWorkAudit as jest.Mock).mockClear();t.documents.queueEmailWork.mockRejectedValue(Object.assign(new Error('private payload'),{code:'ETIMEDOUT'}));t.store.recordWorkFailure.mockRejectedValue(Object.assign(new Error('Diagnostic source or lease missing'),{code:'WORK_DIAGNOSTIC_NOT_SAVED'}));
+  await t.worker.runOne(t.work);const events=(writeEmailWorkAudit as jest.Mock).mock.calls.map(([r])=>r);
+  expect(events).toEqual(expect.arrayContaining([expect.objectContaining({event:'email.work.failure',stage:'queue_analysis',pid:process.pid}),expect.objectContaining({event:'email.work.failure_persistence_failed'})]));expect(JSON.stringify(events)).toContain('ETIMEDOUT');expect(JSON.stringify(events)).not.toContain('private payload');
+ });
+ it('emits a startup fingerprint so the loaded worker version is observable',async()=>{
+  const t=subject();(writeEmailWorkAudit as jest.Mock).mockClear();await t.worker.onModuleInit();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.runtime',pid:process.pid,workerHash:expect.stringMatching(/^[a-f0-9]{16}$/)}));
+ });
+});
+
+it('captures cleanup exceptions escaping runOne instead of logging a generic warning',async()=>{
+ const t=subject();t.store.dueWork=async()=>[t.work];(writeEmailWorkAudit as jest.Mock).mockClear();
+ jest.spyOn(t.worker,'runOne').mockRejectedValue(new (require('./email-work-failure').EmailWorkStageError)('refresh_run_summary',Object.assign(new Error('private SQL'),{code:'ER_LOCK_WAIT_TIMEOUT'})));
+ await t.worker.tick();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.failure',stage:'refresh_run_summary',causes:expect.arrayContaining([expect.objectContaining({code:'ER_LOCK_WAIT_TIMEOUT'})])}));
+});
+it('still attempts DB persistence if the local audit disk fails',async()=>{
+ const t=subject();(writeEmailWorkAudit as jest.Mock).mockRejectedValueOnce(Object.assign(new Error('private path'),{code:'EACCES'}));t.documents.queueEmailWork.mockRejectedValue(new Error('Email lease changed'));
+ await t.worker.runOne(t.work);expect(t.store.recordWorkFailure).toHaveBeenCalled();expect(t.work.email_attempts).toBe(1);
+});
+
+it('persists the precise lease-cleanup error to the independent audit',async()=>{
+ const t=subject();t.store.dueWork=async()=>[t.work];(writeEmailWorkAudit as jest.Mock).mockClear();
+ const original=t.store.query.getMockImplementation();t.store.query.mockImplementation(async(sql:string,...args:any[])=>{if(sql.startsWith('UPDATE imported_documents SET email_lease_token=NULL'))throw Object.assign(new Error('private SQL'),{code:'ECONNRESET'});return original(sql,...args)});
+ await t.worker.tick();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.failure',stage:'release_work_lease',causes:expect.arrayContaining([expect.objectContaining({code:'ECONNRESET'})])}));
+});
+
+describe('temporary exclusive DEV processing ownership',()=>{
+ const keys=['EMAIL_DEV_EXCLUSIVE_SCANNER','COMPOSIO_ENVIRONMENT','DISABLE_SYNCHRONIZE','NODE_ENV'];
+ let saved:any;
+ beforeEach(()=>{saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{EMAIL_DEV_EXCLUSIVE_SCANNER:'true',COMPOSIO_ENVIRONMENT:'dev',DISABLE_SYNCHRONIZE:'true',NODE_ENV:'test'});});
+ afterEach(()=>{for(const k of keys){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}});
+ it('retains both shared slots between ticks and releases them at shutdown',async()=>{
+  const t=subject(),runners:any[]=[];t.store.dueWork=jest.fn(async()=>[]);
+  t.store.db.createQueryRunner=()=>{const r={connect:jest.fn(),release:jest.fn(),query:jest.fn(async(sql:string)=>sql.includes('DATABASE()')?[{db:'keepintax-dev'}]:sql.includes('IS_USED_LOCK')?[{owned:'1'}]:[{acquired:'1'}])};runners.push(r);return r;};
+  await t.worker.tick();await t.worker.tick();expect(runners).toHaveLength(2);
+  for(const r of runners){expect(r.connect).toHaveBeenCalledTimes(1);expect(r.release).not.toHaveBeenCalled();expect(r.query.mock.calls.filter(([sql]:any)=>sql.includes('GET_LOCK'))).toHaveLength(1);}
+  await t.worker.onModuleDestroy();for(const r of runners){expect(r.release).toHaveBeenCalledTimes(1);expect(r.query).toHaveBeenCalledWith('SELECT RELEASE_LOCK(?)',expect.any(Array));}
+ });
+ it('refuses exclusivity outside safe DEV settings before querying work',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);process.env.NODE_ENV='production';await expect(t.worker.tick()).rejects.toThrow('safe DEV');expect(t.store.dueWork).not.toHaveBeenCalled();});
+ it('rejects a different database and releases unretained connections',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);const release=jest.fn().mockResolvedValue(undefined);t.store.db.createQueryRunner=()=>({connect:async()=>{},query:async()=>[{db:'other'}],release});await expect(t.worker.tick()).rejects.toThrow('keepintax-dev');expect(release).toHaveBeenCalledTimes(2);});
 });

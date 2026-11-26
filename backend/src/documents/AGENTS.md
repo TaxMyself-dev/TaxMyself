@@ -110,15 +110,14 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   the periodic sweep is the recovery path and detects files dropped directly
   into Drive. No separate processing lifecycle is exposed in the archive:
   successful OCR rows enter as `PENDING_REVIEW`.
-- The archive also projects unrepresented files still present in the Drive
-  inbox as the existing `PENDING`/"waiting for approval" state. These rows
-  are previewable but not approvable until OCR persists the corresponding
-  `ExtractedDocument`; no additional user-facing processing status exists.
-- Byte-identical live duplicates are recorded as `REJECTED` without another OCR
-  pass and persist the user-facing rejection reason `קובץ כפול`; the diagnostic
-  `rawResponse` retains the original Drive file id. Archive projection also
-  recognizes that diagnostic on older duplicate rows whose persisted reason is
-  null, so existing records display the same reason without a data rewrite.
+- Archive rows are published after automatic work terminates; unprocessed Drive
+  inbox files and PROCESSING claims are not projected. Email origin runs must finish
+  both pull and analysis before their rows appear. Retained analysis failures and
+  limits support owner-only preparation of existing manual review/approval. No
+  accounting writes occur when preparing review.
+- Byte-identical duplicates retain their existing audit records but produce no
+  extra archive row, including legacy duplicate diagnostics. Definitive negative
+  email results retain the existing automatic deletion/visibility policy.
 - `POST /documents/me/ocr-file` — stateless OCR of a single uploaded file on demand for form prefill; it is not a Drive-backed archive item and is outside the durable at-most-once claim boundary.
 - `GET /documents/me/catalog`, `GET /documents/me/review` — build the review UI's list of extracted/matched documents.
 - `POST /documents/me/archive/:documentId` — archive a reviewed `ExtractedDocument`.
