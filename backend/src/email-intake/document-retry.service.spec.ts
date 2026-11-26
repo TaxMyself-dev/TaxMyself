@@ -39,6 +39,7 @@ function fixture() {
       sql.startsWith('SELECT * FROM extracted_document')
     )
       return claims;
+    if (sql.startsWith('UPDATE email_import_runs')) return { affectedRows: 1 };
     if (sql.startsWith('UPDATE extracted_document')) return { affectedRows: 1 };
     if (sql.startsWith('SELECT `index`')) return [{ index: 7 }];
     if (sql.startsWith('INSERT INTO extracted_document'))
@@ -138,6 +139,13 @@ describe('scoped and serialized retry requests', () => {
   });
   afterEach(() => {
     process.env = original;
+  });
+  it('preserves publication for terminal legacy runs in the successful retry transaction',async()=>{
+    const f=fixture();await f.service.retryFiles('owner','business',['file']);
+    const writes=f.execute.mock.calls.filter(([sql])=>sql.startsWith('UPDATE email_import_runs'));
+    expect(writes).toHaveLength(1);expect(writes[0][0]).toContain('COALESCE(processing_finished_at');
+    expect(writes[0][0]).toContain('d.id<>?');expect(writes[0][0]).toContain("r.scan_state='DONE'");expect(writes[0][1]).toEqual(['run','owner',1]);
+    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
   });
   it('rejects missing capacity before any release', async () => {
     const f = fixture();

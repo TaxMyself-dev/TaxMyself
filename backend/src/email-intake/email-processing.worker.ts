@@ -4,7 +4,7 @@ import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { QueryRunner, Repository } from 'typeorm';
 import { createHash } from 'crypto';
 import { Business } from '../business/business.entity';
 import { ExtractedDocument } from '../documents/extracted-document.entity';
@@ -15,6 +15,7 @@ import { EmailIntakeStore, EmailWork } from './email-intake.store';
 @Injectable()
 export class EmailProcessingWorker {
   private running = false;
+  private readonly exclusiveSlots = new Map<number, QueryRunner>();
   private readonly logger = new Logger(EmailProcessingWorker.name);
   constructor(
     readonly store: EmailIntakeStore,
@@ -29,7 +30,10 @@ export class EmailProcessingWorker {
   async tick() {
     if (!this.enabled() || this.running) return;
     this.running = true;
+    const exclusive = process.env.EMAIL_DEV_EXCLUSIVE_SCANNER === 'true';
     try {
+      if (exclusive && (process.env.NODE_ENV === 'production' || process.env.COMPOSIO_ENVIRONMENT !== 'dev' || process.env.DISABLE_SYNCHRONIZE !== 'true'))
+        throw new Error('Exclusive email processing requires explicit safe DEV settings');
       const due = await this.store.dueWork();
       const grouped = new Map<string, EmailWork[]>();
       for (const work of due) {
@@ -40,11 +44,16 @@ export class EmailProcessingWorker {
       const queue = [...grouped.values()];
       await Promise.all(
         [0, 1].map(async (slot) => {
-          const runner = this.store.db.createQueryRunner();
+          const reused = this.exclusiveSlots.has(slot);
+          const runner = this.exclusiveSlots.get(slot) || this.store.db.createQueryRunner();
           let held = false;
           try {
-            await runner.connect();
-            held =
+            if (!reused) await runner.connect();
+            if (exclusive && !reused) {
+              const [identity] = await runner.query('SELECT DATABASE() AS db');
+              if (identity.db !== 'keepintax-dev') throw new Error('Exclusive email processing requires keepintax-dev');
+            }
+            held = reused ? Number((await runner.query('SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned', ['gmail-durable-slot:' + slot]))[0]?.owned) === 1 :
               Number(
                 (
                   await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
@@ -53,6 +62,10 @@ export class EmailProcessingWorker {
                 )[0]?.acquired,
               ) === 1;
             if (!held) return;
+            if (exclusive && !reused) {
+              this.exclusiveSlots.set(slot, runner);
+              await this.audit({event:'email.work.dev_exclusive_acquired',slot,at:new Date().toISOString(),...this.runtime()});
+            }
             const deadline = Date.now() + 15000;
             while (queue.length && Date.now() < deadline) {
               const group = queue.shift();
@@ -65,12 +78,15 @@ export class EmailProcessingWorker {
             }
           } finally {
             try {
-              if (held)
+              if (held && !exclusive)
                 await runner.query('SELECT RELEASE_LOCK(?)', [
                   'gmail-durable-slot:' + slot,
                 ]);
             } finally {
-              await runner.release().catch(error=>{throw new EmailWorkStageError('release_worker_connection',error)});
+              if (!exclusive || !held) {
+                this.exclusiveSlots.delete(slot);
+                await runner.release().catch(error=>{throw new EmailWorkStageError('release_worker_connection',error)});
+              }
             }
           }
         }),
@@ -79,11 +95,19 @@ export class EmailProcessingWorker {
       this.running = false;
     }
   }
+  async onModuleDestroy() {
+    const slots = [...this.exclusiveSlots];
+    this.exclusiveSlots.clear();
+    await Promise.all(slots.map(async ([slot, runner]) => {
+      try { await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-slot:' + slot]); }
+      finally { await runner.release(); }
+    }));
+  }
   private runtime() {
     return {
       pid: process.pid,
       workerHash: createHash('sha256')
-        .update(this.runOne.toString() + this.recordFailure.toString())
+        .update(this.tick.toString() + this.runOne.toString() + this.recordFailure.toString())
         .digest('hex')
         .slice(0, 16),
     };

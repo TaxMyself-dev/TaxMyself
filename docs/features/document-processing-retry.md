@@ -55,3 +55,7 @@ record process id and worker fingerprint to prove which version is loaded.
 Escaped cleanup, retry-state persistence, connection release and summary errors
 retain precise stage tags instead of a generic warning. Disk errors cannot stop
 the DB attempt or alter retry behavior. No raw SQL/provider bodies/secrets added.
+
+### Retry publication and shared DEV slots (2026-11-26)
+
+Successful retries freeze first publication inside their transaction, including old terminal runs without a finish timestamp; initial incomplete runs stay hidden. Previously failed rows retain ERROR during retry, with retry actions disabled until terminal again. Temporary EMAIL_DEV_EXCLUSIVE_SCANNER ownership now retains both gmail-durable-slot locks across ticks, validates exact keepintax-dev and safe DEV flags, and releases on shutdown. This blocks older EmailProcessingWorker instances honoring those slots. It does not isolate the separate Document AI queue; coordinated test-server rollout remains required for full pipeline routing.

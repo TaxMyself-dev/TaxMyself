@@ -420,6 +420,14 @@ export class DocumentRetryService {
         claims.push(claim);
         return claim;
       };
+      const wasTerminal = !!work && ['AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED'].includes(work.email_work_state);
+      const preservePublication = async () => { if (work?.email_run_id && wasTerminal) await query(
+        `UPDATE email_import_runs r SET processing_finished_at=COALESCE(processing_finished_at,UTC_TIMESTAMP(3))
+         WHERE r.id=? AND r.firebase_id=? AND r.scan_state='DONE' AND r.pull_state IN ('COMPLETE','PARTIAL')
+         AND NOT EXISTS (SELECT 1 FROM imported_documents d WHERE d.email_run_id=r.id AND d.firebase_id=r.firebase_id AND d.id<>?
+           AND d.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED'))
+         AND NOT EXISTS (SELECT 1 FROM email_import_items i WHERE i.run_id=r.id AND i.state IN ('DISCOVERED','RETRY'))`,
+        [work.email_run_id, owner, work.id]); };
       if (plan === 'SAVED_RESULT' && !claims.length) await ensureClaim();
       if (plan === 'EXISTING_RESULT') {
         if (
@@ -535,6 +543,7 @@ export class DocumentRetryService {
           );
         if (!work && !job) return 'NOT_RETRYABLE';
       }
+      await preservePublication();
       await runner.commitTransaction();
       if (work?.email_run_id) {
         const [run] = await this.db.query(

@@ -307,3 +307,10 @@ it('does not silently accept a zero-row diagnostic write',async()=>{
 it('rejects a diagnostic write without an affected-row acknowledgment',async()=>{
  const store=new EmailIntakeStore({query:async()=>({})} as any);await expect(store.recordWorkFailure({id:7,firebase_id:'owner',business_number:'b'} as any,'lease',{} as any)).rejects.toMatchObject({code:'WORK_DIAGNOSTIC_NOT_SAVED'});
 });
+
+it('keeps a previously failed row in the error filter during its retry',async()=>{
+ const work:any={id:7,filename:'file.pdf',drive_file_id:'file',email_work_state:'READY',email_error_code:'USER_RETRY'};
+ const store=new EmailIntakeStore({query:async()=>[]} as any);jest.spyOn(store,'dispositions').mockResolvedValue([work]);
+ const rows=await store.decorateArchive('owner','business',[],true);expect(rows[0]).toMatchObject({status:'ERROR',processingIssue:'ANALYSIS_FAILED',analysisActive:true,canRetryProcessing:false});
+ const existing=await store.decorateArchive('owner','business',[{driveFileId:'file',status:'PENDING'}],true);expect(existing[0]).toMatchObject({status:'ERROR',analysisActive:true,canRetryProcessing:false});
+});

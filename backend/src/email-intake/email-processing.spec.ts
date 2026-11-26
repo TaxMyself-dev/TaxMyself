@@ -312,3 +312,19 @@ it('persists the precise lease-cleanup error to the independent audit',async()=>
  const original=t.store.query.getMockImplementation();t.store.query.mockImplementation(async(sql:string,...args:any[])=>{if(sql.startsWith('UPDATE imported_documents SET email_lease_token=NULL'))throw Object.assign(new Error('private SQL'),{code:'ECONNRESET'});return original(sql,...args)});
  await t.worker.tick();expect(writeEmailWorkAudit).toHaveBeenCalledWith(expect.objectContaining({event:'email.work.failure',stage:'release_work_lease',causes:expect.arrayContaining([expect.objectContaining({code:'ECONNRESET'})])}));
 });
+
+describe('temporary exclusive DEV processing ownership',()=>{
+ const keys=['EMAIL_DEV_EXCLUSIVE_SCANNER','COMPOSIO_ENVIRONMENT','DISABLE_SYNCHRONIZE','NODE_ENV'];
+ let saved:any;
+ beforeEach(()=>{saved=Object.fromEntries(keys.map(k=>[k,process.env[k]]));Object.assign(process.env,{EMAIL_DEV_EXCLUSIVE_SCANNER:'true',COMPOSIO_ENVIRONMENT:'dev',DISABLE_SYNCHRONIZE:'true',NODE_ENV:'test'});});
+ afterEach(()=>{for(const k of keys){if(saved[k]===undefined)delete process.env[k];else process.env[k]=saved[k];}});
+ it('retains both shared slots between ticks and releases them at shutdown',async()=>{
+  const t=subject(),runners:any[]=[];t.store.dueWork=jest.fn(async()=>[]);
+  t.store.db.createQueryRunner=()=>{const r={connect:jest.fn(),release:jest.fn(),query:jest.fn(async(sql:string)=>sql.includes('DATABASE()')?[{db:'keepintax-dev'}]:sql.includes('IS_USED_LOCK')?[{owned:'1'}]:[{acquired:'1'}])};runners.push(r);return r;};
+  await t.worker.tick();await t.worker.tick();expect(runners).toHaveLength(2);
+  for(const r of runners){expect(r.connect).toHaveBeenCalledTimes(1);expect(r.release).not.toHaveBeenCalled();expect(r.query.mock.calls.filter(([sql]:any)=>sql.includes('GET_LOCK'))).toHaveLength(1);}
+  await t.worker.onModuleDestroy();for(const r of runners){expect(r.release).toHaveBeenCalledTimes(1);expect(r.query).toHaveBeenCalledWith('SELECT RELEASE_LOCK(?)',expect.any(Array));}
+ });
+ it('refuses exclusivity outside safe DEV settings before querying work',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);process.env.NODE_ENV='production';await expect(t.worker.tick()).rejects.toThrow('safe DEV');expect(t.store.dueWork).not.toHaveBeenCalled();});
+ it('rejects a different database and releases unretained connections',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);const release=jest.fn().mockResolvedValue(undefined);t.store.db.createQueryRunner=()=>({connect:async()=>{},query:async()=>[{db:'other'}],release});await expect(t.worker.tick()).rejects.toThrow('keepintax-dev');expect(release).toHaveBeenCalledTimes(2);});
+});

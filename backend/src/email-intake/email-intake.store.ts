@@ -526,8 +526,8 @@ export class EmailIntakeStore implements OnModuleInit {
     );
     const sourceRows=work.length?await this.query("SELECT i.id,i.imported_document_id,i.part_path FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND i.imported_document_id IN ("+work.map(()=>'?').join(',')+") ORDER BY i.created_at",[owner,...work.map(w=>w.id)]):[];
     for (const item of result) {
-      const row=work.find(w=>w.drive_file_id===item.driveFileId && w.email_work_state==='WORK_BLOCKED');
-      if(row) { item.sourceItemId=sourceRows.find(s=>s.imported_document_id===row.id)?.id; item.canRetryProcessing=canManage; item.processingBlocked=true; item.manualReviewRequired=canManage; item.canResolve=canManage; item.processingIssue='ANALYSIS_FAILED'; }
+      const row=work.find(w=>w.drive_file_id===item.driveFileId && (w.email_work_state==='WORK_BLOCKED' || ['USER_RETRY','WORK_RETRY'].includes(w.email_error_code)));
+      if(row) { item.status='ERROR'; item.sourceItemId=sourceRows.find(s=>s.imported_document_id===row.id)?.id; item.canRetryProcessing=canManage && row.email_work_state==='WORK_BLOCKED'; item.processingBlocked=row.email_work_state==='WORK_BLOCKED'; item.analysisActive=!item.processingBlocked; item.manualReviewRequired=canManage && item.processingBlocked; item.canResolve=canManage && item.processingBlocked; item.processingIssue='ANALYSIS_FAILED'; }
     }
     for (const row of work) {
       if (
@@ -551,7 +551,7 @@ export class EmailIntakeStore implements OnModuleInit {
         canRetryProcessing: canManage && row.email_work_state === 'WORK_BLOCKED',
         processingBlocked: row.email_work_state === 'WORK_BLOCKED',
         analysisActive: !['WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','AWAITING_APPROVAL'].includes(row.email_work_state),
-        status: row.email_work_state === 'WORK_BLOCKED' || row.email_work_state.startsWith('BLOCKED_')
+        status: row.email_work_state === 'WORK_BLOCKED' || row.email_work_state.startsWith('BLOCKED_') || ['USER_RETRY','WORK_RETRY'].includes(row.email_error_code)
           ? 'ERROR'
           : 'PENDING',
         sourceItemId: sourceRows.find(s=>s.imported_document_id===row.id)?.id,
