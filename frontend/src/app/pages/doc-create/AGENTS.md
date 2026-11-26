@@ -122,8 +122,8 @@ forms, uncommitted item/payment inputs, expanded fields and editing positions.
 Snapshots are keyed by authenticated actor and effective owner, and logout clears
 the namespace. Restore uses currently available businesses and fresh server indexes;
 it does not trust saved official numbering/allocation. Explicit Save as Draft clears
-the whole page only on successful server confirmation. Clear asks for confirmation
-and resets all choices without deleting any server draft. A committed pending
+the whole page only on successful server confirmation. The standalone Clear action
+was removed on 2026-11-26; automatic document reset remains. A committed pending
 allocation also clears the mutable workspace to prevent a second issuance.
 
 Durable drafts use /documents/drafts with id/version. Opening replaces work only
@@ -148,3 +148,9 @@ Store bank names in transfer snapshots; retain legacy saved values as a visible
 choice until explicitly replaced. Local preview requires the configured PDF
 renderer (currently loopback 8082) as well as backend/frontend. See
 docs/features/business-bank-defaults.md from repository root for repair evidence.
+
+Desktop Saved Drafts lives in the upper-left header and appears only for confirmed
+saved drafts in any available business. The availability scan is identity-scoped,
+bounded to four concurrent existing business-list requests and refreshed on scope
+changes and draft mutations. Keep it independent of the selected editor business.
+Mobile retains the shared draft menu with no Clear action.

@@ -80,12 +80,18 @@
     </div> -->
     <!-- <p-card class="header-card"> -->
     <div class="header-content">
-      <app-account-image [imagePath]="userData?.profileImagePath" [contextKey]="userData?.firebaseId || ''"></app-account-image>
-      <div class="text">
-        <h3>הפקת מסמך</h3>
-        <p>בחר איזה מסמך ברצונך להפיק</p>
+      <div class="header-identity">
+        <app-account-image [imagePath]="userData?.profileImagePath" [contextKey]="userData?.firebaseId || ''"></app-account-image>
+        <div class="text">
+          <h3>הפקת מסמך</h3>
+          <p>בחר איזה מסמך ברצונך להפיק</p>
+        </div>
       </div>
-
+      @if (!isMobile() && hasSavedDrafts()) {
+        <app-p-button class="saved-drafts-header-action" [buttonText]="'טיוטות שמורות'" [icon]="'pi pi-folder'"
+          [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+          [disabled]="documentRequestBusy()" (onButtonClicked)="openDrafts()"></app-p-button>
+      }
     </div>
     <!-- </p-card> -->
 
@@ -669,13 +675,7 @@
       </div>
       }
     </div>
-    @if (!isMobile()) {
-    <div class="draft-actions" aria-label="פעולות טיוטה">
-      <button class="draft-action" type="button" (click)="openDrafts()" [disabled]="documentRequestBusy()"><i class="pi pi-folder" aria-hidden="true"></i>טיוטות שמורות</button>
-      <span class="draft-actions__divider" aria-hidden="true"></span>
-      <button class="draft-action draft-action--clear" type="button" (click)="clearDocument()" [disabled]="documentRequestBusy()"><i class="pi pi-eraser" aria-hidden="true"></i>נקה</button>
-    </div>
-    } @else {
+    @if (isMobile()) {
       <app-menu-button class="mobile-draft-menu" icon="pi pi-file-edit" ariaLabel="פעולות טיוטה"
         [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [buttonSize]="buttonSize.ICON"
         [items]="mobileDraftMenuItems" [positions]="mobileDraftMenuPositions"

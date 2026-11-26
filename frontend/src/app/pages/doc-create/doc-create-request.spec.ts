@@ -16,6 +16,7 @@ describe('document preview and create request coordination', () => {
   let page: any, request: Subject<Blob>, tab: any;
   beforeEach(() => {
     page = Object.create(DocCreatePage.prototype);
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.createPDFIsLoading = signal(false);
     page.createPreviewPDFIsLoading = signal(false);
     page.allocationNumberLoading = signal(false);
@@ -132,6 +133,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('defers PDF issuance while persisting the pending document', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.showAllocationDecisionDialog = signal(true);
     page.createPendingAllocationDoc = jasmine.createSpy('createPendingAllocationDoc');
 
@@ -165,6 +167,7 @@ describe('voluntary SHAAM allocation', () => {
     recipientId?: string;
   } = {}): any {
     const page = Object.create(DocCreatePage.prototype);
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.documentRequestBusy = () => false;
     page.transferDecisionVisible = signal(false);
     page.supportsTransferDetails = () => false;
@@ -215,6 +218,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('explains that the request is voluntary and proceeds through the SHAAM path on acceptance', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.confirmationService = {confirm: jasmine.createSpy()};
     page.openShaamDialog = jasmine.createSpy();
     page.showVoluntaryAllocationConfirmation();
@@ -229,6 +233,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('persists a pending invoice before requesting its allocation', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     const payload: any = {
       docData: {
         issuerBusinessNumber: '123456789',
@@ -249,6 +254,7 @@ describe('voluntary SHAAM allocation', () => {
 
     page.createPendingAllocationDoc({requestAllocation: true});
 
+    expect(page.refreshSavedDraftAvailability).toHaveBeenCalledTimes(1);
     expect(page.docCreateService.createDoc).toHaveBeenCalledWith(payload);
     expect(payload.docData.docStatus).toBe('PENDING_ALLOCATION');
     expect(payload.docData.allocationNum).toBeNull();
@@ -261,6 +267,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('does not repeat an Approval request after an unknown outcome', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.allocationNumberLoading = signal(false);
     page.shaamService = {
       requestInvoiceAllocation: jasmine.createSpy().and.returnValue(
@@ -310,6 +317,7 @@ describe('draft payment restoration after SHAAM OAuth', () => {
 
   it('recalculates the payment total when restoring the draft', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.editingPaymentIndex = signal(3);
     page.paymentsDraft = signal([]);
     page.totalPayments = signal(0);
@@ -328,6 +336,7 @@ describe('draft payment restoration after SHAAM OAuth', () => {
 describe('SHAAM connection pre-flight', () => {
   function createPage(connectionResult: any): any {
     const page = Object.create(DocCreatePage.prototype);
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.selectedBusinessNumber = '777777715';
     page.allocationFlowLoading = signal(false);
     page.allocationConnectionCheckLoading = signal(false);
