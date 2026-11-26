@@ -112,4 +112,22 @@ describe("archive single and selected retry controls", () => {
     page.rawItems.set([{id:1,itemType:'DOCUMENT',status:'PENDING',canResolve:true}] as any);
     expect(page.filteredItems()[0].statusLabel).toBe('ממתין לאישור');
   });
+
+ it('preserves selected filters when an apply event contains only some fields',()=>{
+  page.selectedStatus.set('ERROR');page.selectedDocumentType.set('unknown');page.selectedSource.set('EMAIL');
+  page.onSubmit({});expect(page.selectedStatus()).toBe('ERROR');expect(page.selectedDocumentType()).toBe('unknown');expect(page.selectedSource()).toBe('EMAIL');
+ });
+ it('does not erase existing rows on a failed refresh',()=>{
+  const old:any=[{id:1,itemType:'DOCUMENT',status:'ERROR'}];page.rawItems.set(old);spyOn(console,'error');spyOn(TestBed.inject(DriveDocsService),'getArchivedItems').and.returnValue(throwError(()=>Error('offline')));
+  page.fetchArchivedItems('business');expect(page.rawItems()).toEqual(old);expect(page.isLoadingDataTable()).toBe(false);
+ });
+ it('ignores an older response after a newer refresh',()=>{
+  const first=new Subject<any>(),second=new Subject<any>();spyOn(TestBed.inject(DriveDocsService),'getArchivedItems').and.returnValues(first,second);
+  page.fetchArchivedItems('business');page.fetchArchivedItems('business');second.next([{id:2}]);first.next([{id:1}]);expect(page.rawItems().map(r=>r.id)).toEqual([2]);
+ });
+
+ it('does not keep another business rows after a failed business-switch read',()=>{
+  const fetch=spyOn(TestBed.inject(DriveDocsService),'getArchivedItems').and.returnValue(of([{id:1}] as any));page.fetchArchivedItems('business');
+  spyOn(console,'error');fetch.and.returnValue(throwError(()=>Error('offline')));page.selectedBusinessNumber.set('other');page.fetchArchivedItems('other');expect(page.rawItems()).toEqual([]);
+ });
 });

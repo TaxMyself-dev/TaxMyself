@@ -384,3 +384,45 @@ src/email-intake/document-retry.service.spec.ts
 Backend npm run build passed. Actual read-only TypeORM reproduction after build
 returns READY for all four previously false ALREADY_ACTIVE documents. No new
 analysis was executed. Frontend unchanged; no frontend build/tests rerun.
+
+
+## 2026-11-26 — retry outcome and disappearing archive rows
+
+Read-only audit: user retry was accepted for import 539 (FORM3010 PDF), changed
+to READY with counters reset, then failed five times before any new AI job was
+created. Ended WORK_BLOCKED/NOT_SENT/WORK_RETRY. Existing job count stayed eight
+COMPLETED jobs from the prior pull. No new provider invocation was initiated by
+this task. The failed attempts still had no saved detailed diagnostic; asked for
+the relevant terminal event, without claiming a root cause from the generic code.
+
+The archive disappearance is separate: retry changes the origin run to RUNNING,
+which hid every previously published document and blocked source in that run.
+Preserve first-completion timestamp, gate first publication on finished pulling
+and processing, and derive final work read-only when older stored run status is
+stale. Hide only currently active file work. Added same-business error retention,
+manual/poll generation fences and partial-filter preservation, with clearing on
+business switch. Existing unrelated filter-option/deletion-copy edits retained
+without including them in this commit.
+
+Checks: backend npm test -- --runInBand --runTestsByPath
+src/email-intake/email-intake.store.spec.ts
+src/email-intake/email-run-summary.spec.ts
+src/documents/archive-final-outcomes.spec.ts
+--globals '{"ts-jest":{"isolatedModules":true}}': 3 suites / 32 passed.
+Frontend npm test -- --watch=false --browsers=ChromeHeadless
+--ts-config=tsconfig.email-document-links.spec.json
+--karma-config=karma.email-document-links.conf.js
+--include=src/app/pages/book-keeping/archived-documents/document-retry.spec.ts
+(final results in final response). Backend npm run build and frontend npm run
+build:dev run for changed packages. Frontend CommonJS/bundle warnings unchanged.
+Read-only final archive projection returned four failed-file rows and seven
+manual source rows despite the stale run RUNNING flag. Actual TypeORM diagnostic
+JSON persistence verified inside an always-rolled-back transaction; no saved
+diagnostic or document outcomes were changed.
+
+A proposed historical run-timestamp repair was auto-review rejected as an
+unrequested persistent data repair and was not executed. Implemented the
+read-only derivation instead. No data repair, deletion, extra retry, paid AI,
+schema change, main integration or push.
+
+Final frontend result: 12/12 passed. Both package builds exited 0.

@@ -5,7 +5,7 @@ import { ProtectedPdfUploadFlow } from 'src/app/services/protected-pdf-upload';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, DestroyRef, OnInit, computed, signal, inject, viewChild } from '@angular/core';
 import { of, timer } from 'rxjs';
-import { catchError, finalize, switchMap } from 'rxjs/operators';
+import { catchError, finalize, switchMap, map } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ArchiveDocumentClassification, DriveDocsService, ArchivedItem, RecordSource, ArchiveItemStatus } from 'src/app/services/drive-docs.service';
 import { GenericService } from 'src/app/services/generic.service';
@@ -91,9 +91,11 @@ export class ArchivedDocumentsPage implements OnInit {
   retryProcessing(fileIds:string[]):void {
     if(this.retryBusy() || !this.canRetryDocuments() || !fileIds.length)return;
     this.retryBusy.set(true);this.retryFeedback.set('');
-    this.driveDocsService.retryProcessing(this.selectedBusinessNumber(),[...new Set(fileIds)])
+    const business=this.selectedBusinessNumber();
+    this.driveDocsService.retryProcessing(business,[...new Set(fileIds)])
       .pipe(finalize(()=>this.retryBusy.set(false)),takeUntilDestroyed(this.destroyRef))
       .subscribe({next:result=>{
+        if(business!==this.selectedBusinessNumber())return;
         this.retryFeedback.set(documentRetryMessage(result));this.selectedRetryFiles.set([]);this.archiveTable()?.clearSelection();
         this.messageService.add({severity:result.skipped?'warn':'success',summary:'ניסיון עיבוד חוזר',detail:this.retryFeedback(),key:'br',life:10000});
         this.fetchArchivedItems(this.selectedBusinessNumber());
@@ -107,6 +109,7 @@ export class ArchivedDocumentsPage implements OnInit {
   private sourceFile:File|null=null;
   private sourceBusiness='';
   private fetchGeneration=0;
+  private archiveBusiness='';
   openEmailSource(row:ArchivedItem):void {
     if(!row.sourceItemId||!this.canRetryDocuments())return;
     const business=this.selectedBusinessNumber(),tab=window.open('about:blank','_blank');if(tab)tab.opener=null;
@@ -433,13 +436,15 @@ export class ArchivedDocumentsPage implements OnInit {
     // without showing a full-table loading state on every refresh.
     timer(10000, 10000)
       .pipe(
-        switchMap(() => this.driveDocsService
-          .getArchivedItems(this.selectedBusinessNumber())
-          .pipe(catchError(() => of(null)))),
+        switchMap(() => {
+          const business=this.selectedBusinessNumber(),generation=this.fetchGeneration;
+          return this.driveDocsService.getArchivedItems(business)
+            .pipe(map(items=>({items,business,generation})),catchError(()=>of(null)));
+        }),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe(items => {
-        if (items) this.rawItems.set(items);
+        if(items&&items.business===this.selectedBusinessNumber()&&items.generation===this.fetchGeneration)this.rawItems.set(items.items);
       });
   }
 
@@ -458,15 +463,17 @@ export class ArchivedDocumentsPage implements OnInit {
       this.fetchArchivedItems(this.selectedBusinessNumber());
     }
 
-    this.selectedStatus.set(formValues.status ?? 'ACTIVE');
-    this.selectedDocumentType.set(formValues.documentType ?? '');
-    this.selectedSource.set(formValues.source ?? '');
+    this.selectedStatus.set(formValues.status ?? this.selectedStatus());
+    this.selectedDocumentType.set(formValues.documentType ?? this.selectedDocumentType());
+    this.selectedSource.set(formValues.source ?? this.selectedSource());
   }
 
   // ===========================
   // Fetch archived items from server
   // ===========================
   fetchArchivedItems(businessNumber: string): void {
+    if(this.archiveBusiness&&this.archiveBusiness!==businessNumber)this.rawItems.set([]);
+    this.archiveBusiness=businessNumber;
     const generation=++this.fetchGeneration;
     if(this.sourceUpload()&&this.sourceBusiness!==businessNumber){this.sourceUpload.set(null);this.sourceFile=null;this.sourceFileReady.set(false);}
     this.isLoadingDataTable.set(true);
@@ -476,11 +483,11 @@ export class ArchivedDocumentsPage implements OnInit {
       .pipe(
         catchError(err => {
           console.error("Error fetching archived items:", err);
-          return of([]);
+          return of(null);
         }),
         finalize(() => {if(generation===this.fetchGeneration)this.isLoadingDataTable.set(false);})
       )
-      .subscribe(items => {if(generation===this.fetchGeneration && businessNumber===this.selectedBusinessNumber())this.rawItems.set(items);});
+      .subscribe(items => {if(items&&generation===this.fetchGeneration && businessNumber===this.selectedBusinessNumber())this.rawItems.set(items);});
   }
 
   private setFileActions(): void {

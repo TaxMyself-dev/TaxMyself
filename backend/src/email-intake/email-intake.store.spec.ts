@@ -272,3 +272,29 @@ describe('work diagnostic persistence',()=>{
   try{await store.query('SELECT 1');throw Error('Expected failure')}catch(e){expect(e.cause).toBe(cause);expect(e.message).not.toContain('private SQL')}
  });
 });
+
+describe('published archive remains stable during retry',()=>{
+ it('keeps other published documents visible while a retry is running',async()=>{
+  const query=async()=>[{drive_file_id:'failed-a',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:'2026-11-26 12:32:40'}];const store=new EmailIntakeStore({query} as any);
+  const rows=[{driveFileId:'failed-a'},{driveFileId:'failed-b'}];expect(await store.completedArchive('owner','business',rows)).toEqual(rows);
+ });
+ it('still hides initial analysis before its first terminal completion',async()=>{
+  const query=async()=>[{drive_file_id:'new-file',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:null}];
+  expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'new-file'}])).toEqual([]);
+ });
+ it('does not clear first completion when restarting one file or stamp a still-running pull',async()=>{
+  const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:{affectedRows:1});const store=new EmailIntakeStore({query} as any);
+  jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:36},attachments:{BLOCKED:7},documents:{READY:1,WORK_BLOCKED:3}} as any);await store.refreshRun({id:'run'} as any);
+  const [sql,p]=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+  expect(p.slice(1)).toEqual(['COMPLETE','RUNNING','COMPLETE','COMPLETE','RUNNING','run']);expect(sql).toContain('COALESCE(processing_finished_at');expect(sql).toContain(',processing_finished_at) WHERE');
+ });
+});
+
+it('shows terminal existing work even if an older stored run status is stale',async()=>{
+ const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'PARTIAL',processing_state:'RUNNING',processing_finished_at:null,run_work_finished:'1'}];
+ expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'file'}])).toEqual([{driveFileId:'file'}]);
+});
+it('does not treat string zero in the derived completion flag as finished',async()=>{
+ const query=async()=>[{drive_file_id:'file',scan_state:'DONE',pull_state:'COMPLETE',processing_state:'RUNNING',processing_finished_at:null,run_work_finished:'0'}];
+ expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',[{driveFileId:'file'}])).toEqual([]);
+});

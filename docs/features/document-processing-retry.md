@@ -29,3 +29,17 @@ records cannot recover causes that were never saved.
 
 The archive retry action is icon-only (pi pi-refresh), with its existing title
 ניסיון ניתוח חוזר supplied to the shared table tooltip/accessibility label.
+
+## Stable archive during retry
+
+First automatic intake still publishes only after pulling and analysis finish.
+The first terminal analysis timestamp is retained when one document is retried,
+so unrelated rows and blocked sources do not disappear with the originating
+run's temporary RUNNING state. It is stamped only after pull and processing are
+both terminal. A read-only fallback derives completion from actual remaining
+source/import work for older stale run summaries; MySQL string flags are parsed
+explicitly. Only the active retried file is withheld until its next final result.
+
+Archive refreshes retain the same-business rows on failure, ignore stale manual
+and periodic responses, keep existing filters on partial apply events, and ignore
+a retry response after business navigation. Business changes clear old rows.
