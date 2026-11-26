@@ -44,14 +44,14 @@
           [disabled]="routingBusy()" (onButtonClicked)="openRouting(account.id)"></app-p-button>
 
         @if (activeRunsFor(account.id).length) {
-          <div class="gmail-running" role="status" aria-live="polite">
-            <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
-            <span>משיכת מסמכים פעילה</span>
-          </div>
           @for (run of activeRunsFor(account.id); track run.id) {
+            <div class="gmail-running" role="status" aria-live="polite">
+              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+              <span>{{ progressMessage(run) }}</span>
+            </div>
             <div class="gmail-run-stages">
               <span>סטטוס משיכה: {{ pullLabel(run) }}</span>
-              <span>סטטוס עיבוד: {{ durableState(run.processing_state) }}</span>
+              <span>סטטוס ניתוח ועיבוד: {{ analysisLabel(run.processing_state) }}</span>
             </div>
           }
         }
@@ -71,7 +71,7 @@
             <summary>פרטי המשיכה האחרונה</summary>
             <div class="gmail-run-summary">
               <span>סטטוס משיכה: {{ pullLabel(run) }}</span>
-              <span>סטטוס עיבוד: {{ durableState(run.processing_state) }}</span>
+              <span>סטטוס ניתוח ועיבוד: {{ analysisLabel(run.processing_state) }}</span>
               <span>כמות הודעות: {{ totalCount(run.messages) }}</span>
               <span>פריטי מקור (קבצים וקישורים): {{ totalCount(run.attachments) }}</span>
             </div>

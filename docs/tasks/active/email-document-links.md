@@ -185,3 +185,29 @@ Final revision verification before local commit:
   0b3353602202e682; existing unused-import, style/initial-size and CommonJS warnings.
 - Final node test/link-download-simulation.cjs: 12/12, zero destructive requests.
 - git diff --check: passed. No live end-to-end mailbox rerun or paid model call.
+
+## Follow-up: distinguish pulling from analysis (2026-11-26)
+
+Base: 76a613af4464b7929a71806ec755825e0488b661. Acceptance: active message changes
+from pulling to analysis after pull completion; overlapping work, retries and
+partial pulls remain accurate; normal approval/attention does not look active.
+Existing branch clean before edits. Changes limited to frontend message mapping,
+settings template and focused tests. No schema/backend/accounting/security change,
+mailbox import, paid AI call, main integration or push. Scheduler improvements and
+separate bounded browser download queue are proposals only in this task.
+
+Selected checks: rendered settings tests plus shared message and progress-service
+consumers, and frontend production build. Backend/browser suites are reused from
+previous task: no backend/downloader changes. No live signed-in UI claim.
+Commands:
+- npm test -- --watch=false --browsers=ChromeHeadless
+  --include=src/app/services/email-sync-messages.spec.ts
+  --include=src/app/services/gmail-sync-state.spec.ts
+  --include=src/app/pages/settings/gmail-integration/gmail-integration.component.spec.ts
+  --ts-config=tsconfig.email-document-links.spec.json
+  --karma-config=karma.email-document-links.conf.js --progress=false
+- npm run build -- --configuration production
+Results on final executable source: focused frontend batch 45/45 passed; frontend
+production build exit 0, hash 4d0f7e2cdf5c3f07 (79.901 s), with the existing
+unused-import, style/initial-budget and CommonJS warnings. git diff --check passed.
+No scheduler/concurrency changes were made or benchmarked in this follow-up.

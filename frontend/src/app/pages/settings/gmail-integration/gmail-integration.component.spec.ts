@@ -294,8 +294,12 @@ describe('Latest Gmail pull presentation',()=>{
     const host:HTMLElement=fixture.nativeElement;
     const details=host.querySelector('details.gmail-last-run') as HTMLDetailsElement;
     expect(host.querySelectorAll('details.gmail-last-run').length).toBe(1);expect(details.open).toBeFalse();
-    expect(host.querySelector('.gmail-running')?.textContent).toContain('פעילה');
-    expect(host.querySelector('.gmail-run-stages')?.textContent).toContain('בתהליך');
+    expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.');
+    expect(host.querySelector('.gmail-run-stages')?.textContent).toContain('סטטוס ניתוח ועיבוד: ניתוח ועיבוד מתבצעים');
+    status.set({runs:[{...run,pull_state:'RUNNING',processing_state:'WAITING'}]});fixture.detectChanges();
+    expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים מהמייל מתבצעת כעת.');
+    status.set({runs:[run]});fixture.detectChanges();
+    expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.');
     expect(details.querySelectorAll('.gmail-run-summary span').length).toBe(4);
     expect(details.textContent).toContain('כמות הודעות: 9');expect(details.textContent).toContain('פריטי מקור (קבצים וקישורים): 5');
     expect(host.querySelector('.gmail-run-diagnostics')).toBeNull();

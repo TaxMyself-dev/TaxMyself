@@ -59,3 +59,22 @@ export function emailRunIssueLines(run:GmailDurableRun):{label:string;count:numb
   for(const [state,label] of Object.entries(states)) if(run.documents?.[state])groups.set(label,run.documents[state]);
   return [...groups].map(([label,count])=>({label,count}));
 }
+
+export function emailRunProgressMessage(run:GmailDurableRun):string {
+  const analysing=run.processing_state==='RUNNING';
+  if(run.pull_state==='RUNNING') return analysing
+    ? 'משיכת המסמכים מהמייל נמשכת, ובמקביל מתבצע ניתוח של מסמכים שכבר נקלטו.'
+    : 'משיכת המסמכים מהמייל מתבצעת כעת.';
+  if(run.pull_state==='RETRY') return analysing
+    ? 'המשיכה ממתינה לניסיון נוסף. ניתוח המסמכים שכבר נקלטו מתבצע כעת.'
+    : 'משיכת המסמכים ממתינה לניסיון נוסף.';
+  if(analysing) return emailRunNeedsHandling(run)
+    ? 'סריקת המיילים הסתיימה עם פריטים לטיפול. ניתוח המסמכים שנקלטו מתבצע כעת.'
+    : run.pull_state==='COMPLETE'
+    ? 'משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.'
+    : 'ניתוח המסמכים שנקלטו מתבצע כעת; המשיכה לא הושלמה.';
+  return '';
+}
+export function emailRunAnalysisLabel(value:string):string {
+  return ({RUNNING:'ניתוח ועיבוד מתבצעים',WAITING:'ממתין לניתוח',COMPLETE:'הניתוח והעיבוד הסתיימו',ATTENTION:'יש פריטים לטיפול'} as Record<string,string>)[value]||value;
+}

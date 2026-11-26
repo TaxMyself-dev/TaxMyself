@@ -1,6 +1,6 @@
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
 import { finalize } from 'rxjs';
-import { emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines } from 'src/app/services/email-sync-messages';
+import { emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines, emailRunProgressMessage, emailRunAnalysisLabel } from 'src/app/services/email-sync-messages';
 import { environment } from 'src/environments/environment';
 import { CommonModule } from '@angular/common';
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
@@ -79,6 +79,8 @@ export class GmailIntegrationComponent implements OnInit {
 
   durableState(value:string):string {return ({WAITING:'ממתין לעיבוד',READY:'ממתין',PAGING:'סורק הודעות',DONE:'הסריקה הסתיימה',RUNNING:'בתהליך',RETRY:'ממתין לניסיון נוסף',COMPLETE:'הושלם',PARTIAL:'המשיכה לא הושלמה',ATTENTION:'יש פריטים לטיפול'} as Record<string,string>)[value]||value;}
   runCount(counts:Record<string,number>, states:string[]):number {return states.reduce((sum,state)=>sum+(counts?.[state]||0),0);}
+  readonly progressMessage = emailRunProgressMessage;
+  readonly analysisLabel = emailRunAnalysisLabel;
   readonly pullLabel = emailRunPullLabel;
   readonly issueLines = emailRunIssueLines;
   hasBlockedLinks(run:GmailDurableRun):boolean {return (run.issues||[]).some(issue=>issue.scope==='link' && issue.state==='BLOCKED');}

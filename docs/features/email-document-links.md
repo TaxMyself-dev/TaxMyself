@@ -122,3 +122,12 @@ Generic view links need accounting context. Hostnames/query tokens alone do not
 make a link a document. This prevents job alerts, lesson links and newsletter
 browser-view links from being queued solely because their label says לצפייה.
 Historical source results are not rewritten or replayed by this presentation fix.
+
+## Pull versus analysis progress
+
+Settings derives the active progress message separately from pull_state and
+processing_state. Once pulling is complete and processing continues, it explicitly
+says that pulling finished and document analysis is running. Overlapping work,
+auto-retry waiting and partial scans are described separately; no active banner
+is shown for approval-only or attention-only results. This is a presentation
+change using existing states, not a scheduler or download-concurrency change.
