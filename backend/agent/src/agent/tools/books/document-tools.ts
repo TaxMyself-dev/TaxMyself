@@ -79,7 +79,7 @@ const draftFields = {
 
 export const createClientTool = tool({
   description:
-    "Create a customer shared by ALL businesses of the data owner, independently of document creation. Search listClients first; never duplicate or overwrite a customer. The approval card displays these exact details before saving. Name required; optional Israeli ID, phone, email, address must come from user evidence. No business required. Return actual saved customer identity before claiming success.",
+    "Save a customer shared by ALL businesses of the data owner, independently of documents. The goal is a useful contact with minimal unnecessary questions. A name is required; Israeli ID/tax number, phone, email and address are optional and must come from the user. A bare creation request needs an identifying detail, not a customer-list read. Focused listClients lookup prevents duplicates once the customer is identifiable. When only a name was supplied, normally offer useful optional details once before presenting approval; an explicit request to save only the name or a previously declined offer needs no further question. Reuse supplied details and never invent or demand optional data. Do not duplicate or overwrite a customer. The existing approval card displays these exact collected details before saving. No business required; claim success only after the saved identity is returned.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       name: Schema.String,

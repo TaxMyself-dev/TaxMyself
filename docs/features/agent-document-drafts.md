@@ -29,3 +29,7 @@ Apply backend/scripts/migrations/2026-11-26_agent_document_operations.sql manual
 Focused coverage: owner-wide customer queries and mutation ownership; all seven draft types; VAT/discount/rounding; missing and invalid fields; email choice; foreign customer rejection; module/delegation denial; durable replay and changed-payload rejection; stale/consumed drafts; payload-only editor restoration and replacement confirmation; persisted chat handoff cards and approval traits.
 
 Live database concurrency, model conversation evals, and a full end-to-end issuance/email flow are separate checks; unit mocks do not prove them. See the task record for actual executed commands/results. No automatic main integration or push is authorized.
+
+## Customer intake conversation principles
+
+The model is told why it collects identity before duplicate lookup: an unspecified creation request cannot be matched, so listing unrelated customers is unhelpful. A customer name is technically sufficient, while ID/tax number and contact details make future documents/delivery more useful. With only a name, it offers optional details once; supplied details, explicit name-only intent and a declined offer are respected across turns. Optional fields remain optional. Both customer tools describe the same purpose and tradeoffs. No state machine, required question flag, keyword route, new validation requirement or deterministic orchestration is added; existing ownership, validation, duplicate constraints and approval remain unchanged.

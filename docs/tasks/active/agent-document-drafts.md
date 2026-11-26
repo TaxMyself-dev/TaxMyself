@@ -63,3 +63,18 @@ The user explicitly authorized applying the SQL and a live development browser j
 PASS: real chat created marked customer 17 only after approval, asked required receipt details and the email question, saved draft 4/version 1, then opened it in the document editor with the expected customer, item, cash payment and checked email preference. Independent database audit passed all 10 assertions, with zero issued documents for the marker and exactly two operation receipts.
 
 Full evidence and exact setup are in docs/features/agent-document-drafts-live-verification-2026-11-26.md. The tested executable revision is d6033d94; this follow-up changes documentation only. No issue/send action, main integration or push was performed. Keep the worktree and marked draft for user review. Type-aware lint remains Windows-blocked.
+
+## Customer intake instruction update — 2026-11-26
+
+User authorized a model-instruction/tool-description change only, with no deterministic conversation sequence and no main integration. Replaced unconditional early lookup language with the purpose of identification and duplicate prevention. A bare creation request warrants asking who the customer is; a meaningful identifier warrants a targeted lookup. Optional contact/tax details are useful for future documents and delivery, offered once when only a name is supplied, with explicit name-only requests and declined offers respected across turns. Existing data and approval controls are unchanged.
+
+Aligned agentSupportedCapabilities, the domain instructions, createClient/listClients descriptions and the legacy optional businessNumber field description. The field's accepted type/pattern/optionality are unchanged; no runtime state flag, route, action gate, schema requirement or tool execution logic was added.
+
+Verification in backend/agent on the feature working tree:
+- Reviewed source and snapshot differences before updates; the initial 29-test diagnostic failed only the two expected prompt/tool snapshots.
+- npm test -- tests/src/agent/core/agent/agent-prompt-snapshots.test.ts tests/src/agent/core/agent/agent-tool-schemas.test.ts tests/src/agent/tools/books/document-tools.test.ts tests/src/agent/tools/books/books-tools.test.ts tests/evals/harnessing/agent-harness-tree.test.ts --maxWorkers=2 --update: 40 tests passed, 2 snapshots updated.
+- After aligning the capability line: npm test -- tests/src/agent/core/agent/agent-prompt-snapshots.test.ts tests/evals/harnessing/agent-harness-tree.test.ts --maxWorkers=2 --update: 25 tests passed, 1 instruction snapshot updated. Other checks' inputs are unchanged.
+- npm run typecheck and npm run build passed. Confirmed the generated agent-http.mjs contains the final instruction, capability and tool-description text.
+- git diff --check passed. Broader backend/frontend suites were not repeated because no execution logic, UI or data contract changed. The previously documented Windows block of type-aware lint is unchanged and was not retried.
+- No new paid model eval or live conversation test was run for this wording update; structural tests do not establish model behavior. The prior live journey remains evidence for the feature plumbing, not the new optional-details conversation.
+- A content-identical watcher notification did not restart the cached server. Verified the process ancestry of the isolated backend listening on 3026, stopped only that worktree watcher/server chain, then started scripts/start-watch.js hidden from the same backend directory with SKIP_BOOT_SEED=true. The ignored port config and DISABLE_SYNCHRONIZE safeguard are retained. No source-content change, main integration or push.
