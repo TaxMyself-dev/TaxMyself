@@ -146,3 +146,15 @@ Verification on the final worktree based on cbaad237 (no executable source chang
 This follow-up remains on the feature branch for review. No local main integration, GitHub push, deployment, database access or worktree cleanup performed. No authorization to push the updated main is inferred from earlier push requests or tests of an older revision.
 
 Final production build metadata: Build at: 2026-11-26T10:32:51.306Z - Hash: 28d92c5387c73991 - Time: 37787ms
+
+## Updated-main verification and approval boundary — 2026-11-26
+
+User requested pushing to main. Current main had advanced to 5216cccf7ee12245dc2ee7e3ccb5253bf614b4f6 with email-intake/retry and uniform-file changes. Combined that main into the existing draft branch without conflicts; verified candidate 91297af883649866d31dd5cfc080e388eeb07498. Delta against main remains only the eight reviewed draft frontend/documentation files; no backend or dependency changes introduced by this follow-up.
+
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.document-workspace.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: exit 0, 56/56 tests.
+- Frontend `npm run build -- --configuration production`: exit 0; metadata below. Existing warning categories remain. Logs: output/draft-visibility-20261126/main-integration-tests.log and main-integration-build.log in the chat workspace.
+- Prior isolated visual evidence reused because the changed header/footer/shared style inputs remain unchanged. Backend and unrelated email/uniform-file suites not rerun: backend is identical to current main, and the draft delta does not alter those contracts.
+- Main port preflight passed: frontend 4200/backend 3000/API http://localhost:3000/, backend synchronize false. Feature processes and backend listener 3001 remain active; retain the worktree rather than disrupting them.
+- Automatic approval review rejected the local-main fast-forward: the push request did not explicitly satisfy the separate local integration gate. No workaround/retry, local-main mutation or remote push performed. Main remains at 5216cccf. Await explicit local integration approval, then personal verification of the resulting current main plus explicit main-push approval.
+- This delivery-note commit changes documentation only; executable source remains the tested 91297af8 candidate.
+Build at: 2026-11-26T14:58:39.312Z - Hash: 64dbd7049d991b43 - Time: 95294ms
