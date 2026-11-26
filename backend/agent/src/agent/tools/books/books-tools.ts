@@ -116,7 +116,7 @@ export const listCategoriesTool = tool({
 
 export const listClientsTool = tool({
   description:
-    "List the user's own customers saved in KeepInTax for one business (name, ID or VAT number, phone, email, address). Use it for questions about who their clients are, or to find a client's exact name before reading their documents.",
+    "List the user's own customers saved in KeepInTax across ALL their businesses; no business selection needed (stable clientRowId, name, ID or VAT number, phone, email, address). Use it for questions about who their clients are, or to find a client's exact name before reading their documents.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       businessNumber: businessNumberInput,

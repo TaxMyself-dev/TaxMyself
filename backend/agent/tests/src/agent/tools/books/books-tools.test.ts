@@ -211,7 +211,7 @@ describe("the books and reports tools", () => {
         );
         assert.strictEqual(
           Exit.isSuccess(clients) ? clients.value.total : null,
-          4
+          5
         );
       })
   );

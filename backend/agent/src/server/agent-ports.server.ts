@@ -137,6 +137,38 @@ export const createKeepInTaxBooks = (): KeepInTaxBooks => {
     };
 
   return {
+    createClient: read((backend) => {
+      const action = backend.createClient;
+
+      if (!action) {
+        throw keepInTaxFailure("DOCUMENTS_UNAVAILABLE: unavailable");
+      }
+      return action;
+    }),
+    prepareDocumentDraft: read((backend) => {
+      const action = backend.prepareDocumentDraft;
+
+      if (!action) {
+        throw keepInTaxFailure("DOCUMENTS_UNAVAILABLE: unavailable");
+      }
+      return action;
+    }),
+    saveDocumentDraft: read((backend) => {
+      const action = backend.saveDocumentDraft;
+
+      if (!action) {
+        throw keepInTaxFailure("DOCUMENTS_UNAVAILABLE: unavailable");
+      }
+      return action;
+    }),
+    readDocumentDraft: read((backend) => {
+      const action = backend.readDocumentDraft;
+
+      if (!action) {
+        throw keepInTaxFailure("DOCUMENTS_UNAVAILABLE: unavailable");
+      }
+      return action;
+    }),
     startAutomaticClassification: read((backend) => {
       if (backend.startAutomaticClassification === undefined) {
         throw keepInTaxFailure("AUTOMATION_UNAVAILABLE: unavailable");

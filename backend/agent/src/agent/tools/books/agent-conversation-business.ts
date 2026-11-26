@@ -178,7 +178,6 @@ const singleBusinessReads = new Set([
   "queryTransactions",
   "queryIssuedDocuments",
   "listCategories",
-  "listClients",
   "getProfitAndLoss",
   "getVatSummary",
   "getAdvanceTaxStatus",
@@ -500,11 +499,24 @@ export const withConversationBusiness = (
         ? undefined
         : single(books.prepareTransactionClassification),
     classifyTransaction: books.classifyTransaction,
+    createClient: books.createClient,
+    prepareDocumentDraft:
+      books.prepareDocumentDraft === undefined
+        ? undefined
+        : single(books.prepareDocumentDraft),
+    saveDocumentDraft:
+      books.saveDocumentDraft === undefined
+        ? undefined
+        : single(books.saveDocumentDraft),
+    readDocumentDraft:
+      books.readDocumentDraft === undefined
+        ? undefined
+        : single(books.readDocumentDraft),
     startAutomaticClassification: books.startAutomaticClassification,
     queryTransactions: single(books.queryTransactions),
     queryIssuedDocuments: single(books.queryIssuedDocuments),
     listCategories: single(books.listCategories),
-    listClients: single(books.listClients),
+    listClients: books.listClients,
     getProfitAndLoss: single(books.getProfitAndLoss),
     getVatSummary: single(books.getVatSummary),
     getAdvanceTaxStatus: single(books.getAdvanceTaxStatus),

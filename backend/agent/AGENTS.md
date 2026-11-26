@@ -56,3 +56,7 @@ The profile context callback in src/server/runtime/agent-domain.ts and agent-cha
 ## Voice input
 
 The existing dictation-key server function validates user ownership before applying the bounded process-local issuance limit (10/minute per agent user). Soniox keys are single-use, valid for connecting within 60 seconds, with sessions capped at 150 seconds. The Angular voice controller sends final text through the ordinary chat path. See GUIDE.md.
+
+## Customer and document draft extension
+
+The documents namespace adds prepareDocumentDraft, readDocumentDraft, saveDocumentDraft and approval-only createClient. listClients is owner-wide and never establishes/selects a business. These are intentional KeepInTax domain extensions; createAppAgent supplies the usual tool context, and write keys derive from original conversation/tool-call ids. No issuance or send capability is added. See docs/features/agent-document-drafts.md and GUIDE.md.

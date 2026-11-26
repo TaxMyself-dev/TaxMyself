@@ -3,19 +3,14 @@ import { Component, ElementRef, OnInit, signal, inject, ViewChild } from '@angul
 import { EMPTY, of } from 'rxjs';
 import { catchError, finalize, map } from 'rxjs/operators';
 import { DocCreateService } from 'src/app/pages/doc-create/doc-create.service';
-import { GenericService } from 'src/app/services/generic.service';
-import { IColumnDataTable, IMobileCardConfig, IRowDataTable, IUserData } from 'src/app/shared/interface';
+import { IColumnDataTable, IMobileCardConfig, IRowDataTable } from 'src/app/shared/interface';
 import { DialogService } from 'primeng/dynamicdialog';
 import { AddClientComponent } from 'src/app/components/add-client/add-client.component';
 import {
-  BusinessStatus,
   ClientsTableColumns,
   ClientsTableHebrewColumns,
   FormTypes,
 } from 'src/app/shared/enums';
-import { AuthService } from 'src/app/services/auth.service';
-import { FilterField } from 'src/app/components/filter-tab/filter-fields-model.component';
-import { FormBuilder, FormGroup } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 
@@ -30,25 +25,14 @@ export class ClientsPage implements OnInit {
   // ===========================
   // Inject services
   // ===========================
-  private gs = inject(GenericService);
-  private authService = inject(AuthService);
   private docCreateService = inject(DocCreateService);
   private confirmationService = inject(ConfirmationService);
   private messageService = inject(MessageService);
   private dialogService = inject(DialogService);
-  private fb = inject(FormBuilder);
 
   // ===========================
   // Global state
   // ===========================
-  userData!: IUserData;
-
-  // Business related
-  selectedBusinessNumber = signal<string>("");
-  selectedBusinessName = signal<string>("");
-  BusinessStatus = BusinessStatus;
-  businessStatus: BusinessStatus = BusinessStatus.SINGLE_BUSINESS;
-  businessOptions = this.gs.businessSelectItems();
 
   isLoadingDataTable = signal<boolean>(false);
   myClients: any;
@@ -84,84 +68,23 @@ export class ClientsPage implements OnInit {
   ];
 
   // ===========================
-  // Filter config (used by FilterTab)
-  // ===========================
-  form: FormGroup = this.fb.group({});
-  filterConfig: FilterField[] = [];
-
-  // ===========================
   // Init
   // ===========================
   async ngOnInit() {
     this.setFileActions();
-    this.userData = this.authService.getUserDataFromLocalStorage();
-    this.businessStatus = this.userData.businessStatus;
-    const businesses = this.gs.businesses();
-    this.selectedBusinessNumber.set(businesses[0].businessNumber);
-    this.selectedBusinessName.set(businesses[0].businessName);
-
-    // Create the form with essential controls early
-    this.form = this.fb.group({
-      businessNumber: [this.selectedBusinessNumber()],
-    });
-
-    this.form.get('businessNumber')?.valueChanges.subscribe(businessNumber => {
-      if (!businessNumber) return;
-
-      const business = this.gs.businesses().find(
-        b => b.businessNumber === businessNumber
-      );
-
-      this.selectedBusinessNumber.set(business?.businessNumber ?? '');
-      this.selectedBusinessName.set(business?.businessName ?? '');
-
-      // Auto-fetch when business changes
-      this.fetchClients(this.selectedBusinessNumber());
-    });
-
-    this.filterConfig = [
-      {
-        type: 'select',
-        controlName: 'businessNumber',
-        label: 'בחר עסק',
-        required: true,
-        options: this.businessOptions,
-        defaultValue: this.selectedBusinessNumber()
-      },
-    ];
-
-    // Fetch initial data
-    this.fetchClients(this.selectedBusinessNumber());
-  }
-
-  // ===========================
-  // Handle filter submit
-  // ===========================
-  onSubmit(formValues: any): void {
-    console.log("Submitted filter:", formValues);
-    this.selectedBusinessNumber.set(formValues.businessNumber);
-    
-    const business = this.gs.businesses().find(
-      b => b.businessNumber === formValues.businessNumber
-    );
-    
-    if (business) {
-      this.selectedBusinessName.set(business.businessName);
-    }
-
-    this.fetchClients(this.selectedBusinessNumber());
+    this.fetchClients();
   }
 
   // ===========================
   // Fetch clients from server
   // ===========================
-  fetchClients(businessNumber: string): void {
-    console.log("fetchClients →", { businessNumber });
+  fetchClients(_legacyBusinessNumber?: string): void {
+
 
     this.isLoadingDataTable.set(true);
 
     this.myClients = this.docCreateService
-      .getClients(businessNumber)
+      .getClients()
       .pipe(
         map((clients: any[]) => {
           console.log("👥 Clients fetched:", clients);
@@ -223,7 +146,6 @@ export class ClientsPage implements OnInit {
       dismissableMask: true,
       modal: true,
       data: {
-        businessNumber: this.selectedBusinessNumber(),
         clients: []
       }
     });
@@ -232,7 +154,7 @@ export class ClientsPage implements OnInit {
       // The dialog closes with the saved client on success, and with undefined
       // when cancelled/dismissed — so a cancel leaves the table untouched.
       if (createdClient) {
-        this.fetchClients(this.selectedBusinessNumber());
+        this.fetchClients();
       }
       this.focusAddClientButton();
     });
@@ -255,13 +177,12 @@ export class ClientsPage implements OnInit {
       modal: true,
       data: {
         client,
-        businessNumber: this.selectedBusinessNumber(),
         clients: [],
         editMode: true
       }
     });
     ref.onClose.subscribe(() => {
-      this.fetchClients(this.selectedBusinessNumber());
+      this.fetchClients();
     });
   }
 
@@ -302,7 +223,7 @@ export class ClientsPage implements OnInit {
               key: 'br'
             });
             // Refresh clients list
-            this.fetchClients(this.selectedBusinessNumber());
+            this.fetchClients();
           });
       },
       reject: () => {

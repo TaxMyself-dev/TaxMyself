@@ -293,3 +293,7 @@ The deferred books tool startAutomaticClassification takes scope=all and only en
 ### Shared model configuration (2026-11-22)
 
 The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID from ../src/agent-harness/agent-model.config.ts (gpt-6-luna). This pure shared module has no Nest imports and is bundled into the ESM agent, avoiding any new runtime cross-package dependency. The classifier uses the Responses API with strict JSON output, low reasoning and store:false. Its consent/evidence guards remain separate from model selection. No independent classifier model override.
+
+## Chat customers and document drafts
+
+Customers are owner-wide, independent of issuing business. listClients returns business=null and stable clientRowId where available. It bypasses conversation business filling. The deferred documents namespace supports approval-only createClient and draft preparation/read/save; schema and prompt snapshots cover these additions. Actual mutations go through request-bound Nest AgentDocumentsService, fresh access checks, existing customer/draft services and a private transactional replay ledger. The editor opens only a saved draft and performs final issuance/email manually. See ../../docs/features/agent-document-drafts.md.

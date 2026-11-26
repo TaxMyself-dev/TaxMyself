@@ -1,0 +1,167 @@
+import { tool } from "ai";
+import { Schema } from "effect";
+
+import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
+import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-context";
+import { agentToolCallKey } from "../../core/tool-runtime/agent-tool-idempotency";
+import { runBooksRead } from "./books-tool-schema";
+
+const text = Schema.optionalKey(Schema.String);
+const number = Schema.optionalKey(Schema.Finite);
+const docType = Schema.Literals([
+  "RECEIPT",
+  "TAX_INVOICE",
+  "TAX_INVOICE_RECEIPT",
+  "TRANSACTION_INVOICE",
+  "CREDIT_INVOICE",
+  "PRICE_QUOTE",
+  "WORK_ORDER",
+]);
+
+const draftFields = {
+  businessNumber: Schema.String,
+  docType,
+  clientRowId: Schema.optionalKey(Schema.Int),
+  docData: Schema.Struct({
+    docDate: text,
+    currency: text,
+    docDescription: text,
+    docSubtitle: text,
+    docVatRate: number,
+    recipientName: text,
+    recipientId: text,
+    recipientPhone: text,
+    recipientEmail: text,
+    recipientAddress: text,
+    sendEmailToRecipient: Schema.optionalKey(Schema.Boolean),
+    withholdingTaxAmount: number,
+    parentDocType: text,
+    parentDocNumber: text,
+    transferDetails: Schema.optionalKey(
+      Schema.Struct({
+        bank: text,
+        branch: text,
+        accountNumber: text,
+        beneficiary: text,
+      })
+    ),
+  }),
+  linesData: Schema.Array(
+    Schema.Struct({
+      description: text,
+      unitType: text,
+      unitQuantity: number,
+      sum: number,
+      discount: number,
+      vatOpts: Schema.optionalKey(
+        Schema.Literals(["INCLUDE", "EXCLUDE", "WITHOUT"])
+      ),
+    })
+  ).check(Schema.isMaxLength(500)),
+  paymentData: Schema.Array(
+    Schema.Struct({
+      paymentMethod: text,
+      paymentSum: number,
+      paymentDate: text,
+      bankNumber: text,
+      bankName: text,
+      branchNumber: text,
+      accountNumber: text,
+      checkNumber: text,
+      cardCompany: text,
+      card4Number: text,
+      creditTransType: text,
+      creditPayNumber: number,
+      appName: text,
+    })
+  ).check(Schema.isMaxLength(500)),
+};
+
+export const createClientTool = tool({
+  description:
+    "Create a customer shared by ALL businesses of the data owner, independently of document creation. Search listClients first; never duplicate or overwrite a customer. The approval card displays these exact details before saving. Name required; optional Israeli ID, phone, email, address must come from user evidence. No business required. Return actual saved customer identity before claiming success.",
+  inputSchema: toStandardSchema(
+    Schema.Struct({
+      name: Schema.String,
+      id: text,
+      phone: text,
+      email: text,
+      address: text,
+    })
+  ),
+  contextSchema: agentToolContextSchema,
+  execute: async (input, { context, toolCallId, abortSignal }) => {
+    const action = context.books.createClient;
+
+    if (!action) {
+      throw new Error("DOCUMENTS_UNAVAILABLE: customer creation unavailable");
+    }
+    return await runBooksRead(
+      action({
+        ...input,
+        operationId: agentToolCallKey(context.conversationId, toolCallId),
+      }),
+      abortSignal
+    );
+  },
+});
+
+export const prepareDocumentDraftTool = tool({
+  description:
+    "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. Supply only user-provided or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
+  inputSchema: toStandardSchema(Schema.Struct(draftFields)),
+  contextSchema: agentToolContextSchema,
+  execute: async (input, { context, abortSignal }) => {
+    const action = context.books.prepareDocumentDraft;
+
+    if (!action) {
+      throw new Error("DOCUMENTS_UNAVAILABLE: draft preparation unavailable");
+    }
+    return await runBooksRead(action(input), abortSignal);
+  },
+});
+
+export const saveDocumentDraftTool = tool({
+  description:
+    "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
+  inputSchema: toStandardSchema(
+    Schema.Struct({
+      ...draftFields,
+      draftId: Schema.optionalKey(Schema.Int),
+      version: Schema.optionalKey(Schema.Int),
+      allowIncomplete: Schema.optionalKey(Schema.Boolean),
+    })
+  ),
+  contextSchema: agentToolContextSchema,
+  execute: async (input, { context, toolCallId, abortSignal }) => {
+    const action = context.books.saveDocumentDraft;
+
+    if (!action) {
+      throw new Error("DOCUMENTS_UNAVAILABLE: draft saving unavailable");
+    }
+    return await runBooksRead(
+      action({
+        ...input,
+        operationId: agentToolCallKey(context.conversationId, toolCallId),
+      }),
+      abortSignal
+    );
+  },
+});
+
+export const readDocumentDraftTool = tool({
+  description:
+    "Read an owned active draft and its current version before modifying it. Consumed or inaccessible drafts cannot be edited. Preserve all existing fields unless user requests a change.",
+  inputSchema: toStandardSchema(
+    Schema.Struct({ businessNumber: Schema.String, draftId: Schema.Int })
+  ),
+  contextSchema: agentToolContextSchema,
+  execute: async (input, { context, abortSignal }) => {
+    const action = context.books.readDocumentDraft;
+
+    if (!action) {
+      throw new Error("DOCUMENTS_UNAVAILABLE: draft reading unavailable");
+    }
+    return await runBooksRead(action(input), abortSignal);
+  },
+});

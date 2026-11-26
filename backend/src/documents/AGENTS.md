@@ -192,3 +192,6 @@ draft snapshots take precedence. Before issuance, new/changed/cleared defaults
 require an explicit permanent vs document-only vs return-to-edit choice.
 Preview does not save defaults. Existing issued snapshots are unchanged.
 See docs/features/business-bank-defaults.md from repository root.
+
+## Chat draft adapter
+DocumentDraftsService create/update accept an optional EntityManager to participate atomically in an agent operation receipt transaction. Source AGENT is trusted server metadata. All existing ownership/version/issuance-consumption guards remain. The adapter cannot issue or send. See docs/features/agent-document-drafts.md.

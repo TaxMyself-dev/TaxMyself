@@ -46,12 +46,13 @@ export class DocumentDraftsService {
     return {payload: clean.payload, editorState: clean.editorState};
   }
 
-  /** Future trusted agent adapters use this service with verified owner/actor context, never an HTTP source flag. */
-  async create(owner: string, actor: string, dto: SaveDocumentDraftDto, source: 'USER' | 'AGENT' = 'USER') {
+  /** Trusted agent adapters use this service with verified owner/actor context, never an HTTP source flag. */
+  async create(owner: string, actor: string, dto: SaveDocumentDraftDto, source: 'USER' | 'AGENT' = 'USER', manager?: EntityManager) {
     await this.authorize(owner, dto.businessNumber);
     if (!actor) throw new ForbiddenException('Actor required');
     const clean = this.normalize(dto);
-    return this.repo.save(this.repo.create({...clean, ownerFirebaseId: owner, businessNumber: dto.businessNumber,
+    const repo = manager ? manager.getRepository(DocumentDraft) : this.repo;
+    return repo.save(repo.create({...clean, ownerFirebaseId: owner, businessNumber: dto.businessNumber,
       docType: dto.docType, schemaVersion: 1, version: 1, status: 'ACTIVE', source,
       createdBy: actor, updatedBy: actor, documentId: null}));
   }
@@ -74,19 +75,20 @@ export class DocumentDraftsService {
     return row;
   }
 
-  async update(owner: string, actor: string, id: number, dto: SaveDocumentDraftDto) {
+  async update(owner: string, actor: string, id: number, dto: SaveDocumentDraftDto, manager?: EntityManager) {
     await this.authorize(owner, dto.businessNumber);
     if (!actor) throw new ForbiddenException('Actor required');
     if (!Number.isInteger(dto.version) || dto.version < 1) throw new BadRequestException('Draft version required');
     const clean = this.normalize(dto);
-    return this.dataSource.transaction(async manager => {
+    const apply = async (manager: EntityManager) => {
       const repo = manager.getRepository(DocumentDraft);
       const row = await repo.findOne({where: {id, ownerFirebaseId: owner, businessNumber: dto.businessNumber},
         lock: {mode: 'pessimistic_write'}});
       this.assertVersion(row, dto.version);
       Object.assign(row, clean, {docType: dto.docType, updatedBy: actor, version: row.version + 1});
       return repo.save(row);
-    });
+    };
+    return manager ? apply(manager) : this.dataSource.transaction(apply);
   }
 
   async remove(owner: string, business: string, id: number, version: number) {

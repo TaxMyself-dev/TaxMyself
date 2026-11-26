@@ -1,0 +1,31 @@
+# Customers and document drafts through chat
+
+## User behavior
+
+Customers belong to the effective data owner and are available across all of that owner's businesses. Customer listing, creation, edit and delete use user ownership, independently of business selection. The legacy non-null businessNumber column is retained as compatibility metadata; new contacts write an empty value. No customer rows are deleted/moved, the existing user/name unique constraint stays, and issued document recipient snapshots do not change. Both old and new list URLs return the owner-wide list. The accountant client panel remains a separate delegation feature.
+
+The agent can create a customer without selecting a business. It searches the full owner list first and presents the exact proposed contact through the existing approval lifecycle before writing. Creating a customer does not authorize issuing a document or modifying an existing contact. Ordinary UI creation and chat call ClientsService.
+
+The document workflow resolves the issuing business separately, finds an existing contact by stable clientRowId (or offers customer creation), extracts user-supplied values, calls prepareDocumentDraft, asks grouped questions for missing/invalid fields, and asks whether to email the recipient after manual issuance. A previously explicit email answer is reused. SaveDocumentDraft returns needs_details unless complete or the user requests an incomplete draft. Invalid content remains blocked. The editor also validates restored row content before enabling preview/issuance, so an unfinished saved row cannot pass merely by being present. No tax/payment identity values are inferred. All seven draft-capable types are supported; exempt businesses keep their existing type restrictions.
+
+## Boundaries and concurrency
+
+AgentDocumentsService is a request-bound Nest adapter. Each operation checks AI, current owner/delegation and the INVOICES module; writes require DOCUMENTS_WRITE for a delegate and recheck before mutation. The customer's owner is checked independently of the issuing business. Source AGENT and actor/owner are supplied only by trusted code. No issuance, allocation, PDF, journal or send method is exposed.
+
+The editor canonical payload is docData/linesData/paymentData. The adapter allowlists fields and deterministically calculates lines using editor VAT/discount rounding, including aggregate unit rounding. Supplied calculated or official identity fields are ignored. Receipt lines have no VAT. Optional business transfer defaults are copied into supported new draft types unless explicitly overridden. Document-only recipient contact overrides do not edit the customer.
+
+Corrections read the active draft, submit merged content and the exact version, and use DocumentDraftsService's optimistic locking. The shared service accepts an optional transaction manager so the draft mutation and replay receipt commit/roll back together. Consumed drafts and stale versions reject changes. A conflict requires rereading and clarification; no silent overwrite or separate copy.
+
+createClient/saveDocumentDraft operation keys are derived server-side from conversation and tool-call ids. A durable ledger key also binds actor, owner and action; a fingerprint prevents changing a replay's input. A unique insert serializes concurrent calls, and the mutation and final result share the transaction. Replays recheck access and return the committed result. The ledger is not exposed through the generic agent MySQL gateway.
+
+## Editor handoff
+
+Only an output-available saveDocumentDraft result with status=saved and issued=false renders a handoff button. It opens /doc-create?draftId=...&businessNumber=... . The editor uses its existing authenticated load and replacement confirmation; the link never contains document content or grants access. Current actor/owner guards still apply. An unavailable business cannot be loaded. Payload-only drafts restore currency, address, withholding fields and sendEmailToRecipient without depending on UI editorState. Draft saving from the editor also preserves that preference canonically. Final issuance and optional emailing remain manual editor actions.
+
+## Deployment and verification
+
+Apply backend/scripts/migrations/2026-11-26_agent_document_operations.sql manually to the intended database before enabling the new writes. The same additive DDL is in docs/redesign/cutover.sql. No migration or production call is performed by this feature task. A missing table fails writes without creating a contact/draft; preparation remains read-only.
+
+Focused coverage: owner-wide customer queries and mutation ownership; all seven draft types; VAT/discount/rounding; missing and invalid fields; email choice; foreign customer rejection; module/delegation denial; durable replay and changed-payload rejection; stale/consumed drafts; payload-only editor restoration and replacement confirmation; persisted chat handoff cards and approval traits.
+
+Live database concurrency, model conversation evals, and a full end-to-end issuance/email flow are separate checks; unit mocks do not prove them. See the task record for actual executed commands/results. No automatic main integration or push is authorized.

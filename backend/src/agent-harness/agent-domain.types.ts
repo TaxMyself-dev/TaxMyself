@@ -356,8 +356,9 @@ export interface ClientQuery {
 }
 
 export interface ClientListResult {
-  business: BusinessView;
+  business: BusinessView | null;
   clients: {
+    clientRowId?: number;
     name: string;
     taxId: string | null;
     phone: string | null;
@@ -507,6 +508,10 @@ export interface ReportReadinessResult {
 
 /** The domain one agent request may use, bound to its verified user. */
 export interface AgentDomain {
+  createClient?: (input: any) => Promise<any>;
+  prepareDocumentDraft?: (input: any) => Promise<any>;
+  saveDocumentDraft?: (input: any) => Promise<any>;
+  readDocumentDraft?: (input: any) => Promise<any>;
   startAutomaticClassification?: (query: Record<string, never>) => Promise<{queued:boolean;message:string}>;
   authorizeOnboarding?: () => Promise<void>;
   profile?: {

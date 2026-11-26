@@ -1,5 +1,466 @@
 [
   {
+    "name": "createClient",
+    "description": "Create a customer shared by ALL businesses of the data owner, independently of document creation. Search listClients first; never duplicate or overwrite a customer. The approval card displays these exact details before saving. Name required; optional Israeli ID, phone, email, address must come from user evidence. No business required. Return actual saved customer identity before claiming success.",
+    "openai": {
+      "namespace": {
+        "name": "documents",
+        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+      },
+      "deferLoading": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "phone": {
+          "type": "string"
+        },
+        "email": {
+          "type": "string"
+        },
+        "address": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "prepareDocumentDraft",
+    "description": "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. Supply only user-provided or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
+    "openai": {
+      "namespace": {
+        "name": "documents",
+        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+      },
+      "deferLoading": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "businessNumber": {
+          "type": "string"
+        },
+        "docType": {
+          "type": "string",
+          "enum": [
+            "RECEIPT",
+            "TAX_INVOICE",
+            "TAX_INVOICE_RECEIPT",
+            "TRANSACTION_INVOICE",
+            "CREDIT_INVOICE",
+            "PRICE_QUOTE",
+            "WORK_ORDER"
+          ]
+        },
+        "clientRowId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "docData": {
+          "type": "object",
+          "properties": {
+            "docDate": {
+              "type": "string"
+            },
+            "currency": {
+              "type": "string"
+            },
+            "docDescription": {
+              "type": "string"
+            },
+            "docSubtitle": {
+              "type": "string"
+            },
+            "docVatRate": {
+              "type": "number"
+            },
+            "recipientName": {
+              "type": "string"
+            },
+            "recipientId": {
+              "type": "string"
+            },
+            "recipientPhone": {
+              "type": "string"
+            },
+            "recipientEmail": {
+              "type": "string"
+            },
+            "recipientAddress": {
+              "type": "string"
+            },
+            "sendEmailToRecipient": {
+              "type": "boolean"
+            },
+            "withholdingTaxAmount": {
+              "type": "number"
+            },
+            "parentDocType": {
+              "type": "string"
+            },
+            "parentDocNumber": {
+              "type": "string"
+            },
+            "transferDetails": {
+              "type": "object",
+              "properties": {
+                "bank": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "accountNumber": {
+                  "type": "string"
+                },
+                "beneficiary": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "linesData": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "unitType": {
+                "type": "string"
+              },
+              "unitQuantity": {
+                "type": "number"
+              },
+              "sum": {
+                "type": "number"
+              },
+              "discount": {
+                "type": "number"
+              },
+              "vatOpts": {
+                "type": "string",
+                "enum": [
+                  "INCLUDE",
+                  "EXCLUDE",
+                  "WITHOUT"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "paymentData": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "paymentMethod": {
+                "type": "string"
+              },
+              "paymentSum": {
+                "type": "number"
+              },
+              "paymentDate": {
+                "type": "string"
+              },
+              "bankNumber": {
+                "type": "string"
+              },
+              "bankName": {
+                "type": "string"
+              },
+              "branchNumber": {
+                "type": "string"
+              },
+              "accountNumber": {
+                "type": "string"
+              },
+              "checkNumber": {
+                "type": "string"
+              },
+              "cardCompany": {
+                "type": "string"
+              },
+              "card4Number": {
+                "type": "string"
+              },
+              "creditTransType": {
+                "type": "string"
+              },
+              "creditPayNumber": {
+                "type": "number"
+              },
+              "appName": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "businessNumber",
+        "docType",
+        "docData",
+        "linesData",
+        "paymentData"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "saveDocumentDraft",
+    "description": "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
+    "openai": {
+      "namespace": {
+        "name": "documents",
+        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+      },
+      "deferLoading": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "businessNumber": {
+          "type": "string"
+        },
+        "docType": {
+          "type": "string",
+          "enum": [
+            "RECEIPT",
+            "TAX_INVOICE",
+            "TAX_INVOICE_RECEIPT",
+            "TRANSACTION_INVOICE",
+            "CREDIT_INVOICE",
+            "PRICE_QUOTE",
+            "WORK_ORDER"
+          ]
+        },
+        "clientRowId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "docData": {
+          "type": "object",
+          "properties": {
+            "docDate": {
+              "type": "string"
+            },
+            "currency": {
+              "type": "string"
+            },
+            "docDescription": {
+              "type": "string"
+            },
+            "docSubtitle": {
+              "type": "string"
+            },
+            "docVatRate": {
+              "type": "number"
+            },
+            "recipientName": {
+              "type": "string"
+            },
+            "recipientId": {
+              "type": "string"
+            },
+            "recipientPhone": {
+              "type": "string"
+            },
+            "recipientEmail": {
+              "type": "string"
+            },
+            "recipientAddress": {
+              "type": "string"
+            },
+            "sendEmailToRecipient": {
+              "type": "boolean"
+            },
+            "withholdingTaxAmount": {
+              "type": "number"
+            },
+            "parentDocType": {
+              "type": "string"
+            },
+            "parentDocNumber": {
+              "type": "string"
+            },
+            "transferDetails": {
+              "type": "object",
+              "properties": {
+                "bank": {
+                  "type": "string"
+                },
+                "branch": {
+                  "type": "string"
+                },
+                "accountNumber": {
+                  "type": "string"
+                },
+                "beneficiary": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "linesData": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "unitType": {
+                "type": "string"
+              },
+              "unitQuantity": {
+                "type": "number"
+              },
+              "sum": {
+                "type": "number"
+              },
+              "discount": {
+                "type": "number"
+              },
+              "vatOpts": {
+                "type": "string",
+                "enum": [
+                  "INCLUDE",
+                  "EXCLUDE",
+                  "WITHOUT"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "paymentData": {
+          "type": "array",
+          "maxItems": 500,
+          "items": {
+            "type": "object",
+            "properties": {
+              "paymentMethod": {
+                "type": "string"
+              },
+              "paymentSum": {
+                "type": "number"
+              },
+              "paymentDate": {
+                "type": "string"
+              },
+              "bankNumber": {
+                "type": "string"
+              },
+              "bankName": {
+                "type": "string"
+              },
+              "branchNumber": {
+                "type": "string"
+              },
+              "accountNumber": {
+                "type": "string"
+              },
+              "checkNumber": {
+                "type": "string"
+              },
+              "cardCompany": {
+                "type": "string"
+              },
+              "card4Number": {
+                "type": "string"
+              },
+              "creditTransType": {
+                "type": "string"
+              },
+              "creditPayNumber": {
+                "type": "number"
+              },
+              "appName": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "draftId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "version": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "allowIncomplete": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "businessNumber",
+        "docType",
+        "docData",
+        "linesData",
+        "paymentData"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "readDocumentDraft",
+    "description": "Read an owned active draft and its current version before modifying it. Consumed or inaccessible drafts cannot be edited. Preserve all existing fields unless user requests a change.",
+    "openai": {
+      "namespace": {
+        "name": "documents",
+        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+      },
+      "deferLoading": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "businessNumber": {
+          "type": "string"
+        },
+        "draftId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "businessNumber",
+        "draftId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "readUserProfile",
     "description": "Read the shared personal and selected business profile, narrative, fact IDs, historical periods, versions and missing basic fields. Read before any update. Same memory in ordinary chat and onboarding. Business number must belong to the verified owner; delegates cannot access this personal memory.",
     "inputSchema": {
@@ -1043,7 +1504,7 @@
   },
   {
     "name": "listClients",
-    "description": "List the user's own customers saved in KeepInTax for one business (name, ID or VAT number, phone, email, address). Use it for questions about who their clients are, or to find a client's exact name before reading their documents.",
+    "description": "List the user's own customers saved in KeepInTax across ALL their businesses; no business selection needed (stable clientRowId, name, ID or VAT number, phone, email, address). Use it for questions about who their clients are, or to find a client's exact name before reading their documents.",
     "openai": {
       "namespace": {
         "name": "books",

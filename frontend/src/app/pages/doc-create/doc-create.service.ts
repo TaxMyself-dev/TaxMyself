@@ -54,8 +54,8 @@ export class DocCreateService {
     return this.http.post<any>(url, { initialIndex, issuerBusinessNumber });
   }
 
-  getClients(businessNumber: string): Observable<IClient[]> {
-    const url = `${environment.apiUrl}clients/get-clients/${businessNumber}`;
+  getClients(_legacyBusinessNumber?: string): Observable<IClient[]> {
+    const url = `${environment.apiUrl}clients/get-clients`;
     return this.http.get<IClient[]>(url);
   }
 

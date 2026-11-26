@@ -3212,3 +3212,10 @@ SET @bank_defaults_sql = IF(
 PREPARE bank_defaults_stmt FROM @bank_defaults_sql;
 EXECUTE bank_defaults_stmt;
 DEALLOCATE PREPARE bank_defaults_stmt;
+
+-- Chat document/customer tool replay ledger (2026-11-26).
+-- Apply manually before enabling the chat document tools. No automatic migration.
+CREATE TABLE IF NOT EXISTS agent_document_operation (
+ id varchar(64) NOT NULL PRIMARY KEY,
+ result json NOT NULL
+) ENGINE=InnoDB;

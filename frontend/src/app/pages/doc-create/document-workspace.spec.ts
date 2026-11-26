@@ -1,3 +1,4 @@
+import { draftLineReady, draftPaymentReady } from './document-draft-readiness';
 import { TestBed } from '@angular/core/testing';
 import { FormBuilder } from '@angular/forms';
 import { GenericService } from '../../services/generic.service';
@@ -77,6 +78,21 @@ describe('explicit document drafts and workspace coordination', () => {
     page.messageService = {add: jasmine.createSpy()};
     page.resetDocFormsAndDrafts = jasmine.createSpy();
     page.confirmationService = {confirm: jasmine.createSpy()};
+  });
+  it('restores agent payload-only drafts including recipient email preference', () => {
+    page.draftBusinessNumber='b1'; page.draftsLoading=signal(false); page.draftRows=[];
+    page.generalDetailsForm.controls.docType.setValue(null);
+    page.restoreWorkspace=jasmine.createSpy().and.returnValue(true);page.persistWorkspace=jasmine.createSpy();
+    page.docCreateService.getDocumentDraft=jasmine.createSpy().and.returnValue(of({id:7,version:2,businessNumber:'b1',docType:DocumentType.RECEIPT,payload:{docData:{recipientName:'Saved',recipientEmail:'saved@example.com',sendEmailToRecipient:true},linesData:[],paymentData:[]}}));
+    page.openDocumentDraft({id:7});
+    const state=page.restoreWorkspace.calls.mostRecent().args[0];
+    expect(state.draftId).toBe(7);expect(state.draftVersion).toBe(2);
+    expect(state.forms.user.recipientEmail).toBe('saved@example.com');expect(state.ui.sendEmailToRecipient).toBeTrue();
+  });
+  it('asks before replacing the current workspace with a linked draft',()=>{
+    page.draftsLoading=signal(false);page.docCreateService.getDocumentDraft=jasmine.createSpy();
+    page.openDocumentDraft({id:7});
+    expect(page.confirmationService.confirm).toHaveBeenCalled();expect(page.docCreateService.getDocumentDraft).not.toHaveBeenCalled();
   });
   it('opens saved drafts with the selected business in the shared selector and loads its drafts', () => {
     page.draftFilterForm = new FormGroup({businessNumber: new FormControl('old')});
@@ -315,4 +331,17 @@ describe('complete partial document route round trip', () => {
     expect(page.isFileSelected()).toBeFalse();
     expect(page.savedDraftId).toBeUndefined();
   });
+});
+
+describe('partial draft issuance readiness',()=>{
+ it('requires completed row fields rather than accepting a placeholder row count',()=>{
+  const ready={description:'Service',unitQuantity:'1',sum:'100',discount:0,vatOpts:'INCLUDE',vatRate:18};
+  expect(draftLineReady(ready)).toBeTrue();
+  for(const row of [{...ready,sum:undefined},{...ready,description:''},{...ready,vatRate:undefined},{...ready,vatOpts:undefined},{...ready,unitQuantity:0}]) expect(draftLineReady(row)).toBeFalse();
+ });
+ it('blocks missing received payment evidence',()=>{
+  expect(draftPaymentReady({paymentMethod:'CASH',paymentSum:100,paymentDate:'2026-11-26'})).toBeTrue();
+  expect(draftPaymentReady({paymentMethod:'CASH',paymentSum:100})).toBeFalse();
+  expect(draftPaymentReady({paymentMethod:'CASH',paymentSum:0,paymentDate:'2026-11-26'})).toBeFalse();
+ });
 });

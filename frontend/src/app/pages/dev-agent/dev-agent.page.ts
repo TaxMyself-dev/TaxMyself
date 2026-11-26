@@ -1,8 +1,9 @@
+import { ButtonComponent } from '../../components/button/button.component';
 import { AgentVoice } from './agent-voice';
 import { Subscription } from 'rxjs';
 
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { devAgentApprovalView } from './dev-agent-chat-parts';
+import { devAgentDocumentDraft, devAgentApprovalView } from './dev-agent-chat-parts';
 import { CommonModule } from '@angular/common';
 import { classificationCard, classificationApprovalDecision, ClassificationCard } from './classification-card';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, signal } from '@angular/core';
@@ -81,7 +82,7 @@ const examplePrompts = [
 @Component({
   selector: 'app-dev-agent',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ButtonComponent],
   templateUrl: './dev-agent.page.html',
   styleUrls: ['./dev-agent.page.scss'],
 })
@@ -582,6 +583,15 @@ export class DevAgentPage implements OnInit, OnDestroy {
   // Follow-ups show only under the newest answer, as in the template.
   isLastMessage(chat: Chat<UIMessage>, message: UIMessage) {
     return chat.messages.at(-1)?.id === message.id;
+  }
+
+  documentDraft(part: MessagePart): {draftId:number;businessNumber:string;recipientName:string} | null {
+    return devAgentDocumentDraft(part);
+  }
+
+  openDocumentDraft(draft: {draftId:number;businessNumber:string}) {
+    if (this.contextChanged) return;
+    void this.router.navigate(['/doc-create'], {queryParams:{draftId:draft.draftId,businessNumber:draft.businessNumber}});
   }
 
   json(value: unknown) {
