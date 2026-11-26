@@ -55,3 +55,11 @@ Working directory: frontend.
 - backend/.env copied from primary checkout without content output; ignored by Git. No shared node_modules. No servers launched, so no port collision. Suggested future isolated ports: frontend 4226, backend 3026; configure effective API URL before a live run.
 - No paid/model conversation eval, live MySQL concurrency verification, visual/manual browser run or end-to-end issuance/email test was performed. The additive SQL must be applied manually to the intended development database before live chat writes.
 - Preserve the feature worktree for review. No local main integration, remote push or deployment authorized/performed. Main-integration and personally-tested-main push approval gates remain binding.
+
+## Authorized live verification follow-up — 2026-11-26
+
+The user explicitly authorized applying the SQL and a live development browser journey, superseding the initial no-database-operation scope for this verification only. Applied and verified the ledger DDL on keepintax-dev; no production database touched.
+
+PASS: real chat created marked customer 17 only after approval, asked required receipt details and the email question, saved draft 4/version 1, then opened it in the document editor with the expected customer, item, cash payment and checked email preference. Independent database audit passed all 10 assertions, with zero issued documents for the marker and exactly two operation receipts.
+
+Full evidence and exact setup are in docs/features/agent-document-drafts-live-verification-2026-11-26.md. The tested executable revision is d6033d94; this follow-up changes documentation only. No issue/send action, main integration or push was performed. Keep the worktree and marked draft for user review. Type-aware lint remains Windows-blocked.
