@@ -1,6 +1,6 @@
 # Environment-configured document AI concurrency
 
-- Status: IMPLEMENTED_OFFLINE_VERIFIED_LOCAL_COMMIT
+- Status: LOCAL_MAIN_INTEGRATED_VERIFIED
 - Branch: codex/document-ai-concurrency
 - Worktree: C:/Users/user/Keepintax/TaxMyself-document-ai-concurrency
 - Base: b08bc67aaa208f2400861488d2d125cefc4c447d (clean current local main)
@@ -105,3 +105,55 @@ No infrastructure or schema change was executed. The branch/worktree stays for
 review. Local main integration requires separate approval; pushing main additionally
 requires the user's personal test of current main and explicit push approval.
 The exact local commit containing this record is reported in chat.
+
+## Approved local main integration — 2026-11-29
+
+- Explicit user instruction: merge into local main, no push or production changes.
+- Main before integration: b08bc67aaa208f2400861488d2d125cefc4c447d, clean.
+  Feature: da17dd0fa8951f3a24bdfa61833c3170bfddb9de, clean.
+  Remote observed unchanged: 941379df2b7b3112ae32bb47acdd35bee15998d4.
+- git merge --ff-only codex/document-ai-concurrency succeeded without conflicts.
+  No executable follow-up change was needed. Main dependencies were reused;
+  package manifests and lockfile did not change.
+- Before integration, node frontend/scripts/start-local.js --print-config reported
+  frontendPort=4200, backendPort=3000, apiUrl=http://localhost:3000/, main defaults.
+  node backend/scripts/start-watch.js --print-config reported backendPort=3000,
+  synchronize=false. backend/.env PORT=3000; inherited PORT/NODE_OPTIONS unset.
+- Main's ignored local backend/.env changed only DOCUMENT_AI_MAX_CONCURRENCY=2
+  to 4, preserving every other setting. RPM=60, ITPM=200000, OTPM=100000 unchanged.
+  No server was started/restarted, provider called or production environment changed.
+  An already-running process needs a restart to read changed .env values.
+
+### Integration tests
+
+Exact command, main root:
+
+```powershell
+node --max-old-space-size=768 backend/node_modules/jest/bin/jest.js --config 'C:/Users/user/Documents/ChatGPT/Keepintax - GMAIL/ai-tasks-main-jest.json' --runInBand --testPathPattern='src/(document-ai/|email-intake/document-retry.*\.spec\.ts)' --silent --json --outputFile='C:/Users/user/Documents/ChatGPT/Keepintax - GMAIL/ai-concurrency-main-results.json'
+```
+
+16 suites / 278 tests passed, exit 0, 23.911s on da17dd0f in main.
+The external temporary Jest configuration is rooted at main/backend/src and retains
+the documented isolated-transpilation memory profile. Synthetic failure logs come
+from mocks. No broader repository/real DB/provider/IAM/load checks were executed.
+
+### Integration build
+
+Main backend command: NODE_OPTIONS=--max-old-space-size=2048; npm run build.
+Passed, exit 0, with full source TypeScript checking. No frontend change, so no
+Angular build. No executable changes after verification; this record is docs only.
+
+### Cleanup
+
+Verified the exact feature path, HEAD and branch against main, no unmerged commits
+or tracked/staged/untracked modifications, and no Node process using that checkout.
+Only ignored backend/.env, dist and node_modules were present. Private environment
+backup hash-verified at C:/Users/user/Keepintax/.private-worktree-backups/document-ai-concurrency-2026-11-29/backend.env.
+Removed C:/Users/user/Keepintax/TaxMyself-document-ai-concurrency using git worktree
+remove without force, preserving codex/document-ai-concurrency and its commit.
+Measured removed logical file size: 959453587 bytes (about 915 MiB); physical
+free-space change was not measured. Obsolete chat worktree attachment removed.
+
+Final git diff/show checks passed. The final documentation commit hash is reported
+in chat. Main is not pushed. Personal main verification and explicit push approval
+remain separate requirements; no production action was taken.
