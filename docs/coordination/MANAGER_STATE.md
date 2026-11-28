@@ -1,5 +1,48 @@
 # Primary manager state
 
+## KT-090 Uniform File sandbox and production preparation — 2026-11-26
+
+Elazar approved main integration and push of the five follow-up commits
+`d7edda60`, `ef4b603a`, `afe49ef1`, `f498428e`, and `7367ca22`. Candidate branch
+`codex/integration-kt090` is based on current main `7cdc8580`; it contains safe
+Daily Token callback errors, owner-bound restoration of report selection after
+OAuth, space-delimited Daily Token scopes in both environments, sandbox
+acceptance evidence and production configuration guidance. Invoice Long Time
+Token scope behavior is unchanged. Operator-supplied metadata verified the
+expected production table columns/indexes/business FK targets and exact
+submission-state enum; Codex did not access production or apply DDL.
+
+Main's local development configuration was checked before integration:
+frontend 4200, backend 3000 and API `http://localhost:3000/`, with no ignored
+worktree port override or relevant process override. The main checkout is clean;
+the feature worktree's pre-existing untracked `output/` is preserved and is not
+part of delivery. Both Uniform File activation switches remain false in the
+preparation instructions. Source delivery does not authorize deployment or
+activation; security/monitoring acceptance and the live canary remain open in
+KT-090. Verification and source-delivery state are recorded in that task.
+Combined verification passed: 55 focused backend tests, 12 focused
+ChromeHeadless tests, Nest build and Angular production build. Existing Angular
+unused-import, budget and CommonJS warnings remain; no failed check was bypassed.
+Delivery `7375109b` was fast-forwarded to clean local main and pushed atomically
+with `codex/integration-kt090`; both live remote refs were verified equal to local
+main. This follow-up records source delivery only. GitHub's repository dependency
+advisories remain outside this fix and require the separate security audit.
+
+## KT-127 admin demo subscription visibility — 2026-11-24
+
+Admin Billing now hides demo subscriptions by default and exposes them through
+an explicit "הצג משתמשי דמו" toggle. Visible demos are labelled; manual debt
+and one-off charge actions remain available only for the dedicated billing-QA
+profile. Subscription history without a current User is omitted from the
+user-facing list, preventing old demo-reset subscriptions from rendering as
+nameless rows; no billing history was deleted. Integration `3efbc98f` passed
+21 focused backend tests, the final 14-test service rerun after the orphan
+fixture correction, 15 focused frontend tests, both production builds and
+`git diff --check`. Main's required local ports remain frontend 4200, backend
+3000 and API `http://localhost:3000/`, with no process override. No schema,
+production-data, accounting or provider change was made. Production deployment
+remains an operator action; generic-table floating action borders are unchanged.
+
 ## KT-126 Cloud Build Dockerfile compatibility — 2026-11-23
 
 The production source build stopped safely before creating a Cloud Run

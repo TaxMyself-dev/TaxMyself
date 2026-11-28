@@ -54,6 +54,11 @@ and `tx_only` rows and replaces the former overlay review dialog.
   exempt state so switching business cannot retain the previous layout.
 - Professional layout is retained; its transaction actions allow setting and
   clearing physical evidence because the server approval guard is shared.
+
+
+- Optional server routingNote identifies AI-driven business reassignment in the
+  document-type cell and shared edit details. Preserve it when mapping a loaded
+  document summary; never derive or change business routing in this page.
 Uploaded transaction documents are analyzed asynchronously through the shared queue. The backend revalidates and locks both link targets at completion. Polling must retain the original business context; a late result must not modify a different business's view.
 
 

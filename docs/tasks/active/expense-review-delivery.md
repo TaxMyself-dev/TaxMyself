@@ -1,6 +1,6 @@
 # Expense review delivery
 
-- Status: `APPROVED`
+- Status: `WORKER_COMPLETE`
 - Task manager: current user-directed Codex chat (no delegated workers)
 - Worktree: `C:/Users/harel/Elazar Harel/taxmyself/eharel-branch-1`
 - Branch: `eharel-branch-1`
@@ -38,4 +38,33 @@
   the affected demo subscription fixture. Test doubles emitted the existing
   optional billing-indicator warning; no live database/provider work was run.
 - Shared editor layout: 2 ChromeHeadless tests passed in the preceding UI fix.
-- Integrated frontend tests/builds, integration review and remote verification: pending.
+- Local feature commit: `8e4af963`; explanation files remain unstaged.
+- Combined candidate includes origin/main `941379df`. Conflicts were additive:
+  preserved email routing imports/provenance, both private preview and retry APIs,
+  both sets of topic docs, and both independent cutover append blocks. Reviewed
+  automatic merges in the shared document processor, services and review templates.
+- Nest build passed on the combined tree (exit 0). First attempt failed only with
+  ENOSPC; removed the verified generated frontend/.angular/cache within this
+  worktree (about 5 GB), then rebuilt successfully. No source/user data removed.
+- Combined frontend verification: all 37 focused ChromeHeadless tests passed.
+  The initial isolated run required adding main's email-routing-note spec to the
+  untracked test configuration; no product change was needed.
+- Angular production build passed (exit 0), with existing unused-import,
+  CommonJS and size warnings. The first build exceeded the review stylesheet
+  hard budget by five bytes; moved the identical unitless line-height from both
+  recognition children to their parent, preserving inherited rendering without
+  raising the budget. The rendered table regression passed after that change
+  (1 ChromeHeadless test, exit 0); an earlier typo in the CLI include matched
+  zero tests and is not counted as verification.
+- All four standalone feature SQL files match exactly one occurrence of each
+  statement in the combined cutover SQL. No schema execution during integration.
+- Latest fetch still resolves origin/main to 941379df, identical to MERGE_HEAD.
+- Combined backend verification: 22 Jest suites, 284 tests passed, exit 0
+  (333.213 seconds). Includes all 18 feature suites plus document AI source/link
+  and incoming main's email-routing-transfer/document-retry controller tests.
+- Candidate is verified for delivery. Main currently has only unrelated
+  untracked outputs/keepintax_pricing_features files; their paths, sizes and
+  SHA-256 hashes are recorded in the ignored .local/main-outputs-before.json.
+  No candidate file overlaps outputs/. Under WORKFLOW phase A.3 and AUTHORITY's
+  unresolved-main-changes gate, main fast-forward awaits the user's explicit
+  exception to preserve these artifacts in place. No push or deployment yet.

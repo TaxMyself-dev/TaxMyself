@@ -64,6 +64,14 @@ parent early.
   persisted header, allocation payload and journal flow.
 
 ## Key entities/files
+Gmail recipient extraction extends the same AI response with buyer identity,
+separate from supplier_id. A frozen ROUTING_PENDING decision can move the existing
+file and unedited claim to an owned target business before approval. Destination
+classification uses its own catalog; raw model percentages are not copied across
+businesses. Transfer retries consume the saved result, never another AI call.
+Minimal routingNote is exposed in archive/review/details; full identity audit stays
+in nullable email_routing_json. See ../../../docs/features/gmail-business-routing.md.
+
 Shared analysis queue: inbound AI entry points register durable work in `document-ai/`; only its provider adapter calls `DocumentProcessorService.extract`. `processInboxForUser` performs discovery/dedup/restoration, not AI. Upload/OCR endpoints return job receipts; scoped polling returns completion. Preserve original source policies and do not reintroduce inline AI. See `docs/features/document-ai-shared-queue.md` for prepared schema, capacity measurement and activation boundaries.
 
 - `documents.entity.ts` — `Documents`: issued document header (issuer/recipient details, doc type/number, sums, VAT, dates, parent-doc linkage for credit notes, `journalEntryNumber`/`journalEntryId` FK to bookkeeping). Unique per `(issuerBusinessNumber, docType, docNumber)`. The nullable UNIQUE `billingAttemptId` is reserved for the future atomic billing finalization path; KT-032 registers the provenance FK but does not wire document creation to it yet.
@@ -178,3 +186,16 @@ preference on the server; the cashflow list follows it without a show-excluded t
 Apply docs/features/direct-card-cashflow.sql manually before booting this version.
 The script is also appended to cutover.sql and was applied only to keepintax-dev.
 See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
+
+## Bank transfer instructions
+
+Only transaction invoices and tax invoices allow optional `transferDetails`
+(bank, branch, accountNumber, beneficiary). This is a nullable document snapshot,
+separate from received payments; it never affects accounting or payment totals.
+The four fields are always visible on supported document forms. They must be all
+blank or all complete; blank forms send null and omit the PDF section. Text
+preserves leading zeros. Drafts
+and pending-allocation finalization retain the snapshot. Business/type/reset
+changes clear the frontend form. PDF output escapes values and isolates account
+and branch identifiers LTR. Apply the additive nullable JSON column SQL before
+boot/deployment; see `docs/features/document-bank-details.md` from repository root.

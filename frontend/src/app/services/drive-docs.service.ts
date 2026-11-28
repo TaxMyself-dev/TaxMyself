@@ -1,3 +1,4 @@
+import { DocumentRetrySummary } from './document-retry';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { Observable, switchMap } from 'rxjs';
@@ -81,6 +82,9 @@ export type ArchiveDocumentClassification =
  *  document. `id` is scoped per `itemType` (an ExtractedDocument.id and an
  *  Expense/SlimTransaction ids can collide) — key rows by `${itemType}-${id}`. */
 export interface ArchivedItem {
+  canRetryProcessing?: boolean;
+  processingBlocked?: boolean;
+  routingNote?: string | null;
   protectedDocumentId?: number;
   originalDriveFileId?: string;
   canUploadOpenCopy?: boolean;
@@ -146,6 +150,11 @@ export class DriveDocsService {
       headers: new HttpHeaders({ businessnumber: businessNumber }),
       responseType: 'blob',
     });
+  }
+
+  retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
+    return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
+      {headers:new HttpHeaders({businessnumber:businessNumber})});
   }
 
   replaceProtectedPdf(documentId: number, businessNumber: string, file: File, key: string, confirmed: boolean): Observable<any> {

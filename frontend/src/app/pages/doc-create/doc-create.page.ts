@@ -1,6 +1,6 @@
 import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
 import { Component, computed, inject, OnDestroy, OnInit, signal } from '@angular/core';
-import { FormBuilder, FormControl, FormGroup, Validators } from '@angular/forms';
+import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
@@ -22,6 +22,12 @@ import { bankOptionsList, DocCreateFields, DocTypeDefaultStart, DocTypeDisplayNa
 import { DocCreateBuilderService } from './doc-create-builder.service';
 import { IClient, IDocCreateFieldData, SectionKeysEnum } from './doc-create.interface';
 import { DocCreateService } from './doc-create.service';
+
+function allOrNoTransferDetails(control: AbstractControl): ValidationErrors | null {
+  const values = Object.values(control.value as Record<string, string | null>);
+  const filled = values.filter(value => !!value?.trim()).length;
+  return filled === 0 || filled === values.length ? null : { incompleteTransferDetails: true };
+}
 
 interface DocPayload {
   docData: any[];
@@ -115,6 +121,39 @@ export class DocCreatePage implements OnInit, OnDestroy {
   businessOptions = this.gs.businessSelectItems;
   BusinessStatus = BusinessStatus;
   businessStatus: BusinessStatus = BusinessStatus.SINGLE_BUSINESS;
+
+  readonly transferDetailsValid = signal(true);
+  readonly supportsTransferDetails = computed(() =>
+    this.fileSelected() === DocumentType.TRANSACTION_INVOICE || this.fileSelected() === DocumentType.TAX_INVOICE);
+  readonly transferDetailsFields = [
+    { key: 'bank', label: 'בנק' }, { key: 'branch', label: 'סניף' },
+    { key: 'accountNumber', label: 'מספר חשבון' }, { key: 'beneficiary', label: 'שם המוטב' },
+  ];
+  readonly transferDetailsForm = new FormGroup({
+    bank: new FormControl('', [Validators.maxLength(100)]),
+    branch: new FormControl('', [Validators.maxLength(20)]),
+    accountNumber: new FormControl('', [Validators.maxLength(40)]),
+    beneficiary: new FormControl('', [Validators.maxLength(100)]),
+  }, { validators: allOrNoTransferDetails });
+
+  resetTransferDetails(): void {
+    this.transferDetailsForm.reset();
+  }
+
+  restoreTransferDetails(details: any): void {
+    this.resetTransferDetails();
+    if (this.supportsTransferDetails() && details) {
+      this.transferDetailsForm.patchValue(details);
+    }
+  }
+
+  private collectTransferDetails(): Record<string, string> | null {
+    if (!this.supportsTransferDetails()) return null;
+    const details = Object.fromEntries(Object.entries(this.transferDetailsForm.getRawValue())
+      .map(([key, value]) => [key, (value ?? '').trim()]));
+    if (this.transferDetailsForm.invalid) throw new Error('Incomplete transfer details');
+    return Object.values(details).some(value => !!value) ? details : null;
+  }
 
   paymentsDetailsForm: FormGroup;
   myForm: FormGroup;
@@ -302,6 +341,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
 
   createDocIsValid = computed(() => {
     return (
+      (!this.supportsTransferDetails() || this.transferDetailsValid()) &&
       this.generalFormIsValidSignal() &&
       this.userFormIsValidSignal() &&
       this.lineItemsDraft().length > 0 &&
@@ -324,6 +364,8 @@ export class DocCreatePage implements OnInit, OnDestroy {
 
   constructor(private authService: AuthService, private fileService: FilesService, private genericService: GenericService, private router: Router, public docCreateService: DocCreateService, private formBuilder: FormBuilder, private docCreateBuilderService: DocCreateBuilderService, private dialogService: DialogService) {
 
+
+    this.transferDetailsForm.statusChanges.subscribe(() => this.transferDetailsValid.set(this.transferDetailsForm.valid));
 
     this.initialIndexForm = this.formBuilder.group({
       initialIndex: new FormControl(
@@ -495,6 +537,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
 
 
   setSelectedBusiness(business: Business): void {
+    if (this.selectedBusinessNumber !== business.businessNumber) this.resetTransferDetails();
     this.selectedBusinessNumber = business.businessNumber;
     this.selectedBusinessName = business.businessName;
     this.selectedBusinessAddress = business.businessAddress;
@@ -543,6 +586,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
 
     this.requestAllocationVoluntarily.set(false);
     this.isDocWithPayments.set(event === DocumentType.RECEIPT || event === DocumentType.TAX_INVOICE_RECEIPT);
+    if (this.fileSelected() !== event) this.resetTransferDetails();
     this.fileSelected.set(event);
     this.HebrewNameFileSelected = this.getHebrewNameDoc(this.fileSelected());
     this.handleDocIndexes(this.fileSelected());
@@ -593,6 +637,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
         this.onSelectedDoc(event);
         break;
       case 'businessNumber':
+        this.resetTransferDetails();
         this.requestAllocationVoluntarily.set(false);
         this.generalDetailsForm.get('docType')?.setValue(""); //To enable switching between businesses and selecting the same document
         this.isFileSelected.set(false);
@@ -862,6 +907,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
   }
 
   private resetDocFormsAndDrafts(): void {
+    this.resetTransferDetails();
     this.generalDetailsForm.reset({
       [DocCreateFields.DOC_VAT_RATE]: 18,
       [FieldsCreateDocValue.DOC_DATE]: new Date(),
@@ -1005,6 +1051,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
       generalDocIndex,
       issuerBusinessNumber,
       docDescription,
+      transferDetails: this.collectTransferDetails(),
       docDate,
       allocationNum,
       docSubtitle,
@@ -2676,6 +2723,7 @@ export class DocCreatePage implements OnInit, OnDestroy {
 
               console.log('Patching generalDetailsForm with:', generalFormValues);
               this.generalDetailsForm.patchValue(generalFormValues);
+              this.restoreTransferDetails(docData.transferDetails);
 
               // Restore user details using correct field names from enum
               const recipientAddress = docData.recipientStreet
