@@ -4,7 +4,7 @@ Status: VERIFIED — local feature complete; integration not authorized
 Base: 1b5b77713bb765223f1c3614d408eddb9464fe26 (verified local main; origin/main is an ancestor).
 Worktree: C:/Users/user/Keepintax/TaxMyself-email-admin-history
 
-Acceptance: Owner initial/manual date windows start January 1 of the current Israel calendar year. Admin can list a selected client’s Gmail/Outlook mailboxes and pull a selected mailbox from any valid historical date through today. Authentication and real-actor admin authorization are mandatory; mailbox ownership is verified against the explicit client. Historical pulls preserve initial-import and nightly cursors. No live mailbox/DB calls, schema changes, main integration or push.
+Acceptance: Owner initial/manual date windows start January 1 of the current Israel calendar year. Admin can list a selected client’s Gmail/Outlook mailboxes and pull selected mailboxes from any valid historical date through today. Authentication and real-actor admin authorization are mandatory; mailbox ownership is verified against the explicit client. Historical pulls preserve initial-import and nightly cursors. No live mailbox/DB calls, schema changes, main integration or push.
 
 Verification: focused backend service/controller and frontend dashboard tests, Nest build and Angular production build. Review full diff and whitespace. No external provider contract or environment changes required.
 
@@ -22,3 +22,10 @@ Verification evidence (candidate based on 1b5b7771):
 - Main integration and any push remain pending the user's separate explicit approvals. Main was left clean at 1b5b7771. The feature worktree is attached to this chat.
 
 - Final Angular production build: `npm run build -- --configuration production`, exit 0, hash 194960d4691c1b26, 41.165 seconds. This final build ran after all executable/UI refinements. The earlier cold build also passed (270.896 seconds) but is not used as final-source evidence. Warnings: unused InboundEmailComponent import, size budgets in unchanged styles/initial bundle, and CommonJS dependencies; no compilation errors. Full final output is saved outside Git in the chat workspace output/email-admin-history-final-frontend.log.
+
+## Connected mailbox checkboxes follow-up
+
+User requested the same checkbox-list interaction as the owner import popup, hiding disconnected accounts and adding Select all / Clear selection. Reused existing PrimeNG checkboxes and application text buttons; no shared-control or backend changes. Connected running accounts remain visible and disabled. The existing individually authorized endpoint is called for every selected mailbox; per-mailbox failures are retained as the selection for retry, while successful starts are removed.
+
+Base: cca4b721. Frontend component-behavior tier. Focused command unchanged: `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.email-admin-history.spec.json --include=src/app/shared/clients-dashboard/clients-dashboard.component.spec.ts --karma-config=karma.email-document-links.conf.js`: exit 0, 9 tests passed. Coverage includes disconnected-account filtering, select all/clear/individual toggles, zero selection, invalid dates, multi-mailbox starts, partial failure, and retrying only failures. Previous backend 48-test and Nest-build evidence is reused because backend inputs did not change. No live account calls or browser end-to-end checks were performed.
+- Follow-up final verification: `npm run build -- --configuration production` exited 0. The build retained the previously observed unused-import, size-budget and CommonJS warnings; no compilation errors. Logs: chat workspace output/email-admin-checkboxes-tests.log and output/email-admin-checkboxes-build.log. `git diff --check` passed. No main integration or push.

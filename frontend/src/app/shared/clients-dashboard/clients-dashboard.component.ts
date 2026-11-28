@@ -9,7 +9,7 @@ import { AdminBillingService, AdminSubscription } from 'src/app/services/admin-b
 import { FeezbackService, AdminAccountsAndCardsResponse, AdminPullSourceResult } from 'src/app/services/feezback.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { ClientPanelService } from 'src/app/services/clients-panel.service';
-import { catchError, EMPTY, finalize, forkJoin, of } from 'rxjs';
+import { catchError, EMPTY, finalize, forkJoin, map, of } from 'rxjs';
 import { IColumnDataTable, IRowDataTable, ITableRowAction } from 'src/app/shared/interface';
 import { FormTypes, ICellRenderer } from 'src/app/shared/enums';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -40,24 +40,36 @@ export class ClientsDashboardComponent implements OnInit {
   emailBusy = signal(false);
   emailError = signal('');
   emailAccounts = signal<AdminEmailAccount[]>([]);
+  selectedEmailIds = signal<number[]>([]);
   emailMaxDate: Date | null = null;
   emailForm = new FormGroup({
-    integrationId: new FormControl<number | null>(null, Validators.required),
     fromDate: new FormControl<Date | null>(null, Validators.required),
     toDate: new FormControl<Date | null>(null, Validators.required),
   });
-  emailOptions = computed(() => this.emailAccounts().filter(a => a.connected && a.lastSyncStatus !== 'RUNNING').map(a => ({ value: a.id,
-    name: `${a.accountEmail || 'תיבת מייל'} (${a.provider === 'MICROSOFT' ? 'Outlook' : 'Gmail'})${!a.connected ? ' — נדרש חיבור מחדש' : a.lastSyncStatus === 'RUNNING' ? ' — משיכה מתבצעת' : ''}`,
-  })));
+  selectableEmailAccounts = computed(() => this.emailAccounts().filter(a => a.lastSyncStatus !== 'RUNNING'));
+
+  selectAllEmailAccounts(): void {
+    if (!this.emailBusy()) this.selectedEmailIds.set(this.selectableEmailAccounts().map(a => a.id));
+  }
+
+  clearEmailSelection(): void {
+    if (!this.emailBusy()) this.selectedEmailIds.set([]);
+  }
+
+  toggleEmailAccount(account: AdminEmailAccount): void {
+    if (this.emailBusy() || !account.connected || account.lastSyncStatus === 'RUNNING') return;
+    this.selectedEmailIds.update(ids => ids.includes(account.id) ? ids.filter(id => id !== account.id) : [...ids, account.id]);
+  }
 
   openEmailDialog(row: IRowDataTable): void {
     const client = { firebaseId: String(row['firebaseId']), name: String(row['fullName'] || row['email'] || '') };
+    this.selectedEmailIds.set([]);
     this.emailClient.set(client); this.emailAccounts.set([]); this.emailError.set('');
     this.emailForm.reset(); this.emailMaxDate = null; this.emailLoading.set(true);
     this.adminPanelService.getEmailAccounts(client.firebaseId).subscribe({
       next: result => {
         if (this.emailClient() !== client) return;
-        this.emailAccounts.set(result.accounts);
+        this.emailAccounts.set(result.accounts.filter(a => a.connected));
         this.emailMaxDate = new Date(`${result.maxToDate}T12:00:00`);
         this.emailForm.patchValue({ toDate: this.emailMaxDate });
         this.emailLoading.set(false);
@@ -68,19 +80,26 @@ export class ClientsDashboardComponent implements OnInit {
 
   pullEmailHistory(): void {
     if (this.emailBusy() || this.emailLoading() || !this.emailClient() || this.emailForm.invalid) return;
-    const { integrationId, fromDate, toDate } = this.emailForm.getRawValue();
-    const account = this.emailAccounts().find(a => a.id === integrationId);
-    if (!account?.connected || account.lastSyncStatus === 'RUNNING') return;
+    const { fromDate, toDate } = this.emailForm.getRawValue();
+    const ids = [...new Set(this.selectedEmailIds())];
+    if (!ids.length || ids.some(id => !this.selectableEmailAccounts().some(a => a.id === id))) return;
     if (!(fromDate instanceof Date) || !(toDate instanceof Date) || !Number.isFinite(fromDate.getTime()) || !Number.isFinite(toDate.getTime()) || fromDate > toDate || toDate > this.emailMaxDate) {
       this.emailError.set('יש לבחור טווח תאריכים תקין שאינו בעתיד.'); return;
     }
     const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     this.emailBusy.set(true); this.emailError.set('');
-    this.adminPanelService.importEmailHistory(this.emailClient().firebaseId, integrationId, iso(fromDate), iso(toDate))
-      .pipe(finalize(() => this.emailBusy.set(false))).subscribe({
-        next: () => { this.messageService.add({ severity: 'success', summary: 'משיכת מסמכים', detail: 'המשיכה התחילה ותמשיך ברקע.' }); this.emailClient.set(null); },
-        error: err => this.emailError.set(err.status === 409 ? 'כבר מתבצעת משיכה מהתיבה. נסו שוב לאחר סיומה.' : 'לא ניתן להתחיל משיכה. בדקו את החיבור והתאריכים ונסו שוב.'),
-      });
+    const client = this.emailClient();
+    forkJoin(ids.map(id => this.adminPanelService.importEmailHistory(client.firebaseId, id, iso(fromDate), iso(toDate)).pipe(
+      map(() => ({ id, started: true })),
+      catchError(() => of({ id, started: false })),
+    ))).pipe(finalize(() => this.emailBusy.set(false))).subscribe(results => {
+      const started = results.filter(result => result.started);
+      const failed = results.filter(result => !result.started);
+      if (started.length) this.messageService.add({ severity: 'success', summary: 'משיכת מסמכים', detail: `המשיכה התחילה מ־${started.length} תיבות ותמשיך ברקע.` });
+      this.selectedEmailIds.set(failed.map(result => result.id));
+      if (failed.length) this.emailError.set(`לא ניתן להתחיל משיכה מ־${failed.length} תיבות. התיבות שנכשלו נשארו מסומנות לניסיון חוזר.`);
+      else this.emailClient.set(null);
+    });
   }
 
   isLoading = signal<boolean>(false);

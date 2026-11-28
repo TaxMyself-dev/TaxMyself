@@ -79,26 +79,57 @@ describe('Admin email history', () => {
     component = new ClientsDashboardComponent(api,{} as any,{} as any,{add:jasmine.createSpy()} as any,{} as any,{} as any,{} as any,{} as any);
     component.openEmailDialog({firebaseId:'client',fullName:'Client'} as any);
   });
-  it('lists the client mailboxes and disables disconnected choices', () => {
+  it('hides disconnected mailboxes', () => {
     expect(api.getEmailAccounts).toHaveBeenCalledWith('client');
-    expect(component.emailAccounts().length).toBe(2);
-    expect(component.emailOptions().map(x=>x.value)).toEqual([7]);
+    expect(component.emailAccounts().map(x=>x.id)).toEqual([7]);
   });
   it('sends only the selected mailbox and permits a historical date', () => {
-    component.emailForm.setValue({integrationId:7,fromDate:new Date(1999,0,1),toDate:new Date(2026,10,28)});
+    component.emailForm.setValue({fromDate:new Date(1999,0,1),toDate:new Date(2026,10,28)});
+    component.selectAllEmailAccounts();
     component.pullEmailHistory();
     expect(api.importEmailHistory).toHaveBeenCalledWith('client',7,'1999-01-01','2026-11-28');
     expect(component.emailClient()).toBeNull();
   });
-  it('rejects reversed/future ranges and unavailable mailbox selections', () => {
-    for (const values of [ {integrationId:7,fromDate:new Date(2026,1,1),toDate:new Date(2026,0,1)}, {integrationId:7,fromDate:new Date(1999,0,1),toDate:new Date(2026,11,1)}, {integrationId:8,fromDate:new Date(1999,0,1),toDate:new Date(2026,0,1)} ]) {
-      component.emailForm.setValue(values); component.pullEmailHistory();
+  it('rejects reversed and future ranges', () => {
+    for (const values of [ {fromDate:new Date(2026,1,1),toDate:new Date(2026,0,1)}, {fromDate:new Date(1999,0,1),toDate:new Date(2026,11,1)} ]) {
+      component.emailForm.setValue(values); component.selectAllEmailAccounts(); component.pullEmailHistory();
     }
     expect(api.importEmailHistory).not.toHaveBeenCalled();
   });
   it('keeps the form open with an error after a failed request', () => {
     api.importEmailHistory.and.returnValue(throwError(()=>({status:409})));
-    component.emailForm.setValue({integrationId:7,fromDate:new Date(1999,0,1),toDate:new Date(2026,0,1)});
+    component.emailForm.setValue({fromDate:new Date(1999,0,1),toDate:new Date(2026,0,1)});
+    component.selectAllEmailAccounts();
     component.pullEmailHistory(); expect(component.emailError()).toBeTruthy(); expect(component.emailBusy()).toBeFalse(); expect(component.emailClient()).not.toBeNull();
+  });
+});
+
+describe('Admin email multi-selection', () => {
+  let component: ClientsDashboardComponent, api: any;
+  beforeEach(() => {
+    api = { getEmailAccounts: jasmine.createSpy().and.returnValue(of({maxToDate:'2026-11-28',accounts:[
+      {id:7,accountEmail:'a@example.com',connected:true,lastSyncStatus:null},
+      {id:8,accountEmail:'b@example.com',connected:true,lastSyncStatus:null},
+      {id:9,connected:false}, {id:10,connected:true,lastSyncStatus:'RUNNING'},
+    ]})), importEmailHistory: jasmine.createSpy().and.returnValue(of({started:true})) };
+    component = new ClientsDashboardComponent(api,{} as any,{} as any,{add:jasmine.createSpy()} as any,{} as any,{} as any,{} as any,{} as any);
+    component.openEmailDialog({firebaseId:'client'} as any);
+    component.emailForm.setValue({fromDate:new Date(1999,0,1),toDate:new Date(2026,0,1)});
+  });
+  it('supports select all, clear and individual toggles while hiding disconnected accounts', () => {
+    expect(component.emailAccounts().map(a=>a.id)).toEqual([7,8,10]);
+    component.selectAllEmailAccounts(); expect(component.selectedEmailIds()).toEqual([7,8]);
+    component.toggleEmailAccount(component.emailAccounts()[0]); expect(component.selectedEmailIds()).toEqual([8]);
+    component.clearEmailSelection(); expect(component.selectedEmailIds()).toEqual([]);
+    component.pullEmailHistory(); expect(api.importEmailHistory).not.toHaveBeenCalled();
+  });
+  it('starts every selected mailbox and keeps only failures selected for retry', () => {
+    api.importEmailHistory.and.callFake((_client: string,id: number)=>id===8?throwError(()=>({status:409})):of({started:true}));
+    component.selectAllEmailAccounts(); component.pullEmailHistory();
+    expect(api.importEmailHistory.calls.allArgs().map(args=>args[1])).toEqual([7,8]);
+    expect(component.selectedEmailIds()).toEqual([8]); expect(component.emailClient()).not.toBeNull(); expect(component.emailError()).toBeTruthy();
+    api.importEmailHistory.calls.reset(); api.importEmailHistory.and.returnValue(of({started:true}));
+    component.pullEmailHistory(); expect(api.importEmailHistory.calls.allArgs().map(args=>args[1])).toEqual([8]);
+    expect(component.emailClient()).toBeNull();
   });
 });
