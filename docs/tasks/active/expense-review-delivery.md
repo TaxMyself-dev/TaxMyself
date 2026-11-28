@@ -1,6 +1,6 @@
 # Expense review delivery
 
-- Status: `WORKER_COMPLETE`
+- Status: `PUSHED`
 - Task manager: current user-directed Codex chat (no delegated workers)
 - Worktree: `C:/Users/harel/Elazar Harel/taxmyself/eharel-branch-1`
 - Branch: `eharel-branch-1`
@@ -65,6 +65,14 @@
 - Candidate is verified for delivery. Main currently has only unrelated
   untracked outputs/keepintax_pricing_features files; their paths, sizes and
   SHA-256 hashes are recorded in the ignored .local/main-outputs-before.json.
-  No candidate file overlaps outputs/. Under WORKFLOW phase A.3 and AUTHORITY's
-  unresolved-main-changes gate, main fast-forward awaits the user's explicit
-  exception to preserve these artifacts in place. No push or deployment yet.
+  No candidate file overlaps outputs/. The user explicitly approved the
+  WORKFLOW phase A.3 / AUTHORITY exception to keep these artifacts in place.
+- Delivery commit a7ebfc4a was fast-forwarded into main and pushed atomically
+  with codex/integration-expense-review. All five pricing artifact SHA-256 hashes
+  and sizes still match the baseline. The explanatory HTML, architecture README
+  edits and local/build artifacts remain excluded in the feature worktree.
+- Immediately before delivery, main launchers again resolved frontend 4200,
+  backend 3000, API http://localhost:3000/, synchronize false. Remote main was
+  still 941379df before the fast-forward. No production deployment or DB work.
+- Preserve this feature worktree: it contains the user's excluded explanation
+  files and local launch/build artifacts, so worker cleanup is inapplicable.
