@@ -1,5 +1,6 @@
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
+import { UsersModule } from '../users/users.module';
 import { Module } from '@nestjs/common';
 import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -42,6 +43,7 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
  */
 @Module({
   imports: [
+    UsersModule,
     ProtectedPdfModule,
     EmailIntakeModule,
     TypeOrmModule.forFeature([

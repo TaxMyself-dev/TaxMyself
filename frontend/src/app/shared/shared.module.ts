@@ -40,6 +40,7 @@ import { ToastComponent } from './toast/toast.component';
 import { PopupMessageComponent } from './popup-message/popup-message.component';
 import { ButtonComponent } from '../components/button/button.component';
 import { FilterTabComponent } from '../components/filter-tab/filter-tab.component';
+import { InputDateComponent } from '../components/input-date/input-date.component';
 import { InputSelectComponent } from '../components/input-select/input-select.component';
 // import { ButtonComponentIonic } from '../shared/button/button.component';
 import {InputTextComponent} from '../components/input-text/input-text.component';
@@ -68,6 +69,7 @@ import { SelectModule } from 'primeng/select';
     ButtonComponent,
     FilterTabComponent,
     InputSelectComponent,
+    InputDateComponent,
     InputTextComponent,
     DateFormatPipe,
     GenericTableComponent,

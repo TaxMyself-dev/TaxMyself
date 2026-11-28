@@ -54,7 +54,7 @@ was explicitly authorized/applied to keepintax-dev on 2026-11-23; not production
 
 ## Manual Gmail pull date range
 
-The manual pull dialog requires from/to dates shared by selected accounts. Server validation and inclusive-end query construction reuse GmailSyncService initial-import rules (Jan 1 previous year through today in Israel). The API retains its no-date 90-day fallback for existing clients; partial date ranges or combining dates with q are rejected. Initial-import completion and nightly cursor are unchanged.
+The manual pull dialog requires from/to dates shared by selected accounts. Server validation and inclusive-end query construction reuse GmailSyncService initial-import rules (Jan 1 current year through today in Israel). The API retains its no-date 90-day fallback for existing clients; partial date ranges or combining dates with q are rejected. Initial-import completion and nightly cursor are unchanged.
 
 
 ## Outlook through Composio
@@ -65,3 +65,7 @@ Read tools are allowlisted separately per toolkit. The persisted provider select
 reader; date windows, durable runs, owner restrictions and content-hash dedup are shared.
 Historical GMAIL source/metadata names identify this shared email pipeline internally.
 See `docs/features/outlook-email.md` for configuration and the verified DEV-only schema and pending live OAuth verification.
+
+## Admin historical email import
+
+Explicit admin routes GET admin/users/:firebaseId/email-accounts and POST admin/users/:firebaseId/email-import require FirebaseAuthGuard followed by AdminGuard (real actor). They are the narrow exception to owner-only mailbox actions: list safe mailbox metadata and start a selected owned active mailbox scan. Valid historical dates have no current-year lower bound; future and reversed/invalid ranges remain rejected. The run is MANUAL and never changes initial completion or nightly cursors. Gmail and Outlook are supported. Settings owner routes remain owner-only.

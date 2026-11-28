@@ -106,3 +106,23 @@ describe('Manual Gmail date range', () => {
     expect(runs.startManual).toHaveBeenCalledWith('owner',[1],{businessNumber:undefined,query:undefined});
   });
 });
+
+describe('Explicit admin mailbox operations', () => {
+  it('requires Firebase authentication and real actor admin authorization on both routes', async () => {
+    const { GUARDS_METADATA } = await import('@nestjs/common/constants');
+    const { FirebaseAuthGuard } = await import('../guards/firebase-auth.guard');
+    const { AdminGuard } = await import('../guards/admin.guard');
+    for (const method of ['adminEmailAccounts','adminEmailImport']) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, IntegrationsController.prototype[method])).toEqual([FirebaseAuthGuard,AdminGuard]);
+    }
+  });
+  it('lists only safe mailbox fields and passes the explicit client to the import service', async () => {
+    const sync: any = {getSyncStatus:jest.fn().mockResolvedValue({maxToDate:'2026-11-28',accounts:[{id:7,accountEmail:'a@example.com',provider:'GOOGLE',connected:true,remoteDisconnectPending:false,lastSyncStatus:null,secret:'hidden'}]}), startAdminImport:jest.fn()};
+    const controller = new IntegrationsController({} as any,{} as any,{} as any,{} as any,sync);
+    const response = await controller.adminEmailAccounts('client');
+    expect(sync.getSyncStatus).toHaveBeenCalledWith('client');
+    expect(response.accounts[0]).not.toHaveProperty('secret');
+    await controller.adminEmailImport('client',{integrationId:7,fromDate:'1999-01-01',toDate:'2026-11-28'});
+    expect(sync.startAdminImport).toHaveBeenCalledWith('client',7,'1999-01-01','2026-11-28');
+  });
+});

@@ -1,4 +1,30 @@
 <div class="clients-dashboard">
+  <p-dialog [header]="'משיכת מסמכים מהמייל — ' + (emailClient()?.name || '')" [visible]="emailClient() !== null"
+    (visibleChange)="!$event && !emailBusy() && emailClient.set(null)" [closable]="!emailBusy()" [closeOnEscape]="!emailBusy()"
+    [modal]="true" [style]="{width: '36rem', maxWidth: '95vw'}" [rtl]="true">
+    <div class="email-history-form">
+      @if (emailLoading()) { <p role="status">טוען תיבות מייל...</p> }
+      @else if (!emailError() && !emailAccounts().length) { <p>ללקוח אין תיבות מייל מחוברות.</p> }
+      @if (emailAccounts().length) {
+        <p>בחרו תיבה וטווח תאריכים למשיכה. ניתן לבחור גם תאריך משנים קודמות.</p>
+        <ul aria-label="תיבות המייל של הלקוח">
+          @for (account of emailAccounts(); track account.id) {
+            <li>{{ account.accountEmail || 'תיבת מייל' }} ({{ account.provider === 'MICROSOFT' ? 'Outlook' : 'Gmail' }}) — {{ !account.connected ? 'נדרש חיבור מחדש' : account.lastSyncStatus === 'RUNNING' ? 'משיכה מתבצעת' : 'מחוברת' }}</li>
+          }
+        </ul>
+        @if (!emailOptions().length) { <p>אין תיבות זמינות למשיכה כעת.</p> }
+        <app-input-select [parentForm]="emailForm" controlName="integrationId" [items]="emailOptions()"
+          labelText="תיבת מייל" placeholder="בחרו תיבה" [size]="inputsSize.AUTO" [disabled]="emailBusy()"></app-input-select>
+        <app-input-date [parentForm]="emailForm" controlName="fromDate" labelText="מתאריך" [maxDate]="emailMaxDate" [size]="inputsSize.AUTO" [disabled]="emailBusy()"></app-input-date>
+        <app-input-date [parentForm]="emailForm" controlName="toDate" labelText="עד תאריך" [maxDate]="emailMaxDate" [size]="inputsSize.AUTO" [disabled]="emailBusy()"></app-input-date>
+      }
+      @if (emailError()) { <p role="alert">{{ emailError() }}</p> }
+    </div>
+    <ng-template pTemplate="footer">
+      <app-p-button buttonText="התחל משיכה" [buttonColor]="ButtonColor.BLACK" [isLoading]="emailBusy()"
+        [disabled]="emailLoading() || emailBusy() || emailForm.invalid || !emailAccounts().length" (onButtonClicked)="pullEmailHistory()"></app-p-button>
+    </ng-template>
+  </p-dialog>
   <p-dialog [header]="'בנקאות פתוחה — ' + (bankingClient()?.name || '')" [visible]="bankingClient() !== null"
     (visibleChange)="!$event && !bankingBusy() && bankingClient.set(null)" [closable]="!bankingBusy()" [closeOnEscape]="!bankingBusy()" [modal]="true" [style]="{width: '48rem', maxWidth: '95vw'}">
     @if (bankingClient(); as client) {

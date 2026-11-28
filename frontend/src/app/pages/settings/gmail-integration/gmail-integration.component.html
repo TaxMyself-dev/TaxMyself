@@ -301,7 +301,7 @@
   [contentStyle]="{ 'max-height': '60vh', 'overflow-y': 'auto' }"
   (onHide)="importDialogVisible.set(false)">
   <div class="gmail-import-dialog">
-    <p class="gmail-import-description">בחר טווח תאריכים ואת חשבונות המייל שמהם יימשכו המסמכים. ניתן לבחור מתחילת השנה הקודמת ועד היום.</p>
+    <p class="gmail-import-description">בחר טווח תאריכים ואת חשבונות המייל שמהם יימשכו המסמכים. ניתן לבחור מתחילת השנה הנוכחית ועד היום.</p>
     <div class="gmail-date-range">
       <div class="gmail-date-field">
         <app-input-date [parentForm]="manualImportForm" [controlName]="'fromDate'"
@@ -317,7 +317,7 @@
       </div>
     </div>
     @if (manualImportForm.controls.fromDate.value && manualImportForm.controls.toDate.value && !manualRangeValid() && !importing()) {
-      <p class="gmail-muted" role="alert">יש לבחור טווח תקין מתחילת השנה הקודמת ועד היום, כשהתאריך הראשון אינו מאוחר מהאחרון.</p>
+      <p class="gmail-muted" role="alert">יש לבחור טווח תקין מתחילת השנה הנוכחית ועד היום, כשהתאריך הראשון אינו מאוחר מהאחרון.</p>
     }
 
     @if (selectableAccounts().length === 0) {

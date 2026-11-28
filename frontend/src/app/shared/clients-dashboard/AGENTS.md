@@ -37,3 +37,7 @@ cache is left untouched. Navigation still waits for
 - Backend: billing (subscription status via `AdminBillingService`), feezback (accounts/cards/pull/refresh), google-drive (Drive OCR sync), users
 - Frontend pages: admin-panel (embeds `<app-clients-dashboard>`), my-account (navigation target of enter-as-user)
 - Frontend shared: admin-billing (shares `AdminBillingService`), demo-data (shares the enter-as-user pattern)
+
+## Historical email pull
+
+The envelope row action lists the selected client’s Gmail/Outlook mailboxes and lets an admin select one available mailbox with from/to dates. There is no historical lower bound; toDate defaults to today in Israel returned by the server. Expired or running mailboxes remain visible but are excluded from selection. A successful request reports queued/background work, not completed import. The explicit admin API preserves initial/nightly cursors and uses normal routing/dedup. No view-as switch is needed.

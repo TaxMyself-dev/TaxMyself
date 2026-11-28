@@ -1,3 +1,6 @@
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { AdminEmailAccount } from 'src/app/services/admin-panel.service';
+import { inputsSize } from 'src/app/shared/enums';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, OnInit, computed, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -31,6 +34,55 @@ interface AdminSourceRow {
   standalone: false
 })
 export class ClientsDashboardComponent implements OnInit {
+  readonly inputsSize = inputsSize;
+  emailClient = signal<{ firebaseId: string; name: string } | null>(null);
+  emailLoading = signal(false);
+  emailBusy = signal(false);
+  emailError = signal('');
+  emailAccounts = signal<AdminEmailAccount[]>([]);
+  emailMaxDate: Date | null = null;
+  emailForm = new FormGroup({
+    integrationId: new FormControl<number | null>(null, Validators.required),
+    fromDate: new FormControl<Date | null>(null, Validators.required),
+    toDate: new FormControl<Date | null>(null, Validators.required),
+  });
+  emailOptions = computed(() => this.emailAccounts().filter(a => a.connected && a.lastSyncStatus !== 'RUNNING').map(a => ({ value: a.id,
+    name: `${a.accountEmail || 'תיבת מייל'} (${a.provider === 'MICROSOFT' ? 'Outlook' : 'Gmail'})${!a.connected ? ' — נדרש חיבור מחדש' : a.lastSyncStatus === 'RUNNING' ? ' — משיכה מתבצעת' : ''}`,
+  })));
+
+  openEmailDialog(row: IRowDataTable): void {
+    const client = { firebaseId: String(row['firebaseId']), name: String(row['fullName'] || row['email'] || '') };
+    this.emailClient.set(client); this.emailAccounts.set([]); this.emailError.set('');
+    this.emailForm.reset(); this.emailMaxDate = null; this.emailLoading.set(true);
+    this.adminPanelService.getEmailAccounts(client.firebaseId).subscribe({
+      next: result => {
+        if (this.emailClient() !== client) return;
+        this.emailAccounts.set(result.accounts);
+        this.emailMaxDate = new Date(`${result.maxToDate}T12:00:00`);
+        this.emailForm.patchValue({ toDate: this.emailMaxDate });
+        this.emailLoading.set(false);
+      },
+      error: () => { if (this.emailClient() === client) { this.emailLoading.set(false); this.emailError.set('לא ניתן לטעון את תיבות המייל. נסו שוב.'); } },
+    });
+  }
+
+  pullEmailHistory(): void {
+    if (this.emailBusy() || this.emailLoading() || !this.emailClient() || this.emailForm.invalid) return;
+    const { integrationId, fromDate, toDate } = this.emailForm.getRawValue();
+    const account = this.emailAccounts().find(a => a.id === integrationId);
+    if (!account?.connected || account.lastSyncStatus === 'RUNNING') return;
+    if (!(fromDate instanceof Date) || !(toDate instanceof Date) || !Number.isFinite(fromDate.getTime()) || !Number.isFinite(toDate.getTime()) || fromDate > toDate || toDate > this.emailMaxDate) {
+      this.emailError.set('יש לבחור טווח תאריכים תקין שאינו בעתיד.'); return;
+    }
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    this.emailBusy.set(true); this.emailError.set('');
+    this.adminPanelService.importEmailHistory(this.emailClient().firebaseId, integrationId, iso(fromDate), iso(toDate))
+      .pipe(finalize(() => this.emailBusy.set(false))).subscribe({
+        next: () => { this.messageService.add({ severity: 'success', summary: 'משיכת מסמכים', detail: 'המשיכה התחילה ותמשיך ברקע.' }); this.emailClient.set(null); },
+        error: err => this.emailError.set(err.status === 409 ? 'כבר מתבצעת משיכה מהתיבה. נסו שוב לאחר סיומה.' : 'לא ניתן להתחיל משיכה. בדקו את החיבור והתאריכים ונסו שוב.'),
+      });
+  }
+
   isLoading = signal<boolean>(false);
   isClearingCache = signal<boolean>(false);
   users: any[] = [];
@@ -203,6 +255,10 @@ export class ClientsDashboardComponent implements OnInit {
       action: (event: any, row: IRowDataTable) => {
         this.confirmClearCache(row);
       }
+    },
+    {
+      name: 'pullEmailDocs', desktopDisplay: 'icon', icon: 'pi pi-envelope', title: 'משוך מסמכים מהמייל',
+      action: (_event: any, row: IRowDataTable) => this.openEmailDialog(row),
     },
     {
       name: 'pullDriveDocs',
