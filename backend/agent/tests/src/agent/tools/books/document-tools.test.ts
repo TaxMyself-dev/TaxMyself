@@ -1,3 +1,4 @@
+import { validateUIMessages } from "ai";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
@@ -81,4 +82,36 @@ describe("document tools boundaries", () => {
       operationId: agentToolCallKey("chat", "save"),
     });
   });
+});
+
+describe("historical payment tool inputs", () => {
+  it.each(["bit", "ביט"])(
+    "still reads stored %s calls after payment-contract clarification",
+    async (paymentMethod) => {
+      const messages = [
+        {
+          id: "legacy-bit",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-prepareDocumentDraft",
+              toolCallId: "legacy-payment",
+              state: "output-available",
+              input: {
+                businessNumber: "123456789",
+                docType: "RECEIPT",
+                docData: {},
+                linesData: [],
+                paymentData: [{ paymentMethod, appName: "Bit" }],
+              },
+              output: { missing: ["paymentData[0].paymentMethod"], errors: [] },
+            },
+          ],
+        },
+      ];
+      await expect(
+        validateUIMessages({ messages, tools: appAgentTools })
+      ).resolves.toEqual(messages);
+    }
+  );
 });

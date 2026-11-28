@@ -166,3 +166,94 @@ describe('agent draft validation and editor calculations', () => {
     );
   });
 });
+
+describe('payment app serialization for chat drafts', () => {
+  const receipt = (payment: Record<string, unknown>) => ({
+    ...input(DocumentType.RECEIPT),
+    linesData: [
+      { description: 'Service', unitQuantity: 1, sum: 750, vatOpts: 'WITHOUT' },
+    ],
+    paymentData: [{ paymentDate: '2026-11-26', paymentSum: 750, ...payment }],
+  });
+  it.each(['bit', 'Bit', 'ביט'])(
+    'accepts the observed %s payment spelling',
+    (method) => {
+      const result = normalizeAgentDraft(
+        receipt({ paymentMethod: method, appName: 'ביט' }),
+        null,
+        false,
+      );
+      expect(result.readyForReview).toBe(true);
+      expect(result.payload.paymentData[0]).toMatchObject({
+        paymentMethod: 'APP',
+        appName: 'Bit',
+        paymentSum: 750,
+      });
+    },
+  );
+  it.each([
+    ['APP', 'ביט', 'Bit'],
+    ['paybox', undefined, 'PayBox'],
+    ['PepperPay', undefined, 'PepperPay'],
+    [undefined, 'Bit', 'Bit'],
+  ])('normalizes %s with app %s', (method, appName, expected) => {
+    const result = normalizeAgentDraft(
+      receipt({ paymentMethod: method, appName }),
+      null,
+      false,
+    );
+    expect(result.readyForReview).toBe(true);
+    expect(result.payload.paymentData[0]).toMatchObject({
+      paymentMethod: 'APP',
+      appName: expected,
+    });
+  });
+  it.each(['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'CHECK', 'APP'])(
+    'preserves category %s',
+    (paymentMethod) => {
+      const result = normalizeAgentDraft(
+        receipt({
+          paymentMethod,
+          ...(paymentMethod === 'APP' ? { appName: 'Bit' } : {}),
+        }),
+        null,
+        false,
+      );
+      expect(result.readyForReview).toBe(true);
+      expect(result.payload.paymentData[0].paymentMethod).toBe(paymentMethod);
+    },
+  );
+  it('blocks contradictory payment apps', () => {
+    const result = normalizeAgentDraft(
+      receipt({ paymentMethod: 'bit', appName: 'PayBox' }),
+      null,
+      false,
+    );
+    expect(result.errors).toContain('paymentData[0].appName');
+    expect(result.readyForReview).toBe(false);
+  });
+  it('blocks unknown categories and explains the wire contract', () => {
+    const result = normalizeAgentDraft(
+      receipt({ paymentMethod: 'unknown' }),
+      null,
+      false,
+    );
+    expect(result.missing).toContain('paymentData[0].paymentMethod');
+    expect(result.paymentMethodGuidance?.appExample).toEqual({
+      paymentMethod: 'APP',
+      appName: 'Bit',
+    });
+    expect(result.readyForReview).toBe(false);
+  });
+  it('does not fabricate a payment amount or date', () => {
+    const data = receipt({ paymentMethod: 'bit' });
+    data.paymentData = [{ paymentMethod: 'bit' }] as any;
+    const result = normalizeAgentDraft(data, null, false);
+    expect(result.missing).toEqual(
+      expect.arrayContaining([
+        'paymentData[0].paymentSum',
+        'paymentData[0].paymentDate',
+      ]),
+    );
+  });
+});

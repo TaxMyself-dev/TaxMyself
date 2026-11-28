@@ -37,3 +37,9 @@ The model is told why it collects identity before duplicate lookup: an unspecifi
 ## New-draft defaults
 
 When unspecified by the user or conversation, the model supplies today's document date from the current turn's server time in Asia/Jerusalem and quantity 1 for each item. It does not ask to fill/confirm these defaults. Explicit dates and quantities take precedence, and edits preserve existing draft values. This is an instruction/tool-description change, without a fixed conversation sequence or backend validation change. The document-date default does not establish payment receipt or payment date.
+
+## Payment app wire contract
+
+A payment category is CASH, BANK_TRANSFER, CREDIT_CARD, CHECK or APP. Bit uses paymentMethod=APP and appName=Bit, matching the editor. The model-facing property descriptions explain this mapping. Their string schemas remain compatible with historical stored calls because chat history is validated against the current tool schemas.
+
+The backend normalizes recognized Bit/ביט, PayBox and PepperPay app aliases to the APP category and canonical editor app label. Contradictory app fields remain blocked; unknown payment categories still fail and receive structured guidance with accepted categories and an APP/Bit example. No payment amount, receipt or date is inferred. This is data serialization normalization, not a deterministic conversation flow.

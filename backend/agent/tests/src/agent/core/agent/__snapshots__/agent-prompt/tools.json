@@ -173,7 +173,8 @@
             "type": "object",
             "properties": {
               "paymentMethod": {
-                "type": "string"
+                "type": "string",
+                "description": "Payment category: CASH, BANK_TRANSFER, CREDIT_CARD, CHECK or APP. Bit/ביט is APP with appName=Bit; PayBox is APP with appName=PayBox; PepperPay is APP with appName=PepperPay. App names are not payment categories. String compatibility is retained for historical stored calls."
               },
               "paymentSum": {
                 "type": "number"
@@ -209,7 +210,8 @@
                 "type": "number"
               },
               "appName": {
-                "type": "string"
+                "type": "string",
+                "description": "For paymentMethod=APP, the editor app name is Bit, PayBox, PepperPay or Other. Use Bit for ביט. This is separate from the APP payment category."
               }
             },
             "additionalProperties": false
@@ -365,7 +367,8 @@
             "type": "object",
             "properties": {
               "paymentMethod": {
-                "type": "string"
+                "type": "string",
+                "description": "Payment category: CASH, BANK_TRANSFER, CREDIT_CARD, CHECK or APP. Bit/ביט is APP with appName=Bit; PayBox is APP with appName=PayBox; PepperPay is APP with appName=PepperPay. App names are not payment categories. String compatibility is retained for historical stored calls."
               },
               "paymentSum": {
                 "type": "number"
@@ -401,7 +404,8 @@
                 "type": "number"
               },
               "appName": {
-                "type": "string"
+                "type": "string",
+                "description": "For paymentMethod=APP, the editor app name is Bit, PayBox, PepperPay or Other. Use Bit for ביט. This is separate from the APP payment category."
               }
             },
             "additionalProperties": false

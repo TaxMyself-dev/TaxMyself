@@ -3,6 +3,24 @@ import { DocumentType } from '../enum';
 import { DocumentDraftPayload } from '../documents/document-draft.entity';
 import { ISRAELI_PHONE_PATTERN } from '../shared/israeli-phone';
 
+const supportedPaymentMethods = [
+  'CASH',
+  'BANK_TRANSFER',
+  'CREDIT_CARD',
+  'CHECK',
+  'APP',
+];
+const appAliases = new Map([
+  ['bit', 'Bit'],
+  ['ביט', 'Bit'],
+  ['paybox', 'PayBox'],
+  ['pay box', 'PayBox'],
+  ['פייבוקס', 'PayBox'],
+  ['פיי בוקס', 'PayBox'],
+  ['pepperpay', 'PepperPay'],
+  ['pepper pay', 'PepperPay'],
+  ['פפר פיי', 'PepperPay'],
+]);
 const round = (n: number) => Number(n.toFixed(2));
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const day = (v: unknown) =>
@@ -204,11 +222,22 @@ export function normalizeAgentDraft(
       'appName',
     ])
       if (row[key] !== undefined) payment[key] = row[key];
-    if (
-      !['CASH', 'BANK_TRANSFER', 'CREDIT_CARD', 'CHECK', 'APP'].includes(
-        payment.paymentMethod,
-      )
-    )
+    // Wire-format normalization; this does not prescribe a conversation flow.
+    const methodText = text(payment.paymentMethod);
+    const suppliedApp = text(payment.appName);
+    const methodApp = appAliases.get(methodText.toLowerCase());
+    const namedApp = appAliases.get(suppliedApp.toLowerCase());
+    if (methodApp && suppliedApp && (namedApp ?? suppliedApp) !== methodApp)
+      errors.push(`paymentData[${i}].appName`);
+    const canonicalMethod = methodText.toUpperCase();
+    if (methodApp || (!methodText && namedApp)) {
+      payment.paymentMethod = 'APP';
+      payment.appName = namedApp ?? (suppliedApp || methodApp);
+    } else if (supportedPaymentMethods.includes(canonicalMethod)) {
+      payment.paymentMethod = canonicalMethod;
+    }
+    if (payment.paymentMethod === 'APP' && namedApp) payment.appName = namedApp;
+    if (!supportedPaymentMethods.includes(payment.paymentMethod))
       missing.push(`paymentData[${i}].paymentMethod`);
     if (!Number.isFinite(payment.paymentSum) || payment.paymentSum <= 0)
       missing.push(`paymentData[${i}].paymentSum`);
@@ -255,5 +284,17 @@ export function normalizeAgentDraft(
     missing,
     errors,
     readyForReview: !missing.length && !errors.length,
+    ...(missing.some((field) =>
+      /paymentData\[\d+\]\.paymentMethod$/.test(field),
+    )
+      ? {
+          paymentMethodGuidance: {
+            acceptedCategories: supportedPaymentMethods,
+            appExample: { paymentMethod: 'APP', appName: 'Bit' },
+            explanation:
+              'Bit/ביט, PayBox and PepperPay are apps in the APP category, not paymentMethod values.',
+          },
+        }
+      : {}),
   };
 }

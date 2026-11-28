@@ -60,7 +60,12 @@ const draftFields = {
   ).check(Schema.isMaxLength(500)),
   paymentData: Schema.Array(
     Schema.Struct({
-      paymentMethod: text,
+      paymentMethod: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "Payment category: CASH, BANK_TRANSFER, CREDIT_CARD, CHECK or APP. Bit/ביט is APP with appName=Bit; PayBox is APP with appName=PayBox; PepperPay is APP with appName=PepperPay. App names are not payment categories. String compatibility is retained for historical stored calls.",
+        })
+      ),
       paymentSum: number,
       paymentDate: text,
       bankNumber: text,
@@ -72,7 +77,12 @@ const draftFields = {
       card4Number: text,
       creditTransType: text,
       creditPayNumber: number,
-      appName: text,
+      appName: Schema.optionalKey(
+        Schema.String.annotate({
+          description:
+            "For paymentMethod=APP, the editor app name is Bit, PayBox, PepperPay or Other. Use Bit for ביט. This is separate from the APP payment category.",
+        })
+      ),
     })
   ).check(Schema.isMaxLength(500)),
 };
