@@ -1,4 +1,5 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { DocumentEmailTasks } from './document-email-tasks.service';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -26,16 +27,18 @@ export class DocumentEmailQueue {
   constructor(
     private readonly dataSource: DataSource,
     private readonly mail: MailService,
+    @Optional() private readonly tasks?: DocumentEmailTasks,
   ) {}
 
   onModuleInit() {
     if (!this.enabled()) return;
     const runner = process.env.DOCUMENT_EMAIL_QUEUE_RUNNER || 'cron';
-    if (!['cron', 'scheduler'].includes(runner))
+    if (!['cron', 'scheduler', 'tasks'].includes(runner))
       throw Error('Invalid document email queue runner');
-    if (process.env.K_SERVICE && runner !== 'scheduler')
+    if (runner === 'tasks' && !this.tasks) throw Error('Document email task dispatcher unavailable');
+    if (process.env.K_SERVICE && runner === 'cron')
       throw Error(
-        'Cloud Run document email delivery requires authenticated scheduler mode',
+        'Cloud Run document email delivery requires authenticated scheduler or tasks mode',
       );
   }
 
@@ -59,7 +62,11 @@ export class DocumentEmailQueue {
   }
 
   /** Called only after commit. This is an optimization; DB is the source of truth. */
-  kick(id: number, signedOriginal: Buffer) {
+  async kick(id: number, signedOriginal: Buffer): Promise<void> {
+    if (this.taskMode()) {
+      try { await this.tasks.enqueue(id); } catch { this.logger.warn('document_email_enqueue_failed'); }
+      return;
+    }
     if (
       !this.enabled() ||
       process.env.DOCUMENT_EMAIL_QUEUE_RUNNER === 'scheduler'
@@ -100,7 +107,7 @@ export class DocumentEmailQueue {
 
   @Cron('*/10 * * * * *')
   async tick() {
-    if (process.env.DOCUMENT_EMAIL_QUEUE_RUNNER === 'scheduler') return;
+    if (['scheduler', 'tasks'].includes(process.env.DOCUMENT_EMAIL_QUEUE_RUNNER)) return;
     try {
       await this.round();
     } catch {
@@ -109,7 +116,8 @@ export class DocumentEmailQueue {
   }
 
   /** Bounded, request-bound entry point for Cloud Run's authenticated scheduler. */
-  async round(): Promise<{ processed: number }> {
+  async round(): Promise<{ processed: number; enqueued?: number; failed?: number; capped?: boolean }> {
+    if (this.taskMode()) return this.recoverTasks();
     if (!this.enabled() || this.running) return { processed: 0 };
     this.running = true;
     let processed = 0;
@@ -146,6 +154,82 @@ export class DocumentEmailQueue {
       this.running = false;
       this.pruneAttachments();
     }
+  }
+
+  private taskMode(): boolean {
+    return this.enabled() && process.env.DOCUMENT_EMAIL_QUEUE_RUNNER === 'tasks';
+  }
+
+  private async expireSending(id?:number): Promise<void> {
+    await this.dataSource.query(`UPDATE document_email_outbox SET state = 'UNKNOWN',
+      lease_token = NULL, lease_until = NULL, last_error = 'DELIVERY_OUTCOME_UNKNOWN', updated_at = UTC_TIMESTAMP(3)
+      WHERE state = 'SENDING' AND lease_until <= UTC_TIMESTAMP(3)${id === undefined ? '' : ' AND id = ?'}`,id === undefined ? [] : [id]);
+  }
+
+  private async dispatchState(id:number):Promise<any> {
+    const [row]=await this.dataSource.query(`SELECT id, state, attempts,
+      DATE_FORMAT(next_attempt_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS due_at
+      FROM document_email_outbox WHERE id = ?`,[id]);
+    return row;
+  }
+
+  /** Atomic ID claim: duplicates/busy/terminal deliveries never consume another attempt. */
+  async processTask(id:number):Promise<{processed:boolean}> {
+    if (!this.taskMode()) return {processed:false};
+    await this.expireSending(id);
+    const token=randomUUID();
+    const claimed=await this.dataSource.query(`UPDATE document_email_outbox
+      SET state = 'SENDING', lease_token = ?, lease_until = DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 120 SECOND),
+        attempts = attempts + 1, updated_at = UTC_TIMESTAMP(3)
+      WHERE id = ? AND state IN ('PENDING', 'RETRY') AND next_attempt_at <= UTC_TIMESTAMP(3) AND attempts < 5`,[token,id]);
+    if (claimed.affectedRows) {
+      const [job]=await this.dataSource.query(`SELECT id, document_id, payload, attempts FROM document_email_outbox
+        WHERE id = ? AND lease_token = ? AND state = 'SENDING'`,[id,token]);
+      if (job) await this.deliver(job,token);
+    }
+    const row=await this.dispatchState(id);
+    if (row && ['PENDING','RETRY'].includes(row.state) && Number(row.attempts)<5) {
+      const due=new Date(row.due_at);
+      if (!await this.tasks.enqueue(id,due,`due:${row.attempts}:${row.due_at}`)) throw Error('RETRY_TASK_ENQUEUE_FAILED');
+    }
+    return {processed:Boolean(claimed.affectedRows)};
+  }
+
+  /** Re-enqueue oldest recoverable DB work; never sends mail. Fresh generations bypass task tombstones. */
+  async recoverTasks():Promise<{processed:number; enqueued:number; failed:number; capped:boolean}> {
+    if (!this.taskMode() || this.running) return {processed:0,enqueued:0,failed:0,capped:false};
+    this.running=true;
+    const deadline=Date.now()+45000,generation=`repair:${Math.floor(Date.now()/60000)}`;
+    let enqueued=0,failed=0,scanned=0,lastTime='1000-01-01 00:00:00.000000',lastId=0,capped=false;
+    try {
+      await this.expireSending();
+      const [clock]=await this.dataSource.query(`SELECT DATE_FORMAT(UTC_TIMESTAMP(3), '%Y-%m-%d %H:%i:%s.%f') AS cutoff`);
+      while(scanned<200 && Date.now()<deadline) {
+        const rows=await this.dataSource.query(`SELECT id, attempts,
+          DATE_FORMAT(next_attempt_at, '%Y-%m-%dT%H:%i:%s.%fZ') AS due_at,
+          DATE_FORMAT(updated_at, '%Y-%m-%d %H:%i:%s.%f') AS updated_key
+          FROM document_email_outbox WHERE state IN ('PENDING','RETRY') AND attempts < 5
+          AND next_attempt_at <= UTC_TIMESTAMP(3) AND updated_at <= DATE_SUB(?, INTERVAL 60 SECOND)
+          AND (updated_at > ? OR (updated_at = ? AND id > ?)) ORDER BY updated_at, id LIMIT 50`,
+          [clock.cutoff,lastTime,lastTime,lastId]);
+        if (!rows.length) break;
+        for(const row of rows) {
+          if(scanned>=200 || Date.now()>=deadline){capped=true;break;}
+          scanned++;lastTime=row.updated_key;lastId=Number(row.id);
+          if(await this.tasks.enqueue(Number(row.id),new Date(row.due_at),generation)) enqueued++;
+          else failed++;
+          // Rotate failed admissions too: slow/broken low IDs must not monopolize every round.
+          // This marker never changes delivery state, attempts or the application's retry due date.
+          await this.dataSource.query(`UPDATE document_email_outbox SET updated_at = UTC_TIMESTAMP(3)
+            WHERE id = ? AND state IN ('PENDING','RETRY')`,[row.id]);
+        }
+        if(capped) break;
+        if(rows.length<50) break;
+      }
+      if(scanned>=200 || Date.now()>=deadline)capped=true;
+      this.logger.log(JSON.stringify({event:'document_email_recovery',enqueued,failed,capped}));
+      return {processed:0,enqueued,failed,capped};
+    } finally {this.running=false;}
   }
 
   private async deliver(job: any, token: string) {

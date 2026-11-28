@@ -1,3 +1,5 @@
+import { DocumentEmailTasks } from './document-email-tasks.service';
+import { DocumentEmailTaskController, DocumentEmailTaskGuard } from './document-email-task.controller';
 import { DocumentDraft } from './document-draft.entity';
 import { DocumentDraftsService } from './document-drafts.service';
 import { DocumentDraftsController } from './document-drafts.controller';
@@ -74,7 +76,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     forwardRef(() => UsersModule),
     forwardRef(() => BillingModule),
   ],
-  controllers: [DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController],
+  controllers: [DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController, DocumentEmailTaskController],
   providers: [
     AnthropicDocumentProvider,
     {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider)=>[provider],inject:[AnthropicDocumentProvider]},
@@ -86,6 +88,8 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     DocumentPdfRenderer,
     FillFasterSigner,
     DocumentEmailQueue,
+    DocumentEmailTasks,
+    DocumentEmailTaskGuard,
     DocumentEmailSchedulerGuard,
     DocumentsService,
     DocumentDraftsService,

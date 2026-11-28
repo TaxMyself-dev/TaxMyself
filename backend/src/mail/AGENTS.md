@@ -22,3 +22,8 @@ callers keep the existing client/settings. Delivery status/retries belong to
 `documents/document-email-queue.service.ts`, not the mail wrapper; ambiguous
 outcomes must not be automatically resent. See
 [document generation](../../../docs/features/document-generation-speed.md).
+
+Document recipient outbox dispatch can now use Cloud Tasks with Scheduler only
+for recovery. It still calls the same mail method/timeout and preserves UNKNOWN
+policy. Billing receipts and mailbox intake remain independent. See
+[document email Cloud Tasks](../../../docs/features/document-email-cloud-tasks.md).

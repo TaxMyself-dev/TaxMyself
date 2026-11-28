@@ -1,0 +1,43 @@
+{
+  "base": "dd76f9b522cf743113c4b32769a3d99ba353c761",
+  "sourceSha256": {
+    "backend/src/cloud-tasks/google-task-transport.ts": "95fa76f34a4bde4769a6ee1287b3b6a8277182109a058cc472c6f88160e8a5b8",
+    "backend/src/documents/document-email-tasks.service.ts": "86c2cfd5ef793e5568968ce4930675821ed4ac2cae4bef3e58ca7e1f84954222",
+    "backend/src/documents/document-email-queue.service.ts": "db95881fa43f684c478ea156d2f922dc5f4403ac16a8ec1a0c92508443b7b959",
+    "backend/src/documents/document-email-task.controller.ts": "a4783312d92100573ee0d1219499bdb152a225fee95c640c9301ddae5eef7ebf",
+    "backend/src/documents/document-email-scheduler.guard.ts": "1c92e4cca2d478630896c6ed9d8ca10a3519b4c493cc8319012d6a38dfbc4a0a",
+    "backend/src/documents/document-email-scheduler.controller.ts": "e9ca432c3eea1e33a56138baab83ed2d16486b646aa973e2248d328e60b2d377",
+    "backend/src/documents/documents.service.ts": "1b621a79fd825b4e677d4d4e7d1f366e315533fe714813788777019cd9342ada",
+    "backend/src/documents/documents.module.ts": "1eebc26e759997e1081c2a9a2662fb3718e1959ed2e34003028904c341a47f27",
+    "backend/src/billing/services/billing-tasks.service.ts": "3c5649860f1730a8f921e80c2fe6783ff0a8a97e2955670c40390f40e4d77650"
+  },
+  "combined": {
+    "command": "npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/documents/document-email-task-worker.spec.ts src/cloud-tasks/google-task-transport.spec.ts src/documents/document-email-queue.spec.ts src/documents/document-email-scheduler.guard.spec.ts src/documents/document-email-issuance.spec.ts src/documents/documents-explicit-draft-issuance.spec.ts src/billing/services/billing-tasks.service.spec.ts src/billing/services/billing-completion-recovery.service.spec.ts src/billing/services/billing-hosted-completion.service.spec.ts",
+    "suites": 10,
+    "tests": 163,
+    "seconds": 76.593,
+    "exit": 0
+  },
+  "scope": "Unit/service tests with fake Google/mail and shared in-memory SQL state model; not live cloud or MySQL concurrency",
+  "finalScoped": [
+    {
+      "command": "npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/cloud-tasks/google-task-transport.spec.ts src/billing/services/billing-tasks.service.spec.ts",
+      "suites": 3,
+      "tests": 46,
+      "seconds": 35.416,
+      "exit": 0
+    },
+    {
+      "command": "npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-task-worker.spec.ts src/documents/document-email-queue.spec.ts src/documents/document-email-scheduler.guard.spec.ts src/documents/document-email-tasks.spec.ts",
+      "suites": 4,
+      "tests": 83,
+      "seconds": 23.581,
+      "exit": 0
+    }
+  ],
+  "backendBuild": {
+    "command": "npm run build",
+    "exit": 0,
+    "scope": "final executable sources; no application start"
+  }
+}

@@ -41,7 +41,9 @@ only the original storage path plus the email content, not another PDF copy.
 After restart, cache eviction or a different worker claims the job, it downloads
 the saved original. That download happens outside the issuance HTTP request.
 
-Cloud Run must use `DOCUMENT_EMAIL_QUEUE_RUNNER=scheduler`, so CPU work is
+Cloud Run supports the new `DOCUMENT_EMAIL_QUEUE_RUNNER=tasks` path with
+[Cloud Tasks activation and recovery](document-email-cloud-tasks.md).
+The legacy `DOCUMENT_EMAIL_QUEUE_RUNNER=scheduler` mode remains supported, so CPU work is
 bound to a request rather than an unreliable background timer. Configure an
 authenticated scheduler to `POST /internal/document-email/round`. This reuses
 the existing scheduler OIDC verification through `DocumentEmailSchedulerGuard`,

@@ -1461,7 +1461,11 @@ export class DocumentsService {
       // ✅ All good – commit the transaction
       await queryRunner.commitTransaction();
       pdfTimings.mark('COMMIT');
-      if (queuedEmail) this.documentEmailQueue.kick(queuedEmail.id, queuedEmail.original);
+      if (queuedEmail) {
+        // Only task creation is awaited, never mail delivery. A committed document must stay successful.
+        try { await this.documentEmailQueue.kick(queuedEmail.id, queuedEmail.original); }
+        catch { console.warn('DOCUMENT_EMAIL_DISPATCH_FAILED'); }
+      }
 
       console.log(`📄 Document created — docType: ${data.docData.docType}`);
 

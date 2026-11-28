@@ -1,3 +1,4 @@
+import { DocumentEmailQueue } from './document-email-queue.service';
 import { DocumentsService } from './documents.service';
 import { DocumentStatusType, DocumentType } from '../enum';
 describe('recipient email issuance transaction', () => {
@@ -102,6 +103,33 @@ describe('recipient email issuance transaction', () => {
     expect(service.documentEmailQueue.kick).not.toHaveBeenCalled();
     expect(service.deleteFromFirebase).toHaveBeenCalledWith('original-path');
     expect(service.deleteFromFirebase).toHaveBeenCalledWith('copy-path');
+  });
+  it('keeps an already committed document successful even if task activation unexpectedly throws',async()=>{
+    service.documentEmailQueue.kick.mockRejectedValue(Error('enqueue unavailable'));
+    const result=await service.createDoc(payload,'owner');expect(result.success).toBe(true);expect(result.emailStatus).toBe('QUEUED');
+    expect(runner.commitTransaction).toHaveBeenCalledTimes(1);expect(runner.rollbackTransaction).not.toHaveBeenCalled();
+  });
+  it('actual tasks-mode issuance awaits only task creation, never the mail transport',async()=>{
+    const env={...process.env};
+    try {
+      process.env.DOCUMENT_EMAIL_QUEUE_ENABLED='true';process.env.DOCUMENT_EMAIL_QUEUE_RUNNER='tasks';
+      const delivery={sendMailWithAttachment:jest.fn(()=>new Promise(()=>{}))};
+      const taskApi={enqueue:jest.fn().mockResolvedValue(false)};
+      const queue=new DocumentEmailQueue({} as any,delivery as any,taskApi as any);
+      jest.spyOn(queue,'enqueue').mockResolvedValue(7);service.documentEmailQueue=queue;
+      const result=await service.createDoc(payload,'owner');
+      expect(result.success).toBe(true);expect(result.emailStatus).toBe('QUEUED');
+      expect(taskApi.enqueue).toHaveBeenCalledWith(7);expect(delivery.sendMailWithAttachment).not.toHaveBeenCalled();
+      expect(runner.rollbackTransaction).not.toHaveBeenCalled();
+    } finally {process.env=env;}
+  });
+  it('never activates external work while commit is unresolved',async()=>{
+    let finish:()=>void;runner.commitTransaction.mockImplementation(()=>new Promise<void>(r=>finish=r));
+    const creation=service.createDoc(payload,'owner');
+    while(!runner.commitTransaction.mock.calls.length)await Promise.resolve();
+    expect(service.documentEmailQueue.kick).not.toHaveBeenCalled();finish();await creation;
+    expect(service.documentEmailQueue.kick).toHaveBeenCalledWith(7,Buffer.from('signed-original'));
+    expect(service.mailService.sendMailWithAttachment).not.toHaveBeenCalled();
   });
   it('does not enqueue or commit while the copy upload is still in flight', async () => {
     delete service.generatePdfPair;
