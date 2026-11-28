@@ -1,5 +1,22 @@
 # Primary manager state
 
+## Email history and admin mailbox pulls — local integration 2026-11-28
+
+Elazar explicitly approved local main integration with no GitHub push. Clean main
+was fast-forwarded from 1b5b7771 to 52037bbe, preserving both reviewed feature
+commits. Owner date windows start January 1 of the current Israel calendar year;
+admin historical imports support connected-mailbox checkboxes and Select all.
+The integrated main revision passed 48 focused backend tests, 9 focused frontend
+tests, Nest build and Angular production build. Effective main development ports
+were verified as frontend 4200, backend 3000 and API http://localhost:3000/.
+No live import, DB/schema change, server restart, push or deployment was performed.
+
+The clean email-admin-history worktree and branch are retained because active
+frontend/backend servers still run from it; cleanup would disrupt the user.
+Details and exact commands are in docs/tasks/active/email-admin-history.md.
+Only documentation changed after the tested executable revision. Main manual
+verification and push remain separate future approvals.
+
 ## KT-090 Uniform File sandbox and production preparation — 2026-11-26
 
 Elazar approved main integration and push of the five follow-up commits

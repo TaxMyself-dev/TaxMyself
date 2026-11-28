@@ -1,6 +1,6 @@
 # Email history import
 
-Status: VERIFIED — local feature complete; integration not authorized
+Status: VERIFIED — integrated into local main; not pushed
 Base: 1b5b77713bb765223f1c3614d408eddb9464fe26 (verified local main; origin/main is an ancestor).
 Worktree: C:/Users/user/Keepintax/TaxMyself-email-admin-history
 
@@ -29,3 +29,15 @@ User requested the same checkbox-list interaction as the owner import popup, hid
 
 Base: cca4b721. Frontend component-behavior tier. Focused command unchanged: `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.email-admin-history.spec.json --include=src/app/shared/clients-dashboard/clients-dashboard.component.spec.ts --karma-config=karma.email-document-links.conf.js`: exit 0, 9 tests passed. Coverage includes disconnected-account filtering, select all/clear/individual toggles, zero selection, invalid dates, multi-mailbox starts, partial failure, and retrying only failures. Previous backend 48-test and Nest-build evidence is reused because backend inputs did not change. No live account calls or browser end-to-end checks were performed.
 - Follow-up final verification: `npm run build -- --configuration production` exited 0. The build retained the previously observed unused-import, size-budget and CommonJS warnings; no compilation errors. Logs: chat workspace output/email-admin-checkboxes-tests.log and output/email-admin-checkboxes-build.log. `git diff --check` passed. No main integration or push.
+
+## Approved local main integration — 2026-11-28
+
+Elazar explicitly approved local main integration and prohibited a GitHub push. `git merge --ff-only codex/email-admin-history` advanced clean local main from 1b5b7771 to 52037bbe without conflicts. Both feature commits were reviewed with `git show --check`; the combined diff and guard/ownership/date/cursor boundaries were reviewed. No external, schema, data or accounting changes were introduced by integration.
+
+Pre-integration effective local configuration was verified using `node frontend/scripts/start-local.js --print-config` and `node backend/scripts/start-watch.js --print-config`: frontend 4200, backend 3000, API http://localhost:3000/, synchronize disabled. No relevant process port override was set.
+
+The selected checks were rerun in the primary main checkout at 52037bbe (same exact commands as above): backend Jest exit 0, 4 suites / 48 tests; Nest build exit 0; focused ChromeHeadless exit 0, 9 tests; Angular production build exit 0. The browser launcher warned during teardown but the runner exited successfully. Existing unused-import, size-budget and CommonJS build warnings remain. Full integration logs are outside Git in the chat workspace output/email-admin-main-{backend-tests,nest-build,frontend-tests,angular-build}.log. Broader suites and live imports were not run. Subsequent changes in the integration-record commit are documentation only, so executable test evidence is reused.
+
+Cleanup audit: C:/Users/user/Keepintax/TaxMyself-email-admin-history remains clean on branch codex/email-admin-history at 52037bbe, fully contained in local main. The worktree is retained because active frontend 4200 and backend 3000 development servers are running from it. Removing it would disrupt the user's running session. No worktree or branch was deleted, no private files were removed, and no backup/removal was needed. Storage recovered: none. No server was stopped or restarted.
+
+No push was attempted. The manual-main-test and push approval gates remain outstanding; source integration does not authorize deployment. The active task record remains until remote delivery is separately authorized.
