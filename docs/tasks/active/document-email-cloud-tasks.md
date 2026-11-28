@@ -1,6 +1,6 @@
 # Document recipient email Cloud Tasks
 
-- Status: WORKER_COMPLETE (local commit; no integration/push/deployment)
+- Status: INTEGRATED_LOCAL (authorized; no push/deployment)
 - Base: dd76f9b522cf743113c4b32769a3d99ba353c761 (verified local main)
 - Branch: codex/document-generation-speed; existing clean related worktree fast-forwarded to base.
 - Scope: document_email_outbox recipient signed-PDF email only; no billing/intake policy changes.
@@ -61,3 +61,36 @@ No real cloud/DB/mail/production check or app server was run. This simulated
 clock result is a deadline correctness check, not measured cloud latency.
 
 Backend build after the 500ms follow-up: npm run build, exit 0. Application servers were not started; no live mail, cloud/DB changes, main integration or push.
+
+## Authorized local-main integration — 2026-11-28
+
+Elazar explicitly requested local integration without push. Clean local main
+dd76f9b522cf743113c4b32769a3d99ba353c761 was fast-forwarded without conflicts to
+a1cb1b3abcfc0ffcf9942ea7c64ad3ac5ffebfa2, containing the Cloud Tasks implementation
+and foreground 500ms limit; background retry/recovery budget stays 3000ms.
+
+Integration verification ran on that exact main source:
+`npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/documents/document-email-task-worker.spec.ts src/documents/document-email-issuance.spec.ts src/cloud-tasks/google-task-transport.spec.ts src/billing/services/billing-tasks.service.spec.ts` — exit 0, 5 suites / 82 tests, zero snapshots, 38.410s.
+`npm run build` in backend — exit 0. Diff/commit whitespace checks passed. No
+frontend changes, so no unrelated frontend build. Main launch defaults verified
+4200/3000 with API http://localhost:3000/; backend ignored PORT=3000. No worktree
+port/env overrides copied to main. No app servers, live mail, DB/schema/cloud
+operations, main push or deployment. Documentation-only recording follows the
+verified executable revision; no executable changes after this checkpoint.
+
+Completed feature worktree cleanup: its exact path/branch/HEAD and clean Git
+status were checked against main; feature commits remain reachable and branch
+is preserved. No feature Node/Python/editor process or 4202/3002 listener was
+found. Unique ignored environment/config/test data were backed up privately
+outside Git (313 files, 92,110,624 bytes) and SHA256-verified before removal.
+git worktree remove was used without force and unregistered the worktree/removed
+its contents, but returned exit 1 because Windows could not remove the empty
+root directory. A checked non-recursive empty-directory removal also found a
+process handle holding that directory. The empty folder is retained; no force
+or termination of an unidentified user process was used. This is a filesystem
+cleanup limitation, not a Git/source-integration failure. The private backup path is recorded
+in the ignored .test-tmp/document-email-integration-cleanup.json and the chat;
+no secrets/local configuration were committed. Storage recovered was not measured.
+
+Manual main verification and separate main-push approval remain outstanding.
+Cloud Tasks resources/configuration still require separately authorized rollout.

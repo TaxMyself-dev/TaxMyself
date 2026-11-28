@@ -717,3 +717,14 @@ in docs/features/document-generation-local-main-integration-2026-11-26.md.
 Main defaults verified 4200/3000; no application servers or external operations.
 No main push: manual verification of the resulting main and explicit push approval
 remain required. Feature worktree retained due to its existing active backend.
+
+## Document recipient email Cloud Tasks — local-main integration 2026-11-28
+
+Explicit local-only approval: main dd76f9b5 fast-forwarded to a1cb1b3a. Exact
+integrated source passed 82 focused tests / 5 suites and backend build. Existing
+main defaults 4200/3000 verified; no app servers, real mail, cloud/DB operations
+or push. Feature worktree unregistered and its files removed after private
+hash-verified backup; an empty root folder remains locked by Windows, with no
+forced deletion/process termination. Branch/commits retained. Task record:
+docs/tasks/active/document-email-cloud-tasks.md.
+Personal current-main verification and explicit push approval remain required.
