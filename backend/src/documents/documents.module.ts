@@ -55,6 +55,7 @@ import { IdentityImagesModule } from '../identity-images/identity-images.module'
 import { ShaamInvoiceAllocationAttempt } from '../shaam/entities/shaam-invoice-allocation-attempt.entity';
 import { InboxOcrCronService } from './inbox-ocr-cron.service';
 import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
+import { DocumentAiTaskController } from '../document-ai/document-ai-task.controller';
 import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { DocumentAnalysisExecutor } from '../document-ai/document-ai.executor';
 import { DOCUMENT_AI_PROVIDERS, DocumentAiWorker } from '../document-ai/document-ai.worker';
@@ -76,7 +77,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     forwardRef(() => UsersModule),
     forwardRef(() => BillingModule),
   ],
-  controllers: [DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController, DocumentEmailTaskController],
+  controllers: [DocumentAiTaskController, DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController, DocumentEmailTaskController],
   providers: [
     AnthropicDocumentProvider,
     {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider)=>[provider],inject:[AnthropicDocumentProvider]},

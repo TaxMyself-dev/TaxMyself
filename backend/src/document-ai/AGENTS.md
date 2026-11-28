@@ -10,3 +10,7 @@ follows the owning imported document's email_run_id and exact run scope. Keep th
 global two-job ceiling and shared provider capacity unchanged. Other analysis
 purposes and no-flag production behavior remain unchanged. See
 docs/features/email-worker-scope.md.
+
+## Cloud Tasks mode
+
+DOCUMENT_AI_DISPATCH_MODE=tasks reuses this store and worker for ID/generation delivery. Follow docs/features/document-ai-cloud-tasks.md. Enqueue only after commit, including manual retry and upload bind. Manual counter resets must rotate context_json.taskEpoch. Old rounds are enqueue-only repair; document cron wrappers must stay suppressed. Generic retry never rearms unresolved paid work; UNKNOWN_OUTCOME requires investigation. Preserve the global admission lock, quota/fairness and saved-result completion.

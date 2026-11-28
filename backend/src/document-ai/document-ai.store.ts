@@ -4,6 +4,8 @@ import {
 } from '../email-intake/email-worker-scope';
 import {
   Injectable,
+  Optional,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -23,6 +25,9 @@ import {
   refill,
   reserve,
 } from './document-ai.capacity';
+
+import { DocumentAiTasks } from './document-ai-tasks.service';
+import { taskGeneration, taskEligible } from './document-ai-task-generation';
 
 export interface EnqueueAnalysis {
   owner: string;
@@ -44,7 +49,94 @@ export interface EnqueueAnalysis {
 @Injectable()
 export class DocumentAiStore {
   private readonly emailWorker = emailWorkerScope();
-  constructor(readonly db: DataSource) {}
+  private readonly logger = new Logger(DocumentAiStore.name);
+  constructor(
+    readonly db: DataSource,
+    @Optional() readonly tasks?: DocumentAiTasks,
+  ) {}
+  /** Only call outside a transaction, after its successful commit. Never throws on enqueue failure. */
+  async dispatch(
+    id: string,
+    background = false,
+    repairGeneration = '',
+  ): Promise<boolean> {
+    if (!this.tasks?.enabled()) return true;
+    try {
+      const scope = emailAnalysisScope(this.emailWorker);
+      const rows = await this.query(
+        'SELECT * FROM document_processing_jobs WHERE id=?' + scope.sql,
+        [id, ...scope.params],
+      );
+      const job = rows[0];
+      if (!job || !taskEligible(job)) return true;
+      return await this.tasks.enqueue(
+        id,
+        job.next_at ? new Date(job.next_at) : new Date(),
+        taskGeneration(job),
+        background,
+        repairGeneration,
+      );
+    } catch {
+      this.logger.warn(
+        JSON.stringify({ event: 'document_ai_enqueue_failed', jobId: id }),
+      );
+      return false;
+    }
+  }
+  async taskJob(id: string): Promise<AnalysisJob | null> {
+    const scope = emailAnalysisScope(this.emailWorker);
+    const rows = await this.query(
+      'SELECT * FROM document_processing_jobs WHERE id=?' + scope.sql,
+      [id, ...scope.params],
+    );
+    return rows[0] || null;
+  }
+  async repairTasks(): Promise<{ enqueued: number; failed: number }> {
+    const scope = emailAnalysisScope(this.emailWorker);
+    const until = Date.now() + 45000;
+    let enqueued = 0,
+      failed = 0;
+    // updated_at is a recovery admission cursor, never an assertion of task delivery.
+    const jobs = await this.query(
+      `SELECT * FROM document_processing_jobs WHERE
+      ((state='READY' AND attempt_id IS NULL) OR (state='RESULT_SAVED' AND completion_attempts<5))
+      AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))
+      AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3))
+      AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(3))
+      AND updated_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 MINUTE)` +
+        scope.sql +
+        ' ORDER BY updated_at,sequence LIMIT 100',
+      scope.params,
+    );
+    for (const job of jobs) {
+      if (Date.now() >= until) break;
+      const ok = await this.dispatch(
+        job.id,
+        true,
+        'repair-' + Math.floor(Date.now() / 60000),
+      );
+      if (ok) enqueued++;
+      else failed++;
+      await this.query(
+        'UPDATE document_processing_jobs SET updated_at=UTC_TIMESTAMP(3) WHERE id=? AND state=? AND attempts=? AND completion_attempts=?',
+        [job.id, job.state, job.attempts, job.completion_attempts],
+      );
+    }
+    const [attention] = await this.query(
+      "SELECT COUNT(*) AS unknownCount FROM document_processing_jobs WHERE state='UNKNOWN'" +
+        scope.sql,
+      scope.params,
+    );
+    this.logger.log(
+      JSON.stringify({
+        event: 'document_ai_repair',
+        enqueued,
+        failed,
+        unknownCount: Number(attention?.unknownCount || 0),
+      }),
+    );
+    return { enqueued, failed };
+  }
   private restoreJob(job: AnalysisJob, previous: AnalysisJob) {
     for (const key of Object.keys(job))
       if (!Object.prototype.hasOwnProperty.call(previous, key)) delete job[key];
@@ -59,7 +151,8 @@ export class DocumentAiStore {
       return await (manager || this.db).query(sql, params);
     } catch (cause) {
       throw new ServiceUnavailableException(
-        'Document analysis storage unavailable; reviewed schema is required', {cause},
+        'Document analysis storage unavailable; reviewed schema is required',
+        { cause },
       );
     }
   }
@@ -68,6 +161,13 @@ export class DocumentAiStore {
     profile: CapacityProfile,
     manager?: EntityManager,
   ): Promise<AnalysisJob> {
+    if (!manager) {
+      const job = await this.db.transaction((m) =>
+        this.enqueue(input, profile, m),
+      );
+      await this.dispatch(job.id);
+      return job;
+    }
     if (!input.owner || !input.business || !/^[a-f0-9]{64}$/.test(input.hash))
       throw new Error('Invalid analysis identity');
     const identity = createHash('sha256')
@@ -154,10 +254,12 @@ export class DocumentAiStore {
   }
   async resumeCompletedLink(job: AnalysisJob): Promise<AnalysisJob> {
     await this.query(
-      "UPDATE document_processing_jobs SET state='RESULT_SAVED',completion_json=JSON_OBJECT('persistenceComplete',TRUE,'documentId',claim_id),completion_attempts=0,error_code=NULL,next_at=NULL,finished_at=NULL WHERE id=? AND owner=? AND business=? AND purpose='TRANSACTION_LINK' AND state='COMPLETED' AND result_json IS NOT NULL",
+      "UPDATE document_processing_jobs SET state='RESULT_SAVED',completion_json=JSON_OBJECT('persistenceComplete',TRUE,'documentId',claim_id),completion_attempts=0,context_json=JSON_SET(COALESCE(context_json,JSON_OBJECT()),'$.taskEpoch',UUID()),error_code=NULL,next_at=NULL,finished_at=NULL WHERE id=? AND owner=? AND business=? AND purpose='TRANSACTION_LINK' AND state='COMPLETED' AND result_json IS NOT NULL",
       [job.id, job.owner, job.business],
     );
-    return this.get(job.id, job.owner, job.business);
+    const current = await this.get(job.id, job.owner, job.business);
+    await this.dispatch(current.id);
+    return current;
   }
   async bindUpload(
     job: AnalysisJob,
@@ -171,6 +273,7 @@ export class DocumentAiStore {
     const current = await this.get(job.id, job.owner, job.business);
     if (result.affectedRows !== 1 && current.drive_file_id !== fileId)
       throw new Error('Analysis upload already bound');
+    await this.dispatch(current.id);
     return current;
   }
   async claimUpload(job: AnalysisJob): Promise<AnalysisJob | null> {
@@ -241,7 +344,10 @@ export class DocumentAiStore {
       m,
     );
   }
-  async claimNext(p: CapacityProfile): Promise<AnalysisJob | null> {
+  async claimNext(
+    p: CapacityProfile,
+    target?: { id: string; generation: string },
+  ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker, 'q');
     const claimScope = emailAnalysisScope(this.emailWorker);
     return this.db.transaction(async (m) => {
@@ -267,9 +373,10 @@ export class DocumentAiStore {
       const heads = await this.query(
         `SELECT j.* FROM document_processing_jobs j JOIN
         (SELECT MIN(q.sequence) AS head FROM document_processing_jobs q WHERE q.capacity_key=? AND q.provider=? AND q.state='READY'
+         AND q.attempt_id IS NULL
          AND (q.next_at IS NULL OR q.next_at<=UTC_TIMESTAMP(3)) AND (q.expires_at IS NULL OR q.expires_at>UTC_TIMESTAMP(3))
          AND NOT EXISTS (SELECT 1 FROM document_processing_jobs active WHERE active.owner=q.owner AND active.business=q.business AND active.content_hash=q.content_hash
-           AND active.policy_version=q.policy_version AND active.state IN ('PREPARING','IN_FLIGHT') AND active.lease_expires_at>UTC_TIMESTAMP(3))
+           AND active.policy_version=q.policy_version AND (active.state IN ('UNKNOWN','IN_FLIGHT') OR (active.state='PREPARING' AND active.lease_expires_at>UTC_TIMESTAMP(3))))
          ${scope.sql}
          GROUP BY q.owner,q.business,q.interactive) h ON h.head=j.sequence
         ORDER BY j.sequence`,
@@ -277,7 +384,13 @@ export class DocumentAiStore {
         m,
       );
       const selected = chooseJob(heads, state);
-      if (!selected.job) return null;
+      if (
+        !selected.job ||
+        (target &&
+          (selected.job.id !== target.id ||
+            taskGeneration(selected.job) !== target.generation))
+      )
+        return null;
       const token = randomUUID(),
         j = selected.job;
       const result = await this.query(
@@ -319,7 +432,9 @@ export class DocumentAiStore {
         if (
           current.lease_token !== job.lease_token ||
           current.state !== 'PREPARING' ||
-          current.attempt_id
+          current.attempt_id ||
+          (current.lease_expires_at &&
+            new Date(current.lease_expires_at).getTime() <= now)
         )
           throw new Error('Analysis admission fence changed');
         const decision = reserve(p, state, input, output, now);
@@ -537,7 +652,10 @@ export class DocumentAiStore {
       throw error;
     }
   }
-  async claimCompletion(p: CapacityProfile): Promise<AnalysisJob | null> {
+  async claimCompletion(
+    p: CapacityProfile,
+    target?: { id: string; generation: string },
+  ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker);
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
@@ -565,7 +683,13 @@ export class DocumentAiStore {
         [p.key, ...scope.params],
         m,
       );
-      if (!rows[0]) return null;
+      if (
+        !rows[0] ||
+        (target &&
+          (rows[0].id !== target.id ||
+            taskGeneration(rows[0]) !== target.generation))
+      )
+        return null;
       const job = rows[0] as AnalysisJob,
         token = randomUUID();
       const result = await this.query(

@@ -75,6 +75,11 @@ export function documentRetryPlan(
     jobs.some((j) => savedOutcome(j.result_json))
   )
     return 'SAVED_RESULT';
+  // A generic retry button is not evidence that another paid request is safe.
+  // Durable output above can resume; unresolved submissions require investigation.
+  if (['UNKNOWN','IN_FLIGHT'].includes(work?.email_ai_state) || jobs.some(j =>
+    ['UNKNOWN','IN_FLIGHT','COMPLETING','COMPLETED'].includes(j.state) || !!j.attempt_id))
+    return 'UNKNOWN_OUTCOME';
   return work ||
     jobs.some((j) =>
       [

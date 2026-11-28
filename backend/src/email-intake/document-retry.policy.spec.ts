@@ -33,16 +33,16 @@ describe('safe document retry decisions', () => {
       'ALREADY_ACTIVE',
     ));
   it.each(['UNKNOWN', 'IN_FLIGHT'])(
-    'explicitly retries missing email output %s',
+    'holds ambiguous missing email output %s',
     (email_ai_state) =>
-      expect(plan({ ...blocked(), email_ai_state }, [], [])).toBe('READY'),
+      expect(plan({ ...blocked(), email_ai_state }, [], [])).toBe('UNKNOWN_OUTCOME'),
   );
-  it('explicitly retries unknown provider jobs', () =>
-    expect(plan(blocked(), [{ state: 'UNKNOWN' }], [])).toBe('READY'));
-  it('explicitly retries a paid attempt without result', () =>
+  it('holds unknown provider jobs', () =>
+    expect(plan(blocked(), [{ state: 'UNKNOWN' }], [])).toBe('UNKNOWN_OUTCOME'));
+  it('holds a paid attempt without result', () =>
     expect(
       plan(blocked(), [{ state: 'BLOCKED', attempt_id: 'paid' }], []),
-    ).toBe('READY'));
+    ).toBe('UNKNOWN_OUTCOME'));
   it.each(['error', 'processing'])(
     'explicitly retries an unresolved %s claim',
     (status) => expect(plan(blocked(), [], [{ status }])).toBe('READY'),
@@ -111,7 +111,7 @@ describe('safe document retry decisions', () => {
   });
 });
 
-it('permits explicit retry after a completion lease expired without a durable response',()=>expect(plan(null,[{state:'COMPLETING',live_lease:0}],[])).toBe('READY'));
+it('holds expired completion without durable response for investigation',()=>expect(plan(null,[{state:'COMPLETING',live_lease:0}],[])).toBe('UNKNOWN_OUTCOME'));
 it('preserves accounting links even if a claim has an inconsistent error status',()=>expect(plan(blocked(),[],[{status:'error',confirmed_expense_id:9}])).toBe('NOT_RETRYABLE'));
 
 describe('actual MySQL lease value representations',()=>{

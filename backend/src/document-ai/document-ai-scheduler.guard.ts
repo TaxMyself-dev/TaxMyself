@@ -53,14 +53,16 @@ export class DocumentSchedulerGuard implements CanActivate, OnModuleInit {
   }
   onModuleInit() {
     const mode = process.env.DOCUMENT_AI_DISPATCH_MODE;
-    if (mode && !['cron', 'scheduler'].includes(mode))
+    if (mode && !['cron', 'scheduler', 'tasks'].includes(mode))
       throw new Error('Invalid DOCUMENT_AI_DISPATCH_MODE');
     if (schedulerDispatch()) {
       this.configuration();
       capacityProfile();
     }
   }
-  protected dispatchEnabled(): boolean { return schedulerDispatch(); }
+  protected dispatchEnabled(): boolean {
+    return schedulerDispatch();
+  }
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const header = context.switchToHttp().getRequest().headers.authorization;
     if (
@@ -81,6 +83,7 @@ export class DocumentSchedulerGuard implements CanActivate, OnModuleInit {
           claims.iss,
         ) &&
         typeof claims.exp === 'number' &&
+        Number.isFinite(claims.exp) &&
         claims.exp * 1000 > Date.now()
       )
         return true;

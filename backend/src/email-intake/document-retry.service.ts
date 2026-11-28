@@ -1,8 +1,10 @@
+import { DocumentAiStore } from '../document-ai/document-ai.store';
 import { analysisContext } from '../document-ai/document-ai.types';
 import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Optional,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -33,6 +35,7 @@ export class DocumentRetryService {
     readonly drive: GoogleDriveService,
     readonly store: EmailIntakeStore,
     readonly routing: EmailRoutingService,
+    @Optional() readonly analysisQueue?: DocumentAiStore,
   ) {}
 
   private configuration() {
@@ -359,6 +362,7 @@ export class DocumentRetryService {
         .digest('hex')
         .slice(0, 48);
     let locked = false;
+    let retryJobId: string | undefined;
     try {
       await runner.connect();
       locked =
@@ -544,7 +548,7 @@ export class DocumentRetryService {
           )
             return 'NOT_RETRYABLE';
           await query(
-            `UPDATE document_processing_jobs SET state=?,attempts=IF(?='READY',0,attempts),completion_attempts=0,error_code=NULL,next_at=NULL,
+            `UPDATE document_processing_jobs SET state=?,attempts=IF(?='READY',0,attempts),completion_attempts=0,context_json=JSON_SET(COALESCE(context_json,JSON_OBJECT()),'$.taskEpoch',UUID()),error_code=NULL,next_at=NULL,
             lease_token=NULL,lease_expires_at=NULL,finished_at=NULL,claim_id=COALESCE(?,claim_id),attempt_id=IF(?='READY',NULL,attempt_id),started_at=IF(?='READY',NULL,started_at),ai_started_at=IF(?='READY',NULL,ai_started_at) WHERE id=? AND owner=? AND business=?`,
             [
               plan === 'SAVED_RESULT' ? 'RESULT_SAVED' : 'READY',
@@ -558,6 +562,7 @@ export class DocumentRetryService {
               businessNumber,
             ],
           );
+          retryJobId=job.id;
         }
         if (work)
           await query(
@@ -575,6 +580,7 @@ export class DocumentRetryService {
       }
       await preservePublication();
       await runner.commitTransaction();
+      if(retryJobId)await this.analysisQueue?.dispatch(retryJobId);
       if (work?.email_run_id) {
         const [run] = await this.db.query(
           'SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?',

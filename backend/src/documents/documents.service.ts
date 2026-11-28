@@ -3325,14 +3325,18 @@ export class DocumentsService {
   }
   async queueEmailWork(work:EmailWork,token:string):Promise<void>{
     await this.assertBusinessOwnership(work.firebase_id,work.business_number);
+    let analysisId:string;
     await this.emailStore.transaction(async manager=>{
       const current=await this.emailStore.work(work.id,work.firebase_id,work.business_number,manager);
       if(!current||current.email_lease_token!==token)throw new Error('Email lease changed');
       const queued=await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      analysisId=queued.id;
       if(current.email_error_code==='USER_RETRY'&&current.email_claim_id)await this.queueStore().patch(queued,{claim_id:current.email_claim_id},manager);
       const result=await this.emailStore.query("UPDATE imported_documents SET email_work_state='AI_QUEUED',email_ai_state='NOT_SENT',email_policy_version=? WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=?",[GMAIL_POLICY_VERSION,work.id,work.firebase_id,work.business_number,token],manager);
       if(result.affectedRows!==1)throw new Error('Email handoff lease changed');
     });
+    // Handoff transaction committed; rollback never creates a task.
+    if(process.env.DOCUMENT_AI_DISPATCH_MODE==='tasks')await this.queueStore().dispatch(analysisId);
     work.email_work_state='AI_QUEUED';
   }
   async prepareQueuedAnalysis(job:AnalysisJob,profile:CapacityProfile):Promise<AnalysisInput&{cached?:AnalysisOutcome}>{

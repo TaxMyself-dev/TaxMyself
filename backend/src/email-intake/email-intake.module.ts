@@ -1,3 +1,4 @@
+import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { DocumentRetryService } from './document-retry.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -10,6 +11,7 @@ import { EmailIntakeStorage } from './email-intake.storage';
 import { EmailRoutingService } from './email-routing.service';
 @Module({
   imports: [
+    DocumentAiModule,
     TypeOrmModule.forFeature([Business, ImportedDocument]),
     GoogleDriveModule,
     ProtectedPdfModule,

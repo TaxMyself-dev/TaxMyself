@@ -75,3 +75,14 @@ describe('document provider transport (offline)', () => {
     expect(extract).not.toHaveBeenCalled();
   });
 });
+
+describe('provider request correlation (mock only)',()=>{
+ it('preserves response request ID without recording arbitrary headers',async()=>{
+  const extract=jest.fn(async(_b,_m,_c,_g,o)=>{o.onHeaders({get:(key:string)=>key==='request-id'?'req_synthetic':null});return {invoices:[],rawResponse:'mock'};});
+  const result=await new AnthropicDocumentProvider({extract} as any).analyze(input,'claude-test');expect(result.providerRequestId).toBe('req_synthetic');
+ });
+ it('preserves known error request ID for manual UNKNOWN investigation',async()=>{
+  const extract=jest.fn().mockRejectedValue({status:503,request_id:'req_unknown'});
+  await expect(new AnthropicDocumentProvider({extract} as any).analyze(input,'claude-test')).rejects.toMatchObject({requestId:'req_unknown'});expect(extract).toHaveBeenCalledTimes(1);
+ });
+});

@@ -198,6 +198,12 @@ describe('scoped and serialized retry requests', () => {
       (await f.service.retryFiles('owner', 'business', ['file'])).retried,
     ).toBe(0);
   });
+  it('safe manual retry gives a new durable epoch and dispatches after commit',async()=>{
+    const f=fixture();f.jobs.push({id:'job',state:'BLOCKED',drive_file_id:'file',purpose:'GMAIL',context_json:{importId:1},provider:'anthropic',model:'claude-test',capacity_key:'test'});
+    const dispatch=jest.fn(async()=>{expect(f.runners[0].commitTransaction).toHaveBeenCalled();expect(f.runners[0].isTransactionActive).toBe(false);return false;});Object.assign(f.service,{analysisQueue:{dispatch}});
+    expect((await f.service.retryFiles('owner','business',['file'])).results[0].status).toBe('REQUEUED');expect(dispatch).toHaveBeenCalledWith('job');
+    expect(f.execute.mock.calls.find(([sql])=>sql.startsWith('UPDATE document_processing_jobs'))[0]).toContain("'$.taskEpoch',UUID()");
+  });
   it('commits and refreshes run status', async () => {
     const f = fixture();
     await f.service.retryFiles('owner', 'business', ['file']);
@@ -205,7 +211,7 @@ describe('scoped and serialized retry requests', () => {
     expect(f.store.refreshRun).toHaveBeenCalled();
     expect(f.runners[0].release).toHaveBeenCalled();
   });
-  it.each(['UNKNOWN','COMPLETING'])('explicitly requeues expired %s with no result', async (state) => {
+  it.each(['UNKNOWN','COMPLETING'])('holds expired %s with no result', async (state) => {
     const f = fixture();
     f.jobs.push({
       id: 'job',
@@ -220,10 +226,10 @@ describe('scoped and serialized retry requests', () => {
     expect(
       (await f.service.retryFiles('owner', 'business', ['file'])).results[0]
         .status,
-    ).toBe('REQUEUED');
-    expect(f.drive.getIntakeFileMetadata).toHaveBeenCalled();
-    expect(f.jobs[0].state).toBe('READY');
-    expect(f.runners[0].commitTransaction).toHaveBeenCalled();
+    ).toBe('UNKNOWN_OUTCOME');
+    expect(f.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
+    expect(f.jobs[0].state).toBe(state);
+    expect(f.runners[0].commitTransaction).not.toHaveBeenCalled();
   });
   it('does not mutate another file identity with matching content', async () => {
     const f = fixture();
