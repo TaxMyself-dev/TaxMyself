@@ -1,6 +1,6 @@
 # Shared document AI Cloud Tasks
 
-- Status: IMPLEMENTED_OFFLINE_VERIFIED (local feature only; integration approval required)
+- Status: LOCAL_MAIN_INTEGRATED_VERIFIED (push requires personal test and approval)
 - Owner: Codex; no delegated agents
 - Worktree: C:/Users/user/Keepintax/TaxMyself-document-ai-tasks
 - Branch: codex/document-ai-tasks
@@ -121,3 +121,15 @@ for review; cleanup is authorized only after approved integration/checks.
 - git diff --check passed after removal of a trailing empty documentation line. Complete executable diff/new task service/controller and tests reviewed, including all direct document_processing_jobs readiness writers and schedulerDispatch callers. No shared transport implementation or frontend behavior was changed.
 - Focused local Markdown-target check: passed, 3 local links in 2 documents. No repository Markdown checker was found. External API/IAM/deadline/retry references reviewed against official provider/Google documentation; Cloud Tasks combined retry thresholds are explicitly documented.
 - Required backend service/controller/domain tier is complete with reused unchanged-consumer evidence. These mixed-revision results are not represented as a repository-wide final-revision run. No real MySQL, paid providers, Google IAM/deployment, frontend or container/load checks were executed.
+
+## Approved local main integration — 2026-11-29
+
+- Explicit user instruction: merge into local main. No push/deployment authorization.
+- Clean main before integration: 54aa084bc5dec2282e1663e12657b13a9bf770f1. Feature candidate: b2e06ff24e14c0d7432f77bfd35f60f072750ca9. Remote main observed unchanged at 941379df2b7b3112ae32bb47acdd35bee15998d4.
+- git merge --ff-only codex/document-ai-tasks succeeded without conflicts; no executable changes were needed. Prior complete diff review/show --check evidence remains applicable.
+- Port gate: node frontend/scripts/start-local.js --print-config reported frontendPort=4200, backendPort=3000, apiUrl=http://localhost:3000/, main defaults. node backend/scripts/start-watch.js --print-config reported backendPort=3000, synchronize=false. backend/.env PORT=3000; inherited PORT/NODE_OPTIONS unset. No launch/environment settings changed.
+- Integration tests on main: node --max-old-space-size=768 backend/node_modules/jest/bin/jest.js --config 'C:/Users/user/Documents/ChatGPT/Keepintax - GMAIL/ai-tasks-main-jest.json' --runInBand --testPathPattern='src/(document-ai/|email-intake/document-retry.*\.spec\.ts)' --silent --json --outputFile='C:/Users/user/Documents/ChatGPT/Keepintax - GMAIL/ai-tasks-main-results.json'. Result: 15 suites / 254 tests passed, exit 0, 40.595s. Temporary configuration matches the documented isolated transpilation profile and is rooted at main; no full-repository run was needed.
+- Final main backend build: NODE_OPTIONS=--max-old-space-size=2048; npm run build passed, exit 0. Existing independent main dependencies were reused; package manifests unchanged. No frontend change/Angular build, live DB, provider, infrastructure or schema execution.
+- Cleanup verified feature path/HEAD/branch, clean tracked/staged/untracked state, no commits outside main, and no Node process using the feature. Only ignored files were backend/.env, dist and node_modules. Private env backup hash-verified at C:/Users/user/Keepintax/.private-worktree-backups/document-ai-tasks-2026-11-29/backend.env.
+- Removed C:/Users/user/Keepintax/TaxMyself-document-ai-tasks via git worktree remove without force; preserved codex/document-ai-tasks and its commit. Measured removed logical file size: 959421863 bytes (about 915 MiB); physical free-space change was not measured. Removed the obsolete chat attachment.
+- This record adds documentation only after verified executable main b2e06ff2. Final commit hash is reported in chat. Main remains unpushed; personal verification of current main and explicit push approval are still required.
