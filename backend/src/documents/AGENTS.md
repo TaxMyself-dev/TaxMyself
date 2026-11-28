@@ -207,7 +207,7 @@ See ../../../docs/features/pdf-entry-logo-2026-11-26.md for before/after evidenc
 ## Recipient email Cloud Tasks
 
 `DOCUMENT_EMAIL_QUEUE_RUNNER=tasks` keeps document_email_outbox transactional and
-awaits only bounded (3s) id-only task creation after commit; failure cannot roll
+awaits only bounded (500ms) id-only task creation after commit; failure cannot roll
 back a committed document. Worker claims are ID-scoped, due-date/attempt/lease
 fenced. UNKNOWN and terminal work never automatically send again. Retry policy
 is unchanged. Scheduler /repair (and /round in tasks mode) only republishes due
@@ -217,3 +217,5 @@ Task and recovery routes use separate exact OIDC configuration, independent of
 billing/AI identities. Shared Google transport changes no billing policy. No new
 schema. See ../../../docs/features/document-email-cloud-tasks.md for full env,
 IAM/OIDC, queue rates, recovery, rolling cutover/rollback and test limitations.
+
+Retry/recovery enqueue keeps a separate 3-second budget, outside issuance.

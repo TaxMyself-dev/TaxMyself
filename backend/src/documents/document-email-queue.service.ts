@@ -190,7 +190,7 @@ export class DocumentEmailQueue {
     const row=await this.dispatchState(id);
     if (row && ['PENDING','RETRY'].includes(row.state) && Number(row.attempts)<5) {
       const due=new Date(row.due_at);
-      if (!await this.tasks.enqueue(id,due,`due:${row.attempts}:${row.due_at}`)) throw Error('RETRY_TASK_ENQUEUE_FAILED');
+      if (!await this.tasks.enqueue(id,due,`due:${row.attempts}:${row.due_at}`,true)) throw Error('RETRY_TASK_ENQUEUE_FAILED');
     }
     return {processed:Boolean(claimed.affectedRows)};
   }
@@ -216,7 +216,7 @@ export class DocumentEmailQueue {
         for(const row of rows) {
           if(scanned>=200 || Date.now()>=deadline){capped=true;break;}
           scanned++;lastTime=row.updated_key;lastId=Number(row.id);
-          if(await this.tasks.enqueue(Number(row.id),new Date(row.due_at),generation)) enqueued++;
+          if(await this.tasks.enqueue(Number(row.id),new Date(row.due_at),generation,true)) enqueued++;
           else failed++;
           // Rotate failed admissions too: slow/broken low IDs must not monopolize every round.
           // This marker never changes delivery state, attempts or the application's retry due date.

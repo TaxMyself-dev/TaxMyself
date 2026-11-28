@@ -1,3 +1,7 @@
+import {DocumentsService} from './documents.service';
+import {DocumentEmailTasks} from './document-email-tasks.service';
+import {DocumentEmailSchedulerController} from './document-email-scheduler.controller';
+import {DocumentType} from '../enum';
 import {DocumentEmailQueue} from './document-email-queue.service';
 
 /** Models atomic conditional updates, with real queue code and a shared DB across workers. No external I/O. */
@@ -32,6 +36,57 @@ describe('DB-authoritative document task worker and recovery',()=>{
  const worker=()=>{const q=new DocumentEmailQueue(db as any,mail,tasks);jest.spyOn(q as any,'downloadAttachment').mockResolvedValue(Buffer.from('%PDF-test'));return q;};
  beforeEach(()=>{env={...process.env};Object.assign(process.env,{DOCUMENT_EMAIL_QUEUE_ENABLED:'true',DOCUMENT_EMAIL_QUEUE_RUNNER:'tasks'});db=new Outbox();mail={sendMailWithAttachment:jest.fn().mockResolvedValue(undefined)};tasks={enqueue:jest.fn().mockResolvedValue(true)};queue=worker();});
  afterEach(()=>{process.env=env;jest.restoreAllMocks();});
+ it('issuance succeeds at 500ms and Scheduler repairs a slow/ambiguous enqueue without duplicate mail',async()=>{
+  jest.useFakeTimers().setSystemTime(new Date('2026-11-28T19:00:00Z'));
+  try {
+   db.now=Date.now();let committed=false,staged:any;const published:{id:number}[]=[];
+   Object.assign(process.env,{
+    DOCUMENT_EMAIL_TASKS_PROJECT_ID:'keepintax-dev',DOCUMENT_EMAIL_TASKS_LOCATION:'europe-west1',
+    DOCUMENT_EMAIL_TASKS_QUEUE:'document-email-dev',DOCUMENT_EMAIL_TASKS_EXPECTED_DATABASE:'keepintax-dev',
+    DOCUMENT_EMAIL_TASKS_TARGET_URL:'https://dev.example.com/internal/document-email/task',DOCUMENT_EMAIL_TASKS_AUDIENCE:'https://dev.example.com',
+    DOCUMENT_EMAIL_TASKS_SERVICE_ACCOUNT:'document-worker@keepintax-dev.iam.gserviceaccount.com',DOCUMENT_EMAIL_TASKS_SERVICE_ACCOUNT_SUB:'123456789012345678901',
+    DOCUMENT_EMAIL_RECOVERY_AUDIENCE:'https://dev.example.com',DOCUMENT_EMAIL_RECOVERY_SERVICE_ACCOUNT:'document-repair@keepintax-dev.iam.gserviceaccount.com',DOCUMENT_EMAIL_RECOVERY_SERVICE_ACCOUNT_SUB:'123456789012345678902'});
+   const transport={verify:jest.fn(),create:jest.fn()
+    .mockImplementationOnce((_parent:string,task:any)=>{
+     expect(committed).toBe(true);published.push(JSON.parse(Buffer.from(task.httpRequest.body,'base64').toString()));
+     // Google accepted the task, but the producer never receives the response.
+     return new Promise<void>(()=>{});
+    })
+    .mockImplementationOnce((_parent:string,task:any)=>new Promise<void>(resolve=>setTimeout(()=>{
+     published.push(JSON.parse(Buffer.from(task.httpRequest.body,'base64').toString()));resolve();
+    },1000)))};
+   tasks=new DocumentEmailTasks({options:{database:'keepintax-dev'}} as any,transport);tasks.onModuleInit();queue=worker();
+   const repo={save:jest.fn(async row=>row),update:jest.fn()};
+   const runner={manager:{getRepository:()=>repo,query:jest.fn(async(_sql:string,args:any[])=>{
+    expect(committed).toBe(false);staged={document_id:args[0],payload:JSON.parse(args[1])};return {insertId:1};
+   })},connect:jest.fn(),startTransaction:jest.fn(),commitTransaction:jest.fn(async()=>{
+    committed=true;db.add(1,{...staged,due:db.now,updated:db.now});
+   }),rollbackTransaction:jest.fn(),release:jest.fn()};
+   const service:any=Object.create(DocumentsService.prototype);
+   Object.assign(service,{dataSource:{createQueryRunner:()=>runner},documentEmailQueue:queue,
+    incrementGeneralIndex:jest.fn().mockResolvedValue({currentIndex:100}),incrementCurrentIndex:jest.fn().mockResolvedValue({currentIndex:20}),
+    deleteDraft:jest.fn(),saveDocInfo:jest.fn().mockResolvedValue({id:99}),saveLinesInfo:jest.fn(),savePaymentsInfo:jest.fn(),
+    generatePdfPair:jest.fn().mockResolvedValue({original:Buffer.from('signed-original'),copy:Buffer.from('signed-copy'),originalFilePath:'original-path',copyFilePath:'copy-path'}),
+    deleteFromFirebase:jest.fn(),businessService:{getBusinessByNumber:jest.fn().mockResolvedValue({businessName:'synthetic'})},mailService:mail});
+   const payload={docData:{issuerBusinessNumber:'synthetic',docType:DocumentType.PRICE_QUOTE,recipientName:'Synthetic',recipientEmail:'synthetic@example.invalid',sendEmailToRecipient:true},linesData:[],paymentData:[]};
+   let completed=false;const start=Date.now(),creation=service.createDoc(payload,'owner').then(result=>{completed=true;return result;});
+   await jest.advanceTimersByTimeAsync(0);expect(transport.create).toHaveBeenCalledTimes(1);
+   await jest.advanceTimersByTimeAsync(499);expect(completed).toBe(false);
+   await jest.advanceTimersByTimeAsync(1);const result=await creation;
+   expect(result.success).toBe(true);expect(result.emailStatus).toBe('QUEUED');expect(Date.now()-start).toBe(500);
+   expect(runner.rollbackTransaction).not.toHaveBeenCalled();expect(db.rows.get(1).state).toBe('PENDING');expect(mail.sendMailWithAttachment).not.toHaveBeenCalled();
+   await jest.advanceTimersByTimeAsync(61000);db.now=Date.now();
+   const repair=new DocumentEmailSchedulerController(queue).repair();
+   await jest.advanceTimersByTimeAsync(500);expect(published).toHaveLength(1);
+   await jest.advanceTimersByTimeAsync(500);expect((await repair).enqueued).toBe(1);expect(published).toEqual([{id:1},{id:1}]);
+   // Both accepted initial task and repaired task can arrive: the lease prevents concurrent send.
+   let finish:()=>void;mail.sendMailWithAttachment.mockReturnValue(new Promise<void>(r=>finish=r));
+   const first=queue.processTask(published[0].id);await jest.advanceTimersByTimeAsync(0);
+   expect(mail.sendMailWithAttachment).toHaveBeenCalledTimes(1);
+   expect(await worker().processTask(published[1].id)).toEqual({processed:false});finish();await first;
+   await worker().processTask(1);expect(mail.sendMailWithAttachment).toHaveBeenCalledTimes(1);expect(db.rows.get(1).state).toBe('SENT');
+  } finally {jest.useRealTimers();}
+ });
  it('two workers and duplicate/redelivered tasks send once; terminal state survives another delivery',async()=>{
   const row=db.add();let finish:()=>void;mail.sendMailWithAttachment.mockReturnValue(new Promise<void>(r=>finish=r));
   const first=queue.processTask(1);while(!mail.sendMailWithAttachment.mock.calls.length)await Promise.resolve();
@@ -44,7 +99,7 @@ describe('DB-authoritative document task worker and recovery',()=>{
  it('acknowledges a deleted/missing outbox job without sending',async()=>{expect(await queue.processTask(999)).toEqual({processed:false});expect(mail.sendMailWithAttachment).not.toHaveBeenCalled();});
  it('does not claim RETRY before its DB date; schedules that exact date without incrementing attempts',async()=>{
   const row=db.add(1,{state:'RETRY',attempts:2,due:db.now+30000});await queue.processTask(1);
-  expect(mail.sendMailWithAttachment).not.toHaveBeenCalled();expect(row.attempts).toBe(2);expect(tasks.enqueue).toHaveBeenCalledWith(1,new Date(row.due),expect.stringContaining('due:2:'));
+  expect(mail.sendMailWithAttachment).not.toHaveBeenCalled();expect(row.attempts).toBe(2);expect(tasks.enqueue).toHaveBeenCalledWith(1,new Date(row.due),expect.stringContaining('due:2:'),true);
   db.now+=30000;await queue.processTask(1);expect(mail.sendMailWithAttachment).toHaveBeenCalledTimes(1);expect(row.attempts).toBe(3);
  });
  it('an explicit 429 retains app retry timing; transport retry never bypasses that DB date',async()=>{

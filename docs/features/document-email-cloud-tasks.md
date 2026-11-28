@@ -14,7 +14,8 @@ were performed. No new schema is needed; do not run the historical CREATE again.
 2. Only AFTER successful commit, issuance awaits task creation, not mail delivery.
    It includes only JSON `{ "id": 123 }`. No recipient, body, PDF, storage path,
    document model or billing event is sent to Cloud Tasks. Task creation, including
-   credential acquisition, is bounded by 3000ms. Timeout aborts the HTTP request;
+   credential acquisition, is bounded by 500ms for issuance. Retry/recovery enqueue
+   keeps a separate 3000ms budget outside issuance. Timeout aborts the HTTP request;
    late ADC completion cannot issue a late create request. The document wire path
    uses the caller-owned abort signal without a competing Gaxios timeout (which
    could replace an already-aborted signal after token refresh); billing retains
@@ -295,3 +296,27 @@ Failed enqueue admissions update only the recovery fairness marker, just like
 successful admissions; this avoids repeatedly spending a round's whole time
 budget on the same low IDs. Jobs remain PENDING/RETRY with the original DB send
 attempt count and next_attempt_at, eligible again after the cooldown.
+
+## Issuance wait follow-up: 500ms — 2026-11-28
+
+Reduced only foreground post-commit task creation from 3000ms to 500ms.
+Worker retry/recovery publication explicitly uses a separate 3000ms budget,
+outside the issuance request, so a slow API can still recover queued work.
+No environment/IAM/Scheduler/schema change is needed for this follow-up.
+
+New composed regression uses actual DocumentsService, DocumentEmailQueue,
+DocumentEmailTasks and Scheduler controller with fake Google/mail and the shared
+atomic-SQL state model. It checks that outbox INSERT is before commit and create
+Task is after commit, issuance stays pending through 499ms and succeeds at the
+500ms timeout without rollback or mail. It simulates an accepted initial task
+whose response is lost; Scheduler then publishes another task via a 1000ms API
+call, proving the background path is not limited to 500ms. Concurrent deliveries
+and another redelivery of that outbox ID produce one simulated send and SENT.
+The repair runs after the existing age cooldown; timeout does not imply an
+immediate email or exactly-once provider delivery in production.
+
+From backend: `npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/documents/document-email-task-worker.spec.ts src/documents/document-email-issuance.spec.ts` — exit 0, 3 suites / 67 tests, no snapshots, 29.552s.
+No real cloud/DB/mail/production check or app server was run. This simulated
+clock result is a deadline correctness check, not measured cloud latency.
+
+Backend build after the 500ms follow-up: npm run build, exit 0. Application servers were not started; no live mail, cloud/DB changes, main integration or push.

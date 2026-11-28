@@ -4,7 +4,8 @@ import {createHash} from 'crypto';
 import {GoogleHttpTaskTransport, GoogleTaskTransport} from '../cloud-tasks/google-task-transport';
 
 export const DOCUMENT_EMAIL_TASK_TRANSPORT = Symbol('DOCUMENT_EMAIL_TASK_TRANSPORT');
-export const DOCUMENT_EMAIL_ENQUEUE_TIMEOUT_MS = 3000;
+export const DOCUMENT_EMAIL_ENQUEUE_TIMEOUT_MS = 500;
+export const DOCUMENT_EMAIL_BACKGROUND_ENQUEUE_TIMEOUT_MS = 3000;
 
 @Injectable()
 export class DocumentEmailTasks {
@@ -55,8 +56,10 @@ export class DocumentEmailTasks {
   }
 
   /** Bounded enqueue only; contains no mail/PDF data. Caller must already have committed. */
-  async enqueue(id: number, due = new Date(), generation = 'initial'): Promise<boolean> {
+  async enqueue(id: number, due = new Date(), generation = 'initial', background = false): Promise<boolean> {
     if (!this.enabled()) return false;
+    // Foreground issuance stays fast; retry/repair requests can tolerate a slow task API.
+    const timeoutMs = background ? DOCUMENT_EMAIL_BACKGROUND_ENQUEUE_TIMEOUT_MS : DOCUMENT_EMAIL_ENQUEUE_TIMEOUT_MS;
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     try {
@@ -69,8 +72,8 @@ export class DocumentEmailTasks {
           body:Buffer.from(JSON.stringify({id})).toString('base64'),
           oidcToken:{serviceAccountEmail:config.email,audience:config.audience}}};
       await Promise.race([
-        this.transport.create(config.parent,task,{signal:abort.signal,timeoutMs:DOCUMENT_EMAIL_ENQUEUE_TIMEOUT_MS}),
-        new Promise<never>((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(Error('TASK_ENQUEUE_TIMEOUT'));},DOCUMENT_EMAIL_ENQUEUE_TIMEOUT_MS);}),
+        this.transport.create(config.parent,task,{signal:abort.signal,timeoutMs}),
+        new Promise<never>((_,reject)=>{timer=setTimeout(()=>{abort.abort();reject(Error('TASK_ENQUEUE_TIMEOUT'));},timeoutMs);}),
       ]);
       return true;
     } catch(error) {

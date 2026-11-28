@@ -28,7 +28,7 @@ describe('document email task transport and exact identities',()=>{
   expect(parent).toBe('projects/keepintax-dev/locations/europe-west1/queues/document-email-dev');
   expect(JSON.parse(Buffer.from(task.httpRequest.body,'base64').toString())).toEqual({id:12});
   expect(task.httpRequest.oidcToken).toEqual({serviceAccountEmail:process.env.DOCUMENT_EMAIL_TASKS_SERVICE_ACCOUNT,audience:'https://dev.example.com'});
-  expect(task.dispatchDeadline).toBe('120s');expect(options.timeoutMs).toBe(3000);
+  expect(task.dispatchDeadline).toBe('120s');expect(options.timeoutMs).toBe(500);
   expect(transport.create.mock.calls[1][1].name).toBe(task.name);
   await tasks.enqueue(12,new Date(),'repair:1');await tasks.enqueue(12,new Date(),'repair:2');
   expect(transport.create.mock.calls[2][1].name).not.toBe(task.name);

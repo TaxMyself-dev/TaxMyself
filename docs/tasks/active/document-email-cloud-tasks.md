@@ -37,3 +37,27 @@ Final scoped refinements: transport/config/billing task checks 46/46 (35.416s),
 then recovery/legacy queue/OIDC/config 83/83 (23.581s). Final backend build exit 0.
 These overlap the 163-case combined check; not unique totals or a full-suite
 claim on one revision. No executable change followed the final checks.
+
+## Issuance wait follow-up: 500ms — 2026-11-28
+
+Reduced only foreground post-commit task creation from 3000ms to 500ms.
+Worker retry/recovery publication explicitly uses a separate 3000ms budget,
+outside the issuance request, so a slow API can still recover queued work.
+No environment/IAM/Scheduler/schema change is needed for this follow-up.
+
+New composed regression uses actual DocumentsService, DocumentEmailQueue,
+DocumentEmailTasks and Scheduler controller with fake Google/mail and the shared
+atomic-SQL state model. It checks that outbox INSERT is before commit and create
+Task is after commit, issuance stays pending through 499ms and succeeds at the
+500ms timeout without rollback or mail. It simulates an accepted initial task
+whose response is lost; Scheduler then publishes another task via a 1000ms API
+call, proving the background path is not limited to 500ms. Concurrent deliveries
+and another redelivery of that outbox ID produce one simulated send and SENT.
+The repair runs after the existing age cooldown; timeout does not imply an
+immediate email or exactly-once provider delivery in production.
+
+From backend: `npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/documents/document-email-task-worker.spec.ts src/documents/document-email-issuance.spec.ts` — exit 0, 3 suites / 67 tests, no snapshots, 29.552s.
+No real cloud/DB/mail/production check or app server was run. This simulated
+clock result is a deadline correctness check, not measured cloud latency.
+
+Backend build after the 500ms follow-up: npm run build, exit 0. Application servers were not started; no live mail, cloud/DB changes, main integration or push.

@@ -39,5 +39,18 @@
     "command": "npm run build",
     "exit": 0,
     "scope": "final executable sources; no application start"
+  },
+  "issuance500msFollowup": {
+    "baseCommit": "5293622018f027fa34106a519c6bb48418d1c5d5",
+    "sourceSha256": {
+      "backend/src/documents/document-email-tasks.service.ts": "b111c3e549fb0e6954c2869ae07d324d2d8e78188863c047b8e6bc0ab3f67f2a",
+      "backend/src/documents/document-email-queue.service.ts": "bfed9b35f3d49a7d8cf0f545b3b92a9bdb7caf8e31868cf9972e92a5c799145c"
+    },
+    "command": "npm test -- --runInBand --silent --runTestsByPath src/documents/document-email-tasks.spec.ts src/documents/document-email-task-worker.spec.ts src/documents/document-email-issuance.spec.ts",
+    "suites": 3,
+    "tests": 67,
+    "seconds": 29.552,
+    "exit": 0,
+    "scope": "Fake clock, task/mail transport and SQL state model; foreground 500ms, retry/recovery 3000ms, 1000ms repair API and duplicate delivery"
   }
 }
