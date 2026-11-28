@@ -35,10 +35,22 @@
 
 .table-header-row {
   display: flex;
+  direction: rtl;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
   width: 100%;
   padding: 8px 0;
+}
+
+.table-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  padding-inline: 18px;
 }
 
 .table-title {

@@ -5,11 +5,13 @@
   <!-- טבלת תתי קטגוריות -->
   <div class="table-wrap">
     <div class="table-header-row">
-      <app-p-button [icon]="'pi pi-plus'" [buttonText]="'הוספת תת קטגוריה'" [buttonSize]="buttonSize.SMALL"
-        (onButtonClicked)="openAddSubCategory()"></app-p-button>
-      <app-p-button [icon]="'pi pi-file-excel'" [buttonText]="'ייצוא לאקסל'" [buttonSize]="buttonSize.SMALL"
-        [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
       <p class="table-title">תתי קטגוריות</p>
+      <div class="table-header-actions">
+        <app-p-button [icon]="'pi pi-plus'" [buttonText]="'הוספת תת קטגוריה'" [buttonSize]="buttonSize.SMALL"
+          (onButtonClicked)="openAddSubCategory()"></app-p-button>
+        <app-p-button [icon]="'pi pi-file-excel'" [buttonText]="'ייצוא לאקסל'" [buttonSize]="buttonSize.SMALL"
+          [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
+      </div>
     </div>
 
     <!-- Shared filter component (same one used in "מסמכים שהפקתי" etc.) -->
@@ -30,7 +32,8 @@
               <th class="columns-header">מזהה</th>
               <th class="columns-header">תת קטגוריה</th>
               <th class="columns-header">קטגוריה</th>
-              <th class="columns-header">% מס / פחת</th>
+              <th class="columns-header">% הכרה למס</th>
+              <th class="columns-header">% פחת</th>
               <th class="columns-header">% מע"מ</th>
               <th class="columns-header">ציוד</th>
               <th class="columns-header">מוכר</th>
@@ -45,7 +48,7 @@
           <tbody>
             @if (filteredSubCategories().length === 0) {
               <tr>
-                <td colspan="13" class="empty-message">
+                <td colspan="14" class="empty-message">
                   <div class="empty-data-container">
                     <p class="empty-data-text">
                       {{ subCategories().length === 0 ? 'אין תתי קטגוריות' : 'אין תתי קטגוריות התואמות לסינון' }}
@@ -60,6 +63,7 @@
                   <td>{{ row.subCategoryName }}</td>
                   <td>{{ row.categoryName }}</td>
                   <td>{{ row.taxPercent }}</td>
+                  <td>{{ row.reductionPercent }}</td>
                   <td>{{ row.vatPercent }}</td>
                   <td>{{ row.isEquipment ? 'כן' : 'לא' }}</td>
                   <td>{{ row.isPrivate ? 'פרטית' : (row.isRecognized ? 'כן' : 'לא') }}</td>
