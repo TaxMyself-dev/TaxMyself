@@ -368,7 +368,7 @@ export class DocumentAiStore {
         [],
         m,
       );
-      if (Number(count.active) >= Math.min(2, p.concurrency)) return null;
+      if (Number(count.active) >= p.concurrency) return null;
       // One head per tenant and lane: a large first tenant cannot hide competitors behind LIMIT.
       const heads = await this.query(
         `SELECT j.* FROM document_processing_jobs j JOIN
@@ -675,7 +675,7 @@ export class DocumentAiStore {
         [],
         m,
       );
-      if (Number(count.active) >= Math.min(2, p.concurrency)) return null;
+      if (Number(count.active) >= p.concurrency) return null;
       const rows = await this.query(
         "SELECT * FROM document_processing_jobs WHERE capacity_key=? AND state='RESULT_SAVED' AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3)) AND completion_attempts<5 AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3)) " +
           scope.sql +

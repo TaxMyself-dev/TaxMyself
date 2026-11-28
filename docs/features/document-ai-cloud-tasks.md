@@ -40,7 +40,7 @@ PASSWORD_REQUIRED, BLOCKED, FAILED and UNKNOWN never enter automatic paid replay
 Preparation reloads ownership/business, retained Drive metadata/parent, bytes/hash,
 PDF readability/page limits, source rules and extraction catalog; cached compatible
 results bypass AI. External preparation calls are the existing Drive operations.
-The shared admission transaction serializes claims, two global leased slots,
+The shared admission transaction serializes claims, the environment-configured global leased slots,
 interactive/bulk 3:1 fairness and tenant rotation. Request/input/output token
 reservations are unchanged. These are rate/token budgets, not a new currency spend
 cap. Every replica sharing a provider quota pool must use the same limit group.
@@ -81,11 +81,59 @@ or switch providers automatically to resolve it. No exactly-once or zero duplica
 charges guarantee is made. A hard crash can lose a response/request ID; leases and
 HTTP cancellation do not prove that provider execution stopped. Another document
 may execute while an UNKNOWN provider request could still be running; the global
-two-slot limit bounds leased application work, not unobservable provider execution.
+configured slot limit bounds leased application work, not unobservable provider execution.
 
 References checked 2026-11-29:
 [Messages contract](https://platform.claude.com/docs/en/api/messages),
 [request/error IDs](https://platform.claude.com/docs/en/api/errors).
+
+## Updating concurrency without a code change
+
+Set DOCUMENT_AI_MAX_CONCURRENCY=4 in the application runtime environment. The same
+value governs cron admission, Scheduler rounds, targeted new-job claims and saved
+completion claims. The DB global admission lock/count still spans all instances
+and provider groups. Positive safe integers are validated; absent, zero, negative,
+fractional or nonnumeric values fail closed. There is no hardcoded numeric ceiling.
+Values above four require capacity/load review; accepting an integer is not proof
+that production memory/Drive/provider resources can sustain it.
+
+RPM=60, ITPM=200000 and OTPM=100000 in the example are unchanged, as are token
+estimates, backoff, leases, fencing, UNKNOWN handling and source protections. Do not
+raise those budgets when changing concurrency. Capacity is read per invocation;
+changing an .env file does not update process.env in an already-running process.
+Restart local workers after changing environment. On Cloud Run, changing runtime
+environment creates a new revision using the same image; no source change/rebuild
+is needed, but this is not hot reconfiguration without a rollout. See the [Cloud Run environment contract](https://docs.cloud.google.com/run/docs/configuring/services/environment-variables).
+
+All app/worker instances must use the same setting. Increasing gradually across
+old/new settings can temporarily limit throughput; decreasing requires pausing
+admission and draining the old larger-capacity workers first so they cannot keep
+claiming above the new target. Existing leases must drain, not be reset. Keep the
+provider quota-pool key unchanged. Multiple Cloud Tasks queues must not be used to
+bypass the shared DB ceiling.
+
+Cloud Tasks rate/concurrency/retry settings belong to the queue resource. The
+DOCUMENT_AI_TASKS_DISPATCHES_PER_SECOND/MAX_ATTEMPTS/MIN_BACKOFF/MAX_BACKOFF/
+MAX_DOUBLINGS/MAX_RETRY_DURATION values in the example are operator shell inputs,
+not application listeners; changing them in Cloud Run alone does not update the
+queue. Under separate infrastructure authorization, use the same environment
+values for an existing queue:
+
+```bash
+gcloud tasks queues update "$QUEUE" --project="$PROJECT" --location="$REGION" \
+  --max-concurrent-dispatches="$DOCUMENT_AI_MAX_CONCURRENCY" \
+  --max-dispatches-per-second="$DOCUMENT_AI_TASKS_DISPATCHES_PER_SECOND" \
+  --max-attempts="$DOCUMENT_AI_TASKS_MAX_ATTEMPTS" \
+  --min-backoff="$DOCUMENT_AI_TASKS_MIN_BACKOFF" --max-backoff="$DOCUMENT_AI_TASKS_MAX_BACKOFF" \
+  --max-doublings="$DOCUMENT_AI_TASKS_MAX_DOUBLINGS" \
+  --max-retry-duration="$DOCUMENT_AI_TASKS_MAX_RETRY_DURATION"
+```
+
+For a concurrency-only update, leave queue rate/retry fields unchanged and pass
+only --max-concurrent-dispatches="$DOCUMENT_AI_MAX_CONCURRENCY". A smaller queue cap
+can reduce throughput; a larger one cannot override DB claims but wastes requests.
+HTTP/lease/cancellation safety timings are unchanged by this quantity-only change.
+These commands and environment values were prepared only; no cloud change occurred.
 
 ## Dispatch, recovery and HTTP outcomes
 
@@ -130,7 +178,7 @@ enabled even when queue traffic appears healthy.
 
 | Boundary | Setting | Reason |
 | --- | --- | --- |
-| Global application + queue concurrency | 2 | Preserve tested distributed DB ceiling including completion; queue cap reduces waste |
+| Global application + queue concurrency | DOCUMENT_AI_MAX_CONCURRENCY=4 | One shared DB ceiling including completion; queue uses the same configured value |
 | Cloud Tasks rate | 1/s | Conservative dispatch rate; application RPM/TPM gates paid traffic across instances |
 | Task retry | max attempts 8; min/max backoff 10/60s; doublings 3; max duration 600s | Bounded transport/admission retries; minute DB repair provides continued recovery |
 | Provider transport | 45s; SDK retries 0 | Ambiguous paid calls are quarantined |
@@ -161,7 +209,7 @@ for other clients sharing the same provider quota. Never give each instance a ne
 limit group. ANTHROPIC_API_KEY is an existing runtime secret, not a task payload.
 Standard DB/Drive/auth/application settings remain required as before.
 
-Required by tasks startup: all DOCUMENT_AI_TASKS_*, DOCUMENT_AI_RECOVERY_*, existing
+Required by tasks startup: the application identity/target/database DOCUMENT_AI_TASKS_* fields, DOCUMENT_AI_RECOVERY_*, existing
 DOCUMENT_AI_SCHEDULER_* and capacity fields in that template. Provider/model are
 optional in code (defaults anthropic/claude-sonnet-4-6), but are explicit in the
 template for reproducibility. No separate QUEUE_ENABLED flag is introduced.
@@ -188,6 +236,13 @@ RUN_URL='<https://exact-backend-service-origin>'
 RUNTIME_SA='<existing-backend-runtime-account-email>'
 DEPLOYER='<authorized-deployer-email>'
 QUEUE='document-ai-analysis'
+DOCUMENT_AI_MAX_CONCURRENCY=4
+DOCUMENT_AI_TASKS_DISPATCHES_PER_SECOND=1
+DOCUMENT_AI_TASKS_MAX_ATTEMPTS=8
+DOCUMENT_AI_TASKS_MIN_BACKOFF=10s
+DOCUMENT_AI_TASKS_MAX_BACKOFF=60s
+DOCUMENT_AI_TASKS_MAX_DOUBLINGS=3
+DOCUMENT_AI_TASKS_MAX_RETRY_DURATION=600s
 TASK_SA="document-ai-task@${PROJECT}.iam.gserviceaccount.com"
 REPAIR_SA="document-ai-repair@${PROJECT}.iam.gserviceaccount.com"
 
@@ -195,9 +250,9 @@ gcloud services enable cloudtasks.googleapis.com cloudscheduler.googleapis.com -
 gcloud iam service-accounts create document-ai-task --project="$PROJECT"
 gcloud iam service-accounts create document-ai-repair --project="$PROJECT"
 gcloud tasks queues create "$QUEUE" --project="$PROJECT" --location="$REGION" \
-  --max-dispatches-per-second=1 --max-concurrent-dispatches=2 \
-  --max-attempts=8 --min-backoff=10s --max-backoff=60s \
-  --max-doublings=3 --max-retry-duration=600s
+  --max-dispatches-per-second="$DOCUMENT_AI_TASKS_DISPATCHES_PER_SECOND" --max-concurrent-dispatches="$DOCUMENT_AI_MAX_CONCURRENCY" \
+  --max-attempts="$DOCUMENT_AI_TASKS_MAX_ATTEMPTS" --min-backoff="$DOCUMENT_AI_TASKS_MIN_BACKOFF" --max-backoff="$DOCUMENT_AI_TASKS_MAX_BACKOFF" \
+  --max-doublings="$DOCUMENT_AI_TASKS_MAX_DOUBLINGS" --max-retry-duration="$DOCUMENT_AI_TASKS_MAX_RETRY_DURATION"
 gcloud tasks queues pause "$QUEUE" --project="$PROJECT" --location="$REGION"
 gcloud tasks queues add-iam-policy-binding "$QUEUE" --project="$PROJECT" --location="$REGION" \
   --member="serviceAccount:$RUNTIME_SA" --role=roles/cloudtasks.enqueuer

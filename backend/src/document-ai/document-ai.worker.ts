@@ -138,7 +138,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       signal.removeEventListener('abort', abort);
     }
   }
-  /** Refill up to two slots for 60 seconds; always drain before returning. */
+  /** Refill the configured slots for 60 seconds; always drain before returning. */
   async round(signal: AbortSignal) {
     if (process.env.DOCUMENT_AI_DISPATCH_MODE === 'tasks')
       return this.repair(signal);
@@ -173,7 +173,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           await this.executor.recordQueuedFailure?.(job, job.error_code);
         }
         while (!cancellation.signal.aborted && Date.now() < admissionUntil) {
-          if (tasks.size >= Math.min(2, profile.concurrency)) {
+          if (tasks.size >= profile.concurrency) {
             // Race waits for a free slot only; finalization below always awaits every task.
             await Promise.race(tasks);
             continue;

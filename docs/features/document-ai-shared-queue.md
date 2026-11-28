@@ -2,7 +2,7 @@
 
 Original implementation branch: `codex/document-ai-queue`, based on `de8369bc`.
 
-The DEV measurements and schema/activation notes below record that earlier delivery. For the current two-task ceiling, operator-reported production schema completion and authenticated Cloud Scheduler activation, use the [Scheduler runbook](document-ai-scheduler.md).
+The DEV measurements and schema/activation notes below record that earlier delivery. For current environment-configured concurrency (requested profile: four), use the [Cloud Tasks runbook](document-ai-cloud-tasks.md). Historical Scheduler activation is recorded in the [Scheduler runbook](document-ai-scheduler.md).
 
 ## Ownership and admission
 
@@ -10,7 +10,7 @@ The DEV measurements and schema/activation notes below record that earlier deliv
 
 The queue uses MySQL, not an external queue product. `document_processing_jobs` freezes owner, business, actor, source, purpose, SHA-256, provider, model and policy. Status requests require authentication, the existing delegation scope and the selected business. Raw provider responses are never included in polling responses.
 
-Admission checks a shared capacity row inside a short transaction. Jobs are selected round-robin across owner/business pairs, with a 3:1 interactive/bulk preference and no idle capacity reservation. A single business can fill every available slot. The global configured concurrency applies across instances sharing the capacity key. No database connection is held during the provider request.
+Admission checks a shared capacity row inside a short transaction. Jobs are selected round-robin across owner/business pairs, with a 3:1 interactive/bulk preference and no idle capacity reservation. A single business can fill every available slot. The configured global concurrency count spans instances and provider quota groups; token budgets remain keyed by the shared provider capacity key. No database connection is held during the provider request.
 
 ## Capacity configuration and measurement
 
@@ -29,7 +29,7 @@ The feature worktree has a conservative local DEV profile based on the controlle
 | `DOCUMENT_AI_IMAGE_TOKENS` | Conservative measured image input estimate |
 | `DOCUMENT_AI_OUTPUT_ESTIMATE` | Conservative measured output reservation per request |
 
-Numeric settings are required positive integers. The current hard safety ceiling is two document tasks globally, including saved-result completion. Higher configured concurrency is rejected. Historical DEV measurements below are not the current activation profile. Missing/invalid configuration fails closed. Existing jobs keep their provider/model/policy; changing the active quota group does not migrate them.
+Numeric settings are required positive integers. DOCUMENT_AI_MAX_CONCURRENCY sets the global document-task ceiling, including saved-result completion; there is no second numeric ceiling in code. The requested profile is four, with unchanged RPM/TPM budgets. All worker instances must use the same configured ceiling. Historical DEV measurements below are not the current activation profile. Missing/invalid configuration fails closed. Existing jobs keep their provider/model/policy; changing the active quota group does not migrate them.
 
 The admission engine reserves separate request/input/output budgets and reconciles observed usage, including cache writes. Missing usage does not earn a refund. Successful response headers may reduce remaining budgets; confirmed 429 responses honor Retry-After. Text prompt size is estimated in addition to measured image/page cost. Estimates are conservative inputs, not exact token counting or a guarantee that the provider will never throttle.
 
@@ -65,7 +65,7 @@ Current local DEV settings exist only in this feature worktree's ignored `backen
 | --- | --- | --- |
 | Provider / model | `anthropic` / `claude-sonnet-4-6` | Provider used in the live sample |
 | Limit group | `dev-anthropic-sonnet-4-6` | Stable DEV quota-pool identity; all replicas sharing this provider pool must share it |
-| Maximum concurrency (historical; now capped at 2) | 4 | Four live jobs completed in 14.828 seconds; observed provider overlap peaked at three. This is a tested starting ceiling, not a saturation benchmark |
+| Maximum concurrency (historical sample; current setting comes from environment) | 4 | Four live jobs completed in 14.828 seconds; observed provider overlap peaked at three. This is a tested starting ceiling, not a saturation benchmark |
 | RPM | 60 | Conservative application budget versus observed provider quota 5,000 RPM; about four calls per four seconds of measured mean provider time before overhead |
 | Input tokens/minute | 200,000 | Four percent of observed 5,000,000 input quota, allowing margin over the small-file sample |
 | Output tokens/minute | 100,000 | Ten percent of observed 1,000,000 output quota |
