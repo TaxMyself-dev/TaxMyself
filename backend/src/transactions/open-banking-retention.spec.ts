@@ -21,7 +21,7 @@ describe('disconnected open banking keeps durable classifications', () => {
       classificationType: ClassificationType.ONE_TIME, category: 'Chosen category', subCategory: 'Chosen subcategory',
       vatPercent: 66, taxPercent: 45, reductionPercent: 0, isEquipment: false, isRecognized: true,
       reportScope: ExpenseReportScope.PNL, confirmed, vatReportingDate: '9-10/2026', businessNumber: 'business-override',
-      isLocked: confirmed, merchantNameSnapshot: 'Merchant', transactionDateSnapshot: new Date('2026-10-01'), amountSnapshot: -100 };
+      isLocked: confirmed, isRejected: !confirmed };
     const before = { ...slim };
     const query = builder();
     const slimRepo: any = { find: jest.fn().mockResolvedValue([slim]), update: jest.fn(), createQueryBuilder: jest.fn() };
@@ -50,11 +50,9 @@ describe('disconnected open banking keeps durable classifications', () => {
     expect(slim).toEqual(before);
     expect(matchRule).not.toHaveBeenCalled();
     expect(slimRepo.createQueryBuilder).not.toHaveBeenCalled();
-    // The durable archive may heal missing provenance; classification is untouched.
+    // Refill only provenance; never copy financial data or reset rejection.
     expect(slimRepo.update).toHaveBeenCalledWith({ id: 9 }, {
-      sourceRecordId: 7, merchantNameSnapshot: 'Merchant',
-      transactionDateSnapshot: new Date('2026-10-01'), amountSnapshot: -100,
-      currencySnapshot: 'ILS', ilsAmountSnapshot: null,
+      sourceRecordId: 7,
     });
     expect(expenseRepo.delete).not.toHaveBeenCalled();
     expect(expenseRepo.update).not.toHaveBeenCalled();

@@ -14,6 +14,8 @@ expense, optionally linked to a transaction.
 - Duplicate detection requires explicit confirmation before retry.
 - Keep override fields and currency/ILS values aligned with the main report
   review flow.
+- Pass actual document VAT and the taxable/exempt split through the shared edit
+  dialog and approval overrides in document currency. Invalid splits block approval.
 
 ## Related topics
 

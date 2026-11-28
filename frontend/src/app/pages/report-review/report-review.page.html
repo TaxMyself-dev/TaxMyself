@@ -19,10 +19,8 @@
           {{ previewDriveFileName() }}
         </span>
       </header>
-      <iframe
-        class="preview-panel__iframe"
-        [src]="previewUrl()"
-        title="Drive preview"></iframe>
+      <app-document-file-preview
+        [documentId]="previewDocumentId()" [businessNumber]="businessNumber()"></app-document-file-preview>
     </aside>
 
     <div class="dialog-main">
@@ -58,15 +56,33 @@
        so non-approvable rows render it DISABLED per D9: missing-mapping /
        unclassified / annual / unidentified rows can't join the queue. -->
   <ng-template #selectCell let-row>
+    <div class="review-select-cell" *ngIf="!row.isDetailRow">
+    <span class="review-select-checkbox">
     <p-checkbox
-      *ngIf="!row.isDetailRow"
       [binary]="true"
       [ngModel]="row.selected"
       [disabled]="!canApprove(row)"
-      [pTooltip]="canApprove(row) ? '' : 'לא ניתן לאשר — ראה עמודת סטטוס'"
+      [pTooltip]="canApprove(row) ? '' : (reviewIssue(row) || 'לא ניתן לאשר את השורה')"
       tooltipPosition="top"
       (onChange)="onRowSelectedChange(row, $event.checked)">
     </p-checkbox>
+    </span>
+    <ng-container *ngIf="viewMode() === 'regular'"
+                  [ngTemplateOutlet]="supplierBookmark" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
+    </div>
+  </ng-template>
+
+  <ng-template #supplierBookmark let-row>
+    <button *ngIf="canManageExpenses() && row.supplierStatusLabel !== null" type="button"
+            class="supplier-bookmark pi"
+            [ngClass]="row.supplierStatusLabel === 'ספק מוכר' ? 'pi-bookmark-fill' : 'pi-bookmark'"
+            [class.supplier-bookmark--saved]="row.supplierStatusLabel === 'ספק מוכר'"
+            [attr.aria-label]="row.supplierStatusLabel === 'ספק מוכר' ? 'ערוך ספק שמור' : 'שמור ספק חדש'"
+            [pTooltip]="row.supplierStatusLabel === 'ספק מוכר'
+              ? 'ספק שמור — לחץ לעריכת הפרטים'
+              : 'ספק חדש — סיווג OCR דורש בדיקה; לחץ לשמירת פרטי הספק'"
+            tooltipPosition="top"
+            (click)="openSupplierDialog(row); $event.stopPropagation()"></button>
   </ng-template>
 
   <!-- Every column below is permanently read-only now — editing moved
@@ -76,12 +92,68 @@
        like "תיאור", and disabled native controls (especially date/number)
        can't be relied on to render identically to text across browsers. -->
 
-  <ng-template #categoryCell let-row>
-    <span class="cell-readonly">{{ row.category || '—' }}</span>
+  <ng-template #classificationCell let-row>
+    <div class="review-cell-stack">
+      <span class="cell-readonly" [title]="row.category">{{ row.category || '—' }}</span>
+      <span *ngIf="row.subCategory" class="cell-readonly review-cell-secondary"
+            [title]="row.subCategory">{{ row.subCategory }}</span>
+    </div>
   </ng-template>
 
-  <ng-template #subCategoryCell let-row>
-    <span class="cell-readonly">{{ row.subCategory || '—' }}</span>
+  <ng-template #recognizedPercentCell let-row>
+    <ng-container *ngIf="hasClassification(row); else recognitionPending">
+    <ng-container *ngIf="recognizedTotals(row) as totals">
+    <div *ngIf="isExemptBusiness(); else licensedRecognition" class="review-tax-recognition">
+      <div class="review-tax-recognition-amount"><bdi dir="ltr">{{ totals.taxAmount === null ? '—' : '₪' + (totals.taxAmount | number:'1.2-2') }}</bdi></div>
+      <div class="review-tax-recognition-percent"><bdi dir="ltr">({{ row.taxPercent | number:'1.0-2' }}%)</bdi></div>
+    </div>
+    <ng-template #licensedRecognition>
+    <div class="review-recognition">
+      <span>מע״מ:</span>
+      <bdi dir="ltr">{{ totals.vatAmount === null ? '—' : '₪' + (totals.vatAmount | number:'1.2-2') }}</bdi>
+      <bdi dir="ltr">({{ totals.vatPercent | number:'1.0-2' }}%)</bdi>
+      <span>מס:</span>
+      <bdi dir="ltr">{{ totals.taxAmount === null ? '—' : '₪' + (totals.taxAmount | number:'1.2-2') }}</bdi>
+      <bdi dir="ltr">({{ row.taxPercent | number:'1.0-2' }}%)</bdi>
+    </div>
+    </ng-template>
+    </ng-container>
+    </ng-container>
+    <ng-template #recognitionPending>
+      <span class="review-cell-secondary">{{ row.mappingStatus === 'MISSING_MAPPING' ? 'ממתין למיפוי' : 'ממתין לסיווג' }}</span>
+    </ng-template>
+  </ng-template>
+
+  <ng-template #rowActionsCell let-row>
+    <app-table-row-actions-menu [actions]="reviewMenuActions(row)"
+                                (actionClicked)="runReviewMenuAction($event, row)" />
+  </ng-template>
+
+  <ng-template #documentStatusCell let-row>
+    <div class="review-document-status" *ngIf="!row.isDetailRow">
+      <span *ngIf="!reviewStatusMessage(row) && (row.type === 'tx_only' ? row.hasPhysicalDocument : row.extractionStatus === 'complete'); else documentWarning"
+            class="review-status-success" role="img"
+            [attr.aria-label]="row.type === 'tx_only' ? 'יש ברשותך מסמך פיזי' : 'נתוני המסמך חולצו בהצלחה'"
+            [pTooltip]="row.type === 'tx_only' ? 'יש ברשותך מסמך פיזי' : 'נתוני המסמך חולצו בהצלחה'">
+        <i class="pi pi-check-circle" aria-hidden="true"></i>
+      </span>
+      <ng-template #documentWarning>
+        <span role="img" tabindex="0"
+              [class.review-status-warning]="reviewStatusMessage(row) === 'חסר מסמך'"
+              [class.review-status-error]="reviewStatusMessage(row) !== 'חסר מסמך'"
+              [attr.aria-label]="reviewStatusMessage(row) || 'יש לבדוק את נתוני המסמך'"
+              [pTooltip]="reviewStatusMessage(row) || 'יש לבדוק את נתוני המסמך'" tooltipPosition="top">
+          <i class="pi" [ngClass]="reviewStatusMessage(row) === 'חסר מסמך' ? 'pi-exclamation-circle' : 'pi-exclamation-triangle'" aria-hidden="true"></i>
+        </span>
+      </ng-template>
+      <label *ngIf="row.type === 'tx_only' && mode() === 'with_banking'" class="review-physical-document"
+             (click)="$event.stopPropagation()">
+        <input type="checkbox" [checked]="row.hasPhysicalDocument"
+               [disabled]="!canManageExpenses() || isActioning() || row.physicalDocumentSaving"
+               (change)="onPhysicalDocumentChange(row, $event)" />
+        <span>{{ row.physicalDocumentSaving ? 'שומר…' : 'יש ברשותי מסמך פיזי' }}</span>
+      </label>
+    </div>
   </ng-template>
 
   <!-- Professional view: classification by CARD (D9 revised) — booking
@@ -109,7 +181,7 @@
 
   <ng-template #amountCell let-row>
     <span class="cell-readonly">
-      {{ row.sumLabel }}
+      <bdi dir="ltr">{{ row.sourceAmountMissing ? '—' : row.sumLabel }}</bdi>
       <span *ngIf="row.currency !== 'ILS' && row.ilsAmount != null" class="sum-ils">
         ({{ row.ilsAmount | number:'1.0-2' }} ₪)
       </span>
@@ -168,13 +240,17 @@
     </span>
     <ng-template #normalSupplierCell>
       <span class="supplier-cell">
+        <i *ngIf="viewMode() === 'regular'" class="pi review-source-icon"
+           [ngClass]="mode() === 'with_banking' && row.type !== 'doc_only' ? 'pi-building-columns review-source-bank' : 'pi-file'"
+           role="img" [attr.aria-label]="mode() === 'with_banking' && row.type !== 'doc_only' ? 'תנועת בנק' : 'מסמך'"
+           [pTooltip]="mode() === 'with_banking' && row.type !== 'doc_only' ? 'תנועת בנק' : 'מסמך'"></i>
         <!-- Fixed-width slot for the expand chevron — ALWAYS rendered (even
              when empty) so the bookmark icon after it sits at the same
              horizontal offset on every row, whether or not this particular
              row happens to have a chevron (only matched rows do). Without
              this slot, the bookmark visibly shifted left on matched rows
              vs. doc_only rows. -->
-        <span class="chevron-slot">
+        <span class="chevron-slot" *ngIf="viewMode() === 'professional'">
           <span *ngIf="row.type === 'matched' && !row.isDetailRow"
                 class="pi row-expand-toggle"
                 [ngClass]="isRowExpanded(row) ? 'pi-chevron-up' : 'pi-chevron-down'"
@@ -182,21 +258,31 @@
                 tooltipPosition="top"
                 (click)="toggleRowExpanded(row); $event.stopPropagation()"></span>
         </span>
-        <span *ngIf="canManageExpenses() && row.supplierStatusLabel !== null"
-           class="supplier-bookmark pi"
-           [ngClass]="row.supplierStatusLabel === 'ספק מוכר' ? 'pi-bookmark-fill' : 'pi-bookmark'"
-           [class.supplier-bookmark--saved]="row.supplierStatusLabel === 'ספק מוכר'"
-           [pTooltip]="row.supplierStatusLabel === 'ספק מוכר'
-             ? 'ספק שמור — לחץ לעריכת הפרטים'
-             : 'ספק חדש — סיווג OCR דורש בדיקה; לחץ לשמירת פרטי הספק'"
-           tooltipPosition="top"
-           (click)="openSupplierDialog(row); $event.stopPropagation()"></span>
+
         <span class="cell-readonly supplier-name-input">{{ row.supplier }}</span>
+        <ng-container *ngIf="viewMode() === 'professional'"
+                      [ngTemplateOutlet]="supplierBookmark" [ngTemplateOutletContext]="{ $implicit: row }"></ng-container>
         <!-- Hard failure — small icon + hover tooltip with backend error.
              Soft duplicates render the inline prompt below instead. -->
         <span *ngIf="row.saveStatus === 'failed' && !row.duplicateWarning"
               class="action-error" [title]="row.saveError ?? ''">⚠</span>
       </span>
+      <div *ngIf="viewMode() === 'regular'" class="review-supplier-document">
+        <ng-container *ngIf="row.type === 'tx_only' && mode() === 'with_banking'; else documentSubtitle">
+          <button *ngIf="canManageExpenses(); else missingReadOnly" type="button" class="review-missing-document"
+                  [disabled]="isActioning()" aria-label="ללא מסמך — העלה מסמך"
+                  (click)="$event.stopPropagation(); triggerUpload(row)">
+            <i class="pi pi-paperclip" aria-hidden="true"></i><span>ללא מסמך</span>
+          </button>
+          <ng-template #missingReadOnly><span class="review-missing-document">ללא מסמך</span></ng-template>
+        </ng-container>
+        <ng-template #documentSubtitle>
+          <button *ngIf="row.documentId; else documentTypeText" type="button" class="review-document-link"
+                  [attr.aria-label]="'צפה במסמך — ' + row.documentTypeLabel"
+                  (click)="$event.stopPropagation(); openPreview(row)">{{ row.documentTypeLabel || 'מסמך' }}</button>
+          <ng-template #documentTypeText>{{ row.documentTypeLabel }}</ng-template>
+        </ng-template>
+      </div>
       <!-- Soft-duplicate prompt — the backend flagged this row as a possible
            duplicate (same supplier/sum/date, different/missing document
            number). The user decides: save anyway (acknowledges the warning
@@ -228,11 +314,13 @@
   <app-generic-table
     *ngIf="rows().length > 0"
     class="review-table"
+    [class.review-table--regular]="viewMode() === 'regular'"
+    [class.review-table--exempt]="isExemptBusiness()"
     [showRowActionIcons]="true"
-    [columnsTitle]="buildColumns(selectCell, categoryCell, subCategoryCell, cardCell, periodCell, supplierCell, vatPercentCell, taxPercentCell, dateCell, amountCell, invoiceNumberCell, docTypeCell)"
+    [columnsTitle]="buildColumns(selectCell, classificationCell, recognizedPercentCell, rowActionsCell, documentStatusCell, cardCell, periodCell, supplierCell, vatPercentCell, taxPercentCell, dateCell, amountCell, invoiceNumberCell, docTypeCell)"
     [dataTable]="$any(displayRows())"
     [rowClass]="rowClassFn"
-    [actions]="reviewRowActions"
+    [actions]="viewMode() === 'regular' ? [] : reviewRowActions"
     [tableHeight]="'480px'">
   </app-generic-table>
 
@@ -284,9 +372,11 @@
      updated draft flows back down via [fields] — Save/Cancel semantics
      live in onEditDialogSave/onEditDialogCancel. -->
 <app-report-review-edit-dialog
+  [showVatFields]="!isExemptBusiness()"
   [visible]="editDialogVisible()"
   [hasDocument]="!!editDialogRow()?.driveFileId"
-  [driveFileId]="editDialogRow()?.driveFileId ?? null"
+  [documentId]="editDialogRow()?.documentId ?? null"
+  [businessNumber]="businessNumber()"
   [driveFileName]="editDialogRow()?.driveFileName ?? ''"
   [titleLabel]="editDialogTitleLabel()"
   [viewMode]="viewMode()"
@@ -312,7 +402,7 @@
      document is already available there. This chooser records why the user
      is taking it out of the current expense-review queue. -->
 <p-dialog
-  header="סיווג מסמך"
+  header="סיווג"
   [visible]="classifyingRow() !== null"
   (visibleChange)="$event ? null : cancelClassification()"
   [modal]="true"
@@ -322,7 +412,7 @@
   [resizable]="false">
 
   <p class="classification-dialog__intro">
-    המסמך יישאר זמין בארכיון. בחר כיצד לטפל בו:
+    בחר כיצד לטפל בפריט:
   </p>
 
   <div class="classification-dialog__choices">
@@ -330,7 +420,7 @@
       <i class="pi pi-file classification-choice__icon" aria-hidden="true"></i>
       <span>
         <strong>שייך לדוח השנתי</strong>
-        <small>המסמך לא יירשם כהוצאה ולא תיווצר פקודת יומן</small>
+        <small>יישמר הסיווג לדוח השנתי, ללא רישום הוצאה</small>
       </span>
     </button>
 
@@ -338,7 +428,7 @@
       <i class="pi pi-clock classification-choice__icon" aria-hidden="true"></i>
       <span>
         <strong>לטיפול בהמשך</strong>
-        <small>המסמך יוסר מרשימת האישור וימתין בארכיון</small>
+        <small>הפריט יוסר מרשימת האישור עד לשינוי סיווג</small>
       </span>
     </button>
   </div>
@@ -361,6 +451,7 @@
      own, every keystroke relays up to supplierDraft and the updated draft
      flows back down via [fields]. -->
 <app-supplier-management-dialog
+  [showVatFields]="!isExemptBusiness()"
   [visible]="supplierDialogVisible()"
   [mode]="supplierDialogMode()"
   [titleLabel]="supplierDialogTitleLabel()"
@@ -430,10 +521,9 @@
 
 </p-dialog>
 
-<!-- Reject a document without deleting its Drive file. The explanation is
-     optional and is shown later in the archive's dedicated reason column. -->
+<!-- One confirmation rejects the whole row. Files and bank history remain. -->
 <p-dialog
-  header="דחיית מסמך"
+  header="דחיית הוצאה"
   [visible]="rejectingRow() !== null"
   (visibleChange)="$event ? null : cancelReject()"
   [modal]="true"
@@ -446,6 +536,7 @@
     <p class="reject-dialog-row-label">
       {{ row.supplier || '(ללא ספק)' }} — {{ row.sumLabel }}
     </p>
+    <ng-container *ngIf="row.type !== 'tx_only'">
     <label class="reject-dialog-label" for="rejectionReasonInput">
       סיבת הדחייה <span>(לא חובה)</span>
     </label>
@@ -456,9 +547,10 @@
       maxlength="500"
       [ngModel]="rejectionReason()"
       (ngModelChange)="rejectionReason.set($event)"
-      placeholder="לדוגמה: מסמך כפול או מסמך שאינו הוצאה מוכרת">
+      placeholder="סיבת הדחייה">
     </textarea>
     <small class="reject-dialog-counter">{{ rejectionReason().length }}/500</small>
+    </ng-container>
   </div>
 
   <ng-template pTemplate="footer">
@@ -472,7 +564,7 @@
         (onButtonClicked)="cancelReject()">
       </app-p-button>
       <app-p-button
-        [buttonText]="rejectionReason().trim() ? 'דחה' : 'דלג ודחה'"
+        [buttonText]="'אישור דחייה'"
         [buttonColor]="ButtonColor.BLACK"
         [buttonSize]="ButtonSize.AUTO"
         [isLoading]="isActioning()"

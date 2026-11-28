@@ -72,7 +72,7 @@ describe('Direct-card cashflow exclusion', () => {
     const rule: any = { billId: 5, transactionName: 'כרטיס', subCategoryId: 10 };
     expect(service.buildCacheRowWithRule('owner', tx, rule).subCategoryId).toBe(10);
     expect(service.buildCacheRowWithSlim('owner', tx, { subCategoryId: 10 }).subCategoryId).toBe(10);
-    expect(service.slimArchiveSnapshot({ ...tx }).sourceRecordId).toBe(1);
+    expect(service.slimSourceReference({ ...tx }).sourceRecordId).toBe(1);
     expect(service.matchRule({ ...tx, sourceRecordId: 2 }, [rule])).toBe(rule);
     expect(service.matchRule(tx, [rule])).toBe(rule);
     expect(service.matchRule({ ...tx, billId: 6 }, [rule])).toBeNull();

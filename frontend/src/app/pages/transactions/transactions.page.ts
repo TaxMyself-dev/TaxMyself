@@ -166,6 +166,12 @@ export class TransactionsPage implements OnInit {
   // ─── Row actions: expenses (incomeMode = false) ──────────────────────────────
   expenseRowActions: IGenericTableAction[] = [
     {
+      name: 'restoreRejected', icon: 'pi pi-undo', title: 'בטל דחייה',
+      showWhen: row => row['isRejected'] === true && row['canManageExpenses'] !== false && !row['confirmed'] && !row['isLocked'],
+      isLoading: () => this.restoringRejectedTransaction(),
+      action: (_, row) => this.restoreRejectedTransaction(row),
+    },
+    {
       name: 'associate',
       icon: 'pi pi-link',
       title: 'שייך לחשבון',
@@ -188,6 +194,26 @@ export class TransactionsPage implements OnInit {
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
+
+  readonly restoringRejectedTransaction = signal(false);
+
+  restoreRejectedTransaction(row: IRowDataTable): void {
+    const businessNumber = row['__businessNumberRaw'];
+    const transactionId = row['slimTransactionId'];
+    if (!businessNumber || !transactionId || row['canManageExpenses'] === false || this.restoringRejectedTransaction()) return;
+    this.restoringRejectedTransaction.set(true);
+    this.transactionService.restoreRejectedTransaction(String(businessNumber), Number(transactionId)).subscribe({
+      next: () => {
+        this.restoringRejectedTransaction.set(false);
+        this.getTransactions(this.filterData());
+        this.messageService.add({ severity: 'success', summary: 'הדחייה בוטלה', detail: 'התנועה תיבדק שוב לאישור בהתאם לסיווג שלה', key: 'br' });
+      },
+      error: err => {
+        this.restoringRejectedTransaction.set(false);
+        this.messageService.add({ severity: 'error', summary: 'ביטול הדחייה נכשל', detail: err?.error?.message ?? 'נסה שוב', key: 'br' });
+      },
+    });
+  }
 
   // ─── Row actions: incomes (incomeMode = true) ────────────────────────────────
   incomeRowActions: IGenericTableAction[] = [
@@ -732,6 +758,7 @@ export class TransactionsPage implements OnInit {
         const { userId, ...data } = row;
         data.classificationSourceLabel=row.classificationSource==='SYSTEM'?'המערכת':row.classificationSource==='USER'?'המשתמש':row.category?'מקור לא ידוע':'—';
         if ((row as any).excludedFromCashflow) data.name = String(data.name ?? '') + ' · מוחרג מהתזרים';
+        if ((row as any).isRejected) data.name = String(data.name ?? '') + ' · נדחתה כהוצאה';
         data.billName ? null : (data.billName = "לא שוייך", this.checkClassifyBill = false);
         data.category ? null : data.category = "טרם סווג";
         data.subCategory ? null : data.subCategory = "טרם סווג";

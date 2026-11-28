@@ -309,7 +309,7 @@ describe('AdminBillingService.findAllSubscriptions', () => {
       },
       {
         firebaseId: 'demo-client', userId: 8, fName: 'Demo', lName: 'User',
-        email: 'demo+single-licensed@taxmyself.local', hasOpenBanking: 0, lastLoginAt: null,
+        email: 'demo+shaam-allocation@keepintax.local', hasOpenBanking: 0, lastLoginAt: null,
       },
       {
         firebaseId: 'billing-qa-client', userId: 9, fName: 'Billing', lName: 'QA',

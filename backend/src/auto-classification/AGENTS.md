@@ -16,3 +16,6 @@ behavior, schema gates, API/UI and load limits.
   alone authorizes a write.
 - Keep notifications owner-scoped and read state separate from resolution.
 - Schema scripts do not run on boot. Tests accept only disposable local MySQL.
+- Merchant/date evidence for classification history comes from an owner-scoped
+  join to full_transactions_cache. Slim stores classification and review decisions,
+  not financial display snapshots; rejected transactions are excluded from history.

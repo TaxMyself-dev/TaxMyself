@@ -21,7 +21,7 @@ import type { SourceSyncStatus } from 'src/transactions/user-source-sync-state.e
  * type-checked, and trivially diff-able.
  */
 export interface DemoProfile {
-  /** Stable ID, used in URLs and as a logical key (e.g. 'couple-two-businesses'). */
+  /** Stable ID, used in URLs and as a logical key (e.g. 'single-ob-ocr-test'). */
   id: string;
   /** Hebrew label shown on the admin card. */
   label: string;
@@ -40,6 +40,9 @@ export interface DemoProfile {
    * connection. Login/manual sync paths must not call Feezback for it.
    */
   syntheticOpenBanking?: boolean;
+
+  /** Fixed 2026 pending expense-review rows and generated private PDF files. */
+  expenseReviewScenario?: boolean;
 
   /**
    * Dedicated local billing QA fixture. The admin demo screen may switch this

@@ -91,13 +91,6 @@
   justify-content: center;
   &:hover { background: #f3f4f6; }
 }
-.preview-panel__iframe {
-  flex: 1 1 auto;
-  width: 100%;
-  border: 0;
-  border-radius: 0 0 6px 6px;
-  background: white;
-}
 
 .subtitle {
   font-size: 0.9rem;
@@ -280,6 +273,79 @@
 
 // Period column — amber tint when the user overrode the auto-derived
 // value, so the row visually advertises "this one's not automatic".
+:host ::ng-deep .review-table--regular {
+  th, td {
+    padding-inline: 8px !important;
+  }
+
+  // Status always precedes the leftmost actions column, including exempt view.
+  .p-datatable-thead > tr > th:nth-last-child(2) {
+    text-align: center;
+  }
+
+  .p-datatable-table-container {
+    overflow-x: auto;
+  }
+
+  .review-cell-stack {
+    display: grid;
+    gap: 3px;
+  }
+
+  .cell-readonly.review-cell-secondary,
+  .review-recognition {
+    font-size: 0.875rem;
+  }
+
+  .review-recognition {
+    display: grid;
+    grid-template-columns: 2.5rem auto auto;
+    gap: 3px 4px;
+    justify-content: start;
+    justify-items: start;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .review-document-status {
+    display: grid;
+    place-items: center;
+    min-height: 28px;
+    font-size: 1rem;
+  }
+
+  .review-tax-recognition {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .review-tax-recognition-amount {
+    font-size: 1rem;
+    line-height: 1.35;
+  }
+
+  .review-tax-recognition-percent {
+    margin-top: 3px;
+    font-size: .75rem;
+    line-height: 1.35;
+  }
+
+  &.review-table--exempt table {
+    min-width: 1000px;
+  }
+
+  &.review-table--exempt .columns-header {
+    min-width: 0;
+  }
+
+  &.review-table--exempt .p-datatable-thead > tr > th:nth-last-child(3) {
+    text-align: center;
+  }
+}
+
+.review-status-success { color: #15803d; }
+.review-status-warning { color: #b45309; }
+.review-status-error { color: #b91c1c; }
+
 :host ::ng-deep .review-table .cell-readonly.overridden {
   font-variant-numeric: tabular-nums;
   font-weight: 600;
@@ -472,6 +538,9 @@
 //   Saved ("ספק מוכר")  — filled green bookmark (pi-bookmark-fill)
 //   New   ("ספק חדש")   — grey outline bookmark (pi-bookmark)
 :host ::ng-deep .review-table .supplier-bookmark {
+  border: 0;
+  padding: 0;
+  background: transparent;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -912,3 +981,66 @@
   color: #0284c7;
   font-size: 1.1rem;
 }
+.review-source-icon {
+  color: #64748b;
+  font-size: 1.05rem;
+  flex-shrink: 0;
+}
+.review-source-bank { color: #b59a62; }
+.review-select-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.review-select-checkbox {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  line-height: 0;
+}
+.review-select-checkbox p-checkbox { display: inline-flex; align-items: center; margin: 0; }
+:host ::ng-deep .review-select-checkbox .p-checkbox { margin: 0; vertical-align: middle; }
+:host ::ng-deep .review-table--regular .review-select-cell .supplier-bookmark {
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  align-self: center;
+  background: #fff;
+  border-radius: 4px;
+}
+:host ::ng-deep .review-table:not(.review-table--regular) .chevron-slot { order: -2; }
+:host ::ng-deep .review-table:not(.review-table--regular) .supplier-bookmark { order: -1; }
+.review-supplier-document {
+  padding-inline-start: 1.55rem;
+  margin-top: 5px;
+  font-size: .8rem;
+  text-align: start;
+}
+.review-document-link, .review-missing-document {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  padding: 2px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.review-missing-document { color: #b91c1c; }
+.review-document-link:hover { text-decoration: underline; }
+.review-missing-document:disabled { opacity: .6; cursor: wait; }
+.review-physical-document {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 7px;
+  white-space: normal;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.review-physical-document input { margin: 0; accent-color: #15803d; }

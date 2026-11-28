@@ -85,6 +85,10 @@ export class TransactionsService implements OnInit {
     return this.http.get<IRowDataTable[]>(url, { params: params });
   }
 
+  restoreRejectedTransaction(businessNumber: string, transactionId: number): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${environment.apiUrl}reports/me/review/restore-tx`, { businessNumber, transactionId });
+  }
+
 
   getTransToClassify(
     startDate?: string,

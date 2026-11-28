@@ -1,5 +1,18 @@
 ## Purpose
 
+Review routing uses nullable `reviewDisposition` (`deferred`/`annual`) and
+`reviewDispositionDocumentId` on slim, independent of recognition. Automatic
+classification upserts never overwrite them; explicit manual/rule classification
+of the focus payment clears them. Pending review/archive, matching and approval
+exclude routed rows. Cashflow still contains them. Apply
+`docs/features/review-disposition.sql` before running this code (dev applied).
+
+`slim_transactions.hasPhysicalDocument` is a user evidence declaration, default
+false. Bank refresh, classification upserts and cache rebuilding must not reset
+it. The declaration survives cache eviction; review rows require a matching cache row.
+Apply `docs/features/physical-document-declaration.sql` before running the new
+entity metadata; its additive statements are also appended to cutover.sql.
+
 MySQL upserts: QueryBuilder.values() accepts entity properties, while orUpdate()
 requires physical column names. Map slim/cache update keys through repository
 metadata; subCategoryId maps to sub_category_id and matchedDocumentId to
@@ -14,7 +27,7 @@ Owns bank/card transaction ingestion, classification (rule-based and manual), an
 
 ## Key entities/files
 (`Transactions`) — legacy monolithic transaction table, being phased out (see `TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS` markers across the codebase).
-- `slim-transaction.entity.ts` (`SlimTransaction`) — the classification-relevant subset: category/sub-category, tax%/vat%, `vatReportingDate`, `isLocked` (hard lock once a report is submitted), `matchedDocumentId` (link to an OCR'd document), plus a minimal merchant/date/amount/currency snapshot that keeps pending archive rows usable after the nightly cache clear; keyed uniquely on `(userId, externalTransactionId)`.
+- `slim-transaction.entity.ts` (`SlimTransaction`) — the classification-relevant subset: category/sub-category, tax%/vat%, `vatReportingDate`, `isLocked` (hard lock once a report is submitted), `matchedDocumentId` (link to an OCR'd document), plus durable `isRejected`/`hasPhysicalDocument` decisions; no merchant/date/amount/currency snapshots; keyed uniquely on `(userId, externalTransactionId)`.
 - `full-transaction-cache.entity.ts` (`FullTransactionCache`) — denormalized read model mirroring slim plus display fields (merchant, amount, currency, `ilsAmount`/`fxRateToIls` for FX conversion).
 - `classified-transactions.entity.ts` (`ClassifiedTransactions`) — smart classification rules keyed by merchant with optional comment/sum-range/date-range conditions and deterministic scoring/tie-break precedence.
 - `bill.entity.ts` / `source.entity.ts` — `Bill` (a bank/card account, owned by a `User`) has many `Source`s (individual feeds/sync sources). `Source.isDirect` (nullable bool, cards only): true = Direct/Debit card — Feezback returns no balances for it and its card-feed transactions are intentionally NOT imported (they arrive via the bank feed); written only from a successful cards+balances fetch, never guessed.
@@ -153,3 +166,8 @@ Manual trigger-sync and retry-source use FeezbackUserActivityInterceptor to
 retain the initiating owner's IP for Feezback data GETs. Independent jobs and
 admin sync-if-empty do not create this context. See
 [Feezback activity](../../../docs/features/feezback-user-activity.md).
+
+
+## Durable transaction rejection (2026-11-27)
+
+`slim_transactions.isRejected` is a user decision, default false, independent of catalog-derived `isRecognized`. Classification and sync never reset it. Review, pending archive and matching exclude rejected rows; approval rechecks under lock. Reject/restore are owner/business-scoped, EXPENSES_APPROVE + OPEN_BANKING operations. Rejection detaches a matched document without deleting or rejecting it. The bank ledger retains the payment and exposes an explicit restore action. No financial snapshot fallback exists: missing cache is normal and silently omitted. Expense/document financial records remain unchanged. Apply only `docs/features/transaction-rejection-and-cache-only.sql`, not cumulative cutover.sql.

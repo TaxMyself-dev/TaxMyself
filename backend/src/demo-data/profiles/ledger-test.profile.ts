@@ -60,7 +60,7 @@ export const LEDGER_TEST_PROFILE: DemoProfile = {
     },
   ],
 
-  // Minimal bills so the profile shape is valid (pattern from couple-two-businesses).
+  // Minimal bills so the profile shape is valid.
   // No transactions are seeded — this profile exercises documents/expenses only.
   bills: [
     {

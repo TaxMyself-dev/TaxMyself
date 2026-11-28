@@ -3120,3 +3120,34 @@ DROP TABLE IF EXISTS `transactions`;
 -- wait for the Phase 7 rollback window and a release without the old entities.
 -- Verify dependencies and take a backup of any rows to retain before running.
 DROP TABLE IF EXISTS `default_sub_category`, `user_sub_category`;
+
+-- Additive schema for the simple expense-review physical evidence declaration.
+-- Apply once before running the updated application. No existing evidence is inferred.
+ALTER TABLE slim_transactions ADD COLUMN hasPhysicalDocument tinyint NOT NULL DEFAULT 0;
+ALTER TABLE expense ADD COLUMN hasPhysicalDocumentSnapshot tinyint NOT NULL DEFAULT 0;
+
+
+-- Bank transaction rejection and cache-only financial data (2026-11-27)
+-- Supersedes the earlier pending-archive snapshot columns.
+-- Apply with the matching code release. Do not execute historic cutover.sql.
+-- Existing expense/document financial data and slim classification are retained.
+-- No inference of past rejection from isRecognized (which describes catalog law).
+ALTER TABLE slim_transactions ADD COLUMN isRejected tinyint NOT NULL DEFAULT 0;
+ALTER TABLE slim_transactions DROP COLUMN merchantNameSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN transactionDateSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN amountSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN currencySnapshot;
+ALTER TABLE slim_transactions DROP COLUMN ilsAmountSnapshot;
+
+-- Review routing: keep deferred/annual payments out of review across sync.
+-- Dev first; production applies this explicitly after deployment coordination.
+-- No financial data is added to slim_transactions.
+ALTER TABLE slim_transactions ADD COLUMN reviewDisposition varchar(16) NULL DEFAULT NULL;
+ALTER TABLE slim_transactions ADD COLUMN reviewDispositionDocumentId int NULL DEFAULT NULL;
+
+-- Mixed-VAT inbound expenses. Null preserves unknown/legacy values; no historical rewrite.
+ALTER TABLE extracted_document ADD COLUMN vatTaxableBase decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE extracted_document ADD COLUMN vatExemptAmount decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN documentVatAmount decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN vatTaxableBase decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN vatExemptAmount decimal(12,2) NULL DEFAULT NULL;

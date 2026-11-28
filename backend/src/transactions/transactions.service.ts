@@ -358,6 +358,7 @@ export class TransactionsService {
       // slim.confirmed IS NULL  → no slim row yet → treat as unconfirmed
       // slim.confirmed = false  → explicitly not yet confirmed
       .andWhere('(s.confirmed IS NULL OR s.confirmed = false)')
+      .andWhere('(s.id IS NULL OR (s.isRejected = false AND s.reviewDisposition IS NULL))')
       .andWhere('NOT (' + cashflowExcludedSql('c') + ')');
 
     if (periodLabels.length > 0) {
@@ -455,6 +456,9 @@ export class TransactionsService {
       ? await this.slimRepo.find({ where: { userId, externalTransactionId: In(externalIds) } })
       : [];
     const slimByExternalId = new Map(slimRows.map((s) => [s.externalTransactionId, s]));
+    if (slimRows.some(s => s.isRejected || s.reviewDisposition)) {
+      throw new BadRequestException('לא ניתן לאשר תנועה שנדחתה או סווגה לטיפול אחר; יש לשנות את מצב הטיפול תחילה');
+    }
 
     // ── Build and save Expense entities ───────────────────────────────────────
     const expenses: Expense[] = [];
@@ -551,17 +555,6 @@ export class TransactionsService {
       expenses.push(expense);
     }
 
-    if (expenses.length > 0) {
-      const savedExpenses = await this.expenseRepo.save(expenses);
-      // Post a journal entry for each newly-created expense via the SAME shared
-      // path used by manual entry and OCR documents (createExpenseJournalEntry),
-      // so a bank-transaction expense produces an identical journal entry.
-      // Best-effort per expense — the helper swallows its own failures.
-      for (const saved of savedExpenses) {
-        await this.expenseService.createExpenseJournalEntry(saved);
-      }
-    }
-
     // ── Mark confirmed in slim_transactions ───────────────────────────────────
     // Period is already on the slim row (stamped at classification). Confirm
     // only flips `confirmed = true`. Rows without billId are skipped — a
@@ -592,23 +585,38 @@ export class TransactionsService {
         };
       });
 
-    if (slimUpserts.length > 0) {
-      await this.slimRepo
-        .createQueryBuilder()
-        .insert()
-        .into(SlimTransaction)
-        .values(slimUpserts as SlimTransaction[])
-        .orUpdate(['confirmed'], ['userId', 'externalTransactionId'])
-        .updateEntity(false)
-        .execute();
-    }
+    // Serialize confirmation with rejection; a stale browser must not approve
+    // a transaction after another request rejected it.
+    const savedExpenses = await this.slimRepo.manager.transaction(async manager => {
+      const currentRows = externalIds.length ? await manager.getRepository(SlimTransaction).find({
+        where: { userId, externalTransactionId: In(externalIds) },
+        lock: { mode: 'pessimistic_write' },
+      }) : [];
+      if (currentRows.some(row => row.isRejected || row.reviewDisposition || row.isLocked)) {
+        throw new BadRequestException('לא ניתן לאשר תנועה שנדחתה, סווגה לטיפול אחר או ננעלה');
+      }
+      const saved = expenses.length ? await manager.getRepository(Expense).save(expenses) : [];
+      if (slimUpserts.length > 0) {
+        await manager.getRepository(SlimTransaction)
+          .createQueryBuilder()
+          .insert()
+          .into(SlimTransaction)
+          .values(slimUpserts as SlimTransaction[])
+          .orUpdate(['confirmed'], ['userId', 'externalTransactionId'])
+          .updateEntity(false)
+          .execute();
+      }
 
-    // Mirror `confirmed = true` onto the cache so the תזרים column renderer
-    // can show the green V immediately.
-    await this.cacheRepo.update(
-      { id: In(cacheRows.map((r) => r.id)), userId },
-      { confirmed: true },
-    );
+      // Mirror confirmation onto the financial read model atomically.
+      await manager.getRepository(FullTransactionCache).update(
+        { id: In(cacheRows.map((r) => r.id)), userId },
+        { confirmed: true },
+      );
+      return saved;
+    });
+    for (const saved of savedExpenses) {
+      await this.expenseService.createExpenseJournalEntry(saved);
+    }
 
     const message = `Successfully converted ${expenses.length} transactions to expenses. ${skippedTransactions} transactions were skipped because they already exist as expenses.`;
     return { message };

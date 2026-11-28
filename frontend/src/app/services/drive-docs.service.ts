@@ -114,6 +114,7 @@ export interface ArchivedItem {
 /** Raw shape of a single invoice returned by the OCR endpoint. Matches
  *  Claude's `ExtractedFields` shape on the backend. */
 export interface OcrInvoiceFields {
+  currency?: string | null;
   supplier: string | null;
   supplier_id: string | null;
   date: string | null;          // YYYY-MM-DD
@@ -121,6 +122,8 @@ export interface OcrInvoiceFields {
   allocation_number: string | null;
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   category: string | null;
   sub_category: string | null;
@@ -137,6 +140,14 @@ export interface OcrSingleFileResponse {
 
 @Injectable({ providedIn: 'root' })
 export class DriveDocsService {
+  getExtractedDocumentFile(documentId: number, businessNumber: string): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}documents/me/extracted/${documentId}/file`, {
+      params: { businessNumber },
+      headers: new HttpHeaders({ businessnumber: businessNumber }),
+      responseType: 'blob',
+    });
+  }
+
   replaceProtectedPdf(documentId: number, businessNumber: string, file: File, key: string, confirmed: boolean): Observable<any> {
     const form = new FormData();
     form.append('file', file, file.name);

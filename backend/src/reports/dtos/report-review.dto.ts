@@ -29,7 +29,10 @@ export interface ReviewDocSummary {
    *  a separate column in the review modal so the user can spot a missing
    *  allocation_number on a high-value invoice before approving it. */
   allocationNumber: string | null;
-  amount: number | null;        // positive ILS value (the OCR'd total)
+  amount: number | null;
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;        // positive ILS value (the OCR'd total)
   category: string | null;
   subCategory: string | null;
   vatPercent: number | null;
@@ -43,6 +46,7 @@ export interface ReviewDocSummary {
    *  "תייק", unidentified rows offer triage). Null on legacy rows the
    *  Phase-3 backfill somehow missed. */
   documentKind: string | null;
+  extractionStatus?: 'complete' | 'issue';
   /** ISO-4217 currency code (uppercase) the OCR'd amounts are in.
    *  "ILS" for Israeli documents (the common case); foreign codes
    *  drive the "$X (₪Y)" two-line render in the review modal and tell
@@ -66,6 +70,7 @@ export interface ReviewDocSummary {
 /** Transaction-side fields the review modal needs. Joined from
  *  slim_transactions + full_transactions_cache. */
 export interface ReviewTxSummary {
+  hasPhysicalDocument: boolean;
   slimTransactionId: number;
   externalTransactionId: string;
   date: string;                 // YYYY-MM-DD (cache.transactionDate)
@@ -174,6 +179,7 @@ export type ReviewRow = ReviewRowMatched | ReviewRowDocOnly | ReviewRowTxOnly;
 
 /** Full response from POST /reports/me/preview. */
 export interface ReportPreviewResponse {
+  vatRatesByYear?: Readonly<Record<number, number>>;
   /** Request-specific UI capability; write endpoints remain authoritative. */
   canManageExpenses?: boolean;
   /** "documents_only" when Open Banking isn't connected — only doc_only

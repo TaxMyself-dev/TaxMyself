@@ -141,7 +141,7 @@ async function main() {
         const e = QA_EXPENSES[i];
         const sub = subFor(e.category, e.sub);
         let slim = await ds.getRepository(SlimTransaction).findOne({ where: { userId: uid, externalTransactionId: cache.externalTransactionId } });
-        if (!slim) slim = await ds.getRepository(SlimTransaction).save({ userId: uid, externalTransactionId: cache.externalTransactionId, billId: cache.billId!, businessNumber: e.business, sourceRecordId: source.id, classificationType: ClassificationType.ONE_TIME, category: e.category, subCategory: e.sub, subCategoryId: sub.id, taxPercent: Number(sub.taxPercent || 0), vatPercent: Math.round(Number(sub.vatPercent || 0)), reductionPercent: 0, isEquipment: false, isRecognized: e.state !== 'private', confirmed: false, merchantNameSnapshot: e.supplier, transactionDateSnapshot: new Date(e.date), amountSnapshot: -e.sum, currencySnapshot: 'ILS', ilsAmountSnapshot: e.sum });
+        if (!slim) slim = await ds.getRepository(SlimTransaction).save({ userId: uid, externalTransactionId: cache.externalTransactionId, billId: cache.billId!, businessNumber: e.business, sourceRecordId: source.id, classificationType: ClassificationType.ONE_TIME, category: e.category, subCategory: e.sub, subCategoryId: sub.id, taxPercent: Number(sub.taxPercent || 0), vatPercent: Math.round(Number(sub.vatPercent || 0)), reductionPercent: 0, isEquipment: false, isRecognized: e.state !== 'private', confirmed: false });
         const fileKey = `expense-${i+1}`;
         let fileId = manifest.files[fileKey];
         if (!fileId) { fileId = await drive.uploadFile(folders[e.business].processedFolderId, `${fileKey}-DEMO-ONLY.pdf`, readFileSync(resolve(out, 'pdfs', `${fileKey}.pdf`))); manifest.files[fileKey] = fileId; save(); }
@@ -167,7 +167,7 @@ async function main() {
       const noDoc = caches.find(c => c.merchantName === 'תשלום ללא מסמך הדגמה')!;
       if (!(await ds.getRepository(SlimTransaction).findOne({ where: { userId: uid, externalTransactionId: noDoc.externalTransactionId } }))) {
         const sub = subFor('עסק','הוצאות משרד');
-        await ds.getRepository(SlimTransaction).save({ userId: uid, businessNumber: QA_MAIN, externalTransactionId: noDoc.externalTransactionId, billId: noDoc.billId!, sourceRecordId: sources.find(s=>s.sourceName===noDoc.paymentIdentifier)!.id, classificationType: ClassificationType.ONE_TIME, category: 'עסק', subCategory: 'הוצאות משרד', subCategoryId: sub.id, isRecognized: true, confirmed: false, taxPercent: Number(sub.taxPercent), vatPercent: Math.round(Number(sub.vatPercent)), merchantNameSnapshot: noDoc.merchantName, transactionDateSnapshot: new Date('2026-11-10'), amountSnapshot: -177, currencySnapshot: 'ILS' });
+        await ds.getRepository(SlimTransaction).save({ userId: uid, businessNumber: QA_MAIN, externalTransactionId: noDoc.externalTransactionId, billId: noDoc.billId!, sourceRecordId: sources.find(s=>s.sourceName===noDoc.paymentIdentifier)!.id, classificationType: ClassificationType.ONE_TIME, category: 'עסק', subCategory: 'הוצאות משרד', subCategoryId: sub.id, isRecognized: true, confirmed: false, taxPercent: Number(sub.taxPercent), vatPercent: Math.round(Number(sub.vatPercent)) });
       }
       // Separate unmatched supplier PDF, intentionally absent from the bank feed.
       if (!manifest.files['unmatched']) { manifest.files['unmatched'] = await drive.uploadFile(folders[QA_MAIN].processedFolderId, 'unmatched-DEMO-ONLY.pdf', readFileSync(resolve(out,'pdfs','unmatched.pdf'))); save(); }

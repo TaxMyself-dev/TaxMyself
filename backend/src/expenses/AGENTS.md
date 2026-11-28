@@ -1,4 +1,22 @@
 ## Purpose
+
+Mixed-VAT expenses store nullable `documentVatAmount`, `vatTaxableBase`, and
+`vatExemptAmount` in ILS. Create/update DTOs supply these in the entered original
+currency; normalize them with the same conversion as the total. Recognition
+changes preserve the evidence fields. `totalVatPayable` remains the deductible
+result, now based on actual document VAT when known (including explicit zero).
+Unknown/null actual VAT recognizes zero on creation/recalculation; never infer
+VAT from the gross total. Null stays null in evidence fields so unknown remains
+distinct from explicit zero. There is no historical backfill. Validate the component sum before persistence, include
+breakdown edits in period locks/journal synchronization, and keep previews in
+agreement. Apply `docs/features/expense-vat-breakdown.sql` before boot (dev applied).
+Different classifications per document line and depreciation-basis changes are
+outside this change.
+
+`hasPhysicalDocumentSnapshot` defaults false and is frozen true by report review
+when approving an unmatched transaction with a persisted physical-document
+declaration. It is separate from `file`; later edits to the source declaration
+must not rewrite the evidence snapshot. Existing expense values are not inferred.
 Manages business expenses (and legacy incomes), the category/sub-category taxonomy (default + per-user overrides) that classifies them, and suppliers — including posting journal entries for each expense into bookkeeping.
 
 ## Key entities/files
