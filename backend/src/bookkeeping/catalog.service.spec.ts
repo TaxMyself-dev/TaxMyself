@@ -8,7 +8,6 @@
  *    rule (corrected in the Phase 2.4 plan review)
  *  - createSubCategory: isPrivate / ANNUAL bypass the law-resolution path
  *    entirely; a law with no resolvable section lands MISSING_ACCOUNTING_MAPPING
- *  - getCategoryNamesForUser (Phase 4.6 — replaced the legacy-table merge)
  */
 import { ConflictException } from '@nestjs/common';
 import { Category } from './category.entity';
@@ -839,26 +838,6 @@ describe('CatalogService', () => {
       const queue = await service.getPendingApprovals([]);
       expect(queue).toEqual([]);
       expect(expenseRepo.createQueryBuilder).not.toHaveBeenCalled();
-    });
-  });
-
-  // ── getCategoryNamesForUser (Phase 4.6 — replaced the legacy-table merge) ──
-
-  describe('getCategoryNamesForUser', () => {
-    it('returns SYSTEM + the user-owned category names, deduplicated', async () => {
-      categoryRepo.rows.push(
-        { id: 30, name: 'רכב ותחבורה', chartOwnerKey: SYS, isActive: true, userId: null },
-        { id: 31, name: 'קטגוריה שלי', chartOwnerKey: 'CLIENT_111', isActive: true, userId: 'uid-1' },
-        { id: 32, name: 'רכב ותחבורה', chartOwnerKey: 'CLIENT_111', isActive: true, userId: 'uid-1' },
-        { id: 33, name: 'של מישהו אחר', chartOwnerKey: 'CLIENT_222', isActive: true, userId: 'uid-2' },
-      );
-
-      const names = await service.getCategoryNamesForUser('uid-1');
-
-      expect(names).toContain('רכב ותחבורה');
-      expect(names).toContain('קטגוריה שלי');
-      expect(names).not.toContain('של מישהו אחר');
-      expect(names.filter((n) => n === 'רכב ותחבורה')).toHaveLength(1);
     });
   });
 

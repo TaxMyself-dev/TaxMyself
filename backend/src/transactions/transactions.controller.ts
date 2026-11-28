@@ -1,11 +1,8 @@
 import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
-import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UploadedFile, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
 import { TransactionProcessingService } from './transaction-processing.service';
 import { SharedService } from '../shared/shared.service';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: import kept only for the return-type annotation on getIncomesToBuildReport. Remove when that endpoint is migrated.
-import { Transactions } from './transactions.entity';
 import { UsersService } from '../users/users.service';
 import { CreateBillDto } from './dtos/create-bill.dto';
 import { Source } from './source.entity';
@@ -612,9 +609,7 @@ export class TransactionsController {
 
   @Get('get-all-user-sub-categories')
   @UseGuards(FirebaseAuthGuard)
-  // Returns legacy-shaped (subCategoryName/categoryName) objects mapped from
-  // the new catalog by ExpensesService — the UserSubCategory ENTITY type was
-  // only ever nominal here (Phase 4.6 removed the last legacy-table reads).
+  // ExpensesService maps active catalog rows to the existing API field names.
   async getAllUserSubCategories(
     @Req() request: AuthenticatedRequest,
     @Query('billId') billId?: string,
@@ -628,18 +623,6 @@ export class TransactionsController {
       }
     }
     return this.expensesService.getAllUserSubCategories(userId, businessNumber);
-  }
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: file-upload endpoint that writes parsed Excel rows to the legacy transactions table via saveTransactions(). Remove when replaced by a cache-based ingest.
-  @Post('load-file')
-  @UseGuards(FirebaseAuthGuard)
-  @UseInterceptors(FileInterceptor('file'))
-  async uploadFile(
-    @Req() request: AuthenticatedRequest,
-    @UploadedFile() file: Express.Multer.File,
-  ) {
-    const userId = request.user?.firebaseId;
-    return this.transactionsService.saveTransactions(file, userId);
   }
 
 
@@ -790,8 +773,6 @@ export class TransactionsController {
     const userId = request.user?.firebaseId;
 
     // Resolve the cache row using the stable provider transaction ID.
-    // The frontend row may carry either a legacy Transactions.id or a cache PK,
-    // externalTransactionId is consistent across both data sources.
     const cacheRow = await this.processingService.findCacheRowByExternalId(dto.externalTransactionId, userId);
     if (!cacheRow) {
       throw new BadRequestException(
@@ -914,7 +895,7 @@ export class TransactionsController {
    * GET /transactions/get-trans-to-classify
    *
    * Returns cache rows that have no matching slim_transactions row.
-   * Response is mapped to the legacy Transactions shape for frontend compat.
+   * Returns the transaction response format used by the frontend.
    */
   @Get('get-trans-to-classify')
   @UseGuards(FirebaseAuthGuard)
@@ -977,20 +958,6 @@ export class TransactionsController {
     return rows.map((row) => ({ ...row, canManageExpenses }));
   }
 
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: endpoint reads recognised income rows from the legacy transactions table via getIncomesToBuildReport(). Migrate to full_transactions_cache then remove.
-  @Get('get-incomes-to-build-report')
-  @UseGuards(FirebaseAuthGuard)
-  @UsePipes(new ValidationPipe({ transform: true }))
-  async getIncomesToBuildReport(
-    @Req() request: AuthenticatedRequest,
-    @Query() query: GetTransactionsDto,
-  ): Promise<Transactions[]> {
-    const userId = request.user?.firebaseId;
-    const startDate = this.sharedService.convertStringToDateObject(query.startDate);
-    const endDate = this.sharedService.convertStringToDateObject(query.endDate);
-    return this.transactionsService.getIncomesToBuildReport(userId, startDate, endDate);
-  }
 
 
   @Post('save-trans-to-expenses')

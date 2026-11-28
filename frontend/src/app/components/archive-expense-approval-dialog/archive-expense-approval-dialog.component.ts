@@ -1,3 +1,4 @@
+import { vatBreakdownError } from '../../services/expense-vat-breakdown';
 import { hasRequiredDocumentInput } from '../../services/document-approval-input';
 import { Component, computed, EventEmitter, inject, Input, OnChanges, Output, signal, SimpleChanges } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -130,7 +131,7 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
 
   readonly canApprove = computed(() => {
     const draft = this.draft();
-    if (!draft || draft.subCategoryId == null || !hasRequiredDocumentInput(draft)) return false;
+    if (!draft || draft.subCategoryId == null || !hasRequiredDocumentInput(draft) || vatBreakdownError(draft.amount, draft)) return false;
     const row = this.catalog().find(item => item.subCategoryId === draft.subCategoryId);
     return !!row && (row.isPrivate || (row.accountId != null && row.approvalStatus === 'APPROVED'));
   });
@@ -240,6 +241,9 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
       documentType: draft.documentType || undefined,
       date: draft.date || undefined,
       amount: draft.amount,
+      documentVatAmount: draft.documentVatAmount,
+      vatTaxableBase: draft.vatTaxableBase,
+      vatExemptAmount: draft.vatExemptAmount,
       currency: draft.currency,
     };
 
@@ -315,6 +319,9 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
         isEquipment: !!(classification.isEquipment ?? row.document.isEquipment),
         date,
         amount: row.document.amount==null ? null : Number(row.document.amount),
+        documentVatAmount: row.document.documentVatAmount ?? null,
+        vatTaxableBase: row.document.vatTaxableBase ?? null,
+        vatExemptAmount: row.document.vatExemptAmount ?? null,
         currency: row.document.currency ?? 'ILS',
         ilsAmount: row.document.ilsAmount ?? null,
         fxRateToIls: row.document.fxRateToIls ?? null,

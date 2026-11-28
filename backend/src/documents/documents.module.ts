@@ -31,8 +31,6 @@ import { SharedService } from 'src/shared/shared.service';
 import { FxRateService } from 'src/shared/fx-rate.service';
 import { FxRate } from 'src/shared/fx-rate.entity';
 import { Expense } from 'src/expenses/expenses.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: wiring leftover — Transactions registered to satisfy SharedService injection. Not used by DocumentsService or BookkeepingService directly. Remove when SharedService is cleaned up.
-import { Transactions } from 'src/transactions/transactions.entity';
 import { BookkeepingService } from 'src/bookkeeping/bookkeeping.service';
 import { DocPayments } from './doc-payments.entity';
 import { Business } from 'src/business/business.entity';
@@ -71,7 +69,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
     ProtectedPdfModule,
     EmailIntakeModule,
     IdentityImagesModule,
-    TypeOrmModule.forFeature([SettingDocuments, Documents, DocumentDraft, Expense, Transactions, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
+    TypeOrmModule.forFeature([SettingDocuments, Documents, DocumentDraft, Expense, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
     MailModule,
     GoogleDriveModule,
     forwardRef(() => UsersModule),

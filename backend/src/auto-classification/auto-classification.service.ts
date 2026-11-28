@@ -530,8 +530,11 @@ export class AutoClassificationService {
       if (!rule) {
         usedModel = true;
         const history = await this.db.query(
-          `SELECT category,subCategory,merchantNameSnapshot AS merchant,transactionDateSnapshot AS date,classificationSource AS source FROM slim_transactions
-          WHERE userId=? AND businessNumber=? AND billId=? AND merchantNameSnapshot=? ORDER BY updatedAt DESC LIMIT 20`,
+          `SELECT s.category,s.subCategory,c.merchantName AS merchant,c.transactionDate AS date,s.classificationSource AS source
+          FROM slim_transactions s INNER JOIN full_transactions_cache c
+            ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId
+          WHERE s.userId=? AND s.businessNumber=? AND s.billId=? AND c.merchantName=? AND s.isRejected=false
+          ORDER BY s.updatedAt DESC LIMIT 20`,
           [owner, business, cache.billId, cache.merchantName],
         );
         const result = await this.model.decide(

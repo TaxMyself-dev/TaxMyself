@@ -93,8 +93,11 @@ For each invoice extract:
 - allocation_number (string): Israeli tax authority allocation number (מספר הקצאה / Confirmation Number). Required on tax invoices over the threshold; null if not present.
 - amount (number): total amount including VAT — in the document's own currency,
                    NOT pre-converted to ILS
-- vat (number): VAT amount in the same currency as the amount field
-- amount_before_vat (number): amount before VAT, same currency as above
+- vat (number): ACTUAL VAT printed on the document, in the same currency as amount. Never calculate VAT from the full gross: a document can contain taxable and exempt amounts. Return null if unknown; zero only when explicitly VAT-free.
+- amount_before_vat (number): total excluding VAT INCLUDING exempt amounts: amount minus vat, same currency.
+- vat_taxable_base (number): taxable portion BEFORE VAT, in document currency.
+- vat_exempt_amount (number): explicitly VAT-exempt portion, in document currency.
+    Return BOTH breakdown fields only when the document unambiguously supports the split; otherwise both null. Do not treat zero-rated or unidentified amounts as exempt. When both are known, vat_taxable_base + vat_exempt_amount + vat must equal amount. Do not infer the split by dividing vat by a presumed rate.
 - currency (string): ISO-4217 code of the currency the amounts are printed in.
     Look for, in order of priority:
       * Explicit ISO code printed near the amount ("ILS", "USD", "EUR")
@@ -199,6 +202,8 @@ export interface ExtractedFields {
    *  NOT pre-converted to ILS by the model; the approve flow does that. */
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   /** ISO-4217 currency code (uppercase) of `amount` / `vat` / `amount_before_vat`.
    *  Defaults to "ILS" when the model couldn't find any explicit indicator. */

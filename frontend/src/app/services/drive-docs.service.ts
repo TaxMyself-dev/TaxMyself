@@ -124,6 +124,7 @@ export interface ArchivedItem {
 /** Raw shape of a single invoice returned by the OCR endpoint. Matches
  *  Claude's `ExtractedFields` shape on the backend. */
 export interface OcrInvoiceFields {
+  currency?: string | null;
   supplier: string | null;
   supplier_id: string | null;
   date: string | null;          // YYYY-MM-DD
@@ -131,6 +132,8 @@ export interface OcrInvoiceFields {
   allocation_number: string | null;
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   category: string | null;
   sub_category: string | null;
@@ -153,6 +156,15 @@ export class DriveDocsService {
   retryProcessingStatus(businessNumber:string,identities:import('./document-retry').RetryIdentity[]) {
     return this.http.post<import('./document-retry').RetryStatus[]>(environment.apiUrl+'documents/me/retry-processing/status',{businessNumber,identities}, {headers:new HttpHeaders({businessnumber:businessNumber})});
   }
+
+  getExtractedDocumentFile(documentId: number, businessNumber: string): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}documents/me/extracted/${documentId}/file`, {
+      params: { businessNumber },
+      headers: new HttpHeaders({ businessnumber: businessNumber }),
+      responseType: 'blob',
+    });
+  }
+
   retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
     return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
       {headers:new HttpHeaders({businessnumber:businessNumber})});

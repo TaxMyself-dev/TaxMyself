@@ -60,9 +60,6 @@ interface BillInfo {
  *  - Manage full_transactions_cache UPSERTs and slim_transactions INSERTs.
  *  - Manage user_transaction_cache_state lifecycle.
  *  - Implement classifyManually() with VAT lock and billId guard.
- *
- * NOTE: getBillIdByBillName / getBillNameByBillId from TransactionsService
- * are legacy transition helpers and are NOT used here.
  */
 @Injectable()
 export class TransactionProcessingService {
@@ -136,7 +133,7 @@ export class TransactionProcessingService {
     if (rows.length === 0) return;
     // values() maps entity properties, but orUpdate() expects database names.
     const updateColumns = Object.keys(rows[0] as object)
-      .filter((k) => k !== 'userId' && k !== 'externalTransactionId')
+      .filter((k) => !['userId', 'externalTransactionId', 'isRejected', 'reviewDisposition', 'reviewDispositionDocumentId'].includes(k))
       .map((k) => this.slimRepo.metadata.findColumnWithPropertyName(k)?.databaseName ?? k);
     await this.slimRepo
       .createQueryBuilder()
@@ -148,23 +145,10 @@ export class TransactionProcessingService {
       .execute();
   }
 
-  /** Cache-independent display/provenance fields for the pending archive. */
-  private slimArchiveSnapshot(cache: FullTransactionCache): Pick<
-    SlimTransaction,
-    | 'sourceRecordId'
-    | 'merchantNameSnapshot'
-    | 'transactionDateSnapshot'
-    | 'amountSnapshot'
-    | 'currencySnapshot'
-    | 'ilsAmountSnapshot'
-  > {
+  /** Only retain the source identity; bank financial data stays in the cache. */
+  private slimSourceReference(cache: FullTransactionCache): Pick<SlimTransaction, 'sourceRecordId'> {
     return {
       sourceRecordId: cache.sourceRecordId ?? null,
-      merchantNameSnapshot: cache.merchantName,
-      transactionDateSnapshot: cache.transactionDate,
-      amountSnapshot: Number(cache.amount),
-      currencySnapshot: (cache.currency ?? 'ILS').toUpperCase(),
-      ilsAmountSnapshot: cache.ilsAmount == null ? null : Number(cache.ilsAmount),
     };
   }
 
@@ -452,9 +436,9 @@ export class TransactionProcessingService {
 
     const cacheUpserts: Partial<FullTransactionCache>[] = [];
     const slimInserts: Partial<SlimTransaction>[] = [];
-    const slimSnapshotRefreshes: Array<{
+    const slimSourceRefreshes: Array<{
       id: number;
-      snapshot: ReturnType<TransactionProcessingService['slimArchiveSnapshot']>;
+      reference: ReturnType<TransactionProcessingService['slimSourceReference']>;
     }> = [];
 
     for (const tx of enriched) {
@@ -473,15 +457,10 @@ export class TransactionProcessingService {
       // STEP 1 – slim exists → overlay and skip rule matching.
       if (slim) {
         cacheUpserts.push(this.buildCacheRowWithSlim(userId, tx, slim, fxStamp));
-        if (
-          slim.sourceRecordId == null
-          || slim.merchantNameSnapshot == null
-          || slim.transactionDateSnapshot == null
-          || slim.amountSnapshot == null
-        ) {
-          slimSnapshotRefreshes.push({
+        if (slim.sourceRecordId == null) {
+          slimSourceRefreshes.push({
             id: slim.id,
-            snapshot: this.slimArchiveSnapshot(
+            reference: this.slimSourceReference(
               this.buildCacheRow(userId, tx, fxStamp) as FullTransactionCache,
             ),
           });
@@ -527,7 +506,7 @@ export class TransactionProcessingService {
           confirmed: false,
           vatReportingDate: null,
           businessNumber: matchedRule.businessNumber ?? tx.businessNumber ?? null,
-          ...this.slimArchiveSnapshot(this.buildCacheRow(userId, tx, fxStamp) as FullTransactionCache),
+          ...this.slimSourceReference(this.buildCacheRow(userId, tx, fxStamp) as FullTransactionCache),
         });
         result.savedToSlim++;
         result.ruleMatched++;
@@ -568,11 +547,9 @@ export class TransactionProcessingService {
         .execute();
     }
 
-    // Legacy rows may predate the durable archive snapshot or may have missed
-    // the cutover backfill because their cache was empty at that moment. Heal
-    // them on the next successful provider sync without changing classification.
-    await this.mapWithConcurrency(slimSnapshotRefreshes, 8, async ({ id, snapshot }) => {
-      await this.slimRepo.update({ id }, snapshot);
+    // Heal missing permanent source references without retaining financial data.
+    await this.mapWithConcurrency(slimSourceRefreshes, 8, async ({ id, reference }) => {
+      await this.slimRepo.update({ id }, reference);
     });
 
     // Count existing cache rows before upsert to distinguish inserts from updates.
@@ -764,9 +741,14 @@ export class TransactionProcessingService {
         confirmed: slim?.confirmed ?? false,
         vatReportingDate: periodLabel,
         businessNumber: businessNumberFinal,
-        ...this.slimArchiveSnapshot(cacheRow),
+        ...this.slimSourceReference(cacheRow),
       },
     ]);
+
+    // Only an explicit classification of this payment releases review routing.
+    if (slim?.reviewDisposition) await this.slimRepo.update(
+      { id: slim.id, userId }, { reviewDisposition: null, reviewDispositionDocumentId: null },
+    );
 
     // 5. Update cache overlay.
     await this.cacheRepo.update(
@@ -984,9 +966,13 @@ export class TransactionProcessingService {
         confirmed: slim?.confirmed ?? false,
         vatReportingDate: focusPeriodLabel,
         businessNumber: focusBusinessNumber,
-        ...this.slimArchiveSnapshot(cacheRow),
+        ...this.slimSourceReference(cacheRow),
       },
     ]);
+
+    if (slim?.reviewDisposition) await this.slimRepo.update(
+      { id: slim.id, userId }, { reviewDisposition: null, reviewDispositionDocumentId: null },
+    );
 
     // 6. Update cache overlay for the classified transaction.
     await this.cacheRepo.update(
@@ -1056,8 +1042,7 @@ export class TransactionProcessingService {
    *
    * Uses LEFT JOIN ... IS NULL (not NOT IN) for SQL safety.
    *
-   * Returns the rows mapped to the legacy Transactions response shape so the
-   * frontend can consume them without changes.
+   * Returns cache rows in the transaction response format used by the frontend.
    */
   async getTransactionsToClassify(
     userId: string,
@@ -1110,9 +1095,8 @@ export class TransactionProcessingService {
 
   /**
    * Finds a single cache row by its stable provider transaction ID.
-   * This is the stable lookup used by classification endpoints, since the
-   * frontend row may carry either a legacy Transactions.id or a cache id,
-   * but externalTransactionId is consistent across both.
+   * Classification endpoints use externalTransactionId because cache row IDs
+   * can change during a refresh.
    */
   async findCacheRowByExternalId(
     externalTransactionId: string,
@@ -1127,7 +1111,7 @@ export class TransactionProcessingService {
 
   /**
    * Returns income rows (amount > 0) from full_transactions_cache, mapped to
-   * the legacy Transactions response shape so the frontend needs no changes.
+   * the transaction response format used by the frontend.
    *
    * Filters:
    *   - userId (always scoped)
@@ -1152,7 +1136,7 @@ export class TransactionProcessingService {
 
   /**
    * Returns expense rows (amount < 0) from full_transactions_cache, mapped to
-   * the legacy Transactions response shape so the frontend needs no changes.
+   * the transaction response format used by the frontend.
    */
   async getExpensesFromCache(
     userId: string,
@@ -1192,6 +1176,8 @@ export class TransactionProcessingService {
     await this.expensesService.refreshPendingTransactionClassifications(userId);
     const qb = this.cacheRepo
       .createQueryBuilder('c')
+      .leftJoinAndMapOne('c.reviewDecision', SlimTransaction, 'decision',
+        'decision.userId = c.userId AND decision.externalTransactionId = c.externalTransactionId')
       .where('c.userId = :userId', { userId })
       .andWhere('DATE(c.transactionDate) BETWEEN :startDate AND :endDate', {
         startDate,
@@ -1630,7 +1616,7 @@ export class TransactionProcessingService {
         // Rule-level businessNumber wins; otherwise preserve whatever the slim
         // row already had (which itself may be the bill default or a prior override).
         businessNumber: savedRule.businessNumber ?? existingSlim?.businessNumber ?? row.businessNumber ?? null,
-        ...this.slimArchiveSnapshot(row),
+        ...this.slimSourceReference(row),
       };
     });
 
@@ -1881,12 +1867,14 @@ export class TransactionProcessingService {
   }
 
   /**
-   * Maps a FullTransactionCache row to the legacy Transactions response shape.
-   * Keeps the frontend working without changes during the cutover.
+   * Maps a cache row to the existing frontend transaction response fields.
    */
   private mapCacheToLegacyShape(row: FullTransactionCache): Record<string, any> {
+    const decision = (row as FullTransactionCache & { reviewDecision?: SlimTransaction }).reviewDecision;
     return {
       id: row.id,
+      slimTransactionId: decision?.id ?? null,
+      isRejected: decision?.isRejected === true,
       externalTransactionId: row.externalTransactionId,
       classificationSource: row.classificationSource ?? null,
       userId: row.userId,

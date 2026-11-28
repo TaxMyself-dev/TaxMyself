@@ -1,5 +1,5 @@
 import { FullTransactionCache } from './full-transaction-cache.entity';
-import { IsNull } from 'typeorm';
+import { NotFoundException } from '@nestjs/common';
 import { ArchiveItemStatus, ExpenseReportScope, RecordSource } from '../enum';
 import { DocumentsService } from '../documents/documents.service';
 import { Expense } from '../expenses/expenses.entity';
@@ -20,7 +20,7 @@ const CACHE_ROW = {
 };
 
 describe('pending classified transaction archive', () => {
-  it('copies durable display fields into slim_transactions during manual classification', async () => {
+  it('stores classification and source reference without bank financial snapshots', async () => {
     const upsertSlimTransactions = jest.fn().mockResolvedValue(undefined);
     const cacheRepo = {
       findOne: jest.fn().mockResolvedValue(CACHE_ROW),
@@ -32,7 +32,7 @@ describe('pending classified transaction archive', () => {
       slimRepo: { findOne: jest.fn().mockResolvedValue(null) },
       resolveStampPeriod: jest.fn().mockResolvedValue('9-10/2026'),
       upsertSlimTransactions,
-      slimArchiveSnapshot: (TransactionProcessingService.prototype as any).slimArchiveSnapshot,
+      slimSourceReference: (TransactionProcessingService.prototype as any).slimSourceReference,
     };
 
     await TransactionProcessingService.prototype.classifyManually.call(
@@ -53,18 +53,16 @@ describe('pending classified transaction archive', () => {
 
     expect(upsertSlimTransactions).toHaveBeenCalledWith([
       expect.objectContaining({
-        merchantNameSnapshot: 'Fuel Station',
-        transactionDateSnapshot: CACHE_ROW.transactionDate,
-        amountSnapshot: -120.5,
-        currencySnapshot: 'USD',
-        ilsAmountSnapshot: 452.25,
+        sourceRecordId: null,
         confirmed: false,
       }),
     ]);
+    expect(Object.keys(upsertSlimTransactions.mock.calls[0][0][0]).some(key => key.endsWith('Snapshot'))).toBe(false);
   });
 
   it('projects unmatched recognized slim rows as pending TRANSACTION archive items', async () => {
     const queryBuilder: any = {
+      innerJoinAndMapOne: jest.fn().mockReturnThis(),
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
@@ -75,11 +73,7 @@ describe('pending classified transaction archive', () => {
       find: jest.fn().mockResolvedValue([{
         id: 71,
         externalTransactionId: 'tx-1',
-        merchantNameSnapshot: 'Fuel Station',
-        transactionDateSnapshot: new Date('2026-09-15'),
-        amountSnapshot: -120.5,
-        currencySnapshot: 'USD',
-        ilsAmountSnapshot: 452.25,
+        cache: CACHE_ROW,
         vatReportingDate: '9-10/2026',
         annualReportingYear: 2026,
         createdAt: new Date('2026-10-01'),
@@ -107,6 +101,9 @@ describe('pending classified transaction archive', () => {
     expect((slimRepo as any).createQueryBuilder).toHaveBeenCalledWith('slim');
     expect(slimQuery.where).toHaveBeenCalledWith(expect.any(String), { uid: 'owner-1', bn: '515151515' });
     expect(slimQuery.andWhere).toHaveBeenCalledWith(expect.stringContaining('DIRECT_CARD_BANK_PAYMENT'));
+    expect(slimQuery.andWhere).toHaveBeenCalledWith('slim.isRejected = false');
+    expect(slimQuery.innerJoinAndMapOne).toHaveBeenCalledWith('slim.cache', FullTransactionCache, 'cache',
+      'cache.userId = slim.userId AND cache.externalTransactionId = slim.externalTransactionId');
     expect(result).toEqual([
       expect.objectContaining({
         id: 71,
@@ -133,9 +130,11 @@ describe('pending classified transaction archive', () => {
       canResolve: false,
       canManageExpenses: false,
     }));
+    slimRepo.find.mockResolvedValue([]);
+    expect(await DocumentsService.prototype.getArchivedForUser.call(fakeThis as any, 'owner-1', '515151515', false)).toEqual([]);
   });
 
-  it('approves from the durable slim snapshot after the full cache was cleared', async () => {
+  it('cannot approve an old row after its cache has been cleared, even if legacy snapshots exist', async () => {
     const slim = {
       id: 71,
       externalTransactionId: 'tx-1',
@@ -159,26 +158,19 @@ describe('pending classified transaction archive', () => {
       cacheRepo: { findOne: jest.fn().mockResolvedValue(null) },
     };
 
-    const pair = await (ReportReviewService.prototype as any).loadTxPair.call(
+    await expect((ReportReviewService.prototype as any).loadTxPair.call(
       fakeThis,
       'owner-1',
       '515151515',
       71,
-      true,
-    );
-
-    expect(pair.cache).toEqual(expect.objectContaining({
-      merchantName: 'Fuel Station',
-      transactionDate: slim.transactionDateSnapshot,
-      amount: -120.5,
-      currency: 'USD',
-      ilsAmount: 452.25,
-    }));
+    )).rejects.toBeInstanceOf(NotFoundException);
   });
 
   it('preserves the slim reporting period when archive approval creates the expense', async () => {
     const slim = {
       id: 71,
+      userId: 'owner-1',
+      hasPhysicalDocument: true,
       externalTransactionId: 'tx-1',
       category: 'Vehicle',
       subCategory: 'Fuel',
@@ -190,8 +182,7 @@ describe('pending classified transaction archive', () => {
     const cache = { ...CACHE_ROW, currency: 'ILS', ilsAmount: null };
     const expenseUpdate = jest.fn().mockResolvedValue({ affected: 1 });
     const slimUpdate = jest.fn().mockResolvedValue({ affected: 1 });
-    // Archived payments may have no live cache row; approval must still work.
-    const cacheUpdate = jest.fn().mockResolvedValue({ affected: 0 });
+    const cacheUpdate = jest.fn().mockResolvedValue({ affected: 1 });
     const manager = {
       getRepository: jest.fn((entity) => {
         if (entity === Expense) return { update: expenseUpdate };
@@ -201,6 +192,7 @@ describe('pending classified transaction archive', () => {
       }),
     };
     const fakeThis = {
+      lockPhysicalDocumentTransaction: jest.fn().mockResolvedValue(slim),
       loadTxPair: jest.fn().mockResolvedValue({ slim, cache }),
       absIls: (ReportReviewService.prototype as any).absIls,
       dataSource: { transaction: jest.fn(async (run) => run(manager)) },
@@ -219,7 +211,7 @@ describe('pending classified transaction archive', () => {
 
     expect(expenseUpdate).toHaveBeenCalledWith(
       { id: 88 },
-      { vatReportingDate: '9-10/2026' },
+      { vatReportingDate: '9-10/2026', hasPhysicalDocumentSnapshot: true },
     );
     expect(slimUpdate).toHaveBeenCalledWith(
       { id: 71 },

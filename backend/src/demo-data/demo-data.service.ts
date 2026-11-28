@@ -35,7 +35,6 @@ import { FullTransactionCache } from 'src/transactions/full-transaction-cache.en
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { UserSyncState } from 'src/transactions/user-sync-state.entity';
 import { ClassifiedTransactions } from 'src/transactions/classified-transactions.entity';
-import { Transactions } from 'src/transactions/transactions.entity';
 import { UserTransactionCacheState } from 'src/transactions/user-transaction-cache-state.entity';
 import {
   SourceSyncStatus,
@@ -62,6 +61,8 @@ import { AccountantTask } from 'src/accountant-tasks/accountant-task.entity';
 import { ReportWorkflow } from 'src/report-workflow/report-workflow.entity';
 import { AnnualReport } from 'src/annual-report/annual-report.entity';
 import { DEMO_PROFILES, findDemoProfileByEmail } from './profiles';
+import { reviewFileName, reviewSamplePdf, seedOcrReviewRows } from './ocr-review-demo.fixture';
+import { expenseReviewSamples } from './expense-review-scenarios';
 import {
   DemoClient,
   DemoLegacyDuplicateScenario,
@@ -410,6 +411,10 @@ export class DemoDataService {
             }`,
           (driveErr as Error)?.stack,
         );
+        if (profile.expenseReviewScenario) {
+          await this.resetProfile(profile.id);
+          throw driveErr;
+        }
       }
     }
 
@@ -1821,7 +1826,7 @@ export class DemoDataService {
     const cacheRows: Array<Partial<FullTransactionCache>> = [];
     for (let i = 0; i < data.transactions.length; i++) {
       const t = data.transactions[i];
-      const txDate = this.resolveDemoTransactionDate(t, todayUtc);
+      const txDate = this.resolveDemoTransactionDate(t, todayUtc, profile.expenseReviewScenario === true);
 
       // billKey omitted → unassigned transaction (billId/billName null).
       // billKey set → pre-associate to that bill. The transaction's own
@@ -2079,13 +2084,10 @@ export class DemoDataService {
     await inc('userTxCacheState', this.deleteAndCount(m, UserTransactionCacheState, { userId: firebaseId }));
     await inc('userSyncState', this.deleteAndCount(m, UserSyncState, { userId: firebaseId }));
     await inc('userSourceSyncState', this.deleteAndCount(m, UserSourceSyncState, { userId: firebaseId }));
-    await inc('legacyTransactions', this.deleteAndCount(m, Transactions, { userId: firebaseId }));
     await inc('sources', this.deleteAndCount(m, Source, { userId: firebaseId }));
     await inc('bills', this.deleteAndCount(m, Bill, { userId: firebaseId }));
 
-    // User-scoped catalog rows — the NEW model (Phase 4.6: the old
-    // user_category/user_sub_category wipes are gone; those tables are
-    // frozen and nothing writes them since Phase 2.5). Order respects FKs:
+    // User-scoped catalog rows. Delete in foreign-key order:
     // sub_category → category / booking_account → accounting_section.
     await inc('catalogSubCategories', this.deleteAndCount(m, SubCategory, { userId: firebaseId }));
     await inc('catalogCategories', this.deleteAndCount(m, Category, { userId: firebaseId }));
@@ -2245,6 +2247,7 @@ export class DemoDataService {
 
     // ── Step 4: per-business folder + inbox/processed sub-folders. ──
     let firstInboxFolderId: string | null = null;
+    const processedFolders = new Map<string, string>();
     for (const b of businesses) {
       this.logger.log(
         `[demo-data][drive] step 4: ensureBusinessFolder biz=${b.businessNumber} name="${b.businessName}" under userFolderId=${userFolderId} ${tag}`,
@@ -2277,7 +2280,10 @@ export class DemoDataService {
         },
       );
 
-      if (firstInboxFolderId == null) firstInboxFolderId = folders.inboxFolderId;
+      if (firstInboxFolderId == null) {
+        firstInboxFolderId = folders.inboxFolderId;
+      }
+      processedFolders.set(b.businessNumber, folders.processedFolderId);
     }
 
     if (!firstInboxFolderId) {
@@ -2290,10 +2296,33 @@ export class DemoDataService {
     this.logger.log(
       `[demo-data][drive] step 5: uploadSampleFiles inbox=${firstInboxFolderId} sourceDir=${profile.seedDriveFiles.sourceDir} ${tag}`,
     );
-    const result = await this.uploadSampleFiles(
-      firstInboxFolderId,
-      profile.seedDriveFiles.sourceDir,
-    );
+    if (profile.expenseReviewScenario) {
+      const files = new Map<string, string>();
+      try {
+        // Wait for every upload in a batch before cleanup; no late uploads can leak.
+        for (const business of businesses) {
+          const samples = expenseReviewSamples(user.hasOpenBanking, business.businessType).filter(s => s.document);
+          for (let i = 0; i < samples.length; i += 4) {
+            const results = await Promise.allSettled(samples.slice(i, i + 4).map(async sample => {
+              const name = reviewFileName(business.businessNumber, sample);
+              const bytes = await reviewSamplePdf(business.businessNumber, sample);
+              const id = await this.driveService.uploadFile(processedFolders.get(business.businessNumber)!, name, bytes, 'application/pdf');
+              files.set(name, id);
+            }));
+            const failure = results.find(r => r.status === 'rejected');
+            if (failure?.status === 'rejected') throw failure.reason;
+          }
+        }
+        await this.dataSource.transaction(async manager => {
+          for (const business of businesses) await seedOcrReviewRows(manager, user, business, files);
+        });
+      } catch (error) {
+        await Promise.allSettled(Array.from(files.values(), id => this.driveService.deleteFile(id)));
+        throw error;
+      }
+      return { inboxFolderId: firstInboxFolderId, inboxFolderUrl: this.driveService.getFolderUrl(firstInboxFolderId), filesUploaded: files.size, needsManualUpload: false };
+    }
+    const result = await this.uploadSampleFiles(firstInboxFolderId, profile.seedDriveFiles.sourceDir);
     this.logger.log(
       `[demo-data][drive] step 5 OK uploaded=${result.uploaded} quotaBlocked=${result.quotaBlocked} ${tag}`,
     );
@@ -2316,7 +2345,9 @@ export class DemoDataService {
   private async uploadSampleFiles(
     inboxFolderId: string,
     sourceDir: string,
-  ): Promise<{ uploaded: number; quotaBlocked: boolean }> {
+    onlyFiles?: ReadonlySet<string>,
+  ): Promise<{ uploaded: number; quotaBlocked: boolean; files: Map<string, string> }> {
+    const uploadedFiles = new Map<string, string>();
     const candidates = [
       path.resolve(process.cwd(), sourceDir),
       path.resolve(process.cwd(), '..', sourceDir),
@@ -2337,7 +2368,7 @@ export class DemoDataService {
       this.logger.warn(
         `[demo-data] sample dir not found at any of: ${candidates.join(' | ')}`,
       );
-      return { uploaded: 0, quotaBlocked: false };
+      return { uploaded: 0, quotaBlocked: false, files: uploadedFiles };
     }
 
     const files = await fs.readdir(resolvedDir);
@@ -2345,9 +2376,11 @@ export class DemoDataService {
     let quotaBlocked = false;
     for (const name of files) {
       if (!name.toLowerCase().endsWith('.pdf')) continue;
+      if (onlyFiles && !onlyFiles.has(name)) continue;
       try {
         const buf = await fs.readFile(path.join(resolvedDir, name));
-        await this.driveService.uploadFile(inboxFolderId, name, buf, 'application/pdf');
+        const id = await this.driveService.uploadFile(inboxFolderId, name, buf, 'application/pdf');
+        uploadedFiles.set(name, id);
         uploaded++;
       } catch (e) {
         if (e instanceof ServiceAccountQuotaError) {
@@ -2369,12 +2402,12 @@ export class DemoDataService {
           `Open the inbox folder in your Drive UI and drag the PDFs from ${resolvedDir} ` +
           `manually. (Folder id: ${inboxFolderId})`,
       );
-      return { uploaded: 0, quotaBlocked: true };
+      return { uploaded: 0, quotaBlocked: true, files: uploadedFiles };
     }
     this.logger.log(
       `[demo-data] uploaded ${uploaded} sample file(s) from ${resolvedDir} → ${inboxFolderId}`,
     );
-    return { uploaded, quotaBlocked: false };
+    return { uploaded, quotaBlocked: false, files: uploadedFiles };
   }
 
   /**
@@ -2425,7 +2458,7 @@ export class DemoDataService {
     const out: Array<Partial<FullTransactionCache>> = [];
     for (let i = 0; i < profile.transactions.length; i++) {
       const t = profile.transactions[i];
-      const txDate = this.resolveDemoTransactionDate(t, todayUtc);
+      const txDate = this.resolveDemoTransactionDate(t, todayUtc, profile.expenseReviewScenario === true);
       const currency = t.currency ?? 'ILS';
       const fxRate =
         currency === 'ILS' ? null : await this.fxRateService.getRate(txDate, currency);
@@ -2473,6 +2506,7 @@ export class DemoDataService {
   private resolveDemoTransactionDate(
     transaction: Pick<DemoTransactionTemplate, 'daysAgo' | 'transactionDate'>,
     todayUtc: Date,
+    allowReviewCalendar2026 = false,
   ): Date {
     const hasRelativeDate = transaction.daysAgo !== undefined;
     const hasFixedDate = transaction.transactionDate !== undefined;
@@ -2489,7 +2523,9 @@ export class DemoDataService {
       if (Number.isNaN(fixedDate.getTime()) || fixedDate.toISOString().slice(0, 10) !== value) {
         throw new Error(`Invalid demo transactionDate "${value}"; expected a real calendar date`);
       }
-      if (fixedDate > todayUtc) {
+      // The approval fixture deliberately covers the complete 2026 calendar,
+      // even when seeded before December. Other profiles keep the past-only guard.
+      if (fixedDate > todayUtc && !(allowReviewCalendar2026 && value.startsWith('2026-'))) {
         throw new Error(`Demo transactionDate "${value}" cannot be in the future`);
       }
       return fixedDate;

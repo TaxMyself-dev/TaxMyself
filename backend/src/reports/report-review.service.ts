@@ -1,3 +1,5 @@
+import { VatBreakdown, validateVatBreakdown } from '../expenses/vat-breakdown';
+
 import { emailRoutingNote } from '../email-intake/email-routing.policy';
 import { Optional } from '@nestjs/common';
 import { EmailIntakeStore } from '../email-intake/email-intake.store';
@@ -8,11 +10,12 @@ import {
   NotFoundException,
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   forwardRef,
   Inject,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, IsNull } from 'typeorm';
+import { Repository, DataSource, EntityManager, IsNull } from 'typeorm';
 import { User } from '../users/user.entity';
 import { Business } from '../business/business.entity';
 import { Expense } from '../expenses/expenses.entity';
@@ -25,6 +28,7 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { Supplier } from '../expenses/suppliers.entity';
 import { ExpensesService } from '../expenses/expenses.service';
 import { DocumentsService } from '../documents/documents.service';
+import { getReviewExtractionStatus } from '../documents/document-kind.util';
 import { DocumentPairingService } from '../documents/document-pairing.service';
 import { SharedService } from '../shared/shared.service';
 import { FxRateService } from '../shared/fx-rate.service';
@@ -37,7 +41,7 @@ import {
   findSupplierByIdentity,
   normalizeSupplierName,
 } from '../shared/supplier-identity.util';
-import { ApprovalStatus, BusinessType, DocumentKind, OwnerType, VATReportingType } from '../enum';
+import { ApprovalStatus, BusinessType, DocumentKind, OwnerType, VATReportingType, VAT_RATES } from '../enum';
 import { MatchingService } from './matching.service';
 import {
   ReportPreviewResponse,
@@ -56,6 +60,10 @@ import {
  * date + business cadence.
  */
 export interface ReviewOverrides {
+  /** Actual document amounts, in source currency; independent of recognition. */
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;
   /** D1/Phase 4.1: direct sub_category pointer — wins over the name pair and
    *  over the doc/slim-side names. */
   subCategoryId?: number;
@@ -121,7 +129,7 @@ export type UpdateDocFields = Pick<ReviewOverrides,
   | 'category' | 'subCategory' | 'subCategoryId'
   | 'vatPercent' | 'taxPercent' | 'isEquipment'
   | 'date' | 'amount' | 'supplierId' | 'supplier'
-  | 'currency'
+  | 'currency' | 'documentVatAmount' | 'vatTaxableBase' | 'vatExemptAmount'
   | 'invoiceNumber' | 'allocationNumber' | 'documentType'
   | 'reportPeriod'
 >;
@@ -315,6 +323,8 @@ export class ReportReviewService {
         .where('slim.userId = :uid', { uid: firebaseId })
         .andWhere('slim.businessNumber = :bn', { bn: businessNumber })
         .andWhere('slim.isRecognized = true')
+        .andWhere('slim.isRejected = false')
+      .andWhere('slim.reviewDisposition IS NULL')
         .andWhere('slim.confirmed = false')
         .andWhere('NOT (' + cashflowExcludedSql('slim') + ')')
         .andWhere('cache.transactionDate <= :to', { to: periodEnd })
@@ -431,6 +441,8 @@ export class ReportReviewService {
       .addOrderBy('d.id', 'ASC')
       .getMany();
 
+    for (const doc of docs) await this.hydratePairedInvoiceVat(doc);
+
     // For with_banking mode, also pull eligible slim transactions in the
     // window. `isRecognized && !confirmed` is the existing definition of
     // "classified as expense but not yet committed to expense table".
@@ -542,6 +554,7 @@ export class ReportReviewService {
     return {
       mode,
       rows,
+      vatRatesByYear: VAT_RATES,
       counts: {
         matched: rows.filter(r => r.type === 'matched').length,
         docOnly: rows.filter(r => r.type === 'doc_only').length,
@@ -754,6 +767,12 @@ export class ReportReviewService {
     const finalDate = overrides.date ? new Date(overrides.date) : (doc.date ? new Date(doc.date) : new Date(cache.transactionDate as any));
 
     return this.dataSource.transaction(async manager => {
+      const current = await manager.getRepository(SlimTransaction).findOne({
+        where: { id: slim.id, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || current.isRejected || current.reviewDisposition || current.confirmed || current.isLocked || current.matchedDocumentId !== doc.id) {
+        throw new BadRequestException('התנועה אינה זמינה לאישור; יש לרענן את הרשימה');
+      }
       await this.emailStore?.assertRetained(doc.driveFileId,manager);
       // Phase 4.1: addExpense JOINS this transaction via `manager` (it used
       // to open its own nested one) — expense + journal + doc/slim flips are
@@ -774,6 +793,7 @@ export class ReportReviewService {
           category: finalCategory,
           subCategory: finalSubCategory,
           sum: finalSum,
+          ...this.documentVatBreakdown(doc, overrides),
           taxPercent: finalTaxPercent,
           vatPercent: finalVatPercent,
           acknowledgeDuplicate: overrides.acknowledgeDuplicate ?? false,
@@ -844,6 +864,7 @@ export class ReportReviewService {
         {
           status: ExtractedDocStatus.APPROVED,
           confirmedExpenseId: expense.id,
+          ...this.documentVatPatch(doc, overrides, expense),
           // D8: an approved doc IS an expense invoice — flips UNIDENTIFIED
           // rows that were approved with an explicit classification.
           documentKind: DocumentKind.EXPENSE_INVOICE,
@@ -904,6 +925,7 @@ export class ReportReviewService {
     const doc = await this.docRepo.findOne({ where: { id: documentId } });
     if (!doc) throw new NotFoundException(`Document ${documentId} not found`);
     await this.assertDocOwnership(doc, firebaseId, businessNumber);
+    await this.hydratePairedInvoiceVat(doc);
     if (doc.deletedAt) {
       throw new BadRequestException(`Document ${documentId} is deleted; restore it before approval`);
     }
@@ -954,6 +976,7 @@ export class ReportReviewService {
           category: finalCategory,
           subCategory: finalSubCategory,
           sum: finalSum,
+          ...this.documentVatBreakdown(doc, overrides),
           taxPercent: finalTaxPercent,
           vatPercent: finalVatPercent,
           acknowledgeDuplicate: overrides.acknowledgeDuplicate ?? false,
@@ -1005,6 +1028,7 @@ export class ReportReviewService {
         {
           status: ExtractedDocStatus.APPROVED,
           confirmedExpenseId: expense.id,
+          ...this.documentVatPatch(doc, overrides, expense),
           // D8: an approved doc IS an expense invoice — flips UNIDENTIFIED
           // rows that were approved with an explicit classification.
           documentKind: DocumentKind.EXPENSE_INVOICE,
@@ -1034,8 +1058,7 @@ export class ReportReviewService {
   // ====================================================================
 
   /**
-   * User says "this transaction is a real expense, I don't have or need a
-   * document for it" (typical for small CC charges, recurring debits).
+   * Approve a transaction whose physical-document declaration was already saved.
    * We use the category/sub_category/vat/tax already on the slim_transaction
    * — those were set at classification time — so no inline picker UI is
    * needed in the review modal.
@@ -1047,7 +1070,8 @@ export class ReportReviewService {
     overrides: ReviewOverrides = {},
     actorUserId: string = firebaseId,
   ): Promise<{ expenseId: number }> {
-    const { slim, cache } = await this.loadTxPair(firebaseId, businessNumber, slimTransactionId, true);
+    const { slim, cache } = await this.loadTxPair(firebaseId, businessNumber, slimTransactionId);
+    if (slim.userId !== firebaseId) throw new ForbiddenException('Transaction does not belong to caller');
 
     const finalCategory    = overrides.category    ?? slim.category;
     const finalSubCategory = overrides.subCategory ?? slim.subCategory;
@@ -1064,6 +1088,10 @@ export class ReportReviewService {
     const finalSum = overrides.amount ?? this.absIls(cache);
 
     return this.dataSource.transaction(async manager => {
+      const current = await this.lockPhysicalDocumentTransaction(manager, firebaseId, businessNumber, slim.id);
+      if (!current.hasPhysicalDocument) {
+        throw new BadRequestException('יש לצרף מסמך או לסמן שיש ברשותך מסמך פיזי לפני האישור');
+      }
       // Phase 4.1: joins this transaction (see approveMatched). tx_only rows
       // have no document, so no subCategoryId backfill source beyond an
       // explicit override and no D7 doc context.
@@ -1117,7 +1145,7 @@ export class ReportReviewService {
       // (Phase 4.4/D3: expense.pnlCategory is dead — P&L groups by section.)
       await manager.getRepository(Expense).update(
         { id: expense.id },
-        { vatReportingDate: reportPeriod as any },
+        { vatReportingDate: reportPeriod as any, hasPhysicalDocumentSnapshot: true },
       );
       await manager.getRepository(SlimTransaction).update(
         { id: slim.id },
@@ -1153,6 +1181,7 @@ export class ReportReviewService {
     const doc = await this.docRepo.findOne({ where: { id: documentId } });
     if (!doc) throw new NotFoundException(`Document ${documentId} not found`);
     await this.assertDocOwnership(doc, firebaseId, businessNumber);
+    await this.hydratePairedInvoiceVat(doc);
     await this.linkOwnershipCheckTx(firebaseId, businessNumber, slimTransactionId);
 
     await this.matchingService.linkDocToTx(
@@ -1282,33 +1311,108 @@ export class ReportReviewService {
   // REJECT — "this transaction is NOT an expense, don't surface it again"
   // ====================================================================
 
-  /**
-   * "מחק" on a tx_only row. Resets the slim transaction so the matcher
-   * and review modal both drop it on the next preview:
-   *   - isRecognized = false        → matcher + tx_only query skip it
-   *   - matchedDocumentId = null    → defensive; tx_only rows are already
-   *                                   matchedDocumentId=null by definition
-   *
-   * The slim row stays in the DB (no hard-delete) so the user can re-
-   * classify it from the dashboard if they change their mind.
-   *
-   * vatReportingDate is intentionally NOT stamped here — `isRecognized=false`
-   * already removes the tx from every review/matcher query; stamping a
-   * period label on a row the user just rejected would mis-signal it as
-   * "reported in period X".
-   */
+  /** Route an unmatched payment out of review without changing catalog law. */
+  async routeTx(firebaseId: string, businessNumber: string, transactionId: number,
+    disposition: 'deferred' | 'annual'): Promise<{ ok: true }> {
+    if (!['deferred', 'annual'].includes(disposition)) throw new BadRequestException('Invalid review disposition');
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    await this.dataSource.transaction(async manager => {
+      const repository = manager.getRepository(SlimTransaction);
+      const slim = await repository.findOne({ where: { id: transactionId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
+      if (!slim) throw new NotFoundException('Transaction not found');
+      if (slim.confirmed || slim.isLocked || slim.isRejected || slim.matchedDocumentId) {
+        throw new BadRequestException('התנועה השתנתה או אינה זמינה לסיווג. יש לרענן את הרשימה');
+      }
+      await repository.update({ id: slim.id, userId: firebaseId, businessNumber }, {
+        reviewDisposition: disposition, reviewDispositionDocumentId: null,
+      });
+    });
+    return { ok: true };
+  }
+
+  /** Reject the displayed matched aggregate in one DB transaction. Never
+   * call the separate document/transaction endpoints sequentially here. */
+  async rejectMatched(
+    firebaseId: string,
+    businessNumber: string,
+    documentId: number,
+    transactionId: number,
+    rejectionReason?: string | null,
+  ): Promise<{ ok: true }> {
+    const reason = rejectionReason?.trim() || null;
+    if (reason && reason.length > 500) throw new BadRequestException('Rejection reason must not exceed 500 characters');
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    await this.dataSource.transaction(async manager => {
+      const user = await manager.getRepository(User).findOneOrFail({ where: { firebaseId } });
+      const slimRepo = manager.getRepository(SlimTransaction);
+      const docRepo = manager.getRepository(ExtractedDocument);
+      const slim = await slimRepo.findOne({ where: { id: transactionId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
+      const doc = await docRepo.findOne({ where: { id: documentId, userId: user.index, businessNumber }, lock: { mode: 'pessimistic_write' } });
+      if (!slim || !doc) throw new NotFoundException('Review row not found');
+      if (slim.confirmed || slim.isLocked || doc.confirmedExpenseId != null || doc.status === ExtractedDocStatus.APPROVED) {
+        throw new BadRequestException('לא ניתן לדחות הוצאה שאושרה או ננעלה');
+      }
+      if (slim.isRejected || doc.deletedAt || doc.status !== ExtractedDocStatus.PENDING_REVIEW
+        || slim.matchedDocumentId !== doc.id || doc.matchedTransactionId !== slim.id) {
+        throw new ConflictException('הקישור או מצב ההוצאה השתנו. יש לרענן את הרשימה ולנסות שוב');
+      }
+      const documents = [doc];
+      // A displayed invoice/receipt pair is one document-side aggregate.
+      if (doc.pairedWithDocumentId) {
+        const partner = await docRepo.findOne({ where: { id: doc.pairedWithDocumentId, userId: user.index, businessNumber }, lock: { mode: 'pessimistic_write' } });
+        if (!partner || partner.deletedAt || partner.confirmedExpenseId != null
+          || partner.status !== ExtractedDocStatus.PAIRED || partner.pairedWithDocumentId !== doc.id
+          || (partner.matchedTransactionId != null && partner.matchedTransactionId !== slim.id)) {
+          throw new ConflictException('צמד המסמכים השתנה. יש לרענן את הרשימה ולנסות שוב');
+        }
+        documents.push(partner);
+      }
+      for (const document of documents) {
+        await docRepo.update({ id: document.id, userId: user.index, businessNumber }, {
+          status: ExtractedDocStatus.REJECTED, rejectionReason: reason,
+          matchedTransactionId: null, matchStatus: null,
+        });
+      }
+      await slimRepo.update({ id: slim.id, userId: firebaseId, businessNumber }, {
+        isRejected: true, matchedDocumentId: null,
+      });
+    });
+    return { ok: true };
+  }
+
+  /** Durable user decision, independent of the category's recognition law. */
   async rejectTx(
     firebaseId: string,
     businessNumber: string,
     slimTransactionId: number,
   ): Promise<{ ok: true }> {
-    const { slim } = await this.loadTxPair(firebaseId, businessNumber, slimTransactionId);
-    await this.slimRepo.update(
-      { id: slim.id },
-      { isRecognized: false, matchedDocumentId: null },
-    );
-    this.logger.log(`rejectTx: tx=${slim.id} (biz=${businessNumber}) marked not-an-expense`);
+    await this.setTransactionRejected(firebaseId, businessNumber, slimTransactionId, true);
     return { ok: true };
+  }
+
+  async restoreTx(firebaseId: string, businessNumber: string, transactionId: number): Promise<{ ok: true }> {
+    await this.setTransactionRejected(firebaseId, businessNumber, transactionId, false);
+    return { ok: true };
+  }
+
+  private async setTransactionRejected(firebaseId: string, businessNumber: string, transactionId: number, isRejected: boolean): Promise<void> {
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    await this.dataSource.transaction(async manager => {
+      const repository = manager.getRepository(SlimTransaction);
+      const slim = await repository.findOne({ where: { id: transactionId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
+      if (!slim) throw new NotFoundException('Transaction not found');
+      if (slim.confirmed || slim.isLocked) throw new BadRequestException('לא ניתן לדחות או להחזיר תנועה שאושרה או ננעלה');
+      if (isRejected) {
+        const user = await manager.getRepository(User).findOneOrFail({ where: { firebaseId } });
+        // Retain the document and its lifecycle; only detach the bank payment.
+        await manager.getRepository(ExtractedDocument).update(
+          { userId: user.index, businessNumber, matchedTransactionId: slim.id },
+          { matchedTransactionId: null, matchStatus: null },
+        );
+      }
+      await repository.update({ id: slim.id, userId: firebaseId, businessNumber },
+        { isRejected, ...(isRejected ? { matchedDocumentId: null } : {}) });
+    });
   }
 
   // ====================================================================
@@ -1350,6 +1454,8 @@ export class ReportReviewService {
       .where('slim.userId = :uid', { uid: firebaseId })
       .andWhere('slim.businessNumber = :bn', { bn: businessNumber })
       .andWhere('slim.isRecognized = true')
+      .andWhere('slim.isRejected = false')
+      .andWhere('slim.reviewDisposition IS NULL')
       .andWhere('slim.confirmed = false')
       .andWhere('NOT (' + cashflowExcludedSql('slim') + ')')
       .andWhere('cache.transactionDate <= :to', { to: range.to })
@@ -1376,6 +1482,7 @@ export class ReportReviewService {
     const doc = await this.docRepo.findOne({ where: { id: documentId } });
     if (!doc) throw new NotFoundException(`Document ${documentId} not found`);
     await this.assertDocOwnership(doc, firebaseId, businessNumber);
+    await this.hydratePairedInvoiceVat(doc);
     if (doc.deletedAt) {
       throw new BadRequestException(`Document ${documentId} is deleted; restore it before approval`);
     }
@@ -1399,10 +1506,12 @@ export class ReportReviewService {
     firebaseId: string,
     businessNumber: string,
     slimTransactionId: number,
-    allowSnapshotFallback = false,
   ): Promise<{ slim: SlimTransaction; cache: FullTransactionCache }> {
     const slim = await this.slimRepo.findOne({ where: { id: slimTransactionId } });
     if (!slim) throw new NotFoundException(`Transaction ${slimTransactionId} not found`);
+    if (slim.userId !== firebaseId) throw new ForbiddenException('Transaction does not belong to caller');
+    if (slim.reviewDisposition) throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג לפני אישור או קישור');
+    if (slim.isRejected) throw new BadRequestException('התנועה נדחתה; יש לבטל את הדחייה לפני אישור או קישור');
     if (slim.businessNumber !== businessNumber) {
       throw new ForbiddenException(`Transaction ${slimTransactionId} is not in business ${businessNumber}`);
     }
@@ -1419,34 +1528,8 @@ export class ReportReviewService {
         externalTransactionId: slim.externalTransactionId,
       },
     });
-    if (!cache && allowSnapshotFallback) {
-      if (
-        !slim.merchantNameSnapshot
-        || !slim.transactionDateSnapshot
-        || slim.amountSnapshot == null
-      ) {
-        throw new NotFoundException(
-          `Transaction snapshot for slim ${slimTransactionId} is incomplete; sync transactions before approval`,
-        );
-      }
-      return {
-        slim,
-        cache: {
-          externalTransactionId: slim.externalTransactionId,
-          userId: slim.userId,
-          billId: slim.billId,
-          businessNumber: slim.businessNumber,
-          merchantName: slim.merchantNameSnapshot,
-          transactionDate: slim.transactionDateSnapshot,
-          amount: Number(slim.amountSnapshot),
-          currency: slim.currencySnapshot ?? 'ILS',
-          ilsAmount: slim.ilsAmountSnapshot == null ? null : Number(slim.ilsAmountSnapshot),
-        } as FullTransactionCache,
-      };
-    }
     if (!cache) {
-      // Should be unreachable — slim rows are only created when their cache
-      // row exists. Throw rather than fabricate amount/date.
+      // Cache eviction is expected. Never reconstruct bank financial data from slim.
       throw new NotFoundException(
         `FullTransactionCache for slim ${slimTransactionId} not found`,
       );
@@ -1492,10 +1575,11 @@ export class ReportReviewService {
     businessNumber: string,
     documentId: number,
     fields: UpdateDocFields,
-  ): Promise<{ ok: true; amount: number | null; currency: string; ilsAmount: number | null; fxRateToIls: number | null }> {
+  ): Promise<{ ok: true; amount: number | null; currency: string; ilsAmount: number | null; fxRateToIls: number | null; extractionStatus: 'complete' | 'issue' }> {
     const doc = await this.docRepo.findOne({ where: { id: documentId } });
     if (!doc) throw new NotFoundException(`Document ${documentId} not found`);
     await this.assertDocOwnership(doc, firebaseId, businessNumber);
+    await this.hydratePairedInvoiceVat(doc);
     if (doc.deletedAt) {
       throw new BadRequestException(`Document ${documentId} is deleted; restore it before editing`);
     }
@@ -1510,7 +1594,16 @@ export class ReportReviewService {
       throw new BadRequestException('מסמך שנתי — לא ניתן לערוך סיווג הוצאה עבורו');
     }
 
+    const breakdown = this.documentVatBreakdown(doc, fields);
+    validateVatBreakdown(Number(fields.amount ?? doc.amount), breakdown);
     const patch: Partial<ExtractedDocument> = {};
+    if (fields.documentVatAmount !== undefined) patch.vat = fields.documentVatAmount == null ? null : String(fields.documentVatAmount);
+    if (fields.vatTaxableBase !== undefined) patch.vatTaxableBase = fields.vatTaxableBase == null ? null : String(fields.vatTaxableBase);
+    if (fields.vatExemptAmount !== undefined) patch.vatExemptAmount = fields.vatExemptAmount == null ? null : String(fields.vatExemptAmount);
+    if (fields.amount !== undefined || fields.documentVatAmount !== undefined) {
+      patch.amountBeforeVat = breakdown.documentVatAmount == null ? null
+        : (Number(fields.amount ?? doc.amount) - breakdown.documentVatAmount).toFixed(2);
+    }
     if (fields.category !== undefined) patch.category = fields.category ?? null;
     if (fields.subCategory !== undefined) patch.subCategory = fields.subCategory ?? null;
     if (fields.subCategoryId !== undefined) patch.subCategoryId = fields.subCategoryId ?? null;
@@ -1543,6 +1636,7 @@ export class ReportReviewService {
     }
     return {
       ok: true,
+      extractionStatus: getReviewExtractionStatus({ ...doc, ...patch }),
       amount: fields.amount !== undefined ? Number(fields.amount) : (doc.amount == null ? null : Number(doc.amount)),
       currency: (patch.currency ?? doc.currency ?? 'ILS') as string,
       ilsAmount: patch.ilsAmount !== undefined
@@ -1585,6 +1679,36 @@ export class ReportReviewService {
     return { ok: true };
   }
 
+  /** Explicit evidence declaration, independent of classification and cache refresh. */
+  async setPhysicalDocument(
+    firebaseId: string,
+    businessNumber: string,
+    transactionId: number,
+    hasPhysicalDocument: boolean,
+  ): Promise<{ hasPhysicalDocument: boolean }> {
+    if (typeof hasPhysicalDocument !== 'boolean') throw new BadRequestException('hasPhysicalDocument must be boolean');
+    return this.dataSource.transaction(async manager => {
+      const slim = await this.lockPhysicalDocumentTransaction(manager, firebaseId, businessNumber, transactionId);
+      await manager.getRepository(SlimTransaction).update({ id: slim.id }, { hasPhysicalDocument });
+      return { hasPhysicalDocument };
+    });
+  }
+
+  private async lockPhysicalDocumentTransaction(
+    manager: EntityManager, firebaseId: string, businessNumber: string, transactionId: number,
+  ): Promise<SlimTransaction> {
+    const slim = await manager.getRepository(SlimTransaction).findOne({
+      where: { id: transactionId, userId: firebaseId, businessNumber },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!slim) throw new NotFoundException('Transaction not found');
+    if (slim.reviewDisposition) throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג תחילה');
+    if (slim.isRejected) throw new BadRequestException('התנועה נדחתה; יש לבטל את הדחייה תחילה');
+    if (slim.confirmed || slim.isLocked) throw new BadRequestException('לא ניתן לשנות תנועה שאושרה או ננעלה');
+    if (slim.matchedDocumentId != null) throw new BadRequestException('לתנועה כבר מקושר מסמך; יש לרענן את הרשימה');
+    return slim;
+  }
+
   private async linkOwnershipCheckTx(
     firebaseId: string,
     businessNumber: string,
@@ -1592,6 +1716,9 @@ export class ReportReviewService {
   ): Promise<void> {
     const slim = await this.slimRepo.findOne({ where: { id: slimTransactionId } });
     if (!slim) throw new NotFoundException(`Transaction ${slimTransactionId} not found`);
+    if (slim.userId !== firebaseId) throw new ForbiddenException('Transaction does not belong to caller');
+    if (slim.reviewDisposition) throw new BadRequestException('התנועה סווגה לטיפול אחר; יש לשנות את הסיווג לפני קישור');
+    if (slim.isRejected) throw new BadRequestException('התנועה נדחתה; יש לבטל את הדחייה לפני קישור');
     if (slim.businessNumber !== businessNumber) {
       throw new ForbiddenException(`Transaction ${slimTransactionId} is not in business ${businessNumber}`);
     }
@@ -1629,6 +1756,9 @@ export class ReportReviewService {
       invoiceNumber: d.invoiceNumber,
       allocationNumber: d.allocationNumber,
       amount: d.amount != null ? Number(d.amount) : null,
+      documentVatAmount: d.vat == null ? null : Number(d.vat),
+      vatTaxableBase: d.vatTaxableBase == null ? null : Number(d.vatTaxableBase),
+      vatExemptAmount: d.vatExemptAmount == null ? null : Number(d.vatExemptAmount),
       // Saved-supplier classification wins over the OCR guess for known
       // vendors; fall back to the OCR'd value when no master row exists.
       category: savedSupplier?.category || d.category,
@@ -1643,6 +1773,7 @@ export class ReportReviewService {
       uploadDate: d.uploadDate ? d.uploadDate.toISOString() : null,
       documentType: d.documentType,
       documentKind: d.documentKind,
+      extractionStatus: getReviewExtractionStatus(d),
       currency: d.currency ?? 'ILS',
       ilsAmount: d.ilsAmount != null ? Number(d.ilsAmount) : null,
       fxRateToIls: d.fxRateToIls != null ? Number(d.fxRateToIls) : null,
@@ -1665,6 +1796,7 @@ export class ReportReviewService {
     const isNonIls = cache.currency && cache.currency !== 'ILS';
     return {
       slimTransactionId: slim.id,
+      hasPhysicalDocument: slim.hasPhysicalDocument === true,
       externalTransactionId: slim.externalTransactionId,
       date: this.dateToYmd(cache.transactionDate),
       amount: this.absIls(cache),
@@ -1702,6 +1834,54 @@ export class ReportReviewService {
    * ILS docs we just pass `sum` and leave the original fields null so
    * that branch doesn't fire.
    */
+  private async hydratePairedInvoiceVat(doc: ExtractedDocument): Promise<void> {
+    if (doc.documentType !== 'invoice_receipt_pair' || !doc.pairedWithDocumentId || doc.vat != null) return;
+    const invoice = await this.docRepo.findOne({ where: {
+      id: doc.pairedWithDocumentId, userId: doc.userId, businessNumber: doc.businessNumber,
+    } });
+    if (!invoice || invoice.deletedAt || invoice.pairedWithDocumentId !== doc.id || invoice.vat == null
+      || (invoice.currency ?? 'ILS') !== (doc.currency ?? 'ILS') || doc.amount == null || invoice.amount == null
+      || Math.abs(Number(doc.amount) - Number(invoice.amount)) > .01) return;
+    doc.vat = invoice.vat;
+    doc.vatTaxableBase = invoice.vatTaxableBase;
+    doc.vatExemptAmount = invoice.vatExemptAmount;
+    doc.amountBeforeVat = invoice.amountBeforeVat;
+  }
+
+  private documentVatPatch(doc: ExtractedDocument, overrides: ReviewOverrides, expense: Expense): Partial<ExtractedDocument> {
+    const values = this.documentVatBreakdown(doc, overrides);
+    const amount = Number(overrides.amount ?? doc.amount ?? expense.originalSum ?? expense.sum);
+    return {
+      amount: String(amount),
+      currency: overrides.currency ?? doc.currency,
+      ...(overrides.date !== undefined ? { date: overrides.date } : {}),
+      ilsAmount: expense.originalCurrency ? String(expense.sum) : null,
+      fxRateToIls: expense.originalCurrency && expense.originalSum ? String(Number(expense.sum) / Number(expense.originalSum)) : null,
+      vat: values.documentVatAmount == null ? null : String(values.documentVatAmount),
+      vatTaxableBase: values.vatTaxableBase == null ? null : String(values.vatTaxableBase),
+      vatExemptAmount: values.vatExemptAmount == null ? null : String(values.vatExemptAmount),
+      amountBeforeVat: values.documentVatAmount == null ? doc.amountBeforeVat : (amount - values.documentVatAmount).toFixed(2),
+    };
+  }
+
+  private documentVatBreakdown(doc: ExtractedDocument, overrides: ReviewOverrides): VatBreakdown {
+    const read = (key: keyof VatBreakdown, stored: string | null | undefined): number | null => {
+      const value = overrides[key] === undefined ? stored : overrides[key];
+      if (value == null) return null;
+      if (typeof value === 'boolean' || String(value).trim() === '' || !Number.isFinite(Number(value))) {
+        throw new BadRequestException('סכומי פירוט המע״מ אינם תקינים');
+      }
+      return Number(value);
+    };
+    const result = {
+      documentVatAmount: read('documentVatAmount', doc.vat),
+      vatTaxableBase: read('vatTaxableBase', doc.vatTaxableBase),
+      vatExemptAmount: read('vatExemptAmount', doc.vatExemptAmount),
+    };
+    validateVatBreakdown(Number(overrides.amount ?? doc.amount), result);
+    return result;
+  }
+
   private buildExpenseAmountFromDoc(doc: ExtractedDocument, overrides: ReviewOverrides = {}): {
     sum: number;
     originalCurrency: string | null;

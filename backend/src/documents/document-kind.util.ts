@@ -1,5 +1,6 @@
+import { validateVatBreakdown } from '../expenses/vat-breakdown';
 import { DocumentKind } from 'src/enum';
-import { ExtractedDocumentType } from './extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from './extracted-document.entity';
 
 /**
  * D8 (Phase 4.3) — derive the OCR-pipeline routing kind from Claude's
@@ -30,4 +31,25 @@ export function deriveDocumentKind(documentType: ExtractedDocumentType | null | 
   if (documentType && EXPENSE_SHAPED.has(documentType)) return DocumentKind.EXPENSE_INVOICE;
   if (documentType && ANNUAL_TYPES.has(documentType)) return DocumentKind.ANNUAL_DOCUMENT;
   return DocumentKind.UNIDENTIFIED;
+}
+
+/** Review signal based on the extracted document, before transaction or supplier fallbacks. */
+export function getReviewExtractionStatus(
+  doc: Pick<ExtractedDocument, 'status' | 'documentType' | 'supplier' | 'date' | 'amount'> & Partial<Pick<ExtractedDocument, 'vat' | 'vatTaxableBase' | 'vatExemptAmount'>>,
+): 'complete' | 'issue' {
+  if (doc.status === ExtractedDocStatus.ERROR || doc.status === ExtractedDocStatus.NO_INVOICE_FOUND) {
+    return 'issue';
+  }
+  const kind = deriveDocumentKind(doc.documentType);
+  if (kind === DocumentKind.UNIDENTIFIED) return 'issue';
+  if (kind === DocumentKind.ANNUAL_DOCUMENT) return 'complete';
+  try {
+    validateVatBreakdown(Number(doc.amount), {
+      documentVatAmount: doc.vat == null ? null : Number(doc.vat),
+      vatTaxableBase: doc.vatTaxableBase == null ? null : Number(doc.vatTaxableBase),
+      vatExemptAmount: doc.vatExemptAmount == null ? null : Number(doc.vatExemptAmount),
+    });
+  } catch { return 'issue'; }
+  const validAmount = doc.amount != null && String(doc.amount).trim() !== '' && Number.isFinite(Number(doc.amount));
+  return doc.supplier?.trim() && doc.date && validAmount ? 'complete' : 'issue';
 }

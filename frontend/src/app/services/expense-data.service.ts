@@ -252,8 +252,7 @@ export class ExpenseDataService {
   }
 
   /**
-   * Subcategory-wide P&L config (applies to ALL expenses of that subcategory).
-   * Upserts a UserSubCategory override on the backend.
+   * Ensures a client-scoped override for this subcategory.
    */
   setSubCategoryReportConfig(body: {
     businessNumber: string;

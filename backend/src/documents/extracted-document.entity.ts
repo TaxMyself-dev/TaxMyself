@@ -170,6 +170,14 @@ export class ExtractedDocument {
   @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true })
   vat: string | null;
 
+  /** Source-currency breakdown; unknown is null, not zero. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, default: null })
+  vatTaxableBase: string | null;
+
+  /** Source-currency breakdown; unknown is null, not zero. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, default: null })
+  vatExemptAmount: string | null;
+
   @Column({ name: 'amount_before_vat', type: 'decimal', precision: 12, scale: 2, nullable: true })
   amountBeforeVat: string | null;
 

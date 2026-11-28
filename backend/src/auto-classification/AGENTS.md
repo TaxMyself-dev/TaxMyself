@@ -19,3 +19,6 @@ behavior, schema gates, API/UI and load limits.
   recheck it before writes. ADMIN does not bypass AI. Keep the independent
   OPEN_BANKING module, connection, onboarding and consent requirements.
 - Schema scripts do not run on boot. Tests accept only disposable local MySQL.
+- Merchant/date evidence for classification history comes from an owner-scoped
+  join to full_transactions_cache. Slim stores classification and review decisions,
+  not financial display snapshots; rejected transactions are excluded from history.

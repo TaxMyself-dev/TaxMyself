@@ -30,11 +30,12 @@ export class MatchingService {
   async linkQueuedDocToTx(owner:string,userIndex:number,business:string,documentId:number,transactionId:number):Promise<void>{
     await this.dataSource.transaction(async manager=>{
       const docs=manager.getRepository(ExtractedDocument),slims=manager.getRepository(SlimTransaction);
-      const doc=await docs.findOne({where:{id:documentId,userId:userIndex,businessNumber:business},lock:{mode:'pessimistic_write'}});
       const slim=await slims.findOne({where:{id:transactionId,userId:owner,businessNumber:business},lock:{mode:'pessimistic_write'}});
+      const doc=await docs.findOne({where:{id:documentId,userId:userIndex,businessNumber:business},lock:{mode:'pessimistic_write'}});
       if(!doc||!slim||doc.deletedAt)throw new Error('Queued link target unavailable');
+      if(slim.isRejected||slim.reviewDisposition||slim.isLocked)throw new Error('Queued link target unavailable');
       if(doc.matchedTransactionId===transactionId&&slim.matchedDocumentId===documentId)return;
-      if(doc.confirmedExpenseId||slim.confirmed)throw new Error('Queued link target unavailable');
+      if(doc.confirmedExpenseId||slim.confirmed||slim.isRejected||slim.reviewDisposition)throw new Error('Queued link target unavailable');
       if((doc.matchedTransactionId&&doc.matchedTransactionId!==transactionId)||(slim.matchedDocumentId&&slim.matchedDocumentId!==documentId))throw new Error('Queued link target changed');
       await docs.update({id:doc.id},{matchedTransactionId:slim.id,matchStatus:'manual_link'});
       await slims.update({id:slim.id},{matchedDocumentId:doc.id});
@@ -150,6 +151,8 @@ export class MatchingService {
       .where('slim.userId = :uid', { uid: firebaseId })
       .andWhere('slim.businessNumber = :bn', { bn: businessNumber })
       .andWhere('slim.isRecognized = true')
+      .andWhere('slim.isRejected = false')
+      .andWhere('slim.reviewDisposition IS NULL')
       .andWhere('slim.confirmed = false')
       .andWhere('slim.matchedDocumentId IS NULL')
       // Upper bound only — see docs query above for rationale.
@@ -268,23 +271,29 @@ export class MatchingService {
     //    + tx); if any fails, none persist, so we never get the dangling
     //    "doc points to tx, tx doesn't point back" state that would
     //    confuse the review UI.
+    let paired = 0;
     await this.dataSource.transaction(async manager => {
       const docTx = manager.getRepository(ExtractedDocument);
       const slimTx = manager.getRepository(SlimTransaction);
       for (const { docId, txId } of links) {
+        const slim = await slimTx.findOne({ where: { id: txId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
+        if (!slim || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
+        const doc = await docTx.findOne({ where: { id: docId, userId: userIndex, businessNumber }, lock: { mode: 'pessimistic_write' } });
+        if (!doc || doc.deletedAt || doc.status !== ExtractedDocStatus.PENDING_REVIEW || doc.matchedTransactionId != null) continue;
         await docTx.update(
           { id: docId },
           { matchedTransactionId: txId, matchStatus: 'matched' },
         );
         await slimTx.update({ id: txId }, { matchedDocumentId: docId });
+        paired++;
       }
     });
 
     console.log(
-      `[matcher] DONE paired ${links.length} doc↔tx (${docs.length} docs / ${candidates.length} txs considered) | ${tag}`,
+      `[matcher] DONE paired ${paired} doc↔tx (${docs.length} docs / ${candidates.length} txs considered) | ${tag}`,
     );
     return {
-      paired: links.length,
+      paired,
       docsConsidered: docs.length,
       txsConsidered: candidates.length,
     };
@@ -311,7 +320,7 @@ export class MatchingService {
     if (!doc || !slim) {
       throw new Error(`linkDocToTx: doc=${documentId} or tx=${slimTransactionId} not found`);
     }
-    if (doc.businessNumber !== businessNumber || slim.businessNumber !== businessNumber) {
+    if (slim.userId !== firebaseId || doc.businessNumber !== businessNumber || slim.businessNumber !== businessNumber) {
       throw new Error(`linkDocToTx: doc/tx don't belong to business ${businessNumber}`);
     }
     if (doc.matchedTransactionId && doc.matchedTransactionId !== slimTransactionId) {
@@ -322,6 +331,10 @@ export class MatchingService {
     }
 
     await this.dataSource.transaction(async manager => {
+      const current = await manager.getRepository(SlimTransaction).findOne({
+        where: { id: slim.id, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || current.isRejected || current.reviewDisposition || current.confirmed || current.isLocked) throw new Error('Transaction is not available for linking');
       await manager.getRepository(ExtractedDocument).update(
         { id: documentId },
         { matchedTransactionId: slimTransactionId, matchStatus: 'manual_link' },

@@ -72,3 +72,6 @@ Outgoing classified tables include סווג על ידי from the durable slim/ca
 decision source; USER/SYSTEM/null render as המשתמש/המערכת/מקור לא ידוע. Income
 and the dashboard's unclassified view omit that column. No classification or
 accounting behavior is authorized by this display field.
+
+
+Rejected expense candidates remain visible in the bank ledger with a Hebrew rejection label. The server joins slim decisions by owner/external ID and supplies `isRejected` and `slimTransactionId`. The explicit `בטל דחייה` action calls POST reports/me/review/restore-tx with the original business number; classification alone never restores a rejected payment.

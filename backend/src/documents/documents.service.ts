@@ -12,6 +12,7 @@ import { CapacityProfile, capacityProfile } from '../document-ai/document-ai.cap
 import { GMAIL_POLICY_VERSION } from './gmail-document-policy';
 import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from '../transactions/cashflow-exclusion';
+import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { createPdfTimings, measurePdfStage } from './pdf/pdf-diagnostics';
 import { forwardRef, Inject, Injectable, HttpException, HttpStatus, Logger, NotFoundException, BadRequestException, ConflictException, ForbiddenException, Optional } from '@nestjs/common';
 import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
@@ -42,7 +43,7 @@ import { User } from 'src/users/user.entity';
 import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from './extracted-document.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { DocumentProcessorService, CatalogEntry } from './document-processor.service';
-import { deriveDocumentKind } from './document-kind.util';
+import { deriveDocumentKind, getReviewExtractionStatus } from './document-kind.util';
 import { isNoInvoiceOutcome } from './document-outcome.util';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { Supplier } from '../expenses/suppliers.entity';
@@ -3246,6 +3247,8 @@ export class DocumentsService {
               allocationNumber: this.normalizeAllocationNumber(inv.allocation_number),
               amount: inv.amount != null ? String(inv.amount) : null,
               vat: inv.vat != null ? String(inv.vat) : null,
+              vatTaxableBase: inv.vat_taxable_base != null ? String(inv.vat_taxable_base) : null,
+              vatExemptAmount: inv.vat_exempt_amount != null ? String(inv.vat_exempt_amount) : null,
               amountBeforeVat:
                 inv.amount_before_vat != null ? String(inv.amount_before_vat) : null,
               currency: normalizedCurrency,
@@ -3419,7 +3422,23 @@ export class DocumentsService {
       try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId));}
       catch{throw new AnalysisInputError('TRANSACTION_LINK_TARGET_CHANGED');}
     }
-    return {ok:true,documentId:claim.id,driveFileId:claim.driveFileId,driveFileName:claim.driveFileName,invoiceNumber:claim.invoiceNumber,allocationNumber:claim.allocationNumber,documentType:claim.documentType};
+    return {
+      ok: true,
+      documentId: claim.id,
+      driveFileId: claim.driveFileId,
+      driveFileName: claim.driveFileName,
+      invoiceNumber: claim.invoiceNumber,
+      allocationNumber: claim.allocationNumber,
+      documentType: claim.documentType,
+      extractionStatus: getReviewExtractionStatus(claim),
+      amount: claim.amount == null ? null : Number(claim.amount),
+      currency: claim.currency,
+      ilsAmount: claim.ilsAmount == null ? null : Number(claim.ilsAmount),
+      fxRateToIls: claim.fxRateToIls == null ? null : Number(claim.fxRateToIls),
+      documentVatAmount: claim.vat == null ? null : Number(claim.vat),
+      vatTaxableBase: claim.vatTaxableBase == null ? null : Number(claim.vatTaxableBase),
+      vatExemptAmount: claim.vatExemptAmount == null ? null : Number(claim.vatExemptAmount),
+    };
   }
   async recoverQueuedUploads(shouldContinue:()=>boolean=()=>true):Promise<void>{
     const store=this.queueStore();
@@ -3904,6 +3923,27 @@ export class DocumentsService {
    * Idempotent: re-running on an already-terminal doc returns
    * { movedFile: false } without DB churn.
    */
+  /** Read through the system Drive credentials, scoped to the effective owner and business. */
+  async getExtractedDocumentFile(firebaseId: string, businessNumber: string, documentId: number) {
+    const user = await this.userRepo.findOne({ where: { firebaseId } });
+    if (!user) throw new NotFoundException('User not found');
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    const doc = await this.extractedDocRepo.findOne({
+      where: { id: documentId, userId: user.index, businessNumber, deletedAt: IsNull() },
+    });
+    if (!doc?.driveFileId) throw new NotFoundException('Document file not found');
+    const filename = (doc.driveFileName || 'document').replace(/[\r\n"]/g, '_');
+    const extension = filename.split('.').pop()?.toLowerCase();
+    const types: Record<string, string> = {
+      pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+    };
+    return {
+      buffer: await this.googleDriveService.downloadFile(doc.driveFileId),
+      filename,
+      contentType: types[extension] || 'application/octet-stream',
+    };
+  }
+
   async archiveDocument(
     firebaseId: string,
     documentId: number,
@@ -3969,13 +4009,9 @@ export class DocumentsService {
    * Shared tail of every doc-terminal transition (archive / reject /
    * file-as-annual), factored out of archiveDocument (Phase 4.3):
    *
-   * Matched row: reset the slim transaction so the bank tx isn't left
-   * dangling with matchedDocumentId pointing at a terminal doc. Without
-   * this, the next preview's matcher filter (matchedDocumentId IS NULL)
-   * would skip the slim row forever — the tx silently vanishes. Setting
-   * isRecognized=false also removes it from the review modal's tx_only
-   * column; the user can re-classify from the dashboard if they change
-   * their mind. (For non-matched rows this no-ops.)
+   * Review routing is a durable user decision, not catalog recognition.
+   * Keep an origin-document reference after unlinking so changing the
+   * archive classification can release/update the same payment later.
    *
    * Paired row: cascade the terminal status to the partner so a terminal
    * receipt doesn't leave its sibling invoice stuck in status=PAIRED with
@@ -3986,10 +4022,23 @@ export class DocumentsService {
     targetStatus: ExtractedDocStatus,
     rejectionReason: string | null = null,
   ): Promise<void> {
+    const reviewDisposition: SlimTransaction['reviewDisposition'] =
+      targetStatus === ExtractedDocStatus.ARCHIVED ? 'deferred'
+        : targetStatus === ExtractedDocStatus.NOT_AN_EXPENSE ? 'annual' : null;
+    const routing = {
+      reviewDisposition,
+      reviewDispositionDocumentId: reviewDisposition ? doc.id : null,
+      ...(targetStatus === ExtractedDocStatus.REJECTED ? { isRejected: true } : {}),
+    };
+    // A previously filed document no longer has a live bank match. Its
+    // origin reference survives refreshes until explicit reclassification.
+    await this.slimTransactionRepo.update(
+      { reviewDispositionDocumentId: doc.id, businessNumber: doc.businessNumber }, routing,
+    );
     if (doc.matchedTransactionId) {
       await this.slimTransactionRepo.update(
         { id: doc.matchedTransactionId },
-        { matchedDocumentId: null, isRecognized: false },
+        { matchedDocumentId: null, ...routing },
       );
     }
     await this.extractedDocRepo.update(
@@ -4431,27 +4480,31 @@ export class DocumentsService {
       canManageExpenses,
     }));
 
-    // Classified recognized transactions are durable pending-approval rows in
-    // slim_transactions. Exclude matched rows because their document already
-    // represents the same future expense above.
+    // Pending decisions live in slim; financial/display fields exist only in
+    // the temporary bank cache. Missing cache is normal: do not project a row.
     const pendingSlimTransactions = await this.slimTransactionRepo.createQueryBuilder('slim')
+      .innerJoinAndMapOne('slim.cache', FullTransactionCache, 'cache',
+        'cache.userId = slim.userId AND cache.externalTransactionId = slim.externalTransactionId')
       .where('slim.userId = :uid AND slim.businessNumber = :bn', { uid: firebaseId, bn: businessNumber })
       .andWhere('slim.isRecognized = true AND slim.confirmed = false AND slim.matched_document_id IS NULL')
+      .andWhere('slim.isRejected = false')
+      .andWhere('slim.reviewDisposition IS NULL')
       .andWhere('NOT (' + cashflowExcludedSql('slim') + ')')
-      .orderBy('slim.transactionDateSnapshot', 'DESC').addOrderBy('slim.id', 'DESC').getMany();
+      .orderBy('cache.transactionDate', 'DESC').addOrderBy('slim.id', 'DESC').getMany();
 
     const pendingTransactionItems: ArchivedItem[] = pendingSlimTransactions.map(s => {
-      const currency = (s.currencySnapshot ?? 'ILS').toUpperCase();
-      const originalAmount = currency === 'ILS' || s.amountSnapshot == null
+      const cache = (s as SlimTransaction & { cache: FullTransactionCache }).cache;
+      const currency = (cache.currency ?? 'ILS').toUpperCase();
+      const originalAmount = currency === 'ILS' || cache.amount == null
         ? null
-        : Math.abs(Number(s.amountSnapshot));
+        : Math.abs(Number(cache.amount));
       return {
         id: s.id,
         itemType: 'TRANSACTION',
         documentType: null,
         documentKind: null,
-        name: s.merchantNameSnapshot ?? `תנועה ${s.externalTransactionId}`,
-        documentDate: s.transactionDateSnapshot,
+        name: cache.merchantName,
+        documentDate: cache.transactionDate,
         uploadDate: s.createdAt,
         source: RecordSource.OPEN_BANKING,
         status: ArchiveItemStatus.PENDING,
@@ -4462,9 +4515,9 @@ export class DocumentsService {
         vatReportPeriod: s.vatReportingDate ? String(s.vatReportingDate) : null,
         annualReportingYear: s.annualReportingYear ?? null,
         canManageExpenses,
-        amount: s.ilsAmountSnapshot != null
-          ? Math.abs(Number(s.ilsAmountSnapshot))
-          : s.amountSnapshot == null ? null : Math.abs(Number(s.amountSnapshot)),
+        amount: cache.ilsAmount != null
+          ? Math.abs(Number(cache.ilsAmount))
+          : cache.amount == null ? null : Math.abs(Number(cache.amount)),
         originalAmount,
         currency,
       };

@@ -102,5 +102,7 @@ describe('partner-candidate couple demo profile', () => {
     expect(() => resolve({ daysAgo: 2, transactionDate: '2026-01-04' })).toThrow(/exactly one/);
     expect(() => resolve({ transactionDate: '2026-02-30' })).toThrow(/real calendar date/);
     expect(() => resolve({ transactionDate: '2026-10-21' })).toThrow(/future/);
+    expect((service as any).resolveDemoTransactionDate({ transactionDate: '2026-12-27' }, today, true).toISOString()).toBe('2026-12-27T00:00:00.000Z');
+    expect(() => (service as any).resolveDemoTransactionDate({ transactionDate: '2027-01-01' }, today, true)).toThrow(/future/);
   });
 });

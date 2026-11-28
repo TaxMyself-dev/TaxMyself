@@ -380,6 +380,24 @@ export class DocumentsController {
     return this.documentsService.processInboxForUser(firebaseId, businessNumber);
   }
 
+  @Get('me/extracted/:documentId/file')
+  async getExtractedDocumentFile(
+    @Req() request: AuthenticatedRequest,
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('businessNumber') businessNumber: string,
+    @Res() response: Response,
+  ) {
+    const firebaseId = request.user?.firebaseId;
+    if (!firebaseId) throw new BadRequestException('Not authenticated');
+    if (!businessNumber?.trim()) throw new BadRequestException('businessNumber is required');
+    const file = await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    return response.send(file.buffer);
+  }
+
   @Post('me/archive/:documentId')
   @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
   async archiveExtractedDoc(

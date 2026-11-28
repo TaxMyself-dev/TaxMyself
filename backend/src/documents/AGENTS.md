@@ -1,4 +1,20 @@
 ## Purpose
+
+Inbound mixed-VAT extraction keeps actual `vat`, plus nullable `vatTaxableBase`
+and `vatExemptAmount` in document currency. `amountBeforeVat` includes exempt
+amounts. Never infer exempt/zero-rated splits from a presumed VAT rate. Invalid
+breakdowns surface as review issues and cannot be approved. Equal-total,
+same-currency invoice/receipt pairing carries the invoice's VAT evidence to the
+composite receipt; existing pairs with missing VAT read it from the linked invoice.
+Review edits and approval preserve the reviewed values; approved expense copies
+are normalized to ILS independently. No change to issued-document VAT logic.
+
+Annual filing and deferred archive classification persist corresponding slim
+`reviewDisposition` and origin document ID before clearing bank/document links.
+They do not change catalog-derived isRecognized. Reclassifying that document
+from the archive updates/releases its payment using the retained origin ID;
+automatic recognition refresh cannot return it to review. Annual filing remains
+an archive classification, without integration into the future annual module.
 System subscription refunds use createBillingSystemCredit: one credit invoice
 per refund attempt via existing UNIQUE documents.billing_attempt_id. It links
 the original company TAX_INVOICE_RECEIPT and freezes its recipient/VAT rate;
@@ -122,14 +138,17 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   email results retain the existing automatic deletion/visibility policy.
 - `POST /documents/me/ocr-file` — stateless OCR of a single uploaded file on demand for form prefill; it is not a Drive-backed archive item and is outside the durable at-most-once claim boundary.
 - `GET /documents/me/catalog`, `GET /documents/me/review` — build the review UI's list of extracted/matched documents.
+- `GET /documents/me/extracted/:documentId/file` — read-only private file proxy.
+  Resolves the effective owner, verifies business ownership, and selects only a
+  nondeleted extracted document in that owner/business scope before downloading
+  via system Drive credentials. Returns non-cacheable bytes for review/edit
+  previews without requiring the browser's Google account to have Drive access.
 - `POST /documents/me/archive/:documentId` — archive a reviewed `ExtractedDocument`.
 - `GET /documents/me/archived`, `DELETE /documents/me/archived/:documentId`, `PATCH /documents/me/archived/:documentId/restore` — unified archive list plus file-scoped soft delete/restore. The list preserves distinct user-facing states for approved expenses, annual filings, archived/rejected/error rows and exposes `canResolve` only for visible `PENDING_REVIEW` documents. Delete sets `deletedAt` without changing lifecycle status or removing the Drive file/accounting links; operational review, pairing and matching queries exclude deleted rows.
 
 - The unified archive also includes manual/open-banking `Expense` rows and
   unmatched recognized `SlimTransaction` rows awaiting approval. Pending
-  transaction rows use the durable slim display snapshot rather than the
-  nightly-cleared full transaction cache; matched transactions remain
-  represented by their document to avoid duplicate archive entries.
+  transaction rows join slim with the temporary financial cache by owner and external transaction ID. Missing-cache and explicitly rejected transactions are omitted.
   Transient `canResolve`/`canManageExpenses` capabilities are true only for an
   unrepresented owner, an admin, or an agent holding `EXPENSES_APPROVE`;
   represented owners and read-only delegates receive no accounting actions.
@@ -143,7 +162,7 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   email paths are unchanged. Missing periods retain the single-line fallback.
 - bookkeeping (`JournalEntry`/`JournalLine`/`BookingAccount` — renamed from `DefaultBookingAccount`, Phase 1.2 of the categories redesign — `BookkeepingService` — journal entries posted for issued documents; `CatalogService.getMergedExpenseCatalog` — the OCR extraction catalog, since 2026-07-12)
 - expenses (`Expense`, `Supplier` — OCR'd documents become expenses)
-- transactions (`SlimTransaction` — matching extracted documents to bank transactions; legacy `Transactions` registered only for `SharedService`)
+- transactions (`SlimTransaction` — matching extracted documents to bank transactions)
 - business (`Business`, `BusinessService` — per-business folders and settings)
 - users (`UsersModule`, `User` entity)
 - billing (`BillingModule` — subscription/module gating)
