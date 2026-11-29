@@ -241,7 +241,7 @@ describe('blocked archive retry capabilities',()=>{
 describe('archive publication barrier',()=>{
  const rows=[{id:7,itemType:'DOCUMENT',driveFileId:'file'},{id:8,itemType:'EXPENSE',driveFileId:'other'}];
  it.each([['PAGING','RUNNING','RUNNING'],['DONE','COMPLETE','RUNNING'],['DONE','RETRY','ATTENTION']])('hides new rows while run is %s/%s/%s',async(scan_state,pull_state,processing_state)=>{
-  const query=jest.fn(async()=>[{drive_file_id:'file',email_claim_id:7,scan_state,pull_state,processing_state}]);
+  const query=jest.fn(async(_sql: string, _parameters: unknown[])=>[{drive_file_id:'file',email_claim_id:7,scan_state,pull_state,processing_state}]);
   expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
   expect(query.mock.calls[0][0]).toContain('d.firebase_id=? AND d.business_number=?');
  });
@@ -254,7 +254,7 @@ describe('archive publication barrier',()=>{
   expect(await new EmailIntakeStore({query} as any).completedArchive('owner','business',rows)).toEqual([rows[1]]);
  });
  it('only selects terminal source failures, excluding duplicates and whole-message failures',async()=>{
-  const query=jest.fn(async()=>[]);await new EmailIntakeStore({query} as any).archiveSources('owner');
+  const query=jest.fn(async(_sql: string, _parameters: unknown[])=>[]);await new EmailIntakeStore({query} as any).archiveSources('owner');
   const sql=query.mock.calls[0][0];expect(sql).toContain("i.state='BLOCKED'");expect(sql).toContain('i.imported_document_id IS NULL');expect(sql).toContain("r.scan_state='DONE'");expect(sql).toContain("r.processing_state IN ('COMPLETE','ATTENTION')");expect(sql).toContain("i.part_path<>'@message'");
  });
 });
