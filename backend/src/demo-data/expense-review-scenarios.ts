@@ -1,7 +1,7 @@
 ﻿import { BusinessType } from 'src/enum';
 
 /** Fictional businesses and fixed 2026 activity; amounts are illustrative. */
-export type ReviewScenario = 'ready' | 'unclassified' | 'extraction-error' | 'foreign' | 'duplicate-a' | 'duplicate-b' | 'missing-document' | 'physical-document' | 'private' | 'rejected';
+export type ReviewScenario = 'ready' | 'unclassified' | 'unclassified-transaction' | 'extraction-error' | 'foreign' | 'duplicate-a' | 'duplicate-b' | 'missing-document' | 'physical-document' | 'private' | 'rejected';
 export interface ReviewSample {
   key: string; scenario: ReviewScenario; date: string;
   supplier: string; supplierEnglish: string;
@@ -9,6 +9,9 @@ export interface ReviewSample {
   amount: number; currency: 'ILS' | 'USD' | 'EUR';
   bank: boolean; document: boolean; recurring: boolean;
   category: string; subCategory: string;
+  documentType?: 'invoice' | 'receipt' | 'tax_invoice_receipt';
+  /** Illustrative source-document amounts, independent of the buyer's recognition percentages. */
+  vatExemptAmount?: number;
 }
 
 export function expenseReviewSamples(hasBanking: boolean, businessType = BusinessType.LICENSED): ReviewSample[] {
@@ -45,12 +48,17 @@ export function expenseReviewSamples(hasBanking: boolean, businessType = Busines
       { scenario: [3, 10].includes(month) ? 'unclassified' : 'ready', bank: hasBanking && ![3, 10].includes(month) });
     add('office-groceries', 14, month % 2 ? 'שופרסל' : 'רמי לוי', month % 2 ? 'Shufersal' : 'Rami Levy',
       82.4 + (month * 17 % 90), 'כיבוד', workshop ? 'קפה, תה וכיבוד למשתתפי הסדנאות' : 'קפה, תה וחלב לפגישות עם לקוחות במשרד',
-      'Coffee, tea and refreshments for business meetings', { bank: hasBanking && month % 3 !== 0 });
-    add('software', 16, designer ? 'Adobe Creative Cloud' : workshop ? 'Canva' : 'חשבונית ירוקה',
-      designer ? 'Adobe Creative Cloud' : workshop ? 'Canva' : 'Green Invoice', designer ? 59.99 : workshop ? 15 : 129,
-      'תוכנות', designer ? 'מנוי חודשי לתוכנות עיצוב' : workshop ? 'מנוי לעיצוב הזמנות וחומרי סדנה' : 'מנוי להפקת חשבוניות והצעות מחיר',
-      designer ? 'Monthly design software subscription' : workshop ? 'Workshop invitation design subscription' : 'Monthly invoicing and quotation subscription',
-      { bank: false, currency: designer ? (month > 6 ? 'EUR' : 'USD') : workshop ? 'USD' : 'ILS', scenario: designer || workshop ? 'foreign' : 'ready' });
+      'Coffee, tea and refreshments for business meetings', { bank: hasBanking && month % 3 !== 0,
+        ...(month === 6 ? { vatExemptAmount: 30 } : {}) });
+    const foreignSoftware = designer || workshop || month % 2 === 0;
+    const softwareCurrency = designer ? (month > 6 ? 'EUR' : 'USD') : month % 4 === 0 ? 'EUR' : 'USD';
+    add('software', 16, designer ? 'Adobe Creative Cloud' : workshop ? 'Canva' : foreignSoftware ? (softwareCurrency === 'EUR' ? 'Dropbox' : 'Microsoft 365') : 'חשבונית ירוקה',
+      designer ? 'Adobe Creative Cloud' : workshop ? 'Canva' : foreignSoftware ? (softwareCurrency === 'EUR' ? 'Dropbox' : 'Microsoft 365') : 'Green Invoice',
+      designer ? 59.99 : workshop ? 15 : foreignSoftware ? (softwareCurrency === 'EUR' ? 11.99 : 12.5) : 129,
+      'תוכנות', designer ? 'מנוי חודשי לתוכנות עיצוב' : workshop ? 'מנוי לעיצוב הזמנות וחומרי סדנה' : foreignSoftware ? 'מנוי תוכנה לניהול קבצים ועבודה משרדית' : 'מנוי להפקת חשבוניות והצעות מחיר',
+      designer ? 'Monthly design software subscription' : workshop ? 'Workshop invitation design subscription' : foreignSoftware ? 'Monthly cloud storage and office software subscription' : 'Monthly invoicing and quotation subscription',
+      { bank: false, currency: foreignSoftware ? softwareCurrency : 'ILS', scenario: foreignSoftware ? 'foreign' : 'ready',
+        documentType: foreignSoftware ? 'receipt' : 'tax_invoice_receipt' });
     add('fuel', 19 + month % 4, month % 2 ? 'פז' : 'סונול', month % 2 ? 'Paz' : 'Sonol',
       (workshop ? 145 : designer ? 210 : 355) + (month * 41 % 160) + 0.37, 'דלק',
       workshop ? 'נסיעות לרכישת חומרים ולהעברת סדנאות' : designer ? 'נסיעות לפגישות לקוחות ולבית הדפוס' : 'נסיעות לביצוע עבודות חשמל אצל לקוחות',
@@ -59,11 +67,21 @@ export function expenseReviewSamples(hasBanking: boolean, businessType = Busines
     if (month % 3 === 0) add('accounting', 25, 'ליאת ברק — הנהלת חשבונות', 'Liat Barak Bookkeeping', workshop ? 450 : 1062,
       'הנהלת חשבונות', 'שירותי הנהלת חשבונות לרבעון', 'Quarterly bookkeeping services');
     if (month % 2 === 1) add('advertising', 23, 'סטודיו מדיה מקומית', 'Local Media Studio', workshop ? 236 : designer ? 590 : 472,
-      'שיווק ופרסום', workshop ? 'פרסום מחזור סדנאות חדש' : 'קידום העסק וחיפוש לקוחות באזור', 'Local advertising campaign', { bank: false });
+      'שיווק ופרסום', workshop ? 'פרסום מחזור סדנאות חדש' : 'קידום העסק וחיפוש לקוחות באזור', 'Local advertising campaign',
+      { bank: false, documentType: 'invoice' });
     if (hasBanking && month % 2 === 0) add('stationery', 27, 'קרביץ', 'Kravitz', 58.9 + month * 3, 'הוצאות משרד',
       'נייר, עטים וקלסרים — מסמך נייר שמור', 'Paper, pens and folders; original paper receipt retained',
       { document: false, scenario: 'physical-document' });
     if (hasBanking) {
+      if ([1, 6, 11].includes(month)) {
+        add('unclassified-shop', 7, workshop ? 'חנות חומרי יצירה מקומית' : 'טמבור מרכז העיר',
+          workshop ? 'Local Art Supply Shop' : 'Town Hardware Store', 167.9 + month * 13, '',
+          'תשלום חדש בכרטיס — ממתין לסיווג', 'New card payment awaiting classification',
+          { category: '', scenario: 'unclassified-transaction', document: false, recurring: false });
+        add('unclassified-cafe', 11, 'קפה השדרה', 'Avenue Cafe', 56 + month * 2, '',
+          'תשלום בבית קפה — יש לבדוק אם עסקי או פרטי', 'Cafe payment; decide whether business or personal',
+          { category: '', scenario: 'unclassified-transaction', document: false, recurring: false });
+      }
       add('household-groceries', 28, 'שופרסל — קנייה משפחתית', 'Shufersal Household Shopping', 487.6 + (month * 97 % 330),
         'סופרמרקט', 'קניות לבית ולמשפחה — לא הוצאה של העסק', 'Household grocery shopping, private expenditure',
         { category: 'אוכל וצריכה שוטפת', document: false, scenario: 'private' });
