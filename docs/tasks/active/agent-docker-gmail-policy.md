@@ -15,7 +15,8 @@
 
 Docker source packaging and its focused regression test. No schema, accounting,
 security, external API, production data or runtime behavior changes.
-Main integration, push and deployment await explicit user authorization.
+Main integration explicitly authorized by Elazar on 2026-11-29.
+Push and deployment require their separate authorization.
 
 ## Verification
 
@@ -55,3 +56,20 @@ The backend tree change invalidates backend build/image reuse. The follow-up
 release-script change also invalidates frontend build reuse because scripts
 are shared cache inputs. Dependency records may still match. Do not resume by
 skipping to stage 8.
+
+## Main integration verification (2026-11-29)
+
+- Fetched origin/main; local main and remote main both at `e0955df3`.
+- Reviewed the complete main-to-candidate diff and `git diff --check` (exit 0).
+  The candidate retains the verified agent build, 13 passing focused tests,
+  and passing offline release suite recorded above.
+- Effective local launch configuration: frontend 4200, backend 3000,
+  frontend API `http://localhost:3000/`. Verified both launchers with
+  `--print-config`, Angular serve/start options, environment.ts, local backend
+  PORT=3000 and process overrides. No ignored ports.json override exists.
+  No deployment configuration or environment files changed.
+- Direct fast-forward from the reviewed feature branch is used because the
+  local codex/integration branch contains an unrelated unmerged commit
+  `bf682e70`. That work is outside this approved fix.
+- Docker CLI is unavailable; full Linux image verification remains pending
+  before deployment. Main integration approval does not claim this check passed.
