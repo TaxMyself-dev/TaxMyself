@@ -35,7 +35,23 @@ Main integration, push and deployment await explicit user authorization.
 
 ## Deployment retry
 
+User requested automatic prevention in the deploy script. Added a mandatory
+preflight after backend dependency installation, before tests/build and cloud
+upload. It uses TypeScript's import parser/resolver to verify relative imports
+outside agent source and their transitive shared dependencies against Docker
+COPY destinations. It runs with SkipLocalTests and fails before caching success.
+Existing validated build caches remain reusable and include script hashes.
+
+Follow-up checks: 13 image/context/loader tests, including removal of both real
+shared COPY entries, a missing transitive fixture, and directory COPY coverage.
+Deployment build-cache fixture suite passed, including blocking with
+SkipLocalTests and withholding completed cache records after preflight failure.
+The full offline `scripts/tests/deploy.Tests.ps1` suite also passed (exit 0).
+This source-availability gate does not replace Linux image build verification.
+
 Run the release orchestrator from its beginning after authorized main delivery.
 It revalidates prerequisites and readiness and reuses only matching cache records.
-The backend tree change invalidates backend build/image reuse. Frontend and
-dependency records may still match. Do not resume by skipping to stage 8.
+The backend tree change invalidates backend build/image reuse. The follow-up
+release-script change also invalidates frontend build reuse because scripts
+are shared cache inputs. Dependency records may still match. Do not resume by
+skipping to stage 8.

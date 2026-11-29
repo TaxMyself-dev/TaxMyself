@@ -23,6 +23,8 @@ The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its
 - Production `backend/Dockerfile` copies the shared model configuration and
   `src/documents/gmail-document-policy.ts` into `agent-build` before bundling.
   Imports outside the agent package need their source available in that stage.
+  The release preflight checks relative shared imports and their transitive
+  dependencies with `backend/scripts/check-agent-build-context.cjs`.
 
 ## Invariants
 

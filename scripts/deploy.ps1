@@ -684,6 +684,7 @@ try {
     Push-Location $backendDirectory
     try {
       Install-LockedDependencies 'backend'
+      Invoke-Native (Get-CommandName 'node') @('scripts/check-agent-build-context.cjs')
       if ($SkipLocalTests) {
         Write-Output 'Skipping backend Jest suite by explicit operator request'
       } else {
