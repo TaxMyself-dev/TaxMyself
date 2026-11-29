@@ -3178,6 +3178,66 @@ CREATE TABLE IF NOT EXISTS feezback_lifecycle (
   KEY ix_feezback_lifecycle_due (next_check_at)
 ) ENGINE=InnoDB;
 
+-- 2026-11-25: document drafts (additive, manual application)
+-- Document drafts: apply manually before running the document-drafts release.
+-- No data/numbering/journal changes. Existing OAuth DRAFT rows remain handled by the legacy flow.
+CREATE TABLE IF NOT EXISTS document_draft (
+  id INT NOT NULL AUTO_INCREMENT,
+  ownerFirebaseId VARCHAR(128) NOT NULL,
+  businessNumber VARCHAR(50) NOT NULL,
+  docType ENUM('GENERAL','RECEIPT','TAX_INVOICE','TAX_INVOICE_RECEIPT','TRANSACTION_INVOICE','CREDIT_INVOICE','PRICE_QUOTE','WORK_ORDER','JOURNAL_ENTRY') NOT NULL,
+  payload JSON NOT NULL,
+  editorState JSON NULL,
+  schemaVersion INT NOT NULL DEFAULT 1,
+  version INT NOT NULL DEFAULT 1,
+  status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE',
+  source VARCHAR(16) NOT NULL DEFAULT 'USER',
+  createdBy VARCHAR(128) NOT NULL,
+  updatedBy VARCHAR(128) NOT NULL,
+  documentId INT NULL,
+  createdAt DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updatedAt DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX ix_document_draft_owner_business_status_updated (ownerFirebaseId, businessNumber, status, updatedAt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Business-owned transfer defaults. Approved 2026-11-25; NOT applied by this task.
+-- Run manually on the intended database before boot/deployment.
+SET @bank_defaults_sql = IF(
+  EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE()
+    AND table_name = 'business' AND column_name = 'transferDetails'),
+  'SELECT 1',
+  'ALTER TABLE `business` ADD COLUMN `transferDetails` JSON NULL'
+);
+PREPARE bank_defaults_stmt FROM @bank_defaults_sql;
+EXECUTE bank_defaults_stmt;
+DEALLOCATE PREPARE bank_defaults_stmt;
+
+-- Same as backend/scripts/migrations/2026-11-25_document-email-outbox.sql; choose one path.
+-- Document recipient email outbox, 2026-11-25.
+-- Explicitly approved for preparation ONLY. Do not execute without separate approval.
+-- Apply once before enabling DOCUMENT_EMAIL_QUEUE_ENABLED=true.
+-- No entity registration: TypeORM synchronize cannot create/change this table.
+CREATE TABLE IF NOT EXISTS document_email_outbox (
+  id int NOT NULL AUTO_INCREMENT,
+  document_id int NOT NULL,
+  payload json NOT NULL,
+  state varchar(16) NOT NULL DEFAULT 'PENDING',
+  attempts int NOT NULL DEFAULT 0,
+  next_attempt_at datetime(3) NOT NULL,
+  lease_token varchar(36) NULL,
+  lease_until datetime(3) NULL,
+  last_error varchar(64) NULL,
+  created_at datetime(3) NOT NULL,
+  updated_at datetime(3) NOT NULL,
+  sent_at datetime(3) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_document_email_document (document_id),
+  UNIQUE KEY uq_document_email_lease (lease_token),
+  KEY ix_document_email_due (state, next_attempt_at),
+  KEY ix_document_email_lease_expiry (state, lease_until)
+) ENGINE=InnoDB;
+
 -- Legacy transactions retirement. Run only this block after deploying the
 -- release that removes the Excel import, income lookup, and reset dependency.
 -- Before dropping, export the legacy table if it has rows that must be kept

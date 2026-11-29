@@ -458,3 +458,18 @@ describe('all-source queue entry points (offline)', () => {
     await t.service.recoverQueuedUploads(()=>true);expect(t.drive.deleteIntakeFile).toHaveBeenCalledWith('file');expect(t.queue.finishCleanup).toHaveBeenCalledWith(t.job,'DONE');expect(t.service.documentProcessor.extract).not.toHaveBeenCalled();
   });
 });
+
+describe('tasks handoff for both connected mailbox providers',()=>{
+ it.each(['GMAIL','OUTLOOK'])('enqueues %s only after its shared handoff commits',async provider=>{
+  process.env.DOCUMENT_AI_DISPATCH_MODE='tasks';const t=subject();let committed=false;
+  t.queue.dispatch=jest.fn(async()=>{expect(committed).toBe(true);return false;});
+  t.service.emailStore.transaction=async(fn:any)=>{const result=await fn({transactionIdentity:'handoff'});expect(t.queue.dispatch).not.toHaveBeenCalled();committed=true;return result;};
+  const work:any={id:17,provider,firebase_id:'owner',business_number:'biz',content_hash:hash,filename:'mock.png',mime_type:'image/png',drive_file_id:'file',drive_folder_id:'inbox'};
+  await t.service.queueEmailWork(work,'lease');expect(t.queue.dispatch).toHaveBeenCalledWith('id');expect(work.email_work_state).toBe('AI_QUEUED');expect(t.service.documentProcessor.extract).not.toHaveBeenCalled();
+ });
+ it('rolled back mailbox handoff never calls Cloud Tasks',async()=>{
+  process.env.DOCUMENT_AI_DISPATCH_MODE='tasks';const t=subject();t.queue.dispatch=jest.fn();
+  t.service.emailStore.transaction=async(fn:any)=>{await fn({transactionIdentity:'handoff'});throw Error('commit failed');};
+  await expect(t.service.queueEmailWork({id:17,firebase_id:'owner',business_number:'biz',content_hash:hash,filename:'mock.png',mime_type:'image/png',drive_file_id:'file',drive_folder_id:'inbox'},'lease')).rejects.toThrow('commit failed');expect(t.queue.dispatch).not.toHaveBeenCalled();
+ });
+});

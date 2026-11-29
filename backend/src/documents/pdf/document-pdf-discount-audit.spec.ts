@@ -17,6 +17,8 @@ describe('PDF discount display', () => {
     service.businessService = {getBusinessByNumber: jest.fn().mockResolvedValue({businessName: 'synthetic business'})};
     service.documentPdfRenderer = {render: jest.fn().mockResolvedValue(Buffer.from('%PDF-synthetic'))};
     service.fillFasterSigner = {sign: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed-synthetic'))};
+    service.uploadToFirebase = jest.fn(async (...args) => args[5] + '-path');
+    service.deleteFromFirebase = jest.fn().mockResolvedValue(undefined);
   });
   const fixture = (businessType: BusinessType, docType: DocumentType, discount: number) => ({
     docData: {businessType, docType, docNumber: '1', issuerBusinessNumber: 'synthetic', docDate: '2026-10-18',
@@ -101,7 +103,10 @@ describe('PDF discount display', () => {
     expect(line.sumAftDisBefVatPerLine).toBe(900);
   });
   it('original and copy share the same complete summary', async () => {
-    await service.generatePdfPair(fixture(BusinessType.LICENSED, DocumentType.RECEIPT, 100));
+    const result = await service.generatePdfPair(fixture(BusinessType.LICENSED, DocumentType.RECEIPT, 100));
+    expect(result).toMatchObject({originalFilePath: 'original-path', copyFilePath: 'copy-path'});
+    expect(service.uploadToFirebase).toHaveBeenCalledTimes(2);
+    expect(service.deleteFromFirebase).not.toHaveBeenCalled();
     const [original, copy] = service.documentPdfRenderer.render.mock.calls.map(([model]) => model);
     expect(original.totals).toBe(copy.totals);
     expect(original.totals).toHaveLength(3);

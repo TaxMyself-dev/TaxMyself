@@ -1,4 +1,4 @@
-/** Never turn ambiguous paid work into a fresh provider call. */
+/** Explicit user retry: reuse durable results and live work before a new attempt. */
 export type RetryPlan =
   | 'READY'
   | 'SAVED_RESULT'
@@ -18,6 +18,11 @@ export function savedOutcome(value: any): boolean {
   } catch {
     return false;
   }
+}
+/** MySQL BIGINT boolean expressions arrive as strings with TypeORM's defaults. */
+export function isLiveLease(value:unknown):boolean {
+  // Unknown non-empty representations remain blocked rather than risking duplicate work.
+  return value!==undefined&&value!==null&&value!==false&&value!==0&&value!=='0';
 }
 export function documentRetryPlan(
   work: any,
@@ -44,18 +49,14 @@ export function documentRetryPlan(
     return 'PASSWORD_REQUIRED';
   if (
     (work && work.email_work_state !== 'WORK_BLOCKED') ||
-    jobs.some(
-      (j) =>
-        ['READY', 'UPLOADING', 'PREPARING', 'IN_FLIGHT', 'COMPLETING'].includes(
-          j.state,
-        ) || j.live_lease,
-    )
+    isLiveLease(work?.live_lease) ||
+    jobs.some((j) => ['READY', 'UPLOADING'].includes(j.state) || isLiveLease(j.live_lease))
   )
     return 'ALREADY_ACTIVE';
   if (
     claims.some(
       (c) =>
-        c.deleted_at ||
+        c.deleted_at || c.confirmed_expense_id || c.matched_transaction_id ||
         [
           'approved',
           'archived',
@@ -66,34 +67,31 @@ export function documentRetryPlan(
     )
   )
     return 'NOT_RETRYABLE';
-  if (
-    jobs.some(
-      (j) => j.state === 'UNKNOWN' || j.error_code === 'AI_UNKNOWN_OUTCOME',
-    ) ||
-    ['UNKNOWN', 'IN_FLIGHT'].includes(work?.email_ai_state) ||
-    work?.email_error_code === 'AI_UNKNOWN_OUTCOME'
-  )
-    return 'UNKNOWN_OUTCOME';
+  if (claims.length && claims.every((c) => c.status === 'pending_review'))
+    return 'EXISTING_RESULT';
   // A durable result resumes persistence; it is never sent to the provider again.
   if (
     savedOutcome(work?.email_result_json) ||
-    jobs.some((j) => j.state !== 'COMPLETED' && savedOutcome(j.result_json))
+    jobs.some((j) => savedOutcome(j.result_json))
   )
     return 'SAVED_RESULT';
-  if (
-    claims.length &&
-    claims.every((c) => c.status === 'pending_review') &&
-    claims.some((c) => !!c.raw_response)
-  )
-    return 'EXISTING_RESULT';
-  if (
-    claims.length ||
-    work?.email_ai_attempt_id ||
-    jobs.some((j) => j.attempt_id || j.state === 'COMPLETED') ||
-    (work?.email_ai_state && work.email_ai_state !== 'NOT_SENT')
-  )
+  // A generic retry button is not evidence that another paid request is safe.
+  // Durable output above can resume; unresolved submissions require investigation.
+  if (['UNKNOWN','IN_FLIGHT'].includes(work?.email_ai_state) || jobs.some(j =>
+    ['UNKNOWN','IN_FLIGHT','COMPLETING','COMPLETED'].includes(j.state) || !!j.attempt_id))
     return 'UNKNOWN_OUTCOME';
-  return work || jobs.some((j) => ['BLOCKED', 'FAILED'].includes(j.state))
+  return work ||
+    jobs.some((j) =>
+      [
+        'BLOCKED',
+        'FAILED',
+        'UNKNOWN',
+        'IN_FLIGHT',
+        'PREPARING',
+        'COMPLETING',
+        'COMPLETED',
+      ].includes(j.state),
+    )
     ? 'READY'
     : 'NOT_RETRYABLE';
 }

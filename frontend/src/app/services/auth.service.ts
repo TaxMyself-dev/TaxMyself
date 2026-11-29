@@ -259,6 +259,8 @@ export class AuthService {
    */
   private clearAuthStorage(): void {
     this.identityStorage.clearIdentityCache();
+    Object.keys(sessionStorage).filter(key => key.startsWith('tm.documentWorkspace.v1:'))
+      .forEach(key => sessionStorage.removeItem(key));
     const localKeys = [
       // Legacy shared-origin cache keys. New identity data is tab-scoped via
       // IdentitySessionStorageService, but remove old deployments' values.

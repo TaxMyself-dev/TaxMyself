@@ -75,3 +75,19 @@ including section=agent deep links. MyAgentService gates status polling, the
 bell and banking-return consent offer by module access and owner identity.
 Chat, onboarding and automation are also available under the main AI menu;
 their routes use ModuleAccessGuard. Ordinary settings remain available.
+
+## Business bank transfer defaults (2026-11-25)
+Each existing business card has Payment Details (bank, branch, account number,
+beneficiary), edited through its existing business Save/Cancel flow. All four
+must be blank or complete. Nullable business.transferDetails is business-owned;
+PATCH omission preserves it and null clears it under existing authorization.
+The document form asks explicitly before changing defaults and keeps document
+snapshots independent. Apply the approved additive SQL manually before boot;
+this task did not apply schema. See docs/features/business-bank-defaults.md
+from repository root for behavior, commands, results and rollout limits.
+
+Bank transfer fields use app-input-select with the existing document bank list.
+Store bank names in transfer snapshots; retain legacy saved values as a visible
+choice until explicitly replaced. Local preview requires the configured PDF
+renderer (currently loopback 8082) as well as backend/frontend. See
+docs/features/business-bank-defaults.md from repository root for repair evidence.

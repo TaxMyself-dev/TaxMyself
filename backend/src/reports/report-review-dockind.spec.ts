@@ -17,20 +17,20 @@ const ANNUAL_MSG = 'מסמך שנתי — לא הוצאה; יש לתייק או�
 
 describe('ReportReviewService — D8 approve guards', () => {
   it('approveMatched rejects an ANNUAL_DOCUMENT with 400', async () => {
-    const fakeThis = {
+    const fakeThis = Object.assign(Object.create(ReportReviewService.prototype), {
       loadMatchedPair: jest.fn().mockResolvedValue({
         doc: { id: 1, documentKind: DocumentKind.ANNUAL_DOCUMENT },
         slim: { id: 2 },
         cache: {},
       }),
-    };
+    });
     await expect(
       ReportReviewService.prototype.approveMatched.call(fakeThis as any, 'uid', 'biz', 1, 2),
     ).rejects.toThrow(ANNUAL_MSG);
   });
 
   it('approveDocCash rejects an ANNUAL_DOCUMENT with 400', async () => {
-    const fakeThis = {
+    const fakeThis = Object.assign(Object.create(ReportReviewService.prototype), {
       docRepo: {
         findOne: jest.fn().mockResolvedValue({
           id: 1,
@@ -39,7 +39,7 @@ describe('ReportReviewService — D8 approve guards', () => {
         }),
       },
       assertDocOwnership: jest.fn().mockResolvedValue(undefined),
-    };
+    });
     await expect(
       ReportReviewService.prototype.approveDocCash.call(fakeThis as any, 'uid', 'biz', 1),
     ).rejects.toThrow(BadRequestException);
@@ -65,7 +65,7 @@ describe('ReportReviewService — D8 approve guards', () => {
         }),
       })),
     };
-    const fakeThis = {
+    const fakeThis = Object.assign(Object.create(ReportReviewService.prototype), {
       docRepo: { findOne: jest.fn().mockResolvedValue(doc) },
       assertDocOwnership: jest.fn().mockResolvedValue(undefined),
       buildExpenseAmountFromDoc: jest.fn().mockReturnValue({ sum: 100, originalCurrency: null, originalSum: null }),
@@ -74,7 +74,7 @@ describe('ReportReviewService — D8 approve guards', () => {
       businessRepo: { findOne: jest.fn().mockResolvedValue(null) },
       sharedService: { buildReportPeriodLabel: jest.fn().mockReturnValue('3/2024') },
       logger: { log: jest.fn() },
-    };
+    });
 
     await expect(
       ReportReviewService.prototype.approveDocCash.call(fakeThis as any, 'uid', 'biz', 1),

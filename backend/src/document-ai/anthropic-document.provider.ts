@@ -8,6 +8,7 @@ import {
   DocumentAiProvider,
   ProviderRejectedError,
   ProviderCapacitySnapshot,
+  ProviderUnknownError,
 } from './document-ai.types';
 /** Transport adapter only. Queue state, fairness and recovery never depend on Anthropic SDK shapes. */
 @Injectable()
@@ -18,9 +19,17 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
     if (!model.startsWith('claude-'))
       throw new ProviderRejectedError('PROVIDER_MODEL_MISMATCH');
     if (input.beforeAnalyze) {
-      try { await input.beforeAnalyze(); }
-      catch (error) { throw new ProviderRejectedError(error?.message === 'EMAIL_SENDER_BLOCKED' ? 'EMAIL_SENDER_BLOCKED' : 'EMAIL_RULE_CHECK_UNAVAILABLE'); }
+      try {
+        await input.beforeAnalyze();
+      } catch (error) {
+        throw new ProviderRejectedError(
+          error?.message === 'EMAIL_SENDER_BLOCKED'
+            ? 'EMAIL_SENDER_BLOCKED'
+            : 'EMAIL_RULE_CHECK_UNAVAILABLE',
+        );
+      }
     }
+    let requestId: string | undefined;
     let usage: AnalysisUsage | undefined;
     let capacity: ProviderCapacitySnapshot | undefined;
     try {
@@ -35,6 +44,9 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
             usage = value;
           },
           onHeaders: (headers) => {
+            const value = headers.get('request-id');
+            if (value && /^[a-zA-Z0-9_-]{1,200}$/.test(value))
+              requestId = value;
             const nonnegative = (name: string) => {
               const raw = headers.get(name);
               return raw !== null &&
@@ -73,7 +85,7 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
           signal: documentExecution.getStore(),
         },
       );
-      return { ...result, usage, capacity };
+      return { ...result, usage, capacity, providerRequestId: requestId };
     } catch (error: any) {
       const status = Number(error?.status);
       if (status === 429) {
@@ -98,7 +110,12 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
             : 'PROVIDER_REJECTED_' + status,
         );
       // Network errors/timeouts/5xx may have accepted a paid request: no transparent replay.
-      throw new Error('AI_UNKNOWN_OUTCOME');
+      const value = error?.request_id;
+      throw new ProviderUnknownError(
+        typeof value === 'string' && /^[a-zA-Z0-9_-]{1,200}$/.test(value)
+          ? value
+          : requestId,
+      );
     }
   }
 }

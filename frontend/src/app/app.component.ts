@@ -1,3 +1,4 @@
+import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
 import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, NavigationEnd, NavigationError } from '@angular/router';
@@ -40,6 +41,7 @@ export class AppComponent implements OnInit {
   private readonly appRefresh = inject(AppRefreshService);
   /** Eagerly construct the cold-start gate so the global loader is on immediately. */
   private readonly startup = inject(StartupService);
+  private readonly retryMonitor = inject(DocumentRetryMonitor);
 
   // Tracks the settled URL after each navigation — drives billing dialog visibility.
   private readonly currentUrl = signal<string>('');
@@ -60,7 +62,8 @@ export class AppComponent implements OnInit {
     }
     // Verified accountant delegation and verified admin impersonation never
     // see this dialog, regardless of the client's own billing status.
-    if (this.billingStateService.hasBillingOverride()) {
+    // Complimentary owners retain access even when their trial status is expired.
+    if (this.billingStateService.hasBillingOverride() || this.billingStateService.isComplimentaryAccess()) {
       return false;
     }
     // The checkout-return page owns payment-result presentation. Showing the

@@ -12,7 +12,7 @@ merged into this feature and the combined backend was verified without conflicts
 ## Behavior and limits
 
 `POST /internal/document-ai/round` verifies a Google-signed OIDC token and
-keeps refilling up to two concurrent document slots for a 60-second admission
+keeps refilling the environment-configured concurrent document slots for a 60-second admission
 window. A freed slot can take another job immediately, without waiting for its
 slower companion. There is no two-jobs-per-invocation cap. After the window closes,
 the handler drains all already-started work and its lease heartbeats before
@@ -40,7 +40,7 @@ startup. Other cron/interval registrations are unchanged.
 
 Both new-job and saved-completion claims acquire the same short global admission
 transaction lock. A count across all quota groups includes leased PREPARING,
-IN_FLIGHT, RESULT_SAVED and COMPLETING jobs. The hard ceiling is two document
+IN_FLIGHT, RESULT_SAVED and COMPLETING jobs. The DOCUMENT_AI_MAX_CONCURRENCY ceiling applies to document
 tasks, including completions, across replicas running this implementation.
 Per-provider token/request reservations, tenant/lane fairness, content reuse,
 ownership, fenced writes and idempotent completion remain in the existing store.
@@ -138,7 +138,7 @@ With no backlog, pickup usually adds 0–60 seconds, plus cold start, provider a
 completion time. A poll may therefore wait substantially longer than with the
 old 2-second dispatcher. Form edits/obsolete-result protections are unchanged.
 The round now processes as many due jobs as fit within the minute-long admission
-window while keeping at most two concurrent document tasks. Actual throughput is
+window while respecting the configured global concurrent document-task ceiling. Actual throughput is
 limited by preparation/provider/completion latency and the shared request/token
 budgets, not a two-jobs-per-minute cap. Backlog and saved completions still compete
 for those slots. Interactive 3:1 lane priority remains in force. Jobs started near
@@ -150,7 +150,7 @@ The proposed setup retains request-based CPU allocation and min=0; it does not
 require always-on instances. Idle invocations still incur authentication,
 startup/DB and Scheduler costs, and a minute cadence does not guarantee a warm
 instance. The per-minute refilling policy still needs representative production latency/load
-verification; keep document concurrency at two.
+verification; use the reviewed DOCUMENT_AI_MAX_CONCURRENCY setting (current requested profile: four).
 
 ## Operator runbook — commands prepared, NOT executed
 
@@ -221,7 +221,7 @@ DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT_SUB=<schedulerSubject above>
 DOCUMENT_AI_PROVIDER=anthropic
 DOCUMENT_AI_MODEL=claude-sonnet-4-6
 DOCUMENT_AI_LIMIT_GROUP=prod-anthropic-sonnet-4-6
-DOCUMENT_AI_MAX_CONCURRENCY=2
+DOCUMENT_AI_MAX_CONCURRENCY=4
 DOCUMENT_AI_RPM=60
 DOCUMENT_AI_ITPM=200000
 DOCUMENT_AI_OTPM=100000
@@ -253,7 +253,7 @@ $schedulerSettings = @(
   'DOCUMENT_AI_PROVIDER=anthropic'
   'DOCUMENT_AI_MODEL=claude-sonnet-4-6'
   'DOCUMENT_AI_LIMIT_GROUP=prod-anthropic-sonnet-4-6'
-  'DOCUMENT_AI_MAX_CONCURRENCY=2'
+  'DOCUMENT_AI_MAX_CONCURRENCY=4'
   'DOCUMENT_AI_RPM=60'
   'DOCUMENT_AI_ITPM=200000'
   'DOCUMENT_AI_OTPM=100000'

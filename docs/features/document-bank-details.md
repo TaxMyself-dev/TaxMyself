@@ -10,7 +10,7 @@ Limits are 100/20/40/100 characters respectively.
 The optional `docData.transferDetails` object is a document-owned snapshot stored
 in nullable `documents.transfer_details` JSON. It survives draft restoration and
 pending-allocation finalization. An entirely blank form sends null and omits the PDF section. Changing business or
-document type and resetting after issuance clear the form. Other document types
+document type now reloads business defaults (see `business-bank-defaults.md`); resetting after issuance clears the form. Other document types
 reject supplied instructions. Existing documents have null instructions.
 
 The preview, signed original and certified copy print an escaped RTL instruction

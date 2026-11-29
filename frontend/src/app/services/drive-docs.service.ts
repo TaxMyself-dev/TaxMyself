@@ -1,3 +1,4 @@
+import { EmailDocumentLinksService } from './email-document-links.service';
 import { DocumentRetrySummary } from './document-retry';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
@@ -82,6 +83,11 @@ export type ArchiveDocumentClassification =
  *  document. `id` is scoped per `itemType` (an ExtractedDocument.id and an
  *  Expense/SlimTransaction ids can collide) — key rows by `${itemType}-${id}`. */
 export interface ArchivedItem {
+  sourceItemId?:string;
+  sourceIsLink?:boolean;
+  sourceReason?:string;
+  processingIssue?:'DOWNLOAD_REQUIRED'|'ANALYSIS_FAILED'|'INVALID_FILE'|'LIMIT_EXCEEDED';
+  manualReviewRequired?:boolean;
   canRetryProcessing?: boolean;
   processingBlocked?: boolean;
   routingNote?: string | null;
@@ -144,6 +150,13 @@ export interface OcrSingleFileResponse {
 
 @Injectable({ providedIn: 'root' })
 export class DriveDocsService {
+  originalEmailSource(id:string,businessNumber:string){return new EmailDocumentLinksService(this.http).original(id,businessNumber);}
+  uploadEmailSource(id:string,businessNumber:string,file:File){return new EmailDocumentLinksService(this.http).upload(id,businessNumber,file);}
+  prepareManualReview(businessNumber:string,fileId:string){return this.http.post<{documentId:number}>(environment.apiUrl+'documents/me/manual-review',{businessNumber,fileId});}
+  retryProcessingStatus(businessNumber:string,identities:import('./document-retry').RetryIdentity[]) {
+    return this.http.post<import('./document-retry').RetryStatus[]>(environment.apiUrl+'documents/me/retry-processing/status',{businessNumber,identities}, {headers:new HttpHeaders({businessnumber:businessNumber})});
+  }
+
   getExtractedDocumentFile(documentId: number, businessNumber: string): Observable<Blob> {
     return this.http.get(`${environment.apiUrl}documents/me/extracted/${documentId}/file`, {
       params: { businessNumber },

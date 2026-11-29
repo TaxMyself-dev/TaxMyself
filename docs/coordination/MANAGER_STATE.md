@@ -1,5 +1,22 @@
 # Primary manager state
 
+## Email history and admin mailbox pulls — local integration 2026-11-28
+
+Elazar explicitly approved local main integration with no GitHub push. Clean main
+was fast-forwarded from 1b5b7771 to 52037bbe, preserving both reviewed feature
+commits. Owner date windows start January 1 of the current Israel calendar year;
+admin historical imports support connected-mailbox checkboxes and Select all.
+The integrated main revision passed 48 focused backend tests, 9 focused frontend
+tests, Nest build and Angular production build. Effective main development ports
+were verified as frontend 4200, backend 3000 and API http://localhost:3000/.
+No live import, DB/schema change, server restart, push or deployment was performed.
+
+The clean email-admin-history worktree and branch are retained because active
+frontend/backend servers still run from it; cleanup would disrupt the user.
+Details and exact commands are in docs/tasks/active/email-admin-history.md.
+Only documentation changed after the tested executable revision. Main manual
+verification and push remain separate future approvals.
+
 ## KT-090 Uniform File sandbox and production preparation — 2026-11-26
 
 Elazar approved main integration and push of the five follow-up commits
@@ -685,3 +702,29 @@ tested executable candidate before the conditional clean-main fast-forward.
 No remote push, deployment, cloud config, schema, provider or user-data action.
 Manual testing of the delivered current main and separate explicit push approval
 are still required before any future push. Feature worktree is retained.
+
+## Email document links — local-main integration, 2026-11-26
+
+Explicit user approval: merge committed codex/email-document-links through 7e74d52d into local main. Current remote main 941379df was merged first, preserving local integrations; feature merge has no conflicts. Combined checks: backend build and 314 tests; frontend production build and 81 focused tests; 4200/3000/API port gate passed. No main push or deployment authorized. Feature worktree retained because archived-documents.page.ts has pre-existing unstaged edits and active frontend/backend servers still use it. Those edits were not merged. See docs/tasks/active/email-document-links.md for exact evidence and cleanup audit.
+
+## Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.
+
+## Document recipient email Cloud Tasks — local-main integration 2026-11-28
+
+Explicit local-only approval: main dd76f9b5 fast-forwarded to a1cb1b3a. Exact
+integrated source passed 82 focused tests / 5 suites and backend build. Existing
+main defaults 4200/3000 verified; no app servers, real mail, cloud/DB operations
+or push. Feature worktree unregistered and its files removed after private
+hash-verified backup; an empty root folder remains locked by Windows, with no
+forced deletion/process termination. Branch/commits retained. Task record:
+docs/tasks/active/document-email-cloud-tasks.md.
+Personal current-main verification and explicit push approval remain required.

@@ -1,3 +1,6 @@
+import { normalizeTransferDetails } from '../documents/transfer-details';
+import { UpdateBusinessDto } from './dtos/update-business.dto';
+import { DocumentType } from 'src/enum';
 import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Business } from './business.entity';
@@ -59,7 +62,7 @@ export class BusinessService {
 
   async updateBusiness(
     firebaseId: string,
-    dto: { id?: number; proprietorRole?: BusinessProprietorRole; businessNumber?: string; advanceTaxPercent?: number; businessName?: string; businessAddress?: string; businessPhone?: string; businessEmail?: string; businessType?: string; businessField?: string; vatReportingType?: string; taxReportingType?: string; nationalInsRequired?: boolean },
+    dto: UpdateBusinessDto,
   ): Promise<Business> {
     let business: Business | null;
     if (dto.id != null) {
@@ -109,6 +112,9 @@ export class BusinessService {
       nextBusinessType,
       requestedVatReportingType ?? business.vatReportingType,
     );
+    if (dto.transferDetails !== undefined) {
+      business.transferDetails = normalizeTransferDetails(DocumentType.TRANSACTION_INVOICE, dto.transferDetails);
+    }
     if (dto.advanceTaxPercent !== undefined) business.advanceTaxPercent = dto.advanceTaxPercent;
     if (dto.proprietorRole !== undefined) business.proprietorRole = dto.proprietorRole;
     if (dto.businessName !== undefined) business.businessName = dto.businessName;

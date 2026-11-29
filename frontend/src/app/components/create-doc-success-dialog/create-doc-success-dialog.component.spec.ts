@@ -1,24 +1,61 @@
-import { ComponentFixture, TestBed, waitForAsync } from '@angular/core/testing';
-import { IonicModule } from '@ionic/angular';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
+import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
+import { FilesService } from '../../services/files.service';
+import { ButtonComponent } from '../button/button.component';
+import { DocSuccessDialogComponent } from './create-doc-success-dialog.component';
 
-import { CreateDocSuccessDialogComponent } from './create-doc-success-dialog.component';
-
-describe('CreateDocSuccessDialogComponent', () => {
-  let component: CreateDocSuccessDialogComponent;
-  let fixture: ComponentFixture<CreateDocSuccessDialogComponent>;
-
-  beforeEach(waitForAsync(() => {
-    TestBed.configureTestingModule({
-      declarations: [ CreateDocSuccessDialogComponent ],
-      imports: [IonicModule.forRoot()]
-    }).compileComponents();
-
-    fixture = TestBed.createComponent(CreateDocSuccessDialogComponent);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
-  }));
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
+describe('document download loading', () => {
+  let fixture: ComponentFixture<DocSuccessDialogComponent>;
+  let component: DocSuccessDialogComponent;
+  let files: jasmine.SpyObj<FilesService>;
+  beforeEach(async () => {
+    files=jasmine.createSpyObj('FilesService',['downloadFirebaseFile']);
+    await TestBed.configureTestingModule({imports:[DocSuccessDialogComponent],providers:[
+      provideRouter([]),provideNoopAnimations(),
+      {provide:FilesService,useValue:files},
+      {provide:DynamicDialogRef,useValue:{close:jasmine.createSpy()}},
+      {provide:DynamicDialogConfig,useValue:{data:{file:'original.pdf',copyFile:'copy.pdf',docNumber:'40002',docType:'חשבון עסקה'}}},
+    ]}).compileComponents();
+    fixture=TestBed.createComponent(DocSuccessDialogComponent);component=fixture.componentInstance;fixture.detectChanges();
+  });
+  it('shows the actual spinner until the original download resolves and blocks duplicates', async () => {
+    let finish!:()=>void;files.downloadFirebaseFile.and.returnValue(new Promise<void>(resolve=>finish=resolve));
+    const pending=component.downloadOriginal();await component.downloadOriginal();fixture.detectChanges();
+    const buttons=fixture.debugElement.queryAll(By.directive(ButtonComponent));
+    expect(buttons[0].componentInstance.isLoading()).toBeTrue();
+    expect(buttons[0].componentInstance.disabled()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('[role=status]').textContent).toContain('מוריד');
+    expect(files.downloadFirebaseFile).toHaveBeenCalledOnceWith('original.pdf');
+    finish();await pending;fixture.detectChanges();
+    expect(component.downloadingOriginal()).toBeFalse();
+    expect(fixture.nativeElement.querySelector('.p-button-loading-icon')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[role=status]')).toBeNull();
+  });
+  it('clears copy loading on failure, presents an error and permits retry', async () => {
+    files.downloadFirebaseFile.and.rejectWith(new Error('offline'));
+    await component.downloadCopy();fixture.detectChanges();
+    expect(component.downloadingCopy()).toBeFalse();
+    expect(fixture.nativeElement.querySelector('[role=alert]').textContent).toContain('לא ניתן להוריד');
+    files.downloadFirebaseFile.and.resolveTo();await component.downloadCopy();fixture.detectChanges();
+    expect(component.downloadError()).toBe('');
+    expect(files.downloadFirebaseFile).toHaveBeenCalledTimes(2);
+  });
+  it('keeps original and copy loading independent', async () => {
+    let originalDone!:()=>void;let copyDone!:()=>void;
+    files.downloadFirebaseFile.and.callFake(file=>new Promise<void>(resolve=>{if(file==='original.pdf')originalDone=resolve;else copyDone=resolve;}));
+    const original=component.downloadOriginal();const copy=component.downloadCopy();
+    expect(component.downloadingOriginal()).toBeTrue();expect(component.downloadingCopy()).toBeTrue();
+    originalDone();await original;expect(component.downloadingOriginal()).toBeFalse();expect(component.downloadingCopy()).toBeTrue();
+    copyDone();await copy;expect(component.downloadingCopy()).toBeFalse();
+  });
+  it('does not enter loading or call the service for missing files', async () => {
+    component.originalFile=null;component.copyFile=null;
+    await component.downloadOriginal();await component.downloadCopy();
+    expect(files.downloadFirebaseFile).not.toHaveBeenCalled();
+    expect(component.downloadingOriginal()).toBeFalse();expect(component.downloadingCopy()).toBeFalse();
   });
 });

@@ -74,7 +74,7 @@ export interface GmailAccountSyncStatus {
 }
 
 export interface GmailSyncStatusResponse {
-  /** Earliest selectable fromDate (YYYY-MM-DD) — Jan 1 of the previous year. */
+  /** Earliest selectable fromDate (YYYY-MM-DD) — Jan 1 of the current year. */
   minFromDate: string;
   /** Latest selectable toDate (YYYY-MM-DD) — today. */
   maxToDate: string;
@@ -110,12 +110,12 @@ export class GmailSyncService {
   }
 
   /**
-   * Earliest allowed fromDate: January 1st of the PREVIOUS calendar year,
-   * computed at call time (2026 → 2025-01-01, 2027 → 2026-01-01).
+   * Earliest allowed fromDate: January 1st of the CURRENT calendar year,
+   * computed at call time (2026 → 2026-01-01, 2027 → 2027-01-01).
    */
   getMinFromDate(): string {
     const currentYear = Number(this.todayInIsrael().slice(0, 4));
-    return `${currentYear - 1}-01-01`;
+    return `${currentYear}-01-01`;
   }
 
   /** Latest allowed toDate: today (a toDate in the future is meaningless). */
@@ -208,6 +208,31 @@ export class GmailSyncService {
     return { started: true };
   }
 
+  /** Admin-only controller entry: historical pulls never change initial/nightly cursors. */
+  async startAdminImport(firebaseId: string, integrationId: number, fromDate: string, toDate: string) {
+    const integration = await this.getConnectedIntegration(firebaseId, integrationId);
+    this.validateDateRange(fromDate, toDate, true);
+    if (this.hasLiveRunningSync(integration)) throw new ConflictException('A synchronization is already running');
+    const query = this.dateRangeQuery(fromDate, toDate);
+    if (this.durableRuns?.enabled()) {
+      const runId = await this.durableRuns.start(integration, { type: 'MANUAL', query, from: fromDate, to: toDate });
+      return { started: true, runId };
+    }
+    await this.userIntegrationsService.markSyncRunning(integration.id);
+    void this.runAdminImport(integration, query);
+    return { started: true };
+  }
+
+  private async runAdminImport(integration: UserIntegration, query: string): Promise<void> {
+    try {
+      const result = await this.gmailDriveImportService.importFromGmail(integration, { query, includeFileDetails: false });
+      this.assertCompleteScan(result);
+      await this.userIntegrationsService.finishManualSync(integration.id, false);
+    } catch (error) {
+      await this.persistRunError({ integrationId: integration.id } as GmailSyncRunContext, error);
+    }
+  }
+
   /** Loads the user's own integration by id and rejects non-ACTIVE ones. */
   private async getConnectedIntegration(
     firebaseId: string,
@@ -220,7 +245,7 @@ export class GmailSyncService {
     if (![IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT].includes(integration.provider)) {
       throw new BadRequestException('Integration is not a Google account.');
     }
-    if (integration.status !== IntegrationStatus.ACTIVE) {
+    if (integration.status !== IntegrationStatus.ACTIVE || integration.remoteDisconnectPending) {
       throw new BadRequestException(
         `Google integration is ${integration.status} — reconnect the Google account.`,
       );
@@ -228,7 +253,7 @@ export class GmailSyncService {
     return integration;
   }
 
-  private validateDateRange(fromDate: string, toDate: string): void {
+  private validateDateRange(fromDate: string, toDate: string, historical = false): void {
     if (!this.isValidCalendarDate(fromDate)) {
       throw new BadRequestException(`fromDate "${fromDate}" is not a valid calendar date`);
     }
@@ -240,9 +265,9 @@ export class GmailSyncService {
     // and sidesteps timezone parsing entirely.
     const minFromDate = this.getMinFromDate();
     const maxToDate = this.getMaxToDate();
-    if (fromDate < minFromDate) {
+    if (!historical && fromDate < minFromDate) {
       throw new BadRequestException(
-        `fromDate cannot be earlier than ${minFromDate} (January 1st of the previous year)`,
+        `fromDate cannot be earlier than ${minFromDate} (January 1st of the current year)`,
       );
     }
     if (toDate > maxToDate) {
@@ -365,7 +390,7 @@ export class GmailSyncService {
 
     if(this.durableRuns?.enabled()) {
       const after=Math.floor((integration.lastSuccessfulSyncAt.getTime()-NIGHTLY_SYNC_OVERLAP_MS)/1000);
-      await this.durableRuns.start(integration,{type:'NIGHTLY',query:'has:attachment after:'+after});
+      await this.durableRuns.start(integration,{type:'NIGHTLY',query:'after:'+after});
       return {outcome:'skipped',detail:'Durable scan queued; completion tracked separately'};
     }
     const windowEnd = new Date();
@@ -392,7 +417,7 @@ export class GmailSyncService {
         (integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS) / 1000,
       );
       const result = await this.gmailDriveImportService.importFromGmail(integration, {
-        query: `has:attachment after:${afterEpochSeconds}`,
+        query: `after:${afterEpochSeconds}`,
         includeFileDetails: false,
         skipStats,
         pdfStats,
@@ -522,9 +547,13 @@ export class GmailSyncService {
    */
   buildDateRangeQuery(fromDate: string, toDate: string): string {
     this.validateDateRange(fromDate, toDate);
+    return this.dateRangeQuery(fromDate, toDate);
+  }
+
+  private dateRangeQuery(fromDate: string, toDate: string): string {
     const after = fromDate.replace(/-/g, '/');
     const before = this.dayAfter(toDate).replace(/-/g, '/');
-    return `has:attachment after:${after} before:${before}`;
+    return `after:${after} before:${before}`;
   }
 
   /** YYYY-MM-DD → the following day, also YYYY-MM-DD (UTC math, no DST traps). */

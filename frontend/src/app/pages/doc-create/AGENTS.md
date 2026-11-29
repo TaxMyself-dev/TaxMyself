@@ -88,7 +88,7 @@ Frontend pages: my-account (entry point via "create document" dashboard card)
 Frontend components: add-client (`AddClientComponent` — opened via PrimeNG `DialogService` for "add new client", in both create and edit mode), input-autoComplete (`app-input-autocomplete` — the recipient picker that selects an existing client)
 
 ## Profile avatar
-- The document-page header uses the application profile image with a fallback through `AccountImageComponent`. This image is separate from the issuing business logo used in PDF generation; document and payment editing flows are unchanged.
+- The document-page header uses the currently selected business logo through `AccountImageComponent` with its business ID. Without a valid selection it falls back to the effective user’s primary business number, then PRIMARY proprietor/first available business. A selected business without a logo shows the existing placeholder, never another business or the user profile image. The component reloads/cancels on business/context changes; issuance and payment flows are unchanged.
 
 ## Discount calculation
 
@@ -108,7 +108,66 @@ separate from received payments; it never affects accounting or payment totals.
 The four fields are always visible on supported document forms. They must be all
 blank or all complete; blank forms send null and omit the PDF section. Text
 preserves leading zeros. Drafts
-and pending-allocation finalization retain the snapshot. Business/type/reset
-changes clear the frontend form. PDF output escapes values and isolates account
+and pending-allocation finalization retain the snapshot. Business/type changes reload business defaults; reset clears the form.
+Draft restoration retains its own snapshot. See `docs/features/business-bank-defaults.md`
+from repository root for the explicit pre-issuance save decision and schema rollout. PDF output escapes values and isolates account
 and branch identifiers LTR. Apply the additive nullable JSON column SQL before
 boot/deployment; see `docs/features/document-bank-details.md` from repository root.
+
+
+## Partial workspace and explicit drafts
+
+The tab-local DocumentWorkspaceStore preserves business/type selection, partial
+forms, uncommitted item/payment inputs, expanded fields and editing positions.
+Snapshots are keyed by authenticated actor and effective owner, and logout clears
+the namespace. Restore uses currently available businesses and fresh server indexes;
+it does not trust saved official numbering/allocation. Explicit Save as Draft clears
+the whole page only on successful server confirmation. The standalone Clear action
+was removed on 2026-11-26; automatic document reset remains. A committed pending
+allocation also clears the mutable workspace to prevent a second issuance.
+
+Durable drafts use /documents/drafts with id/version. Opening replaces work only
+after explicit confirmation. Conflict responses preserve the local work and expose
+Save as Separate Draft. The agent is unchanged; its future adapter can use the
+shared backend contract in docs/features/document-drafts.md from repository root.
+
+Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
+--ts-config=tsconfig.document-workspace.spec.json
+--include=src/app/pages/doc-create/document-workspace.spec.ts
+--include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false.
+
+## Business-owned transfer defaults (2026-11-25)
+Supported new document forms fill the selected business's saved transferDetails;
+draft snapshots take precedence. Before issuance, new/changed/cleared defaults
+require an explicit permanent vs document-only vs return-to-edit choice.
+Preview does not save defaults. Existing issued snapshots are unchanged.
+See docs/features/business-bank-defaults.md from repository root.
+
+Bank transfer fields use app-input-select with the existing document bank list.
+Store bank names in transfer snapshots; retain legacy saved values as a visible
+choice until explicitly replaced. Local preview requires the configured PDF
+renderer (currently loopback 8082) as well as backend/frontend. See
+docs/features/business-bank-defaults.md from repository root for repair evidence.
+
+Desktop Saved Drafts lives in the upper-left header and appears only for confirmed
+saved drafts in any available business. The availability scan is identity-scoped,
+bounded to four concurrent existing business-list requests and refreshed on scope
+changes and draft mutations. Keep it independent of the selected editor business.
+Mobile retains the shared draft menu with no Clear action.
+
+## Advisory PDF entry preload
+
+`setSelectedBusiness` starts the selected issuer preload once per business
+selection/page entry, including draft/opposite context restoration. It sends
+only issuer number, does not join documentRequestBusy, and silently tolerates
+failure. Subscription cancels on business change/destruction; backend current
+ownership remains authoritative. See docs/features/pdf-entry-logo-2026-11-26.md.
+
+## Document action placement (2026-11-29)
+
+Desktop create/preview actions stay in normal flow at the end of the form.
+Desktop Save as Draft and conflict-only separate-save sit in the top-left header
+next to Saved Drafts. Saving remains available without existing saved drafts;
+only Saved Drafts is conditional on hasSavedDrafts(). Do not reintroduce a fixed/sticky desktop bottom banner or reserved desktop
+footer padding. Only mobile (<=768px) keeps the existing fixed 50px action row
+plus safe-area inset. Use the shared app-p-button for desktop draft save actions.

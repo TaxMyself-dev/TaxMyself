@@ -146,6 +146,25 @@
   align-self: baseline;
 }
 
+.header-identity {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+}
+
+@media (min-width: 769px) {
+  .header-content { width: 100%; justify-content: space-between; }
+  .draft-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .draft-header-actions app-p-button { flex-shrink: 0; }
+}
+
 .text h3 {
   margin: 0;
   font-weight: 700;
@@ -382,13 +401,7 @@
   }
 }
 
-.buttons-container {
-  padding: 0px 0px 14px 0px;
-  display: flex;
-  justify-content: end;
-  gap: 20px;
-  width: 100%;
-}
+
 
 .totals-summary {
   display: flex;
@@ -602,8 +615,7 @@
     display: flex;
     flex-direction: column;
     margin-top: 30px;
-    // Account for fixed bars + system safe area at bottom
-    padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px));
+    // The page wrapper reserves space for the action bar.
   }
 
   .section {
@@ -618,29 +630,7 @@
     padding-right: 0px;
   }
 
-  .buttons-container {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    width: 100%;
-    // Extend height to cover the system safe area below
-    height: calc(50px + env(safe-area-inset-bottom, 0px));
-    // Push button content up, above the system gesture/nav bar
-    padding: 0 0 env(safe-area-inset-bottom, 0px) 20px;
-    box-sizing: border-box;
-    background: rgba(255, 255, 255, 0.96);
-    box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.08);
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-direction: row;
-    gap: 12px;
-    z-index: 15;
-  }
 
-  .buttons-container app-p-button {
-    width: 100%;
-  }
 
   /* אין כותרת במובייל */
   .line-entry__header {
@@ -692,3 +682,115 @@
 .transfer-details-section p { margin: 1rem 0; }
 
 .transfer-details-section [role="alert"] { color: red; }
+
+// Saved drafts use the application's shared input and button components.
+.saved-drafts { direction: rtl; color: #363636; }
+.saved-drafts__intro { margin: 0 0 24px; color: #808080; }
+.saved-drafts__filters {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid #ebebeb;
+}
+.saved-drafts__filters app-input-select { flex: 1; min-width: 0; }
+.saved-drafts__state {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 120px;
+  margin: 0;
+  color: #808080;
+  text-align: center;
+}
+.saved-drafts__state--error { color: #b91c1c; }
+.saved-draft {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  padding: 24px 0;
+  border-bottom: 1px solid #ebebeb;
+}
+.saved-draft:last-child { border-bottom: 0; padding-bottom: 8px; }
+.saved-draft__details { flex: 1; min-width: 180px; display: flex; flex-direction: column; gap: 10px; }
+.saved-draft__heading { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.saved-draft__heading strong { font-size: 18px; overflow-wrap: anywhere; }
+.saved-draft__type { background: #f5f5f5; border-radius: 30px; padding: 4px 12px; font-size: 14px; }
+.saved-draft__amount { font-size: 16px; }
+.saved-draft__meta { display: flex; flex-wrap: wrap; gap: 6px; color: #808080; font-size: 13px; }
+.saved-draft__actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+:host ::ng-deep .saved-drafts-dialog .p-dialog-content { padding-top: 0; }
+:host ::ng-deep .saved-drafts__filters .p-select.auto { width: 100%; min-width: 0; }
+:host ::ng-deep .saved-drafts__filters .p-select-label { min-width: 0; }
+
+// Desktop actions stay in normal document flow; only mobile has a fixed bar.
+.buttons-container {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0 0 14px;
+  display: flex;
+  direction: ltr;
+  justify-content: space-between;
+  align-items: center;
+  gap: 24px;
+}
+
+.document-actions {
+  display: flex;
+  direction: rtl;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+@media (max-width: 768px) {
+  .buttons-container {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    width: auto;
+    background: white;
+    border-top: 1px solid #ebebeb;
+    box-shadow: 0 -3px 7px rgba(0, 0, 0, 0.08);
+    flex-direction: row;
+    align-items: center;
+    min-height: 0;
+    height: calc(50px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+    padding: 0 8px env(safe-area-inset-bottom, 0px);
+  }
+
+  .document-actions { flex-wrap: nowrap; gap: 8px; min-width: 0; }
+  .mobile-draft-menu { margin-left: auto; flex-shrink: 0; }
+
+  .page-wrapper { padding-bottom: calc(140px + env(safe-area-inset-bottom, 0px)); }
+}
+
+@media (max-width: 360px) {
+  .buttons-container { gap: 4px; padding-inline: 4px; }
+  .document-actions { gap: 4px; }
+}
+
+.transfer-decision { min-width:0; line-height:1.6; }
+.transfer-comparison { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.transfer-comparison section { min-width:0; padding:12px; border:1px solid #ddd; border-radius:8px; }
+.transfer-comparison h3 { font-size:18px; margin:0 0 8px; }
+.transfer-comparison dl { margin:0; }
+.transfer-comparison dl div { padding:6px; border-radius:4px; }
+.transfer-comparison .changed { background:#fff3d6; }
+.transfer-comparison dt { font-weight:600; }
+.transfer-comparison dd { margin:0; overflow-wrap:anywhere; }
+.transfer-decision-actions { display:flex; flex-wrap:wrap; gap:10px; padding-block:12px; }
+.transfer-decision-actions button { font:inherit; min-height:44px; padding:10px 16px; border:1px solid #222; border-radius:8px; background:white; color:#222; white-space:normal; }
+.transfer-decision-actions .primary { background:#222; color:white; }
+.transfer-decision-actions button:disabled { opacity:.6; }
+.transfer-decision [role=alert] { color:#a12626; }
+@media(max-width:700px) {
+  .transfer-comparison { grid-template-columns:1fr; }
+  .transfer-decision-actions { flex-direction:column; }
+  .transfer-decision-actions button { width:100%; }
+  .transfer-details-section .user-details-section { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
+}

@@ -54,6 +54,11 @@ entitlements, referral consent, offline navigation and view-only delegation.
   authenticated but outside BillingGuard so it can perform the owner-scoped
   resolution check.
 
+- The app-shell payment dialog and BillingGuard honor the server-returned
+  `COMPLIMENTARY_FULL` access mode independently of lifecycle status. An expired
+  trial may retain that status while complimentary access is active. Keep this
+  separate from delegated/admin access and preserve pending-checkout routing.
+
 ## Related topics
 
 - `frontend/src/app/shared/auth/AGENTS.md`

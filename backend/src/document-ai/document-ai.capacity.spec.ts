@@ -106,3 +106,19 @@ describe('work-conserving fair document admission', () => {
     expect(refill(profile, state, 0).requests).toBe(0);
   });
 });
+
+describe('environment-driven global concurrency',()=>{
+ const env:any={DOCUMENT_AI_LIMIT_GROUP:'test-group',DOCUMENT_AI_RPM:'60',DOCUMENT_AI_ITPM:'200000',DOCUMENT_AI_OTPM:'100000',DOCUMENT_AI_PDF_PAGE_TOKENS:'5000',DOCUMENT_AI_IMAGE_TOKENS:'5000',DOCUMENT_AI_OUTPUT_ESTIMATE:'8192'};
+ it.each([1,4,7])('uses %i without changing request or token budgets',concurrency=>{
+  const p=capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:String(concurrency)});
+  expect(p.concurrency).toBe(concurrency);expect(p).toMatchObject({rpm:60,itpm:200000,otpm:100000,pdfPageTokens:5000,imageTokens:5000,outputEstimate:8192});
+ });
+ it.each([undefined,'','0','-1','1.5','four','Infinity','9007199254740992'])('rejects invalid concurrency %p',value=>{
+  expect(()=>capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:value})).toThrow('DOCUMENT_AI_MAX_CONCURRENCY');
+ });
+ it('retains request/input/output and provider backoff admission limits at concurrency four',()=>{
+  const p=capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:'4'}),empty={...refill(p,null,1000),requests:0,input:0,output:0};
+  expect(reserve(p,empty,10000,8192,1000).waitMs).toBeGreaterThan(0);
+  expect(reserve(p,{...refill(p,null,1000),blockedUntil:9000},100,100,1000).waitMs).toBe(8000);
+ });
+});

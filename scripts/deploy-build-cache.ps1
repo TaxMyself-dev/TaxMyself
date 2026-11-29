@@ -6,17 +6,23 @@ function Get-BuildTextHash([string]$Text) {
   finally { $sha.Dispose() }
 }
 
-function Get-BuildInputKey {
+function Get-BuildInputKey([string]$Scope = 'all') {
   $commit = (Invoke-NativeCapture $script:GitCommand @('rev-parse', 'HEAD')).Trim()
+  if ($Scope -ne 'all') {
+    if ($Scope -notin @('backend', 'frontend')) { throw 'Invalid build cache scope' }
+    $tree = (Invoke-NativeCapture $script:GitCommand @('rev-parse', "HEAD:$Scope")).Trim()
+    $shared = (Invoke-NativeCapture $script:GitCommand @('ls-tree', 'HEAD')) -split "`n" | Where-Object { $_ -match '^100[0-9]+ blob ' -or $_ -match '\sscripts$' }
+    $commit = @($tree, ($shared -join "`n")) -join "`n"
+  }
   $nodeVersion = (Invoke-NativeCapture (Get-CommandName 'node') @('--version')).Trim()
   $npmVersion = (Invoke-NativeCapture $script:NpmCommand @('--version')).Trim()
   $environment = @(Get-ChildItem Env: | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
-  $localConfig = foreach ($directory in @($repositoryRoot, $backendDirectory, $frontendDirectory)) {
+  $localConfig = foreach ($directory in $(if ($Scope -eq 'all') { @($repositoryRoot, $backendDirectory, $frontendDirectory) } else { @($repositoryRoot, (Join-Path $repositoryRoot $Scope)) })) {
     foreach ($file in @(Get-ChildItem -LiteralPath $directory -File -Force | Where-Object { $_.Name -like '.env*' -or $_.Name -eq '.npmrc' } | Sort-Object Name)) {
       "$($file.FullName):$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)"
     }
   }
-  return Get-BuildTextHash (@('v1', $commit, $nodeVersion, $npmVersion, $Project, $Region, $BackendService,
+  return Get-BuildTextHash (@('v2', $Scope, $commit, $nodeVersion, $npmVersion, $Project, $Region, $BackendService,
     $HostingSite, $PublicApiUrl, [string][bool]$SkipLocalTests, $environment, ($localConfig -join "`n")) -join "`n")
 }
 
@@ -40,7 +46,7 @@ function Read-BuildCache([string]$Kind) {
     $path = Join-Path $script:BuildCacheDirectory "$Kind.json"
     if (!(Test-Path -LiteralPath $path)) { return $null }
     $record = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
-    if ($record.key -ne $script:BuildCacheKey) { return $null }
+    if ($record.key -ne (Get-CacheKindKey $Kind)) { return $null }
     return $record
   } catch {
     Write-ReleaseLog "Ignoring unreadable $Kind build cache"
@@ -50,7 +56,7 @@ function Read-BuildCache([string]$Kind) {
 
 function Write-BuildCache([string]$Kind, [hashtable]$Values) {
   try {
-    $Values.key = $script:BuildCacheKey
+    $Values.key = Get-CacheKindKey $Kind
     New-Item -ItemType Directory -Path $script:BuildCacheDirectory -Force | Out-Null
     $path = Join-Path $script:BuildCacheDirectory "$Kind.json"
     $temp = "$path.$PID.tmp"
@@ -103,4 +109,78 @@ function Get-ReusableBackendImage {
     if ($digest -eq $expectedDigest) { return [string]$record.image }
   } catch { Write-ReleaseLog 'Cached backend image is unavailable; rebuilding from verified source' }
   return $null
+}
+
+# Retain the full commit key as the in-flight mutation guard. Reuse is scoped
+# to component content plus shared root files and release scripts.
+function Get-CacheKindKey([string]$Kind) {
+  if ($Kind -like '*-dependencies') { return Get-DependencyInputKey ($Kind -replace '-dependencies$', '') }
+  if ($Kind -eq 'image') { return Get-BuildInputKey 'backend' }
+  return Get-BuildInputKey $Kind
+}
+
+function Get-DependencyInputKey([string]$Kind) {
+  if ($Kind -notin @('backend', 'frontend', 'smoke-tests')) { throw 'Invalid dependency cache scope' }
+  $directory = Join-Path $repositoryRoot $Kind
+  $rows = foreach ($path in @((Join-Path $directory 'package.json'), (Join-Path $directory 'package-lock.json'),
+      (Join-Path $directory '.npmrc'), (Join-Path $repositoryRoot '.npmrc'))) {
+    if (Test-Path -LiteralPath $path -PathType Leaf) { "$path`:$((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)" }
+  }
+  $localConfig = foreach ($folder in @($repositoryRoot, $directory)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $folder -File -Force | Where-Object { $_.Name -like '.env*' } | Sort-Object Name)) {
+      "$($file.FullName):$((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)"
+    }
+  }
+  $environment = @(Get-ChildItem Env: | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join "`n"
+  return Get-BuildTextHash (@('dependencies-v1', (Invoke-NativeCapture (Get-CommandName 'node') @('--version')),
+    (Invoke-NativeCapture $script:NpmCommand @('--version')), $environment, ($localConfig -join "`n"), ($rows -join "`n")) -join "`n")
+}
+
+function Get-InstalledDependencyManifestHash([string]$PackageDirectory) {
+  try {
+    $modules = Join-Path $PackageDirectory 'node_modules'
+    $prefix = [IO.Path]::GetFullPath($modules).TrimEnd('\') + '\'
+    $lock = Get-Content -LiteralPath (Join-Path $modules '.package-lock.json') -Raw | ConvertFrom-Json
+    $rows = foreach ($entry in @($lock.packages.PSObject.Properties | Sort-Object Name)) {
+      $directory = [IO.Path]::GetFullPath((Join-Path $PackageDirectory $entry.Name))
+      if (!$directory.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { return $null }
+      $manifest = Join-Path $directory 'package.json'
+      if (!(Test-Path -LiteralPath $manifest -PathType Leaf)) { return $null }
+      "$($entry.Name):$((Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash)"
+    }
+    return Get-BuildTextHash ($rows -join "`n")
+  } catch { return $null }
+}
+
+function Install-LockedDependencies([string]$Kind) {
+  # Called from the package directory. Dependencies are never shared between worktrees.
+  $packageDirectory = Join-Path $repositoryRoot $Kind
+  if ((Get-Location).Path -ne $packageDirectory) { throw 'Dependency install must run from its package directory' }
+  $modules = Join-Path $packageDirectory 'node_modules'
+  $record = Read-BuildCache "$Kind-dependencies"
+  $lock = Join-Path $modules '.package-lock.json'
+  if ($record -and (Test-Path -LiteralPath $lock -PathType Leaf) -and
+      !((Get-Item -LiteralPath $modules).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    try {
+      $manifestHash = Get-InstalledDependencyManifestHash $packageDirectory
+      if ($manifestHash -and $manifestHash -eq $record.manifestHash -and
+          (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -eq $record.lockHash) {
+        $null = Invoke-NativeCapture $script:NpmCommand @('ls', '--all', '--parseable')
+        if (Get-Command Set-ReleaseProgressMode -ErrorAction SilentlyContinue) { Set-ReleaseProgressMode 'dependencies' }
+        Write-Host "REUSE: $Kind locked dependencies are already installed and valid."
+        return
+      }
+    } catch { Write-ReleaseLog "$Kind dependency validation failed; reinstalling" }
+  }
+  $path = Join-Path $script:BuildCacheDirectory "$Kind-dependencies.json"
+  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+  $key = Get-DependencyInputKey $Kind
+  Invoke-Native $script:NpmCommand @('ci')
+  if ((Get-DependencyInputKey $Kind) -ne $key) { throw 'Dependency inputs changed during installation' }
+  if (Test-Path -LiteralPath $lock -PathType Leaf) {
+    $manifestHash = Get-InstalledDependencyManifestHash $packageDirectory
+    if ($manifestHash) {
+      Write-BuildCache "$Kind-dependencies" @{ lockHash = (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash; manifestHash = $manifestHash }
+    }
+  }
 }

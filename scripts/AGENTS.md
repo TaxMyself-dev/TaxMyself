@@ -59,11 +59,20 @@ and promotion, live compatibility smoke, and frontend rollback.
   after cloning succeeds; rollback must use that same channel. Retain it after
   success or rollback until automatic expiry. Backend-only runs create none.
 - Completed local builds and backend image digests may be reused only with
-  matching commit, runtime, test policy, deployment context and hashed local
+  matching component Git tree (backend or frontend), shared root/release-script
+  inputs, runtime, test policy, deployment context and hashed local
   environment/configuration. Verify local output hashes and remote image
   availability; missing, corrupt or mismatched records rebuild. `-Rebuild`
   bypasses all reuse. Never infer completion from old logs or adopt unrecorded
   artifacts. Keep cache records under ignored `deployment-logs/build-cache/`.
+- Dependency reuse requires a recorded successful npm ci with matching package
+  manifests/lockfile, Node/npm, hashed local configuration/environment, installed
+  hidden-lock hash, installed package-manifest fingerprint and successful npm ls.
+  Missing/invalid evidence reinstalls; -Rebuild forces installs too. Do not adopt
+  pre-existing node_modules without success evidence or share it between worktrees.
+- Keep the full commit/environment key as the in-flight mutation guard, even when
+  component content is unchanged. Component cache reuse never relaxes main/origin,
+  readiness, exact-image, smoke or rollback protections.
 - Every retry rechecks clean main and cloud access, deploys a fresh zero-traffic
   revision (using `--image` for a verified cached digest), and reruns readiness,
   private-job setup, browser/live smoke and rollback protection. Never resume
@@ -141,3 +150,19 @@ fixed private cleanup job and boolean completion before invoking any job. No
 state or completed cleanup means no extra cleanup operation. Report cleanup
 failure separately and retain the original failed deployment exit status/reason.
 Do not use a remembered run from another release or guess a user by email alone.
+
+## Production progress telemetry
+
+- deploy-progress.ps1 owns display-only timing history, two progress bars and the
+  responsive native-command runner. Stage authorization, success, exit codes,
+  interactive auth, readiness, smoke, exact revisions and rollback stay authoritative.
+- Cloud status is derived only from allowlisted gcloud/Firebase CLI phases; silence
+  means waiting for a report. Percent/ETA are labelled estimates, never cloud facts.
+- Keep native stdout capture separate from stderr, preserve safe SMOKE FATAL errors,
+  and terminate only the runner's own child on cancellation. Never background an
+  untracked deployment or concatenate command arguments into a shell command.
+- History is bounded, ignored and non-secret, scoped by target/test/cache mode.
+  Failed stages are not samples; missing/corrupt history gives unknown ETA. Telemetry
+  failures must not replace a deployment failure or change rollback decisions.
+- The offline progress tests and terminal demo use only fixtures/child processes.
+  No real deployment, credential prompt or cloud write is permitted in them.

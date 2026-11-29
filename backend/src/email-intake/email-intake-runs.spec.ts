@@ -272,3 +272,33 @@ describe('Successful manual pulls supersede old account errors',()=>{
   expect(t.integrations.markSyncSuccess).not.toHaveBeenCalled();
  });
 });
+
+it('drains 35 messages and their attachments in one scanner wake-up without timed gaps',async()=>{
+ const t=simulation();const saved=process.env.EMAIL_DEV_EXCLUSIVE_SCANNER;delete process.env.EMAIL_DEV_EXCLUSIVE_SCANNER;
+ const runner={connect:jest.fn(),release:jest.fn(),query:jest.fn(async(sql:string)=>sql.includes('GET_LOCK')?[{acquired:1}]:[])};
+ t.store.db={createQueryRunner:()=>runner};
+ t.store.runs=async()=>t.run.pull_state==='COMPLETE'?[]:[t.run];
+ t.reader.durablePage.mockResolvedValue({ids:Array.from({length:35},(_,i)=>String(i))});
+ try{
+  await t.create().tick();
+  expect(t.run.pull_state).toBe('COMPLETE');
+  expect(t.rows.filter(r=>r.part_path==='@message'&&r.state==='SCANNED')).toHaveLength(35);
+  expect(t.storage.accept).toHaveBeenCalledTimes(70);expect(t.hashes.size).toBe(70);
+  expect(t.max()).toBeLessThanOrEqual(2);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
+  expect(t.integrations.markSyncSuccess).toHaveBeenCalledTimes(1);
+ }finally{if(saved===undefined)delete process.env.EMAIL_DEV_EXCLUSIVE_SCANNER;else process.env.EMAIL_DEV_EXCLUSIVE_SCANNER=saved;}
+});
+
+it('reports no immediate progress when only future item retries remain',async()=>{
+ const t=simulation();t.run.scan_state='DONE';t.store.items=async()=>[];
+ t.store.summary=async()=>({messages:{SCANNED:1},attachments:{RETRY:1}});
+ t.store.refreshRun=async()=>({pull:'RUNNING'});
+ const metadata=jest.spyOn(t.reader,'durableParts'),download=jest.spyOn(t.reader,'durableDownload');
+ expect(await t.create().step(t.run)).toBe(false);
+ expect(metadata).not.toHaveBeenCalled();expect(download).not.toHaveBeenCalled();expect(t.reader.durablePage).not.toHaveBeenCalled();
+ expect(t.run.lease_token).toBeNull();
+});
+it('reports no progress without a run lease and performs no source reads',async()=>{
+ const t=simulation();t.store.leaseRun=async()=>null;
+ expect(await t.create().step(t.run)).toBe(false);expect(t.reader.durablePage).not.toHaveBeenCalled();expect(t.storage.accept).not.toHaveBeenCalled();
+});

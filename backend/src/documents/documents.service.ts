@@ -1,3 +1,6 @@
+import { DocumentDraftsService } from './document-drafts.service';
+
+import { DocumentEmailQueue } from './document-email-queue.service';
 import { normalizeTransferDetails } from './transfer-details';
 import { EmailIntakeStore, EmailWork } from '../email-intake/email-intake.store';
 import { EmailRoutingService } from '../email-intake/email-routing.service';
@@ -231,11 +234,31 @@ export class DocumentsService {
     @Optional() private readonly analysisQueue?: DocumentAiStore,
     @Optional() private readonly queuedMatching?: MatchingService,
     @Optional() private readonly emailRouting?: EmailRoutingService,
+    @Optional() private readonly drafts?: DocumentDraftsService,
+
+    @Optional() private readonly documentEmailQueue?: DocumentEmailQueue,
   ) { }
 
   isIncrement: boolean = false;
   isGeneralIncrement: boolean = false;
 
+
+  private readonly pendingPdfPreloads = new Map<string, Promise<void>>();
+
+  async preloadPdf(issuerBusinessNumber: string, firebaseId: string): Promise<void> {
+    // Re-authorize on every request before touching cached private assets.
+    const business = await this.businessService.getBusinessByNumber(issuerBusinessNumber, firebaseId);
+    if (!business) throw new HttpException('Business not found or not owned by user', HttpStatus.FORBIDDEN);
+    const key = `${firebaseId}:${issuerBusinessNumber}:${business.logoPath || ""}`;
+    const pending = this.pendingPdfPreloads.get(key);
+    if (pending) return pending;
+    const work = (async () => {
+      await Promise.allSettled([this.documentPdfRenderer.warmup(),
+        business.logoPath ? this.imageStorage.download(business.logoPath, 'pdf') : Promise.resolve()]);
+    })();
+    if (this.pendingPdfPreloads.size < 128) this.pendingPdfPreloads.set(key, work);
+    try { await work; } finally { if (this.pendingPdfPreloads.get(key) === work) this.pendingPdfPreloads.delete(key); }
+  }
 
   async getDocuments(
     issuerBusinessNumber: string,
@@ -686,7 +709,7 @@ export class DocumentsService {
     } : { ...doc, logoPath: null };
     let logoDataUri: string;
     if (identity.logoPath) {
-      const logo = await measurePdfStage('LOGO_DOWNLOAD', () => this.imageStorage.download(identity.logoPath));
+      const logo = await measurePdfStage('LOGO_DOWNLOAD', () => this.imageStorage.download(identity.logoPath, 'pdf'));
       logoDataUri = `data:${logo.contentType};base64,${logo.buffer.toString('base64')}`;
     }
     const lines = data.linesData ?? [];
@@ -753,32 +776,37 @@ export class DocumentsService {
     return measurePdfStage(isCopy ? 'COPY_RENDER' : 'ORIGINAL_RENDER', () => this.documentPdfRenderer.render(model));
   }
 
-  private async generatePdfPair(data: any): Promise<{ original: Buffer; copy: Buffer }> {
+  private async generatePdfPair(data: any): Promise<{ original: Buffer; copy: Buffer; originalFilePath: string; copyFilePath: string }> {
     const model = await measurePdfStage('SHARED_PREPARE', () => this.preparePdfModel(data, false, false));
     const originalPdf = await measurePdfStage('ORIGINAL_RENDER', () => this.documentPdfRenderer.render(model));
-    // Only one render at a time. Settle both operations before rollback on either failure.
-    const [original, copyPdf] = await Promise.allSettled([
-      measurePdfStage('ORIGINAL_SIGN', () => this.fillFasterSigner.sign(originalPdf)),
-      measurePdfStage('COPY_RENDER', () => this.documentPdfRenderer.render({ ...model, documentType: 'העתק נאמן למקור' })),
-    ]);
-    if (original.status === 'rejected') throw original.reason;
-    if (copyPdf.status === 'rejected') throw copyPdf.reason;
-    const copy = await measurePdfStage('COPY_SIGN', () => this.fillFasterSigner.sign(copyPdf.value));
-    return { original: original.value, copy };
+    // Provider confirmed two parallel signing requests, including the same template.
+    // Rendering stays sequential. Set false to opt out; never retry paid signing calls.
+    const parallelSigning = process.env.PDF_PARALLEL_SIGNING !== 'false';
+    const originalSigning = measurePdfStage('ORIGINAL_SIGN', () => this.fillFasterSigner.sign(originalPdf));
+    const copyWork = async () => {
+      const rendered = await measurePdfStage('COPY_RENDER', () => this.documentPdfRenderer.render({ ...model, documentType: 'העתק נאמן למקור' }));
+      // Serial signing waits for the original signature, never its upload.
+      if (!parallelSigning) await originalSigning;
+      return measurePdfStage('COPY_SIGN', () => this.fillFasterSigner.sign(rendered));
+    };
+    const copySigning = copyWork();
+    // Attach both chains immediately: each signed PDF uploads independently.
+    // The helper drains both chains and cleans successful files on ANY failure.
+    const [originalFilePath, copyFilePath] = await this.uploadPdfPair(data, originalSigning, copySigning);
+    return { original: await originalSigning, copy: await copySigning, originalFilePath, copyFilePath };
   }
 
-  private async uploadPdfPair(data: any, original: Buffer, copy: Buffer): Promise<[string, string]> {
-    const outcomes = await Promise.allSettled([
-      measurePdfStage('UPLOAD_ORIGINAL', () => this.uploadToFirebase(original,
-        data.docData.issuerBusinessNumber, data.docData.generalDocIndex,
-        data.docData.docType, data.docData.docDescription, 'original')),
-      measurePdfStage('UPLOAD_COPY', () => this.uploadToFirebase(copy,
-        data.docData.issuerBusinessNumber, data.docData.generalDocIndex,
-        data.docData.docType, data.docData.docDescription, 'copy')),
-    ]);
+  private async uploadPdfPair(data: any, original: Buffer | Promise<Buffer>, copy: Buffer | Promise<Buffer>): Promise<[string, string]> {
+    const upload = async (signed: Buffer | Promise<Buffer>, kind: 'original' | 'copy') => {
+      const bytes = await signed;
+      return measurePdfStage(kind === 'original' ? 'UPLOAD_ORIGINAL' : 'UPLOAD_COPY', () =>
+        this.uploadToFirebase(bytes, data.docData.issuerBusinessNumber, data.docData.generalDocIndex,
+          data.docData.docType, data.docData.docDescription, kind));
+    };
+    const outcomes = await Promise.allSettled([upload(original, 'original'), upload(copy, 'copy')]);
     const failure = outcomes.find(outcome => outcome.status === 'rejected');
     if (failure?.status === 'rejected') {
-      // Wait for both uploads, then remove every successful sibling before rollback.
+      // Wait for both render/sign/upload chains, then remove every successful file before rollback.
       // Preserve the triggering error even if cleanup itself fails.
       await Promise.allSettled(outcomes.filter((outcome): outcome is PromiseFulfilledResult<string> =>
         outcome.status === 'fulfilled').map(outcome => this.deleteFromFirebase(outcome.value)));
@@ -1196,6 +1224,7 @@ export class DocumentsService {
       docData: transformedDocData,
       linesData: transformedLinesData,
       paymentData: transformedPaymentData,
+      ...(dto.draftId !== undefined ? {draftId: dto.draftId, draftVersion: dto.draftVersion} : {}),
     };
   }
 
@@ -1222,8 +1251,15 @@ export class DocumentsService {
     await queryRunner.connect();
     await queryRunner.startTransaction();
     pdfTimings.mark('DB_CONNECT_BEGIN');
+    let queuedEmail: { id: number; original: Buffer } | undefined;
 
     try {
+
+      // Lock this exact draft before counters; rollback preserves it on any issuance failure.
+      const workingDraft = data.draftId !== undefined
+        ? await this.drafts.lockForIssuance(queryRunner.manager, userId, data.docData.issuerBusinessNumber,
+            data.draftId, data.draftVersion, data.docData.docType)
+        : null;
 
       // 1. Increment general index (use manager for DB operation)
       const updatedGeneralIndex = await this.incrementGeneralIndex(userId, data.docData.issuerBusinessNumber, queryRunner.manager);
@@ -1361,10 +1397,12 @@ export class DocumentsService {
 
       if (generatePdf) {
         try {
-          const { original: originalBuffer, copy: copyBuffer } = await this.generatePdfPair(data);
-          pdfTimings.mark('SHARED_PREPARE_RENDER_SIGN_PAIR');
-          [originalFilePath, copyFilePath] = await this.uploadPdfPair(data, originalBuffer, copyBuffer);
-          pdfTimings.mark('UPLOAD_PAIR');
+          const pair = await this.generatePdfPair(data);
+          const originalBuffer = pair.original;
+          originalFilePath = pair.originalFilePath;
+          copyFilePath = pair.copyFilePath;
+          // One wall-clock phase: upload now overlaps signing/rendering.
+          pdfTimings.mark('PREPARE_RENDER_SIGN_UPLOAD_PAIR');
 
           // 9. Update document with Firebase paths
           const documentsRepo = queryRunner.manager.getRepository(Documents);
@@ -1378,90 +1416,22 @@ export class DocumentsService {
           await this.closeLinkedTransactionInvoiceParent(data.docData, documentsRepo);
 
           pdfTimings.mark('PARENT_STATUS_UPDATE');
-          // 11. Send email to recipient if requested
-          console.log(new Date().toLocaleTimeString(), "Step 11 - Checking email sending conditions:");
-          console.log("  - sendEmailToRecipient:", data.docData.sendEmailToRecipient);
-          console.log("  - recipientEmail:", data.docData.recipientEmail);
-          console.log("  - originalFilePath:", originalFilePath);
-
-          if (data.docData.sendEmailToRecipient && data.docData.recipientEmail && originalFilePath) {
-            try {
-              console.log(new Date().toLocaleTimeString(), "Step 11.1 - Starting email sending process");
-              console.log("  📧 Email will be sent to:", data.docData.recipientEmail);
-
-              // Get business info for email content
-              const business = await this.businessService.getBusinessByNumber(data.docData.issuerBusinessNumber);
-              const businessName = business?.businessName || data.docData.issuerBusinessNumber;
-              console.log("  📧 Business name:", businessName);
-
-              // Get Hebrew document type name
-              const docTypeNames: Partial<Record<DocumentType, string>> = {
-                [DocumentType.RECEIPT]: 'קבלה',
-                [DocumentType.TAX_INVOICE]: 'חשבונית מס',
-                [DocumentType.TAX_INVOICE_RECEIPT]: 'חשבונית מס קבלה',
-                [DocumentType.CREDIT_INVOICE]: 'חשבונית זיכוי',
-                [DocumentType.TRANSACTION_INVOICE]: 'חשבון עסקה',
-                [DocumentType.PRICE_QUOTE]: 'הצעת מחיר',
-                [DocumentType.WORK_ORDER]: 'הזמנת עבודה',
-                [DocumentType.GENERAL]: 'מסמך כללי',
-              };
-              const docTypeName = docTypeNames[data.docData.docType] || data.docData.docType;
-              console.log("  📧 Document type:", docTypeName, "Number:", data.docData.docNumber);
-
-              // Download PDF from Firebase
-              console.log("  📧 Downloading PDF from Firebase:", originalFilePath);
-              const pdfBuffer = await this.downloadFromFirebase(originalFilePath);
-              console.log("  📧 PDF downloaded successfully, size:", pdfBuffer.length, "bytes");
-
-              // Get owner name - use issuerName from transformed data if available, otherwise get from user
-              let ownerName = data.docData.issuerName;
-              if (!ownerName && business?.firebaseId) {
-                const user = await this.userRepo.findOne({ where: { firebaseId: business.firebaseId } });
-                ownerName = user ? [user.fName, user.lName].filter(Boolean).join(' ').trim() : null;
+          // Queue atomically with the document. Only dispatch after commit below.
+          if (data.docData.sendEmailToRecipient && data.docData.recipientEmail) {
+            if (this.documentEmailQueue?.enabled()) {
+              const payload = await this.prepareRecipientEmail(data, originalFilePath);
+              const id = await this.documentEmailQueue.enqueue(queryRunner.manager, newDoc.id, payload);
+              queuedEmail = { id, original: originalBuffer };
+            } else {
+              // Compatibility path until the explicitly prepared outbox SQL is applied.
+              try {
+                const payload = await this.prepareRecipientEmail(data, originalFilePath);
+                await this.mailService.sendMailWithAttachment(payload.to, payload.subject,
+                  payload.text, originalBuffer, payload.attachmentName);
+              } catch {
+                console.error('DOCUMENT_RECIPIENT_EMAIL_FAILED');
               }
-              const finalOwnerName = ownerName?.trim() || businessName;
-              console.log("  📧 Owner name:", finalOwnerName);
-
-              // Prepare email content
-              const recipientName = data.docData.recipientName || 'לקוח נכבד';
-
-              const emailSubject = `${docTypeName} #${data.docData.docNumber}`;
-              const emailText = `שלום ${recipientName},
-
-מצורף בזאת ${docTypeName} מספר ${data.docData.docNumber}.
-
-בברכה,
-${finalOwnerName}`;
-
-              // Generate attachment filename
-              const attachmentName = `${data.docData.docType}_${data.docData.docNumber}_${data.docData.generalDocIndex}.pdf`;
-              console.log("  📧 Email subject:", emailSubject);
-              console.log("  📧 Attachment name:", attachmentName);
-
-              // Send email with attachment
-              console.log("  📧 Sending email via BREVO...");
-              const emailResponse = await this.mailService.sendMailWithAttachment(
-                data.docData.recipientEmail,
-                emailSubject,
-                emailText,
-                pdfBuffer,
-                attachmentName
-              );
-
-              console.log(new Date().toLocaleTimeString(), "✅ Step 11 complete - Email sent successfully to:", data.docData.recipientEmail);
-              console.log("  📧 Email response:", JSON.stringify(emailResponse, null, 2));
-            } catch (emailError) {
-              // Don't fail document creation if email fails - just log the error
-              console.error(new Date().toLocaleTimeString(), "❌ Error sending email to recipient:", data.docData.recipientEmail);
-              console.error("  Error details:", emailError);
-              if (emailError instanceof Error) {
-                console.error("  Error message:", emailError.message);
-                console.error("  Error stack:", emailError.stack);
-              }
-              console.error("  Document was created successfully, but email sending failed");
             }
-          } else {
-            console.log(new Date().toLocaleTimeString(), "Step 11 skipped - Email sending conditions not met");
           }
 
         } catch (uploadError) {
@@ -1478,9 +1448,25 @@ ${finalOwnerName}`;
       }
 
       pdfTimings.mark('OPTIONAL_EMAIL');
+      if (workingDraft) {
+        try {
+          await this.drafts.consume(queryRunner.manager, workingDraft, newDoc.id);
+        } catch (draftError) {
+          // No commit has started: drain cleanup for both already-uploaded files.
+          // Preserve the draft failure if best-effort storage cleanup also fails.
+          await Promise.allSettled([originalFilePath, copyFilePath]
+            .filter((path): path is string => !!path).map(path => this.deleteFromFirebase(path)));
+          throw draftError;
+        }
+      }
       // ✅ All good – commit the transaction
       await queryRunner.commitTransaction();
       pdfTimings.mark('COMMIT');
+      if (queuedEmail) {
+        // Only task creation is awaited, never mail delivery. A committed document must stay successful.
+        try { await this.documentEmailQueue.kick(queuedEmail.id, queuedEmail.original); }
+        catch { console.warn('DOCUMENT_EMAIL_DISPATCH_FAILED'); }
+      }
 
       console.log(`📄 Document created — docType: ${data.docData.docType}`);
 
@@ -1492,7 +1478,8 @@ ${finalOwnerName}`;
         generalDocIndex: data.docData.generalDocIndex,
         docNumber: data.docData.docNumber,
         file: originalFilePath,
-        copyFile: copyFilePath
+        copyFile: copyFilePath,
+        ...(queuedEmail ? { emailStatus: 'QUEUED' } : {}),
       };
 
     } catch (error) {
@@ -1511,6 +1498,29 @@ ${finalOwnerName}`;
     }
   }
 
+
+  private async prepareRecipientEmail(data: any, filePath: string) {
+    const doc = data.docData;
+    const business = await this.businessService.getBusinessByNumber(doc.issuerBusinessNumber);
+    const businessName = business?.businessName || doc.issuerBusinessNumber;
+    let ownerName = doc.issuerName;
+    if (!ownerName && business?.firebaseId) {
+      const user = await this.userRepo.findOne({ where: { firebaseId: business.firebaseId } });
+      ownerName = user ? [user.fName, user.lName].filter(Boolean).join(' ').trim() : null;
+    }
+    const names: Partial<Record<DocumentType, string>> = {
+      [DocumentType.RECEIPT]: 'קבלה', [DocumentType.TAX_INVOICE]: 'חשבונית מס',
+      [DocumentType.TAX_INVOICE_RECEIPT]: 'חשבונית מס קבלה', [DocumentType.CREDIT_INVOICE]: 'חשבונית זיכוי',
+      [DocumentType.TRANSACTION_INVOICE]: 'חשבון עסקה', [DocumentType.PRICE_QUOTE]: 'הצעת מחיר',
+      [DocumentType.WORK_ORDER]: 'הזמנת עבודה', [DocumentType.GENERAL]: 'מסמך כללי',
+    };
+    const typeName = names[doc.docType] || doc.docType;
+    return {
+      to: doc.recipientEmail, subject: `${typeName} #${doc.docNumber}`,
+      text: `שלום ${doc.recipientName || 'לקוח נכבד'},\n\nמצורף בזאת ${typeName} מספר ${doc.docNumber}.\n\nבברכה,\n${ownerName?.trim() || businessName}`,
+      attachmentName: `${doc.docType}_${doc.docNumber}_${doc.generalDocIndex}.pdf`, filePath,
+    };
+  }
 
   async previewDoc(data: any, generatePdf: boolean = true): Promise<any> {
 
@@ -1655,32 +1665,9 @@ ${finalOwnerName}`;
     let copyFilePath: string | null = null;
 
     try {
-      // Generate PDFs
-      const originalPdfBlob = await this.generatePDF(dataForPdf, 'createDoc');
-      if (!originalPdfBlob) throw new Error('Original PDF generation failed');
-      const originalBuffer = Buffer.from(originalPdfBlob as any);
-
-      const copyPdfBlob = await this.generatePDF(dataForPdf, 'createDoc', true);
-      if (!copyPdfBlob) throw new Error('Copy PDF generation failed');
-      const copyBuffer = Buffer.from(copyPdfBlob as any);
-
-      // Upload both
-      originalFilePath = await this.uploadToFirebase(
-        originalBuffer,
-        issuerBusinessNumber,
-        doc.generalDocIndex,
-        doc.docType,
-        doc.docDescription,
-        'original',
-      );
-      copyFilePath = await this.uploadToFirebase(
-        copyBuffer,
-        issuerBusinessNumber,
-        doc.generalDocIndex,
-        doc.docType,
-        doc.docDescription,
-        'copy',
-      );
+      const pair = await this.generatePdfPair(dataForPdf);
+      originalFilePath = pair.originalFilePath;
+      copyFilePath = pair.copyFilePath;
 
       // Persist file paths, allocation #. For pending docs flip status to
       // OPEN/CLOSE; for already-issued docs leave the existing status alone.
@@ -3341,13 +3328,18 @@ ${finalOwnerName}`;
   }
   async queueEmailWork(work:EmailWork,token:string):Promise<void>{
     await this.assertBusinessOwnership(work.firebase_id,work.business_number);
+    let analysisId:string;
     await this.emailStore.transaction(async manager=>{
       const current=await this.emailStore.work(work.id,work.firebase_id,work.business_number,manager);
       if(!current||current.email_lease_token!==token)throw new Error('Email lease changed');
-      await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      const queued=await this.queueStore().enqueue({owner:work.firebase_id,business:work.business_number,purpose:'GMAIL',source:'GMAIL',hash:work.content_hash,filename:work.filename,mimeType:work.mime_type,size:Number((current as any).size||0),policy:GMAIL_POLICY_VERSION,context:{importId:work.id},contextKey:String(work.id),fileId:work.drive_file_id,folderId:work.drive_folder_id},capacityProfile(),manager);
+      analysisId=queued.id;
+      if(current.email_error_code==='USER_RETRY'&&current.email_claim_id)await this.queueStore().patch(queued,{claim_id:current.email_claim_id},manager);
       const result=await this.emailStore.query("UPDATE imported_documents SET email_work_state='AI_QUEUED',email_ai_state='NOT_SENT',email_policy_version=? WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=?",[GMAIL_POLICY_VERSION,work.id,work.firebase_id,work.business_number,token],manager);
       if(result.affectedRows!==1)throw new Error('Email handoff lease changed');
     });
+    // Handoff transaction committed; rollback never creates a task.
+    if(process.env.DOCUMENT_AI_DISPATCH_MODE==='tasks')await this.queueStore().dispatch(analysisId);
     work.email_work_state='AI_QUEUED';
   }
   async prepareQueuedAnalysis(job:AnalysisJob,profile:CapacityProfile):Promise<AnalysisInput&{cached?:AnalysisOutcome}>{
@@ -3529,11 +3521,14 @@ ${finalOwnerName}`;
     if(!this.analysisQueue)return items;
     const result=[...items];
     for(const job of await this.queueStore().pendingForBusiness(owner,business)){
-      const represented=result.find(item=>item.driveFileId===job.drive_file_id);
-      if(represented && ['BLOCKED','FAILED'].includes(job.state)) {represented.canRetryProcessing=canManage;represented.processingBlocked=true;}
-
-      if(!job.drive_file_id||result.some(item=>item.driveFileId===job.drive_file_id)||job.state==='PASSWORD_REQUIRED')continue;
-      result.push({id:-(2**41+Number(job.sequence)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:job.filename,documentDate:null,uploadDate:job.created_at,source:job.source==='GMAIL'?'EMAIL':'DRIVE',status:['BLOCKED','UNKNOWN','FAILED'].includes(job.state)?'ERROR':'PENDING',canResolve:false,canReclassify:false,canManageExpenses:canManage,driveFileId:job.drive_file_id,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null,analysisJobId:job.id,canRetryProcessing:canManage&&['BLOCKED','FAILED'].includes(job.state),processingBlocked:['BLOCKED','FAILED','UNKNOWN'].includes(job.state)});
+      if(job.error_code==='MANUAL_REVIEW')continue;
+      const active=['READY','UPLOADING','PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING'].includes(job.state);
+      const issue=job.error_code==='PDF_LIMIT'||job.error_code==='CONTENT_CHANGED_OR_TOO_LARGE'?'LIMIT_EXCEEDED':job.error_code==='INVALID_PDF'||job.error_code==='UNSUPPORTED_DOCUMENT'?'INVALID_FILE':'ANALYSIS_FAILED';
+      const extras={analysisActive:active,processingIssue:issue,processingBlocked:!active,canRetryProcessing:canManage&&!active&&issue==='ANALYSIS_FAILED',manualReviewRequired:canManage&&!active&&issue!=='INVALID_FILE',canResolve:canManage&&!active&&issue!=='INVALID_FILE'};
+      const represented=result.filter(item=>item.driveFileId===job.drive_file_id);
+      if(represented.length){if(job.state!=='PASSWORD_REQUIRED')represented.forEach(item=>Object.assign(item,extras));continue;}
+      if(!job.drive_file_id||job.state==='PASSWORD_REQUIRED')continue;
+      result.push({...extras,id:-(2**41+Number(job.sequence)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:job.filename,documentDate:null,uploadDate:job.created_at,source:job.source==='GMAIL'?'EMAIL':'DRIVE',status:'ERROR',canReclassify:false,canManageExpenses:canManage,driveFileId:job.drive_file_id,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null});
     }
     return result;
   }
@@ -4417,7 +4412,7 @@ ${finalOwnerName}`;
       linkedExpenses.map(e => [e.id, e.annualReportingYear ?? null]),
     );
 
-    const docItems: ArchivedItem[] = docs.map(d => ({
+    const docItems: ArchivedItem[] = docs.filter(d => d.status !== ExtractedDocStatus.PROCESSING && this.archiveRejectionReasonForDocument(d) !== 'קובץ כפול').map(d => ({
       id: d.id,
       itemType: 'DOCUMENT',
       documentType: d.documentType,
@@ -4450,62 +4445,8 @@ ${finalOwnerName}`;
       canManageExpenses,
   }));
 
-    // Files can be visible in Drive before OCR has persisted an
-    // ExtractedDocument. Surface those durable inbox files immediately using
-    // the existing PENDING archive status; approval actions stay disabled
-    // until the OCR row replaces this projection.
-    let pendingInboxItems: ArchivedItem[] = [];
-    const business = await this.businessRepo.findOne({
-      where: { firebaseId, businessNumber },
-      select: ['driveInboxFolderId'],
-    });
-    if (business?.driveInboxFolderId) {
-      try {
-        const inboxFiles = await this.googleDriveService.listFolderFiles(
-          business.driveInboxFolderId,
-        );
-        const representedDriveIds = new Set(docs.map(doc => doc.driveFileId));
-        const unrepresentedFiles = inboxFiles.filter(
-          file => !representedDriveIds.has(file.id),
-        );
-        const importRows = unrepresentedFiles.length
-          ? await this.importedDocumentRepo.find({
-              where: {
-                firebaseId,
-                businessNumber,
-                driveFileId: In(unrepresentedFiles.map(file => file.id)),
-              },
-            })
-          : [];
-        const sourceByDriveId = new Map(importRows.map(row => [
-          row.driveFileId,
-          this.recordSourceForImport(row.source),
-        ]));
-
-        pendingInboxItems = unrepresentedFiles.map(file => ({
-          id: this.pendingInboxArchiveId(file.id),
-          itemType: 'DOCUMENT',
-          documentType: null,
-          documentKind: null,
-          name: file.name,
-          documentDate: null,
-          uploadDate: file.createdTime,
-          source: sourceByDriveId.get(file.id) ?? RecordSource.DRIVE,
-          status: ArchiveItemStatus.PENDING,
-          canResolve: false,
-          canReclassify: false,
-          canManageExpenses,
-          driveFileId: file.id,
-          rejectionReason: null,
-          vatReportPeriod: null,
-          annualReportingYear: null,
-        }));
-      } catch (error: any) {
-        this.logger.warn(
-          `Archive inbox projection failed for biz=${businessNumber}: ${error?.message ?? error}`,
-        );
-      }
-    }
+    // Unprocessed inbox files are published only after their automatic work ends.
+    const pendingInboxItems: ArchivedItem[] = [];
 
     // Every Expense not backed by a source document: bank/card transactions
     // classified as an expense (approveTxNoDoc, source=OPEN_BANKING) AND
@@ -4588,7 +4529,22 @@ ${finalOwnerName}`;
       : archiveItems;
     const scopedVisibleItems=this.emailStore?.enabled()?await this.emailStore.decorateArchive(firebaseId,businessNumber,visibleItems,canManageExpenses):visibleItems;
     const projected=this.analysisQueue?await this.decorateQueuedArchive(firebaseId,businessNumber,scopedVisibleItems,canManageExpenses):scopedVisibleItems;
-    return projected.sort((a, b) => {
+    const completed=this.emailStore?.enabled()?await this.emailStore.completedArchive(firebaseId,businessNumber,projected):projected;
+    if(this.emailStore?.enabled() && this.emailRouting){
+      const seenSources=new Set<string>();
+      for(const row of await this.emailStore.archiveSources(firebaseId)){
+        try{
+          const meta=typeof row.source_metadata_json==='string'?JSON.parse(row.source_metadata_json):row.source_metadata_json||{};
+          const route=await this.emailRouting.initial(firebaseId,row.integration_id,meta.gmailFrom);
+          if(route.initialBusiness!==businessNumber)continue;
+          if(row.part_path.startsWith('link:')&&seenSources.has(row.part_path))continue;
+          seenSources.add(row.part_path);
+          await this.emailRouting.assertAllowed(firebaseId,row.integration_id,meta.gmailFrom);
+          completed.push({id:-(2**42+parseInt(createHash('sha256').update(row.id).digest('hex').slice(0,8),16)),itemType:'DOCUMENT',documentType:null,documentKind:null,name:meta.gmailSubject||row.filename||'מסמך מהמייל',documentDate:null,uploadDate:row.created_at,source:RecordSource.EMAIL,status:ArchiveItemStatus.ERROR,sourceItemId:row.id,sourceIsLink:row.part_path.startsWith('link:'),processingIssue:row.error_code==='LINK_INVALID_FILE'?'INVALID_FILE':'DOWNLOAD_REQUIRED',sourceReason:row.error_code,canResolve:false,canReclassify:false,canManageExpenses,driveFileId:null,rejectionReason:null,vatReportPeriod:null,annualReportingYear:null} as any);
+        }catch{}
+      }
+    }
+    return completed.filter(item=>!(item as any).analysisActive).sort((a, b) => {
       const at = a.uploadDate ? new Date(a.uploadDate).getTime() : 0;
       const bt = b.uploadDate ? new Date(b.uploadDate).getTime() : 0;
       return bt - at;

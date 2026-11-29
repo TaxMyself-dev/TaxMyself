@@ -3,7 +3,14 @@ import { DocumentType } from '../../enum';
 
 describe('local PDF document routing', () => {
   let service: any;
+  const initialParallelSigning = process.env.PDF_PARALLEL_SIGNING;
+  afterEach(() => {
+    if (initialParallelSigning === undefined) delete process.env.PDF_PARALLEL_SIGNING;
+    else process.env.PDF_PARALLEL_SIGNING = initialParallelSigning;
+  });
   beforeEach(() => {
+    // Retain coverage of the explicit serial-signing rollback switch.
+    process.env.PDF_PARALLEL_SIGNING = 'false';
     service = Object.create(DocumentsService.prototype);
     service.documentPdfRenderer = {
       render: jest.fn().mockResolvedValue(Buffer.from('%PDF-local')),
@@ -11,6 +18,8 @@ describe('local PDF document routing', () => {
     service.fillFasterSigner = {
       sign: jest.fn().mockResolvedValue(Buffer.from('%PDF-signed')),
     };
+    service.uploadToFirebase = jest.fn(async (...args) => args[5] + '-path');
+    service.deleteFromFirebase = jest.fn().mockResolvedValue(undefined);
     service.imageStorage = {
       download: jest.fn().mockResolvedValue({
         buffer: Buffer.from('logo'),
@@ -120,7 +129,7 @@ describe('local PDF document routing', () => {
     });
     await service.generatePDF(pending, 'createDoc');
     expect(service.imageStorage.download).toHaveBeenLastCalledWith(
-      'identity-images/business/1/replacement.png',
+      'identity-images/business/1/replacement.png', 'pdf',
     );
     expect(service.documentPdfRenderer.render).toHaveBeenLastCalledWith(
       expect.objectContaining({ issuerName: 'שם העסק: changed name' }),
@@ -215,6 +224,57 @@ describe('local PDF document routing', () => {
       .mockRejectedValueOnce(new Error('copy failed'));
     await expect(service.generatePdfPair(data())).rejects.toThrow('copy failed');
     expect(service.fillFasterSigner.sign).toHaveBeenCalledTimes(1);
+  });
+  it.each([undefined, 'true'])('parallel signing starts the copy before the original finishes with setting %s', async setting => {
+    const saved = process.env.PDF_PARALLEL_SIGNING;
+    if (setting === undefined) delete process.env.PDF_PARALLEL_SIGNING;
+    else process.env.PDF_PARALLEL_SIGNING = setting;
+    try {
+      let releaseOriginal: (bytes: Buffer) => void;
+      service.fillFasterSigner.sign.mockImplementationOnce(() => new Promise(resolve => { releaseOriginal = resolve; }))
+        .mockImplementationOnce(async () => {
+          releaseOriginal(Buffer.from('%PDF-signed-original'));
+          return Buffer.from('%PDF-signed-copy');
+        });
+      const result = await service.generatePdfPair(data());
+      expect(result.original.toString()).toBe('%PDF-signed-original');
+      expect(result.copy.toString()).toBe('%PDF-signed-copy');
+    } finally {
+      if (saved === undefined) delete process.env.PDF_PARALLEL_SIGNING;
+      else process.env.PDF_PARALLEL_SIGNING = saved;
+    }
+  });
+  it('waits for in-flight parallel copy signing before propagating original failure', async () => {
+    const saved = process.env.PDF_PARALLEL_SIGNING;
+    process.env.PDF_PARALLEL_SIGNING = 'true';
+    try {
+      let releaseCopy: (bytes: Buffer) => void;
+      let started: () => void;
+      const copyStarted = new Promise<void>(resolve => { started = resolve; });
+      const error = Error('sign failed');
+      service.fillFasterSigner.sign.mockRejectedValueOnce(error)
+        .mockImplementationOnce(() => { started(); return new Promise(resolve => { releaseCopy = resolve; }); });
+      const operation = service.generatePdfPair(data());
+      let settled = false;
+      operation.catch(() => { settled = true; });
+      await copyStarted;
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      releaseCopy(Buffer.from('%PDF-signed-copy'));
+      await expect(operation).rejects.toBe(error);
+    } finally {
+      if (saved === undefined) delete process.env.PDF_PARALLEL_SIGNING;
+      else process.env.PDF_PARALLEL_SIGNING = saved;
+    }
+  });
+  it('surfaces quota rejection after both parallel calls settle without retrying or returning unsigned bytes', async () => {
+    delete process.env.PDF_PARALLEL_SIGNING;
+    const quotaError = Object.assign(Error('quota rejected'), {status: 429});
+    service.fillFasterSigner.sign.mockRejectedValueOnce(quotaError)
+      .mockResolvedValueOnce(Buffer.from('%PDF-signed-copy'));
+    await expect(service.generatePdfPair(data())).rejects.toBe(quotaError);
+    expect(service.fillFasterSigner.sign).toHaveBeenCalledTimes(2);
+    expect(service.documentPdfRenderer.render).toHaveBeenCalledTimes(2);
   });
   it('starts both uploads before either finishes and preserves original/copy paths', async () => {
     let releaseOriginal: (path: string) => void;

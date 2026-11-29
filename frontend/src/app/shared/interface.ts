@@ -638,6 +638,7 @@ export interface BusinessInfo {
 }
 
 export interface Business {
+    transferDetails?: import('./transfer-details').TransferDetails | null;
     logoPath?: string | null;
     id?: number;
     firebaseId: string;

@@ -856,3 +856,11 @@ non-success follows the existing atomic `DECLINED` transition, which releases
 the active obligation and lets the status page return the owner to the matching
 plans/recovery flow. This adds no provider write, schema, amount, VAT, receipt or
 accounting change.
+
+## Shared task wire transport
+
+BillingTasksService now reuses cloud-tasks/GoogleHttpTaskTransport with its
+existing BillingTaskTransport injection/type contract. Billing queue settings,
+payloads, identity checks, completion/mail/charge policies and default transport
+timeout are unchanged. Document recipient email uses its own configuration,
+queue and exact worker/recovery identities; do not couple activation switches.

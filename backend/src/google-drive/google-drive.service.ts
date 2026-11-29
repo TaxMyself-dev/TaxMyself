@@ -92,7 +92,7 @@ export class GoogleDriveService {
   /** Unlike the legacy delete wrapper, a 404 is NOT confirmed deletion. */
   async deleteIntakeFile(fileId: string): Promise<'DELETED'|'UNCONFIRMED'> {
     try { await this.getSystemDrive().files.delete({fileId,supportsAllDrives:true},{timeout:30000,retry:false,...documentTransportOptions()}); return 'DELETED'; }
-    catch(error:any) { if((error?.code??error?.response?.status)===404)return 'UNCONFIRMED'; throw new Error('Intake deletion failed'); }
+    catch(error:any) { if((error?.code??error?.response?.status)===404)return 'UNCONFIRMED'; throw Object.assign(new Error('Intake deletion failed'),{cause:error}); }
   }
   private readonly logger = new Logger(GoogleDriveService.name);
   private driveClient: drive_v3.Drive | null = null;
@@ -298,7 +298,7 @@ export class GoogleDriveService {
           `service=[${this.describeDriveError(error)}]`,
         (error as Error)?.stack,
       );
-      throw new InternalServerErrorException('Failed to move Drive file');
+      throw new InternalServerErrorException('Failed to move Drive file',{cause:Object.assign(new Error('Drive account fallback failed'),{errors:[systemError,error]})});
     }
   }
 
@@ -659,7 +659,7 @@ export class GoogleDriveService {
           `service=[${this.describeDriveError(error)}]`,
         (error as Error)?.stack,
       );
-      throw new InternalServerErrorException('Failed to download Drive file');
+      throw new InternalServerErrorException('Failed to download Drive file',{cause:Object.assign(new Error('Drive account fallback failed'),{errors:[systemError,error]})});
     }
   }
 

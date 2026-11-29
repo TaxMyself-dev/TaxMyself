@@ -1,0 +1,429 @@
+import { TestBed } from '@angular/core/testing';
+import { FormBuilder } from '@angular/forms';
+import { GenericService } from '../../services/generic.service';
+import { DocumentsService } from '../../services/documents.service';
+import { ShaamService } from '../../services/shaam.service';
+import { ConfirmationService, MessageService } from 'primeng/api';
+import { DocCreateBuilderService } from './doc-create-builder.service';
+import { BusinessType } from '../../shared/enums';
+import { computed, signal } from '@angular/core';
+import { FormControl, FormGroup } from '@angular/forms';
+import { of, Subject, throwError } from 'rxjs';
+import { DocumentWorkspaceState, DocumentWorkspaceStore } from './document-workspace-state';
+import { DocCreatePage } from './doc-create.page';
+import { DocumentType } from './doc-cerate.enum';
+
+describe('tab document workspace storage', () => {
+  let store: DocumentWorkspaceStore;
+  const state: DocumentWorkspaceState = {schemaVersion: 1, businessNumber: 'b1', docType: 'RECEIPT',
+    forms: {general: {businessNumber: 'b1', docType: 'RECEIPT'}, line: {description: 'unfinished'}},
+    lines: [], payments: [], ui: {editingLineIndex: 0}};
+  beforeEach(() => {store = new DocumentWorkspaceStore();});
+  afterEach(() => Object.keys(sessionStorage).filter(k => k.startsWith(DocumentWorkspaceStore.prefix))
+    .forEach(k => sessionStorage.removeItem(k)));
+  it('survives route recreation and refresh without mixing actors or effective users', () => {
+    const key = store.key('actor', 'owner');
+    store.write(key, state);
+    expect(new DocumentWorkspaceStore().read(key)).toEqual(state);
+    expect(store.read(store.key('actor', 'another-owner'))).toBeNull();
+    expect(store.read(store.key('another-actor', 'owner'))).toBeNull();
+  });
+  it('keeps an independent snapshot including uncommitted fields', () => {
+    const key = store.key('a', 'b');
+    store.write(key, state);
+    const read = store.read(key)!;
+    read.forms.line.description = 'changed';
+    expect(store.read(key)!.forms.line.description).toBe('unfinished');
+  });
+  it('retains navigation recovery in memory if browser storage is unavailable', () => {
+    spyOn(Storage.prototype, 'setItem').and.throwError('quota');
+    const key = store.key('a', 'b');
+    expect(store.write(key, state)).toBeFalse();
+    expect(store.read(key)).toEqual(state);
+    store.clear(key);
+    expect(store.read(key)).toBeNull();
+  });
+  it('rejects malformed and unsupported stored versions and missing identities', () => {
+    expect(store.key('', 'b')).toBe('');
+    const key = store.key('a', 'b');
+    sessionStorage.setItem(key, '{broken');
+    expect(store.read(key)).toBeNull();
+    sessionStorage.setItem(key, JSON.stringify({...state, schemaVersion: 2}));
+    expect(store.read(key)).toBeNull();
+  });
+});
+
+describe('explicit document drafts and workspace coordination', () => {
+  let page: any;
+  beforeEach(() => {
+    page = Object.create(DocCreatePage.prototype);
+    Object.defineProperty(page, 'generalDetailsForm', {value: new FormGroup({businessNumber: new FormControl('b1'), docType: new FormControl(DocumentType.RECEIPT)}), configurable: true});
+    Object.defineProperty(page, 'userDetailsForm', {value: new FormGroup({recipientName: new FormControl('partial customer')}), configurable: true});
+    Object.defineProperty(page, 'lineDetailsForm', {value: new FormGroup({description: new FormControl('not added yet')}), configurable: true});
+    page.paymentInputForm = new FormGroup({paymentSum: new FormControl('12')});
+    page.transferDetailsForm = new FormGroup({bank: new FormControl('00')});
+    page.withholdingTaxForm = new FormGroup({withholdingTaxAmount: new FormControl(0)});
+    page.initialIndexForm = new FormGroup({initialIndex: new FormControl(100)});
+    for (const name of ['isFileSelected', 'isUserExpanded', 'isWithholdingTaxExpanded', 'sendEmailToRecipient',
+      'createPDFIsLoading', 'createPreviewPDFIsLoading', 'allocationNumberLoading', 'savingDraft']) page[name] = signal(false);
+    page.lineItemsDraft = signal([]); page.paymentsDraft = signal([]);
+    page.editingLineIndex = signal(null); page.editingPaymentIndex = signal(null);
+    page.withholdingTaxAmount = signal(0); page.totalAmount = signal(0);
+    page.documentRequestBusy = computed(() => page.createPDFIsLoading() || page.savingDraft());
+    page.gs = {businesses: () => [{businessNumber: 'b1'}, {businessNumber: 'b2'}]};
+    page.savedDraftBusinessNumbers = signal([]);
+    page.savedDraftPresenceVersion = 0;
+    page.savedDraftPresenceContext = '';
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh availability');
+    page.activePaymentMethod = {id: 'CASH'};
+    page.workspaceReady = true; page.workspaceIdentity = 'identity'; page.currentWorkspaceIdentity = () => 'identity';
+    page.docCreateService = {createDocumentDraft: jasmine.createSpy().and.returnValue(of({id: 4, version: 1})),
+      updateDocumentDraft: jasmine.createSpy().and.returnValue(of({id: 4, version: 2}))};
+    page.messageService = {add: jasmine.createSpy()};
+    page.resetDocFormsAndDrafts = jasmine.createSpy();
+    page.confirmationService = {confirm: jasmine.createSpy()};
+  });
+  it('opens saved drafts with the selected business in the shared selector and loads its drafts', () => {
+    page.draftFilterForm = new FormGroup({businessNumber: new FormControl('old')});
+    page.gs = {businesses: () => [{businessNumber: 'fallback'}, {businessNumber: 'b1'}]};
+    Object.defineProperty(page, 'selectedBusinessNumber', {value: 'b1', configurable: true});
+    page.refreshDrafts = jasmine.createSpy();
+    page.openDrafts();
+    expect(page.draftsVisible).toBeTrue();
+    expect(page.draftFilterForm.controls.businessNumber.value).toBe('b1');
+    expect(page.draftBusinessNumber).toBe('b1');
+    expect(page.refreshDrafts).toHaveBeenCalledTimes(1);
+  });
+  it('loads only the newly selected business drafts and discards a late previous response', () => {
+    page.draftsLoading = signal(false);
+    page.draftFilterForm = new FormGroup({businessNumber: new FormControl('b1')});
+    const first = new Subject<any[]>(), second = new Subject<any[]>();
+    page.docCreateService.listDocumentDrafts = jasmine.createSpy().and.returnValues(first, second);
+    page.onDraftBusinessChanged();
+    page.draftFilterForm.controls.businessNumber.setValue('b2');
+    page.onDraftBusinessChanged();
+    second.next([{id: 2}]); second.complete();
+    first.next([{id: 1}]); first.complete();
+    expect(page.docCreateService.listDocumentDrafts.calls.allArgs()).toEqual([['b1'], ['b2']]);
+    expect(page.draftBusinessNumber).toBe('b2');
+    expect(page.draftRows).toEqual([{id: 2}]);
+    expect(page.draftsLoading()).toBeFalse();
+  });
+  it('routes mobile draft menu actions to save and list without a clear action', () => {
+    for (const name of ['saveDocumentDraft', 'openDrafts']) page[name] = jasmine.createSpy(name);
+    const actions = page.mobileDraftMenuItems.filter((item: any) => item.type === 'action');
+    expect(actions.map((item: any) => item.id)).toEqual(['save-draft', 'saved-drafts']);
+    actions.forEach((item: any) => item.action());
+    expect(page.saveDocumentDraft).toHaveBeenCalledTimes(1);
+    expect(page.openDrafts).toHaveBeenCalledTimes(1);
+  });
+  it('requires a business and document type for mobile save and disables all actions while busy', () => {
+    page.generalDetailsForm.get('docType').setValue(null);
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeTrue();
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'saved-drafts').disabled).toBeFalse();
+    page.generalDetailsForm.get('docType').setValue(DocumentType.RECEIPT);
+    page.generalDetailsForm.get('businessNumber').setValue(null);
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeTrue();
+    page.generalDetailsForm.get('businessNumber').setValue('b1');
+    expect(page.mobileDraftMenuItems.find((item: any) => item.id === 'save-draft').disabled).toBeFalse();
+    page.createPDFIsLoading.set(true);
+    expect(page.mobileDraftMenuItems.filter((item: any) => item.type === 'action').every((item: any) => item.disabled)).toBeTrue();
+  });
+  it('offers mobile separate-save only on conflict and reuses the existing conflict action', () => {
+    page.saveAsSeparateDraft = jasmine.createSpy();
+    expect(page.mobileDraftMenuItems.some((item: any) => item.id === 'save-separate-draft')).toBeFalse();
+    page.draftConflict = true;
+    page.mobileDraftMenuItems.find((item: any) => item.id === 'save-separate-draft').action();
+    expect(page.saveAsSeparateDraft).toHaveBeenCalledTimes(1);
+  });
+  it('captures business/type and entries still being edited without issuance validation', () => {
+    const state = page.captureWorkspace();
+    expect(state.businessNumber).toBe('b1');
+    expect(state.docType).toBe(DocumentType.RECEIPT);
+    expect(state.forms.line.description).toBe('not added yet');
+    expect(state.forms.payment.paymentSum).toBe('12');
+    expect(state.forms.transfer.bank).toBe('00');
+  });
+  it('saves incomplete document and clears only after the server confirms success', () => {
+    const response = new Subject<any>();
+    page.docCreateService.createDocumentDraft.and.returnValue(response);
+    page.saveDocumentDraft();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+    expect(page.savingDraft()).toBeTrue();
+    const body = page.docCreateService.createDocumentDraft.calls.mostRecent().args[0];
+    expect(body.editorState.forms.line.description).toBe('not added yet');
+    expect(body.payload.docData.issuerBusinessNumber).toBe('b1');
+    response.next({id: 4}); response.complete();
+    expect(page.resetDocFormsAndDrafts).toHaveBeenCalledTimes(1);
+    expect(page.refreshSavedDraftAvailability).toHaveBeenCalledTimes(1);
+    expect(page.savingDraft()).toBeFalse();
+  });
+  it('retains all input and releases save lock on failure', () => {
+    page.docCreateService.createDocumentDraft.and.returnValue(throwError(() => ({status: 500})));
+    page.saveDocumentDraft();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+    expect(page.lineDetailsForm.value.description).toBe('not added yet');
+    expect(page.savingDraft()).toBeFalse();
+  });
+  it('updates the selected draft with its version and offers separate save on conflict', () => {
+    page.savedDraftId = 4; page.savedDraftVersion = 2;
+    page.docCreateService.updateDocumentDraft.and.returnValue(throwError(() => ({status: 409})));
+    page.saveDocumentDraft();
+    expect(page.docCreateService.updateDocumentDraft.calls.mostRecent().args[0]).toBe(4);
+    expect(page.docCreateService.updateDocumentDraft.calls.mostRecent().args[1].version).toBe(2);
+    expect(page.draftConflict).toBeTrue();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+    page.saveAsSeparateDraft();
+    expect(page.docCreateService.createDocumentDraft).toHaveBeenCalledTimes(1);
+  });
+  it('does not clear a different effective user when a request completes late', () => {
+    const response = new Subject<any>();
+    page.docCreateService.createDocumentDraft.and.returnValue(response);
+    page.saveDocumentDraft();
+    page.currentWorkspaceIdentity = () => 'different';
+    response.next({id: 4}); response.complete();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+  });
+  it('does not reset a new route when a save completes after leaving the component', () => {
+    const response = new Subject<any>();
+    page.docCreateService.createDocumentDraft.and.returnValue(response);
+    page.saveDocumentDraft();
+    page.persistWorkspace = jasmine.createSpy();
+    page.ngOnDestroy();
+    response.next({id: 4}); response.complete();
+    expect(page.workspaceReady).toBeFalse();
+    expect(page.resetDocFormsAndDrafts).not.toHaveBeenCalled();
+  });
+  it('requires business/type for a durable draft and prevents overlapping saves', () => {
+    page.generalDetailsForm.get('docType').setValue(null);
+    page.saveDocumentDraft();
+    expect(page.docCreateService.createDocumentDraft).not.toHaveBeenCalled();
+    page.generalDetailsForm.get('docType').setValue(DocumentType.RECEIPT);
+    page.savingDraft.set(true);
+    page.saveDocumentDraft();
+    expect(page.docCreateService.createDocumentDraft).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('complete partial document route round trip', () => {
+  let pages: any[];
+  let auth: any, api: any, store: DocumentWorkspaceStore;
+  const businesses = [
+    {businessNumber: 'b1', businessName: 'First', businessType: BusinessType.EXEMPT},
+    {businessNumber: 'b2', businessName: 'Second', businessType: BusinessType.LICENSED},
+  ];
+  beforeEach(() => {
+    pages = [];
+    auth = {getCurrentAuthUser: () => ({uid: 'actor-roundtrip'}),
+      getUserDataFromLocalStorage: () => ({firebaseId: 'owner-roundtrip'})};
+    api = {preloadPdf: () => of({accepted: true}), getClients: () => of([]), listDocumentDrafts: () => of([]), getDocIndexes: () => of({docIndex: 101, generalIndex: 201, isInitial: false})};
+    store = new DocumentWorkspaceStore();
+    TestBed.configureTestingModule({providers: [
+      {provide: GenericService, useValue: {businesses: () => businesses, businessSelectItems: () => [],
+        mapLabelToName: () => [], isMobile: () => false}},
+      {provide: DocumentsService, useValue: {}}, {provide: ShaamService, useValue: {}},
+      {provide: ConfirmationService, useValue: {confirm: jasmine.createSpy()}},
+      {provide: MessageService, useValue: {add: jasmine.createSpy()}},
+      {provide: DocumentWorkspaceStore, useValue: store},
+    ]});
+  });
+  afterEach(() => {
+    pages.forEach(page => page.ngOnDestroy());
+    Object.keys(sessionStorage).filter(k => k.startsWith(DocumentWorkspaceStore.prefix))
+      .forEach(k => sessionStorage.removeItem(k));
+  });
+  function create(): any {
+    const gs = TestBed.inject(GenericService);
+    const page = TestBed.runInInjectionContext(() => new DocCreatePage(auth, {} as any, gs,
+      {getCurrentNavigation: () => null} as any, api, new FormBuilder(), new DocCreateBuilderService(), {} as any));
+    pages.push(page);
+    page.ngOnInit();
+    return page;
+  }
+  it('restores business, type, expanded fields, unfinished item and payment inputs', () => {
+    const first = create();
+    first.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
+    first.onBusinessSelection('b2');
+    first.onSelectedDoc(DocumentType.TAX_INVOICE);
+    first.expandUserDetails();
+    first.userDetailsForm.patchValue({recipientName: 'customer draft', recipientAddress: 'unfinished address'});
+    first.lineDetailsForm.patchValue({description: 'half typed item', sum: 25});
+    first.paymentInputForm.patchValue({paymentSum: 17});
+    first.transferDetailsForm.patchValue({bank: '001'});
+    first.ngDoCheck();
+    first.ngOnDestroy();
+    const restored = create();
+    expect(restored.selectedBusinessNumber).toBe('b2');
+    expect(restored.generalDetailsForm.get('docType').value).toBe(DocumentType.TAX_INVOICE);
+    expect(restored.userDetailsForm.get('recipientName').value).toBe('customer draft');
+    expect(restored.isUserExpanded()).toBeTrue();
+    expect(restored.lineDetailsForm.get('description').value).toBe('half typed item');
+    expect(restored.transferDetailsForm.get('bank').value).toBe('001');
+    expect(restored.lineItemsDraft()).toEqual([]);
+    expect(restored.isFileSelected()).toBeTrue();
+  });
+  it('draft snapshots override business transfer defaults, including an explicitly empty snapshot', () => {
+    const defaults = {bank: 'בנק לאומי', branch: '001', accountNumber: '000123', beneficiary: 'business'};
+    const gs = TestBed.inject(GenericService) as any;
+    gs.businesses = () => businesses.map(b => b.businessNumber === 'b2' ? {...b, transferDetails: defaults} : b);
+    const page = create();
+    page.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
+    page.onBusinessSelection('b2'); page.onSelectedDoc(DocumentType.TAX_INVOICE);
+    expect(page.transferDetailsForm.getRawValue()).toEqual(defaults);
+    const state = page.captureWorkspace();
+    const snapshot = {...defaults, accountNumber: '009999', beneficiary: 'draft'};
+    state.forms.transfer = snapshot;
+    expect(page.restoreWorkspace(state)).toBeTrue();
+    expect(page.transferDetailsForm.getRawValue()).toEqual(snapshot);
+    state.forms.transfer = {};
+    expect(page.restoreWorkspace(state)).toBeTrue();
+    expect(Object.values(page.transferDetailsForm.getRawValue()).every(value => value === null)).toBeTrue();
+  });
+  it('blocks draft actions during bank-default saving and bank issuance during draft saving', () => {
+    const page = create();
+    page.docCreateService.createDocumentDraft = jasmine.createSpy();
+    page.savingTransferDefaults.set(true);
+    expect(page.documentRequestBusy()).toBeTrue();
+    page.saveDocumentDraft(); page.openDrafts();
+    expect(page.docCreateService.createDocumentDraft).not.toHaveBeenCalled();
+    expect(page.confirmationService.confirm).not.toHaveBeenCalled();
+    page.savingTransferDefaults.set(false);
+    page.savingDraft.set(true);
+    expect(page.documentRequestBusy()).toBeTrue();
+    page.confirmCreateDoc();
+    expect(page.transferDecisionVisible()).toBeFalse();
+    expect(page.confirmationService.confirm).not.toHaveBeenCalled();
+    page.savingDraft.set(false);
+    expect(page.documentRequestBusy()).toBeFalse();
+  });
+  it('resets business/type and every editable row through the existing document reset', () => {
+    const page = create();
+    page.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
+    page.onBusinessSelection('b2'); page.onSelectedDoc(DocumentType.TAX_INVOICE);
+    page.userDetailsForm.patchValue({recipientName: 'typed'});
+    page.lineDetailsForm.patchValue({description: 'typed row'});
+    page.transferDetailsForm.patchValue({bank: '001'});
+    page.resetDocFormsAndDrafts();
+    expect(page.generalDetailsForm.get('businessNumber').value).toBeNull();
+    expect(page.generalDetailsForm.get('docType').value).toBeNull();
+    expect(page.selectedBusinessNumber).toBe('');
+    expect(page.userDetailsForm.get('recipientName').value).toBeNull();
+    expect(page.lineDetailsForm.get('description').value).toBeNull();
+    expect(page.transferDetailsForm.get('bank').value).toBeNull();
+    expect(page.isFileSelected()).toBeFalse();
+    expect(page.savedDraftId).toBeUndefined();
+  });
+});
+
+describe('saved draft visibility across businesses', () => {
+  let page: any, identity: string, numbers: string[];
+  beforeEach(() => {
+    identity = 'actor:owner'; numbers = ['b1', 'b2'];
+    page = Object.create(DocCreatePage.prototype);
+    page.currentWorkspaceIdentity = () => identity;
+    page.workspaceIdentity = identity;
+    page.gs = {businesses: () => numbers.map(businessNumber => ({businessNumber}))};
+    page.savedDraftBusinessNumbers = signal([]);
+    page.hasSavedDrafts = computed(() => page.savedDraftBusinessNumbers().length > 0);
+    page.savedDraftPresenceVersion = 0; page.savedDraftPresenceContext = '';
+    page.savedDraftPresenceDestroyed = false;
+    page.docCreateService = {listDocumentDrafts: jasmine.createSpy().and.returnValue(of([]))};
+    page.documentRequestBusy = () => false; page.draftsLoading = signal(false);
+    page.draftFilterForm = new FormGroup({businessNumber: new FormControl('')});
+    page.selectedBusinessNumber = 'b1';
+  });
+  afterEach(() => page.ngOnDestroy());
+  it('checks all distinct businesses and discovers a draft outside the selected business', () => {
+    numbers = ['b1', 'b2', 'b3', 'b2'];
+    page.docCreateService.listDocumentDrafts.and.callFake((business: string) => of(business === 'b2' ? [{id: 2}] : []));
+    page.refreshSavedDraftAvailability();
+    expect(page.docCreateService.listDocumentDrafts.calls.allArgs()).toEqual([['b1'], ['b2'], ['b3']]);
+    expect(page.hasSavedDrafts()).toBeTrue();
+    expect(page.savedDraftBusinessNumbers()).toEqual(['b2']);
+    page.openDrafts();
+    expect(page.draftBusinessNumber).toBe('b2');
+    expect(page.draftFilterForm.controls.businessNumber.value).toBe('b2');
+  });
+  it('keeps the desktop entry hidden when all businesses have no drafts', () => {
+    page.refreshSavedDraftAvailability();
+    expect(page.hasSavedDrafts()).toBeFalse();
+    expect(page.docCreateService.listDocumentDrafts).toHaveBeenCalledTimes(2);
+  });
+  it('does not scan on every change-detection pass but reacts to businesses loaded later', () => {
+    numbers = []; page.ngDoCheck();
+    expect(page.docCreateService.listDocumentDrafts).not.toHaveBeenCalled();
+    numbers = ['b1', 'b2']; page.ngDoCheck(); page.ngDoCheck();
+    expect(page.docCreateService.listDocumentDrafts).toHaveBeenCalledTimes(2);
+    page.docCreateService.listDocumentDrafts.and.callFake((business: string) => of(business === 'b3' ? [{id: 3}] : []));
+    numbers.push('b3'); page.ngDoCheck();
+    expect(page.savedDraftBusinessNumbers()).toEqual(['b3']);
+    numbers = ['b1']; page.ngDoCheck();
+    expect(page.hasSavedDrafts()).toBeFalse();
+  });
+  it('hides the previous owner results immediately and ignores late responses after identity changes', () => {
+    const old = new Subject<any[]>(), current = new Subject<any[]>();
+    numbers = ['b1'];
+    page.docCreateService.listDocumentDrafts.and.returnValue(old);
+    page.ngDoCheck(); old.next([{id: 1}]);
+    expect(page.hasSavedDrafts()).toBeTrue();
+    identity = 'actor:new-owner'; numbers = ['other'];
+    page.docCreateService.listDocumentDrafts.and.returnValue(current);
+    page.ngDoCheck();
+    expect(page.hasSavedDrafts()).toBeFalse();
+    old.next([{id: 2}]); old.complete(); current.next([]); current.complete();
+    expect(page.hasSavedDrafts()).toBeFalse();
+  });
+  it('does not expose results if identity changes before the next lifecycle check', () => {
+    const response = new Subject<any[]>();
+    page.docCreateService.listDocumentDrafts.and.returnValue(response);
+    page.refreshSavedDraftAvailability(); identity = 'new-owner';
+    response.next([{id: 1}]); response.complete();
+    expect(page.hasSavedDrafts()).toBeFalse();
+  });
+  it('a failed business request does not suppress drafts in another business or invent drafts', () => {
+    page.docCreateService.listDocumentDrafts.and.callFake((business: string) => business === 'b1'
+      ? throwError(() => new Error('offline')) : of([{id: 2}]));
+    page.refreshSavedDraftAvailability();
+    expect(page.savedDraftBusinessNumbers()).toEqual(['b2']);
+    page.docCreateService.listDocumentDrafts.and.returnValue(throwError(() => new Error('offline')));
+    page.refreshSavedDraftAvailability();
+    expect(page.savedDraftBusinessNumbers()).toEqual(['b2']);
+  });
+  it('removes the entry after the last draft is deleted while retaining other-business drafts', () => {
+    page.docCreateService.listDocumentDrafts.and.returnValue(of([{id: 1}]));
+    page.refreshSavedDraftAvailability();
+    page.draftBusinessNumber = 'b2';
+    page.docCreateService.listDocumentDrafts.and.returnValue(of([]));
+    page.refreshDrafts();
+    expect(page.savedDraftBusinessNumbers()).toEqual(['b1']);
+    page.draftBusinessNumber = 'b1'; page.refreshDrafts();
+    expect(page.hasSavedDrafts()).toBeFalse();
+  });
+  it('rechecks all businesses after a confirmed deletion and cancels a stale scan', () => {
+    const old = new Subject<any[]>();
+    page.docCreateService.listDocumentDrafts.and.returnValue(old); page.refreshSavedDraftAvailability();
+    page.draftBusinessNumber = 'b1';
+    page.docCreateService.removeDocumentDraft = jasmine.createSpy().and.returnValue(of({success: true}));
+    page.confirmationService = {confirm: jasmine.createSpy()};
+    page.docCreateService.listDocumentDrafts.and.returnValue(of([]));
+    page.deleteDocumentDraft({id: 1, version: 1});
+    page.confirmationService.confirm.calls.mostRecent().args[0].accept();
+    old.next([{id: 1}]); old.complete();
+    expect(page.hasSavedDrafts()).toBeFalse();
+    expect(page.docCreateService.listDocumentDrafts.calls.allArgs()).toContain(['b2']);
+  });
+  it('limits concurrent business checks and unsubscribes when the page is destroyed', () => {
+    numbers = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'];
+    const responses = numbers.map(() => new Subject<any[]>());
+    page.docCreateService.listDocumentDrafts.and.callFake((business: string) => responses[numbers.indexOf(business)]);
+    page.refreshSavedDraftAvailability();
+    expect(page.docCreateService.listDocumentDrafts).toHaveBeenCalledTimes(4);
+    responses[0].next([]); responses[0].complete();
+    expect(page.docCreateService.listDocumentDrafts).toHaveBeenCalledTimes(5);
+    page.ngOnDestroy();
+    responses[1].next([{id: 2}]); responses[1].complete();
+    expect(page.hasSavedDrafts()).toBeFalse();
+    expect(page.docCreateService.listDocumentDrafts).toHaveBeenCalledTimes(5);
+  });
+});

@@ -27,7 +27,13 @@ export interface ProviderCapacitySnapshot {
   outputRemaining?: number;
   blockedUntil?: number;
 }
+export class ProviderUnknownError extends Error {
+  constructor(readonly requestId?: string) {
+    super('AI_UNKNOWN_OUTCOME');
+  }
+}
 export interface AnalysisOutcome {
+  providerRequestId?: string;
   invoices: any[] | null;
   rawResponse: string;
   intakeDecision?: 'accounting' | 'not_accounting' | 'uncertain';

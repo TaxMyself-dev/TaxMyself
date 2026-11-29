@@ -170,7 +170,7 @@ describe('request-bound document rounds (offline)', () => {
     await refilled.promise;
     expect(t.provider.analyze).toHaveBeenCalledTimes(3);
     second.resolve();
-    expect((await round).admitted).toBe(3);
+    expect(await round).toHaveProperty('admitted', 3);
   });
   it('runs bounded maintenance independently from processing and awaits settlement', async () => {
     jest.useFakeTimers();
@@ -195,9 +195,7 @@ describe('request-bound document rounds (offline)', () => {
     expect(await t.worker.maintenance(new AbortController().signal)).toEqual({
       status: 'busy',
     });
-    expect((await t.worker.round(new AbortController().signal)).admitted).toBe(
-      0,
-    );
+    expect(await t.worker.round(new AbortController().signal)).toHaveProperty('admitted', 0);
     await jest.advanceTimersByTimeAsync(60000);
     expect(budget()).toBe(false);
     expect(finished).toBe(false);
@@ -265,7 +263,7 @@ describe('request-bound document rounds (offline)', () => {
     await entered.promise;
     abort.abort();
     gate.resolve();
-    expect((await round).status).toBe('cancelled');
+    expect(await round).toHaveProperty('status', 'cancelled');
     expect(t.provider.analyze).not.toHaveBeenCalled();
     expect(t.job.state).toBe('READY');
   });
@@ -287,7 +285,7 @@ describe('request-bound document rounds (offline)', () => {
     const round = t.worker.round(new AbortController().signal);
     await entered.promise;
     await t.worker.beforeApplicationShutdown();
-    expect((await round).status).toBe('cancelled');
+    expect(await round).toHaveProperty('status', 'cancelled');
     expect(t.job.state).toBe('UNKNOWN');
     expect(t.provider.analyze).toHaveBeenCalledTimes(1);
     await expect(t.worker.round(new AbortController().signal)).rejects.toThrow(
@@ -397,8 +395,20 @@ describe('request-bound document rounds (offline)', () => {
     expect(t.store.claimNext).not.toHaveBeenCalled();
     expect(t.store.recoverExpired).not.toHaveBeenCalled();
   });
-  it('rejects capacity configuration above two', async () => {
-    process.env.DOCUMENT_AI_MAX_CONCURRENCY = '3';
+  it.each([1,4,7])('fills and drains %i environment-configured slots with mock AI',async concurrency=>{
+    process.env.DOCUMENT_AI_MAX_CONCURRENCY=String(concurrency);
+    const t=subject(),gate=deferred(),entered=deferred();
+    const jobs=Array.from({length:concurrency*2},(_,i)=>({...t.job,id:String(i)}));
+    t.store.claimNext.mockImplementation(async()=>jobs.shift()||null);
+    let active=0,peak=0;
+    t.provider.analyze.mockImplementation(async()=>{active++;peak=Math.max(active,peak);if(active===concurrency)entered.resolve();await gate.promise;active--;return {invoices:[],rawResponse:'synthetic'};});
+    const work=t.worker.round(new AbortController().signal);
+    try {await entered.promise;expect(peak).toBe(concurrency);expect(t.provider.analyze).toHaveBeenCalledTimes(concurrency);}
+    finally {gate.resolve();await work;}
+    expect(jobs).toHaveLength(0);expect(t.provider.analyze).toHaveBeenCalledTimes(concurrency*2);expect(peak).toBe(concurrency);
+  });
+  it('rejects invalid capacity configuration', async () => {
+    process.env.DOCUMENT_AI_MAX_CONCURRENCY = '0';
     await expect(
       subject().worker.round(new AbortController().signal),
     ).rejects.toThrow('retained');

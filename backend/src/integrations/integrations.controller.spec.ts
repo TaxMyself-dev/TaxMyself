@@ -81,7 +81,7 @@ describe('Manual Gmail date range', () => {
   });
   it('sends the inclusive date query to every selected account', async () => {
     await controller.gmailImport(owner, {integrationIds:[1,2],fromDate:'2025-01-01',toDate:'2026-11-21'});
-    expect(runs.startManual).toHaveBeenCalledWith('owner',[1,2],{businessNumber:undefined,query:'has:attachment after:2025/01/01 before:2026/11/22'});
+    expect(runs.startManual).toHaveBeenCalledWith('owner',[1,2],{businessNumber:undefined,query:'after:2025/01/01 before:2026/11/22'});
   });
   it.each([
     {fromDate:'2025-01-01'}, {toDate:'2026-11-21'},
@@ -99,10 +99,30 @@ describe('Manual Gmail date range', () => {
   it('uses identical range validation and query on the legacy path', async () => {
     runs.enabled = () => false;
     await controller.gmailImport(owner,{integrationIds:[1],fromDate:'2025-12-31',toDate:'2025-12-31'});
-    expect(fallback.importAllForUser).toHaveBeenCalledWith('owner',[1],expect.objectContaining({query:'has:attachment after:2025/12/31 before:2026/01/01'}));
+    expect(fallback.importAllForUser).toHaveBeenCalledWith('owner',[1],expect.objectContaining({query:'after:2025/12/31 before:2026/01/01'}));
   });
   it('preserves the no-date API fallback for existing clients', async () => {
     await controller.gmailImport(owner,{integrationIds:[1]});
     expect(runs.startManual).toHaveBeenCalledWith('owner',[1],{businessNumber:undefined,query:undefined});
+  });
+});
+
+describe('Explicit admin mailbox operations', () => {
+  it('requires Firebase authentication and real actor admin authorization on both routes', async () => {
+    const { GUARDS_METADATA } = await import('@nestjs/common/constants');
+    const { FirebaseAuthGuard } = await import('../guards/firebase-auth.guard');
+    const { AdminGuard } = await import('../guards/admin.guard');
+    for (const method of ['adminEmailAccounts','adminEmailImport']) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, IntegrationsController.prototype[method])).toEqual([FirebaseAuthGuard,AdminGuard]);
+    }
+  });
+  it('lists only safe mailbox fields and passes the explicit client to the import service', async () => {
+    const sync: any = {getSyncStatus:jest.fn().mockResolvedValue({maxToDate:'2026-11-28',accounts:[{id:7,accountEmail:'a@example.com',provider:'GOOGLE',connected:true,remoteDisconnectPending:false,lastSyncStatus:null,secret:'hidden'}]}), startAdminImport:jest.fn()};
+    const controller = new IntegrationsController({} as any,{} as any,{} as any,{} as any,sync);
+    const response = await controller.adminEmailAccounts('client');
+    expect(sync.getSyncStatus).toHaveBeenCalledWith('client');
+    expect(response.accounts[0]).not.toHaveProperty('secret');
+    await controller.adminEmailImport('client',{integrationId:7,fromDate:'1999-01-01',toDate:'2026-11-28'});
+    expect(sync.startAdminImport).toHaveBeenCalledWith('client',7,'1999-01-01','2026-11-28');
   });
 });

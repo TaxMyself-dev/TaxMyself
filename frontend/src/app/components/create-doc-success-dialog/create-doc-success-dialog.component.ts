@@ -1,4 +1,4 @@
-import { Component } from '@angular/core';
+import { Component, signal } from '@angular/core';
 import { DynamicDialogConfig, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { FilesService } from 'src/app/services/files.service';
 import { ButtonComponent } from "../button/button.component";
@@ -10,6 +10,9 @@ import { ButtonComponent } from "../button/button.component";
   imports: [ButtonComponent]
 })
 export class DocSuccessDialogComponent {
+  readonly downloadingOriginal = signal(false);
+  readonly downloadingCopy = signal(false);
+  readonly downloadError = signal('');
   docNumber: string;
   originalFile: string;
   copyFile: string;
@@ -27,15 +30,24 @@ export class DocSuccessDialogComponent {
     this.docType = this.config.data?.docType;
   }
 
-  async downloadOriginal() {
-    if (this.originalFile) {
-      await this.filesService.downloadFirebaseFile(this.originalFile);
-    }
+  async downloadOriginal(): Promise<void> {
+    await this.download(this.originalFile, this.downloadingOriginal);
   }
 
-  async downloadCopy() {
-    if (this.copyFile) {
-      await this.filesService.downloadFirebaseFile(this.copyFile);
+  async downloadCopy(): Promise<void> {
+    await this.download(this.copyFile, this.downloadingCopy);
+  }
+
+  private async download(file: string, loading: ReturnType<typeof signal<boolean>>): Promise<void> {
+    if (!file || loading()) return;
+    loading.set(true);
+    this.downloadError.set('');
+    try {
+      await this.filesService.downloadFirebaseFile(file);
+    } catch {
+      this.downloadError.set('לא ניתן להוריד את הקובץ. אפשר לנסות שוב.');
+    } finally {
+      loading.set(false);
     }
   }
 

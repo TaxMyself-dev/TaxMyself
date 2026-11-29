@@ -79,6 +79,12 @@ export class BillingGuard {
         : this.router.createUrlTree([PAYMENT_STATUS_ROUTE]);
     }
 
+    // Keep pending checkout recovery above this check. Complimentary access
+    // bypasses payment lifecycle blocks, without changing the stored status.
+    if (this.billingStateService.isComplimentaryAccess()) {
+      return true;
+    }
+
     const status = this.billingStateService.effectiveStatus();
 
     if (
