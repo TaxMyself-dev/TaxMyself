@@ -102,9 +102,9 @@ Opening defaults to a business with drafts if the selected business has none.
 Mobile retains its compact draft menu with Save as Draft and Saved Drafts; Clear
 is removed. Successful save/issuance still resets the document as before.
 
-On desktop, create/preview remain in normal flow at the end of the form, with
-no fixed bottom banner or reserved desktop padding. Save as Draft and the
-conflict-only separate-save action sit in the top-left header next to Saved Drafts.
-Saving does not depend on having saved drafts; only Saved Drafts has that visibility condition.
-The fixed action row is mobile-only; its height/menu and existing document actions
-remain unchanged. Desktop draft-save actions use the application's shared button.
+On desktop, Save as Draft and conflict-only separate-save sit beside create/preview
+at the bottom. A desktop-only full-height flex column anchors these actions at the
+bottom when fields are absent; long content pushes them down in normal flow.
+There is no fixed desktop banner, border or shadow. Only Saved Drafts stays in the
+top-left header and depends on all-business draft presence. Save does not depend
+on existing drafts. The mobile action row/menu remains unchanged.
