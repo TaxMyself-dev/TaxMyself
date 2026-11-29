@@ -12,8 +12,11 @@ artifacts are preserved. Minimal combined verification and final delivery are
 tracked in docs/tasks/active/category-ui-main-integration.md. No deployment or
 database operation is authorized by this source-delivery task.
 Combined verification passed: six isolated component tests and one Angular
-production build (hash 022171d69787d427), plus diff checks. Final push verification
-is recorded in the task; no broad suite or backend build was run.
+production build (hash 022171d69787d427), plus diff checks. Main was fast-forwarded
+and pushed to 1f3c043a; live remote verification matched that merge commit.
+Only main was pushed; the task-specific integration branch remains local.
+This documentation-only follow-up records delivery. No broad suite or backend
+build was run, and existing output artifacts/worktrees are retained.
 
 ## Email history and admin mailbox pulls — local integration 2026-11-28
 

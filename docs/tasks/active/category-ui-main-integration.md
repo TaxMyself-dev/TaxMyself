@@ -34,4 +34,12 @@
   - Complete diff/whitespace check passed. No new Markdown links were added.
   No backend build, database check or broad test suite was needed or run.
 - Documentation synchronized via docs-sync-on-commit; shared manager state and
-  redesign delivery log updated. Status: VERIFIED_READY_TO_PUSH.
+  redesign delivery log updated. Status: PUSHED.
+- Delivery: main fast-forwarded from def9c1cc to merge 1f3c043a; normal
+  `git push origin main` succeeded. A live `ls-remote` verified main at
+  1f3c043a1bb13a1523dfc0a9dd849b0ccef9fcad. Only main was pushed: automatic
+  approval review rejected the unnecessary extra remote integration branch,
+  and its narrower main-only alternative was used. A tool transport timeout
+  was resolved by checking the live remote before retrying the push.
+- This delivery-record follow-up changes documentation only. Both worktrees
+  are retained with their existing untracked output artifacts. No deployment.
