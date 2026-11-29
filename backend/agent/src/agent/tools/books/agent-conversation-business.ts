@@ -500,6 +500,7 @@ export const withConversationBusiness = (
         : single(books.prepareTransactionClassification),
     classifyTransaction: books.classifyTransaction,
     createClient: books.createClient,
+    updateClient: books.updateClient,
     prepareDocumentDraft:
       books.prepareDocumentDraft === undefined
         ? undefined

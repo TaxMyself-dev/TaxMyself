@@ -5,7 +5,7 @@
     "openai": {
       "namespace": {
         "name": "documents",
-        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+        "description": "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
       },
       "deferLoading": true
     },
@@ -35,12 +35,81 @@
     }
   },
   {
+    "name": "updateClient",
+    "description": "Update an existing customer permanently across ALL businesses of the data owner, independently of documents. Identify the customer using listClients; resolve ambiguous matches with the user. Supply clientRowId, only the changed contact fields in changes, and their current values from listClients in expected (use empty string for absent values). Omitted fields are preserved; empty string clears an optional field only when requested. User-provided corrections or permanent contact details belong in the customer record; a one-document delivery address belongs only in the draft. Infer this distinction from context and clarify genuine ambiguity. Never invent details or silently replace conflicting data. The approval card displays the exact patch and prior values before saving. No business required. A conflict requires rereading the customer and renewed approval. Existing drafts and issued documents are not rewritten; use the returned saved details for subsequent draft work. Claim success only after status=updated.",
+    "openai": {
+      "namespace": {
+        "name": "documents",
+        "description": "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+      },
+      "deferLoading": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "clientRowId": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        },
+        "expected": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "id": {
+              "type": "string"
+            },
+            "phone": {
+              "type": "string"
+            },
+            "email": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "clientRowId",
+        "changes",
+        "expected"
+      ],
+      "additionalProperties": false
+    }
+  },
+  {
     "name": "prepareDocumentDraft",
     "description": "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
     "openai": {
       "namespace": {
         "name": "documents",
-        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+        "description": "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
       },
       "deferLoading": true
     },
@@ -234,7 +303,7 @@
     "openai": {
       "namespace": {
         "name": "documents",
-        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+        "description": "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
       },
       "deferLoading": true
     },
@@ -441,7 +510,7 @@
     "openai": {
       "namespace": {
         "name": "documents",
-        "description": "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
+        "description": "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents."
       },
       "deferLoading": true
     },

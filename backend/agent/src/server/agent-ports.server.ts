@@ -137,6 +137,14 @@ export const createKeepInTaxBooks = (): KeepInTaxBooks => {
     };
 
   return {
+    updateClient: read((backend) => {
+      const action = backend.updateClient;
+      if (!action)
+        throw keepInTaxFailure(
+          "DOCUMENTS_UNAVAILABLE: customer update unavailable"
+        );
+      return action;
+    }),
     createClient: read((backend) => {
       const action = backend.createClient;
 

@@ -17,6 +17,7 @@ type AgentToolEffect = "read" | "ui" | "external" | "write" | "approval";
 
 const agentToolEffects = {
   createClient: "approval",
+  updateClient: "approval",
   prepareDocumentDraft: "read",
   saveDocumentDraft: "write",
   readDocumentDraft: "read",

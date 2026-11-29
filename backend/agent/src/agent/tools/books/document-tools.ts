@@ -87,6 +87,39 @@ const draftFields = {
   ).check(Schema.isMaxLength(500)),
 };
 
+const contactPatch = Schema.Struct({
+  name: text,
+  id: text,
+  phone: text,
+  email: text,
+  address: text,
+});
+
+export const updateClientTool = tool({
+  description:
+    "Update an existing customer permanently across ALL businesses of the data owner, independently of documents. Identify the customer using listClients; resolve ambiguous matches with the user. Supply clientRowId, only the changed contact fields in changes, and their current values from listClients in expected (use empty string for absent values). Omitted fields are preserved; empty string clears an optional field only when requested. User-provided corrections or permanent contact details belong in the customer record; a one-document delivery address belongs only in the draft. Infer this distinction from context and clarify genuine ambiguity. Never invent details or silently replace conflicting data. The approval card displays the exact patch and prior values before saving. No business required. A conflict requires rereading the customer and renewed approval. Existing drafts and issued documents are not rewritten; use the returned saved details for subsequent draft work. Claim success only after status=updated.",
+  inputSchema: toStandardSchema(
+    Schema.Struct({
+      clientRowId: Schema.Int,
+      changes: contactPatch,
+      expected: contactPatch,
+    })
+  ),
+  contextSchema: agentToolContextSchema,
+  execute: async (input, { context, toolCallId, abortSignal }) => {
+    const action = context.books.updateClient;
+    if (!action)
+      throw new Error("DOCUMENTS_UNAVAILABLE: customer update unavailable");
+    return await runBooksRead(
+      action({
+        ...input,
+        operationId: agentToolCallKey(context.conversationId, toolCallId),
+      }),
+      abortSignal
+    );
+  },
+});
+
 export const createClientTool = tool({
   description:
     "Save a customer shared by ALL businesses of the data owner, independently of documents. The goal is a useful contact with minimal unnecessary questions. A name is required; Israeli ID/tax number, phone, email and address are optional and must come from the user. A bare creation request needs an identifying detail, not a customer-list read. Focused listClients lookup prevents duplicates once the customer is identifiable. When only a name was supplied, normally offer useful optional details once before presenting approval; an explicit request to save only the name or a previously declined offer needs no further question. Reuse supplied details and never invent or demand optional data. Do not duplicate or overwrite a customer. The existing approval card displays these exact collected details before saving. No business required; claim success only after the saved identity is returned.",

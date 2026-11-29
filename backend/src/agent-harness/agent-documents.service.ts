@@ -37,6 +37,7 @@ export class AgentDocumentsService {
   forUser(user: AgentHarnessUser) {
     return {
       createClient: (input: any) => this.createClient(user, input),
+      updateClient: (input: any) => this.updateClient(user, input),
       prepareDocumentDraft: (input: AgentDraftInput) =>
         this.prepare(user, input),
       saveDocumentDraft: (input: AgentDraftInput) => this.save(user, input),
@@ -152,6 +153,45 @@ export class AgentDocumentsService {
       });
       return { status: 'created', clientRowId: client.clientRowId, ...fields };
     });
+  }
+  async updateClient(user: AgentHarnessUser, input: any) {
+    await this.authorize(user, true);
+    const allowed = ['name', 'id', 'phone', 'email', 'address'];
+    const changes = input.changes;
+    const expected = input.expected;
+    if (!Number.isSafeInteger(input.clientRowId) || input.clientRowId < 1 ||
+        !changes || typeof changes !== 'object' || Array.isArray(changes) ||
+        !expected || typeof expected !== 'object' || Array.isArray(expected) ||
+        !Object.keys(changes).length ||
+        Object.keys(changes).some(k => !allowed.includes(k)) ||
+        Object.keys(expected).some(k => !allowed.includes(k)))
+      throw new BadRequestException('Invalid customer patch');
+    const fields: any = {};
+    for (const k of Object.keys(changes)) {
+      if (typeof changes[k] !== 'string' || changes[k].length > 255 || typeof expected[k] !== 'string')
+        throw new BadRequestException('Invalid customer patch');
+      fields[k] = changes[k].trim();
+    }
+    const dto = plainToInstance(CreateClientDto, { name: 'validation', ...fields });
+    if (('name' in fields && !fields.name) ||
+        (fields.id && !/^\d{9}$/.test(fields.id)) ||
+        (fields.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(fields.email)) ||
+        (await validate(dto)).length)
+      throw new BadRequestException('Invalid customer details');
+    return this.once(user, 'client-update', input.operationId,
+      {clientRowId: input.clientRowId, changes: fields, expected}, async m => {
+        const repo = m.getRepository(Clients);
+        const client = await repo.findOne({where: {userId: user.firebaseId, clientRowId: input.clientRowId}, lock: {mode: 'pessimistic_write'}});
+        if (!client) throw new ForbiddenException('Customer not owned');
+        for (const k of Object.keys(fields))
+          if ((client[k] ?? '') !== expected[k]) throw new ConflictException('Customer changed; reread and request approval again');
+        if (fields.name && fields.name !== client.name && await repo.findOne({where: {userId: user.firebaseId, name: fields.name}}))
+          throw new ConflictException('Customer name already exists');
+        await this.authorize(user, true);
+        Object.assign(client, fields);
+        const saved = await repo.save(client);
+        return {status: 'updated', clientRowId: saved.clientRowId, name: saved.name, id: saved.id, phone: saved.phone, email: saved.email, address: saved.address};
+      });
   }
   async prepare(user: AgentHarnessUser, input: AgentDraftInput) {
     await this.authorize(user, false);

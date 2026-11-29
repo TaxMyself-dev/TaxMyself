@@ -509,6 +509,7 @@ export interface ReportReadinessResult {
 /** The domain one agent request may use, bound to its verified user. */
 export interface AgentDomain {
   createClient?: (input: any) => Promise<any>;
+  updateClient?: (input: any) => Promise<any>;
   prepareDocumentDraft?: (input: any) => Promise<any>;
   saveDocumentDraft?: (input: any) => Promise<any>;
   readDocumentDraft?: (input: any) => Promise<any>;

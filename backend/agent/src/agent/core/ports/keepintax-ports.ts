@@ -618,6 +618,7 @@ export interface ClassificationResult {
 /** Request-bound books reads and optional Phase A classification actions. */
 export interface KeepInTaxBooks {
   createClient?: BooksRead<Record<string, unknown>, Record<string, unknown>>;
+  updateClient?: BooksRead<Record<string, unknown>, Record<string, unknown>>;
   prepareDocumentDraft?: BooksRead<
     Record<string, unknown>,
     Record<string, unknown>

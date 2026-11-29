@@ -297,3 +297,6 @@ The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID 
 ## Chat customers and document drafts
 
 Customers are owner-wide, independent of issuing business. listClients returns business=null and stable clientRowId where available. It bypasses conversation business filling. The deferred documents namespace supports approval-only createClient and draft preparation/read/save; schema and prompt snapshots cover these additions. Actual mutations go through request-bound Nest AgentDocumentsService, fresh access checks, existing customer/draft services and a private transactional replay ledger. The editor opens only a saved draft and performs final issuance/email manually. See ../../docs/features/agent-document-drafts.md.
+
+### Customer contact updates
+updateClient is an intentional KeepInTax extension in the documents namespace, registered alongside createClient. Approval is required; changed fields and expected prior values are bound to the original tool call. The owner-scoped Nest action checks permissions, locks the contact, verifies expected values and commits the partial update with its durable replay receipt. Tool descriptions guide permanent-vs-document-only intent without a conversation state machine.

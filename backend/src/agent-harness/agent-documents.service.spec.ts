@@ -44,6 +44,7 @@ function setup() {
     }),
   };
   const clientRepo: any = {
+    save: jest.fn(async x => x),
     create: (x: any) => x,
     findOne: jest.fn(async ({ where }) => clients.find((r) => match(r, where))),
     insert: jest.fn(async (x) => {
@@ -253,5 +254,37 @@ describe('agent document and customer actions', () => {
       'ACCESS_REVOKED',
     );
     expect(s.rows()).toHaveLength(0);
+  });
+});
+
+describe('customer updates', () => {
+  async function existing() {const s=setup(); await s.service.createClient(user,{name:'Customer',phone:'0521234567',operationId:'create'}); return s;}
+  const patch=()=>({clientRowId:1,changes:{email:'new@example.com'},expected:{email:''},operationId:'update'});
+  it('patches a permanent contact, preserves other fields and replays without applying twice',async()=>{
+    const s=await existing(); const saved=await s.service.updateClient(user,patch());
+    expect(saved).toMatchObject({status:'updated',clientRowId:1,name:'Customer',phone:'0521234567',email:'new@example.com'});
+    expect(await s.service.updateClient(user,patch())).toEqual(saved);
+    expect(s.clientRepo.save).toHaveBeenCalledTimes(1);
+    expect(s.domain.resolveBusiness).not.toHaveBeenCalled();
+    await expect(s.service.updateClient(user,{...patch(),changes:{email:'other@example.com'}})).rejects.toMatchObject({status:409});
+  });
+  it('rejects stale contact values, foreign ownership and duplicate names',async()=>{
+    const s=await existing();
+    await expect(s.service.updateClient(user,{...patch(),expected:{email:'old@example.com'}})).rejects.toMatchObject({status:409});
+    await expect(s.service.updateClient({...user,firebaseId:'other'},patch())).rejects.toMatchObject({status:403});
+    await s.service.createClient(user,{name:'Taken',operationId:'create2'});
+    await expect(s.service.updateClient(user,{clientRowId:1,changes:{name:'Taken'},expected:{name:'Customer'},operationId:'rename'})).rejects.toMatchObject({status:409});
+    expect(s.clientRepo.save).not.toHaveBeenCalled();
+  });
+  it.each([{email:'bad'},{phone:'bad'},{name:''},{userId:'other'},{}])('rejects invalid patch %j',async changes=>{
+    const s=await existing(); await expect(s.service.updateClient(user,{...patch(),changes,expected:Object.fromEntries(Object.keys(changes).map(k=>[k,'']))})).rejects.toMatchObject({status:400});
+    expect(s.clientRepo.save).not.toHaveBeenCalled();
+  });
+  it('allows explicit clearing and requires fresh write access',async()=>{
+    const s=await existing(); await s.service.updateClient(user,{clientRowId:1,changes:{phone:''},expected:{phone:'0521234567'},operationId:'clear'});
+    expect(s.clients()[0].phone).toBe('');
+    await expect(s.service.updateClient({...user,actorFirebaseId:'delegate'},patch())).rejects.toMatchObject({status:403});
+    s.billing.hasModuleAccess.mockResolvedValue(false);
+    await expect(s.service.updateClient(user,patch())).rejects.toMatchObject({status:403});
   });
 });

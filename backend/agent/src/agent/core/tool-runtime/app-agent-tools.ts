@@ -55,6 +55,7 @@ import {
 import { startAutomaticClassificationTool } from "../../tools/books/books-tools";
 import {
   createClientTool,
+  updateClientTool,
   prepareDocumentDraftTool,
   saveDocumentDraftTool,
   readDocumentDraftTool,
@@ -63,6 +64,7 @@ import {
 // Every tool the agent has; stored chat messages are validated against them.
 export const appAgentTools = {
   createClient: createClientTool,
+  updateClient: updateClientTool,
   prepareDocumentDraft: prepareDocumentDraftTool,
   saveDocumentDraft: saveDocumentDraftTool,
   readDocumentDraft: readDocumentDraftTool,

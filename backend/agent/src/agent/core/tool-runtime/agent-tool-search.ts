@@ -22,9 +22,10 @@ const agentToolNamespaces = [
   {
     name: "documents",
     description:
-      "Create a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents.",
+      "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents.",
     tools: [
       "createClient",
+      "updateClient",
       "prepareDocumentDraft",
       "saveDocumentDraft",
       "readDocumentDraft",

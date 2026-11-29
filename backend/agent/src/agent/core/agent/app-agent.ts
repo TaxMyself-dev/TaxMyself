@@ -313,6 +313,7 @@ export const createAppAgent = (request: AppAgentRequest) => {
     // Every tool that declares contextSchema gets the request's context.
     toolsContext: {
       createClient: toolContext,
+      updateClient: toolContext,
       prepareDocumentDraft: toolContext,
       saveDocumentDraft: toolContext,
       readDocumentDraft: toolContext,

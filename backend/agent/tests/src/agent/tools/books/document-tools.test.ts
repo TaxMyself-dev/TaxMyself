@@ -115,3 +115,43 @@ describe("historical payment tool inputs", () => {
     }
   );
 });
+
+describe("customer update tool", () => {
+  it("requires approval and passes the exact patch with a server replay key", async () => {
+    expect(agentToolNeedsApproval("updateClient")).toBe(true);
+    expect(
+      agentChatToolApproval(
+        { toolName: "updateClient", input: {} },
+        {} as never
+      )
+    ).toBe("user-approval");
+    expect(
+      agentChatToolApproval(
+        { toolName: "updateClient", input: {} },
+        {} as never,
+        "follow-up"
+      )
+    ).toMatchObject({ type: "denied" });
+    const update = vi.fn(() =>
+      Effect.succeed({ status: "updated", clientRowId: 4 })
+    );
+    const input = {
+      clientRowId: 4,
+      changes: { email: "new@example.com" },
+      expected: { email: "" },
+    };
+    const execute = appAgentTools.updateClient.execute! as (
+      input: unknown,
+      options: unknown
+    ) => Promise<unknown>;
+    await execute(input, {
+      context: { conversationId: "chat", books: { updateClient: update } },
+      toolCallId: "edit",
+      messages: [],
+    });
+    expect(update).toHaveBeenCalledWith({
+      ...input,
+      operationId: agentToolCallKey("chat", "edit"),
+    });
+  });
+});
