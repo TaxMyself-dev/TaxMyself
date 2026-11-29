@@ -2,6 +2,12 @@
 
 ## Purpose
 
+Automatic document extraction is a host-invoked agent tool exported as
+`analyzeDocument` from the bundle. Edit its versioned instructions under
+`src/agent/tools/documents/document-analysis-instructions.ts`; adjacent schema
+validation enforces currency/VAT consistency. Sorted catalog indices are mapped
+back to server accounting values. See GUIDE.md for activation and measurements.
+
 The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its chat runtime, tool loop and harness, memory, skills, tracking tasks and background monitor, evals and harnessing. A separate strict ESM package (Effect 4, AI SDK 7, TypeScript 6/7, vitest, deepeval), because the Nest backend is CommonJS on TypeScript 5. Read [GUIDE.md](GUIDE.md) first; the template's own guide is [TEMPLATE-GUIDE.md](TEMPLATE-GUIDE.md).
 
 ## Key entities
