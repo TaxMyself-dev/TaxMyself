@@ -659,9 +659,14 @@
   <div class="buttons-container" role="region" aria-label="פעולות המסמך">
     <div class="document-actions">
       @if (!isMobile()) {
-      <button class="draft-action" type="button" (click)="saveDocumentDraft()" [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"><i class="pi pi-save" aria-hidden="true"></i>{{ savingDraft() ? 'שומר...' : 'שמור כטיוטה' }}</button>
+      <app-p-button [buttonText]="savingDraft() ? 'שומר...' : 'שמור כטיוטה'" [icon]="'pi pi-save'"
+        [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+        [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"
+        (onButtonClicked)="saveDocumentDraft()"></app-p-button>
       @if (draftConflict) {
-        <button class="draft-action" type="button" (click)="saveAsSeparateDraft()" [disabled]="documentRequestBusy()">שמור כטיוטה נפרדת</button>
+        <app-p-button [buttonText]="'שמור כטיוטה נפרדת'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="documentRequestBusy()"
+          (onButtonClicked)="saveAsSeparateDraft()"></app-p-button>
       }
       }
       @if (isFileSelected()) {

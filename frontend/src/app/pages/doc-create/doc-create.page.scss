@@ -719,26 +719,16 @@
 :host ::ng-deep .saved-drafts__filters .p-select.auto { width: 100%; min-width: 0; }
 :host ::ng-deep .saved-drafts__filters .p-select-label { min-width: 0; }
 
-// Option 2: document actions on the left, saved drafts and clear on the right.
-.page-wrapper {
-  padding-bottom: calc(150px + env(safe-area-inset-bottom, 0px));
-}
-
+// Desktop actions stay in normal document flow; only mobile has a fixed bar.
 .buttons-container {
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 15;
   box-sizing: border-box;
-  min-height: 82px;
-  padding: 16px 30px calc(16px + env(safe-area-inset-bottom, 0px));
+  width: 100%;
+  padding: 0 0 14px;
   display: flex;
   direction: ltr;
   justify-content: space-between;
   align-items: center;
   gap: 24px;
-  background: white;
-  border-top: 1px solid #ebebeb;
-  box-shadow: 0 -3px 7px rgba(0, 0, 0, 0.08);
 }
 
 .document-actions {
@@ -749,29 +739,15 @@
   gap: 16px;
 }
 
-.draft-action {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 8px 20px;
-  border: 1px solid #ebebeb;
-  border-radius: 30px;
-  background: white;
-  color: #363636;
-  font: inherit;
-  font-size: 16px;
-  white-space: nowrap;
-  cursor: pointer;
-
-  &:enabled:hover { background: #f7f7f7; }
-  &:focus-visible { outline: 2px solid #363636; outline-offset: 3px; }
-  &:disabled { opacity: 0.5; cursor: default; }
-}
-
 @media (max-width: 768px) {
   .buttons-container {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 15;
+    width: auto;
+    background: white;
+    border-top: 1px solid #ebebeb;
+    box-shadow: 0 -3px 7px rgba(0, 0, 0, 0.08);
     flex-direction: row;
     align-items: center;
     min-height: 0;
