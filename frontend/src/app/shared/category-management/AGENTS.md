@@ -23,6 +23,8 @@ Admin-only screen for maintaining the global list of default sub-categories (the
   visibility. It reacts to both picker changes and asynchronously loaded cards.
   Missing/loading/error states are explicit; null values display a dash and
   zero remains zero. Preview fields never enter the sub-category PATCH payload.
+  Each detail uses one full-width row with its label on the right and value
+  on the left, including narrow screens; long text wraps within its column.
 - Export all sub-categories to a 3-sheet Excel workbook (recognized / not-recognized / accountant view) — card name/section/code6111 come straight from the rows; the retired subAccountCode column is gone (D2).
 
 ## Related topics
