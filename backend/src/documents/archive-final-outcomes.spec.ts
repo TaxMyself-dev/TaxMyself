@@ -2,7 +2,7 @@ import { DocumentsService } from './documents.service';
 import { ExtractedDocStatus } from './extracted-document.entity';
 function queryBuilder(rows: any[]) {
   const q: any = {};
-  for (const method of ['where', 'andWhere', 'orderBy', 'addOrderBy'])
+  for (const method of ['innerJoinAndMapOne', 'where', 'andWhere', 'orderBy', 'addOrderBy'])
     q[method] = () => q;
   q.getMany = async () => rows;
   return q;
