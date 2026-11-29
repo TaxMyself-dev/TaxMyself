@@ -1,6 +1,6 @@
 # Agent document analysis
 
-- Status: VERIFIED
+- Status: PUSHED
 - Worktree/branch: eharel-branch-1
 - Base commit: def9c1cc74ad1a9da84e98aab567c47c2039c098
 - Existing unrelated change: docs/architecture/README.md, preserved.
@@ -86,3 +86,14 @@ resolution; retry uses npm ci --legacy-peer-deps without modifying the lockfile.
     dependencies, generated output and unrelated user changes are excluded.
     Topic documentation already matches the implementation. No new Markdown
     links were added in this integration record.
+- Source delivery: main was fast-forwarded and pushed atomically with
+  codex/integration-document-ai at fa36c65e; local main, origin/main and both
+  live remote refs were verified equal. Before delivery the candidate was
+  rebased over main's documentation-only 9f5399aa; backend and frontend trees
+  stayed byte-identical to the tested candidate, so checks were not repeated.
+  Main ports were rechecked immediately before the fast-forward.
+- GitHub reported existing repository dependency advisories during push;
+  no dependency versions changed. This was source delivery only: no production
+  deployment, service restart, provider switch, live extraction or DB access.
+- The original feature worktree remains because it contains the user's
+  unrelated architecture README edit and local environment configuration.
