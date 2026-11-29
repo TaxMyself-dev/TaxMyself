@@ -32,6 +32,11 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 - `profiles/index.ts` — `DEMO_PROFILES` registry plus demo/capability helpers. `isDemoEmail()` remains the general demo detector and nightly-cache exclusion; `canSelfResetDemoEmail()` alone gates the authenticated self-reset endpoint, and `usesSyntheticOpenBanking()` prevents provider sync for fixture-only sources.
 
 ## Main flows
+- Review fixture regression tests also resolve every scenario against the real
+  SYSTEM category and chart definitions, including licensed/exempt banking and
+  documents-only profiles. `עסק/ספקים` requires recognized card 60010; old existing
+  SYSTEM mappings are repaired explicitly with recognized-suppliers-catalog.sql,
+  never by bypassing the fixture validation or rewriting catalog law during seed.
 - `GET /demo-data/profiles` (admin) — list all profiles with existence status and delegated-client info.
 - `POST /demo-data/profiles/:id/seed` (admin) — create Firebase users, DB rows (users, businesses, bills/sources, transaction cache, sync state), delegations for accountant profiles, real documents/expenses (posting journal entries), and optionally Drive folders + sample PDFs.
 - `POST /demo-data/profiles/:id/reset` (admin) — delete a profile's Firebase users and all associated DB rows across most modules.

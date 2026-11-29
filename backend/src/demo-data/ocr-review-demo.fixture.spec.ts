@@ -4,6 +4,8 @@ import { ExtractedDocument, ExtractedDocStatus } from 'src/documents/extracted-d
 import { FullTransactionCache } from 'src/transactions/full-transaction-cache.entity';
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { SubCategory } from 'src/bookkeeping/sub-category.entity';
+import { SYSTEM_SUB_CATEGORIES } from 'src/bookkeeping/catalog.seed';
+import { CHART_ACCOUNTS } from 'src/bookkeeping/chart.seed';
 import { reviewFileName, seedOcrReviewRows, reviewSamplePdf } from './ocr-review-demo.fixture';
 import { expenseReviewSamples } from './expense-review-scenarios';
 import { expenseReviewProfile } from './profiles/expense-review-profile.factory';
@@ -11,10 +13,15 @@ import { expenseReviewProfile } from './profiles/expense-review-profile.factory'
 describe('2026 expense approval fixtures', () => {
   const businessNumber = '123';
   const files = new Map([...expenseReviewSamples(false), ...expenseReviewSamples(true)].map(s => [reviewFileName(businessNumber, s), `file-${s.key}`]));
-  const setup = () => {
+  const setup = (realCatalog = false) => {
     let id = 0;
     return {
       findOneOrFail: jest.fn(async (entity, { where }) => {
+        if (entity === SubCategory && realCatalog) {
+          const seed = SYSTEM_SUB_CATEGORIES.find(s => s.name === where.name && s.category === where.category.name);
+          if (!seed) throw new Error(`Missing catalog pair: ${where.category.name}/${where.name}`);
+          return { id: ++id, isPrivate: !!seed.isPrivate, account: CHART_ACCOUNTS.find(a => a.code === seed.accountCode) ?? null };
+        }
         if (entity === SubCategory) return { id: ++id, isPrivate: where.name === 'סופרמרקט', account: where.name === 'סופרמרקט' ? null : { isActive: true, recognitionType: RecognitionType.RECOGNIZED, vatPercent: 66.67, taxPercent: 45, reductionPercent: 0, isEquipment: false } };
         if (entity === FullTransactionCache) return { id: ++id, userId: where.userId, businessNumber: where.businessNumber, externalTransactionId: `tx-${id}`, billId: 1, paymentIdentifier: 'bank', merchantName: where.merchantName, transactionDate: where.transactionDate, amount: -118, currency: 'ILS' };
         return { id: 1 };
@@ -44,6 +51,16 @@ describe('2026 expense approval fixtures', () => {
     expect(tx.every(t => !t.confirmed)).toBe(true);
     expect(m.update.mock.calls.filter(([entity]) => entity === SlimTransaction)).toHaveLength(banking ? 61 : 0);
     if (!banking) expect(m.findOneOrFail.mock.calls.some(([e]) => e === FullTransactionCache)).toBe(false);
+  });
+
+  it.each<[boolean, BusinessType]>([
+    [true, BusinessType.LICENSED], [true, BusinessType.EXEMPT], [false, BusinessType.LICENSED],
+  ])('seeds all review scenarios using the real SYSTEM catalog; banking=%s, business=%s', async (banking, businessType) => {
+    const m = setup(true);
+    await seedOcrReviewRows(m as unknown as EntityManager,
+      { index: 7, firebaseId: 'demo', hasOpenBanking: banking },
+      { businessNumber, businessType }, files);
+    expect(m.save.mock.calls.some(([entity]) => entity === ExtractedDocument)).toBe(true);
   });
 
   it('seeds exempt businesses with zero VAT recognition', async () => {
