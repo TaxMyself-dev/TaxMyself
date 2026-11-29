@@ -14,7 +14,7 @@ OpenAI input is split into uncached input + cache read; output already includes 
 
 1. Apply `backend/scripts/migrations/2026-11-29_ai_costs.sql` to a reviewed development database first. It uses MySQL 8 JSON_TABLE and CTEs. No schema was applied during implementation.
 2. Set `AI_COST_TRACKING_ENABLED=true` and explicit `AI_COST_ENVIRONMENT=development` (or production/test as appropriate). Do not infer environment from NODE_ENV: local servers also run with NODE_ENV=production. Disabled deployments retain previous AI behavior; the admin report returns 503 rather than fake zero totals.
-3. Add sourced contract/provider prices through admin-only `POST /admin/ai-costs/prices`: `{provider,model,unit,validFrom:"YYYY-MM-DD",usdPerUnit:"0.000001",source}`. Units: input, cache_read, output; documents also cache_write. Example amount illustrates the API only, not a real model price. Immutable keys reject replacement.
+3. Apply `backend/scripts/migrations/2026-11-29_ai_cost_prices.sql` after the schema for the 18 verified Standard/global rates (effective from the verification date, 2026-11-29). Custom contract/provider prices may also be added through admin-only `POST /admin/ai-costs/prices`: `{provider,model,unit,validFrom:"YYYY-MM-DD",usdPerUnit:"0.000001",source}`. Units: input, cache_read, output; documents also cache_write. Example amount illustrates the API only, not a real model price. Immutable keys reject replacement.
 4. Load dated BOI rates using `POST /admin/ai-costs/fx-sync` with `{from,to}`; alternatively use `/fx` with `{date,effectiveDate,ilsPerUsd,source}`. The implementation uses BOI's historical SDMX EXR CSV endpoint, validates USD/ILS and unit multiplier, and only falls back to an earlier published day up to seven days. It does not reuse the existing latest-rate endpoint's unreliable historical lookup. Daily synchronization runs at 20:00 Asia/Jerusalem; source failures preserve missing flags.
 5. Use `POST /admin/ai-costs/reprice` with `{from,to,cursor?}` until nextCursor is null. Each batch is bounded to 500 records, and never repeats paid AI.
 
@@ -44,6 +44,21 @@ Prices and invoice references are entered through the authenticated admin API; t
 
 ## Verification limits
 
-Offline unit tests exercise token normalization, durable start, downstream parse errors, unknown outcomes, admin guard wiring, SQL parameterization, FX parsing/fallback, Soniox reconciliation and dashboard state. Agent tests exercise fake provider transports and streaming. Builds verify Nest/agent/Angular contracts. No live database, schema application, paid AI or shared-app bootstrap is part of these checks. Migration/queries and historical import require an isolated MySQL rehearsal before activation; Docker's engine was unavailable on this machine.
+Offline unit tests exercise token normalization, durable start, downstream parse errors, unknown outcomes, admin guard wiring, SQL parameterization, FX parsing/fallback, Soniox reconciliation and dashboard state. Agent tests exercise fake provider transports and streaming. Builds verify Nest/agent/Angular contracts. The initial implementation checks used no database. The authorized follow-up applies schema only to the disposable test database; no paid AI or shared-app bootstrap is performed. The subsequent price/MySQL follow-up executed the schema, price seed, service queries and historical import on disposable MySQL 8.4.13. See ../tasks/active/ai-cost-prices-mysql.md for exact evidence. Shared development and production databases were not used.
 
 All sections of a report use one REPEATABLE READ snapshot. Feature averages are per service call, and are suppressed when usage/cost/FX is incomplete; they are not advertised as per-recording-plus-answer averages.
+
+## Verified price seed and cache categories (2026-11-29)
+
+USD per million tokens, Standard/global API rates:
+
+| Model | Input | Cache read | Output | Cache write |
+|---|---:|---:|---:|---|
+| GPT-6 Luna | 0.10 | 0.01 | 0.50 | 0.125 (30m), 0.25 (12h) |
+| GPT-6 Luna, input above 272,000 tokens | 0.20 | 0.02 | 0.75 | 0.25 (30m), 0.50 (12h) |
+| GPT-4.1 mini | 0.40 | 0.10 | 1.60 | no separate write tariff in this seed |
+| Claude Sonnet 4.6 | 3.00 | 0.30 | 15.00 | 3.75 (5m), 6.00 (1h) |
+
+Sources: [OpenAI prices](https://developers.openai.com/api/docs/pricing), [Luna](https://developers.openai.com/api/docs/models/gpt-6-luna), [GPT-4.1 mini](https://developers.openai.com/api/docs/models/gpt-4.1-mini), [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing). Seed stores USD per token, exact DECIMAL values, source URLs and verification date. Earlier dates remain unpriced unless a historically verified version is supplied. INSERT IGNORE preserves existing immutable versions; it does not overwrite contract prices.
+
+OpenAI writes are removed from ordinary input and partitioned by reported TTL. Raw SDK usage preserves 30m/12h distinctions. No explicit TTL breakdown uses the application's existing default 30m configuration. Inconsistent usage stays unknown. `_long` quantities select the long-context price keys for Luna. Anthropic one-hour writes are removed from the five-minute bucket. Output totals already include reasoning tokens. Non-Standard, regional endpoints and account-specific discounts are outside this seed; reconcile those against supplier invoices. Soniox continues to use exact provider-reported cost, not the approximate hourly rate.

@@ -113,7 +113,7 @@ export class AutoClassificationModel {
         content?: { type: string; text?: string }[];
       }[];
     };
-    if(report) await report({units:openAiUnits(body.usage),requestId:body.id});
+    if(report) await report({units:openAiUnits(body.usage,false,KEEPINTAX_AGENT_MODEL_ID),requestId:body.id});
     const messages =
       body.output?.filter((item) => item.type === 'message') ?? [];
     if (

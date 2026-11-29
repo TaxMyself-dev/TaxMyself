@@ -6,6 +6,7 @@ import { wrapLanguageModel } from "ai";
 import { currentAgentDomain } from "@/server/runtime/agent-request-context";
 
 import type { AiCostCall } from "../../../../../src/ai-costs/ai-costs.contract";
+import { openAiUnits } from "../../../../../src/ai-costs/ai-costs.units";
 
 // KeepInTax extension: measure at the transport boundary, including SDK retries.
 /**
@@ -16,20 +17,20 @@ import type { AiCostCall } from "../../../../../src/ai-costs/ai-costs.contract";
 export const costUnits = (
   usage: LanguageModelV4Usage
 ): Record<string, number> | undefined => {
-  const input = usage.inputTokens.total;
-  const output = usage.outputTokens.total;
-  const cached = usage.inputTokens.cacheRead ?? 0;
+  const { raw } = usage;
 
-  if (
-    input === undefined ||
-    output === undefined ||
-    ![input, output, cached].every((v) => Number.isSafeInteger(v) && v >= 0) ||
-    cached > input
-  ) {
-    return undefined;
-  }
-
-  return { input: input - cached, cache_read: cached, output };
+  return openAiUnits(
+    raw ?? {
+      input_tokens: usage.inputTokens.total,
+      output_tokens: usage.outputTokens.total,
+      input_tokens_details: {
+        cached_tokens: usage.inputTokens.cacheRead,
+        cache_write_tokens: usage.inputTokens.cacheWrite,
+      },
+    },
+    false,
+    "gpt-6-luna"
+  );
 };
 
 /**

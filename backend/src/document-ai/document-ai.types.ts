@@ -20,6 +20,7 @@ export interface AnalysisUsage {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  cacheWrite1h?: number;
 }
 export interface ProviderCapacitySnapshot {
   requestsRemaining?: number;

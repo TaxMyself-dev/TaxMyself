@@ -371,7 +371,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
               let usage;
               input.onCostUsage=value=>{usage=value;};
               try {outcome=await provider.analyze(input,job.model);usage=outcome.usage||usage;}
-              finally {await this.costs.settle(owner,{...event,status:usage?'completed':'unknown',units:usage?{input:usage.input,output:usage.output,cache_read:usage.cacheRead||0,cache_write:usage.cacheWrite||0}:undefined});}
+              finally {await this.costs.settle(owner,{...event,status:usage?'completed':'unknown',units:usage?{input:usage.input,output:usage.output,cache_read:usage.cacheRead||0,cache_write:(usage.cacheWrite||0)-(usage.cacheWrite1h||0),...(usage.cacheWrite1h?{cache_write_1h:usage.cacheWrite1h}:{})}:undefined});}
             } else outcome = await provider.analyze(input, job.model);
           } catch (error) {
             if (error instanceof ProviderRejectedError) {

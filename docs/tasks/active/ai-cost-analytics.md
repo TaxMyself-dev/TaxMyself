@@ -1,6 +1,6 @@
 # AI cost analytics
 
-- Status: LOCAL_IMPLEMENTED — database rehearsal/activation pending
+- Status: LOCAL_IMPLEMENTED — isolated MySQL verified in follow-up; deployment activation pending
 - Branch: codex/ai-cost-analytics
 - Worktree: dedicated feature checkout, retained for review
 - Base: f3eca62f099465a1814ed4bbc0936ff2cffc3bb5 (verified clean local main)

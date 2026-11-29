@@ -116,4 +116,30 @@ describe("model cost capture", () => {
       "completed",
     ]);
   });
+
+  it("preserves provider cache-write lifetimes", () => {
+    expect(
+      costUnits({
+        ...usage,
+        raw: {
+          input_tokens: 100,
+          output_tokens: 30,
+          input_tokens_details: {
+            cached_tokens: 20,
+            cache_write_tokens: 30,
+            cache_write_tokens_details: {
+              ttl_30m_tokens: 10,
+              ttl_12h_tokens: 20,
+            },
+          },
+        },
+      })
+    ).toStrictEqual({
+      input: 50,
+      cache_read: 20,
+      output: 30,
+      cache_write_30m: 10,
+      cache_write_12h: 20,
+    });
+  });
 });
