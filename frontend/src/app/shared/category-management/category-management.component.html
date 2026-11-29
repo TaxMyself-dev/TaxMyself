@@ -8,9 +8,9 @@
       <p class="table-title">תתי קטגוריות</p>
       <div class="table-header-actions">
         <app-p-button [icon]="'pi pi-plus'" [buttonText]="'הוספת תת קטגוריה'" [buttonSize]="buttonSize.SMALL"
-          (onButtonClicked)="openAddSubCategory()"></app-p-button>
+          [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="openAddSubCategory()"></app-p-button>
         <app-p-button [icon]="'pi pi-file-excel'" [buttonText]="'ייצוא לאקסל'" [buttonSize]="buttonSize.SMALL"
-          [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
+          [buttonColor]="ButtonColor.BLACK" [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
       </div>
     </div>
 
@@ -115,8 +115,8 @@
     <p class="law-edit-note">בחירת כרטיס מפנה את תת-הקטגוריה אליו ישירות (סוג הדוח — רווח והפסד / שנתי / טכני — נקבע לפי הכרטיס הנבחר). לעריכת הכרטיס עצמו (אחוזים / הכרה / שם / סוג דוח) יש להשתמש במסך "כרטיסים".</p>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeEditDialog()"></app-p-button>
-    <app-p-button [buttonText]="'עדכון'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="confirmAndSaveEdit()"></app-p-button>
+    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="closeEditDialog()"></app-p-button>
+    <app-p-button [buttonText]="'עדכון'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="confirmAndSaveEdit()"></app-p-button>
   </ng-template>
 </p-dialog>
 
@@ -167,9 +167,9 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeAddDialog()"></app-p-button>
-    <app-p-button [buttonText]="'הוסף'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="saveAddSubCategory()"></app-p-button>
+    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="closeAddDialog()"></app-p-button>
+    <app-p-button [buttonText]="'הוסף'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="saveAddSubCategory()"></app-p-button>
   </ng-template>
 </p-dialog>
 
-<p-confirmDialog></p-confirmDialog>
+<p-confirmDialog acceptButtonStyleClass="black" rejectButtonStyleClass="black"></p-confirmDialog>
