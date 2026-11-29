@@ -11,7 +11,7 @@
   stderr/stdout separation and child cancellation. No additional cloud queries.
   Bounded local timing history bootstraps completed known stages from recent logs.
   Frontend preview emits CLI progress instead of JSON; exact-site preview URL only.
-- Status: READY_FOR_MAIN_APPROVAL.
+- Status: VERIFIED_FOR_AUTHORIZED_MAIN_INTEGRATION.
 - Verification: powershell.exe and pwsh.exe -NoProfile -File
   scripts/tests/deploy.Tests.ps1 passed, including progress/cache/rollback/auth fixtures.
   powershell.exe -NoProfile -File scripts/tests/deploy-progress-demo.ps1 passed (offline).
@@ -27,4 +27,11 @@
 - Impact: no schema/accounting changes or production operations; no new credentials,
   cloud permissions or API calls. CLI text format may change; unknown phases remain
   unknown while authoritative native exit/readiness/smoke checks still apply.
-- No main integration or push. Worktree retained pending explicit integration approval.
+- Owner explicitly authorized local main integration. Remote main push is not authorized.
+- Integration candidate: main bf6908fd merged without conflicts into feature 5a45a97c.
+  Both powershell.exe and pwsh.exe -NoProfile -File scripts/tests/deploy.Tests.ps1
+  passed on that combined executable tree. This final task-state edit is documentation only.
+- Required main local configuration verified before integration: frontend 4200,
+  backend .env PORT=3000, API http://localhost:3000/, no process PORT override.
+  No active deployment was found. Completed worktree will be removed after fast-forward,
+  with its ignored environment privately backed up and hash-verified.
