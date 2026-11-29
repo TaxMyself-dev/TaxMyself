@@ -261,3 +261,5 @@ powershell.exe -NoProfile -File scripts/tests/deploy-progress-demo.ps1
 
 The demo explicitly labels its statuses and timing history as simulated. This
 change applies to scripts/deploy (production); scripts/deploy-test is unchanged.
+
+After all live smoke checks pass, backend releases enable 100% automatic latest-revision traffic. Before and after switching, latest-created and latest-ready must match the tested candidate. The script then verifies the effective revision and latest policy. A mismatch fails the release and triggers exact-revision rollback. Frontend-only releases do not change backend traffic. Later console environment edits can take effect without a separate traffic change.

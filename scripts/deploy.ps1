@@ -399,7 +399,7 @@ function Get-NextReleaseSequence([string[]]$RevisionNames) {
   return (($numbers | Measure-Object -Maximum).Maximum + 1)
 }
 
-function Assert-BackendTraffic([string]$ExpectedRevision) {
+function Assert-BackendTraffic([string]$ExpectedRevision, [switch]$RequireLatest, [switch]$RequireLatestCandidate) {
   $json = Invoke-NativeCapture $script:GcloudCommand @(
     'run', 'services', 'describe', $BackendService,
     "--project=$Project",
@@ -407,6 +407,19 @@ function Assert-BackendTraffic([string]$ExpectedRevision) {
     '--format=json'
   )
   $state = $json | ConvertFrom-Json
+  if ($RequireLatest -or $RequireLatestCandidate) {
+    if ((Get-OptionalProperty $state.status 'latestCreatedRevisionName') -ne $ExpectedRevision -or
+        (Get-OptionalProperty $state.status 'latestReadyRevisionName') -ne $ExpectedRevision) {
+      throw 'Latest backend revision differs from the tested candidate; refusing automatic latest traffic'
+    }
+  }
+  if ($RequireLatest) {
+    $targets = @($state.spec.traffic | Where-Object { (Get-TrafficPercent $_) -gt 0 })
+    if ($targets.Count -ne 1 -or (Get-TrafficPercent $targets[0]) -ne 100 -or
+        (Get-OptionalProperty $targets[0] 'latestRevision') -ne $true) {
+      throw 'Backend traffic does not follow the latest revision at 100%'
+    }
+  }
   $active = @($state.status.traffic | Where-Object { (Get-TrafficPercent $_) -gt 0 })
   if ($active.Count -ne 1 -or
       (Get-TrafficPercent $active[0]) -ne 100 -or
@@ -645,6 +658,7 @@ try {
       $plannedStages.Add('Promote the exact tested preview version to Firebase live')
     }
     $plannedStages.Add('Run the full production signup/login/cleanup smoke suite')
+    if ($deployBackend) { $plannedStages.Add('Follow latest only after smoke succeeds and latest still matches the tested candidate') }
     $plannedStages | ForEach-Object { Write-ReleaseLog "  - $_" }
     Write-ReleaseLog "Target: $Target"
     Write-ReleaseLog "Local tests: $(if ($SkipLocalTests) { 'skipped; builds and production gates remain required' } else { 'required' })"
@@ -943,6 +957,19 @@ try {
       $env:SMOKE_STATE_PATH = $previousSmokeState
     }
   }
+
+  # Keep the tested candidate pinned until all live smoke checks pass.
+  if ($deployBackend) { Invoke-Stage 'Follow latest backend revision after successful smoke' {
+    Assert-BackendTraffic $script:CandidateRevision -RequireLatestCandidate
+    Invoke-Native $script:GcloudCommand @(
+      'run', 'services', 'update-traffic', $BackendService,
+      '--to-latest',
+      "--project=$Project",
+      "--region=$Region",
+      '--quiet'
+    )
+    Assert-BackendTraffic $script:CandidateRevision -RequireLatest
+  } }
 
   Write-ReleaseStatus 'SUCCESS' "Production release $($script:ReleaseId) completed" Green
   Write-ReleaseLog ($script:StageResults | Format-Table -AutoSize | Out-String -Width 4096)

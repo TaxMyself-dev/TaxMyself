@@ -46,8 +46,10 @@ and promotion, live compatibility smoke, and frontend rollback.
   readiness, browser smoke, full live signup/login/cleanup smoke, or rollback.
 - Never deploy a dirty tree, a branch other than `main`, or a commit different
   from `origin/main`.
-- Never use `LATEST` for traffic promotion or mutable image tags for smoke
-  jobs; bind both to the exact candidate revision/image.
+- Promote and smoke-test the exact candidate revision/image. After all live smoke
+  checks pass, switch to latest only if latest-created and latest-ready still
+  equal that candidate; verify 100% latest traffic resolves to it. Failures use
+  exact-revision rollback. Never use mutable image tags for smoke jobs.
 - Do not run schema migrations, cutover SQL, or production-data maintenance.
 - Never print or persist production environment values or credentials.
 - Deployment authentication comes only from existing gcloud, Firebase CLI,

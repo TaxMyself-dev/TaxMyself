@@ -3,9 +3,9 @@ $script:ReleaseProgress = $null
 function Get-ReleaseProgressPlan([string]$Target) {
   $backend = @('Backend dependencies, tests, and production build','Create clean backend source snapshot','Deploy backend candidate with zero traffic','Candidate backend readiness','Configure private smoke jobs from candidate image','Promote exact backend revision to 100% traffic')
   $frontend = @('Frontend dependencies and production build','Deploy Firebase frontend preview','Read-only browser smoke against frontend preview','Back up current Firebase live release','Promote tested Firebase preview to live')
-  $order = @($backend[0],$frontend[0],'Smoke dependencies and local configuration tests') + $backend[1..5] + $frontend[1..4] + @('Full production signup, login, and cleanup smoke')
+  $order = @($backend[0],$frontend[0],'Smoke dependencies and local configuration tests') + $backend[1..5] + $frontend[1..4] + @('Full production signup, login, and cleanup smoke','Follow latest backend revision after successful smoke')
   foreach ($name in $order) {
-    $component = if ($name -in $backend) { 'Backend' } elseif ($name -in $frontend) { 'Frontend' } else { 'Shared' }
+    $component = if ($name -eq 'Follow latest backend revision after successful smoke') { 'Backend' } elseif ($name -in $backend) { 'Backend' } elseif ($name -in $frontend) { 'Frontend' } else { 'Shared' }
     if (($Target -eq 'Backend' -and $component -eq 'Frontend') -or ($Target -eq 'Frontend' -and $component -eq 'Backend')) { continue }
     [pscustomobject]@{ name=$name; component=$component }
   }
@@ -94,7 +94,7 @@ function Get-ReleaseProgressView([datetime]$Now = [datetime]::UtcNow) {
         if ($belongs) { $componentRemaining += [math]::Max(0,$estimate-$stageElapsed); $activeElapsed += $stageElapsed }
       } else { $remaining += $estimate; if ($belongs) { $componentRemaining += $estimate } }
     }
-    $done=$p.complete.ContainsKey('Full production signup, login, and cleanup smoke')
+    $done=$p.complete.ContainsKey($p.plan[$p.plan.Count-1].name)
     $percent=if ($done) {100} elseif ($known -and $total -gt 0) {[int][math]::Min(99,100*($total-$componentRemaining)/$total)} else {-1}
     $eta=if ($done) {'Complete'} elseif ($overrun) {'ETA unavailable: longer than recent runs'} elseif (!$known) {'ETA unavailable: learning timings'} else { 'Estimated remaining: ~{0}-{1} min' -f [math]::Max(1,[math]::Floor($remaining*0.8/60)),[math]::Max(1,[math]::Ceiling($remaining*1.3/60)) }
     $status=if ($p.index -ge 0 -and $p.plan[$p.index].component -notin @($component,'Shared')) { 'Waiting for '+$p.plan[$p.index].component } elseif ($p.index -ge 0) {$p.status} else {'Waiting / recovery'}
