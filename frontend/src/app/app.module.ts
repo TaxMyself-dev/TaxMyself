@@ -15,6 +15,7 @@ import { AngularFireDatabaseModule } from '@angular/fire/compat/database';
 import { HTTP_INTERCEPTORS, provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
 import { NgArrayPipesModule } from 'ngx-pipes';
 import { SharedModule } from './shared/shared.module';
+import { TransactionCacheInterceptor } from './interceptors/transaction-cache.interceptor';
 import { AuthInterceptor } from './interceptors/auth.interceptor';
 import { NgxEchartsModule } from 'ngx-echarts';
 // PrimeNG
@@ -69,6 +70,7 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },
     { provide: HTTP_INTERCEPTORS, useClass: AuthErrorInterceptor, multi: true },
+    { provide: HTTP_INTERCEPTORS, useClass: TransactionCacheInterceptor, multi: true },
 
     provideHttpClient(withInterceptorsFromDi()),
     MessageService,

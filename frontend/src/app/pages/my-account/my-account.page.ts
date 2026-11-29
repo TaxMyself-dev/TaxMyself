@@ -11,7 +11,7 @@ import { AvatarModule } from 'primeng/avatar';
 import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, EMPTY, finalize, map, Observable, of, Subject, take, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Observable, of, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -1323,6 +1323,7 @@ export class MyAccountPage implements OnInit {
     this.transToClassify = this.transactionService
       .getTransToClassify()
       .pipe(
+        tap(() => this.isLoadingDataTable.set(false)),
         catchError(err => {
           console.error('Error in getTransToClassify:', err);
           return EMPTY;
