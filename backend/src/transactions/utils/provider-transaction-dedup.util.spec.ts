@@ -17,6 +17,39 @@ const tx = (overrides: Partial<NormalizedTransaction>): NormalizedTransaction =>
 });
 
 describe('dedupeProviderTransactions', () => {
+  it.each([
+    { providerDedupDate: new Date('2026-11-02Z') },
+    { amount: -151.03 },
+    { amount: 151.02 },
+    { currency: 'USD' },
+    { merchantName: 'Another merchant' },
+    { providerOriginalId: 'another-original' },
+    { providerDedupDate: null },
+    { providerDedupDate: new Date('invalid') },
+    { merchantName: '' },
+    { currency: null },
+  ])('keeps rows whose required comparison differs or is missing: %o', (change) => {
+    const first = tx({ providerOriginalId: 'same', providerDedupDate: new Date('2026-10-02Z') });
+    const second = { ...first, externalTransactionId: 'second', ...change };
+    const result = dedupeProviderTransactions([first, second]);
+    expect(result.transactions).toHaveLength(2);
+    expect(result.duplicateCount).toBe(0);
+    expect(result.duplicateGroups).toEqual([]);
+  });
+
+  it('retains installments with the same purchase date and matches only the same charge day', () => {
+    const base = tx({ providerOriginalId: 'installment-purchase' });
+    const result = dedupeProviderTransactions([
+      { ...base, externalTransactionId: 'october', providerDedupDate: new Date('2026-10-15Z') },
+      { ...base, externalTransactionId: 'november', providerDedupDate: new Date('2026-11-15Z') },
+      { ...base, externalTransactionId: 'october-copy', providerEntryReference: 'enriched',
+        providerDedupDate: new Date('2026-10-15T12:00:00Z') },
+    ]);
+    expect(result.transactions.map(row => row.externalTransactionId)).toEqual(['october', 'november']);
+    expect(result.duplicateCount).toBe(1);
+    expect(result.duplicateGroups).toHaveLength(1);
+  });
+
   it('collapses Feezback V2 variants by source + ASPSP id and keeps the V1-compatible id', () => {
     const result = dedupeProviderTransactions([
       tx({
