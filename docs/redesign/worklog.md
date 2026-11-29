@@ -2770,3 +2770,16 @@ catalog mappings remain unchanged. Earlier authorized DEV repair affected one
 SYSTEM mapping; this integration performed no database or production operations.
 Diagram files and main outputs/ remain excluded. Full evidence is recorded in
 docs/tasks/active/recognized-suppliers-catalog.md and realistic-expense-review-demo.md.
+
+### Category/card admin UI source delivery — 2026-11-29
+
+Elazar approved main integration and push with minimum checks. Five commits
+through 6e80ed4d add RTL header alignment, separate tax/depreciation columns,
+black dialog actions and read-only selected-card details with label/value rows.
+Combined with current local/remote main def9c1cc without conflicts; the changed
+component files remain byte-identical to the previously tested feature tip.
+Six focused frontend tests and one production build passed (022171d69787d427).
+Prior desktop/mobile layout evidence was reused. Main startup verified as
+4200/3000 with http://localhost:3000/ and no main overrides. No backend, schema,
+data, accounting-law or production changes. Existing untracked output artifacts
+are preserved. Delivery verification: docs/tasks/active/category-ui-main-integration.md.

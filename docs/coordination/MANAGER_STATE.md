@@ -1,5 +1,20 @@
 # Primary manager state
 
+## Category UI source delivery — 2026-11-29
+
+Elazar explicitly approved integration and push with minimum checks. Candidate
+codex/integration-category-ui combines current local/remote main def9c1cc with
+five reviewed category/card UI commits through 6e80ed4d without conflicts.
+Selected-card details remain read-only; accounting data and APIs are unchanged.
+Main local startup configuration verified as 4200/3000 and
+http://localhost:3000/, with no main port override. Existing untracked output
+artifacts are preserved. Minimal combined verification and final delivery are
+tracked in docs/tasks/active/category-ui-main-integration.md. No deployment or
+database operation is authorized by this source-delivery task.
+Combined verification passed: six isolated component tests and one Angular
+production build (hash 022171d69787d427), plus diff checks. Final push verification
+is recorded in the task; no broad suite or backend build was run.
+
 ## Email history and admin mailbox pulls — local integration 2026-11-28
 
 Elazar explicitly approved local main integration with no GitHub push. Clean main
