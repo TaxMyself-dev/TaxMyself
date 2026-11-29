@@ -1,0 +1,111 @@
+# Onboarding popup UI
+
+- Status: WORKER_COMPLETE
+- Task manager: Codex
+- Worktree: C:/Users/user/Keepintax/TaxMyself-onboarding-popup
+- Branch: codex/onboarding-popup
+- Base commit: def9c1cc74ad1a9da84e98aab567c47c2039c098 (verified origin/main)
+
+## Business outcome
+
+Reproduce the inspected Hebrew Figma Make onboarding flow inside one independent
+popup, separate from ordinary chat.
+
+## Acceptance criteria
+
+- Conversation, seven guided fields plus narrative, skips and progress live in the modal.
+- Summary generation, editing, explicit save, revisit and resume stay in this flow.
+- Reuse existing controls and owner/business onboarding transport and storage.
+- Focused frontend/backend tests, production Angular and Nest builds, visual review.
+- No main integration or remote push without Elazar's separate approval.
+
+## Scope and constraints
+
+Frontend onboarding presentation and a version-checked approved-summary endpoint.
+No schema/accounting/production changes; unchanged owner-only permissions.
+Existing environment was copied privately and verified ignored; no secrets tracked.
+Independent npm installs in frontend and backend; no shared dependencies.
+
+## Verification
+
+Completed implementation and automated verification. See docs/features/onboarding-popup.md for the storage and
+UI contract. Live model/MySQL end-to-end has not been run.
+
+### Focused frontend checks
+
+Command (frontend):
+
+```powershell
+npm test -- --watch=false --browsers=ChromeHeadless --include=src/app/pages/agent-onboarding/onboarding-popup.spec.ts --include=src/app/pages/agent-onboarding/onboarding.page.spec.ts --ts-config=tsconfig.onboarding-popup-spec.json
+```
+
+Final behavior run: 13 passed, zero failed, ChromeHeadless 158. This includes
+modal containment, steps/skips, draft preservation, summary edit/save/reopen,
+409 handling and retaining an unsaved summary while refreshing versions.
+Only a trailing-whitespace cleanup followed this passing run.
+
+### Focused backend checks
+
+Command (backend):
+
+```powershell
+npm test -- --runInBand --runTestsByPath src/agent-onboarding/onboarding.summary.spec.ts src/agent-onboarding/onboarding.service.spec.ts
+```
+
+16 passed across two suites; zero failed. Service inputs have not changed since
+that passing run. The tests use isolated database doubles, not a live database.
+
+### Builds
+
+Commands: frontend `npm run build -- --configuration production`; backend
+`npm run build`. Initial backend build passed. Final frontend/backend results
+are recorded below when complete. An earlier Angular build failed on conditional
+alias syntax and was corrected; intermediate builds were cancelled while visual
+fixes were consolidated. Do not count those as successful final builds.
+
+### Visual review
+
+Rendered the actual Angular component with isolated fixture data and existing
+PrimeNG/theme/shared controls. Reviewed conversation and summary at desktop
+1280x720 and mobile 390x844. Fixed RTL header direction, counter bidi order,
+send-button size and mobile action overflow. Final mobile conversation and
+summary fit within the modal with vertical scrolling. Temporary preview files
+and its server were removed/stopped; no preview or mock adapter is committed.
+The preview retained a DOM copy after Angular test teardown for screenshot review;
+this is visual evidence, not an end-to-end server/model verification.
+
+### Scope, skips and diagnostics
+
+- No migration, accounting-table changes, production execution or entitlement changes.
+- No main integration, push or deployment. Keep this feature worktree for review.
+- Live MySQL/model flow and signed-in full-application end-to-end checks were not run.
+- Dependencies were installed independently: frontend about six minutes, backend
+  about four minutes. Frontend npm emitted its existing Node engine warning
+  (package requests Node 20; this host runs Node 24.13.0).
+- Fixture diagnostics initially found missing test authentication setup and an
+  unmocked lifecycle request. Both were corrected without weakening assertions.
+- `git diff --cached --check` passed after removing trailing whitespace.
+- Documentation adds no Markdown links requiring target verification.
+
+### Final production UI build
+
+PASS, exit 0: `npm run build -- --configuration production` on the final UI
+source. Build hash `307ccd41be0d5b29`, 2026-11-29 15:24:57 Asia/Jerusalem,
+398258 ms. Initial bundle 3.17 MB (warning threshold 2 MB, error threshold 5 MB).
+Other warnings concern unchanged style budgets, CommonJS dependencies and an
+unused settings import. No budget/configuration thresholds were weakened.
+
+### Final backend build and delivery
+
+PASS, exit 0: backend `npm run build` on the final controller/service source.
+Final checks reuse the 16 passing backend service tests because their inputs
+were unchanged. This is a combined set of focused checks, not a repository-wide
+suite or live database/model run. No passing evidence is claimed for the
+cancelled/intermediate builds or temporary preview runner disconnects caused by
+manual navigation during visual inspection.
+
+Implementation, focused checks, required builds, documentation and review are
+complete. Local main integration and any remote publication remain unapproved.
+Feature worktree and branch are retained for review. Reopen the UI via the
+existing /agent/onboarding route (optional businessNumber deep link) when running
+this feature checkout with its own frontend/backend ports and ordinary login.
