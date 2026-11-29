@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $repo 'scripts/deploy-build-cache.ps1')
+. (Join-Path $repo 'scripts/deploy-progress.ps1')
 function Assert-CacheTest([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 function Write-ReleaseLog { param($Record) }
 function Write-ReleaseStatus { param($State, $Message, $Color) }

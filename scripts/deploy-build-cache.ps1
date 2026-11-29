@@ -166,6 +166,7 @@ function Install-LockedDependencies([string]$Kind) {
       if ($manifestHash -and $manifestHash -eq $record.manifestHash -and
           (Get-FileHash -LiteralPath $lock -Algorithm SHA256).Hash -eq $record.lockHash) {
         $null = Invoke-NativeCapture $script:NpmCommand @('ls', '--all', '--parseable')
+        if (Get-Command Set-ReleaseProgressMode -ErrorAction SilentlyContinue) { Set-ReleaseProgressMode 'dependencies' }
         Write-Host "REUSE: $Kind locked dependencies are already installed and valid."
         return
       }

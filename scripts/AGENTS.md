@@ -150,3 +150,19 @@ fixed private cleanup job and boolean completion before invoking any job. No
 state or completed cleanup means no extra cleanup operation. Report cleanup
 failure separately and retain the original failed deployment exit status/reason.
 Do not use a remembered run from another release or guess a user by email alone.
+
+## Production progress telemetry
+
+- deploy-progress.ps1 owns display-only timing history, two progress bars and the
+  responsive native-command runner. Stage authorization, success, exit codes,
+  interactive auth, readiness, smoke, exact revisions and rollback stay authoritative.
+- Cloud status is derived only from allowlisted gcloud/Firebase CLI phases; silence
+  means waiting for a report. Percent/ETA are labelled estimates, never cloud facts.
+- Keep native stdout capture separate from stderr, preserve safe SMOKE FATAL errors,
+  and terminate only the runner's own child on cancellation. Never background an
+  untracked deployment or concatenate command arguments into a shell command.
+- History is bounded, ignored and non-secret, scoped by target/test/cache mode.
+  Failed stages are not samples; missing/corrupt history gives unknown ETA. Telemetry
+  failures must not replace a deployment failure or change rollback decisions.
+- The offline progress tests and terminal demo use only fixtures/child processes.
+  No real deployment, credential prompt or cloud write is permitted in them.

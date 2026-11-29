@@ -226,3 +226,38 @@ Cleanup waits for the shared Drive lock in at most four 30-second attempts
 lock timeout results are retried; SQL errors and invalid results fail closed.
 The existing five-minute cleanup job timeout and rollback fallback remain.
 This bounds transient provisioning contention without skipping identity checks.
+## Deployment progress
+
+The production deploy command shows separate Backend and Frontend progress bars
+from local verification through the final shared signup/login/cleanup gate.
+Elapsed time is wall time since build verification started. Both components share
+that final gate, so their final ETA includes intervening work on the other component.
+Percentages describe estimated component/shared work, not Google-reported completion.
+The existing START/COMPLETE/FAILED lines remain the durable completion evidence.
+
+Cloud phases come only from allowlisted status messages emitted by the running
+Cloud Run and Firebase CLIs. Examples include container build, revision creation,
+file upload completion and Hosting release. This does not add background cloud API
+requests or select a different deployment's build. While the CLI is silent, the
+elapsed clock continues and the status says it is waiting for a cloud report.
+No raw application output, credentials or arbitrary CLI text enter the bars.
+Firebase preview deployment uses human progress output; the smoke URL must match
+the configured site's preview hostname, never its live hostname.
+
+Remaining time is explicitly estimated from the median of up to seven successful
+stage samples for the same target, local-test policy and fresh/dependency-reuse/
+complete-reuse mode. First use imports completed stages from at most twelve recent
+local release logs. Missing history shows an indeterminate bar/unknown ETA; an
+ongoing stage exceeding its median says it is taking longer rather than promising
+zero time remaining. Failed stages are never successful timing samples. Bounded
+non-secret history is stored in ignored deployment-logs/progress-history.json.
+Unreadable history or display failures cannot authorize, fail or resume a release.
+
+To preview the terminal UI without authentication, app builds or any cloud command:
+
+```powershell
+powershell.exe -NoProfile -File scripts/tests/deploy-progress-demo.ps1
+```
+
+The demo explicitly labels its statuses and timing history as simulated. This
+change applies to scripts/deploy (production); scripts/deploy-test is unchanged.

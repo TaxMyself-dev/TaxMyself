@@ -58,6 +58,9 @@ function Get-NamedFunctionTextInvoker([string]$ScriptPath, [string[]]$FunctionNa
   )
 }
 
+& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'deploy-progress.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Deployment progress regression tests failed' }
+
 $cacheTests = Join-Path $PSScriptRoot 'deploy-build-cache.Tests.ps1'
 & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $cacheTests
 if ($LASTEXITCODE -ne 0) { throw 'Build reuse regression tests failed' }
