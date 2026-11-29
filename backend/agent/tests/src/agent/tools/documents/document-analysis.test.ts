@@ -1,0 +1,168 @@
+import { MockLanguageModelV4 } from "ai/test";
+import { Schema } from "effect";
+import { describe, expect, it } from "vitest";
+
+import { analyzeDocument } from "../../../../../src/agent/tools/documents/analyze-document";
+import {
+  documentAnalysisSchema,
+  validateDocumentAnalysis,
+} from "../../../../../src/agent/tools/documents/document-analysis-schema";
+import type { DocumentAnalysis } from "../../../../../src/agent/tools/documents/document-analysis-schema";
+
+const row = {
+  document_type: "invoice" as const,
+  supplier: "Example",
+  supplier_id: null,
+  recipient_name: null,
+  recipient_tax_id: null,
+  recipient_address: null,
+  recipient_email: null,
+  recipient_phone: null,
+  recipient_identity_evidence: null,
+  date: "2026-11-29",
+  invoice_number: "123",
+  allocation_number: null,
+  amount: 168,
+  vat: 18,
+  amount_before_vat: 150,
+  vat_taxable_base: 100,
+  vat_exempt_amount: 50,
+  currency: "USD",
+  catalog_index: 0,
+  description: "Supplies",
+};
+
+const result = (changes = {}) => ({
+  decision: "accounting" as const,
+  invoices: [{ ...row, ...changes }],
+});
+
+const input = {
+  bytes: new Uint8Array([1]),
+  mimeType: "image/png",
+  gmailPolicy: false,
+  estimatedOutput: 4096,
+  catalog: [
+    {
+      categoryName: "Office",
+      subCategoryName: "Supplies",
+      taxPercent: 80,
+      vatPercent: 50,
+      isEquipment: false,
+    },
+  ],
+};
+
+const modelFor = (output: DocumentAnalysis) =>
+  new MockLanguageModelV4({
+    doGenerate: {
+      content: [{ type: "text", text: JSON.stringify(output) }],
+      finishReason: { unified: "stop", raw: "stop" },
+      usage: {
+        inputTokens: {
+          total: 600,
+          noCache: 500,
+          cacheRead: 100,
+          cacheWrite: 0,
+        },
+        outputTokens: { total: 80, text: 80, reasoning: 0 },
+      },
+      warnings: [],
+    },
+  });
+
+describe("document analysis evidence", () => {
+  it("accepts mixed VAT in the original currency", () => {
+    expect(() => {
+      validateDocumentAnalysis(result(), 1);
+    }).not.toThrow();
+  });
+
+  it.each([
+    [{ currency: null }, "CURRENCY_UNRESOLVED"],
+    [{ vat: 25.63 }, "VAT_MISMATCH"],
+    [{ amount_before_vat: 100 }, "VAT_MISMATCH"],
+    [{ vat_exempt_amount: null }, "INCOMPLETE_VAT_SPLIT"],
+    [{ catalog_index: 3 }, "INVALID_CATALOG"],
+    [{ date: "2026-02-30" }, "INVALID_DATE"],
+  ])("rejects %j", (changes, code) => {
+    expect(() => {
+      validateDocumentAnalysis(result(changes), 1);
+    }).toThrow(code);
+  });
+
+  it("keeps unknown VAT distinct from zero", () => {
+    expect(() => {
+      validateDocumentAnalysis(
+        result({
+          vat: null,
+          amount_before_vat: null,
+          vat_taxable_base: null,
+          vat_exempt_amount: null,
+        }),
+        1
+      );
+    }).not.toThrow();
+    expect(() => {
+      validateDocumentAnalysis(
+        result({
+          vat: 0,
+          amount_before_vat: 168,
+          vat_taxable_base: 0,
+          vat_exempt_amount: 168,
+        }),
+        1
+      );
+    }).not.toThrow();
+  });
+
+  it("rejects malformed model output", () => {
+    expect(() => {
+      Schema.decodeUnknownSync(documentAnalysisSchema)({
+        invoices: [{ amount: "168" }],
+      });
+    }).toThrow(/decision/u);
+  });
+
+  it("copies accounting treatment from catalog and sends only names", async () => {
+    const model = modelFor(result());
+    const output = await analyzeDocument(input, model);
+
+    expect(output.invoices?.[0]).toMatchObject({
+      currency: "USD",
+      tax_percent: 80,
+      vat_percent: 50,
+      category: "Office",
+    });
+    expect(model.doGenerateCalls).toHaveLength(1);
+    expect(model.doGenerateCalls[0]).toMatchObject({
+      maxOutputTokens: 4096,
+      providerOptions: { openai: { store: false } },
+    });
+    expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain(
+      "Office"
+    );
+    expect(output.usage).toMatchObject({
+      input: 600,
+      output: 80,
+      cacheRead: 100,
+    });
+  });
+
+  it("retains inconsistent evidence for review without another model call", async () => {
+    const model = modelFor(result({ vat: 30 }));
+
+    const output = await analyzeDocument(
+      { ...input, gmailPolicy: true, mimeType: "application/pdf" },
+      model
+    );
+
+    expect(output).toMatchObject({
+      invoices: null,
+      intakeDecision: "uncertain",
+      technicalCode: "DOCUMENT_ANALYSIS_VAT_MISMATCH",
+    });
+    expect(output.rawResponse).toContain('"vat":30');
+    expect(model.doGenerateCalls).toHaveLength(1);
+  });
+});

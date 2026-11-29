@@ -1,20 +1,28 @@
 import { EntityManager } from 'typeorm';
 import { BusinessType, FamilyStatus, RecognitionType } from 'src/enum';
-import { ExtractedDocument, ExtractedDocStatus } from 'src/documents/extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from 'src/documents/extracted-document.entity';
 import { FullTransactionCache } from 'src/transactions/full-transaction-cache.entity';
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { SubCategory } from 'src/bookkeeping/sub-category.entity';
+import { SYSTEM_SUB_CATEGORIES } from 'src/bookkeeping/catalog.seed';
+import { CHART_ACCOUNTS } from 'src/bookkeeping/chart.seed';
 import { reviewFileName, seedOcrReviewRows, reviewSamplePdf } from './ocr-review-demo.fixture';
 import { expenseReviewSamples } from './expense-review-scenarios';
 import { expenseReviewProfile } from './profiles/expense-review-profile.factory';
+import { reviewDocumentAmounts, reviewDocumentNumber } from './review-sample-document';
 
 describe('2026 expense approval fixtures', () => {
   const businessNumber = '123';
   const files = new Map([...expenseReviewSamples(false), ...expenseReviewSamples(true)].map(s => [reviewFileName(businessNumber, s), `file-${s.key}`]));
-  const setup = () => {
+  const setup = (realCatalog = false) => {
     let id = 0;
     return {
       findOneOrFail: jest.fn(async (entity, { where }) => {
+        if (entity === SubCategory && realCatalog) {
+          const seed = SYSTEM_SUB_CATEGORIES.find(s => s.name === where.name && s.category === where.category.name);
+          if (!seed) throw new Error(`Missing catalog pair: ${where.category.name}/${where.name}`);
+          return { id: ++id, isPrivate: !!seed.isPrivate, account: CHART_ACCOUNTS.find(a => a.code === seed.accountCode) ?? null };
+        }
         if (entity === SubCategory) return { id: ++id, isPrivate: where.name === 'סופרמרקט', account: where.name === 'סופרמרקט' ? null : { isActive: true, recognitionType: RecognitionType.RECOGNIZED, vatPercent: 66.67, taxPercent: 45, reductionPercent: 0, isEquipment: false } };
         if (entity === FullTransactionCache) return { id: ++id, userId: where.userId, businessNumber: where.businessNumber, externalTransactionId: `tx-${id}`, billId: 1, paymentIdentifier: 'bank', merchantName: where.merchantName, transactionDate: where.transactionDate, amount: -118, currency: 'ILS' };
         return { id: 1 };
@@ -36,7 +44,7 @@ describe('2026 expense approval fixtures', () => {
     expect(docs.every(d => d.status === ExtractedDocStatus.PENDING_REVIEW && d.businessNumber === businessNumber && d.userId === 7)).toBe(true);
     expect(docs.filter(d => d.amount == null)).toHaveLength(2);
     expect(docs.filter(d => d.subCategoryId == null)).toHaveLength(2);
-    expect(docs.filter(d => d.currency !== 'ILS' && Number(d.ilsAmount) > 0)).toHaveLength(banking ? 0 : 12);
+    expect(docs.filter(d => d.currency !== 'ILS' && Number(d.ilsAmount) > 0)).toHaveLength(banking ? 6 : 12);
     expect(docs.filter(d => d.matchedTransactionId)).toHaveLength(banking ? 61 : 0);
     expect(tx.filter(t => t.hasPhysicalDocument)).toHaveLength(banking ? 6 : 0);
     expect(tx.filter(t => !t.isRecognized)).toHaveLength(banking ? 12 : 0);
@@ -44,6 +52,16 @@ describe('2026 expense approval fixtures', () => {
     expect(tx.every(t => !t.confirmed)).toBe(true);
     expect(m.update.mock.calls.filter(([entity]) => entity === SlimTransaction)).toHaveLength(banking ? 61 : 0);
     if (!banking) expect(m.findOneOrFail.mock.calls.some(([e]) => e === FullTransactionCache)).toBe(false);
+  });
+
+  it.each<[boolean, BusinessType]>([
+    [true, BusinessType.LICENSED], [true, BusinessType.EXEMPT], [false, BusinessType.LICENSED],
+  ])('seeds all review scenarios using the real SYSTEM catalog; banking=%s, business=%s', async (banking, businessType) => {
+    const m = setup(true);
+    await seedOcrReviewRows(m as unknown as EntityManager,
+      { index: 7, firebaseId: 'demo', hasOpenBanking: banking },
+      { businessNumber, businessType }, files);
+    expect(m.save.mock.calls.some(([entity]) => entity === ExtractedDocument)).toBe(true);
   });
 
   it('seeds exempt businesses with zero VAT recognition', async () => {
@@ -69,7 +87,7 @@ describe('2026 expense approval fixtures', () => {
     expect(bank.spouse?.fName).toBe('יעל');
     expect(docs.user.familyStatus).toBe(FamilyStatus.SINGLE);
     expect(docs.spouse).toBeUndefined();
-    expect(bank.transactions).toHaveLength(169);
+    expect(bank.transactions).toHaveLength(181);
     expect(docs.bills).toEqual([]);
     expect(docs.transactions).toEqual([]);
     expect(docs.hasOpenBanking).toBe(false);
@@ -99,5 +117,56 @@ describe('2026 expense approval fixtures', () => {
     const pdf = await reviewSamplePdf(businessNumber, expenseReviewSamples(false)[0]);
     expect(pdf.subarray(0, 5).toString()).toBe('%PDF-');
     expect(pdf.length).toBeGreaterThan(1000);
+  });
+
+  it('leaves six bank payments per business without slim classifications or documents', async () => {
+    for (const businessType of [BusinessType.LICENSED, BusinessType.EXEMPT]) {
+      const payments = expenseReviewSamples(true, businessType).filter(s => s.scenario === 'unclassified-transaction');
+      expect(payments).toHaveLength(6);
+      expect(payments.every(s => s.bank && !s.document && !s.category && !s.subCategory)).toBe(true);
+      const m = setup(true);
+      await seedOcrReviewRows(m as unknown as EntityManager,
+        { index: 7, firebaseId: 'demo', hasOpenBanking: true }, { businessNumber, businessType }, new Map(), payments);
+      expect(m.save).not.toHaveBeenCalled();
+      expect(m.update).not.toHaveBeenCalled();
+      expect(m.findOneOrFail).not.toHaveBeenCalled();
+      const profile = expenseReviewProfile(true);
+      const business = profile.businesses.find(b => b.businessType === businessType)!;
+      for (const sample of payments) expect(profile.transactions).toContainEqual(expect.objectContaining({
+        businessNumberRef: business.businessNumber, merchantName: sample.supplier,
+        transactionDate: sample.date, amount: -sample.amount,
+      }));
+    }
+  });
+
+  it('persists the PDF source totals, foreign receipt types and deliberate unknown extraction values', async () => {
+    const m = setup(true);
+    await seedOcrReviewRows(m as unknown as EntityManager,
+      { index: 7, firebaseId: 'demo', hasOpenBanking: true },
+      { businessNumber, businessType: BusinessType.LICENSED }, files);
+    const docs = m.save.mock.calls.filter(([entity]) => entity === ExtractedDocument).map(([, row]) => row);
+    const samples = expenseReviewSamples(true).filter(s => s.document);
+    for (const sample of samples) {
+      const doc = docs.find(d => d.driveFileName === reviewFileName(businessNumber, sample));
+      const amounts = reviewDocumentAmounts(sample);
+      expect(Math.round((amounts.vatTaxableBase + amounts.vatExemptAmount + amounts.vat) * 100)).toBe(Math.round(sample.amount * 100));
+      expect(doc.invoiceNumber).toBe(reviewDocumentNumber(businessNumber, sample));
+      for (const field of ['amount', 'vat', 'vatTaxableBase', 'vatExemptAmount', 'amountBeforeVat'] as const) {
+        expect(doc[field]).toBe(sample.scenario === 'extraction-error' ? null : amounts[field].toFixed(2));
+      }
+    }
+    const foreign = docs.filter(d => d.currency !== 'ILS');
+    expect(new Set(foreign.map(d => d.currency))).toEqual(new Set(['USD', 'EUR']));
+    expect(foreign.every(d => d.documentType === ExtractedDocumentType.RECEIPT && d.vat === '0.00' && d.vatTaxableBase === '0.00')).toBe(true);
+    expect(docs.some(d => d.documentType === ExtractedDocumentType.INVOICE)).toBe(true);
+    expect(docs.some(d => Number(d.vatTaxableBase) > 0 && Number(d.vatExemptAmount) > 0)).toBe(true);
+  });
+
+  it('uses matching document numbers for duplicate uploads', () => {
+    const samples = expenseReviewSamples(true);
+    const a = samples.find(s => s.key === '05-courier-duplicate-a')!;
+    const b = samples.find(s => s.key === '05-courier-duplicate-b')!;
+    expect(reviewDocumentNumber(businessNumber, a)).toBe(reviewDocumentNumber(businessNumber, b));
+    expect(reviewDocumentAmounts(a)).toEqual(reviewDocumentAmounts(b));
   });
 });
