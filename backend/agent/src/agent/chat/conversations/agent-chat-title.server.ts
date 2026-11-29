@@ -3,6 +3,7 @@ import { DateTime, Effect } from "effect";
 
 import { readStoredAgentChatMessages } from "@/agent/chat/messages/agent-chat-message-storage.server";
 import type { AgentChatMessageInvalidError } from "@/agent/chat/messages/agent-chat-message-storage.server";
+import { costModel } from "@/agent/core/model/agent-cost-model";
 import { AgentLanguageModel } from "@/agent/core/model/agent-model";
 import { AgentModelCallError } from "@/agent/core/model/agent-model-call-error";
 import { agentOpenAiPrivacyOptions } from "@/agent/core/model/agent-openai-privacy";
@@ -66,7 +67,7 @@ export const nameStoredAgentChatConversation = Effect.fn(
   const { text, usage } = yield* Effect.tryPromise({
     try: async (abortSignal) =>
       await generateText({
-        model,
+        model: costModel(model, "title", conversationId),
         telemetry,
         instructions: agentChatTitlePrompt,
         prompt: `<question>\n${question}\n</question>\n<answer>\n${answer}\n</answer>`,

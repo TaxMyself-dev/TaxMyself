@@ -1,3 +1,4 @@
+import { AdminAiCostsComponent } from './admin-ai-costs.component';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -29,6 +30,7 @@ import { AdminFeezbackComponent } from './admin-feezback.component';
     standalone: true,
     imports: [
       CommonModule,
+      AdminAiCostsComponent,
       FormsModule,
       ReactiveFormsModule,
       IonicModule,
@@ -48,6 +50,7 @@ import { AdminFeezbackComponent } from './admin-feezback.component';
 export class AdminPanelPage implements OnInit {
 
   tabs = [
+    { label: 'עלויות AI', value: 'ai-costs', component: AdminAiCostsComponent },
     { label: 'הקצאות שע״מ', value: 'shaam-allocations', component: AdminShaamAllocationsComponent },
     //{ label: 'סטטוס תשלומים', value: 'status-payments', component: StatusPaymentsComponent },
     { label: 'לוח בקרה - לקוחות', value: 'clients-dashboard', component: ClientsDashboardComponent },

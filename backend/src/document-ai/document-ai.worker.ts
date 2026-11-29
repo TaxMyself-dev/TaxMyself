@@ -1,3 +1,5 @@
+import { AiCostsService } from '../ai-costs/ai-costs.service';
+import { Optional } from '@nestjs/common';
 import {
   ServiceUnavailableException,
   BeforeApplicationShutdown,
@@ -36,6 +38,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     readonly store: DocumentAiStore,
     readonly executor: DocumentAnalysisExecutor,
     @Inject(DOCUMENT_AI_PROVIDERS) readonly providers: DocumentAiProvider[],
+    @Optional() private readonly costs?:AiCostsService,
   ) {}
   @Cron('*/2 * * * * *', { name: 'documentAiDispatch' })
   async tick() {
@@ -361,7 +364,15 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           let outcome;
           try {
             assertDocumentExecution();
-            outcome = await provider.analyze(input, job.model);
+            if(this.costs) {
+              const owner={owner:job.owner,actor:job.actor,business:job.business};
+              const event={id:job.attempt_id,feature:job.purpose==='GMAIL'?'email_intake':job.purpose==='FORM_FILL'?'form_fill':job.purpose==='TRANSACTION_LINK'?'transaction_link':'documents',service:'document_analysis',operation:job.purpose.toLowerCase(),provider:job.provider,model:job.model,parentId:job.id,status:'pending' as const};
+              await this.costs.record(owner,event);
+              let usage;
+              input.onCostUsage=value=>{usage=value;};
+              try {outcome=await provider.analyze(input,job.model);usage=outcome.usage||usage;}
+              finally {await this.costs.settle(owner,{...event,status:usage?'completed':'unknown',units:usage?{input:usage.input,output:usage.output,cache_read:usage.cacheRead||0,cache_write:usage.cacheWrite||0}:undefined});}
+            } else outcome = await provider.analyze(input, job.model);
           } catch (error) {
             if (error instanceof ProviderRejectedError) {
               await this.store.rejectBeforeProcessing(

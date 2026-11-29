@@ -289,7 +289,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
                 const current=await this.integrations.findOwnedByIdOrThrow(run.integration_id,run.firebase_id);
                 if(current.status!==IntegrationStatus.ACTIVE)throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
               };
-              const downloaded=await this.links.download(url,{assertAllowed,reserveModel:async()=>{
+              const downloaded=await this.links.download(url,{costOwner:{owner:run.firebase_id,actor:run.firebase_id},costParentId:String(item.id),assertAllowed,reserveModel:async()=>{
                 await assertAllowed();
                 await this.store.linkTelemetry(run,token,item,{paidAttemptReserved:true});
               }});

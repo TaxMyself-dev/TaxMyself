@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { AiCostsService } from '../../ai-costs/ai-costs.service';
+import { openAiUnits } from '../../ai-costs/ai-costs.units';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   LinkCandidate,
   LinkDownloadError,
@@ -12,12 +14,14 @@ export interface LinkMetrics {
 }
 @Injectable()
 export class LinkSelector {
+  constructor(@Optional() private readonly costs?:AiCostsService) {}
   async choose(
     candidates: LinkCandidate[],
     text: string,
     metrics: LinkMetrics,
     signal: AbortSignal,
     reserve: () => Promise<void>,
+    context?: {costOwner?: import("../../ai-costs/ai-costs.service").CostOwner;costParentId?:string},
   ): Promise<string> {
     if (!process.env.OPENAI_API_KEY)
       throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
@@ -42,6 +46,7 @@ export class LinkSelector {
     await reserve();
     metrics.calls++;
     metrics.reservedUSD += upper;
+    const request=async(report?:(usage:any)=>Promise<void>)=>{
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       signal,
@@ -63,6 +68,7 @@ export class LinkSelector {
     });
     if (!response.ok) throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
     const body: any = await response.json();
+    if(report) await report({units:openAiUnits(body.usage,true),requestId:body.id});
     if (
       body.choices?.[0]?.finish_reason !== 'stop' ||
       !Number.isSafeInteger(body.usage?.prompt_tokens) ||
@@ -75,5 +81,7 @@ export class LinkSelector {
     if (choice !== 'manual' && !candidates.some((c) => c.id === choice))
       throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
     return choice;
+    };
+    return this.costs && context?.costOwner ? this.costs.measure(context.costOwner,{feature:'email_intake',service:'language_model',operation:'link_selection',provider:'openai',model:'gpt-4.1-mini',parentId:context.costParentId},request) : request();
   }
 }

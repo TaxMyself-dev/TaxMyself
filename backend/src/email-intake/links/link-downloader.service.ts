@@ -58,6 +58,8 @@ export function staticCandidates(html: string, base: string) {
   return { candidates, text: texts.join(' ').slice(0, 1600) };
 }
 export interface LinkDownloadContext {
+  costOwner?: import('../../ai-costs/ai-costs.service').CostOwner;
+  costParentId?: string;
   assertAllowed: () => Promise<void>;
   reserveModel: () => Promise<void>;
 }
@@ -369,6 +371,7 @@ export class LinkDownloader {
             metrics,
             signal,
             context.reserveModel,
+            context,
           );
         }
         const selected = candidates.find((c) => c.id === choice);

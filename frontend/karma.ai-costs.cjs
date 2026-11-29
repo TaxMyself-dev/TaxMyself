@@ -1,0 +1,1 @@
+module.exports=config=>{const set=config.set.bind(config);config.set=options=>set({...options,port:9892});require('./karma.conf.js')(config);};

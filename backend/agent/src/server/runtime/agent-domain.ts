@@ -3,6 +3,8 @@ import type { Effect } from "effect";
 import type { KeepInTaxBooks } from "@/agent/core/ports/keepintax-ports";
 import type { UserProfileMemory } from "@/agent/core/ports/profile-memory";
 
+import type { AiCostCall } from "../../../../src/ai-costs/ai-costs.contract";
+
 // A books read's query and answer, as the Effect port types them.
 type PromiseOf<Read> = Read extends (
   query: infer Query
@@ -20,6 +22,7 @@ type PromiseOf<Read> = Read extends (
  * CODE:.
  */
 export type AgentDomain = {
+  recordAiCost?: (call: AiCostCall) => Promise<void>;
   authorizeOnboarding?: () => Promise<void>;
   profile?: UserProfileMemory;
 

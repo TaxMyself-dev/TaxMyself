@@ -293,3 +293,7 @@ The deferred books tool startAutomaticClassification takes scope=all and only en
 ### Shared model configuration (2026-11-22)
 
 The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID from ../src/agent-harness/agent-model.config.ts (gpt-6-luna). This pure shared module has no Nest imports and is bundled into the ESM agent, avoiding any new runtime cross-package dependency. The classifier uses the Responses API with strict JSON output, low reasoning and store:false. Its consent/evidence guards remain separate from model selection. No independent classifier model override.
+
+## AI cost measurement
+
+KeepInTax extension: `agent-cost-model.ts` wraps answer, title and follow-up provider calls, including individual SDK attempts, through the optional verified request-domain `recordAiCost` port. Legacy agent_usage remains independent. Soniox temporary keys bind a server-generated cost reference. No content or keys enter the ledger. See ../../docs/features/ai-cost-analytics.md for activation, pricing, reconciliation and coverage limits. Standalone template callers without the port retain previous behavior.

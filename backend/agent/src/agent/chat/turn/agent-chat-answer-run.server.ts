@@ -13,6 +13,7 @@ import { agentChatTurnOriginOf } from "@/agent/chat/turn/agent-chat-turn-origin"
 import { streamAgentChatTurn } from "@/agent/chat/turn/agent-chat-turn-stream.server";
 import type { createAgentChatUserSteers } from "@/agent/chat/turn/agent-chat-user-steers.server";
 import { createAppAgent } from "@/agent/core/agent/app-agent";
+import { costModel } from "@/agent/core/model/agent-cost-model";
 import { AgentLanguageModel } from "@/agent/core/model/agent-model";
 import { recordAgentUsage } from "@/agent/core/model/agent-usage.server";
 import { AgentToolError } from "@/agent/core/tool-runtime/agent-tool-error-next-step";
@@ -89,7 +90,10 @@ const saveAgentFollowUpQuestions = Effect.fn("saveAgentFollowUpQuestions")(
       answerMessage: AgentChatMessage;
     }
   ) {
-    const questions = yield* writeAgentFollowUpQuestions(input);
+    const questions = yield* writeAgentFollowUpQuestions({
+      ...input,
+      conversationId,
+    });
 
     if (questions.length === 0) {
       return questions;
@@ -210,7 +214,7 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
               : undefined,
           conversationId: body.id,
           userId,
-          model,
+          model: costModel(model, "answer", body.id),
           supabase,
           settings,
           // The tools' ports (agent-ports.server.ts).

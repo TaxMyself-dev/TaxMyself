@@ -507,6 +507,7 @@ export interface ReportReadinessResult {
 
 /** The domain one agent request may use, bound to its verified user. */
 export interface AgentDomain {
+  recordAiCost?: (call: import("../ai-costs/ai-costs.contract").AiCostCall) => Promise<void>;
   startAutomaticClassification?: (query: Record<string, never>) => Promise<{queued:boolean;message:string}>;
   authorizeOnboarding?: () => Promise<void>;
   profile?: {

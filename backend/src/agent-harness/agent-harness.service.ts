@@ -1,3 +1,4 @@
+import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { AutoClassificationService } from '../auto-classification/auto-classification.service';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
@@ -57,6 +58,7 @@ export class AgentHarnessService implements OnModuleDestroy {
     private readonly classification: AgentClassificationService,
     private readonly onboarding?: OnboardingService,
     private readonly automation?: AutoClassificationService,
+    private readonly costs?: AiCostsService,
   ) {}
 
   load(): Promise<AgentHarnessBundle> {
@@ -86,6 +88,7 @@ export class AgentHarnessService implements OnModuleDestroy {
       // Includes promises scheduled by the SDK after this response ends.
       return await bundle.handleAgentHttpRequest(request, user, {
         ...this.agentDomain.forUser(user),
+        recordAiCost: (call) => this.costs.record({owner:user.firebaseId,actor:user.actorFirebaseId},call),
         ...this.agentBooks.forUser(user),
         ...this.classification.forUser(user),
         startAutomaticClassification: () => this.automation ? this.automation.start(user) : Promise.reject(new Error('AUTOMATION_UNAVAILABLE')),

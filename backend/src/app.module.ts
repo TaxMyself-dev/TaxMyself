@@ -23,6 +23,7 @@ import { ShaamModule } from './shaam/shaam.module';
 import { AccountantTasksModule } from './accountant-tasks/accountant-tasks.module';
 import { AnnualReportModule } from './annual-report/annual-report.module';
 import { ReportWorkflowModule } from './report-workflow/report-workflow.module';
+import { AiCostsModule } from './ai-costs/ai-costs.module';
 import { AgentHarnessModule } from './agent-harness/agent-harness.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DemoDataModule } from './demo-data/demo-data.module';
@@ -168,6 +169,7 @@ new Logger('Bootstrap').log(
 
 @Module({
   imports: [
+    AiCostsModule,
     TypeOrmModule.forRoot({
       type: 'mysql',
       host: process.env.DB_HOST,
