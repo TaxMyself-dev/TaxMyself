@@ -1,6 +1,6 @@
 # Feezback duplicate comparison details
 
-- Status: `WORKER_COMPLETE`
+- Status: `INTEGRATED`
 - Task manager: Codex
 - Worktree: TaxMyself-feezback-dedup-details
 - Branch: codex/feezback-dedup-details
@@ -49,7 +49,7 @@ including monthly filtering and expense creation/annual year on approval. Existi
 approved expenses/journals and previously stamped VAT periods are not rewritten.
 Previously cached rows acquire the new mapping only after a later successful pull;
 missing historical installments need a separate scoped recovery.
-No main integration or remote push authorized/performed.
+Local main integration explicitly authorized by Elazar; no remote push authorized/performed.
 
 ## Installment-date extension verification
 
@@ -57,3 +57,30 @@ No main integration or remote push authorized/performed.
 - Final `npm test -- --runInBand --runTestsByPath src/feezback/feezback-provider-dedup.spec.ts`: 16/16 passed (47.903 s), including cache/display, monthly-query column/parameters, approval date and annual year across a year boundary. DB repositories and journal creation were mocked; this is not a live DB or browser test. The two unchanged suites from the 36-test run remain valid; no combined 38-test final-tree run is claimed.
 - `git diff --check` and full diff review passed. `npm run build` evidence above applies to the final runtime files; only tests/documentation changed afterward.
 - Read review approval consumers too: ReportReviewService derives its default finalDate from cache.transactionDate; explicit manual date overrides keep their existing precedence. No approval logic, VAT-period stamps, accounting locks or tenant predicates were changed.
+
+## Local main integration (2026-11-29)
+
+- User explicitly requested merging both changes. Clean main at 8a184dca was
+  fast-forwarded with `git merge --ff-only codex/feezback-dedup-details` to
+  a3281a53999ff048a73ba1e155c9680a79900cb9, including 505365c0 and a3281a53.
+- Pre-integration effective-port checks: `node frontend/scripts/start-local.js --print-config`
+  returned frontend 4200, backend 3000, API http://localhost:3000/ and main defaults;
+  `node backend/scripts/start-watch.js --print-config` returned backend 3000 and
+  synchronize false. Backend .env PORT=3000, no process PORT override.
+- Integrated-tree `npm test -- --runInBand --runTestsByPath src/transactions/utils/provider-transaction-dedup.util.spec.ts src/feezback/feezback-provider-dedup.spec.ts src/feezback/feezback.service.admin-date-range.spec.ts`
+  from main/backend: 38 tests / 3 suites passed, 55.629 s, exit 0.
+- Integrated-tree `npm run build` from main/backend: passed, exit 0.
+- No live app boot, DB update, frontend change or production deployment.
+- Main push awaits Elazar's personal test of the current main revision and
+  explicit push approval. Historical recovery remains a separate task.
+- Cleanup: exact feature path/branch/HEAD, clean tracked/staged/untracked state,
+  main ancestry and absence of active Node/npm processes verified. Only ignored
+  non-cache file was backend/.env, copied to the private non-Git directory
+  C:/Users/user/Keepintax/.private-backups/feezback-dedup-details-20261129 and
+  hash-verified without printing secrets. Pre-cleanup measured logical size:
+  945,760,404 bytes in 66,906 files (about 946 MB logical storage removed,
+  excluding the small preserved backup). `git worktree remove` without force
+  deleted the contents and registration but initially reported permission denied
+  for the empty directory. After verifying the exact path and zero remaining
+  children, non-recursive `Remove-Item -LiteralPath` removed that empty directory.
+  The feature path is absent, codex/feezback-dedup-details and both commits remain.
