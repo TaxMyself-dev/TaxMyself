@@ -12,6 +12,23 @@ test('uses a legacy-Docker-compatible final image probe', () => {
   assert.doesNotMatch(dockerfile, /^RUN\s+--network=/m);
 });
 
+test('agent build includes the shared Gmail policy at its imported path', () => {
+  const stage = dockerfile.split('AS agent-build')[1].split(/^FROM /m)[0];
+  const beforeBuild = stage.split('RUN npm run build')[0];
+  const toolPath = 'agent/src/agent/tools/documents/analyze-document.ts';
+  const tool = readFileSync(path.join(__dirname, '..', toolPath), 'utf8');
+  const policyImport = tool.match(/from ["']([^"']*gmail-document-policy)["']/);
+  assert.ok(policyImport, 'Document analysis must use the shared Gmail policy');
+  const policyPath = path.posix.normalize(
+    path.posix.join(path.posix.dirname(toolPath), `${policyImport[1]}.ts`),
+  );
+  assert.ok(readFileSync(path.join(__dirname, '..', policyPath), 'utf8').length);
+  assert.ok(
+    beforeBuild.split(/\r?\n/).includes(`COPY ${policyPath} /usr/src/app/${policyPath}`),
+    `agent-build must copy ${policyPath} before bundling`,
+  );
+});
+
 async function check(bundle, env = {}) {
   let result;
   let disposed = false;
