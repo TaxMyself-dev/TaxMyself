@@ -91,7 +91,7 @@
 </div>
 
 <!-- דיאלוג עדכון תת קטגוריה -->
-<p-dialog header="עדכון תת קטגוריה" [visible]="showEditDialog()" [modal]="true" [style]="{ width: '500px' }" [rtl]="true"
+<p-dialog header="עדכון תת קטגוריה" [visible]="showEditDialog()" [modal]="true" [style]="{ width: '620px', maxWidth: '95vw' }" [rtl]="true"
   (onHide)="closeEditDialog()" [draggable]="false" [resizable]="false">
   <div class="dialog-form">
     <div class="form-row">
@@ -112,7 +112,28 @@
       <label>הכרחיות</label>
       <p-select [(ngModel)]="editForm.necessity" [options]="necessityOptions" optionLabel="label" optionValue="value" placeholder="בחר"></p-select>
     </div>
-    <p class="law-edit-note">בחירת כרטיס מפנה את תת-הקטגוריה אליו ישירות (סוג הדוח — רווח והפסד / שנתי / טכני — נקבע לפי הכרטיס הנבחר). לעריכת הכרטיס עצמו (אחוזים / הכרה / שם / סוג דוח) יש להשתמש במסך "כרטיסים".</p>
+    <section class="account-details" aria-labelledby="edit-account-details-title" aria-live="polite">
+      <h3 id="edit-account-details-title">נתונים מהכרטיס — לקריאה בלבד</h3>
+      @if (selectedEditAccount(); as account) {
+        <dl class="account-details-grid">
+          @for (detail of editAccountDetails(); track detail.label) {
+            <div class="account-detail">
+              <dt>{{ detail.label }}</dt>
+              <dd>{{ detail.value }}</dd>
+            </div>
+          }
+        </dl>
+      } @else if (selectedEditAccountId() == null) {
+        <p class="account-details-message">אין כרטיס מקושר. אין נתונים חשבונאיים להצגה.</p>
+      } @else if (loadingAccounts()) {
+        <p class="account-details-message">טוען את נתוני הכרטיס...</p>
+      } @else if (accountsLoadFailed()) {
+        <p class="account-details-message" role="alert">טעינת נתוני הכרטיס נכשלה. יש לרענן את המסך ולנסות שוב.</p>
+      } @else {
+        <p class="account-details-message">הכרטיס המקושר אינו זמין ברשימת הכרטיסים הפעילים. לא ניתן להציג את נתוניו.</p>
+      }
+    </section>
+    <p class="law-edit-note">הנתונים מוצגים לפי הכרטיס הנבחר ומתעדכנים בעת החלפתו. לשינוי הנתונים עצמם יש לערוך את הכרטיס במסך "כרטיסים".</p>
   </div>
   <ng-template pTemplate="footer">
     <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="closeEditDialog()"></app-p-button>
