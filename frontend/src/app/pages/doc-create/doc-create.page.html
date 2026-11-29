@@ -91,10 +91,23 @@
           <p>בחר איזה מסמך ברצונך להפיק</p>
         </div>
       </div>
-      @if (!isMobile() && hasSavedDrafts()) {
-        <app-p-button class="saved-drafts-header-action" [buttonText]="'טיוטות שמורות'" [icon]="'pi pi-folder'"
-          [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
-          [disabled]="documentRequestBusy()" (onButtonClicked)="openDrafts()"></app-p-button>
+      @if (!isMobile()) {
+        <div class="draft-header-actions" role="group" aria-label="פעולות טיוטה">
+          <app-p-button [buttonText]="savingDraft() ? 'שומר...' : 'שמור כטיוטה'" [icon]="'pi pi-save'"
+            [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+            [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"
+            (onButtonClicked)="saveDocumentDraft()"></app-p-button>
+          @if (draftConflict) {
+            <app-p-button [buttonText]="'שמור כטיוטה נפרדת'" [buttonSize]="buttonSize.AUTO"
+              [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="documentRequestBusy()"
+              (onButtonClicked)="saveAsSeparateDraft()"></app-p-button>
+          }
+          @if (hasSavedDrafts()) {
+            <app-p-button class="saved-drafts-header-action" [buttonText]="'טיוטות שמורות'" [icon]="'pi pi-folder'"
+              [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+              [disabled]="documentRequestBusy()" (onButtonClicked)="openDrafts()"></app-p-button>
+          }
+        </div>
       }
     </div>
     <!-- </p-card> -->
@@ -658,17 +671,6 @@
 
   <div class="buttons-container" role="region" aria-label="פעולות המסמך">
     <div class="document-actions">
-      @if (!isMobile()) {
-      <app-p-button [buttonText]="savingDraft() ? 'שומר...' : 'שמור כטיוטה'" [icon]="'pi pi-save'"
-        [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
-        [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"
-        (onButtonClicked)="saveDocumentDraft()"></app-p-button>
-      @if (draftConflict) {
-        <app-p-button [buttonText]="'שמור כטיוטה נפרדת'" [buttonSize]="buttonSize.AUTO"
-          [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="documentRequestBusy()"
-          (onButtonClicked)="saveAsSeparateDraft()"></app-p-button>
-      }
-      }
       @if (isFileSelected()) {
       <div>
         <app-p-button class="pnl-pdf-button" [buttonText]="'תצוגה מקדימה'" [buttonSize]="buttonSize.AUTO"

@@ -155,7 +155,14 @@
 
 @media (min-width: 769px) {
   .header-content { width: 100%; justify-content: space-between; }
-  .saved-drafts-header-action { flex-shrink: 0; }
+  .draft-header-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .draft-header-actions app-p-button { flex-shrink: 0; }
 }
 
 .text h3 {

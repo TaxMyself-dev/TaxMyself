@@ -184,3 +184,19 @@ Verification on final worktree based on a3281a53 (no executable inputs changed a
 - `git diff --check` / final local `git show --check` passed. Visual fixture/config copied to chat evidence then removed from worktree; no generated output, secrets or dependency files committed. Evidence/logs: C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/output/desktop-banner-20261129/.
 
 Change remains on codex/document-drafts for review. No local main integration, remote push, deployment, database access or worktree cleanup performed in this follow-up.
+
+
+## Move desktop draft save into header — 2026-11-29
+
+Continued codex/document-drafts in its recreated worktree, fast-forwarded from the
+completed previous feature to clean local main cf0a08f7. Copied ignored local
+environment files from main without overwriting existing files or exposing values.
+Desktop Save as Draft and its existing conflict-only separate-save action now
+share a wrapping header group with Saved Drafts. Existing handlers, shared button
+variants and disabled/loading conditions are unchanged. Saving is independent of
+hasSavedDrafts(); only Saved Drafts remains conditional on all-business presence.
+Create/preview remain in normal flow at the form end. Mobile template/menu/CSS
+are unchanged. Updated page/feature placement invariants. No backend, API,
+dependency manifest, main integration or push changes.
+
+Verification: independent frontend npm ci --no-audit --no-fund exited 0 (1492 packages). npm run build -- --configuration production exited 0; existing CommonJS/size-budget warning categories remain. Log: chat workspace/draft-header-build.log. node chat-workspace/verify-draft-header.cjs exited 0: one desktop save action in header independent of saved-draft visibility, unchanged remaining footer bindings and unchanged mobile styles. git diff --check passed. No new unit tests for this reversible placement-only change; prior behavior tests were not rerun. No authenticated browser/visual verification claimed. main remains unchanged at cf0a08f7; this update requires separate integration approval.

@@ -165,7 +165,9 @@ ownership remains authoritative. See docs/features/pdf-entry-logo-2026-11-26.md.
 
 ## Document action placement (2026-11-29)
 
-Desktop create/preview/Save as Draft actions stay in normal flow at the end of the
-form. Do not reintroduce a fixed/sticky desktop bottom banner or reserved desktop
+Desktop create/preview actions stay in normal flow at the end of the form.
+Desktop Save as Draft and conflict-only separate-save sit in the top-left header
+next to Saved Drafts. Saving remains available without existing saved drafts;
+only Saved Drafts is conditional on hasSavedDrafts(). Do not reintroduce a fixed/sticky desktop bottom banner or reserved desktop
 footer padding. Only mobile (<=768px) keeps the existing fixed 50px action row
 plus safe-area inset. Use the shared app-p-button for desktop draft save actions.
