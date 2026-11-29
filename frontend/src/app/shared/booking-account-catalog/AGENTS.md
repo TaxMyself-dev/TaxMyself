@@ -24,6 +24,8 @@ activation, editing, deactivation, deletion checks, filtering and Excel export.
   section picker after creation. The server rejects occupied blocks.
 - Business-type, report-scope and form-part metadata affect accounting/report
   behavior; the redesign master plan is binding for changes here.
+- Header actions, all dialog footer buttons and confirmation accept/reject
+  buttons use the shared black button style; row icon actions stay transparent.
 
 ## Related topics
 
