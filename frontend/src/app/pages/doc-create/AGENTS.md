@@ -162,3 +162,10 @@ selection/page entry, including draft/opposite context restoration. It sends
 only issuer number, does not join documentRequestBusy, and silently tolerates
 failure. Subscription cancels on business change/destruction; backend current
 ownership remains authoritative. See docs/features/pdf-entry-logo-2026-11-26.md.
+
+## Document action placement (2026-11-29)
+
+Desktop create/preview/Save as Draft actions stay in normal flow at the end of the
+form. Do not reintroduce a fixed/sticky desktop bottom banner or reserved desktop
+footer padding. Only mobile (<=768px) keeps the existing fixed 50px action row
+plus safe-area inset. Use the shared app-p-button for desktop draft save actions.

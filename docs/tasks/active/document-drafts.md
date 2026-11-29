@@ -1,6 +1,6 @@
 # Document workspace preservation and explicit drafts
 
-- Status: `LOCAL_MAIN_INTEGRATED`
+- Status: `READY_FOR_REVIEW`
 - Worktree: `TaxMyself-document-drafts`
 - Branch: `codex/document-drafts`
 - Base commit: `c46490a71dca24ca07250b1ae9233047b72b4a41` (main and origin/main verified equal after fetch)
@@ -166,3 +166,21 @@ Elazar explicitly approved merging the draft update into local main. Verified bo
 Executed `git merge --ff-only 153fd176` in the primary main checkout: exit 0. Main now contains the updated header visibility/all-business check and removed Clear action while preserving newer email/uniform-file main commits. This delivery commit changes task documentation only. `git show --check`, clean status and tested-source equality verified. No remote push/deployment performed; main-push approval still requires Elazar's personal verification of this current code and explicit push authorization.
 
 Cleanup audit: retained C:/Users/user/Keepintax/TaxMyself-document-drafts, branch codex/document-drafts, integrated tip 153fd176, clean Git status. Its backend development server is actively listening on 3001 (PID 5596) with feature-local Node/watch processes still active. Removal would disrupt those processes. No files/environments/branches deleted, no backup-for-removal or storage reclamation performed; primary main checkout preserved.
+
+## Remove the desktop fixed action banner — 2026-11-29
+
+Elazar reported that the desktop screenshot still showed the full-width fixed footer, and clarified the intended behavior: retain the original document actions and add Save as Draft, without that desktop banner. Continued in the existing codex/document-drafts worktree, clean at start; fast-forwarded it to verified current local main a3281a53 before editing. Frontend dependency manifests were unchanged, so existing independent worktree dependencies were reused.
+
+- Cause: fixed positioning, border/shadow and 150px reserved page padding still applied to desktop as well as mobile. Moved the fixed-bar decoration/positioning into the <=768px mobile rule only; desktop actions now occupy normal flow at the end of the form with original bottom spacing, no fixed banner/border/shadow/reserved clearance.
+- Preserved create/preview labels, controls and bindings. Desktop Save and conflict-only separate-save now use existing app-p-button variants instead of native buttons/duplicated styles; the existing handlers and disabled predicates remain unchanged. Header Saved Drafts/all-business detection and mobile action menu are unchanged. No TypeScript, business logic, API, shared component/style, dependency, backend, schema or production changes.
+- Added an explicit desktop-normal-flow/mobile-only-fixed-bar invariant to the feature and nearest topic docs to prevent recurrence.
+
+Verification on final worktree based on a3281a53 (no executable inputs changed after these checks):
+
+- `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.document-workspace.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: exit 0, 60/60 tests (includes the current main's newer document preload regressions). No new implementation-mirroring unit tests added.
+- `npm run build -- --configuration production`: exit 0, build hash bd94e69ef5610ea7, 93.407 seconds. Existing warning categories include size budgets, CommonJS dependencies and unused import; thresholds unchanged. Backend and unrelated suites skipped for this page-local presentation/binding change.
+- Temporary long-form fixture used exact current header/footer/local SCSS and real application buttons/menu/avatar with app theme and icon font. `npm test -- --watch=false --ts-config=tsconfig.desktop-document-flow-visual.spec.json --include=src/app/pages/doc-create/desktop-document-flow.visual.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-mobile-draft-visual.cjs"`: exit 0, 1/1. `node "C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/capture-desktop-document-flow.cjs"`: exit 0. At 1902/1280/820px verified static positioning, no desktop shadow/top border/reserved padding, actions below the form (outside initial viewport), reachable on scrolling, and shared Save/separate-save actual pointer output clicks. At 390/320px verified the same 50px mobile fixed footer, stable position while scrolling, no clipped controls, unchanged two-action draft menu and Escape closure. Screenshots inspected. This is an isolated scroll-host check, not an authenticated full-page browser test.
+- Initial visual attempt was reviewed: fixture did not have Ionic's viewport-height scroll host, so its body-fixed test surface could not scroll to the normal-flow footer. Confirmed the actual scroll-container metrics, corrected only the temporary wrapper to simulate that viewport host, and repeated the visual check successfully. No production code was changed to accommodate that fixture.
+- `git diff --check` / final local `git show --check` passed. Visual fixture/config copied to chat evidence then removed from worktree; no generated output, secrets or dependency files committed. Evidence/logs: C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/output/desktop-banner-20261129/.
+
+Change remains on codex/document-drafts for review. No local main integration, remote push, deployment, database access or worktree cleanup performed in this follow-up.

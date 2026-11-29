@@ -101,3 +101,8 @@ save/delete/issuance, and scoped against late responses from previous identities
 Opening defaults to a business with drafts if the selected business has none.
 Mobile retains its compact draft menu with Save as Draft and Saved Drafts; Clear
 is removed. Successful save/issuance still resets the document as before.
+
+On desktop, create/preview/Save as Draft remain in the normal document flow at
+the end of the form, with no fixed bottom banner or reserved desktop padding.
+The fixed action row is mobile-only; its height/menu and existing document actions
+remain unchanged. Desktop draft-save actions use the application's shared button.
