@@ -2,34 +2,13 @@
 
 ## Automatic document analysis tool
 
-`analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle.
-The durable document worker invokes it through `AgentDocumentProvider` (provider
-id `agent`). It uses the shared agent model, one structured generation, bounded
-output/cancellation, store:false and zero SDK retries. It has no chat history or
-memory dependency. It is a host-invoked background tool, not an offered chat tool.
+`analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `AgentDocumentProvider` (provider id `agent`). It uses the shared agent model, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.
 
-Edit `src/agent/tools/documents/document-analysis-instructions.ts` for extraction
-instructions and increment its version when changing behavior. Put each observed
-correction into a regression fixture. The currency/VAT checks live beside it in
-`document-analysis-schema.ts`; a prompt cannot override those checks. For example,
-gross 168 USD, taxable net 100, exempt 50 and VAT 18 is valid. Missing VAT stays
-null. Unknown currency with an amount and inconsistent totals are retained as
-unresolved evidence for existing failure/review handling. The 0.02 tolerance is
-an extraction consistency tolerance in document currency, not a tax rule.
+Edit `src/agent/tools/documents/document-analysis-instructions.ts` for extraction instructions and increment its version when changing behavior. Put each observed correction into a regression fixture. The currency/VAT checks live beside it in `document-analysis-schema.ts`; a prompt cannot override those checks. For example, gross 168 USD, taxable net 100, exempt 50 and VAT 18 is valid. Missing VAT stays null. Unknown currency with an amount and inconsistent totals are retained as unresolved evidence for existing failure/review handling. The 0.02 tolerance is an extraction consistency tolerance in document currency, not a tax rule.
 
-Token controls: a stable concise instruction prefix; sorted catalog rows with
-only index/category/subcategory; server-side reconstruction of accounting values;
-no page transcription; low reasoning; the queue's output reservation is the
-generation's output ceiling. Cache-read/input/output token counts are returned
-to the worker. Actual savings and accuracy require measured document runs.
+Token controls: a stable concise instruction prefix; sorted catalog rows with only index/category/subcategory; server-side reconstruction of accounting values; no page transcription; low reasoning; the queue's output reservation is the generation's output ceiling. Cache-read/input/output token counts are returned to the worker. Actual savings and accuracy require measured document runs.
 
-Activate only with an agent build, OPENAI_API_KEY, DOCUMENT_AI_PROVIDER=agent,
-DOCUMENT_AI_MODEL equal to KEEPINTAX_AGENT_MODEL_ID and measured OpenAI queue
-capacity settings/limit group. Existing jobs retain their provider/model. The
-existing Claude default and environment files are not changed by this delivery.
-Gmail continues to use its six-type policy and outcome parser. Saved extraction
-results resume completion without another paid call; ambiguous provider outcomes
-follow the worker's UNKNOWN lifecycle. No schema change.
+Activate only with an agent build, OPENAI_API_KEY, DOCUMENT_AI_PROVIDER=agent, DOCUMENT_AI_MODEL equal to KEEPINTAX_AGENT_MODEL_ID and measured OpenAI queue capacity settings/limit group. Existing jobs retain their provider/model. The existing Claude default and environment files are not changed by this delivery. Gmail continues to use its six-type policy and outcome parser. Saved extraction results resume completion without another paid call; ambiguous provider outcomes follow the worker's UNKNOWN lifecycle. No schema change.
 
 This package is the KeepInTax AI agent's backend, ported 1:1 from the team's agent template (`agent-template-2026-10-22`; its own guide is kept verbatim in [TEMPLATE-GUIDE.md](TEMPLATE-GUIDE.md)). The harness is the template's, file for file: the agent and its tool loop, the tool runtime (traits, approvals and action rules, error next steps, the exclusive runner, null repair, output cuts, tool search and namespace rules), the turn (stop hooks, plan gate, turn gates, answer check, turn signals, follow-ups), the model (prompt cache, privacy, adaptive reasoning, visible retries, telemetry, usage), memory (long-term, short-term folding, earlier results), skills, attached documents, the chat runtime (answer lease, resumable streams, stop, steer, titles), the tracking tasks and their background monitor, and the tests, evals, harnessing and trace mining.
 

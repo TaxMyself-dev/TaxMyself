@@ -213,26 +213,99 @@ describe('shared document worker (no real provider)', () => {
   });
 });
 
-describe('paid boundary failure injection (mock provider)',()=>{
- it('provider response followed by durable save failure becomes UNKNOWN without replay',async()=>{
-  const t=subject();t.store.saveResult.mockRejectedValueOnce(Error('DB unavailable after response'));
-  await t.worker.run(t.job,profile);expect(t.job.state).toBe('UNKNOWN');await t.worker.run(t.job,profile);expect(t.provider.analyze).toHaveBeenCalledTimes(1);
- });
- it('lease loss during provider execution cannot save or replay the paid result',async()=>{
-  jest.useFakeTimers();const t=subject();let release:(value:any)=>void;
-  t.provider.analyze.mockImplementation(()=>new Promise(r=>release=r));t.store.heartbeat.mockRejectedValue(Error('lease fenced'));
-  try {const pending=t.worker.run(t.job,profile);await jest.advanceTimersByTimeAsync(30001);release({invoices:[],rawResponse:'synthetic'});await pending;
-   expect(t.store.saveResult).not.toHaveBeenCalled();expect(t.job.state).toBe('IN_FLIGHT');
-   // Production sweeper quarantines this expired IN_FLIGHT; neither local run nor delivery reclaims it.
-   await t.worker.run(t.job,profile);expect(t.provider.analyze).toHaveBeenCalledTimes(1);
-  } finally {jest.useRealTimers();}
- });
+describe('paid boundary failure injection (mock provider)', () => {
+  it('provider response followed by durable save failure becomes UNKNOWN without replay', async () => {
+    const t = subject();
+    t.store.saveResult.mockRejectedValueOnce(
+      Error('DB unavailable after response'),
+    );
+    await t.worker.run(t.job, profile);
+    expect(t.job.state).toBe('UNKNOWN');
+    await t.worker.run(t.job, profile);
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+  });
+  it('lease loss during provider execution cannot save or replay the paid result', async () => {
+    jest.useFakeTimers();
+    const t = subject();
+    let release: (value: any) => void;
+    t.provider.analyze.mockImplementation(
+      () => new Promise((r) => (release = r)),
+    );
+    t.store.heartbeat.mockRejectedValue(Error('lease fenced'));
+    try {
+      const pending = t.worker.run(t.job, profile);
+      await jest.advanceTimersByTimeAsync(30001);
+      release({ invoices: [], rawResponse: 'synthetic' });
+      await pending;
+      expect(t.store.saveResult).not.toHaveBeenCalled();
+      expect(t.job.state).toBe('IN_FLIGHT');
+      // Production sweeper quarantines this expired IN_FLIGHT; neither local run nor delivery reclaims it.
+      await t.worker.run(t.job, profile);
+      expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
-it('defers before paid admission if preparation consumes the task budget',async()=>{
- jest.useFakeTimers();const t=subject();
- const {documentExecution,setDocumentExecutionDeadline}=require('./document-ai.execution');
- const signal=new AbortController().signal;setDocumentExecutionDeadline(signal,Date.now()+54000);
- try {await documentExecution.run(signal,()=>t.worker.run(t.job,profile));expect(t.store.admit).not.toHaveBeenCalled();expect(t.provider.analyze).not.toHaveBeenCalled();expect(t.job.state).toBe('READY');}
- finally {jest.useRealTimers();}
+it('defers before paid admission if preparation consumes the task budget', async () => {
+  jest.useFakeTimers();
+  const t = subject();
+  const {
+    documentExecution,
+    setDocumentExecutionDeadline,
+  } = require('./document-ai.execution');
+  const signal = new AbortController().signal;
+  setDocumentExecutionDeadline(signal, Date.now() + 54000);
+  try {
+    await documentExecution.run(signal, () => t.worker.run(t.job, profile));
+    expect(t.store.admit).not.toHaveBeenCalled();
+    expect(t.provider.analyze).not.toHaveBeenCalled();
+    expect(t.job.state).toBe('READY');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+describe('agent OCR cost integration', () => {
+  it('bills OpenAI once with disjoint cached input and the frozen owner scope', async () => {
+    const t = subject();
+    Object.assign(t.job, {
+      provider: 'agent',
+      model: 'gpt-6-luna',
+      purpose: 'GMAIL',
+      attempt_id: 'attempt',
+      actor: 'actor',
+    });
+    t.provider.id = 'agent';
+    t.provider.analyze.mockResolvedValue({
+      invoices: [],
+      rawResponse: '{}',
+      usage: { input: 100, output: 10, cacheRead: 80 },
+    });
+    const costs: any = { record: jest.fn(), settle: jest.fn() };
+    await new DocumentAiWorker(t.store, t.executor, [t.provider], costs).run(
+      t.job,
+      { ...profile, provider: 'agent' },
+    );
+    expect(costs.record).toHaveBeenCalledWith(
+      { owner: 'owner', actor: 'actor', business: 'business' },
+      expect.objectContaining({
+        id: 'attempt',
+        provider: 'openai',
+        feature: 'email_intake',
+      }),
+    );
+    expect(costs.settle).toHaveBeenCalledTimes(1);
+    expect(costs.settle).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        provider: 'openai',
+        status: 'completed',
+        units: { input: 20, output: 10, cache_read: 80 },
+      }),
+    );
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+    expect(t.job.state).toBe('COMPLETED');
+  });
 });

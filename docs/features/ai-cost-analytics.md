@@ -74,3 +74,7 @@ User, feature and service selects have an explicit All option (omits that dimens
 The searchable user selector loads the full user directory independently from usage filters through admin-only GET /admin/ai-costs/users. The endpoint returns only Firebase ID for internal filtering, display name and email (email distinguishes duplicate names or supplies a missing-name fallback). Users without usage remain selectable. The UI displays names, not raw IDs, and preserves the separate user-directory load error/retry state.
 
 Filters combine with AND. Email OCR is feature=email_intake, service=document_analysis. Feature=documents is labeled העלאת מסמכים; it does not include email OCR. Select feature=All or email intake to see email document analysis. An inline explanation appears when OCR service is selected. Existing rows are not reassigned or double-counted.
+
+## Background agent OCR integration
+
+The durable queue adapter named `agent` calls OpenAI. Its cost event uses provider `openai` and the frozen job model, with cached input separated from ordinary input using the shared OpenAI normalizer. Queue/provider selection remains unchanged; the ledger still uses the existing purpose-to-feature attribution and owner/actor/business scope. The production agent build includes the shared cost contract and normalizer.
