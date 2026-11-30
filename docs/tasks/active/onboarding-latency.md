@@ -163,3 +163,169 @@ and targeted ESLint exited 0; 3 existing non-null assertion warnings. No fronten
 code changed. Typed agent lint remains blocked by Windows Application Control,
 not an automatic approval-review rejection. No attempt was made to bypass it.
 No executable changes followed these final checks and the accepted final sample.
+
+## Preparation attribution and quick-answer path — November 30, 2026
+
+User explicitly requested per-preparation-read measurement, the button shortcut,
+and post-change measurement on the existing codex/onboarding-latency feature.
+Starting revision d3736bf2; main remains 0da45462. No main integration or push.
+
+### Preparation measurement
+
+Instrumented history, message-existence, settings, memories and business-directory
+reads independently. A no-behavior-change sample (`prep-attribution`) recorded
+3590/3595/3601/3597 ms for the four database reads and 0 ms for the directory.
+Gateway instrumentation (`prep-gateway`, `prep-acquire`) separates pool acquisition
+from SQL execution, recording statement kinds/table names only. Acquisition took
+3219–3227 ms; the statements themselves took 34–44 ms. Process CPU during a
+3332 ms read interval was 266 ms, supporting connection-wait attribution rather
+than a CPU-bound query.
+
+A diagnostic serial-read/initial-renewal-delay attempt did not remove the first
+cold acquisition and was abandoned. The original lease renewal schedule is
+restored; no lease safety change remains. Final solution: the existing scoped
+claim transaction reads the short preparation snapshot on its already acquired
+connection. It returns data only after a successful owner-scoped claim. Busy or
+foreign claims expose no snapshot. Stored UI messages/settings still use their
+original validators. A full 1000-row history page falls back to the existing
+paginated reader; long histories are not truncated. Ordinary/older-host paths keep
+the prior implementation. No schema migration or global pool limit change.
+
+Final per-query timings remain visible in the local journey log. A final quick
+sample recorded claim=273 ms; history=24, message existence=18, settings=25,
+memories=21 ms; snapshot decoding/directory phase=7 ms. Total request preparation,
+including profile authorization, button persistence and user-message save, was
+992 ms. Timings are numeric only; no user text or identifiers in journey details.
+
+### Quick answers and skips
+
+Frontend sends only field/choice/displayed versions as optional onboardingAnswer
+metadata alongside the same visible message. The dedicated transport forwards
+it only for onboarding. Typed and dictated messages retain the original shared
+chat call and free-form model path.
+
+The backend owns the allowlist and canonical fact mapping. It requires the same
+business, both matching profile versions, the currently unanswered guided field,
+an allowed choice and exact matching message text. It saves through the existing
+proposal/commit transaction and locked version checks. Delegates fail before
+receipt reads. Stable conversation/message-derived operation IDs bind receipts
+to exact field, choice and source; repeated requests return the saved profile and
+changed replay metadata fails. Explicit skips are skipped, never inferred negative
+answers. An unspecified workplace combination returns to the conversational
+model for clarification rather than inventing its locations or dates.
+
+Only after successful persistence does server context mark the button as applied.
+The model then chooses its next question naturally; no fixed next-question chain.
+Its first step does not offer another profile write, and its current source is
+unset until a fresh steer; fresh typed messages/steers retain normal behavior.
+An unavailable host shortcut falls back to the regular model path. Failed writes
+return a conflict and never provide a saved receipt to the model.
+
+### End-to-end post-change measurements
+
+The boundary remains agent HTTP after Firebase verification, real gpt-6-luna and
+real dev MySQL, with synthetic owner/business authorization. These are bounded
+samples, not a latency percentile or a measurement of the user's browser/account
+checks. Exact synthetic cleanup passed for all successful samples. No actual user
+profile, production data or scheduled jobs were mutated.
+
+| Sample | Preparation/headers | First text | Stream end | Persistence observed | OpenAI answer calls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prior committed free text | 4283 ms | 10148 ms | 11426 ms | 12187 ms | 2 |
+| Same free text after batching | 667 ms | 6631 ms | 7516 ms | 8012 ms | 2 |
+| Button, first accepted sample | 1087 ms | 6000 ms | 6366 ms | 6833 ms | 1 |
+| Button, final timed sample | 1087 ms | 3262 ms | 6993 ms | 7788 ms | 1 |
+
+Commands from backend:
+
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev prep-attribution`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev prep-gateway`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev prep-acquire --prep-only`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev prep-claim-batch --prep-only`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev free-text-final`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev quick-accepted --quick-answer`
+- `node scripts/measure-onboarding-latency.cjs --database=keepintax-dev quick-final-timed --quick-answer`
+
+Preparation-only probes intentionally unset the OpenAI key, so generation fails
+without a paid OpenAI answer; they are preparation diagnostics, not successful
+conversation tests. Their HTTP preparation status is still required to be 200.
+The first button probe returned a safe 409 before a model call: a strict raw-parts
+text parser rejected server metadata parts and returned empty text. Corrected it
+to extract text from the already validated prepared message, preserving canonical
+stored retry text. This failure is not a performance success.
+
+The two button samples show remaining provider/post-generation persistence
+variability: final model transport ended at 3326 ms, while client stream ended at
+6993 ms. The final 3262 ms first-text number is not advertised as a constant;
+remaining finalization/network delays are not claimed eliminated. The last runner
+edit only tightened no-model HTTP-status acceptance and removed an unused binding;
+no product behavior changed after final measurement/checks.
+
+### Frontend verification
+
+Independent frontend npm ci completed (engine/deprecation warnings retained).
+First focused run could not compile the transport spec because it was absent
+from the isolated tsconfig; added that directly affected file. Subsequent default
+ChromeHeadless runs exposed a changed free-text spy call shape and the short
+default window failing an existing geometry threshold. Restored the original
+free-text call shape. The final run used established desktop/mobile launchers;
+no CSS, geometry threshold or test timeout was changed.
+
+PASS, exit 0, 68 tests (34 per browser):
+`npm test -- --watch=false --karma-config=karma.onboarding.conf.cjs --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --include=src/app/pages/agent-onboarding/onboarding-popup.spec.ts --include=src/app/pages/agent-onboarding/onboarding.page.spec.ts --include=src/app/pages/dev-agent/dev-agent-chat.spec.ts --ts-config=tsconfig.onboarding-popup-spec.json`.
+Karma emitted existing browser-shutdown warnings after success. Native button
+metadata, skip field/version, unsent draft preservation, typed/voice paths and
+shared transport behavior are covered. No screenshot/manual authenticated UI test
+was repeated; this is not claimed as manual user acceptance.
+
+PASS, exit 0: `npm run build -- --configuration production`, frontend hash
+05ba3442fbaa9ae0, November 30 2026 14:15:04 Asia/Jerusalem, 315117 ms. Existing
+budgets/CommonJS/unused-import warnings remain. Build compilation was the final
+long verification step; no budget thresholds were modified.
+
+### Backend verification
+
+PASS, 28 tests / 2 suites:
+`node node_modules/jest/bin/jest.js src/agent-onboarding/onboarding-choices.spec.ts src/agent-onboarding/onboarding.service.spec.ts --runInBand`, 81.114 s. Canonical mapping, forged/stale/mismatched metadata, precise workplace, ambiguous combination fallback, skip semantics, authorization and replay binding.
+
+PASS, 2 selected real MySQL cases, 16 intentionally skipped, 47.968 s:
+with ONBOARDING_APPROVED_DATABASE=keepintax-dev,
+`node -r dotenv/config node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/agent-onboarding/onboarding.mysql.spec.ts --testNamePattern="explicit button|stale button"`.
+The first attempt failed with ECONNRESET in setup, before test writes; the retry
+passed with exact synthetic cleanup. Tests verify one saved fact, idempotent
+receipt replay, changed replay rejection and preservation of a concurrent winner
+while rejecting a stale button. Five-second case limits unchanged. The existing
+prior 14-case DB pass is historical, not claimed as a new full 18-case run.
+
+Nest build passed. Initial targeted ESLint found formatting in one new service
+spec; fixed with ESLint --fix, no behavior/assertion change. Final lint result is
+recorded below when complete; non-null assertion warnings are retained.
+
+### Agent and gateway verification
+
+Final `npm run typecheck` passed (existing Effect suggestions). A test-only unused
+parameter error was fixed. The first gateway snapshot test supplied JSON strings
+where AgentSqlExecutor returns decoded JSON; reviewed against the real driver
+and existing gateway contract, corrected the fixture, retained its assertions.
+Five focused files then passed 32 tests, including owner filters on all four
+reads, same claim connection, busy/foreign/service rejection and long-history
+fallback, plus request, lease and profile regressions.
+
+PASS, exit 0:
+`node node_modules/vitest/vitest.mjs run --project unit --maxWorkers=2`: 73 files /
+406 tests passed, 3 files / 22 tests skipped, 114.41 s. No snapshot changes.
+`node scripts/build-agent.ts` emitted both bundles. Changed-file oxfmt check
+passed. Full typed agent lint remains blocked by the previously verified Windows
+Application Control restriction; no bypass or rule suppression was attempted.
+No need to rerun that blocked executable to relabel it as passing.
+
+### Delivery
+
+All changes stay in the existing feature worktree. Main and the knowledge branch
+were not integrated or pushed. .env, ignored port configuration, raw reports,
+.test-tmp outputs and both local journey timing files are excluded from Git.
+No new application server was started or existing server stopped. No cleanup
+of a live worktree was attempted.
+
+Final backend lint, exit 0:
+`node node_modules/eslint/bin/eslint.js src/agent-onboarding/onboarding.service.ts src/agent-onboarding/onboarding.service.spec.ts src/agent-onboarding/onboarding-choices.ts src/agent-onboarding/onboarding-choices.spec.ts src/agent-onboarding/onboarding.mysql.spec.ts`: zero errors, six non-null assertion warnings. The earlier command included an unused misspelled spec pattern; the final command above used the exact changed files. Type-only imports were organized after review; this does not change runtime behavior. Product checks were not rerun for documentation/test-format/type-import organization alone.

@@ -1,5 +1,6 @@
 import { DateTime, Effect, Fiber, Schedule } from "effect";
 
+import type { ChatPreparationSnapshot } from "@/lib/supabase/supabase-functions";
 import type { UserSupabaseClient } from "@/server/runtime/supabase-client";
 import { runSupabaseQuery } from "@/server/runtime/supabase-query";
 import type { SupabaseQueryError } from "@/server/runtime/supabase-query";
@@ -16,6 +17,7 @@ import { isNonEmptyText } from "../../../../backend/shared/text/non-empty-text";
 const agentChatAnswerLeaseMs = 5 * 60_000;
 
 interface AgentChatAnswerLease {
+  preparation?: ChatPreparationSnapshot;
   conversationId: string;
   expiresAt: string;
 }
@@ -56,6 +58,7 @@ export const claimAgentChatAnswer = Effect.fn("claimAgentChatAnswer")(
       name: string | null;
       pinned: boolean;
       streamId: string;
+      preparationMessageId?: string;
     }
   ): Effect.fn.Return<
     AgentChatAnswerLease | "busy" | "missing",
@@ -68,6 +71,10 @@ export const claimAgentChatAnswer = Effect.fn("claimAgentChatAnswer")(
         chat_pinned: answer.pinned,
         answer_stream_id: answer.streamId,
         lease_seconds: agentChatAnswerLeaseMs / 1000,
+        ...(answer.preparationMessageId && {
+          include_preparation: true,
+          message_id: answer.preparationMessageId,
+        }),
       })
     );
 
@@ -77,6 +84,7 @@ export const claimAgentChatAnswer = Effect.fn("claimAgentChatAnswer")(
       return {
         conversationId: answer.conversationId,
         expiresAt: row.answering_until,
+        ...(row.preparation && { preparation: row.preparation }),
       };
     }
 

@@ -6,6 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import {
+  onboardingChoiceFact,
+  OnboardingChoiceInput,
+} from './onboarding-choices';
 import { DataSource, EntityManager } from 'typeorm';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
@@ -787,25 +791,64 @@ export class OnboardingService {
         throw error;
       }
     };
+    const update = async (
+      input: Parameters<OnboardingService['prepareChanges']>[1],
+    ) => {
+      const snapshot = await snapshots.get(input.businessNumber);
+      try {
+        const proposal = await this.prepareChanges(user, input, snapshot);
+        const saved = await this.commit(
+          user,
+          input.businessNumber,
+          proposal.id,
+        );
+        snapshots.set(input.businessNumber, Promise.resolve(saved));
+        return saved;
+      } catch (error) {
+        snapshots.delete(input.businessNumber);
+        throw error;
+      }
+    };
     return {
       read,
-      update: async (
-        input: Parameters<OnboardingService['prepareChanges']>[1],
-      ) => {
-        const snapshot = await snapshots.get(input.businessNumber);
-        try {
-          const proposal = await this.prepareChanges(user, input, snapshot);
+      update,
+      answerChoice: async (input: OnboardingChoiceInput) => {
+        const scope = await this.scope(user, input.businessNumber);
+        if (!/^[0-9a-f-]{36}$/i.test(input.operationId))
+          throw new BadRequestException('Invalid operation id');
+        const prior = await this.db.query(
+          'SELECT id,source_text,payload FROM agent_onboarding_proposals WHERE id=? AND owner_uid=? AND business_number=?',
+          [input.operationId, scope.owner, scope.business],
+        );
+        if (prior.length) {
+          const marker = decode<any>(prior[0].payload).quickAnswer;
+          if (
+            prior[0].source_text !== input.message ||
+            marker?.field !== input.field ||
+            marker?.choice !== input.choice
+          )
+            throw new ConflictException('Quick answer replay mismatch');
           const saved = await this.commit(
             user,
             input.businessNumber,
-            proposal.id,
+            input.operationId,
           );
           snapshots.set(input.businessNumber, Promise.resolve(saved));
           return saved;
-        } catch (error) {
-          snapshots.delete(input.businessNumber);
-          throw error;
         }
+        const snapshot = await (snapshots.get(input.businessNumber) ??
+          read(input.businessNumber));
+        const fact = onboardingChoiceFact(snapshot, input);
+        if (!fact) return null;
+        return update({
+          ...input,
+          extraction: {
+            facts: [fact],
+            intent: input.choice === '__skip__' ? 'defer' : 'share',
+            clarification: null,
+            quickAnswer: { field: input.field, choice: input.choice },
+          },
+        });
       },
     };
   }

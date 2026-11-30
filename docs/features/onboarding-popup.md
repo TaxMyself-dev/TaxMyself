@@ -57,3 +57,11 @@ message; the legacy tool schema remains available for stored/ordinary chat.
 No fixed next-question path replaces free conversation. See
 [onboarding latency task](../tasks/active/onboarding-latency.md) for measurement
 boundaries, real persistence regressions and the Windows typed-lint blocker.
+
+Button choices and explicit skips now carry field/choice/profile-version metadata
+on the dedicated onboarding transport. The server checks the current guided field,
+allowlist, exact source and versions, then saves through the existing locked,
+idempotent proposal/commit path. The model only phrases the continuation after a
+successful save. Ambiguous combinations and free text keep the conversational
+path. Request preparation is returned by the owner-scoped claim transaction on
+its existing connection; full history pages retain the paginated fallback.

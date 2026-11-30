@@ -72,7 +72,7 @@ describe("onboarding popup flow", () => {
     await page.skip();
     expect(page.chat()!.sendMessage).toHaveBeenCalledWith({
       text: jasmine.stringContaining("activity"),
-    });
+    }, {body:{onboardingAnswer:{field:"activity",choice:"__skip__",version:{person:1,business:2}}}});
     expect(page.draft).toBe("");
   });
   it("does not replace an unsent draft with a quick answer", async () => {
@@ -250,4 +250,14 @@ describe("onboarding popup flow", () => {
     expect(page.summarizing()).toBeFalse();
     expect(page.error()).toContain('לא הצלחנו להכין');
   });
+  it('sends a button choice with its field and displayed profile version', async () => {
+    await page.answer('ייעוץ');
+    expect(page.chat()!.sendMessage).toHaveBeenCalledWith({text:'activity: ייעוץ'},{body:{onboardingAnswer:{field:'activity',choice:'ייעוץ',version:{person:1,business:2}}}});
+  });
+  it('keeps typed messages on the unrestricted conversational path', async () => {
+    page.draft='אני רוצה להסביר משהו אחר';
+    await page.send();
+    expect(page.chat()!.sendMessage).toHaveBeenCalledWith({text:'אני רוצה להסביר משהו אחר'});
+  });
+
 });

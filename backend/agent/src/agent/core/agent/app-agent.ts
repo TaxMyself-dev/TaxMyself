@@ -50,6 +50,7 @@ import { agentInstructions } from "./agent-instructions";
 // in the user context (agent-user-context.ts), part of the messages.
 interface AppAgentRequest {
   onboardingBusiness?: string;
+  onboardingChoiceApplied?: boolean;
   profileMessage?: string;
   profileMemory?: UserProfileMemory;
   conversationId: string;
@@ -295,7 +296,11 @@ export const createAppAgent = (request: AppAgentRequest) => {
         ].includes(name))
   );
 
-  const firstStepTools = offeredTools.filter((name) => name !== "updatePlan");
+  const firstStepTools = offeredTools.filter(
+    (name) =>
+      name !== "updatePlan" &&
+      (!request.onboardingChoiceApplied || name !== "updateUserProfile")
+  );
 
   // A new steer supersedes earlier prepared classification proposals. Only
   // preparations made after it may force a card in this answer.

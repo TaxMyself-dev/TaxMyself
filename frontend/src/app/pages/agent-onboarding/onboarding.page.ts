@@ -180,7 +180,11 @@ export class OnboardingPage implements OnInit, OnDestroy {
     const field = this.guidedQuestion();
     if (!field) return;
     this.draft = `${field.label}: ${value}`;
-    await this.send();
+    await this.sendText(this.draft, true, {
+      field: field.key,
+      choice: value,
+      version: this.snapshot()!.version,
+    });
   }
   async skip() {
     if (this.busy() || this.draft.trim()) return;
@@ -189,7 +193,17 @@ export class OnboardingPage implements OnInit, OnDestroy {
     this.draft = field
       ? `אני מעדיף לדלג על השאלה: ${field.question}`
       : "אני מעדיף לדלג על הסיפור החופשי ולעבור לשאלות ההיכרות.";
-    await this.send();
+    await this.sendText(
+      this.draft,
+      true,
+      field
+        ? {
+            field: field.key,
+            choice: "__skip__",
+            version: this.snapshot()!.version,
+          }
+        : undefined
+    );
   }
   editSummary() {
     this.summaryDraft = this.summaryText();
@@ -255,7 +269,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   readonly waitingForResponse = computed(() => {
     if (!this.thinking() && !this.summarizing()) return false;
     const latest = this.messages().at(-1);
-    return !(latest?.role === 'assistant' && latest.text.trim());
+    return !(latest?.role === "assistant" && latest.text.trim());
   });
   private readonly scrollWithConversation = effect(() => {
     this.messages();
@@ -499,7 +513,15 @@ export class OnboardingPage implements OnInit, OnDestroy {
     );
     return false;
   }
-  private async sendText(value: string, clearDraft: boolean) {
+  private async sendText(
+    value: string,
+    clearDraft: boolean,
+    onboardingAnswer?: {
+      field: string;
+      choice: string;
+      version: { person: number; business: number };
+    }
+  ) {
     if (this.busy() || this.voice.active || !this.ensureChat()) return;
     const text = value.trim();
     if (!text) return;
@@ -507,7 +529,12 @@ export class OnboardingPage implements OnInit, OnDestroy {
     this.summaryText.set("");
     if (clearDraft) this.draft = "";
     try {
-      await this.chat()!.sendMessage({ text });
+      if (onboardingAnswer)
+        await this.chat()!.sendMessage(
+          { text },
+          { body: { onboardingAnswer } }
+        );
+      else await this.chat()!.sendMessage({ text });
       if (this.chat()?.status === "error" && clearDraft && !this.draft.trim())
         this.draft = value;
     } catch {

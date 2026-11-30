@@ -571,4 +571,68 @@ suite('onboarding transactional MySQL', () => {
     expect(replay.facts).toHaveLength(saved.facts.length);
     expect(replay.version).toEqual(saved.version);
   });
+  it('persists an explicit button exactly once and rejects changed replay metadata', async () => {
+    const owner = {
+      ...user,
+      firebaseId: owners[2],
+      actorFirebaseId: owners[2],
+    };
+    const request = service.forRequest(owner);
+    const initial = await request.read('111');
+    const input = {
+      businessNumber: '111',
+      field: 'activity',
+      choice: 'ייעוץ',
+      version: initial.version,
+      message: 'פעילות העסק: ייעוץ',
+      operationId: randomUUID(),
+    };
+    const saved = await request.answerChoice(input);
+    expect(saved?.fields.find((field) => field.key === 'activity')?.value).toBe(
+      'ייעוץ',
+    );
+    const replay = await request.answerChoice(input);
+    expect(replay?.version).toEqual(saved?.version);
+    expect(replay?.facts).toHaveLength(saved!.facts.length);
+    await expect(
+      request.answerChoice({ ...input, choice: 'צילום והפקה' }),
+    ).rejects.toThrow('replay mismatch');
+  });
+  it('rejects a stale button after a concurrent profile update without writing its fact', async () => {
+    const owner = {
+      ...user,
+      firebaseId: owners[3],
+      actorFirebaseId: owners[3],
+    };
+    const request = service.forRequest(owner);
+    const initial = await request.read('111');
+    const proposal = await service.prepareChanges(owner, {
+      businessNumber: '111',
+      version: initial.version,
+      message: 'פרט במקביל',
+      operationId: randomUUID(),
+      extraction: {
+        facts: [f(null, 'business', 'פרט במקביל')],
+        clarification: null,
+      },
+    });
+    await service.commit(owner, '111', proposal.id);
+    await expect(
+      request.answerChoice({
+        businessNumber: '111',
+        field: 'activity',
+        choice: 'ייעוץ',
+        version: initial.version,
+        message: 'פעילות העסק: ייעוץ',
+        operationId: randomUUID(),
+      }),
+    ).rejects.toThrow('עודכן');
+    const fresh = await request.read('111');
+    expect(fresh.facts.some((fact) => fact.field_key === 'activity')).toBe(
+      false,
+    );
+    expect(fresh.facts.some((fact) => fact.statement === 'פרט במקביל')).toBe(
+      true,
+    );
+  });
 });

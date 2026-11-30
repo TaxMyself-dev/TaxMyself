@@ -314,3 +314,12 @@ updateUserProfile name with a current-message-only evidence schema and binds tha
 reference to an exact current server-message segment; stored and ordinary-chat tool
 contracts are retained. Request-local host profile reuse never skips authorization
 or locked commit version checks. See ../../docs/tasks/active/onboarding-latency.md.
+
+Preparation/quick-choice extension: claim_agent_chat_answer optionally returns
+owner-scoped settings, memories, message existence and a short history snapshot
+on the same connection. Validators are retained; full history pages use the old
+paginated path. The onboardingAnswer request metadata is untrusted; the Nest host
+maps allowlisted choices/skips to canonical facts with exact source, current
+versions and stable operation receipts. Only successfully committed choices are
+marked applied in model context, and fresh steers retain the normal source path.
+Ordinary chat and the existing lease renewal/fencing behavior are unchanged.

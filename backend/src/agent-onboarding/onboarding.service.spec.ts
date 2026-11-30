@@ -312,4 +312,46 @@ describe('shared profile store', () => {
     ).rejects.toThrow('Snapshot business mismatch');
     expect(db.query).not.toHaveBeenCalled();
   });
+  it('rejects a replay that changes the saved button choice', async () => {
+    db.query.mockResolvedValueOnce([
+      {
+        id: 'existing',
+        source_text: 'מצב העסק: פעיל',
+        payload: JSON.stringify({
+          quickAnswer: { field: 'business_stage', choice: 'פעיל' },
+        }),
+      },
+    ]);
+    const commit = jest.spyOn(service, 'commit');
+    await expect(
+      service.forRequest(user).answerChoice({
+        businessNumber: '111',
+        field: 'business_stage',
+        choice: 'בהקמה',
+        version: { person: 1, business: 1 },
+        message: 'מצב העסק: פעיל',
+        operationId: randomUUID(),
+      }),
+    ).rejects.toThrow('replay mismatch');
+    expect(commit).not.toHaveBeenCalled();
+  });
+  it('authorizes choice writes before reading receipts or cached profiles', async () => {
+    await expect(
+      service
+        .forRequest({
+          ...user,
+          actorFirebaseId: 'other',
+          isDelegatedAccess: true,
+        })
+        .answerChoice({
+          businessNumber: '111',
+          field: 'business_stage',
+          choice: 'פעיל',
+          version: { person: 1, business: 1 },
+          message: 'מצב העסק: פעיל',
+          operationId: randomUUID(),
+        }),
+    ).rejects.toThrow();
+    expect(db.query).not.toHaveBeenCalled();
+  });
 });

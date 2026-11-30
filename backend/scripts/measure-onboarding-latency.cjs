@@ -24,6 +24,14 @@ const {
 if (process.argv[2] !== '--database=keepintax-dev')
   throw Error('Explicit dev target required');
 const label = process.argv[3] || 'baseline';
+const prepOnly = process.argv.includes('--prep-only');
+const quickAnswer = process.argv.includes('--quick-answer');
+process.env.JOURNEY_TIMINGS_FILE = join(
+  __dirname,
+  '../../.local-ai-dev',
+  `onboarding-prep-${label}.ndjson`,
+);
+if (prepOnly) delete process.env.OPENAI_API_KEY;
 if (!/^[a-z0-9-]+$/.test(label)) throw Error('Invalid label');
 process.env.ONBOARDING_APPROVED_DATABASE = 'keepintax-dev';
 for (const key of ['HOST', 'PORT', 'USERNAME', 'PASSWORD', 'DATABASE'])
@@ -57,6 +65,44 @@ let active = false,
   origin = 0,
   http;
 const stamp = () => Math.round(performance.now() - origin);
+report.gatewaySql = [];
+const mysql = require('../agent/node_modules/mysql2/promise');
+const originalPool = mysql.createPool;
+mysql.createPool = (...args) => {
+  const pool = originalPool(...args);
+  pool.query = async (...sqlArgs) => {
+    const startMs = stamp();
+    try {
+      const acquired = await pool.getConnection();
+      const acquiredMs = stamp() - startMs;
+      try {
+        const result = await acquired.query(...sqlArgs);
+        if (active) report.gatewayAcquire ??= [];
+        if (active)
+          report.gatewayAcquire.push({
+            acquiredMs,
+            sqlMs: stamp() - startMs - acquiredMs,
+          });
+        return result;
+      } finally {
+        acquired.release();
+      }
+    } finally {
+      if (active) {
+        const sql =
+          typeof sqlArgs[0] === 'string' ? sqlArgs[0] : sqlArgs[0].sql;
+        const table = /(?:FROM|INTO|UPDATE)\s+`?([a-z_]+)/i.exec(sql)?.[1];
+        report.gatewaySql.push({
+          kind: sql.trim().split(/\s/)[0],
+          table,
+          startMs,
+          ms: stamp() - startMs,
+        });
+      }
+    }
+  };
+  return pool;
+};
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = typeof input === 'string' ? input : input.url || String(input);
@@ -128,7 +174,33 @@ const timed =
         { businessNumber: '111', businessName: 'עסק בדיקת ביצועים' },
       ],
     });
-    await service.read(user, '111');
+    let initial = await service.read(user, '111');
+    if (quickAnswer) {
+      const proposal = await service.prepareChanges(user, {
+        businessNumber: '111',
+        version: initial.version,
+        message: 'אני נגר עצמאי',
+        operationId: randomUUID(),
+        extraction: {
+          facts: [
+            {
+              field: 'activity',
+              scope: 'business',
+              statement: 'אני נגר עצמאי',
+              value: 'נגרות',
+              state: 'known',
+              change: 'add',
+              replaces: null,
+              effectiveDate: null,
+              precision: 'unknown',
+              evidence: 'אני נגר עצמאי',
+            },
+          ],
+          clarification: null,
+        },
+      });
+      initial = await service.commit(user, '111', proposal.id);
+    }
     http = await new Function('url', 'return import(url)')(
       pathToFileURL(join(__dirname, '../agent/dist/agent-http.mjs')).href,
     );
@@ -136,6 +208,9 @@ const timed =
     const profile = {
       read: timed('profile.read', (b) => requestProfile.read(b)),
       update: timed('profile.update', (input) => requestProfile.update(input)),
+      answerChoice: timed('profile.answerChoice', (input) =>
+        requestProfile.answerChoice(input),
+      ),
     };
     const domain = {
       authorizeOnboarding: async () => {},
@@ -175,12 +250,21 @@ const timed =
           parts: [
             {
               type: 'text',
-              text: 'אני נגר עצמאי. העסק שלי כבר פעיל ואני עובד מהבית.',
+              text: quickAnswer
+                ? 'מצב העסק: פעיל'
+                : 'אני נגר עצמאי. העסק שלי כבר פעיל ואני עובד מהבית.',
             },
           ],
         },
         conversation: { name: null, pinned: false },
         onboarding: { businessNumber: '111' },
+        ...(quickAnswer && {
+          onboardingAnswer: {
+            field: 'business_stage',
+            choice: 'פעיל',
+            version: initial.version,
+          },
+        }),
         locale: 'he',
       }),
     });
@@ -243,13 +327,22 @@ const timed =
       .filter((f) => f.status === 'active')
       .map((f) => f.field_key);
     report.answerChars = text.length;
+    report.quickAnswer = quickAnswer;
+    if (
+      quickAnswer &&
+      !prepOnly &&
+      (report.model.length !== 1 ||
+        report.events.some((e) => e.type === 'tool-input-start'))
+    )
+      throw Error('Quick-answer model-step acceptance failed');
     report.sqlCount = report.sql.length;
     report.sqlMs = report.sql.reduce((sum, q) => sum + q.ms, 0);
+    if (response.status !== 200) throw Error('Diagnostic preparation failed');
     if (
-      response.status !== 200 ||
-      report.events.some((e) => e.type === 'error') ||
-      !text.length ||
-      !report.savedFacts.includes('business_stage')
+      !prepOnly &&
+      (report.events.some((e) => e.type === 'error') ||
+        !text.length ||
+        !report.savedFacts.includes('business_stage'))
     )
       throw Error('Diagnostic acceptance failed');
   } finally {

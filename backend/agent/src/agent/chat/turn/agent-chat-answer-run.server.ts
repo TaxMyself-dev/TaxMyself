@@ -139,6 +139,7 @@ const logAgentChatAnswerSaveFailure = (error: SupabaseQueryError) =>
  */
 interface AgentChatAnswerRun {
   readonly onboardingBusiness?: string;
+  readonly onboardingChoiceApplied?: boolean;
   readonly request: Request;
   readonly supabase: UserSupabaseClient;
   readonly body: AgentChatRequest;
@@ -207,9 +208,10 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
       await streamAgentChatTurn({
         agent: createAppAgent({
           onboardingBusiness: run.onboardingBusiness,
+          onboardingChoiceApplied: run.onboardingChoiceApplied,
           profileMemory: currentAgentDomain()?.profile,
           profileMessage:
-            body.message.role === "user"
+            !run.onboardingChoiceApplied && body.message.role === "user"
               ? agentChatSentText(body.message.parts)
               : undefined,
           conversationId: body.id,
