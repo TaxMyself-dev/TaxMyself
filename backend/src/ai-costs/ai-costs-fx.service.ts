@@ -57,6 +57,25 @@ export function parseFxCsv(csv: string): { date: string; rate: string }[] {
     })
     .sort((a, b) => a.date.localeCompare(b.date));
 }
+// Close each Israeli calendar day for FX after 22:00; never freeze today's rate early.
+export function finalizedFxDay(now = new Date(Date.now())): string {
+  const date = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jerusalem',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(now);
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jerusalem',
+      hour: '2-digit',
+      hourCycle: 'h23',
+    }).format(now),
+  );
+  return hour >= 22
+    ? date
+    : new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10);
+}
 @Injectable()
 export class AiCostsFxService {
   private readonly logger = new Logger(AiCostsFxService.name);
@@ -64,20 +83,31 @@ export class AiCostsFxService {
     private readonly db: DataSource,
     private readonly costs: AiCostsService,
   ) {}
-  @Cron('0 20 * * *', { timeZone: 'Asia/Jerusalem', name: 'aiCostFx' })
+  @Cron('0 0,1,22,23 * * *', { timeZone: 'Asia/Jerusalem', name: 'aiCostFx' })
   async tick() {
     if (!this.costs.enabled) return;
-    const to = new Date().toISOString().slice(0, 10),
-      from = new Date(Date.now() - 8 * 86400000).toISOString().slice(0, 10);
+    const to = finalizedFxDay(),
+      from = new Date(Date.parse(to) - 8 * 86400000).toISOString().slice(0, 10);
     try {
       await this.sync({ from, to });
-      await this.costs.reprice({ from, to });
+      let cursor: string | undefined;
+      for (let batch = 0; batch < 10; batch++) {
+        const result = await this.costs.reprice({
+          from,
+          to,
+          ...(cursor ? { cursor } : {}),
+        });
+        cursor = result.nextCursor;
+        if (!cursor) break;
+      }
+      if (cursor) this.logger.warn('AI_COST_FX_REPRICE_BACKLOG');
     } catch {
       this.logger.warn('AI_COST_FX_SYNC_FAILED');
     }
   }
   async sync(query: Record<string, string>) {
     const { from, to } = period(query);
+    const finalized = finalizedFxDay();
     const start = new Date(Date.parse(from) - 7 * 86400000)
       .toISOString()
       .slice(0, 10);
@@ -98,6 +128,10 @@ export class AiCostsFxService {
       time += 86400000
     ) {
       const date = new Date(time).toISOString().slice(0, 10);
+      if (date > finalized) {
+        missing++;
+        continue;
+      }
       const rate = rates.filter((r) => r.date <= date).at(-1);
       if (!rate || time - Date.parse(rate.date) > 7 * 86400000) {
         missing++;
