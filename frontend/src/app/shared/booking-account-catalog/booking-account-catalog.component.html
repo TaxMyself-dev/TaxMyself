@@ -170,8 +170,8 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeEditDialog()"></app-p-button>
-    <app-p-button [buttonText]="loadingUsage() ? 'בודק היקף השפעה...' : 'עדכון'" [buttonSize]="buttonSize.SMALL"
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeEditDialog()"></app-p-button>
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="loadingUsage() ? 'בודק היקף השפעה...' : 'עדכון'" [buttonSize]="buttonSize.SMALL"
       [disabled]="loadingUsage() || !isEditFormValid()" (onButtonClicked)="confirmAndSaveEdit()"></app-p-button>
   </ng-template>
 </p-dialog>
@@ -238,8 +238,8 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeActivateDialog()"></app-p-button>
-    <app-p-button [buttonText]="'הפעל'" [buttonSize]="buttonSize.SMALL" [disabled]="!isActivateFormValid() || activating()"
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeActivateDialog()"></app-p-button>
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'הפעל'" [buttonSize]="buttonSize.SMALL" [disabled]="!isActivateFormValid() || activating()"
       (onButtonClicked)="submitActivate()"></app-p-button>
   </ng-template>
 </p-dialog>
@@ -268,7 +268,7 @@
     </tbody>
   </table>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'סגור'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeBlockingDialog()"></app-p-button>
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'סגור'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeBlockingDialog()"></app-p-button>
   </ng-template>
 </p-dialog>
 
@@ -348,8 +348,8 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeAddDialog()"></app-p-button>
-    <app-p-button [buttonText]="'צור כרטיס'" [buttonSize]="buttonSize.SMALL" [disabled]="!isAddFormValid() || addingCard()"
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeAddDialog()"></app-p-button>
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'צור כרטיס'" [buttonSize]="buttonSize.SMALL" [disabled]="!isAddFormValid() || addingCard()"
       (onButtonClicked)="submitAdd()"></app-p-button>
   </ng-template>
 </p-dialog>
@@ -372,10 +372,10 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeCreateSection()"></app-p-button>
-    <app-p-button [buttonText]="'צור חתך'" [buttonSize]="buttonSize.SMALL"
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeCreateSection()"></app-p-button>
+    <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'צור חתך'" [buttonSize]="buttonSize.SMALL"
       [disabled]="!isCreateSectionValid() || creatingSection()" (onButtonClicked)="submitCreateSection()"></app-p-button>
   </ng-template>
 </p-dialog>
 
-<p-confirmDialog></p-confirmDialog>
+<p-confirmDialog acceptButtonStyleClass="black" rejectButtonStyleClass="black"></p-confirmDialog>

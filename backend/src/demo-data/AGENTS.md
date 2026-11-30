@@ -32,6 +32,24 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 - `profiles/index.ts` — `DEMO_PROFILES` registry plus demo/capability helpers. `isDemoEmail()` remains the general demo detector and nightly-cache exclusion; `canSelfResetDemoEmail()` alone gates the authenticated self-reset endpoint, and `usesSyntheticOpenBanking()` prevents provider sync for fixture-only sources.
 
 ## Main flows
+- Realistic review demo update (2026-11-29): banking profiles additionally have
+  six cache-only, unclassified payments per business (January/June/November),
+  with no slim row, so `getTransactionsToClassify` shows them on the dashboard.
+  Combined bank-cache count is 181; classified slim/review counts are unchanged.
+  Licensed banking software includes six USD/EUR receipts; exempt banking and
+  documents-only software include twelve. `review-sample-document.ts` is the
+  single cent-based source for PDF/extracted net, taxable, exempt, VAT and gross
+  amounts. Foreign receipts carry zero Israeli VAT; buyer recognition is separate
+  from supplier VAT. Extraction-error rows keep all totals null while the PDF
+  retains the true values for manual repair. Domestic advertising uses invoice-only
+  documents; June groceries exercise mixed VAT. Duplicate uploads share a document
+  number. All PDFs show synthetic markers, line items, totals and payment state.
+  No live account is rebuilt automatically; the admin must explicitly reset/create.
+- Review fixture regression tests also resolve every scenario against the real
+  SYSTEM category and chart definitions, including licensed/exempt banking and
+  documents-only profiles. `עסק/ספקים` requires recognized card 60010; old existing
+  SYSTEM mappings are repaired explicitly with recognized-suppliers-catalog.sql,
+  never by bypassing the fixture validation or rewriting catalog law during seed.
 - `GET /demo-data/profiles` (admin) — list all profiles with existence status and delegated-client info.
 - `POST /demo-data/profiles/:id/seed` (admin) — create Firebase users, DB rows (users, businesses, bills/sources, transaction cache, sync state), delegations for accountant profiles, real documents/expenses (posting journal entries), and optionally Drive folders + sample PDFs.
 - `POST /demo-data/profiles/:id/reset` (admin) — delete a profile's Firebase users and all associated DB rows across most modules.

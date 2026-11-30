@@ -5,11 +5,13 @@
   <!-- טבלת תתי קטגוריות -->
   <div class="table-wrap">
     <div class="table-header-row">
-      <app-p-button [icon]="'pi pi-plus'" [buttonText]="'הוספת תת קטגוריה'" [buttonSize]="buttonSize.SMALL"
-        (onButtonClicked)="openAddSubCategory()"></app-p-button>
-      <app-p-button [icon]="'pi pi-file-excel'" [buttonText]="'ייצוא לאקסל'" [buttonSize]="buttonSize.SMALL"
-        [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
       <p class="table-title">תתי קטגוריות</p>
+      <div class="table-header-actions">
+        <app-p-button [icon]="'pi pi-plus'" [buttonText]="'הוספת תת קטגוריה'" [buttonSize]="buttonSize.SMALL"
+          [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="openAddSubCategory()"></app-p-button>
+        <app-p-button [icon]="'pi pi-file-excel'" [buttonText]="'ייצוא לאקסל'" [buttonSize]="buttonSize.SMALL"
+          [buttonColor]="ButtonColor.BLACK" [disabled]="exportingExcel()" (onButtonClicked)="exportToExcel()"></app-p-button>
+      </div>
     </div>
 
     <!-- Shared filter component (same one used in "מסמכים שהפקתי" etc.) -->
@@ -30,7 +32,8 @@
               <th class="columns-header">מזהה</th>
               <th class="columns-header">תת קטגוריה</th>
               <th class="columns-header">קטגוריה</th>
-              <th class="columns-header">% מס / פחת</th>
+              <th class="columns-header">% הכרה למס</th>
+              <th class="columns-header">% פחת</th>
               <th class="columns-header">% מע"מ</th>
               <th class="columns-header">ציוד</th>
               <th class="columns-header">מוכר</th>
@@ -45,7 +48,7 @@
           <tbody>
             @if (filteredSubCategories().length === 0) {
               <tr>
-                <td colspan="13" class="empty-message">
+                <td colspan="14" class="empty-message">
                   <div class="empty-data-container">
                     <p class="empty-data-text">
                       {{ subCategories().length === 0 ? 'אין תתי קטגוריות' : 'אין תתי קטגוריות התואמות לסינון' }}
@@ -60,6 +63,7 @@
                   <td>{{ row.subCategoryName }}</td>
                   <td>{{ row.categoryName }}</td>
                   <td>{{ row.taxPercent }}</td>
+                  <td>{{ row.reductionPercent }}</td>
                   <td>{{ row.vatPercent }}</td>
                   <td>{{ row.isEquipment ? 'כן' : 'לא' }}</td>
                   <td>{{ row.isPrivate ? 'פרטית' : (row.isRecognized ? 'כן' : 'לא') }}</td>
@@ -87,7 +91,7 @@
 </div>
 
 <!-- דיאלוג עדכון תת קטגוריה -->
-<p-dialog header="עדכון תת קטגוריה" [visible]="showEditDialog()" [modal]="true" [style]="{ width: '500px' }" [rtl]="true"
+<p-dialog header="עדכון תת קטגוריה" [visible]="showEditDialog()" [modal]="true" [style]="{ width: '620px', maxWidth: '95vw' }" [rtl]="true"
   (onHide)="closeEditDialog()" [draggable]="false" [resizable]="false">
   <div class="dialog-form">
     <div class="form-row">
@@ -108,11 +112,32 @@
       <label>הכרחיות</label>
       <p-select [(ngModel)]="editForm.necessity" [options]="necessityOptions" optionLabel="label" optionValue="value" placeholder="בחר"></p-select>
     </div>
-    <p class="law-edit-note">בחירת כרטיס מפנה את תת-הקטגוריה אליו ישירות (סוג הדוח — רווח והפסד / שנתי / טכני — נקבע לפי הכרטיס הנבחר). לעריכת הכרטיס עצמו (אחוזים / הכרה / שם / סוג דוח) יש להשתמש במסך "כרטיסים".</p>
+    <section class="account-details" aria-labelledby="edit-account-details-title" aria-live="polite">
+      <h3 id="edit-account-details-title">נתונים מהכרטיס — לקריאה בלבד</h3>
+      @if (selectedEditAccount(); as account) {
+        <dl class="account-details-grid">
+          @for (detail of editAccountDetails(); track detail.label) {
+            <div class="account-detail">
+              <dt>{{ detail.label }}</dt>
+              <dd dir="auto">{{ detail.value }}</dd>
+            </div>
+          }
+        </dl>
+      } @else if (selectedEditAccountId() == null) {
+        <p class="account-details-message">אין כרטיס מקושר. אין נתונים חשבונאיים להצגה.</p>
+      } @else if (loadingAccounts()) {
+        <p class="account-details-message">טוען את נתוני הכרטיס...</p>
+      } @else if (accountsLoadFailed()) {
+        <p class="account-details-message" role="alert">טעינת נתוני הכרטיס נכשלה. יש לרענן את המסך ולנסות שוב.</p>
+      } @else {
+        <p class="account-details-message">הכרטיס המקושר אינו זמין ברשימת הכרטיסים הפעילים. לא ניתן להציג את נתוניו.</p>
+      }
+    </section>
+    <p class="law-edit-note">הנתונים מוצגים לפי הכרטיס הנבחר ומתעדכנים בעת החלפתו. לשינוי הנתונים עצמם יש לערוך את הכרטיס במסך "כרטיסים".</p>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeEditDialog()"></app-p-button>
-    <app-p-button [buttonText]="'עדכון'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="confirmAndSaveEdit()"></app-p-button>
+    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="closeEditDialog()"></app-p-button>
+    <app-p-button [buttonText]="'עדכון'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="confirmAndSaveEdit()"></app-p-button>
   </ng-template>
 </p-dialog>
 
@@ -163,9 +188,9 @@
     </div>
   </div>
   <ng-template pTemplate="footer">
-    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeAddDialog()"></app-p-button>
-    <app-p-button [buttonText]="'הוסף'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="saveAddSubCategory()"></app-p-button>
+    <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="closeAddDialog()"></app-p-button>
+    <app-p-button [buttonText]="'הוסף'" [buttonSize]="buttonSize.SMALL" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="saveAddSubCategory()"></app-p-button>
   </ng-template>
 </p-dialog>
 
-<p-confirmDialog></p-confirmDialog>
+<p-confirmDialog acceptButtonStyleClass="black" rejectButtonStyleClass="black"></p-confirmDialog>

@@ -1,7 +1,7 @@
 import { EntityManager } from 'typeorm';
 import { BusinessType, DocumentKind, ExpenseReportScope, RecognitionType, RecordSource } from 'src/enum';
 import { SubCategory } from 'src/bookkeeping/sub-category.entity';
-import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from 'src/documents/extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus } from 'src/documents/extracted-document.entity';
 import { FullTransactionCache } from 'src/transactions/full-transaction-cache.entity';
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { Source } from 'src/transactions/source.entity';
@@ -9,31 +9,8 @@ import { ClassificationType } from 'src/transactions/enums/classification-type.e
 import type { User } from 'src/users/user.entity';
 import type { Business } from 'src/business/business.entity';
 import { expenseReviewSamples, ReviewSample } from './expense-review-scenarios';
-import PDFDocument = require('pdfkit');
-
-/** Synthetic attachments, with the true total even when the OCR fixture omits it. */
-export async function reviewSamplePdf(businessNumber: string, sample: ReviewSample): Promise<Buffer> {
-  const pdf = new PDFDocument({ size: 'A4', margin: 52 });
-  const chunks: Buffer[] = [];
-  pdf.on('data', chunk => chunks.push(chunk));
-  const result = new Promise<Buffer>((resolve, reject) => {
-    pdf.on('end', () => resolve(Buffer.concat(chunks)));
-    pdf.on('error', reject);
-  });
-  pdf.fontSize(22).fillColor('#a12323').text('DEMO ONLY - NOT A TAX DOCUMENT').moveDown();
-  pdf.fontSize(14).fillColor('#19354b').text('Synthetic expense review fixture').moveDown();
-  pdf.fontSize(12).text(`Business: ${businessNumber}`)
-    .text(`Document: REVIEW-${businessNumber}-${sample.key}`)
-    .text(`Date: ${sample.date}`).text(`Scenario: ${sample.scenario}`)
-    .text(`Supplier: ${sample.supplierEnglish}`).moveDown()
-    .text(sample.descriptionEnglish).moveDown()
-    .text(`Total: ${sample.currency} ${sample.amount.toFixed(2)}`).moveDown()
-    .text('Development data only. No real transaction, payment or tax claim.')
-    .text(sample.scenario === 'extraction-error' ? 'The extraction intentionally omits the total. Edit the review row to repair it.' : '')
-    .text(sample.scenario === 'foreign' ? 'Fixture conversion is synthetic, not a historical exchange rate.' : '');
-  pdf.end();
-  return result;
-}
+import { reviewDocumentAmounts, reviewDocumentNumber, reviewDocumentType } from './review-sample-document';
+export { reviewSamplePdf } from './review-sample-document';
 
 export const reviewFileName = (businessNumber: string, sample: ReviewSample) => `DEMO-2026-${businessNumber}-${sample.key}.pdf`;
 
@@ -52,6 +29,7 @@ export async function seedOcrReviewRows(
   }
   const subcategories = new Map<string, SubCategory>();
   for (const sample of samples) {
+    if (sample.scenario === 'unclassified-transaction') continue;
     const categoryKey = `${sample.category}/${sample.subCategory}`;
     if (!subcategories.has(categoryKey)) {
       const sub = await manager.findOneOrFail(SubCategory, {
@@ -65,6 +43,9 @@ export async function seedOcrReviewRows(
     }
   }
   for (const sample of samples) {
+    // The normal dashboard identifies unclassified payments by the absence of
+    // a slim row. Their cache/source rows were already created by the profile.
+    if (sample.scenario === 'unclassified-transaction') continue;
     const sub = subcategories.get(`${sample.category}/${sample.subCategory}`)!;
     const classification = {
       category: sample.category, subCategory: sample.subCategory, subCategoryId: sub.id,
@@ -91,17 +72,22 @@ export async function seedOcrReviewRows(
     if (!sample.document) continue;
     const classified = sample.scenario !== 'unclassified';
     const amount = sample.scenario === 'extraction-error' ? null : sample.amount.toFixed(2);
+    const breakdown = reviewDocumentAmounts(sample);
     const rate = sample.currency === 'USD' ? 3.5 : 4;
     const fileName = reviewFileName(businessNumber, sample);
     const document = await manager.save(ExtractedDocument, {
       userId: user.index, businessNumber, driveFileId: files.get(fileName)!, driveFileName: fileName,
       supplier: sample.supplier, month: sample.date.slice(0, 7), date: sample.date, amount,
-      invoiceNumber: `REVIEW-${businessNumber}-${sample.key}`, currency: sample.currency,
+      invoiceNumber: reviewDocumentNumber(businessNumber, sample), currency: sample.currency,
+      vat: amount == null ? null : breakdown.vat.toFixed(2),
+      vatTaxableBase: amount == null ? null : breakdown.vatTaxableBase.toFixed(2),
+      vatExemptAmount: amount == null ? null : breakdown.vatExemptAmount.toFixed(2),
+      amountBeforeVat: amount == null ? null : breakdown.amountBeforeVat.toFixed(2),
       ilsAmount: sample.currency === 'ILS' ? null : (sample.amount * rate).toFixed(2),
       fxRateToIls: sample.currency === 'ILS' ? null : rate.toFixed(6),
       ...(classified && { category: classification.category, subCategory: classification.subCategory, subCategoryId: sub.id,
         vatPercent: String(classification.vatPercent), taxPercent: String(classification.taxPercent) }),
-      documentType: ExtractedDocumentType.TAX_INVOICE_RECEIPT, documentKind: DocumentKind.EXPENSE_INVOICE,
+      documentType: reviewDocumentType(sample), documentKind: DocumentKind.EXPENSE_INVOICE,
       description: sample.description,
       status: ExtractedDocStatus.PENDING_REVIEW, source: RecordSource.DRIVE, uploadDate: new Date(`${sample.date}T12:00:00Z`),
       matchedTransactionId: slim?.id ?? null, matchStatus: slim ? 'manual_link' : null,

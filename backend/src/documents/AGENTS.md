@@ -1,5 +1,10 @@
 ## Purpose
 
+The shared document worker can also select provider `agent`, implemented by
+`AgentDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
+providers use existing scoped preparation and purpose-specific completion.
+Prompt editing and activation are documented in backend/agent/GUIDE.md.
+
 Inbound mixed-VAT extraction keeps actual `vat`, plus nullable `vatTaxableBase`
 and `vatExemptAmount` in document currency. `amountBeforeVat` includes exempt
 amounts. Never infer exempt/zero-rated splits from a presumed VAT rate. Invalid

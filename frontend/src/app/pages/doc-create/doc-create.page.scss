@@ -155,14 +155,16 @@
 
 @media (min-width: 769px) {
   .header-content { width: 100%; justify-content: space-between; }
-  .draft-header-actions {
+  .saved-drafts-header-action { flex-shrink: 0; }
+  .page-wrapper {
     display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    flex-wrap: wrap;
-    gap: 12px;
+    flex-direction: column;
+    height: auto;
+    min-height: 100%;
   }
-  .draft-header-actions app-p-button { flex-shrink: 0; }
+  .wrapper-sections { flex: 1 0 auto; }
+  .buttons-container { margin-top: auto; flex-shrink: 0; }
+
 }
 
 .text h3 {

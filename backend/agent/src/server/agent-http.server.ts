@@ -1,5 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 
+export { analyzeDocument } from "../agent/tools/documents/analyze-document";
+
 import { respondToAgentChat } from "@/agent/chat/turn/agent-chat-endpoint.server";
 import {
   respondToAgentChatFollowUps,

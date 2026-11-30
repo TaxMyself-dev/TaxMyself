@@ -200,3 +200,18 @@ are unchanged. Updated page/feature placement invariants. No backend, API,
 dependency manifest, main integration or push changes.
 
 Verification: independent frontend npm ci --no-audit --no-fund exited 0 (1492 packages). npm run build -- --configuration production exited 0; existing CommonJS/size-budget warning categories remain. Log: chat workspace/draft-header-build.log. node chat-workspace/verify-draft-header.cjs exited 0: one desktop save action in header independent of saved-draft visibility, unchanged remaining footer bindings and unchanged mobile styles. git diff --check passed. No new unit tests for this reversible placement-only change; prior behavior tests were not rerun. No authenticated browser/visual verification claimed. main remains unchanged at cf0a08f7; this update requires separate integration approval.
+
+
+## Restore desktop save to bottom — 2026-11-29
+
+Continued existing codex/document-drafts from clean main f3eca62f in its recreated
+worktree. Copied ignored environment files from main. Moved the existing shared
+Save/separate-save controls back beside create/preview, preserving all bindings.
+Saved Drafts remains conditional in the header. Desktop-only flex column fills
+the page, with flexible content and bottom actions so empty forms do not pull
+actions upward; long forms retain normal flow. No desktop fixed banner. Mobile
+markup/menu/styles unchanged. Updated placement docs. No main integration/push.
+
+Verification: npm ci --no-audit --no-fund exited 0 (1492 packages, independent frontend dependencies). git diff 1d6ad9fa --exit-code -- frontend/src/app/pages/doc-create/doc-create.page.html exited 0: template exactly matches the previously checked bottom-action version, retaining all predicates/handlers and mobile markup. node chat-workspace/check-draft-bottom-layout.cjs exited 0 in Edge: isolated compiled page-CSS checks at 1902/820/390px with empty and 1400px content; desktop empty actions bottom at viewport edge, long-form actions follow content, mobile remains fixed; screenshot inspected. This fixture uses placeholder controls and is not an authenticated full-page test. Initial Chrome launch closed before opening a page; switching the tool browser to Edge passed without production changes. Evidence: chat-workspace/output/draft-bottom-20261129. No new unit tests for placement-only changes and no backend tests; business logic unchanged.
+
+Final production build: npm run build -- --configuration production exited 0; existing CommonJS/size-budget warnings remain. Log: chat-workspace/draft-bottom-build.log. git diff --check passed. Branch only; no local main integration or remote push.

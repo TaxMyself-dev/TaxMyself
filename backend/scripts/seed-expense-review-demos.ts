@@ -19,6 +19,7 @@ import { ExtractedDocument } from '../src/documents/extracted-document.entity';
 import { FullTransactionCache } from '../src/transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../src/transactions/slim-transaction.entity';
 import { Source } from '../src/transactions/source.entity';
+import { TransactionProcessingService } from '../src/transactions/transaction-processing.service';
 import { expenseReviewProfile } from '../src/demo-data/profiles/expense-review-profile.factory';
 import { expenseReviewSamples } from '../src/demo-data/expense-review-scenarios';
 
@@ -101,7 +102,7 @@ async function main() {
         const samples = expenseReviewSamples(profile.hasOpenBanking, business.businessType);
         const countScenario = (name: string) => samples.filter(s => s.scenario === name).length;
         const expectedDocuments = samples.filter(s => s.document).length;
-        const expectedTransactions = samples.filter(s => s.bank).length;
+        const expectedTransactions = samples.filter(s => s.bank && s.scenario !== 'unclassified-transaction').length;
         const expectedMatched = samples.filter(s => s.bank && s.document).length;
         const docs = await ds.getRepository(ExtractedDocument).find({ where: { userId: user!.index, businessNumber: business.businessNumber } });
         const tx = await ds.getRepository(SlimTransaction).find({ where: { userId: user!.firebaseId, businessNumber: business.businessNumber } });
@@ -110,13 +111,16 @@ async function main() {
         assert(tx.every(t => !t.confirmed), 'Transactions must await approval');
         assert(tx.filter(t => !t.isRecognized).length === countScenario('private'), 'Missing private shopping');
         assert(tx.filter(t => t.isRejected).length === countScenario('rejected'), 'Missing rejected shopping');
+        const unclassifiedPayments = await app.get(TransactionProcessingService).getTransactionsToClassify(
+          user!.firebaseId, new Date('2026-01-01T00:00:00Z'), new Date('2026-12-31T23:59:59Z'), business.businessNumber);
+        assert(unclassifiedPayments.length === countScenario('unclassified-transaction'), 'Missing unclassified bank payments');
         assert(docs.filter(d => d.amount == null).length === countScenario('extraction-error'), 'Missing extraction-error cases');
         assert(docs.filter(d => d.subCategoryId == null).length === countScenario('unclassified'), 'Missing classification cases');
         const preview = await app.get(ReportReviewService).getReportPreview(user!.firebaseId, business.businessNumber,
           { from: new Date('2026-01-01T00:00:00Z'), to: new Date('2026-12-31T23:59:59Z') }, { readOnly: true });
         const counts = preview.rows.reduce((acc, row) => { acc[row.type] = (acc[row.type] || 0) + 1; return acc; }, {} as Record<string, number>);
         assert(preview.mode === (profile.hasOpenBanking ? 'with_banking' : 'documents_only'), 'Wrong preview mode');
-        assert(preview.rows.length === samples.filter(s => s.scenario !== 'private' && s.scenario !== 'rejected').length, 'Wrong visible review-row count');
+        assert(preview.rows.length === samples.filter(s => !['private', 'rejected', 'unclassified-transaction'].includes(s.scenario)).length, 'Wrong visible review-row count');
         assert((counts.matched || 0) === expectedMatched, 'Missing matched rows');
         const unclassified = preview.rows.filter(row => row.classification.status === 'UNCLASSIFIED').length;
         const extractionErrors = preview.rows.filter(row => row.type !== 'tx_only' && row.document.extractionStatus === 'issue').length;
@@ -129,7 +133,7 @@ async function main() {
         assert(pdf.subarray(0, 5).toString() === '%PDF-', 'Document preview file is inaccessible');
         console.log(JSON.stringify({ email: profile.email, business: business.businessName, businessType: business.businessType,
           mode: preview.mode, documents: docs.length, transactions: tx.length, reviewRows: preview.rows.length, counts,
-          unclassified, extractionErrors, physicalDocuments, pdfAccessible: true }));
+          unclassified, unclassifiedPayments: unclassifiedPayments.length, extractionErrors, physicalDocuments, pdfAccessible: true }));
       }
     }
   } finally { await app.close(); }

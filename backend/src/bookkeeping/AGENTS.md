@@ -22,6 +22,12 @@ Double-entry bookkeeping core: chart of accounts, journal entries/lines, and (as
 - `dto/create-account.dto.ts` — `CreateAccountDto`/`AccountAvailability` (Phase 5.2): name, optional manual `code`, `sectionId` (always required — no sectionless cards), `code6111`, recognition, vat/tax/reduction percents, `isEquipment`, `availableFor`, `technicalOnly`, `categoryName` (parent for the paired sub_category, required unless technicalOnly).
 
 ## Main flows
+- Approved supplier correction (2026-11-29): fresh SYSTEM `עסק/ספקים` maps to
+  recognized card `60010`; `60000` remains the unrecognized catch-all. Existing
+  databases use `docs/features/recognized-suppliers-catalog.sql` (also appended
+  to cutover.sql). Only the SYSTEM pointer from 60000 changes; existing journals,
+  expense snapshots, client/accountant mappings and account law are preserved.
+  Boot seeding remains create-only, so deployment alone does not repair old rows.
 - Journal posting is invoked programmatically by other modules (not via this module's own HTTP API): create a journal entry + lines for a new expense/document, replace lines when a source row is re-classified, or full header+lines update when a source row is edited.
 - Per-business running `entryNumber` is advanced only after a successful post (via `SharedService.getJournalEntryCurrentIndex`/`incrementJournalEntryIndex`), inside the same transaction as the entry write.
 - Catalog CRUD is invoked by `ExpensesService`'s category/sub-category endpoints (this module exposes no routes of its own) — `ExpensesService` maps `CatalogService`'s `Category`/`SubCategory` rows back to the legacy `categoryName`/`subCategoryName`-shaped response objects the frontend expects. `DocumentsService` also calls `CatalogService` directly (read-only, `getMergedExpenseCatalog`) for the OCR extraction catalog — `documents.module.ts` provides `CatalogService`/`AccountCodeAllocatorService` itself rather than importing `BookkeepingModule`, mirroring how it already directly provides `BookkeepingService`.
