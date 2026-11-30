@@ -1,5 +1,22 @@
 # Primary manager state
 
+## Transaction cache — verified local integration 2026-11-30
+
+Elazar authorized local main integration. Feature commits cb2b04ca/dce0eed0 were
+merged on current local main without conflicts; integration revision 4b01fc50
+also preserves the concurrent documentation commit 5fd1a04b. Combined checks:
+76 focused frontend tests and a Node 20 production build (hash 8e579da5c24cc455).
+The final delivery record changes documentation only; the tested frontend tree
+62f33704eb18d3ddf54e479bd3e7bcbb4c26920b is preserved. Main local launch ports
+were verified as 4200/3000 with API http://localhost:3000/. The pre-existing
+untracked journey-timings.local artifact is preserved. No push or deployment:
+manual main testing and explicit push approval remain outstanding.
+
+The transaction-cache worktree is retained because its frontend/backend servers
+on 4201/3001 are active. No force removal, branch deletion or storage recovery
+was performed. See docs/tasks/active/transaction-cache.md for commands, results
+and the cleanup condition.
+
 ## Category UI source delivery — 2026-11-29
 
 Elazar explicitly approved integration and push with minimum checks. Candidate

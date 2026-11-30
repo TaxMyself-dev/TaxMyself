@@ -1,6 +1,6 @@
 # Frontend transaction cache
 
-Status: implemented and verified; awaiting separate authorization for local main integration.
+Status: LOCAL_MAIN_INTEGRATED; manual verification and GitHub push approval remain separate.
 Base: b2ce662ae6551fe73d9eaa7e5b616988e4d8afb5; branch codex/transaction-cache.
 Worktree: C:/Users/user/Keepintax/TaxMyself-transaction-cache (attached to this chat).
 
@@ -67,3 +67,23 @@ npm exec --yes --package=node@20 -- node node_modules/@angular/cli/bin/ng.js bui
 ```
 
 PASS on final executable tree, Node 20.20.2: build hash dd479daeb2487f9e, 74.471 seconds. Warnings are SCSS/initial-bundle budgets, unused InboundEmailComponent and CommonJS optimization bailouts; no build errors. Diff review and git diff --check passed. Log: ignored frontend/cache-navigation-final-build.log. No backend changes, schema/provider/accounting changes or production operations. No interactive authenticated-server test was performed. Servers previously closed at the user's request have not been restarted. Main integration and push remain separately gated.
+
+## Authorized local main integration — 2026-11-30
+
+Elazar explicitly requested local main integration. Source commits cb2b04ca and dce0eed0 were merged without conflicts on codex/integration based on current local main 1fd4a713. That main was 19 local commits ahead of origin/main, with no incoming remote commits. The subsequently completed main documentation commit 5fd1a04b was also preserved, yielding integration revision 4b01fc50. Local main was fast-forwarded to this integration revision after the checks below; no push, deployment, database operation or server restart was performed.
+
+### Integrated verification
+
+The exact seven-file focused test command from the navigation-correction section above was run on integration commit d2a06431: PASS 76/76, Chrome Headless 158 / Node 24.13.0. Log: ignored frontend/cache-integration-tests.log.
+
+The same production build command documented above was run on that integration tree using Node 20.20.2 and NG_BUILD_MAX_WORKERS=2: PASS, hash 8e579da5c24cc455, 267611 ms. Log: ignored frontend/cache-integration-build.log. Warnings: SCSS/initial bundle budgets, unused InboundEmailComponent import and CommonJS optimization bailouts. No test or compiler failures.
+
+The later main merge 5fd1a04b and delivery-record changes affect documentation only. The verified frontend tree is 62f33704eb18d3ddf54e479bd3e7bcbb4c26920b and is unchanged in delivered main. git diff --quiet d2a06431 HEAD -- frontend backend confirmed no executable changes after the integrated run. Reviewed the complete task diff and git show --check; no secrets, environment files, dependencies, caches or evidence logs were committed. No broader frontend suite or backend tests/build were required for this frontend state/shared-table boundary. An authenticated interactive browser check was not performed.
+
+Before integration, main's effective local launch configuration was verified by node frontend/scripts/start-local.js --print-config (4200/3000, http://localhost:3000/) and node backend/scripts/start-watch.js --print-config (3000, synchronize=false). backend/.env PORT=3000, process PORT unset, no .local-ai-dev/ports.json override in main, and environment.ts API remained http://localhost:3000/. Feature 4201/3001 overrides stayed ignored in their worktree. frontend package and lockfile were unchanged, so the worktree's independently installed dependencies were reused.
+
+The existing untracked main artifact backend/journey-timings.local was preserved and not staged. Main's source revision is 4b01fc50; the final delivery-record commit changes documentation only. No GitHub publication is authorized: Elazar must personally test current local main and explicitly approve pushing it.
+
+### Worktree cleanup decision
+
+Retained C:/Users/user/Keepintax/TaxMyself-transaction-cache because active frontend/backend development servers still use it (observed listeners 4201 PID 696 and 3001 PID 33344; Nest watcher PID 32624). Removing it would disrupt active work. The worktree has no tracked modifications or important untracked source files. Branch codex/transaction-cache and both original commits are preserved and reachable from main; codex/integration holds the integration record. Environment/config files and local data remain in the retained worktree; no removal, private-backup creation or storage recovery was performed. Cleanup should resume only when those servers no longer need the worktree, with fresh status/HEAD checks and a verified private backup before git worktree remove without force.
