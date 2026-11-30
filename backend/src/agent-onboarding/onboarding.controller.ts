@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import {
   IsInt,
+  IsDefined,
   IsString,
   IsUUID,
   MaxLength,
@@ -34,6 +35,10 @@ class ForgetDto extends ScopeDto {
   @IsUUID() factId: string;
   @ValidateNested() @Type(() => VersionDto) version: VersionDto;
 }
+class SummaryDto extends ScopeDto {
+  @IsString() @MaxLength(12000) summary: string;
+  @IsDefined() @ValidateNested() @Type(() => VersionDto) version: VersionDto;
+}
 function identity(req: AuthenticatedRequest): AgentHarnessUser {
   return {
     actorFirebaseId: req.user.actorFirebaseId ?? req.user.firebaseId,
@@ -48,7 +53,9 @@ function identity(req: AuthenticatedRequest): AgentHarnessUser {
 export class OnboardingAiGuard implements CanActivate {
   constructor(private readonly domain: AgentDomainService) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    await this.domain.assertOnboardingAccess(identity(context.switchToHttp().getRequest<AuthenticatedRequest>()));
+    await this.domain.assertOnboardingAccess(
+      identity(context.switchToHttp().getRequest<AuthenticatedRequest>()),
+    );
     return true;
   }
 }
@@ -56,6 +63,12 @@ export class OnboardingAiGuard implements CanActivate {
 @UseGuards(FirebaseAuthGuard, OnboardingAiGuard)
 export class OnboardingController {
   constructor(private readonly service: OnboardingService) {}
+  @Post('summary') saveSummary(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: SummaryDto,
+  ) {
+    return this.service.saveSummary(identity(req), body);
+  }
   @Get('businesses') businesses(@Req() req: AuthenticatedRequest) {
     return this.service.businesses(identity(req));
   }

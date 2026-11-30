@@ -16,7 +16,7 @@ import { FormsModule } from "@angular/forms";
 import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { ButtonComponent } from "../../components/button/button.component";
-import { ButtonColor } from "../../components/button/button.enum";
+import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { TextareaModule } from "primeng/textarea";
 import { SelectModule } from "primeng/select";
 import { DialogModule } from "primeng/dialog";
@@ -31,6 +31,8 @@ import {
 } from "../dev-agent/dev-agent-chat";
 import { environment } from "src/environments/environment";
 import { devAgentApiOverride } from "../dev-agent/dev-agent.route";
+import { INTRO_STEPS } from "./onboarding-flow";
+import { AgentVoice } from "../dev-agent/agent-voice";
 
 interface Field {
   key: string;
@@ -55,7 +57,12 @@ interface Snapshot {
   businessNumber: string;
   version: { person: number; business: number };
   invitation: string;
-  story: { person: string; business: string; narrative?: string };
+  story: {
+    person: string;
+    business: string;
+    narrative?: string;
+    approved?: string;
+  };
   fields: Field[];
   facts: Fact[];
   turns: { source_text: string; assistant_text: string }[];
@@ -78,6 +85,138 @@ interface Snapshot {
   styleUrls: ["./onboarding.page.scss"],
 })
 export class OnboardingPage implements OnInit, OnDestroy {
+  readonly voice = new AgentVoice();
+  readonly agentUserId = signal("");
+  readonly canInteract = computed(
+    () =>
+      !!this.snapshot() && !!this.chat() && !this.busy() && !this.voice.active
+  );
+  async startVoice() {
+    const chat = this.chat();
+    const userId = this.agentUserId();
+    const generation = this.generation;
+    if (!this.canInteract() || !chat || !userId) return;
+    await this.voice.start({
+      locale: "he",
+      current: () =>
+        !this.destroyed &&
+        this.visible() &&
+        this.generation === generation &&
+        this.chat() === chat &&
+        this.agentUserId() === userId &&
+        !this.busy(),
+      key: async () => {
+        const key = await callDevAgentFunction(
+          this.api,
+          this.auth,
+          "createAgentChatDictationKey",
+          { userId },
+          "POST"
+        );
+        if (typeof key !== "string" || !key)
+          throw new Error("Voice unavailable");
+        return key;
+      },
+      send: (text) => {
+        void this.sendText(text, false);
+      },
+    });
+  }
+  readonly ButtonSize = ButtonSize;
+  readonly visible = signal(true);
+  readonly editingSummary = signal(false);
+  readonly saved = signal(false);
+  summaryDraft = "";
+  readonly businessName = computed(
+    () =>
+      this.businesses().find(
+        (b) => b.number === this.snapshot()?.businessNumber
+      )?.name ?? "העסק שלך"
+  );
+  readonly guidedFields = computed(() =>
+    INTRO_STEPS.flatMap((step) => {
+      const field = this.snapshot()?.fields.find((f) => f.key === step.key);
+      return field
+        ? [{ ...field, options: step.options as readonly string[] }]
+        : [];
+    })
+  );
+  readonly guidedQuestion = computed(() =>
+    this.guidedFields().find((f) => f.state === "unasked")
+  );
+  readonly hasNarrative = computed(
+    () =>
+      this.messages().some((m) => m.role === "user") ||
+      !!this.snapshot()?.turns.length
+  );
+  readonly progress = computed(() =>
+    Math.min(
+      8,
+      (this.hasNarrative() ? 1 : 0) +
+        this.guidedFields().filter((f) => f.state !== "unasked").length
+    )
+  );
+  readonly summaryFields = computed(() =>
+    this.guidedFields().filter((f) => f.state === "known" && !!f.value)
+  );
+  closeDialog() {
+    this.voice.cancel();
+    this.visible.set(false);
+  }
+  reopen() {
+    this.visible.set(true);
+  }
+  showSavedSummary() {
+    const story = this.snapshot()?.story.approved;
+    if (!story) return;
+    this.summaryText.set(story);
+    this.saved.set(true);
+    this.summary.set(true);
+    this.visible.set(true);
+  }
+  async answer(value: string) {
+    if (this.busy() || this.draft.trim()) return;
+    if (!this.ensureChat()) return;
+    const field = this.guidedQuestion();
+    if (!field) return;
+    this.draft = `${field.label}: ${value}`;
+    await this.send();
+  }
+  async skip() {
+    if (this.busy() || this.draft.trim()) return;
+    if (!this.ensureChat()) return;
+    const field = this.guidedQuestion();
+    this.draft = field
+      ? `אני מעדיף לדלג על השאלה: ${field.question}`
+      : "אני מעדיף לדלג על הסיפור החופשי ולעבור לשאלות ההיכרות.";
+    await this.send();
+  }
+  editSummary() {
+    this.summaryDraft = this.summaryText();
+    this.editingSummary.set(true);
+  }
+  finishEditing() {
+    if (!this.summaryDraft.trim()) return;
+    this.summaryText.set(this.summaryDraft.trim());
+    this.editingSummary.set(false);
+    this.saved.set(false);
+  }
+  async saveSummary() {
+    const snapshot = this.snapshot();
+    if (!snapshot || !this.summaryText().trim() || this.editingSummary())
+      return;
+    await this.run(async () => {
+      const result = await firstValueFrom(
+        this.http.post<Snapshot>(this.api + "api/agent-profile/summary", {
+          businessNumber: this.selected,
+          version: snapshot.version,
+          summary: this.summaryText().trim(),
+        })
+      );
+      this.snapshot.set(result);
+      this.saved.set(true);
+    });
+  }
   private readonly http = inject(HttpClient);
   private readonly injector = inject(Injector);
   @ViewChild("turns") private turns?: ElementRef<HTMLElement>;
@@ -96,10 +235,10 @@ export class OnboardingPage implements OnInit, OnDestroy {
   readonly busy = computed(
     () =>
       this.loading() ||
-      ["submitted", "streaming"].includes(this.chat()?.status ?? ""),
+      ["submitted", "streaming"].includes(this.chat()?.status ?? "")
   );
   readonly thinking = computed(() =>
-    ["submitted", "streaming"].includes(this.chat()?.status ?? ""),
+    ["submitted", "streaming"].includes(this.chat()?.status ?? "")
   );
   private finishRequested = false;
   private generation = 0;
@@ -111,14 +250,20 @@ export class OnboardingPage implements OnInit, OnDestroy {
         .flatMap((part) => (part.type === "text" ? [part.text] : []))
         .join("\n");
       return text ? [{ id: message.id, role: message.role, text }] : [];
-    }),
+    })
   );
+  readonly waitingForResponse = computed(() => {
+    if (!this.thinking() && !this.summarizing()) return false;
+    const latest = this.messages().at(-1);
+    return !(latest?.role === 'assistant' && latest.text.trim());
+  });
   private readonly scrollWithConversation = effect(() => {
     this.messages();
     this.thinking();
     this.scrollToLatest();
   });
   ngOnDestroy() {
+    this.voice.cancel();
     this.destroyed = true;
     this.generation++;
     void this.chat()?.stop();
@@ -130,10 +275,12 @@ export class OnboardingPage implements OnInit, OnDestroy {
         const element = this.turns?.nativeElement;
         if (element) element.scrollTop = element.scrollHeight;
       },
-      { injector: this.injector },
+      { injector: this.injector }
     );
   }
   private async openChat() {
+    this.voice.cancel();
+    this.agentUserId.set("");
     const generation = ++this.generation;
     void this.chat()?.stop();
     this.chat.set(null);
@@ -141,9 +288,12 @@ export class OnboardingPage implements OnInit, OnDestroy {
       this.api,
       this.auth,
       "readAgentSession",
-      {},
+      {}
     )) as { userId: string };
     if (generation !== this.generation) return;
+    if (!session.userId)
+      throw new Error("השיחה אינה זמינה כרגע. אפשר לרענן ולנסות שוב.");
+    this.agentUserId.set(session.userId);
     const key = `keepintax:onboarding:${session.userId}:${this.selected}`;
     const stored = localStorage.getItem(key);
     this.conversationId =
@@ -153,7 +303,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
           this.api,
           this.auth,
           session.userId,
-          this.conversationId,
+          this.conversationId
         )
       : [];
     if (generation !== this.generation) return;
@@ -187,7 +337,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
           }
           void this.answerFinished();
         },
-      }),
+      })
     );
     if (history.length) await this.chat()?.resumeStream();
     this.scrollToLatest();
@@ -235,12 +385,26 @@ export class OnboardingPage implements OnInit, OnDestroy {
     void this.send();
   }
   async finish() {
-    if (this.busy() || this.draft.trim() || !this.chat()) return;
+    if (
+      this.busy() ||
+      this.voice.active ||
+      this.draft.trim() ||
+      !this.ensureChat()
+    )
+      return;
     this.finishRequested = true;
+    this.saved.set(false);
+    this.editingSummary.set(false);
     this.summarizing.set(true);
-    await this.chat()!.sendMessage({
-      text: "בוא נסיים כאן את ההיכרות לעכשיו. סכם לי בסיפור רציף וטבעי מה אתה יודע עליי ועל העסק, כולל שינויים משמעותיים ומועדיהם אם ידועים. אל תוסיף שאלת המשך.",
-    });
+    try {
+      await this.chat()!.sendMessage({
+        text: "בוא נסיים כאן את ההיכרות לעכשיו. סכם לי בסיפור רציף וטבעי מה אתה יודע עליי ועל העסק, כולל שינויים משמעותיים ומועדיהם אם ידועים. אל תוסיף שאלת המשך.",
+      });
+    } catch {
+      this.finishRequested = false;
+      this.summarizing.set(false);
+      this.error.set("לא הצלחנו להכין את הסיכום. אפשר לנסות שוב.");
+    }
   }
   fieldsFor(scope: string) {
     return this.snapshot()?.fields.filter((f) => f.scope === scope) ?? [];
@@ -280,15 +444,22 @@ export class OnboardingPage implements OnInit, OnDestroy {
       this.businesses.set(
         await firstValueFrom(
           this.http.get<{ number: string; name: string }[]>(
-            this.api + "api/agent-profile/businesses",
-          ),
-        ),
+            this.api + "api/agent-profile/businesses"
+          )
+        )
       );
-      const requested=this.route.snapshot.queryParamMap.get('businessNumber');
-      if (this.businesses().length === 1 || this.businesses().some(b=>b.number===requested)) {
-        this.selected = requested && this.businesses().some(b=>b.number===requested) ? requested : this.businesses()[0].number;
+      const requested = this.route.snapshot.queryParamMap.get("businessNumber");
+      if (
+        this.businesses().length === 1 ||
+        this.businesses().some((b) => b.number === requested)
+      ) {
+        this.selected =
+          requested && this.businesses().some((b) => b.number === requested)
+            ? requested
+            : this.businesses()[0].number;
         await this.load();
         await this.openChat();
+        this.showSavedSummary();
       }
     });
   }
@@ -298,31 +469,49 @@ export class OnboardingPage implements OnInit, OnDestroy {
     const snapshot = await firstValueFrom(
       this.http.get<Snapshot>(this.api + "api/agent-profile", {
         params: { businessNumber: requested },
-      }),
+      })
     );
     if (this.selected === requested && generation === this.generation)
       this.snapshot.set(snapshot);
   }
   async select() {
+    this.voice.cancel();
+    if (this.busy()) return;
     this.snapshot.set(null);
     this.summary.set(false);
     this.summaryText.set("");
+    this.saved.set(false);
+    this.editingSummary.set(false);
     this.draft = "";
     await this.run(async () => {
       await this.load();
       await this.openChat();
+      this.showSavedSummary();
     });
   }
   async send() {
-    if (!this.snapshot() || this.busy() || !this.chat()) return;
-    const text = this.draft.trim();
+    await this.sendText(this.draft, true);
+  }
+  private ensureChat() {
+    if (this.snapshot() && this.chat()) return true;
+    this.error.set(
+      "השיחה עדיין אינה מחוברת. לחצו על ״רענון המידע״ כדי לנסות שוב."
+    );
+    return false;
+  }
+  private async sendText(value: string, clearDraft: boolean) {
+    if (this.busy() || this.voice.active || !this.ensureChat()) return;
+    const text = value.trim();
     if (!text) return;
     this.error.set("");
     this.summaryText.set("");
-    this.draft = "";
+    if (clearDraft) this.draft = "";
     try {
       await this.chat()!.sendMessage({ text });
+      if (this.chat()?.status === "error" && clearDraft && !this.draft.trim())
+        this.draft = value;
     } catch {
+      if (clearDraft && !this.draft.trim()) this.draft = value;
       this.error.set("לא הצלחנו לשלוח את ההודעה. אפשר לרענן ולנסות שוב.");
     }
     this.scrollToLatest();
@@ -337,8 +526,8 @@ export class OnboardingPage implements OnInit, OnDestroy {
             businessNumber: this.selected,
             factId,
             version: s.version,
-          }),
-        ),
+          })
+        )
       );
       this.forgetting.set(null);
       this.summaryText.set("");
@@ -346,11 +535,20 @@ export class OnboardingPage implements OnInit, OnDestroy {
     });
   }
   async refresh() {
+    this.voice.cancel();
+    if (!this.selected) {
+      await this.ngOnInit();
+      return;
+    }
     await this.run(async () => {
       await this.load();
       await this.openChat();
-      this.summaryText.set("");
-      this.summary.set(false);
+      // Refresh versions after a conflict without discarding an edited summary.
+      if (this.summary()) {
+        this.saved.set(this.snapshot()?.story.approved === this.summaryText());
+      } else {
+        this.summaryText.set("");
+      }
     });
   }
   private async run(work: () => Promise<void>) {
@@ -366,10 +564,10 @@ export class OnboardingPage implements OnInit, OnDestroy {
         err.status === 409
           ? "הפרופיל השתנה בחלון אחר. רענן את המידע ושלח שוב; הטקסט שכתבת נשאר כאן."
           : typeof message === "string"
-            ? message
-            : err.status === 503
-              ? "שיחת ההיכרות אינה זמינה כרגע. אפשר לנסות שוב בהמשך."
-              : "לא הצלחנו להשלים את הפעולה. אפשר לנסות שוב.",
+          ? message
+          : err.status === 503
+          ? "שיחת ההיכרות אינה זמינה כרגע. אפשר לנסות שוב בהמשך."
+          : "לא הצלחנו להשלים את הפעולה. אפשר לנסות שוב."
       );
     } finally {
       this.loading.set(false);

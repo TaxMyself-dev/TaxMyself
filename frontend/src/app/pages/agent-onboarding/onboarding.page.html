@@ -1,198 +1,78 @@
-<main dir="rtl" class="onboarding">
-  <div class="page-content">
-    <header>
-      <a routerLink="/ai">חזרה ל־AI</a><span>Keepintax</span>
-    </header>
-    <section class="intro">
-      <h1>נעים להכיר</h1>
-      <p>הסיפור שלך ושל העסק, בקצב שלך.</p>
-    </section>
-    @if (businesses().length > 1) {
-    <label class="business"
-      >על איזה עסק נדבר?
-      <p-select
-        [options]="businesses()"
-        optionLabel="name"
-        optionValue="number"
-        [(ngModel)]="selected"
-        (onChange)="select()"
-        [disabled]="busy()"
-        placeholder="בחירת עסק"
-        ariaLabel="על איזה עסק נדבר?"
-      />
-    </label>
-    } @if (error()) {
-    <div class="error" role="alert">
-      {{error()}}
-      <app-p-button
-        buttonText="רענון המידע"
-        [buttonColor]="ButtonColor.WHITE_BORDER"
-        (onButtonClicked)="refresh()"
-        [disabled]="busy() || !selected"
-      />
-    </div>
-    } @if (busy() && !snapshot()) {
-    <p class="muted" role="status">טוען את ההיכרות…</p>
-    } @if (!busy() && businesses().length === 0 && !error()) {
-    <p>כדי להתחיל היכרות, צריך להוסיף עסק בחשבון.</p>
-    } @if (snapshot(); as s) { @if (!summary()) {
-    <section
-      class="conversation"
-      aria-label="שיחת ההיכרות"
-      [attr.aria-busy]="thinking()"
-    >
-      <div
-        #turns
-        class="turns"
-        role="log"
-        aria-label="הודעות השיחה"
-        aria-live="polite"
-      >
-        @if (!messages().length) {
-        <article class="turn assistant">
-          <span>Keepintax</span>
-          <p>{{s.opening}}</p>
-        </article>
-        } @for (message of messages(); track message.id) {
-        <article
-          class="turn"
-          [class.user]="message.role === 'user'"
-          [class.assistant]="message.role === 'assistant'"
-        >
-          <span>{{message.role === 'user' ? 'אתם' : 'Keepintax'}}</span>
-          <p>{{message.text}}</p>
-        </article>
-        } @if (thinking()) {
-        <article
-          class="turn assistant thinking"
-          role="status"
-          aria-live="polite"
-        >
-          <span>Keepintax</span>
-          <p>
-            <span class="thinking-dot" aria-hidden="true"></span>{{summarizing()
-            ? 'מכין את הסיכום…' : 'חושב…'}}
-          </p>
-        </article>
-        }
-      </div>
-      <form (ngSubmit)="send()" class="composer">
-        <label class="sr-only" for="story-input">הודעה לסוכן ההיכרות</label>
-        <textarea
-          pTextarea
-          id="story-input"
-          name="draft"
-          [(ngModel)]="draft"
-          maxlength="5000"
-          rows="3"
-          [disabled]="busy()"
-          (keydown)="onComposerKeydown($event)"
-        ></textarea>
-        <div class="composer-actions">
-          <small>Enter לשליחה · Shift + Enter לשורה חדשה</small>
-          <app-p-button
-            type="submit"
-            buttonText="שלח"
-            [buttonColor]="ButtonColor.BLACK"
-            [disabled]="busy() || !draft.trim()"
-          />
-        </div>
-      </form>
-      <div class="conversation-footer">
-        <p>
-          אפשר לבקש הכוונה בשיחה. לא חייבים לענות עכשיו על כל השאלות.<br />ההתקדמות
-          נשמרת, ואפשר לחזור ולעדכן בכל רגע.
-        </p>
-        <app-p-button
-          buttonText="סיום וסיכום ההיכרות"
-          [buttonColor]="ButtonColor.WHITE_BORDER"
-          [disabled]="busy() || !!draft.trim()"
-          (onButtonClicked)="finish()"
-        />
-      </div>
-    </section>
-    } @else {
-    <section class="memory" aria-label="מה הסוכן יודע עליי">
-      <div class="summary-header">
-        <h2>הסיפור שלך</h2>
-        <app-p-button
-          buttonText="חזרה לשיחה"
-          [buttonColor]="ButtonColor.WHITE_BORDER"
-          (onButtonClicked)="summary.set(false)"
-          [disabled]="busy()"
-        />
-      </div>
-      <p class="story">{{summaryText()}}</p>
-      <p class="muted">משהו לא מדויק או השתנה? ספר לי בשיחה ואעדכן.</p>
-      <section class="basics" aria-labelledby="basics-title">
-        <h2 id="basics-title">פרטי הבסיס</h2>
-        <div class="basic-groups">
-          @for (group of
-          [{scope:'person',title:'עליך'},{scope:'business',title:'על העסק'}];
-          track group.scope) {
-          <section>
-            <h3>{{group.title}}</h3>
-            <dl>
-              @for (field of fieldsFor(group.scope); track field.key) {
-              <div [class.unanswered]="field.state !== 'known'">
-                <dt>{{field.label}}</dt>
-                <dd>{{displayField(field)}}</dd>
-              </div>
-              }
-            </dl>
-          </section>
-          }
-        </div>
-      </section>
-      <details class="memory-management">
-        <summary>ניהול הזיכרון</summary>
-        <p class="muted">
-          לתיקון פרטים אפשר לחזור לשיחה. מחיקה כאן מסירה את הפרט ואת גרסאותיו
-          מזיכרון ההיכרות; שיחות רגילות וגיבויים אינם נמחקים.
-        </p>
-        @for (fact of s.facts; track fact.id) { @if (fact.status === 'active') {
-        <div class="fact">
-          <p>{{fact.statement}}</p>
-          <app-p-button
-            buttonText="מחיקה מהזיכרון"
-            [buttonColor]="ButtonColor.WHITE_BORDER"
-            (onButtonClicked)="forgetting.set(fact.id)"
-            [disabled]="busy()"
-          />
-        </div>
-        } }
-      </details>
-    </section>
-    } }
+<main class="onboarding" dir="rtl"><div class="page-content">
+<header><a routerLink="/ai">חזרה ל־AI</a><span>Keepintax</span></header>
+<section class="intro"><span class="spark" aria-hidden="true">✦</span><h1>הסיפור שלך</h1><p>היכרות קטנה, עזרה שמתאימה לך ולעסק שלך.</p></section>
+<div class="entry-actions"><app-p-button buttonText="פתיחת שיחת ההיכרות" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="summary.set(false); reopen()" />
+@if (snapshot()?.story?.approved) {<app-p-button buttonText="צפייה בסיכום ההיכרות" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="showSavedSummary()" />}</div></div></main>
+<p-dialog #introDialog dir="rtl" closeAriaLabel="סגירת ההיכרות" [visible]="visible()" (visibleChange)="!$event && closeDialog()" [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="false" [closable]="!busy()" [closeOnEscape]="!busy()"
+[header]="summary() ? 'הסיפור של ' + businessName() : 'היכרות עם העסק'" styleClass="onboarding-dialog"
+[style]="{width:'min(860px, calc(100vw - 24px))',height:'min(760px, calc(100dvh - 48px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',minHeight:'0'}">
+<ng-template #header>
+  <div class="chat-header" [id]="introDialog.ariaLabelledBy">
+    @if (summary()) {<span>הסיפור של {{businessName()}}</span>}
+    @else {
+      <span>היכרות עם העסק</span>
+      @if (snapshot()) {<span class="header-separator" aria-hidden="true">·</span>
+        @if (businesses().length > 1) {<p-select class="header-business" [options]="businesses()" optionLabel="name" optionValue="number" [(ngModel)]="selected" (onChange)="select()" [disabled]="busy()" ariaLabel="בחירת עסק להיכרות" appendTo="body" />}
+        @else {<span class="header-business-name">{{businessName()}}</span>}
+      }
+    }
   </div>
-</main>
-<p-dialog
-  dir="rtl"
-  [visible]="!!forgetting()"
-  (visibleChange)="!$event && forgetting.set(null)"
-  header="מחיקה מהזיכרון"
-  [modal]="true"
-  [closable]="!busy()"
-  [closeOnEscape]="!busy()"
-  [draggable]="false"
-  [resizable]="false"
-  [style]="{width:'90vw',maxWidth:'480px'}"
->
-  <div dir="rtl">
-    <p>למחוק את הפרט ואת ההיסטוריה שלו מזיכרון ההיכרות?</p>
-    <div class="buttons">
-      <app-p-button
-        buttonText="כן, למחוק"
-        [buttonColor]="ButtonColor.RED_OUTLINE"
-        [disabled]="busy()"
-        (onButtonClicked)="forget(forgetting()!)"
-      />
-      <app-p-button
-        buttonText="ביטול"
-        [buttonColor]="ButtonColor.WHITE_BORDER"
-        [disabled]="busy()"
-        (onButtonClicked)="forgetting.set(null)"
-      />
-    </div>
+</ng-template>
+<div class="dialog-content" [class.showing-summary]="summary()" dir="rtl">
+@if (error()) {<div class="error" role="alert">{{error()}}<app-p-button buttonText="רענון המידע" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="refresh()" [disabled]="busy()" /></div>}
+@if (!snapshot()) {
+<section class="business-picker"><span class="spark" aria-hidden="true">✦</span><h2>בואו נכיר קצת יותר</h2><p>כדי שאוכל לעזור בדרך שמתאימה לך, אשמח לשמוע על העסק.</p>
+@if (busy()) {<p role="status">טוען את ההיכרות…</p>}
+@else if (businesses().length > 1) {<label for="intro-business">על איזה עסק נדבר?</label><p-select inputId="intro-business" [options]="businesses()" optionLabel="name" optionValue="number" [(ngModel)]="selected" (onChange)="select()" [disabled]="busy()" placeholder="בחירת עסק" ariaLabel="על איזה עסק נדבר?" appendTo="body" />}
+@else if (!error()) {<p>כדי להתחיל היכרות, צריך להוסיף עסק בחשבון.</p>}</section>
+} @else { @if (snapshot(); as s) {
+@if (!summary()) {
+<section class="conversation" aria-label="שיחת ההיכרות" [attr.aria-busy]="busy()">
+<div #turns class="turns" role="log" aria-label="הודעות שיחת ההיכרות" aria-live="polite">
+@if (!messages().length) {<article class="turn assistant"><p>{{s.opening}}</p></article>}
+@for (message of messages(); track message.id) {<article class="turn" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'"><p>{{message.text}}</p></article>}
+@if (waitingForResponse()) {<article class="turn assistant thinking" role="status"><p><span class="thinking-dot" aria-hidden="true"></span>{{summarizing() ? 'מחבר את כל מה ששמעתי לסיפור שלך…' : 'חושב על התשובה שלך…'}}</p></article>}
+@if (!busy() && hasNarrative()) {@if (guidedQuestion(); as question) {<div class="guided" [attr.aria-label]="question.question"><div class="quick-options">@for (option of question.options; track option) {<app-p-button [buttonText]="option" [buttonSize]="ButtonSize.AUTO" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="!canInteract() || !!draft.trim()" (onButtonClicked)="answer(option)" />}</div></div>}}
+</div>
+@if (voice.error(); as voiceError) {<p class="voice-error" role="alert">{{voiceError}}</p>}
+<form (ngSubmit)="send()" class="composer">
+@if (voice.active) {
+  <div class="voice-status" role="status" aria-live="polite">
+    @switch (voice.state()) {
+      @case ('connecting') {<span>מכין הקלטה…</span>}
+      @case ('recording') {<span class="recording-dot" aria-hidden="true"></span><span>מקליט</span>}
+      @case ('processing') {<span>מעבד הקלטה…</span>}
+    }
+    <span class="voice-time" dir="ltr">{{voice.minutes}}:{{voice.seconds() % 60 | number:'2.0-0'}}</span>
   </div>
-</p-dialog>
+  <app-p-button buttonText="ביטול ומחיקת ההקלטה" icon="pi pi-trash" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" variant="text" [buttonColor]="ButtonColor.TRANSPARET" (onButtonClicked)="voice.cancel()" />
+  <app-p-button buttonText="סיום ושליחת ההקלטה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="voice.state() !== 'recording'" (onButtonClicked)="voice.finish()" />
+} @else {
+  <app-p-button class="microphone" buttonText="הקלטת הודעה קולית" icon="pi pi-microphone" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.YELLOW" [disabled]="!canInteract() || !agentUserId()" (onButtonClicked)="startVoice()" />
+  <label class="sr-only" for="story-input">הודעה לעוזר ההיכרות</label>
+  <textarea pTextarea [autoResize]="true" id="story-input" name="draft" [(ngModel)]="draft" placeholder="תשאל אותי הכל…" maxlength="5000" rows="1" [disabled]="busy()" (keydown)="onComposerKeydown($event)"></textarea>
+  <app-p-button type="submit" buttonText="שליחת הודעה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="!canInteract() || !draft.trim()" />
+}
+</form>
+<div class="conversation-controls"><app-p-button buttonText="דילוג על השאלה" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || (hasNarrative() && !guidedQuestion())" (onButtonClicked)="skip()" /><app-p-button [buttonSize]="ButtonSize.AUTO" buttonText="סיום ההיכרות" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || !hasNarrative()" (onButtonClicked)="finish()" /></div>
+
+</section>
+} @else {
+<section class="memory" aria-label="סיכום ההיכרות">
+<div class="summary-intro"><span class="spark" aria-hidden="true">✦</span><p>{{saved() ? 'הסיפור שלך נשמר' : 'ההיכרות הושלמה!'}}</p><h2>הסיפור של {{businessName()}}</h2></div>
+@if (editingSummary()) {<label class="sr-only" for="summary-edit">עריכת סיכום ההיכרות</label><textarea pTextarea id="summary-edit" class="summary-edit" [(ngModel)]="summaryDraft" maxlength="12000" rows="7" [disabled]="busy()"></textarea>}
+@else {<p class="story">{{summaryText()}}</p>}
+<div class="summary-tags">@for (field of summaryFields(); track field.key) {<span>{{field.label}}: {{displayField(field)}}</span>}</div>
+<div class="summary-location"><p>הסיפור שלך מחכה לך כאן גם בפעם הבאה. אפשר לפתוח, לערוך ולהמשיך להכיר בכל זמן.</p></div>
+@if (saved()) {<p class="saved-notice" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> הסיכום נשמר בהצלחה</p>}
+<div class="summary-actions">
+@if (editingSummary()) {<app-p-button buttonText="סיימתי לערוך" [buttonColor]="ButtonColor.BLACK" [disabled]="!summaryDraft.trim() || busy()" (onButtonClicked)="finishEditing()" /><app-p-button buttonText="ביטול" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="editingSummary.set(false)" [disabled]="busy()" />}
+@else {<app-p-button [buttonText]="saved() ? 'סגירה' : 'נשמע מדויק, שמור והמשך'" [buttonColor]="ButtonColor.BLACK" [isLoading]="busy()" [disabled]="busy() || !summaryText().trim()" (onButtonClicked)="saved() ? closeDialog() : saveSummary()" /><app-p-button buttonText="ערוך" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="busy()" (onButtonClicked)="editSummary()" />}
+</div>
+<app-p-button buttonText="חזרה לשיחת ההיכרות" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="busy()" (onButtonClicked)="summary.set(false)" />
+<details class="basics"><summary>פרטי הבסיס</summary><dl>@for (field of s.fields; track field.key) {<div><dt>{{field.label}}</dt><dd>{{displayField(field)}}</dd></div>}</dl></details>
+<details class="basics"><summary>ניהול הזיכרון</summary><p>מחיקה כאן מסירה את הפרט ואת גרסאותיו מזיכרון ההיכרות; שיחות רגילות וגיבויים אינם נמחקים.</p>@for (fact of s.facts; track fact.id) {@if (fact.status === 'active') {<div class="fact"><p>{{fact.statement}}</p><app-p-button buttonText="מחיקה מהזיכרון" [buttonColor]="ButtonColor.RED_OUTLINE" [disabled]="busy()" (onButtonClicked)="forgetting.set(fact.id)" /></div>}}</details>
+</section>
+}}}
+</div></p-dialog>
+<p-dialog dir="rtl" [visible]="!!forgetting()" (visibleChange)="!$event && forgetting.set(null)" header="מחיקה מהזיכרון" [modal]="true" [closable]="!busy()" [closeOnEscape]="!busy()" [draggable]="false" [resizable]="false" [style]="{width:'min(480px,90vw)'}"><p>למחוק את הפרט ואת ההיסטוריה שלו מזיכרון ההיכרות?</p><div class="entry-actions"><app-p-button buttonText="כן, למחוק" [buttonColor]="ButtonColor.RED_OUTLINE" [disabled]="busy()" (onButtonClicked)="forget(forgetting()!)" /><app-p-button buttonText="ביטול" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="busy()" (onButtonClicked)="forgetting.set(null)" /></div></p-dialog>

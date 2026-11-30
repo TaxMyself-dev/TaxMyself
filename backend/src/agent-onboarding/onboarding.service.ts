@@ -81,7 +81,7 @@ export class OnboardingService {
         name: b.businessName || b.businessNumber,
         invitation: personal?.invitation ?? 'new',
         onboardingStatus:
-          missing.length === 0
+          business?.invitation === 'completed' || missing.length === 0
             ? 'completed'
             : business || personal
             ? 'in_progress'
@@ -190,6 +190,10 @@ export class OnboardingService {
       `SELECT c.source_text,c.assistant_text,c.created_at,JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.askedField')) AS asked_field FROM agent_onboarding_changes c LEFT JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number WHERE c.owner_uid=? AND c.business_number=? ORDER BY c.created_at,c.id`,
       [scope.owner, scope.business],
     );
+    const approved = await this.db.query(
+      `SELECT s.story FROM agent_onboarding_story_versions s JOIN agent_onboarding_changes c ON c.id=s.change_id WHERE s.profile_id=? AND s.version=? AND c.owner_uid=? AND c.business_number=? AND c.source_text='[onboarding-summary]' LIMIT 1`,
+      [business.id, business.version, scope.owner, scope.business],
+    );
     const fields = FIELDS.map((f) => {
       const row = f.scope === 'person' ? person : business;
       return {
@@ -205,16 +209,84 @@ export class OnboardingService {
       story: {
         person: person.story,
         business: business.story,
-        narrative: narrativeFromTurns(turns),
+        narrative: narrativeFromTurns(
+          turns.filter((t) => t.source_text !== '[onboarding-summary]'),
+        ),
+        approved: approved[0]?.story ?? '',
       },
       fields,
       facts,
-      turns,
+      turns: turns.filter((t) => t.source_text !== '[onboarding-summary]'),
       missing: missingFields(person, business).map((f) => f.key),
       opening,
     };
   }
   /** Structured writes from the shared agent. No inference or conversation routing here. */
+  async saveSummary(
+    user: AgentHarnessUser,
+    body: {
+      businessNumber: string;
+      version: { person: number; business: number };
+      summary: string;
+    },
+  ) {
+    const scope = await this.scope(user, body.businessNumber);
+    const summary = body.summary?.trim();
+    if (!summary || summary.length > 12000)
+      throw new BadRequestException('נדרש סיכום באורך עד 12000 תווים');
+    await this.db.transaction(async (manager) => {
+      await manager.query(
+        'SELECT id FROM agent_onboarding_profiles WHERE owner_uid=? ORDER BY scope_key FOR UPDATE',
+        [scope.owner],
+      );
+      const { person, business } = await this.profiles(
+        manager,
+        scope.owner,
+        scope.business,
+      );
+      if (!person || !business)
+        throw new ConflictException('יש לטעון את ההיכרות לפני השמירה');
+      this.checkVersion(body.version, {
+        person: person.version,
+        business: business.version,
+      });
+      const change = randomUUID();
+      // Keep the approved presentation separate from canonical, evidence-backed facts.
+      // Existing proposal/change/version tables retain the explicit user approval atomically.
+      await manager.query(
+        `INSERT INTO agent_onboarding_proposals (id,owner_uid,business_number,base_person_version,base_business_version,payload,source_text,applied_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6))`,
+        [
+          change,
+          scope.owner,
+          scope.business,
+          person.version,
+          business.version,
+          JSON.stringify({ kind: 'summary_approval' }),
+          '[onboarding-summary]',
+        ],
+      );
+      await manager.query(
+        `INSERT INTO agent_onboarding_changes (id,owner_uid,business_number,source_text,assistant_text,proposal_id) VALUES (?,?,?,?,?,?)`,
+        [
+          change,
+          scope.owner,
+          scope.business,
+          '[onboarding-summary]',
+          summary,
+          change,
+        ],
+      );
+      await manager.query(
+        `UPDATE agent_onboarding_profiles SET version=version+1,invitation='completed' WHERE id=?`,
+        [business.id],
+      );
+      await manager.query(
+        `INSERT INTO agent_onboarding_story_versions (id,profile_id,version,story,change_id) VALUES (?,?,?,?,?)`,
+        [randomUUID(), business.id, business.version + 1, summary, change],
+      );
+    });
+    return this.read(user, scope.business);
+  }
   async prepareChanges(
     user: AgentHarnessUser,
     body: {
