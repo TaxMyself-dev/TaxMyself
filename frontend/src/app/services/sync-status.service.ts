@@ -220,7 +220,7 @@ export class SyncStatusService {
         console.log(`[SyncStatus] Poll attempt ${++attemptNum}`),
       ),
       exhaustMap(() => this.getSyncResponse()),
-      tap((res) => console.log('[SyncStatus] Response received:', res.fullSync.processStatus)),
+      tap((res) => console.log('[SyncStatus] Response received:', res?.fullSync?.processStatus ?? 'unavailable')),
       switchMap((res) => {
         // Bound every session, including callers waiting past an old terminal
         // result for a newer job. Slow requests complete before the next starts.

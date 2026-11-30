@@ -115,6 +115,8 @@ describe('TransactionCacheInterceptor', () => {
   beforeEach(() => {
     saved = sessionStorage.getItem('tm.authOwnerUid'); sessionStorage.setItem('tm.authOwnerUid', 'owner');
     TestBed.configureTestingModule({ imports: [HttpClientTestingModule], providers: [
+      { provide: AuthService, useValue: { getCurrentAuthUser: () => ({ uid: sessionStorage.getItem('tm.authOwnerUid') }), getActiveBusinessNumber: () => 'business' } },
+      { provide: ClientPanelService, useValue: { getSelectedClientId: () => null } },
       { provide: HTTP_INTERCEPTORS, useClass: TransactionCacheInterceptor, multi: true },
     ] });
     http = TestBed.inject(HttpClient); controller = TestBed.inject(HttpTestingController);
@@ -159,7 +161,9 @@ describe('TransactionCacheInterceptor', () => {
   });
   it('never caches unrelated GETs or unauthenticated transaction requests', () => {
     for (let i = 0; i < 2; i++) {
+      sessionStorage.removeItem('tm.authOwnerUid');
       http.get(url).subscribe(); controller.expectOne(url).flush([]);
+      sessionStorage.setItem('tm.authOwnerUid', 'owner');
       http.get(environment.apiUrl + 'billing/me', { headers }).subscribe(); controller.expectOne(environment.apiUrl + 'billing/me').flush({});
     }
   });

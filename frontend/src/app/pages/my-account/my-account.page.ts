@@ -11,7 +11,7 @@ import { AvatarModule } from 'primeng/avatar';
 import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, EMPTY, finalize, map, Observable, of, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -165,6 +165,8 @@ export class MyAccountPage implements OnInit {
   userData: IUserData;
   readonly isResettingDemoData = signal(false);
   transToClassify: Observable<ITransactionData[]>;
+  private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
+  private transactionRead?: Subscription;
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
@@ -1200,7 +1202,7 @@ export class MyAccountPage implements OnInit {
         error: (err) => {
           console.error('[MyAccount] triggerSync failed during retry:', err);
           this.syncProcessStatus.set('failed');
-          this.transToClassify = of([]);
+          // A failed refresh must not erase the last readable rows.
         },
       });
   }
@@ -1319,10 +1321,18 @@ export class MyAccountPage implements OnInit {
 
   getTransToClassify(): void {
     console.log("Fetching transactions to classify...");
+    if (!this.transToClassify) this.transToClassify = this.transactionRows.asObservable();
+    this.transactionRead?.unsubscribe();
+    if (this.hasOpenBanking() === false) {
+      this.transactionRows.next([]);
+      this.isLoadingDataTable.set(false);
+      return;
+    }
     this.isLoadingDataTable.set(true);
-    this.transToClassify = this.transactionService
+    this.transactionRead = this.transactionService
       .getTransToClassify()
       .pipe(
+        takeUntilDestroyed(this.destroyRef),
         tap(() => this.isLoadingDataTable.set(false)),
         catchError(err => {
           console.error('Error in getTransToClassify:', err);
@@ -1348,7 +1358,7 @@ export class MyAccountPage implements OnInit {
               };
             }) as unknown as ITransactionData[]
         )
-      );
+      ).subscribe(rows => this.transactionRows.next(rows));
   }
 
   private getCurrencySymbol(currency: string | null | undefined): string {

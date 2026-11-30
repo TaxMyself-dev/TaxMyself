@@ -535,8 +535,7 @@ export class TransactionsPage implements OnInit {
           if (this.hasOpenBanking() === false) return;
           console.error('[Transactions] triggerSync failed during retry:', err);
           this.syncProcessStatus.set('failed');
-          this.filteredExpensesData.set(null);
-          this.filteredIncomesData.set(null);
+          // Keep readable rows when starting a refresh fails.
         },
       });
   }

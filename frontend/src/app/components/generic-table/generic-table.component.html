@@ -434,7 +434,7 @@
             <!-- @else { -->
               <div class="empty-data-container">
                 <img src="../../../assets/not_data.svg" alt="No Data" style="width: 300px; height: 300px;" />
-                @if (useSyncState() && processStatus() === 'failed') {
+                @if (useSyncState() && processStatus() === 'failed' && !hasRetainedRows()) {
                   <p class="sync-error-text">נראה שהייתה שגיאה במשיכת הנתונים. כדאי לנסות שוב</p>
                   <app-p-button [icon]="'pi pi-refresh'" (onButtonClicked)="triggerFullSync()" [buttonText]="'נסה שוב'" [buttonColor]="ButtonColor.BLACK" [buttonSize]="buttonSize.AUTO"></app-p-button>
                 } 

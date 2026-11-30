@@ -68,9 +68,9 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
   providers: [
     providePrimeNG({theme: {preset: Aura}}),
     { provide: RouteReuseStrategy, useClass: IonicRouteStrategy },
+    { provide: HTTP_INTERCEPTORS, useClass: TransactionCacheInterceptor, multi: true },
     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },
     { provide: HTTP_INTERCEPTORS, useClass: AuthErrorInterceptor, multi: true },
-    { provide: HTTP_INTERCEPTORS, useClass: TransactionCacheInterceptor, multi: true },
 
     provideHttpClient(withInterceptorsFromDi()),
     MessageService,
