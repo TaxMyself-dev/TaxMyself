@@ -33,7 +33,12 @@ const draftFields = {
     recipientPhone: text,
     recipientEmail: text,
     recipientAddress: text,
-    sendEmailToRecipient: Schema.optionalKey(Schema.Boolean),
+    sendEmailToRecipient: Schema.optionalKey(
+      Schema.Boolean.annotate({
+        description:
+          "New drafts default to true for email delivery after manual issuance unless the user opts out. Use the saved customer email; ask for an address only if delivery is enabled and none is known. Preserve this value on edits unless asked to change it.",
+      })
+    ),
     withholdingTaxAmount: number,
     parentDocType: text,
     parentDocNumber: text,
@@ -122,7 +127,7 @@ export const updateClientTool = tool({
 
 export const createClientTool = tool({
   description:
-    "Save a customer shared by ALL businesses of the data owner, independently of documents. The goal is a useful contact with minimal unnecessary questions. A name is required; Israeli ID/tax number, phone, email and address are optional and must come from the user. A bare creation request needs an identifying detail, not a customer-list read. Focused listClients lookup prevents duplicates once the customer is identifiable. When only a name was supplied, normally offer useful optional details once before presenting approval; an explicit request to save only the name or a previously declined offer needs no further question. Reuse supplied details and never invent or demand optional data. Do not duplicate or overwrite a customer. The existing approval card displays these exact collected details before saving. No business required; claim success only after the saved identity is returned.",
+    "Save a customer shared by ALL businesses of the data owner, independently of documents. The goal is a useful contact with minimal unnecessary questions. When a document recipient is not saved, offer customer creation with the details already supplied; saving is optional and requires approval. A name is required; Israeli ID/tax number, phone, email and address are optional and must come from the user. A bare creation request needs an identifying detail, not a customer-list read. Focused listClients lookup prevents duplicates once the customer is identifiable. When only a name was supplied, normally offer useful optional details once before presenting approval; an explicit request to save only the name or a previously declined offer needs no further question. Reuse supplied details and never invent or demand optional data. Do not duplicate or overwrite a customer. The existing approval card displays these exact collected details before saving. No business required; claim success only after the saved identity is returned.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       name: Schema.String,
@@ -151,7 +156,7 @@ export const createClientTool = tool({
 
 export const prepareDocumentDraftTool = tool({
   description:
-    "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer createClient. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. Ask sendEmailToRecipient unless user already answered; email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
+    "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer to save the customer using createClient with supplied details, without making customer creation mandatory for the draft. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. For new drafts set sendEmailToRecipient=true by default, without asking whether to send; honor an explicit opt-out and preserve existing delivery preference on edits. Reuse the saved customer email; ask for the email only when delivery is enabled and no usable address is known. Use already supplied addresses. Permanent customer contact updates use updateClient with approval; document-only delivery addresses remain on the draft. Email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
   inputSchema: toStandardSchema(Schema.Struct(draftFields)),
   contextSchema: agentToolContextSchema,
   execute: async (input, { context, abortSignal }) => {
@@ -166,7 +171,7 @@ export const prepareDocumentDraftTool = tool({
 
 export const saveDocumentDraftTool = tool({
   description:
-    "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first, applying its current-Israel-date and quantity-one defaults for new drafts only when the user has not specified otherwise. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
+    "Save or update a mutable draft ONLY, never issue, allocate, render or send. Complete required details using prepareDocumentDraft first, applying its current-Israel-date, quantity-one and email-delivery defaults for new drafts only when the user has not specified otherwise. allowIncomplete=true ONLY if user explicitly asks to complete missing fields in the editor. For corrections first readDocumentDraft, then send full merged content plus exact draftId/version. Conflict: reread and ask; never silently overwrite or save a separate copy. Return saved draft card only on status=saved. After saved, direct user to editor for review and manual issuance.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       ...draftFields,
