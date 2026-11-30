@@ -1,6 +1,6 @@
 # Drive file ID comparison in document repair
 
-- Status: VERIFIED, awaiting separate main integration approval
+- Status: INTEGRATED into local main; no push or deployment
 - Branch: codex/drive-id-comparison
 - Worktree: C:/Users/user/Keepintax/TaxMyself-drive-id-comparison
 - Base: 2cc5de74f75223a1bad8d407cf15782a74b78366 (current local main).
@@ -69,3 +69,42 @@ or global collation change is made.
 
 User separately approves local main integration and main push; no approval inferred.
 Final lint: exit 0, zero errors, one pre-existing unused AnalysisState warning.
+
+## Authorized local main integration (2026-11-30)
+
+User explicitly approved local main integration and required checks, excluding
+push and production deployment. Fast-forwarded main from 2cc5de74 to 1fd4a713,
+without conflicts. Original backend/journey-timings.local remains untracked and
+untouched. No executable changes were added during integration.
+
+Before and after integration, `node frontend/scripts/start-local.js --print-config`
+reported frontend 4200, backend 3000, API http://localhost:3000/ and main defaults.
+`node backend/scripts/start-watch.js --print-config` reported backend 3000 and
+synchronize false. backend/.env PORT is 3000; no process PORT override was set.
+Serve scripts/options and the frontend development API configuration were reviewed.
+
+Final-revision verification on main 1fd4a713:
+
+- Same five-suite Jest command above: 50 mock/regression tests passed; the 12
+  MySQL cases could not connect because the sandbox returned EACCES. This was
+  not a full passing invocation (4 suites passed, 1 failed; 99.696 seconds).
+- Reran only the blocked suite outside that restriction:
+  `$env:DRIVE_ID_MYSQL_TEST_PORT='33421'; node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/document-ai/document-ai-drive-id.mysql.spec.ts`:
+  exit 0, all 12 passed, 26.960 seconds. Used a disposable loopback mysql:8.0
+  instance and connection-local synthetic tables; no dotenv or shared DB.
+- `npm run build`: first sandbox invocation failed cleaning a temporary
+  .agent-onboarding directory with ENOTEMPTY; retry outside the sandbox passed,
+  exit 0. No source/test changes or weakened assertions between attempts.
+- `git diff --check`: passed. All 62 selected tests have passing evidence on
+  the same final executable revision, across the two invocations above.
+- No frontend build: backend-only query change. No broad-suite green claim.
+- No production access, push or deployment in this integration task.
+
+Cleanup: removed C:/Users/user/Keepintax/TaxMyself-drive-id-comparison using
+`git worktree remove` without force after verifying exact path, clean status,
+branch, HEAD equal to main, no important untracked files and no dependent server.
+A hash-verified private backup of
+the only non-cache ignored file, backend/.env, exists under
+C:/Users/user/.codex/private-backups/TaxMyself-drive-id-comparison-20261130.
+Pre-removal worktree content measured 946332665 bytes (about 902.5 MiB).
+Feature branch and commit are retained.
