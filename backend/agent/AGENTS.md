@@ -20,6 +20,11 @@ The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its
 - The Nest module `backend/src/agent-harness` verifies the Firebase token and calls `handleAgentHttpRequest` (`src/server/agent-http.server.ts`) with the verified user; routes and server functions are the template's.
 - The task worker (`npm run worker:tasks`, `dist/task-worker.mjs`) runs beside the backend, never inside a request.
 - Dev-cloud packaging is `backend/Dockerfile.agent-dev` (Debian/Node 24, independent installs/builds with npm 11.6.2, production-only agent dependencies in the runtime). It does not start the example task worker. See `docs/operations/dev-ai-assistant.md`.
+- Production `backend/Dockerfile` copies the shared model configuration and
+  `src/documents/gmail-document-policy.ts` into `agent-build` before bundling.
+  Imports outside the agent package need their source available in that stage.
+  The release preflight checks relative shared imports and their transitive
+  dependencies with `backend/scripts/check-agent-build-context.cjs`.
 
 ## Invariants
 

@@ -90,6 +90,11 @@ and promotion, live compatibility smoke, and frontend rollback.
 - Detailed command, test, build, and cloud output streams in real time to the
   git-ignored `deployment-logs/` file printed once at startup; routine details
   and dependency warnings do not flood the operator terminal.
+- Every fresh backend build runs `backend/scripts/check-agent-build-context.cjs`
+  after dependency installation, including with `-SkipLocalTests`. It checks
+  relative imports from agent source and transitive shared modules against COPY
+  destinations before bundling in the Dockerfile's agent-build stage. A failure
+  stops the release before cloud upload and prevents a completed build cache.
 - Native CLI stderr is diagnostic output, not failure by itself. Preserve it in
   the detailed log and classify native success/failure only by exit code;
   PowerShell/cmdlet exceptions remain terminating.
