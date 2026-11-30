@@ -329,3 +329,44 @@ of a live worktree was attempted.
 
 Final backend lint, exit 0:
 `node node_modules/eslint/bin/eslint.js src/agent-onboarding/onboarding.service.ts src/agent-onboarding/onboarding.service.spec.ts src/agent-onboarding/onboarding-choices.ts src/agent-onboarding/onboarding-choices.spec.ts src/agent-onboarding/onboarding.mysql.spec.ts`: zero errors, six non-null assertion warnings. The earlier command included an unused misspelled spec pattern; the final command above used the exact changed files. Type-only imports were organized after review; this does not change runtime behavior. Product checks were not rerun for documentation/test-format/type-import organization alone.
+
+## Authorized local main integration — 2026-11-30
+
+Elazar explicitly requested integration into local main. Fast-forwarded main
+from 0da45462 to 1159c2c0 (codex/onboarding-latency), without conflicts or
+executable changes during integration. The onboarding-knowledge branch was
+not integrated. No push was performed.
+
+### Main integration verification
+
+Main port configuration: frontend 4200, backend 3000, API http://localhost:3000/;
+backend synchronize=false. Agent npm run typecheck and node scripts/build-agent.ts
+passed; both runtime bundles were rebuilt on main. Five focused agent Vitest
+files passed 32 tests. Backend onboarding choice/service Jest suites passed
+28 tests, followed by a successful Nest build. Frontend popup/page/chat focused
+ChromeHeadlessDesktop checks passed 34 tests. All commands exited 0.
+
+Reused exact source-tree evidence at 1159c2c0: broad agent unit checks passed
+406 tests (22 skipped); desktop/mobile UI checks passed 68 tests; frontend
+production build passed (hash 05ba3442fbaa9ae0), with existing warnings. These
+were feature-revision results, not repeated broad runs on main. Full typed
+agent lint remains blocked by Windows Application Control; it is not reported
+as passing. No further paid model/DB measurements were run for integration.
+
+### Cleanup and retained local files
+
+Verified a private SHA256 backup of 553 local files (1,775,507 bytes) at
+C:\Users\user\.codex\private-backups\TaxMyself-onboarding-latency-20261130-142750.
+The backup has protected permissions. Both untracked timing logs were preserved
+there, and no feature development server was active. Source HEAD, branch,
+clean tracked status and ancestry in main were checked before removal.
+
+Invoked git worktree remove without force. Git no longer lists the feature
+worktree, but C:\Users\user\Keepintax\TaxMyself-onboarding-latency still contains
+residual files/directories. No force removal or manual recursive deletion was
+performed. Cleanup is partial; recovered storage was not measured reliably.
+The codex/onboarding-latency branch and commits are retained. Primary main's
+pre-existing untracked backend/journey-timings.local is preserved.
+
+Main still requires Elazar's personal test and explicit approval before push.
+This delivery-record commit changes documentation only.
