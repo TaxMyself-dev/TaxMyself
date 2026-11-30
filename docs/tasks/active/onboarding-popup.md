@@ -109,3 +109,47 @@ complete. Local main integration and any remote publication remain unapproved.
 Feature worktree and branch are retained for review. Reopen the UI via the
 existing /agent/onboarding route (optional businessNumber deep link) when running
 this feature checkout with its own frontend/backend ports and ordinary login.
+
+## 2026-11-30: chat controls and streaming indicator
+
+The popup now reuses the existing voice controller: microphone, connecting /
+recording / processing states, elapsed time, discard and finish/send controls.
+Closing or changing the popup cancels capture; dictated text does not overwrite
+an unrelated typed draft. Chat controls wait for a connected onboarding chat,
+failed sends retain typed text, and summary send failures leave a retryable UI.
+The regular Figma chat reference informed the white assistant cards, grey user
+bubbles and rounded single-row composer. Its copy controls were subsequently
+removed at Elazar's explicit request.
+
+Requested refinements on November 30:
+
+- The waiting line disappears on the first non-whitespace text in the current
+  assistant reply, while streaming/busy state remains active.
+- A previous assistant reply cannot hide waiting for a new user turn.
+- The visible 8/8 pill and all copy controls/bindings are removed. Internal
+  progress and the existing progress bar continue to drive the onboarding flow.
+
+### Focused component verification
+
+PASS: 20 tests, zero failures, ChromeHeadless 158. Command from frontend:
+
+```powershell
+npm test -- --watch=false --browsers=ChromeHeadless --include=src/app/pages/agent-onboarding/onboarding-popup.spec.ts --include=src/app/pages/agent-onboarding/onboarding.page.spec.ts --ts-config=tsconfig.onboarding-popup-spec.json
+```
+
+This run includes DOM button dispatch and the onboarding voice integration
+regressions carried over from the preceding request, plus first streamed text,
+whitespace-only chunks, subsequent turns and summary waiting-line behavior.
+The reused standalone voice-controller suite is not included in this run.
+No live microphone, signed-in server conversation, MySQL or model eval was run.
+The production build result for this revision is recorded below when complete.
+The unrelated untracked backend/journey-timings.local file is retained.
+
+### Production verification for November 30
+
+PASS, exit 0: frontend `npm run build -- --configuration production`.
+Build hash `89f5d979a291f4fc`, 2026-11-30 09:33:46 Asia/Jerusalem,
+108100 ms. Existing warnings remain in unchanged component budgets, the initial
+bundle size, CommonJS dependencies and an unused settings import. No thresholds
+were weakened. Backend checks were not repeated because no backend source or
+schema changed. No executable changes followed the passing tests/build.

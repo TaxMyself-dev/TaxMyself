@@ -32,6 +32,7 @@ import {
 import { environment } from "src/environments/environment";
 import { devAgentApiOverride } from "../dev-agent/dev-agent.route";
 import { INTRO_STEPS } from "./onboarding-flow";
+import { AgentVoice } from "../dev-agent/agent-voice";
 
 interface Field {
   key: string;
@@ -84,6 +85,43 @@ interface Snapshot {
   styleUrls: ["./onboarding.page.scss"],
 })
 export class OnboardingPage implements OnInit, OnDestroy {
+  readonly voice = new AgentVoice();
+  readonly agentUserId = signal("");
+  readonly canInteract = computed(
+    () =>
+      !!this.snapshot() && !!this.chat() && !this.busy() && !this.voice.active
+  );
+  async startVoice() {
+    const chat = this.chat();
+    const userId = this.agentUserId();
+    const generation = this.generation;
+    if (!this.canInteract() || !chat || !userId) return;
+    await this.voice.start({
+      locale: "he",
+      current: () =>
+        !this.destroyed &&
+        this.visible() &&
+        this.generation === generation &&
+        this.chat() === chat &&
+        this.agentUserId() === userId &&
+        !this.busy(),
+      key: async () => {
+        const key = await callDevAgentFunction(
+          this.api,
+          this.auth,
+          "createAgentChatDictationKey",
+          { userId },
+          "POST"
+        );
+        if (typeof key !== "string" || !key)
+          throw new Error("Voice unavailable");
+        return key;
+      },
+      send: (text) => {
+        void this.sendText(text, false);
+      },
+    });
+  }
   readonly ButtonSize = ButtonSize;
   readonly visible = signal(true);
   readonly editingSummary = signal(false);
@@ -122,6 +160,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
     this.guidedFields().filter((f) => f.state === "known" && !!f.value)
   );
   closeDialog() {
+    this.voice.cancel();
     this.visible.set(false);
   }
   reopen() {
@@ -137,6 +176,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   }
   async answer(value: string) {
     if (this.busy() || this.draft.trim()) return;
+    if (!this.ensureChat()) return;
     const field = this.guidedQuestion();
     if (!field) return;
     this.draft = `${field.label}: ${value}`;
@@ -144,6 +184,7 @@ export class OnboardingPage implements OnInit, OnDestroy {
   }
   async skip() {
     if (this.busy() || this.draft.trim()) return;
+    if (!this.ensureChat()) return;
     const field = this.guidedQuestion();
     this.draft = field
       ? `אני מעדיף לדלג על השאלה: ${field.question}`
@@ -211,12 +252,18 @@ export class OnboardingPage implements OnInit, OnDestroy {
       return text ? [{ id: message.id, role: message.role, text }] : [];
     })
   );
+  readonly waitingForResponse = computed(() => {
+    if (!this.thinking() && !this.summarizing()) return false;
+    const latest = this.messages().at(-1);
+    return !(latest?.role === 'assistant' && latest.text.trim());
+  });
   private readonly scrollWithConversation = effect(() => {
     this.messages();
     this.thinking();
     this.scrollToLatest();
   });
   ngOnDestroy() {
+    this.voice.cancel();
     this.destroyed = true;
     this.generation++;
     void this.chat()?.stop();
@@ -232,6 +279,8 @@ export class OnboardingPage implements OnInit, OnDestroy {
     );
   }
   private async openChat() {
+    this.voice.cancel();
+    this.agentUserId.set("");
     const generation = ++this.generation;
     void this.chat()?.stop();
     this.chat.set(null);
@@ -242,6 +291,9 @@ export class OnboardingPage implements OnInit, OnDestroy {
       {}
     )) as { userId: string };
     if (generation !== this.generation) return;
+    if (!session.userId)
+      throw new Error("השיחה אינה זמינה כרגע. אפשר לרענן ולנסות שוב.");
+    this.agentUserId.set(session.userId);
     const key = `keepintax:onboarding:${session.userId}:${this.selected}`;
     const stored = localStorage.getItem(key);
     this.conversationId =
@@ -333,14 +385,26 @@ export class OnboardingPage implements OnInit, OnDestroy {
     void this.send();
   }
   async finish() {
-    if (this.busy() || this.draft.trim() || !this.chat()) return;
+    if (
+      this.busy() ||
+      this.voice.active ||
+      this.draft.trim() ||
+      !this.ensureChat()
+    )
+      return;
     this.finishRequested = true;
     this.saved.set(false);
     this.editingSummary.set(false);
     this.summarizing.set(true);
-    await this.chat()!.sendMessage({
-      text: "בוא נסיים כאן את ההיכרות לעכשיו. סכם לי בסיפור רציף וטבעי מה אתה יודע עליי ועל העסק, כולל שינויים משמעותיים ומועדיהם אם ידועים. אל תוסיף שאלת המשך.",
-    });
+    try {
+      await this.chat()!.sendMessage({
+        text: "בוא נסיים כאן את ההיכרות לעכשיו. סכם לי בסיפור רציף וטבעי מה אתה יודע עליי ועל העסק, כולל שינויים משמעותיים ומועדיהם אם ידועים. אל תוסיף שאלת המשך.",
+      });
+    } catch {
+      this.finishRequested = false;
+      this.summarizing.set(false);
+      this.error.set("לא הצלחנו להכין את הסיכום. אפשר לנסות שוב.");
+    }
   }
   fieldsFor(scope: string) {
     return this.snapshot()?.fields.filter((f) => f.scope === scope) ?? [];
@@ -411,6 +475,8 @@ export class OnboardingPage implements OnInit, OnDestroy {
       this.snapshot.set(snapshot);
   }
   async select() {
+    this.voice.cancel();
+    if (this.busy()) return;
     this.snapshot.set(null);
     this.summary.set(false);
     this.summaryText.set("");
@@ -424,15 +490,28 @@ export class OnboardingPage implements OnInit, OnDestroy {
     });
   }
   async send() {
-    if (!this.snapshot() || this.busy() || !this.chat()) return;
-    const text = this.draft.trim();
+    await this.sendText(this.draft, true);
+  }
+  private ensureChat() {
+    if (this.snapshot() && this.chat()) return true;
+    this.error.set(
+      "השיחה עדיין אינה מחוברת. לחצו על ״רענון המידע״ כדי לנסות שוב."
+    );
+    return false;
+  }
+  private async sendText(value: string, clearDraft: boolean) {
+    if (this.busy() || this.voice.active || !this.ensureChat()) return;
+    const text = value.trim();
     if (!text) return;
     this.error.set("");
     this.summaryText.set("");
-    this.draft = "";
+    if (clearDraft) this.draft = "";
     try {
       await this.chat()!.sendMessage({ text });
+      if (this.chat()?.status === "error" && clearDraft && !this.draft.trim())
+        this.draft = value;
     } catch {
+      if (clearDraft && !this.draft.trim()) this.draft = value;
       this.error.set("לא הצלחנו לשלוח את ההודעה. אפשר לרענן ולנסות שוב.");
     }
     this.scrollToLatest();
@@ -456,6 +535,11 @@ export class OnboardingPage implements OnInit, OnDestroy {
     });
   }
   async refresh() {
+    this.voice.cancel();
+    if (!this.selected) {
+      await this.ngOnInit();
+      return;
+    }
     await this.run(async () => {
       await this.load();
       await this.openChat();
