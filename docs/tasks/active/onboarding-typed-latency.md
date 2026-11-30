@@ -172,3 +172,61 @@ frontend dependencies were not installed because no frontend work was needed.
 The checkout is attached to this chat. Main remains 9a48985b with its existing
 untracked local timing log preserved. Local feature commit only: integration
 into main and any push require their separate explicit user approvals.
+
+
+## Authorized local main integration — 2026-11-30
+
+Elazar explicitly requested merging this feature into local main. Verified origin
+is TaxMyself-dev/TaxMyself, clean feature HEAD 4de33b0d, and main 9a48985b.
+Verified effective main frontend 4200/backend 3000/API http://localhost:3000/
+and synchronize=false before integration. Fast-forwarded main to
+4de33b0dc1b741d10a686a7e21e410eeb5bba9c2 without conflicts. No knowledge or
+other feature branch was integrated. Main's existing untracked
+backend/journey-timings.local was preserved. No push was performed.
+
+### Main verification
+
+PASS npm run typecheck in backend/agent; existing Effect suggestions remain.
+PASS node node_modules/vitest/vitest.mjs run --project unit with the six
+explicit files: onboarding-saved-reply.test.ts, agent-chat-answer-stream.test.ts,
+agent-chat-answer-lease.test.ts, agent-chat-user-steers.test.ts,
+agent-chat-response.test.ts and agent-turn-signals.test.ts. Six files /
+36 tests passed in 13.63 seconds on the integrated tree.
+PASS node scripts/build-agent.ts rebuilt both main runtime bundles.
+PASS node node_modules/@nestjs/cli/bin/nest.js build in backend (exit 0).
+The source tree exactly matches tested feature 4de33b0d. Broad checkpoint and
+real-model measurements above are reused with their stated revision limits;
+no new paid runs, frontend build or blocked typed-lint retry was needed.
+
+The running backend caches its loaded agent bundle (AgentHarnessService.load);
+building the bundle alone does not reload an already cached instance. Restart
+the existing backend before personally testing this main revision. No unrelated
+server was stopped by this integration. Personal main testing and explicit
+approval remain required before any main push.
+
+### Completed worktree cleanup
+
+Before removal, verified the exact feature path, branch, HEAD, clean Git
+status, ancestry in current main and absence of an active feature Node server.
+Preserved and SHA256-verified 552 unique ignored local files (1,748,891 bytes)
+in private backup:
+C:\Users\user\.codex\private-backups\TaxMyself-onboarding-typed-latency-20261130-151340
+The backup DACL is protected and limited to the current user and SYSTEM.
+
+Ran git worktree remove without force. Git removed the registration but
+returned exit 255 (Filename too long) while deleting dependencies. Before
+finishing native Windows cleanup, independently verified 3659 residual files
+against the committed Git blobs (accounting for checkout line endings) or
+the private backup, and identified three disposable dependency/build cache
+directories. Verified the exact absolute target again and no active feature
+process, then removed only that residual directory using PowerShell
+Remove-Item -LiteralPath with the Windows extended-length path prefix,
+-Recurse and no force. Removal completed; the feature path is absent.
+The feature branch/commits remain. No other worktree was removed.
+
+Logical file size before cleanup: 1923012429 bytes across
+122753 files. Measured free-space increase across both deletion
+steps: 1365438464 bytes (about 1.37 GB; system-wide free
+space can also reflect concurrent local activity). Backup data remains intact.
+PASS local Markdown target check: eight relative links in the task/guide;
+PASS final diff whitespace check. Delivery record changes documentation only.
