@@ -26,7 +26,7 @@ Each temporary key is bound server-side to opaque `ktcost:<event UUID>` via clie
 
 `POST /admin/ai-costs/soniox-sync` accepts `{from,to,cursor?}` (up to 31 days; Soniox retains the last 91 days). It imports only entries matching an existing server-issued dictation event, uses provider cost_usd and audio milliseconds and is idempotent. Unrelated logs are counted as unmatched and never assigned to a user. No private content is fetched.
 
-Set `AI_COST_SONIOX_SYNC_ENABLED=true` with a Soniox project key permitted to read usage logs for ten-minute reconciliation over the last two days. At most ten pages run per tick; an excessive backlog logs a warning. Use the admin sync action or API to recover longer interruptions. Soniox documents logs as completed requests only: absence of a log is never proof of zero charge or non-use.
+Soniox reconciliation runs automatically every ten minutes whenever overall cost tracking is enabled. A Soniox project key permitted to read usage logs is required. No separate Soniox activation switch is used; leftover AI_COST_SONIOX_SYNC_ENABLED values are ignored. The lookback window is the last two days. At most ten pages run per tick; an excessive backlog logs a warning. Use the admin sync action or API to recover longer interruptions. Soniox documents logs as completed requests only: absence of a log is never proof of zero charge or non-use.
 
 References: [temporary keys](https://docs.soniox.com/authentication/temporary-api-keys), [usage logs](https://docs.soniox.com/api-reference/other/get_usage_logs), [BOI historical API guide](https://www.boi.org.il/information/bank-paymnts/guide/api-guide/).
 

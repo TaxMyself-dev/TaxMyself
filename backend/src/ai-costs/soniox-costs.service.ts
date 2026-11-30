@@ -14,12 +14,7 @@ export class SonioxCostsService {
   private running = false;
   @Cron('*/10 * * * *', { name: 'aiCostSoniox' })
   async tick() {
-    if (
-      !this.costs.enabled ||
-      process.env.AI_COST_SONIOX_SYNC_ENABLED !== 'true' ||
-      this.running
-    )
-      return;
+    if (!this.costs.enabled || this.running) return;
     this.running = true;
     try {
       const to = new Date().toISOString().slice(0, 10),
