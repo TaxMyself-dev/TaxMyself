@@ -25,7 +25,7 @@ describe('transactions disconnected banking state', () => {
     ownerUpdates = new BehaviorSubject(profile); selected = new BehaviorSubject<string | null>(null);
     router = { navigate: jasmine.createSpy() }; gate = { handleFeatureAccess: jasmine.createSpy().and.returnValue({ allowed: true }) };
     sync = { getSyncStageStream: jasmine.createSpy().and.returnValue(of({ stageState: { processStatus: 'running' } })), triggerSync: jasmine.createSpy() };
-    transactions = { filterData: signal<any>({ oldFilter: true }), getAllBills: jasmine.createSpy(), accountsList: signal([]),
+    transactions = { cashflowPreferencesChanged$: new Subject<void>(), filterData: signal<any>({ oldFilter: true }), getAllBills: jasmine.createSpy(), accountsList: signal([]),
       getIncomeTransactionsData: jasmine.createSpy().and.returnValue(of([])), getExpenseTransactionsData: jasmine.createSpy().and.returnValue(of([])) };
     await TestBed.configureTestingModule({ declarations: [TransactionsPage], imports: [CommonModule], schemas: [NO_ERRORS_SCHEMA], providers: [FormBuilder,
       { provide: Router, useValue: router }, { provide: ModalController, useValue: {} },
@@ -84,6 +84,18 @@ describe('transactions disconnected banking state', () => {
     expect(page.syncProcessStatus()).toBeNull(); expect(page.isLoadingStateTable()).toBeFalse();
     expect(page.tableEmptyText()).toBe('אין נתונים כי אין חיבור לבנקאות פתוחה');
     page.onSyncTriggered(); expect(sync.triggerSync).not.toHaveBeenCalled();
+  });
+  it('renders a background income refresh even when expenses completed from fresh cache', () => {
+    profile = { firebaseId: 'owner', hasOpenBanking: true }; ownerUpdates.next(profile);
+    const income = new Subject<any[]>();
+    transactions.getIncomeTransactionsData.and.returnValue(income);
+    transactions.getExpenseTransactionsData.and.returnValue(of([{ id: 'expense' }]));
+    spyOn(page, 'handleTableData').and.callFake(rows => rows as any);
+    spyOn(page, 'classifyDataFilter').and.stub();
+    page.getTransactions(null);
+    income.next([{ id: 'old' }]); expect(page.isLoadingStateTable()).toBeFalse(); expect(page.incomesData).toEqual([{ id: 'old' }] as any);
+    income.next([{ id: 'fresh' }]); expect(page.incomesData).toEqual([{ id: 'fresh' }] as any);
+    expect(page.expensesData).toEqual([{ id: 'expense' }] as any);
   });
   it('ignores a late sync-retry error after authoritative disconnection', () => {
     profile = { firebaseId: 'owner', hasOpenBanking: true }; ownerUpdates.next(profile);

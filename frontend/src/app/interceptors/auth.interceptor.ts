@@ -1,12 +1,13 @@
 import { Injectable } from '@angular/core';
 import { HttpInterceptor, HttpRequest, HttpHandler } from '@angular/common/http';
 import { catchError, switchMap, take, timeout } from 'rxjs/operators';
-import { throwError, TimeoutError } from 'rxjs';
+import { EMPTY, throwError, TimeoutError } from 'rxjs';
 import { AngularFireAuth } from '@angular/fire/compat/auth';
 import { AuthService } from '../services/auth.service';
 import { ClientPanelService } from '../services/clients-panel.service';
 import { AuthUnavailableError } from '../shared/errors/auth-unavailable.error';
 import { NetworkStatusService } from '../services/pwa/network-status.service';
+import { TRANSACTION_REQUEST_IDENTITY } from '../shared/auth/transaction-request-identity';
 import { OWNER_PROFILE_REQUEST } from '../shared/auth/owner-profile-request';
 
 /**
@@ -67,8 +68,10 @@ export class AuthInterceptor implements HttpInterceptor {
         // Reaching here means Firebase resolved. A null token is a genuine
         // "no session" (public endpoints, login/signup) — unchanged behavior.
         const ownerProfile = req.context.get(OWNER_PROFILE_REQUEST);
-        const businessNumber = ownerProfile ? null : this.authService.getActiveBusinessNumber();
-        const clientId = ownerProfile ? null : this.clientPanelService.getSelectedClientId();
+        const identity = req.context.get(TRANSACTION_REQUEST_IDENTITY);
+        if (identity && this.authService.getCurrentAuthUser()?.uid !== identity.owner) return EMPTY;
+        const businessNumber = ownerProfile ? null : identity ? identity.businessNumber : this.authService.getActiveBusinessNumber();
+        const clientId = ownerProfile ? null : identity ? identity.clientId : this.clientPanelService.getSelectedClientId();
         if (!token && !businessNumber && !clientId) {
           return next.handle(req);
         }

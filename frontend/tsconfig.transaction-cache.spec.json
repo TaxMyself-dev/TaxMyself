@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "include": [
+    "src/app/interceptors/transaction-cache.interceptor.spec.ts",
+    "src/app/shared/auth/identity-session-storage.service.spec.ts",
+    "src/app/pages/transactions/transactions-disconnected.spec.ts",
+    "src/app/pages/my-account/my-account-profile-refresh.spec.ts",
+    "src/**/*.d.ts",
+    "src/app/interceptors/transaction-cache-navigation.spec.ts",
+    "src/app/services/sync-status.reliability.spec.ts",
+    "src/app/components/generic-table/generic-table.component.spec.ts"
+  ],
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  }
+}

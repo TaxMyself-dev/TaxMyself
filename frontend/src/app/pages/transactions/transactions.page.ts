@@ -3,7 +3,7 @@ import { Component, DestroyRef, ElementRef, HostListener, OnInit, Signal, ViewCh
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MessageService } from 'primeng/api';
 import { TransactionsService } from './transactions.page.service';
-import { BehaviorSubject, EMPTY, catchError, from, map, switchMap, tap, zip, Subject, take, takeUntil, takeWhile, finalize, forkJoin } from 'rxjs';
+import { BehaviorSubject, EMPTY, catchError, from, map, switchMap, tap, combineLatest, Subject, take, takeUntil, takeWhile, finalize, forkJoin } from 'rxjs';
 import { IColumnDataTable, IMobileCardConfig, IRowDataTable, ISelectItem, ISubCategory, ITableRowAction, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { bunnerImagePosition, BusinessStatus, TransactionsOutcomesColumns, TransactionsOutcomesHebrewColumns } from 'src/app/shared/enums';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
@@ -535,8 +535,7 @@ export class TransactionsPage implements OnInit {
           if (this.hasOpenBanking() === false) return;
           console.error('[Transactions] triggerSync failed during retry:', err);
           this.syncProcessStatus.set('failed');
-          this.filteredExpensesData.set(null);
-          this.filteredIncomesData.set(null);
+          // Keep readable rows when starting a refresh fails.
         },
       });
   }
@@ -677,7 +676,7 @@ export class TransactionsPage implements OnInit {
 
     const expensesData$ = this.transactionService.getExpenseTransactionsData(startDate, endDate, accountsNames, categoriesName, sourcesName);
 
-    zip(incomeData$, expensesData$)
+    combineLatest([incomeData$, expensesData$])
       .pipe(
         takeUntil(this.disconnectedReads$),
         catchError(() => { this.transactionsLoadFailed.set(true); return EMPTY; }),
@@ -691,6 +690,7 @@ export class TransactionsPage implements OnInit {
       )
       .subscribe((data: { incomes: IRowDataTable[]; expenses: IRowDataTable[] }) => {
         if (this.hasOpenBanking() === false) return;
+        this.isLoadingStateTable.set(false);
         this.incomesData = data.incomes;
         this.expensesData = data.expenses;
         this.classifyDataFilter();
