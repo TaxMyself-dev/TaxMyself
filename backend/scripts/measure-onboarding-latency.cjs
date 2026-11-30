@@ -31,6 +31,7 @@ process.env.JOURNEY_TIMINGS_FILE = join(
   '../../.local-ai-dev',
   `onboarding-prep-${label}.ndjson`,
 );
+mkdirSync(join(__dirname, '../../.local-ai-dev'), { recursive: true });
 if (prepOnly) delete process.env.OPENAI_API_KEY;
 if (!/^[a-z0-9-]+$/.test(label)) throw Error('Invalid label');
 process.env.ONBOARDING_APPROVED_DATABASE = 'keepintax-dev';
@@ -70,6 +71,42 @@ const mysql = require('../agent/node_modules/mysql2/promise');
 const originalPool = mysql.createPool;
 mysql.createPool = (...args) => {
   const pool = originalPool(...args);
+  const acquire = pool.getConnection.bind(pool);
+  const observed = new WeakSet();
+  report.gatewayConnections = [];
+  report.gatewayStatements = [];
+  pool.getConnection = async () => {
+    const startMs = stamp();
+    const connection = await acquire();
+    if (active)
+      report.gatewayConnections.push({
+        startMs,
+        acquiredMs: stamp() - startMs,
+        connection: connection.threadId,
+      });
+    if (!observed.has(connection)) {
+      observed.add(connection);
+      const query = connection.query.bind(connection);
+      connection.query = async (...queryArgs) => {
+        const began = stamp();
+        try {
+          return await query(...queryArgs);
+        } finally {
+          if (active) {
+            const sql = typeof queryArgs[0] === "string" ? queryArgs[0] : queryArgs[0].sql;
+            report.gatewayStatements.push({
+              startMs: began,
+              ms: stamp() - began,
+              connection: connection.threadId,
+              kind: sql.trim().split(/\s/)[0],
+              table: /(?:FROM|INTO|UPDATE)\s+`?([a-z_]+)/i.exec(sql)?.[1],
+            });
+          }
+        }
+      };
+    }
+    return connection;
+  };
   pool.query = async (...sqlArgs) => {
     const startMs = stamp();
     try {

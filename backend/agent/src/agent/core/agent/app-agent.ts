@@ -16,6 +16,7 @@ import type { AgentChatPageData } from "@/agent/core/tool-runtime/agent-chat-pag
 import { prepareClassificationApprovalStep } from "@/agent/tools/books/classification-orchestration";
 import { repairAgentPlanInput } from "@/agent/tools/conversation/agent-plan-tool";
 import { updateCurrentUserProfileTool } from "@/agent/tools/profile/agent-profile-tools";
+import { onboardingSavedReply } from "@/agent/tools/profile/onboarding-saved-reply";
 import type { AgentChatTurnOrigin } from "@/lib/agent-chat/conversation/agent-chat-messages";
 import type { AppLocale } from "@/lib/i18n/app-intl-locale";
 import type { UserSettings } from "@/lib/settings/user-settings/user-settings-schema";
@@ -377,7 +378,12 @@ export const createAppAgent = (request: AppAgentRequest) => {
             request.settings.automation.agentActionRules,
             request.origin
           ),
-    stopWhen: [isStepCount(agentMaxSteps)],
+    stopWhen: [
+      isStepCount(agentMaxSteps),
+      ({ steps }) =>
+        request.onboardingBusiness !== undefined &&
+        onboardingSavedReply(steps.at(-1)) !== undefined,
+    ],
     // Adaptive reasoning: each turn starts at agentBaseReasoningEffort and
     // rises with the work through message-level effort updates, which need
     // system messages in the model input (agent-reasoning.ts). Chat

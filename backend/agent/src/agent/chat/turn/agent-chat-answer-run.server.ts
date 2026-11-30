@@ -206,6 +206,7 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
     // Runs the answer inside its Langfuse trace; finishTrace records its text.
     const runAgentChatAnswer = async (finishTrace: (output: string) => void) =>
       await streamAgentChatTurn({
+        onboardingBusiness: run.onboardingBusiness,
         agent: createAppAgent({
           onboardingBusiness: run.onboardingBusiness,
           onboardingChoiceApplied: run.onboardingChoiceApplied,

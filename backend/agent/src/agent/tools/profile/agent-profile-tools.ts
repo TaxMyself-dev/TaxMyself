@@ -139,7 +139,7 @@ export const updateCurrentUserProfileTool = tool({
   contextSchema: agentToolContextSchema,
   description:
     updateUserProfileTool.description +
-    " For evidence, select source IDs from currentMessageSources in the server profile context. The server binds each ID to its exact current-message segment; never supply rewritten quotations.",
+    " For evidence, select source IDs from currentMessageSources in the server profile context. The server binds each ID to its exact current-message segment; never supply rewritten quotations. For a straightforward share/defer with only new facts, include reply: your brief natural response and next useful question, written for AFTER this update succeeds. It is shown only after the server commits. Do not write a separate text response. For corrections, transitions, deletion, ambiguity or any need to inspect the resulting profile, omit reply and continue normally.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       businessNumber: Schema.String,
@@ -153,6 +153,11 @@ export const updateCurrentUserProfileTool = tool({
           ).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
         })
       ).check(Schema.isMaxLength(30)),
+      reply: Schema.optionalKey(
+        Schema.NullOr(
+          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1200))
+        )
+      ),
       forgetIds: Schema.optionalKey(
         Schema.Array(Schema.String).check(Schema.isMaxLength(50))
       ),
@@ -181,6 +186,21 @@ export const updateCurrentUserProfileTool = tool({
     );
     if (Symbol.asyncIterator in result)
       throw new Error("AGENT_PROFILE_UNEXPECTED_STREAM");
-    return result;
+    const canReply =
+      (input.intent === "share" || input.intent === "defer") &&
+      input.facts.length > 0 &&
+      !input.forgetIds?.length &&
+      input.facts.every(
+        (entry) =>
+          entry.change === "add" &&
+          !entry.replaces &&
+          !entry.invalidates?.length
+      );
+    return {
+      ...result,
+      ...(canReply && input.reply?.trim()
+        ? { onboardingReply: input.reply.trim() }
+        : {}),
+    };
   },
 });

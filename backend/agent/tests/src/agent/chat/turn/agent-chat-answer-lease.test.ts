@@ -96,6 +96,10 @@ test("only the current live answer can renew or release its lease", () =>
     );
 
     assert.strictEqual(yield* claimAgentChatAnswer(supabase, answer), "busy");
+    assert.strictEqual(
+      first.startedAt,
+      new Date(Date.parse(first.expiresAt) - 300_000).toISOString()
+    );
     const stale = { ...first };
     // The database now holds a replacement lease from a newer answer.
     expiresAt = new Date(Date.now() + 600_000).toISOString();

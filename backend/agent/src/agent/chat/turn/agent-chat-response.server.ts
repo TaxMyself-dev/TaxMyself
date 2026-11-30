@@ -22,6 +22,7 @@ import type {
 import {
   endAgentChatAnswerStream,
   registerAgentChatAnswerStream,
+  clearPreviousAgentChatAnswerChunks,
 } from "@/agent/chat/turn/agent-chat-answer-stream.server";
 import { agentChatSentText } from "@/agent/chat/turn/agent-chat-request.server";
 import { createAgentChatUserSteers } from "@/agent/chat/turn/agent-chat-user-steers.server";
@@ -159,7 +160,7 @@ export const answerAgentChatRequest = Effect.fn("answerAgentChatRequest")(
     const turnSignalsRead = yield* Effect.forkChild(
       sentText === ""
         ? Effect.succeed(noAgentTurnSignals)
-        : readAgentTurnSignals(sentText)
+        : readAgentTurnSignals(sentText, body.onboarding !== undefined)
     );
 
     // One round trip opens the answer: the conversation (created with its
@@ -214,10 +215,9 @@ export const answerAgentChatRequest = Effect.fn("answerAgentChatRequest")(
     const stopSignal = registerAgentChatAnswerStream(
       supabase,
       body.id,
-      streamId
+      streamId,
+      false
     );
-
-    const userSteers = createAgentChatUserSteers(supabase, body.id, streamId);
 
     return yield* Effect.gen(function* answerAgentChat() {
       // Read after the lease, so no other answer is still saving its messages.
@@ -338,6 +338,7 @@ export const answerAgentChatRequest = Effect.fn("answerAgentChatRequest")(
         );
       }
 
+      yield* prep.mark("profileReadMs");
       const onboardingBusiness = surface.businessNumber ?? undefined;
 
       if (onboardingBusiness !== undefined) {
@@ -433,6 +434,7 @@ export const answerAgentChatRequest = Effect.fn("answerAgentChatRequest")(
             )) ?? "")
       );
 
+      yield* prep.mark("profileContextMs");
       const validated = withAgentUserContext(
         withBusinesses,
         agentUserContextText(
@@ -444,14 +446,55 @@ export const answerAgentChatRequest = Effect.fn("answerAgentChatRequest")(
       );
 
       // The user's message is kept even if the answer fails.
+      const saveStarted = performance.now();
       const [, turnSignals] = yield* Effect.all(
         [
-          writeStoredAgentChatMessages(supabase, body.id, validated.slice(-1)),
-          Fiber.join(turnSignalsRead),
+          writeStoredAgentChatMessages(
+            supabase,
+            body.id,
+            validated.slice(-1)
+          ).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                prep.steps.messageWriteMs = Math.round(
+                  performance.now() - saveStarted
+                );
+              })
+            )
+          ),
+          (onboardingBusiness === undefined
+            ? Fiber.join(turnSignalsRead)
+            : Fiber.interrupt(turnSignalsRead).pipe(
+                Effect.as(noAgentTurnSignals)
+              )
+          ).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                prep.steps.signalsWaitMs = Math.round(
+                  performance.now() - saveStarted
+                );
+              })
+            )
+          ),
         ],
         { concurrency: "unbounded" }
       );
 
+      // Cleanup must not race the durable user-message write for a cold pool connection.
+      // Stop registration is immediate; old chunks are already isolated by stream ID.
+      const userSteers = createAgentChatUserSteers(
+        supabase,
+        body.id,
+        streamId,
+        lease.startedAt ?? false
+      );
+      if (lease.startedAt)
+        clearPreviousAgentChatAnswerChunks(
+          supabase,
+          body.id,
+          streamId,
+          lease.startedAt
+        );
       yield* prep.mark("saveAndMemoryMs");
       yield* Effect.forkDetach(
         recordJourneyTiming({

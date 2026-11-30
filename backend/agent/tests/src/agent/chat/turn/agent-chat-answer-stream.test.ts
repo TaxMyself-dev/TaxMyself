@@ -8,6 +8,7 @@ import {
   replayAgentChatAnswerStream,
   saveAgentChatAnswerStream,
   registerAgentChatAnswerStream,
+  clearPreviousAgentChatAnswerChunks,
   stopAgentChatAnswer,
 } from "../../../../../src/agent/chat/turn/agent-chat-answer-stream.server";
 import type { Database } from "../../../../../src/lib/supabase/supabase-database";
@@ -46,6 +47,7 @@ const decodeChunkInsert = Schema.decodeUnknownSync(
 );
 
 interface StoredChunk {
+  created_at?: string;
   stream_id: string;
   seq: number;
   chunk: string;
@@ -57,7 +59,7 @@ interface StoredConversation {
   answering_until: string | null;
 }
 
-const postgrestOperator = /^(?:eq|neq|gt)\./u;
+const postgrestOperator = /^(?:eq|neq|gt|lt)\./u;
 
 // A filter's value without its operator ("eq.x" is x).
 const filterValue = (query: URLSearchParams, column: string) =>
@@ -119,7 +121,13 @@ const makeStreamDatabase = () => {
             chunks.splice(
               0,
               chunks.length,
-              ...chunks.filter((chunk) => chunk.stream_id === kept)
+              ...chunks.filter(
+                (chunk) =>
+                  chunk.stream_id === kept ||
+                  (filterValue(query, "created_at") !== null &&
+                    (chunk.created_at ?? "") >=
+                      filterValue(query, "created_at")!)
+              )
             );
 
             return await Promise.resolve(Response.json([]));
@@ -176,6 +184,43 @@ const readAll = async (stream: ReadableStream<string>) => {
 };
 
 describe("agent chat answer stream", () => {
+  test("registration can defer old-chunk cleanup until the durable message write", () =>
+    Effect.gen(function* deferredCleanup() {
+      const database = makeStreamDatabase();
+      database.conversation.active_stream_id = streamId;
+      database.chunks.push(
+        { stream_id: "old-stream", seq: 0, chunk: "old" },
+        { stream_id: streamId, seq: 0, chunk: "current" },
+        {
+          stream_id: "newer-stream",
+          seq: 0,
+          chunk: "newer",
+          created_at: "2026-11-30T12:00:01.000Z",
+        }
+      );
+      const signal = registerAgentChatAnswerStream(
+        database.supabase,
+        conversationId,
+        streamId,
+        false
+      );
+      yield* Effect.promise(() => wait(20));
+      assert.strictEqual(database.chunks.length, 3);
+      assert.isFalse(signal.aborted);
+      clearPreviousAgentChatAnswerChunks(
+        database.supabase,
+        conversationId,
+        streamId,
+        "2026-11-30T12:00:00.000Z"
+      );
+      yield* Effect.promise(() => wait(20));
+      assert.deepStrictEqual(
+        database.chunks.map((chunk) => chunk.chunk),
+        ["current", "newer"]
+      );
+      yield* stopAgentChatAnswer(database.supabase, conversationId);
+      assert.isTrue(signal.aborted);
+    }));
   test("a page that opens mid-answer replays it from the start and follows it to its end", () =>
     Effect.gen(function* pageFollowsAnswer() {
       const database = makeStreamDatabase();

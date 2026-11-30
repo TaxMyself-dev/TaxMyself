@@ -18,6 +18,7 @@ const agentChatAnswerLeaseMs = 5 * 60_000;
 
 interface AgentChatAnswerLease {
   preparation?: ChatPreparationSnapshot;
+  startedAt?: string;
   conversationId: string;
   expiresAt: string;
 }
@@ -81,7 +82,11 @@ export const claimAgentChatAnswer = Effect.fn("claimAgentChatAnswer")(
     const [row] = data;
 
     if (row?.status === "claimed" && isNonEmptyText(row.answering_until)) {
+      const started = Date.parse(row.answering_until) - agentChatAnswerLeaseMs;
       return {
+        ...(Number.isFinite(started)
+          ? { startedAt: new Date(started).toISOString() }
+          : {}),
         conversationId: answer.conversationId,
         expiresAt: row.answering_until,
         ...(row.preparation && { preparation: row.preparation }),

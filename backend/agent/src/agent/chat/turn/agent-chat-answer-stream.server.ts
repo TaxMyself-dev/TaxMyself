@@ -32,6 +32,31 @@ const agentChatStreamFollowMaxMs = 30 * 60_000;
 // minute.
 const agentChatAnswerStops = new Map<string, AbortController>();
 
+/** Drops only earlier streams, after the current user message is durable. */
+export const clearPreviousAgentChatAnswerChunks = (
+  supabase: UserSupabaseClient,
+  conversationId: string,
+  streamId: string,
+  createdBefore?: string
+) => {
+  appRuntime.runFork(
+    runSupabaseQuery("AGENT_CHAT_STREAM_START_FAILED", () => {
+      const query = supabase
+        .from("agent_chat_stream_chunks")
+        .delete()
+        .eq("conversation_id", conversationId)
+        .neq("stream_id", streamId);
+      return createdBefore ? query.lt("created_at", createdBefore) : query;
+    }).pipe(
+      Effect.matchEffect({
+        onFailure: (error) =>
+          Effect.logWarning("AGENT_CHAT_STREAM_START_FAILED", error),
+        onSuccess: () => Effect.void,
+      })
+    )
+  );
+};
+
 /**
  * Registers an answer's stream, already marked active with its lease
  * (claimAgentChatAnswer): returns the signal the stop button aborts, and
@@ -41,28 +66,17 @@ const agentChatAnswerStops = new Map<string, AbortController>();
  * @param supabase - The user's Supabase client.
  * @param conversationId - The conversation the answer is in.
  * @param streamId - The answer's stream.
+ * @param cleanPrevious - False when the caller schedules cleanup after its durable write.
  * @returns The signal that aborts when the user stops the answer.
  */
 export const registerAgentChatAnswerStream = (
   supabase: UserSupabaseClient,
   conversationId: string,
-  streamId: string
+  streamId: string,
+  cleanPrevious = true
 ) => {
-  appRuntime.runFork(
-    runSupabaseQuery("AGENT_CHAT_STREAM_START_FAILED", () =>
-      supabase
-        .from("agent_chat_stream_chunks")
-        .delete()
-        .eq("conversation_id", conversationId)
-        .neq("stream_id", streamId)
-    ).pipe(
-      Effect.matchEffect({
-        onFailure: (error) =>
-          Effect.logWarning("AGENT_CHAT_STREAM_START_FAILED", error),
-        onSuccess: () => Effect.void,
-      })
-    )
-  );
+  if (cleanPrevious)
+    clearPreviousAgentChatAnswerChunks(supabase, conversationId, streamId);
 
   const stop = new AbortController();
   agentChatAnswerStops.set(streamId, stop);

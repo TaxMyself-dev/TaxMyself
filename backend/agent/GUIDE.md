@@ -323,3 +323,24 @@ maps allowlisted choices/skips to canonical facts with exact source, current
 versions and stable operation receipts. Only successfully committed choices are
 marked applied in model context, and fresh steers retain the normal source path.
 Ordinary chat and the existing lease renewal/fencing behavior are unchanged.
+
+
+## Onboarding typed-response latency
+
+KeepInTax extension: the onboarding update tool can carry a bounded reply draft
+for straightforward new share/defer facts. It becomes visible only after the
+canonical profile commit succeeds. The matching sole successful tool result
+ends the model loop; the response is emitted and retained as a text step so
+existing stop/answer checks and saved conversation text still apply. Complex
+changes, deletion, omitted drafts and failures retain the normal loop. This
+adds no fixed question chain or new profile write path. Generic optional turn
+signal classification is bypassed in this dedicated interface. Stream stop
+registration is immediate; old-stream cleanup starts after the durable user
+message write to avoid competing for a cold database connection. Fine-grained
+preparation times are recorded without message content. See
+[typed latency task](../../docs/tasks/active/onboarding-typed-latency.md).
+
+Deferred cleanup is bounded by the original database claim timestamp, so an
+older stopped request cannot delete a newer stream's chunks or steers. If the
+claim time cannot be recovered, that optional cleanup is skipped. Lease renewal
+and release fencing are unchanged.
