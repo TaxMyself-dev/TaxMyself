@@ -12,10 +12,12 @@ were verified as 4200/3000 with API http://localhost:3000/. The pre-existing
 untracked journey-timings.local artifact is preserved. No push or deployment:
 manual main testing and explicit push approval remain outstanding.
 
-The transaction-cache worktree is retained because its frontend/backend servers
-on 4201/3001 are active. No force removal, branch deletion or storage recovery
-was performed. See docs/tasks/active/transaction-cache.md for commands, results
-and the cleanup condition.
+Elazar subsequently requested shutdown and cleanup. The 4201/3001 servers
+and their watcher were stopped, local ignored configuration/data was backed up
+and verified privately at C:\Users\user\AppData\Local\CodexPrivateBackups\transaction-cache-20261130-231932, and the clean, fully merged
+transaction-cache worktree was removed with git worktree remove without force.
+Branches and commits remain intact. Removed file payload was approximately
+8.05 GB; see docs/tasks/active/transaction-cache.md for verification details.
 
 ## Category UI source delivery — 2026-11-29
 
