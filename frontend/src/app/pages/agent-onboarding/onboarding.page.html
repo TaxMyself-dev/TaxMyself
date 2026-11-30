@@ -3,11 +3,22 @@
 <section class="intro"><span class="spark" aria-hidden="true">✦</span><h1>הסיפור שלך</h1><p>היכרות קטנה, עזרה שמתאימה לך ולעסק שלך.</p></section>
 <div class="entry-actions"><app-p-button buttonText="פתיחת שיחת ההיכרות" [buttonColor]="ButtonColor.BLACK" (onButtonClicked)="summary.set(false); reopen()" />
 @if (snapshot()?.story?.approved) {<app-p-button buttonText="צפייה בסיכום ההיכרות" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="showSavedSummary()" />}</div></div></main>
-<p-dialog dir="rtl" [visible]="visible()" (visibleChange)="!$event && closeDialog()" [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="false" [closable]="!busy()" [closeOnEscape]="!busy()"
-[header]="summary() ? 'הסיפור של ' + businessName() : 'נעים להכיר'" styleClass="onboarding-dialog"
-[style]="{width:'min(720px, calc(100vw - 24px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden'}">
-<div class="dialog-content" dir="rtl">
-@if (snapshot() && businesses().length > 1) {<div class="business-switch"><p-select [options]="businesses()" optionLabel="name" optionValue="number" [(ngModel)]="selected" (onChange)="select()" [disabled]="busy()" ariaLabel="בחירת עסק להיכרות" appendTo="body" /></div>}
+<p-dialog #introDialog dir="rtl" closeAriaLabel="סגירת ההיכרות" [visible]="visible()" (visibleChange)="!$event && closeDialog()" [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="false" [closable]="!busy()" [closeOnEscape]="!busy()"
+[header]="summary() ? 'הסיפור של ' + businessName() : 'היכרות עם העסק'" styleClass="onboarding-dialog"
+[style]="{width:'min(860px, calc(100vw - 24px))',height:'min(760px, calc(100dvh - 48px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',minHeight:'0'}">
+<ng-template #header>
+  <div class="chat-header" [id]="introDialog.ariaLabelledBy">
+    @if (summary()) {<span>הסיפור של {{businessName()}}</span>}
+    @else {
+      <span>היכרות עם העסק</span>
+      @if (snapshot()) {<span class="header-separator" aria-hidden="true">·</span>
+        @if (businesses().length > 1) {<p-select class="header-business" [options]="businesses()" optionLabel="name" optionValue="number" [(ngModel)]="selected" (onChange)="select()" [disabled]="busy()" ariaLabel="בחירת עסק להיכרות" appendTo="body" />}
+        @else {<span class="header-business-name">{{businessName()}}</span>}
+      }
+    }
+  </div>
+</ng-template>
+<div class="dialog-content" [class.showing-summary]="summary()" dir="rtl">
 @if (error()) {<div class="error" role="alert">{{error()}}<app-p-button buttonText="רענון המידע" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="refresh()" [disabled]="busy()" /></div>}
 @if (!snapshot()) {
 <section class="business-picker"><span class="spark" aria-hidden="true">✦</span><h2>בואו נכיר קצת יותר</h2><p>כדי שאוכל לעזור בדרך שמתאימה לך, אשמח לשמוע על העסק.</p>
@@ -17,16 +28,12 @@
 } @else { @if (snapshot(); as s) {
 @if (!summary()) {
 <section class="conversation" aria-label="שיחת ההיכרות" [attr.aria-busy]="busy()">
-<div class="conversation-heading"><div><span class="eyebrow">היכרות עם {{businessName()}}</span><p>הסיפור שלך ושל העסק, בקצב שלך.</p></div></div>
-<div class="progress-track" role="progressbar" aria-label="התקדמות ההיכרות" [attr.aria-valuenow]="progress()" aria-valuemin="0" aria-valuemax="8"><span [style.width.%]="progress() / 8 * 100"></span></div>
-@if (!hasNarrative()) {<div class="chat-welcome"><span class="chat-spark" aria-hidden="true">✦</span><h2>נעים להכיר</h2><p>אפשר לספר בחופשיות, ואני אעזור לחבר את הסיפור שלך.</p></div>}
 <div #turns class="turns" role="log" aria-label="הודעות שיחת ההיכרות" aria-live="polite">
-@if (!messages().length) {<article class="turn assistant"><span>✦ עוזר ההיכרות</span><p>{{s.opening}}</p></article>}
-@for (message of messages(); track message.id) {<article class="turn" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'"><span>{{message.role === 'user' ? 'אתם' : '✦ עוזר ההיכרות'}}</span><p>{{message.text}}</p></article>}
-@if (waitingForResponse()) {<article class="turn assistant thinking" role="status"><span>✦ עוזר ההיכרות</span><p><span class="thinking-dot" aria-hidden="true"></span>{{summarizing() ? 'מחבר את כל מה ששמעתי לסיפור שלך…' : 'חושב על התשובה שלך…'}}</p></article>}
+@if (!messages().length) {<article class="turn assistant"><p>{{s.opening}}</p></article>}
+@for (message of messages(); track message.id) {<article class="turn" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'"><p>{{message.text}}</p></article>}
+@if (waitingForResponse()) {<article class="turn assistant thinking" role="status"><p><span class="thinking-dot" aria-hidden="true"></span>{{summarizing() ? 'מחבר את כל מה ששמעתי לסיפור שלך…' : 'חושב על התשובה שלך…'}}</p></article>}
+@if (!busy() && hasNarrative()) {@if (guidedQuestion(); as question) {<div class="guided" [attr.aria-label]="question.question"><div class="quick-options">@for (option of question.options; track option) {<app-p-button [buttonText]="option" [buttonSize]="ButtonSize.AUTO" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="!canInteract() || !!draft.trim()" (onButtonClicked)="answer(option)" />}</div></div>}}
 </div>
-@if (!busy() && hasNarrative()) {@if (guidedQuestion(); as question) {<div class="guided"><p>{{question.question}}</p><div class="quick-options">@for (option of question.options; track option) {<app-p-button [buttonText]="option" [buttonSize]="ButtonSize.AUTO" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="!canInteract() || !!draft.trim()" (onButtonClicked)="answer(option)" />}</div></div>}}
-<div class="conversation-controls"><app-p-button buttonText="דלג" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || (hasNarrative() && !guidedQuestion())" (onButtonClicked)="skip()" /><app-p-button [buttonSize]="ButtonSize.AUTO" [buttonText]="progress() === 8 ? 'סיים הכרות' : 'סיום וסיכום ההיכרות'" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="!canInteract() || !!draft.trim() || !hasNarrative()" (onButtonClicked)="finish()" /></div>
 @if (voice.error(); as voiceError) {<p class="voice-error" role="alert">{{voiceError}}</p>}
 <form (ngSubmit)="send()" class="composer">
 @if (voice.active) {
@@ -41,13 +48,14 @@
   <app-p-button buttonText="ביטול ומחיקת ההקלטה" icon="pi pi-trash" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" variant="text" [buttonColor]="ButtonColor.TRANSPARET" (onButtonClicked)="voice.cancel()" />
   <app-p-button buttonText="סיום ושליחת ההקלטה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="voice.state() !== 'recording'" (onButtonClicked)="voice.finish()" />
 } @else {
-  <app-p-button class="microphone" buttonText="הקלטת הודעה קולית" icon="pi pi-microphone" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [disabled]="!canInteract() || !agentUserId()" (onButtonClicked)="startVoice()" />
+  <app-p-button class="microphone" buttonText="הקלטת הודעה קולית" icon="pi pi-microphone" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.YELLOW" [disabled]="!canInteract() || !agentUserId()" (onButtonClicked)="startVoice()" />
   <label class="sr-only" for="story-input">הודעה לעוזר ההיכרות</label>
   <textarea pTextarea [autoResize]="true" id="story-input" name="draft" [(ngModel)]="draft" placeholder="תשאל אותי הכל…" maxlength="5000" rows="1" [disabled]="busy()" (keydown)="onComposerKeydown($event)"></textarea>
   <app-p-button type="submit" buttonText="שליחת הודעה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="!canInteract() || !draft.trim()" />
 }
 </form>
-<small class="conversation-note">אפשר לדלג על שאלות ולחזור להיכרות בהמשך.</small>
+<div class="conversation-controls"><app-p-button buttonText="דילוג על השאלה" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || (hasNarrative() && !guidedQuestion())" (onButtonClicked)="skip()" /><app-p-button [buttonSize]="ButtonSize.AUTO" buttonText="סיום ההיכרות" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || !hasNarrative()" (onButtonClicked)="finish()" /></div>
+
 </section>
 } @else {
 <section class="memory" aria-label="סיכום ההיכרות">

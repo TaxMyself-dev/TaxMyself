@@ -155,32 +155,55 @@ describe("onboarding popup flow", () => {
   });
   it("renders the entire conversation inside an accessible modal", async () => {
     spyOn(OnboardingPage.prototype, 'ngOnInit').and.resolveTo();
+    const previousDisplay=document.body.style.display;
+    document.body.style.display='block';
     const fixture = TestBed.createComponent(OnboardingPage);
     const view = fixture.componentInstance;
 
     view.snapshot.set(snapshot());
     const send = jasmine.createSpy('send').and.resolveTo();
-    view.chat.set({status:'ready', messages:[], sendMessage:send, stop:async()=>{}} as any);
+    view.chat.set({status:'ready', messages:[{id:'user',role:'user',parts:[{type:'text',text:'אני נגר עצמאי'}]}], sendMessage:send, stop:async()=>{}} as any);
     view.agentUserId.set('owner');
-    view.businesses.set([{ number: "111", name: "סטודיו בדיקה" }]);
+    view.selected="111";
+    view.businesses.set([{ number: "111", name: "סטודיו בדיקה" },{number:"222",name:"עסק נוסף"}]);
     fixture.detectChanges();
     await fixture.whenStable();
     const dialog = document.querySelector('[role="dialog"]');
     expect(dialog).not.toBeNull();
     expect(dialog?.querySelector('[aria-label="שיחת ההיכרות"]')).not.toBeNull();
     expect(dialog?.querySelector('.step-count')).toBeNull();
+    expect(dialog?.querySelectorAll('.chat-header').length).toBe(1);
+    expect(document.getElementById(dialog!.getAttribute('aria-labelledby')!)).not.toBeNull();
+    expect(dialog?.querySelector('.chat-header')?.textContent).toContain('היכרות עם העסק');
+    expect(dialog?.querySelector('.conversation-heading, .chat-welcome, .progress-track, .business-switch, .conversation-note')).toBeNull();
+    expect(dialog?.querySelector('.turns .quick-options')).not.toBeNull();
+    expect(dialog?.querySelector('.microphone button')?.classList.contains('yellow')).toBeTrue();
+    const input=dialog!.querySelector('.composer textarea') as HTMLTextAreaElement;
+    expect(input.rows).toBe(1);
+    expect(input.placeholder).toBe('תשאל אותי הכל…');
+    const composer=dialog!.querySelector('.composer')!;
+    expect(composer.nextElementSibling?.classList.contains('conversation-controls')).toBeTrue();
     expect(dialog?.textContent).not.toContain('העתקת התשובה');
     expect(dialog?.querySelector('.pi-copy')).toBeNull();
     expect(
       fixture.nativeElement.querySelector("main .conversation")
     ).toBeNull();
-    const skip = Array.from(dialog!.querySelectorAll('button')).find(button => button.textContent?.trim() === 'דלג')!;
+    const dialogRect=dialog!.getBoundingClientRect();
+    const log=dialog!.querySelector('.turns')!;
+    const logRect=log.getBoundingClientRect();
+    console.info('Compact onboarding layout', JSON.stringify({width:innerWidth,height:innerHeight,dialogHeight:dialogRect.height,chatHeight:logRect.height,chatRatio:logRect.height/dialogRect.height}));
+    expect(logRect.height).toBeGreaterThan(dialogRect.height * 2 / 3);
+    expect(dialog!.querySelector('.p-dialog-header')!.getBoundingClientRect().height).toBeLessThan(80);
+    expect(dialog!.querySelector('.conversation')!.scrollWidth).toBeLessThanOrEqual(dialog!.querySelector('.conversation')!.clientWidth + 1);
+    expect(dialog!.querySelector('.conversation-controls')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(dialogRect.bottom);
+    const skip = Array.from(dialog!.querySelectorAll('button')).find(button => button.textContent?.trim() === 'דילוג על השאלה')!;
     expect(skip.disabled).toBeFalse();
     skip.click();
     await fixture.whenStable();
     expect(send).toHaveBeenCalledTimes(1);
     expect(dialog!.querySelector('app-p-button[buttontext="הקלטת הודעה קולית"]')).not.toBeNull();
     fixture.destroy();
+    document.body.style.display=previousDisplay;
   });
   it('does not consume quick answers while the chat is unavailable', async () => {
     page.chat.set(null);

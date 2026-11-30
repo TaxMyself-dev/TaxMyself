@@ -37,3 +37,10 @@ behavior changes. Tests cover the modal, progress/skips, draft preservation,
 summary persistence and conflict handling. Runtime model extraction and live
 MySQL end-to-end behavior require a signed-in development session and were not
 substituted with mock claims.
+
+The compact chat layout uses one header with the current business selector,
+a flexible scrolling message area containing quick replies, and skip/end text
+actions below the original composer. The idle microphone uses the shared yellow
+button variant. There are no repeated role labels, conversation headings,
+progress strip or helper footer in the active conversation. The summary remains
+scrollable within the same modal.

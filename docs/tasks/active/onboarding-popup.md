@@ -153,3 +153,46 @@ Build hash `89f5d979a291f4fc`, 2026-11-30 09:33:46 Asia/Jerusalem,
 bundle size, CommonJS dependencies and an unused settings import. No thresholds
 were weakened. Backend checks were not repeated because no backend source or
 schema changed. No executable changes followed the passing tests/build.
+
+## Compact chat layout — November 30, 2026
+
+Implemented the selected option 1: one compact header with the business selector,
+scrolling conversation using the remaining dialog height, quick replies inside
+that scroll area, and a single text-action row beneath the composer. Removed
+the repeated headings, progress strip, role labels and footer helper copy.
+The existing composer, focus and textarea styles and textarea markup are
+unchanged; only the idle microphone button uses the shared yellow variant.
+The custom dialog header retains its accessible labelled-by relationship.
+Summary editing, approval, saved-summary reopening and voice behavior are retained.
+
+### Focused responsive verification
+
+PASS, exit 0: 40 tests (20 per ChromeHeadless launcher), on the final UI source
+based on 97f9e217. Command from frontend:
+
+```powershell
+npm test -- --watch=false --karma-config=karma.onboarding.conf.cjs --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --include=src/app/pages/agent-onboarding/onboarding-popup.spec.ts --include=src/app/pages/agent-onboarding/onboarding.page.spec.ts --ts-config=tsconfig.onboarding-popup-spec.json
+```
+
+Actual browser content viewports were 1249x749 and 485x693 (Chrome constrained
+the requested 390px window). Chat log heights were 551/701px (78.6%) and
+487/645px (75.5%) of the dialog. Both pass the greater-than-two-thirds criterion,
+header under 80px, no horizontal conversation overflow and visible footer bounds.
+Native skip-button dispatch, yellow microphone and accessible header checks pass.
+Karma reported browser shutdown timeout warnings after all 40 successes; exit 0.
+
+Interactive screenshot review was unavailable: the browser automation timed out
+on opening the preview and on surface inventory. Temporary preview fixtures were
+removed. These results are DOM/layout checks, not a claim of screenshot review
+or a live signed-in model/microphone end-to-end session. Backend checks were not
+repeated because backend source/schema did not change. The unrelated untracked
+backend/journey-timings.local is preserved. No main integration or push authorized.
+
+### Production build for compact layout
+
+PASS, exit 0: `npm run build -- --configuration production` from frontend.
+Build hash `587880833a9fd837`, November 30, 2026 10:25:16 Asia/Jerusalem,
+134305 ms. Existing warnings remain: unchanged component and initial bundle
+budgets, CommonJS dependencies and the unused settings import. No thresholds
+were changed. No executable changes followed the 40 passing tests and build.
+`git diff --check` also passed.
