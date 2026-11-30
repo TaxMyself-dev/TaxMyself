@@ -66,3 +66,11 @@ OpenAI writes are removed from ordinary input and partitioned by reported TTL. R
 ## Nest guard wiring
 
 AiCostsModule imports TypeOrmModule.forFeature([Delegation, User]) as well as UsersModule. Controller-level guards are instantiated in the consuming module context and need repository access there. The dedicated offline module test keeps both real guards and actual repository factories; anonymous HTTP requests remain 401 and admin decisions use the real actor.
+
+## Dashboard filters and named user selection
+
+User, feature and service selects have an explicit All option (omits that dimension from the request). Environment choices are All / production / development; no separate test option. Environment=all explicitly includes only production and development rows in the connected database; it never connects to another database. Omitted environment still defaults to production for existing API clients.
+
+The searchable user selector loads the full user directory independently from usage filters through admin-only GET /admin/ai-costs/users. The endpoint returns only Firebase ID for internal filtering, display name and email (email distinguishes duplicate names or supplies a missing-name fallback). Users without usage remain selectable. The UI displays names, not raw IDs, and preserves the separate user-directory load error/retry state.
+
+Filters combine with AND. Email OCR is feature=email_intake, service=document_analysis. Feature=documents is labeled העלאת מסמכים; it does not include email OCR. Select feature=All or email intake to see email document analysis. An inline explanation appears when OCR service is selected. Existing rows are not reassigned or double-counted.

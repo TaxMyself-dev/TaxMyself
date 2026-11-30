@@ -203,4 +203,30 @@ describe('AI cost accounting', () => {
     expect(record.mock.calls[0][1].id).toBe('event-1');
     delete process.env.SONIOX_API_KEY;
   });
+  it('lists all user choices using only necessary directory fields', async () => {
+    db.query.mockResolvedValue([
+      { id: 'one', name: 'Named user', email: 'one@example.test' },
+    ]);
+    expect(await service.listUsers()).toHaveLength(1);
+    expect(db.query.mock.calls[0][0]).toContain('firebaseId AS id');
+    expect(db.query.mock.calls[0][0]).not.toContain('ai_cost_events');
+  });
+  it('all environments includes production and development with cumulative feature/service filters', async () => {
+    await service.report({
+      from: '2026-11-01',
+      to: '2026-11-30',
+      environment: 'all',
+      feature: 'email_intake',
+      service: 'document_analysis',
+    });
+    expect(db.query.mock.calls[0][1]).toEqual([
+      '2026-11-01',
+      '2026-11-30',
+      'production',
+      'development',
+      'email_intake',
+      'document_analysis',
+    ]);
+    expect(db.query.mock.calls[0][0]).toContain('e.environment IN (?,?)');
+  });
 });

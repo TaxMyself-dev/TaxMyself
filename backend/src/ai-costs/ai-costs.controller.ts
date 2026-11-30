@@ -12,6 +12,9 @@ export class AiCostsController {
     private readonly soniox: SonioxCostsService,
     private readonly rates: AiCostsFxService,
   ) {}
+  @Get('users') users() {
+    return this.costs.listUsers();
+  }
   @Get() report(@Query() query: Record<string, string>) {
     return this.costs.report(query);
   }

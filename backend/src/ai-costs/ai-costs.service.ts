@@ -197,6 +197,11 @@ export class AiCostsService {
       throw new BadRequestException('Source required');
     return value.trim();
   }
+  async listUsers(): Promise<{ id: string; name: string; email: string }[]> {
+    return this.db.query(
+      "SELECT firebaseId AS id, TRIM(CONCAT_WS(' ',NULLIF(fName,''),NULLIF(lName,''))) AS name,email FROM `user` WHERE firebaseId IS NOT NULL AND firebaseId<>'' ORDER BY fName,lName,firebaseId",
+    );
+  }
   async report(query: Record<string, string>) {
     if (!this.enabled)
       throw new ServiceUnavailableException(
@@ -204,9 +209,16 @@ export class AiCostsService {
       );
     return this.db.transaction('REPEATABLE READ', async (reader) => {
       const { from, to } = period(query),
-        params: any[] = [from, to, query.environment || 'production'];
+        environments =
+          query.environment === 'all'
+            ? ['production', 'development']
+            : [query.environment || 'production'],
+        params: any[] = [from, to, ...environments];
+      const environmentSlots = environments.map(() => '?').join(',');
       let filter =
-        'e.created_at>=? AND e.created_at<DATE_ADD(?,INTERVAL 1 DAY) AND e.environment=?';
+        'e.created_at>=? AND e.created_at<DATE_ADD(?,INTERVAL 1 DAY) AND e.environment IN (' +
+        environmentSlots +
+        ')';
       for (const [key, column] of Object.entries({
         owner: 'owner_id',
         actor: 'actor_id',
@@ -279,8 +291,8 @@ export class AiCostsService {
       )
         ? []
         : await reader.query(
-            `SELECT b.*,(SELECT SUM(e.cost_usd) FROM ai_cost_events e WHERE e.provider=b.provider AND e.environment=b.environment AND e.created_at>=b.period_from AND e.created_at<DATE_ADD(b.period_to,INTERVAL 1 DAY)) AS measured_usd, b.cost_usd-(SELECT SUM(e.cost_usd) FROM ai_cost_events e WHERE e.provider=b.provider AND e.environment=b.environment AND e.created_at>=b.period_from AND e.created_at<DATE_ADD(b.period_to,INTERVAL 1 DAY)) AS difference_usd FROM ai_cost_bills b WHERE b.environment=? AND b.period_from=? AND b.period_to=?`,
-            [query.environment || 'production', from, to],
+            `SELECT b.*,(SELECT SUM(e.cost_usd) FROM ai_cost_events e WHERE e.provider=b.provider AND e.environment=b.environment AND e.created_at>=b.period_from AND e.created_at<DATE_ADD(b.period_to,INTERVAL 1 DAY)) AS measured_usd, b.cost_usd-(SELECT SUM(e.cost_usd) FROM ai_cost_events e WHERE e.provider=b.provider AND e.environment=b.environment AND e.created_at>=b.period_from AND e.created_at<DATE_ADD(b.period_to,INTERVAL 1 DAY)) AS difference_usd FROM ai_cost_bills b WHERE b.environment IN (${environmentSlots}) AND b.period_from=? AND b.period_to=?`,
+            [...environments, from, to],
           );
       return {
         bills,

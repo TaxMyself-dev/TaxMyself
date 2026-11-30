@@ -3,14 +3,17 @@
  <div class="filters">
   <app-input-text [parentForm]="form" controlName="from" labelText="מתאריך — YYYY-MM-DD" />
   <app-input-text [parentForm]="form" controlName="to" labelText="עד תאריך — YYYY-MM-DD" />
-  <app-input-text [parentForm]="form" controlName="owner" labelText="מזהה משתמש" />
-  <app-input-select [parentForm]="form" controlName="feature" [items]="features" labelText="פיצ׳ר" />
-  <app-input-select [parentForm]="form" controlName="service" [items]="services" labelText="סוג שירות" />
+  <app-input-select [parentForm]="form" controlName="owner" [items]="users" labelText="משתמש" placeholder="הכול" [filter]="true" [showClear]="false" [disabled]="usersLoading" emptyFilterMessage="לא נמצאו משתמשים בשם זה" />
+  <app-input-select [parentForm]="form" controlName="feature" [items]="features" placeholder="הכול" [showClear]="false" labelText="פיצ׳ר" />
+  <app-input-select [parentForm]="form" controlName="service" [items]="services" placeholder="הכול" [showClear]="false" labelText="סוג שירות" />
   <app-input-text [parentForm]="form" controlName="provider" labelText="ספק" />
   <app-input-text [parentForm]="form" controlName="model" labelText="מודל" />
   <app-input-select [parentForm]="form" controlName="environment" [items]="environments" labelText="סביבה" [showClear]="false" />
   <app-p-button buttonText="הצגת עלויות" [isLoading]="loading" (onButtonClicked)="load()" />
  </div>
+ <p class="filter-help">המסננים מצטברים: מוצגות רק קריאות שמתאימות לכל הבחירות.</p>
+ <p *ngIf="form.controls.service.value === 'document_analysis'" class="filter-help">OCR של מסמכים ממיילים משויך לפיצ׳ר „קליטת מיילים”. כדי לראות את כל קריאות ה־OCR, בחרו „הכול” בפיצ׳ר.</p>
+ <p *ngIf="usersError" role="alert">{{usersError}} <app-p-button buttonText="טעינת משתמשים מחדש" variant="text" (onButtonClicked)="loadUsers()" /></p>
  <p *ngIf="error" role="alert">{{error}}</p>
  <p *ngIf="loading" role="status">טוען נתוני שימוש…</p>
  <ng-container *ngIf="data && !loading">
