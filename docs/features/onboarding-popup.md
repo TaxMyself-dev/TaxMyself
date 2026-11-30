@@ -44,3 +44,16 @@ actions below the original composer. The idle microphone uses the shared yellow
 button variant. There are no repeated role labels, conversation headings,
 progress strip or helper footer in the active conversation. The summary remains
 scrollable within the same modal.
+
+## Onboarding request latency
+
+The dedicated onboarding surface reuses its authorized server profile snapshot,
+including versions and fact IDs. The snapshot is request-scoped; explicit rereads
+fetch fresh state, and rejected writes invalidate request state. Preparation may
+reuse this trusted snapshot, while commit still checks versions under ordered
+profile locks. Independent profile reads run concurrently after initialization.
+Onboarding writes bind a current-message source reference to the exact server
+message; the legacy tool schema remains available for stored/ordinary chat.
+No fixed next-question path replaces free conversation. See
+[onboarding latency task](../tasks/active/onboarding-latency.md) for measurement
+boundaries, real persistence regressions and the Windows typed-lint blocker.

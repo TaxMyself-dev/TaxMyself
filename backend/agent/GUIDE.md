@@ -307,3 +307,10 @@ The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID 
 ## AI cost measurement
 
 KeepInTax extension: `agent-cost-model.ts` wraps answer, title and follow-up provider calls, including individual SDK attempts, through the optional verified request-domain `recordAiCost` port. Legacy agent_usage remains independent. Soniox temporary keys bind a server-generated cost reference. No content or keys enter the ledger. See ../../docs/features/ai-cost-analytics.md for activation, pricing, reconciliation and coverage limits. Standalone template callers without the port retain previous behavior.
+
+Onboarding latency extension: the surface authorization returns the server-read
+profile snapshot for current-turn context. The onboarding tool uses the same
+updateUserProfile name with a current-message-only evidence schema and binds that
+reference to an exact current server-message segment; stored and ordinary-chat tool
+contracts are retained. Request-local host profile reuse never skips authorization
+or locked commit version checks. See ../../docs/tasks/active/onboarding-latency.md.

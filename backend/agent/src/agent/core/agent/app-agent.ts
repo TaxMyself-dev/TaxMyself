@@ -15,6 +15,7 @@ import { noAgentChatPageData } from "@/agent/core/tool-runtime/agent-chat-page-d
 import type { AgentChatPageData } from "@/agent/core/tool-runtime/agent-chat-page-data-port";
 import { prepareClassificationApprovalStep } from "@/agent/tools/books/classification-orchestration";
 import { repairAgentPlanInput } from "@/agent/tools/conversation/agent-plan-tool";
+import { updateCurrentUserProfileTool } from "@/agent/tools/profile/agent-profile-tools";
 import type { AgentChatTurnOrigin } from "@/lib/agent-chat/conversation/agent-chat-messages";
 import type { AppLocale } from "@/lib/i18n/app-intl-locale";
 import type { UserSettings } from "@/lib/settings/user-settings/user-settings-schema";
@@ -239,7 +240,11 @@ export const createAppAgent = (request: AppAgentRequest) => {
   // The tools as they run (failures explained, changes and approvals
   // queued); the agent gets them with the rare ones deferred.
   const runnableTools = queueExclusiveAgentTools(
-    addAgentToolErrorNextSteps(appAgentTools)
+    addAgentToolErrorNextSteps(
+      request.onboardingBusiness === undefined
+        ? appAgentTools
+        : { ...appAgentTools, updateUserProfile: updateCurrentUserProfileTool }
+    )
   );
 
   const agentProviderOptions = {

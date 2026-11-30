@@ -98,11 +98,10 @@ export class OnboardingService {
     create = false,
   ) {
     if (create)
-      for (const key of ['', business])
-        await manager.query(
-          `INSERT IGNORE INTO agent_onboarding_profiles (id,owner_uid,scope_key,field_states,story) VALUES (?,?,?,JSON_OBJECT(),'')`,
-          [randomUUID(), owner, key],
-        );
+      await manager.query(
+        `INSERT IGNORE INTO agent_onboarding_profiles (id,owner_uid,scope_key,field_states,story) VALUES (?,?,?,JSON_OBJECT(),''),(?,?,?,JSON_OBJECT(),'')`,
+        [randomUUID(), owner, '', randomUUID(), owner, business],
+      );
     const rows = (await manager.query(
       'SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key IN (?,?) ORDER BY scope_key',
       [owner, '', business],
@@ -125,8 +124,17 @@ export class OnboardingService {
       AUTHORIZED_PARTNERSHIP: 'שותפות מורשה',
       EXEMPT_PARTNERSHIP: 'שותפות פטורה',
     };
-    await this.profiles(this.db.manager, scope.owner, scope.business, true);
-    if (registrationLabels[registered])
+    const initial = await this.profiles(
+      this.db.manager,
+      scope.owner,
+      scope.business,
+      true,
+    );
+    const seedRegistration =
+      registrationLabels[registered] &&
+      initial.business.version === 0 &&
+      !initial.business.field_states.registration;
+    if (seedRegistration)
       await this.db.transaction(async (manager) => {
         const rows = await manager.query(
           'SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=? FOR UPDATE',
@@ -172,28 +180,27 @@ export class OnboardingService {
           );
         }
       });
-    const { person, business } = await this.profiles(
-      this.db.manager,
-      scope.owner,
-      scope.business,
-      true,
-    );
-    const facts = await this.db.query(
-      `SELECT * FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id`,
-      [person.id, business.id],
-    );
+    const { person, business } = seedRegistration
+      ? await this.profiles(this.db.manager, scope.owner, scope.business)
+      : initial;
+    const [facts, turns, approved] = await Promise.all([
+      this.db.query(
+        `SELECT * FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id`,
+        [person.id, business.id],
+      ),
+      this.db.query(
+        `SELECT c.source_text,c.assistant_text,c.created_at,JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.askedField')) AS asked_field FROM agent_onboarding_changes c LEFT JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number WHERE c.owner_uid=? AND c.business_number=? ORDER BY c.created_at,c.id`,
+        [scope.owner, scope.business],
+      ),
+      this.db.query(
+        `SELECT s.story FROM agent_onboarding_story_versions s JOIN agent_onboarding_changes c ON c.id=s.change_id WHERE s.profile_id=? AND s.version=? AND c.owner_uid=? AND c.business_number=? AND c.source_text='[onboarding-summary]' LIMIT 1`,
+        [business.id, business.version, scope.owner, scope.business],
+      ),
+    ]);
     // Retain legacy need facts/history as flexible memories, not basic fields.
     for (const fact of facts) {
       if (fact.field_key === 'current_need') fact.field_key = null;
     }
-    const turns = await this.db.query(
-      `SELECT c.source_text,c.assistant_text,c.created_at,JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.askedField')) AS asked_field FROM agent_onboarding_changes c LEFT JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number WHERE c.owner_uid=? AND c.business_number=? ORDER BY c.created_at,c.id`,
-      [scope.owner, scope.business],
-    );
-    const approved = await this.db.query(
-      `SELECT s.story FROM agent_onboarding_story_versions s JOIN agent_onboarding_changes c ON c.id=s.change_id WHERE s.profile_id=? AND s.version=? AND c.owner_uid=? AND c.business_number=? AND c.source_text='[onboarding-summary]' LIMIT 1`,
-      [business.id, business.version, scope.owner, scope.business],
-    );
     const fields = FIELDS.map((f) => {
       const row = f.scope === 'person' ? person : business;
       return {
@@ -296,8 +303,11 @@ export class OnboardingService {
       extraction: unknown;
       operationId: string;
     },
+    requestSnapshot?: Awaited<ReturnType<OnboardingService['read']>>,
   ) {
     const scope = await this.scope(user, body.businessNumber);
+    if (requestSnapshot && requestSnapshot.businessNumber !== scope.business)
+      throw new BadRequestException('Snapshot business mismatch');
     if (!/^[0-9a-f-]{36}$/i.test(body.operationId))
       throw new BadRequestException('Invalid operation id');
     const prior = await this.db.query(
@@ -305,7 +315,8 @@ export class OnboardingService {
       [body.operationId, scope.owner, scope.business],
     );
     if (prior.length) return { id: body.operationId };
-    const snapshot = await this.read(user, body.businessNumber);
+    const snapshot =
+      requestSnapshot ?? (await this.read(user, body.businessNumber));
     this.checkVersion(body.version, snapshot.version);
     const message = body.message?.trim();
     if (!message || message.length > 12000)
@@ -761,6 +772,42 @@ export class OnboardingService {
       `UPDATE agent_onboarding_profiles SET ${fields},field_states=JSON_OBJECT(),story='',version=version+1,invitation='deferred' WHERE owner_uid=?`,
       [owner],
     );
+  }
+  /** Request-local cache only. Recheck access, invalidate on errors, retain locked commit checks. */
+  forRequest(user: AgentHarnessUser) {
+    const snapshots = new Map<string, ReturnType<OnboardingService['read']>>();
+    const read = async (business: string) => {
+      // An explicit tool reread must see concurrent changes and new steers.
+      const pending = this.read(user, business);
+      snapshots.set(business, pending);
+      try {
+        return await pending;
+      } catch (error) {
+        snapshots.delete(business);
+        throw error;
+      }
+    };
+    return {
+      read,
+      update: async (
+        input: Parameters<OnboardingService['prepareChanges']>[1],
+      ) => {
+        const snapshot = await snapshots.get(input.businessNumber);
+        try {
+          const proposal = await this.prepareChanges(user, input, snapshot);
+          const saved = await this.commit(
+            user,
+            input.businessNumber,
+            proposal.id,
+          );
+          snapshots.set(input.businessNumber, Promise.resolve(saved));
+          return saved;
+        } catch (error) {
+          snapshots.delete(input.businessNumber);
+          throw error;
+        }
+      },
+    };
   }
   async context(user: AgentHarnessUser, businessNumber: string | null) {
     // No delegated exposure: the personal profile is owned by the person, not their accountant.

@@ -67,7 +67,9 @@ export class AgentHarnessService implements OnModuleDestroy {
         installAgentRejectionGuard(this.logger, agentPackageDir);
         rejectionGuardInstalled = true;
       }
-      this.bundle = loadAgentBundle().then((loaded) => loaded as AgentHarnessBundle);
+      this.bundle = loadAgentBundle().then(
+        (loaded) => loaded as AgentHarnessBundle,
+      );
       this.bundle.catch((error: unknown) => {
         this.logger.error(
           `AGENT_BUNDLE_UNAVAILABLE: agent bundle could not be loaded (run npm run build in backend/agent)`,
@@ -88,28 +90,20 @@ export class AgentHarnessService implements OnModuleDestroy {
       // Includes promises scheduled by the SDK after this response ends.
       return await bundle.handleAgentHttpRequest(request, user, {
         ...this.agentDomain.forUser(user),
-        recordAiCost: (call) => this.costs.record({owner:user.firebaseId,actor:user.actorFirebaseId},call),
+        recordAiCost: (call) =>
+          this.costs.record(
+            { owner: user.firebaseId, actor: user.actorFirebaseId },
+            call,
+          ),
         ...this.agentBooks.forUser(user),
         ...this.classification.forUser(user),
-        startAutomaticClassification: () => this.automation ? this.automation.start(user) : Promise.reject(new Error('AUTOMATION_UNAVAILABLE')),
-        authorizeOnboarding: () => this.agentDomain.assertOnboardingAccess(user),
-        profile: this.onboarding
-          ? {
-              read: (businessNumber) =>
-                this.onboarding.read(user, businessNumber),
-              update: async (input) => {
-                const proposal = await this.onboarding.prepareChanges(
-                  user,
-                  input,
-                );
-                return this.onboarding.commit(
-                  user,
-                  input.businessNumber,
-                  proposal.id,
-                );
-              },
-            }
-          : undefined,
+        startAutomaticClassification: () =>
+          this.automation
+            ? this.automation.start(user)
+            : Promise.reject(new Error('AUTOMATION_UNAVAILABLE')),
+        authorizeOnboarding: () =>
+          this.agentDomain.assertOnboardingAccess(user),
+        profile: this.onboarding?.forRequest(user),
         readOnboardingContext: (businessNumber: string | null) =>
           this.onboarding?.context(user, businessNumber) ?? Promise.resolve(''),
       });

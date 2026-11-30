@@ -1,7 +1,7 @@
 [
   {
     "name": "readUserProfile",
-    "description": "Read the shared personal and selected business profile, narrative, fact IDs, historical periods, versions and missing basic fields. Read before any update. Same memory in ordinary chat and onboarding. Business number must belong to the verified owner; delegates cannot access this personal memory.",
+    "description": "Read the shared personal and selected business profile, narrative, fact IDs, historical periods, versions and missing basic fields. Read before updates unless a current server-verified profile snapshot with versions and fact IDs was supplied in this request. Same memory in ordinary chat and onboarding. Business number must belong to the verified owner; delegates cannot access this personal memory.",
     "inputSchema": {
       "type": "object",
       "properties": {

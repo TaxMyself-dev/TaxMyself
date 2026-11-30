@@ -256,4 +256,60 @@ describe('shared profile store', () => {
       ),
     ).rejects.toThrow('תואם');
   });
+  it('reuses only its own request snapshot for prepare and retains commit', async () => {
+    const request = service.forRequest(user);
+    const initial = await request.read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockResolvedValue({ id: 'proposal' });
+    const commit = jest.spyOn(service, 'commit').mockResolvedValue({
+      ...initial,
+      version: { person: 2, business: 1 },
+    } as any);
+    const input = body();
+    await request.update(input);
+    expect(prepare).toHaveBeenCalledWith(user, input, initial);
+    expect(commit).toHaveBeenCalledWith(user, '111', 'proposal');
+    expect(service.read).toHaveBeenCalledTimes(1);
+  });
+  it('does not share request snapshots between users or requests', async () => {
+    await service.forRequest(user).read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockResolvedValue({ id: 'proposal' });
+    jest
+      .spyOn(service, 'commit')
+      .mockResolvedValue({ businessNumber: '111' } as any);
+    const input = body();
+    await service
+      .forRequest({ ...user, firebaseId: 'other', actorFirebaseId: 'other' })
+      .update(input);
+    expect(prepare.mock.calls[0][2]).toBeUndefined();
+  });
+  it('invalidates a request snapshot on conflict and performs a fresh explicit reread', async () => {
+    const request = service.forRequest(user);
+    await request.read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockRejectedValueOnce(new Error('conflict'));
+    await expect(request.update(body())).rejects.toThrow('conflict');
+    prepare.mockResolvedValue({ id: 'proposal' });
+    jest
+      .spyOn(service, 'commit')
+      .mockResolvedValue({ businessNumber: '111' } as any);
+    await request.update(body());
+    expect(prepare.mock.calls[1][2]).toBeUndefined();
+    await request.read('111');
+    expect(service.read).toHaveBeenCalledTimes(2);
+  });
+  it('rejects a trusted snapshot for another business before proposal writes', async () => {
+    const snapshot = await service.read(user, '111');
+    await expect(
+      service.prepareChanges(user, body(), {
+        ...snapshot,
+        businessNumber: '222',
+      }),
+    ).rejects.toThrow('Snapshot business mismatch');
+    expect(db.query).not.toHaveBeenCalled();
+  });
 });
