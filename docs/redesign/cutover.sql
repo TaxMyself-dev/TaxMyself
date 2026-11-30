@@ -3334,3 +3334,13 @@ JOIN booking_account ba ON ba.id = sc.accountId
 WHERE sc.chartOwnerKey = 'SYSTEM' AND sc.ownerType = 'SYSTEM'
   AND c.chartOwnerKey = 'SYSTEM' AND c.ownerType = 'SYSTEM'
   AND c.type = 'EXPENSE' AND c.name = 'עסק' AND sc.name = 'ספקים';
+
+-- 2026-11-30: VAT-inclusive custom subscription price.
+-- Apply this section once before starting the updated backend.
+-- Existing prices retain their pre-VAT basis.
+ALTER TABLE subscription
+  ADD COLUMN custom_monthly_price_including_vat_agorot INT NULL DEFAULT NULL,
+  ADD CONSTRAINT ck_subscription_custom_gross_price CHECK (
+    custom_monthly_price_including_vat_agorot IS NULL OR
+    (custom_monthly_price_including_vat_agorot BETWEEN 0 AND 100000000 AND custom_monthly_price_agorot IS NULL)
+  );

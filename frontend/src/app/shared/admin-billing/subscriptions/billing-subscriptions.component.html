@@ -372,8 +372,8 @@
             }
             <label class="pricing-checkbox"><input type="checkbox" formControlName="customPriceEnabled" /> הגדרת מחיר אישי קבוע</label>
             @if (editForm.get('customPriceEnabled')?.value) {
-              <label for="subscriptionCustomPrice">מחיר חודשי אישי לפני מע״מ (₪)</label>
-              <input id="subscriptionCustomPrice" type="number" min="0" max="1000000" step="0.01" formControlName="customPriceShekels" />
+              <app-input-text [parentForm]="editForm" controlName="customPriceShekels" type="number"
+                [min]="0" [max]="1000000" [step]="0.01" labelText="מחיר חודשי אישי כולל מע״מ (₪)" />
               <small>המחיר האישי גובר על המחיר השמור ועל ההנחות, ונשאר גם במעבר לתוכנית אחרת.</small>
               <label for="subscriptionCustomStart">תחילת תוקף (ריק = מיד)</label>
               <input id="subscriptionCustomStart" type="date" formControlName="customPriceStartDate" />
@@ -388,7 +388,7 @@
             @if (pricingChanged() || editForm.get('planId')?.value !== context.planId) {
               <p class="pricing-pending">השינויים טרם נשמרו. הסכומים למעלה משקפים את ההגדרות השמורות.
                 @if (editForm.get('customPriceEnabled')?.value && pricingPayload(); as proposed) {
-                  המחיר האישי המבוקש: {{ formatAmount(proposed.customMonthlyPriceAgorot) }} לפני מע״מ.
+                  המחיר האישי המבוקש: {{ formatAmount(proposed.customMonthlyPriceIncludingVatAgorot) }} כולל מע״מ.
                 }
                 השינוי יחול על חיובים עתידיים.</p>
             }

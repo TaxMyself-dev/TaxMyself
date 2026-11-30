@@ -356,7 +356,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
   });
   const pricingContext = (id = 7): AdminSubscriptionPricing => ({
     subscriptionId: id, planId: null, pricePolicy: 'LIVE', frozenPlanId: null,
-    frozenMonthlyPriceAgorot: null, customMonthlyPriceAgorot: null,
+    frozenMonthlyPriceAgorot: null, customMonthlyPriceAgorot: null, customMonthlyTotalAgorot: null,
     customPriceStartDate: null, customPriceEndDate: null, nextBillingDate: null,
     current: { source: 'PLAN', baseAmountAgorot: 10000, amountBeforeVatAgorot: 10000,
       amountIncludingVatAgorot: 11800, vatAmountAgorot: 1800, vatRate: 18 }, next: null,
@@ -367,7 +367,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     component.openEdit(7);
     component.editForm.patchValue({ customPriceEnabled: true, customPriceShekels: 0,
       customPriceTemporary: false, customPriceEndDate: '2026-12-31' });
-    expect(component.pricingPayload()).toEqual({ pricePolicy: 'LIVE', customMonthlyPriceAgorot: 0,
+    expect(component.pricingPayload()).toEqual({ pricePolicy: 'LIVE', customMonthlyPriceIncludingVatAgorot: 0,
       customPriceStartDate: null, customPriceEndDate: null });
   });
 
@@ -381,7 +381,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     component.editForm.patchValue({ customPriceStartDate: '2026-12-20', customPriceEndDate: '2026-12-10' });
     expect(component.pricingPayload()).toBeNull();
     component.editForm.patchValue({ customPriceEndDate: '2026-12-20' });
-    expect(component.pricingPayload()?.customMonthlyPriceAgorot).toBe(7900);
+    expect(component.pricingPayload()?.customMonthlyPriceIncludingVatAgorot).toBe(7900);
   });
 
   it('blocks all ordinary writes if authoritative pricing failed to load', async () => {
@@ -397,7 +397,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
   it('saves pricing only after plan, trial and discount writes finish', async () => {
     await render([subscription(7)]);
     component.openEdit(7);
-    component.editForm.patchValue({ planId: 3, customPriceEnabled: true, customPriceShekels: 79 });
+    component.editForm.patchValue({ planId: 3, customPriceEnabled: true, customPriceShekels: 100.03 });
     const planSaved = new Subject<any>();
     api.updateSubscriptionPlan.and.returnValue(planSaved);
     api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
@@ -407,7 +407,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
     planSaved.next({}); planSaved.complete();
     expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, {
-      pricePolicy: 'LIVE', customMonthlyPriceAgorot: 7900, customPriceStartDate: null, customPriceEndDate: null,
+      pricePolicy: 'LIVE', customMonthlyPriceIncludingVatAgorot: 10003, customPriceStartDate: null, customPriceEndDate: null,
     });
   });
 

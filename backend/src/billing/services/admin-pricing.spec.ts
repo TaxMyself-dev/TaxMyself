@@ -30,6 +30,20 @@ describe('admin price management', () => {
     expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({ metadata: expect.objectContaining({
       actorFirebaseId: 'admin', before: expect.objectContaining({ pricePolicy: 'LIVE' }), after: expect.objectContaining({ frozenMonthlyPriceAgorot: 15000 }) }) }));
   });
+  it('loads a legacy price as a total and replaces it when a new total is entered', async () => {
+    sub.customMonthlyPriceAgorot = 5000;
+    expect(await service.getSubscriptionPricing(1)).toMatchObject({ customMonthlyTotalAgorot: 5900 });
+    const result = await service.updateSubscriptionPricing(1, {
+      pricePolicy: 'LIVE', customMonthlyPriceIncludingVatAgorot: 10000,
+      customPriceStartDate: null, customPriceEndDate: null,
+    }, 'admin');
+    expect(manager.update).toHaveBeenCalledWith(Subscription, 1, expect.objectContaining({
+      customMonthlyPriceAgorot: null, customMonthlyPriceIncludingVatAgorot: 10000,
+    }));
+    expect(result).toMatchObject({ customMonthlyTotalAgorot: 10000, current: {
+      source: 'CUSTOM', amountBeforeVatAgorot: 8475, vatAmountAgorot: 1525, amountIncludingVatAgorot: 10000,
+    } });
+  });
   it('preserves snapshot on repeated frozen save, even after catalog change', async () => {
     Object.assign(sub, { pricePolicy: 'FROZEN', frozenPlanId: 7, frozenMonthlyPriceAgorot: 8000 });
     expect((await service.updateSubscriptionPricing(1, terms, 'admin')).frozenMonthlyPriceAgorot).toBe(8000);

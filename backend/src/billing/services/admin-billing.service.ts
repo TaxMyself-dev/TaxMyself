@@ -422,6 +422,7 @@ export class AdminBillingService {
     return { pricePolicy: sub.pricePolicy ?? 'LIVE', frozenPlanId: sub.frozenPlanId ?? null,
       frozenMonthlyPriceAgorot: sub.frozenMonthlyPriceAgorot ?? null,
       customMonthlyPriceAgorot: sub.customMonthlyPriceAgorot ?? null,
+      customMonthlyPriceIncludingVatAgorot: sub.customMonthlyPriceIncludingVatAgorot ?? null,
       customPriceStartDate: sub.customPriceStartDate ?? null, customPriceEndDate: sub.customPriceEndDate ?? null };
   }
 
@@ -449,8 +450,12 @@ export class AdminBillingService {
         }
       }
     }
+    const now = new Date();
+    const legacyTotal = sub.customMonthlyPriceAgorot == null ? null
+      : this.pricingService.calculateBillingAmounts(sub.customMonthlyPriceAgorot, now).amountIncludingVatAgorot;
     return { subscriptionId: sub.id, planId: sub.planId, ...this.pricingSettings(sub),
-      current: quote(new Date()), next, nextBillingDate: sub.nextBillingDate };
+      customMonthlyTotalAgorot: sub.customMonthlyPriceIncludingVatAgorot ?? legacyTotal,
+      current: quote(now), next, nextBillingDate: sub.nextBillingDate };
   }
 
   async getSubscriptionPricing(id: number) {
@@ -470,8 +475,11 @@ export class AdminBillingService {
         (dto.customPriceStartDate && dto.customPriceEndDate && dto.customPriceStartDate > dto.customPriceEndDate)) {
         throw new BadRequestException('יש להזין טווח תאריכים תקין למחיר האישי');
       }
-      if (!['LIVE', 'FROZEN'].includes(dto.pricePolicy) || (dto.customMonthlyPriceAgorot != null &&
-        (!Number.isSafeInteger(dto.customMonthlyPriceAgorot) || dto.customMonthlyPriceAgorot < 0 || dto.customMonthlyPriceAgorot > 100000000))) {
+      const gross = dto.customMonthlyPriceIncludingVatAgorot;
+      const net = dto.customMonthlyPriceAgorot;
+      const customAmount = gross === undefined ? net : gross;
+      if (!['LIVE', 'FROZEN'].includes(dto.pricePolicy) || (gross !== undefined && net !== undefined) ||
+        (customAmount != null && (!Number.isSafeInteger(customAmount) || customAmount < 0 || customAmount > 100000000))) {
         throw new BadRequestException('הגדרת המחיר אינה תקינה');
       }
       const before = this.pricingSettings(sub);
@@ -488,9 +496,10 @@ export class AdminBillingService {
         }
       }
       const patch = { pricePolicy: dto.pricePolicy, ...frozen,
-        customMonthlyPriceAgorot: dto.customMonthlyPriceAgorot ?? null,
-        customPriceStartDate: dto.customMonthlyPriceAgorot != null ? dto.customPriceStartDate ?? null : null,
-        customPriceEndDate: dto.customMonthlyPriceAgorot != null ? dto.customPriceEndDate ?? null : null };
+        customMonthlyPriceAgorot: net ?? null,
+        customMonthlyPriceIncludingVatAgorot: gross ?? null,
+        customPriceStartDate: customAmount != null ? dto.customPriceStartDate ?? null : null,
+        customPriceEndDate: customAmount != null ? dto.customPriceEndDate ?? null : null };
       await manager.update(Subscription, id, patch);
       Object.assign(sub, patch);
       await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_PRICING', before, this.pricingSettings(sub), sub);
@@ -503,7 +512,7 @@ export class AdminBillingService {
     if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
     const subscriptions = await this.subscriptionRepo.find({ where: { planId: id } });
     const today = jerusalemDate(new Date());
-    const custom = (s: Subscription) => s.customMonthlyPriceAgorot != null &&
+    const custom = (s: Subscription) => (s.customMonthlyPriceIncludingVatAgorot ?? s.customMonthlyPriceAgorot) != null &&
       (!s.customPriceStartDate || today >= String(s.customPriceStartDate)) && (!s.customPriceEndDate || today <= String(s.customPriceEndDate));
     return { totalSubscribers: subscriptions.length, customPrice: subscriptions.filter(custom).length,
       frozenPrice: subscriptions.filter(s => !custom(s) && s.pricePolicy === 'FROZEN' && s.frozenPlanId === id).length,
@@ -615,6 +624,7 @@ export class AdminBillingService {
       .addSelect('s.frozenPlanId', 'frozenPlanId')
       .addSelect('s.frozenMonthlyPriceAgorot', 'frozenMonthlyPriceAgorot')
       .addSelect('s.customMonthlyPriceAgorot', 'customMonthlyPriceAgorot')
+      .addSelect('s.customMonthlyPriceIncludingVatAgorot', 'customMonthlyPriceIncludingVatAgorot')
       .addSelect('s.customPriceStartDate', 'customPriceStartDate')
       .addSelect('s.customPriceEndDate', 'customPriceEndDate')
       .addSelect('p.licensedDealerPriceMonthlyAgorot', 'licensedDealerPriceMonthlyAgorot')
@@ -707,6 +717,8 @@ export class AdminBillingService {
         frozenPlanId: r.frozenPlanId == null ? null : Number(r.frozenPlanId),
         frozenMonthlyPriceAgorot: r.frozenMonthlyPriceAgorot == null ? null : Number(r.frozenMonthlyPriceAgorot),
         customMonthlyPriceAgorot: r.customMonthlyPriceAgorot == null ? null : Number(r.customMonthlyPriceAgorot),
+        customMonthlyPriceIncludingVatAgorot: r.customMonthlyPriceIncludingVatAgorot == null
+          ? null : Number(r.customMonthlyPriceIncludingVatAgorot),
         discountPercent: r.discountPercent == null ? null : Number(r.discountPercent),
         discountAmountAgorot: r.discountAmountAgorot == null ? null : Number(r.discountAmountAgorot) };
       const pricePlan = { id: priceSub.planId, priceMonthlyAgorot: planPriceAgorot,

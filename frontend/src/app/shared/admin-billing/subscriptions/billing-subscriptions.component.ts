@@ -419,8 +419,8 @@ export class BillingSubscriptionsComponent implements OnInit {
         this.pricing.set(context);
         this.editForm.patchValue({
           pricePolicy: context.pricePolicy,
-          customPriceEnabled: context.customMonthlyPriceAgorot != null,
-          customPriceShekels: context.customMonthlyPriceAgorot != null ? context.customMonthlyPriceAgorot / 100 : null,
+          customPriceEnabled: context.customMonthlyTotalAgorot != null,
+          customPriceShekels: context.customMonthlyTotalAgorot != null ? context.customMonthlyTotalAgorot / 100 : null,
           customPriceTemporary: context.customPriceEndDate != null,
           customPriceStartDate: context.customPriceStartDate ?? '',
           customPriceEndDate: context.customPriceEndDate ?? '',
@@ -433,15 +433,17 @@ export class BillingSubscriptionsComponent implements OnInit {
   pricingPayload(): UpdateSubscriptionPricingPayload | null {
     const raw = this.editForm.getRawValue();
     const amount = Number(raw.customPriceShekels);
+    const amountAgorot = Math.round(amount * 100);
+    const savedTotal = this.pricing()?.customMonthlyTotalAgorot;
     if (raw.customPriceEnabled && (raw.customPriceShekels == null || raw.customPriceShekels === ('' as any) ||
-      !Number.isFinite(amount) || amount < 0 || amount > 1000000)) return null;
+      !Number.isFinite(amount) || amount < 0 || (amount > 1000000 && amountAgorot !== savedTotal))) return null;
     const start = raw.customPriceEnabled ? raw.customPriceStartDate || null : null;
     const end = raw.customPriceEnabled && raw.customPriceTemporary ? raw.customPriceEndDate || null : null;
     if (raw.customPriceEnabled && raw.customPriceTemporary && !end) return null;
     if (start && end && start > end) return null;
     return {
       pricePolicy: raw.pricePolicy ?? 'LIVE',
-      customMonthlyPriceAgorot: raw.customPriceEnabled ? Math.round(amount * 100) : null,
+      customMonthlyPriceIncludingVatAgorot: raw.customPriceEnabled ? amountAgorot : null,
       customPriceStartDate: start, customPriceEndDate: end,
     };
   }
@@ -450,7 +452,7 @@ export class BillingSubscriptionsComponent implements OnInit {
     const context = this.pricing();
     const payload = this.pricingPayload();
     return !!context && !!payload && (payload.pricePolicy !== context.pricePolicy ||
-      payload.customMonthlyPriceAgorot !== context.customMonthlyPriceAgorot ||
+      payload.customMonthlyPriceIncludingVatAgorot !== context.customMonthlyTotalAgorot ||
       payload.customPriceStartDate !== context.customPriceStartDate || payload.customPriceEndDate !== context.customPriceEndDate);
   }
 
@@ -509,8 +511,18 @@ export class BillingSubscriptionsComponent implements OnInit {
           this.pricingLoading() ? 'יש להמתין לטעינת הגדרות המחיר.' : 'יש להזין מחיר אישי תקין ותאריכי תוקף תקינים.' });
       return;
     }
-    const pricingPayload = this.pricingPayload();
+    let pricingPayload = this.pricingPayload();
     const updatePricing = this.pricingChanged();
+    const pricing = this.pricing();
+    if (pricingPayload && pricing?.customMonthlyPriceAgorot != null &&
+      pricingPayload.customMonthlyPriceIncludingVatAgorot === pricing.customMonthlyTotalAgorot) {
+      pricingPayload = {
+        pricePolicy: pricingPayload.pricePolicy,
+        customMonthlyPriceAgorot: pricing.customMonthlyPriceAgorot,
+        customPriceStartDate: pricingPayload.customPriceStartDate,
+        customPriceEndDate: pricingPayload.customPriceEndDate,
+      };
+    }
     // Business dates are date-only, not timestamps — format using local date
     // parts to avoid the UTC-shift toISOString() would introduce.
     const toLocalDateString = (d: Date | null): string | null => {

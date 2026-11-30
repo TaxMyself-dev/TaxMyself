@@ -6,8 +6,8 @@ existing members and approved plan/enrollment changes working. Deletion is soft:
 it rejects attached subscribers, open debts/unresolved attempts and pending
 schedule/enrollment references. Existing payment history continues to resolve
 the deleted plan name. Selecting a recommended plan clears the other recommendation.
-Currency is ILS; catalog and personal net prices are capped at 1,000,000 ILS so
-VAT-inclusive stored integer amounts remain bounded. Price impact counts classify
+Currency is ILS. Catalog net prices and new personal VAT-inclusive prices are
+capped at 1,000,000 ILS. Price impact counts classify
 current subscribers into live, frozen and currently active personal price groups;
 these are a current snapshot, not a promise of future enrollment counts.
 
@@ -24,10 +24,13 @@ atomically; returning to an earlier plan does not resurrect its old frozen price
 Authenticated plan cards resolve the same personal/frozen base price; raw catalog prices remain available. Existing discounts retain their separate display.
 
 An active personal monthly price takes priority, including zero, and survives
-plan changes. It is the final amount before VAT; legacy discounts are suppressed
-while it applies. Start/end dates are inclusive Asia/Jerusalem calendar dates;
-no end means permanent. On expiry, frozen/live base and the existing discount
-resume automatically. VAT is calculated by the existing billing engine.
+plan changes. The administrator enters the final amount including VAT. The billing
+engine rounds the pre-VAT amount to the nearest agora and records the remainder
+as VAT, preserving the exact total. Existing net overrides keep their original
+basis until the entered amount is edited. Discounts are suppressed while the
+override applies. Start and end dates are inclusive Asia/Jerusalem calendar
+dates. With no end date the price is permanent. On expiry, the frozen or live
+base and the existing discount resume automatically.
 
 Price changes affect future new charges only. Existing obligations, attempts and
 approved banking-enrollment first-period terms remain immutable. The admin drawer
@@ -61,6 +64,12 @@ Do not rely on TypeORM synchronize. Do not apply the SQL to production without
 separate explicit authorization. Keep the schema additive on rollback: restore
 old application code but retain columns/audit history; do not drop terms in use.
 
+The 2026-11-30 section of `docs/redesign/cutover.sql` adds the nullable
+VAT-inclusive column. Apply that section once to the intended database before
+starting the updated backend. Existing subscription rows require no backfill.
+Before reverting to a backend that reads only the legacy field, account for
+subscriptions with a saved VAT-inclusive override so their future totals are preserved.
+
 The feature worktree owns its independent dependencies and ignored backend env.
 Use distinct ports, for example backend 3018/frontend 4218, if starting concurrent
 servers. No server was booted during automated validation.
@@ -77,7 +86,8 @@ servers. No server was booted during automated validation.
    save; then change away and back, verifying each actual change resets the base.
 4. Test permanent/temporary custom pricing, zero, a price above catalog, date
    boundaries, removing custom price and an attempted reversed/invalid date.
-   Confirm net and VAT-inclusive estimates match checkout and renewal.
+   Enter ₪100 and confirm the saved quote and future charge show ₪84.75 net,
+   ₪15.25 VAT and a total of ₪100 at an 18% rate. Repeat with a fractional amount.
 5. Verify zero-price initial activation and renewal never contact CardCom; a later
    upgrade can use the saved zero-period evidence. Test repeat renewal no-op.
 6. Keep an old debt/nondeterministic payment pending, attempt admin pricing changes

@@ -24,6 +24,17 @@ describe('subscription pricing policies', () => {
       customMonthlyPriceAgorot: amount }, 'LICENSED', at)).toMatchObject({ source: 'CUSTOM', amountBeforeVatAgorot: amount,
         amountIncludingVatAgorot: Math.round(amount * 1.18) });
   });
+  it.each([[0, 0, 0], [3, 3, 0], [10000, 8475, 1525]])(
+    'uses the exact gross price %s in checkout',
+    async (gross, net, vat) => {
+      const service = new PricingService({ findOne: jest.fn().mockResolvedValue(plan) } as any,
+        { findOne: jest.fn().mockResolvedValue({ ...sub, customMonthlyPriceIncludingVatAgorot: gross }) } as any,
+        { getUserBusinesses: jest.fn().mockResolvedValue([]) } as any);
+      expect(await service.calculateCheckoutPrice('owner', 7, at)).toMatchObject({
+        priceSource: 'CUSTOM', amountBeforeVatAgorot: net, vatAmountAgorot: vat, finalAmountAgorot: gross,
+      });
+    },
+  );
   it('uses inclusive Jerusalem dates and restores frozen discounted price on expiry', () => {
     const terms = { ...sub, pricePolicy: 'FROZEN' as const, frozenPlanId: 7, frozenMonthlyPriceAgorot: 8000,
       customMonthlyPriceAgorot: 5000, customPriceStartDate: '2026-11-05', customPriceEndDate: '2026-11-05' };
