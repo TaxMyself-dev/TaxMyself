@@ -62,6 +62,7 @@
 <div class="summary-intro"><span class="spark" aria-hidden="true">✦</span><p>{{saved() ? 'הסיפור שלך נשמר' : 'ההיכרות הושלמה!'}}</p><h2>הסיפור של {{businessName()}}</h2></div>
 @if (editingSummary()) {<label class="sr-only" for="summary-edit">עריכת סיכום ההיכרות</label><textarea pTextarea id="summary-edit" class="summary-edit" [(ngModel)]="summaryDraft" maxlength="12000" rows="7" [disabled]="busy()"></textarea>}
 @else {<p class="story">{{summaryText()}}</p>}
+@if (saved() && s.summary?.current === false) {<p role="status">הפרטים בפרופיל עודכנו מאז שמירת הסיכום הזה. אפשר לחזור לשיחה וליצור סיכום עדכני.</p>}
 <div class="summary-tags">@for (field of summaryFields(); track field.key) {<span>{{field.label}}: {{displayField(field)}}</span>}</div>
 <div class="summary-location"><p>הסיפור שלך מחכה לך כאן גם בפעם הבאה. אפשר לפתוח, לערוך ולהמשיך להכיר בכל זמן.</p></div>
 @if (saved()) {<p class="saved-notice" role="status"><i class="pi pi-check-circle" aria-hidden="true"></i> הסיכום נשמר בהצלחה</p>}

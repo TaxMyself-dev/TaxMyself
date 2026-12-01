@@ -1,4 +1,7 @@
-import { agentRememberedSection } from "@/agent/memory/long-term-memory.server";
+import {
+  agentRememberedSection,
+  agentMemoryKindOf,
+} from "@/agent/memory/long-term-memory.server";
 import type {
   AgentChatMessage,
   AgentChatMessagePart,
@@ -76,7 +79,7 @@ From KeepInTax, not written by the user: the user's settings and what you rememb
 ${lines.join("\n")}
 </user_settings>
 
-${agentRememberedSection(memories)}
+${agentRememberedSection(memories.filter((memory) => agentMemoryKindOf(memory.content) === "preference"))}
 ${
   businesses === ""
     ? ""

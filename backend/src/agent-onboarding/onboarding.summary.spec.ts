@@ -24,12 +24,10 @@ describe('approved onboarding summary', () => {
     service = new OnboardingService(db, {
       ownerBusinesses: jest.fn().mockResolvedValue([{ businessNumber: '111' }]),
     } as any);
-    jest
-      .spyOn(service, 'read')
-      .mockResolvedValue({
-        businessNumber: '111',
-        story: { approved: 'ערוך' },
-      } as any);
+    jest.spyOn(service, 'read').mockResolvedValue({
+      businessNumber: '111',
+      story: { approved: 'ערוך' },
+    } as any);
   });
   const body = () => ({
     businessNumber: '111',
@@ -42,19 +40,26 @@ describe('approved onboarding summary', () => {
     const statements = queries.mock.calls.map(([sql]) => sql);
     expect(statements[0]).toContain('FOR UPDATE');
     const version = queries.mock.calls.find(([sql]) =>
-      sql.includes('INSERT INTO agent_onboarding_story_versions'),
+      sql.includes('INSERT INTO agent_onboarding_summaries'),
     );
     expect(version[1]).toEqual([
       expect.any(String),
-      'business',
-      4,
+      'owner',
+      '111',
+      2,
+      3,
       'סיכום ערוך',
-      expect.any(String),
     ]);
     expect(
       statements.some((sql) => sql.includes('UPDATE agent_onboarding_facts')),
     ).toBe(false);
     expect(statements.some((sql) => sql.includes('SET story='))).toBe(false);
+    expect(statements.some((sql) => sql.includes('version=version+1'))).toBe(
+      false,
+    );
+    expect(
+      statements.some((sql) => sql.includes('agent_onboarding_story_versions')),
+    ).toBe(false);
     expect(service.read).toHaveBeenCalledWith(user, '111');
   });
   it('rejects stale personal or business versions before any write', async () => {

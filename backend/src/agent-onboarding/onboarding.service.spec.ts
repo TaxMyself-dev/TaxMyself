@@ -40,6 +40,9 @@ describe('shared profile store', () => {
       ownerBusinesses: jest.fn().mockResolvedValue([{ businessNumber: '111' }]),
     };
     service = new OnboardingService(db, domain);
+    jest
+      .spyOn(service, 'readMemory')
+      .mockImplementation((...args) => service.read(...args));
     jest.spyOn(service, 'read').mockResolvedValue({
       businessNumber: '111',
       version: { person: 1, business: 1 },
@@ -47,6 +50,16 @@ describe('shared profile store', () => {
       fields: [],
       turns: [],
     } as any);
+  });
+  it('does not expose canonical context to delegates or impersonation', async () => {
+    expect(
+      await service.context({ ...user, isDelegatedAccess: true }, null),
+    ).toBe('');
+    expect(
+      await service.context({ ...user, isAdminImpersonation: true }, null),
+    ).toBe('');
+    expect(db.query).not.toHaveBeenCalled();
+    expect(domain.ownerBusinesses).not.toHaveBeenCalled();
   });
   it('rejects delegates before reading any business', async () => {
     await expect(
@@ -269,7 +282,7 @@ describe('shared profile store', () => {
     const input = body();
     await request.update(input);
     expect(prepare).toHaveBeenCalledWith(user, input, initial);
-    expect(commit).toHaveBeenCalledWith(user, '111', 'proposal');
+    expect(commit).toHaveBeenCalledWith(user, '111', 'proposal', true);
     expect(service.read).toHaveBeenCalledTimes(1);
   });
   it('does not share request snapshots between users or requests', async () => {

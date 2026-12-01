@@ -1,6 +1,6 @@
 import { asSchema } from "ai";
 import { Effect } from "effect";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { agentInstructions } from "@/agent/core/agent/agent-instructions";
 import type {
@@ -19,6 +19,7 @@ import {
   updateUserProfileTool,
   updateCurrentUserProfileTool,
 } from "@/agent/tools/profile/agent-profile-tools";
+import { profileModelView } from "@/agent/tools/profile/profile-model-context";
 import type { AgentChatMessage } from "@/lib/agent-chat/conversation/agent-chat-messages";
 
 import { unusedEvalBooks } from "../../../../evals/agent/harness/agent-eval-books";
@@ -42,6 +43,11 @@ const snapshot: UserProfileSnapshot = {
   facts: [],
   missing: [],
 };
+
+beforeEach(() => {
+  port.read.mockReset().mockResolvedValue(snapshot);
+  port.update.mockReset().mockResolvedValue(snapshot);
+});
 
 const context = (source?: string): AgentToolContext => ({
   conversationId: "6f1c2a1e-4444-4a1a-8a1a-444444444444",
@@ -114,22 +120,41 @@ describe("one agent, shared profile", () => {
         { businessNumber: "111" },
         { context: context(), toolCallId: "read", messages: [] }
       )
-    ).resolves.toStrictEqual(snapshot);
+    ).resolves.toStrictEqual(profileModelView(snapshot));
   });
 
   it("writes exact server-supplied current source and a stable template call id", async () => {
     const ctx = context("לא");
-    await updateUserProfileTool.execute?.(update, {
-      context: ctx,
-      toolCallId: "save",
-      messages: [],
-    });
+    const facts = [
+      {
+        field: "employees" as const,
+        scope: "business" as const,
+        statement: "אין עובדים",
+        value: "לא",
+        state: "known" as const,
+        change: "add" as const,
+        precision: "unknown" as const,
+        evidence: "לא",
+        replaces: null,
+        effectiveDate: null,
+        invalidates: [],
+        workplaceModes: null,
+      },
+    ];
+    await updateUserProfileTool.execute?.(
+      { ...update, facts },
+      {
+        context: ctx,
+        toolCallId: "save",
+        messages: [],
+      }
+    );
     expect(port.update).toHaveBeenLastCalledWith(
       expect.objectContaining({
         message: "לא",
         operationId: agentToolCallKey(ctx.conversationId, "save"),
         extraction: {
-          facts: [],
+          facts,
           intent: "share",
           forgetIds: [],
           clarification: null,

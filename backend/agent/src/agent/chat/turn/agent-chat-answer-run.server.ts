@@ -25,6 +25,7 @@ import { agentShortTermHistory } from "@/agent/memory/short-term-memory.server";
 import { withAgentSkillList } from "@/agent/skills/registry/agent-skills";
 import { withConversationBusiness } from "@/agent/tools/books/agent-conversation-business";
 import type { AgentConversationBusinessState } from "@/agent/tools/books/agent-conversation-business";
+import { profileContextHistory } from "@/agent/tools/profile/profile-model-context";
 import { agentChatMessageText } from "@/lib/agent-chat/conversation/agent-chat-messages";
 import type { AgentChatMessage } from "@/lib/agent-chat/conversation/agent-chat-messages";
 import type { UserSettings } from "@/lib/settings/user-settings/user-settings-schema";
@@ -49,6 +50,7 @@ import type { UserSupabaseClient } from "@/server/runtime/supabase-client";
 import type { SupabaseQueryError } from "@/server/runtime/supabase-query";
 
 import { agentChatSentText } from "./agent-chat-request.server";
+import { profileTurnTiming } from "./profile-turn-timing.server";
 
 // Running one answer once its conversation is opened (answerAgentChatRequest,
 // agent-chat-response.server.ts): the agent in its Langfuse trace, the
@@ -138,6 +140,8 @@ const logAgentChatAnswerSaveFailure = (error: SupabaseQueryError) =>
  * release.
  */
 interface AgentChatAnswerRun {
+  readonly requestStartedAt?: number;
+  readonly profileContext?: string;
   readonly onboardingBusiness?: string;
   readonly onboardingChoiceApplied?: boolean;
   readonly request: Request;
@@ -188,6 +192,14 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
     } = run;
 
     const { userId } = body;
+    const timing = profileTurnTiming(
+      streamId,
+      run.requestStartedAt ?? performance.now()
+    );
+    timing.emit("prepared", {
+      profileChars: run.profileContext?.length ?? 0,
+      messages: validated.length,
+    });
 
     const now = DateTime.formatIso(yield* DateTime.now);
     const { model } = yield* AgentLanguageModel;
@@ -207,6 +219,8 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
     const runAgentChatAnswer = async (finishTrace: (output: string) => void) =>
       await streamAgentChatTurn({
         onboardingBusiness: run.onboardingBusiness,
+        profileContext: run.profileContext,
+        onFirstText: () => timing.emit("first_text"),
         agent: createAppAgent({
           onboardingBusiness: run.onboardingBusiness,
           onboardingChoiceApplied: run.onboardingChoiceApplied,
@@ -217,7 +231,7 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
               : undefined,
           conversationId: body.id,
           userId,
-          model: costModel(model, "answer", body.id),
+          model: timing.wrap(costModel(model, "answer", body.id)),
           supabase,
           settings,
           // The tools' ports (agent-ports.server.ts).
@@ -228,14 +242,16 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
           books: withConversationBusiness(createKeepInTaxBooks(), business),
           locale: body.locale ?? "en",
           pageData: page.pageData,
-          traceIntegrations,
+          traceIntegrations: [...traceIntegrations, timing.telemetry],
           turnSignals,
           userSteers,
           // How the user started this turn (agent-chat-turn-origin.ts).
           origin: agentChatTurnOriginOf(validated),
         }),
         history: withAgentSkillList(
-          agentChatModelHistory(agentShortTermHistory(validated))
+          agentChatModelHistory(
+            agentShortTermHistory(profileContextHistory(validated))
+          )
         ),
         originalMessages: validated,
         userSteers,
@@ -267,13 +283,17 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
         onEnd: async (responseMessage, followUps) => {
           finishTrace(agentChatMessageText(responseMessage));
 
+          let answerSaved = false;
           await appRuntime.runPromise(
             writeStoredAgentChatMessages(supabase, body.id, [
               responseMessage,
             ]).pipe(
               Effect.matchEffect({
                 onFailure: logAgentChatAnswerSaveFailure,
-                onSuccess: Effect.succeed,
+                onSuccess: (result) => {
+                  answerSaved = true;
+                  return Effect.succeed(result);
+                },
               }),
               Effect.andThen(
                 recordAgentUsage(supabase, body.id, "answer", stepUsages)
@@ -281,6 +301,7 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
             )
           );
 
+          timing.emit(answerSaved ? "answer_saved" : "answer_save_failed");
           await hooks.onAnswerSaved?.(responseMessage);
 
           if (followUps === null) {

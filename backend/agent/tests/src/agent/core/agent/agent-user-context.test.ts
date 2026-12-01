@@ -1,5 +1,7 @@
 import { assert, it, describe } from "@effect/vitest";
 
+import { agentMemoryStoredContent } from "@/agent/memory/long-term-memory.server";
+
 import { agentChatModelHistory } from "../../../../../src/agent/chat/messages/agent-chat-model-history";
 import {
   agentUserContextText,
@@ -112,4 +114,25 @@ describe("agent user context", () => {
     assert.deepStrictEqual(history[0].parts, [{ type: "text", text: broker }]);
     assert.notInclude(JSON.stringify(history[1].parts), "user_context");
   });
+});
+
+it("keeps preferences while excluding legacy profile facts from the second memory store", () => {
+  const row = {
+    id: "memory",
+    createdAt: "2026-12-01",
+    updatedAt: "2026-12-01",
+  };
+  const text = agentUserContextText(emptyEvalSettings, [
+    {
+      ...row,
+      content: agentMemoryStoredContent("עובד מהבית הישן", "business_fact"),
+    },
+    {
+      ...row,
+      id: "preference",
+      content: agentMemoryStoredContent("תשובות קצרות", "preference"),
+    },
+  ]);
+  assert.notInclude(text, "עובד מהבית הישן");
+  assert.include(text, "תשובות קצרות");
 });

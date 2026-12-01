@@ -39,6 +39,13 @@ describe("onboarding shared chat", () => {
     page.selected = "111";
   });
   afterEach(() => http.verify());
+  it("reopens an approved summary even when the canonical profile has advanced", () => {
+    page.snapshot.set({ ...snapshot, story: { ...snapshot.story, approved: "סיכום שאישרתי" }, summary: { id: "summary", approvedAt: "2026-12-01", current: false } });
+    page.showSavedSummary();
+    expect(page.summaryText()).toBe("סיכום שאישרתי");
+    expect(page.saved()).toBeTrue();
+    expect(page.summary()).toBeTrue();
+  });
   it("sends text using the shared chat, with no extraction or commit request", async () => {
     const send = jasmine.createSpy().and.resolveTo();
     page.chat.set({ status: "ready", messages: [], sendMessage: send } as any);

@@ -37,6 +37,7 @@ export const journeyNames = [
   "app-load",
   "chat-first-reply",
   "chat-server-prep",
+  "chat-server-answer",
   "task-scan",
 ] as const;
 

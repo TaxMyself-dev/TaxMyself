@@ -17,6 +17,7 @@ import {
   agentTurnUserText,
 } from "@/agent/core/turn/agent-turn-text";
 import { onboardingSavedReply } from "@/agent/tools/profile/onboarding-saved-reply";
+import { profileModelMessages } from "@/agent/tools/profile/profile-model-context";
 import type {
   AgentChatMessage,
   AgentChatMessageMetadata,
@@ -33,6 +34,8 @@ import type {
 // first sends the message's start.
 
 interface AgentChatTurnInput {
+  profileContext?: string;
+  onFirstText?: () => void;
   onboardingBusiness?: string;
   agent: ReturnType<typeof createAppAgent>;
   // The conversation as the model reads it (agentChatModelHistory).
@@ -75,10 +78,20 @@ export interface AgentChatFollowUpsSource {
  * @returns A promise of the UI message stream.
  */
 export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
-  const conversation = await convertToModelMessages(input.history, {
-    tools: input.agent.tools,
-  });
+  const conversation = profileModelMessages(
+    await convertToModelMessages(input.history, {
+      tools: input.agent.tools,
+    }),
+    input.profileContext
+  );
 
+  let firstText = false;
+  const markFirstText = () => {
+    if (!firstText) {
+      firstText = true;
+      input.onFirstText?.();
+    }
+  };
   let followUps: AgentChatFollowUpsSource | null = null;
 
   return createUIMessageStream<AgentChatMessage>({
@@ -134,6 +147,7 @@ export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
             }
           }
 
+          if (chunk.type === "text-delta" && chunk.delta) markFirstText();
           writer.write(chunk);
         }
 
@@ -149,6 +163,7 @@ export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
             ? undefined
             : onboardingSavedReply(last);
         if (savedReply && last) {
+          markFirstText();
           const id = crypto.randomUUID();
           writer.write({ type: "text-start", id });
           writer.write({ type: "text-delta", id, delta: savedReply });

@@ -276,7 +276,7 @@ KeepInTax's dev page assigns a conversation UUID before its first saved message.
 
 ## Onboarding profile
 
-The owner-only MySQL profile store lives in backend/src/agent-onboarding. `/agent/onboarding` uses the shared template chat runtime with an onboarding interface policy; ordinary chat uses the same canonical read/update tools without proactive profile questions. The optional readOnboardingContext callback supplies existing story and dated history. There is no environment activation flag; existing surface/owner authorization remains. See the one-agent section below and ../src/agent-onboarding/README.md for ownership, versioned writes, history and deletion limits.
+The owner-only MySQL profile store lives in backend/src/agent-onboarding. `/agent/onboarding` uses the shared template chat runtime with an onboarding interface policy; ordinary chat uses the same canonical read/update tools without proactive profile questions. The optional readOnboardingContext callback supplies compact current facts; explicit reads retrieve dated history. There is no environment activation flag; existing surface/owner authorization remains. See the one-agent section below and ../src/agent-onboarding/README.md for ownership, versioned writes, history and deletion limits.
 
 ## One agent, onboarding interface (2026-11-20)
 
@@ -308,39 +308,18 @@ The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID 
 
 KeepInTax extension: `agent-cost-model.ts` wraps answer, title and follow-up provider calls, including individual SDK attempts, through the optional verified request-domain `recordAiCost` port. Legacy agent_usage remains independent. Soniox temporary keys bind a server-generated cost reference. No content or keys enter the ledger. See ../../docs/features/ai-cost-analytics.md for activation, pricing, reconciliation and coverage limits. Standalone template callers without the port retain previous behavior.
 
-Onboarding latency extension: the surface authorization returns the server-read
-profile snapshot for current-turn context. The onboarding tool uses the same
-updateUserProfile name with a current-message-only evidence schema and binds that
-reference to an exact current server-message segment; stored and ordinary-chat tool
-contracts are retained. Request-local host profile reuse never skips authorization
-or locked commit version checks. See ../../docs/tasks/active/onboarding-latency.md.
+Onboarding latency extension: the surface authorization returns the server-read profile snapshot for current-turn context. The onboarding tool uses the same updateUserProfile name with a current-message-only evidence schema and binds that reference to an exact current server-message segment; stored and ordinary-chat tool contracts are retained. Request-local host profile reuse never skips authorization or locked commit version checks. See ../../docs/tasks/active/onboarding-latency.md.
 
-Preparation/quick-choice extension: claim_agent_chat_answer optionally returns
-owner-scoped settings, memories, message existence and a short history snapshot
-on the same connection. Validators are retained; full history pages use the old
-paginated path. The onboardingAnswer request metadata is untrusted; the Nest host
-maps allowlisted choices/skips to canonical facts with exact source, current
-versions and stable operation receipts. Only successfully committed choices are
-marked applied in model context, and fresh steers retain the normal source path.
-Ordinary chat and the existing lease renewal/fencing behavior are unchanged.
-
+Preparation/quick-choice extension: claim_agent_chat_answer optionally returns owner-scoped settings, memories, message existence and a short history snapshot on the same connection. Validators are retained; full history pages use the old paginated path. The onboardingAnswer request metadata is untrusted; the Nest host maps allowlisted choices/skips to canonical facts with exact source, current versions and stable operation receipts. Only successfully committed choices are marked applied in model context, and fresh steers retain the normal source path. Ordinary chat and the existing lease renewal/fencing behavior are unchanged.
 
 ## Onboarding typed-response latency
 
-KeepInTax extension: the onboarding update tool can carry a bounded reply draft
-for straightforward new share/defer facts. It becomes visible only after the
-canonical profile commit succeeds. The matching sole successful tool result
-ends the model loop; the response is emitted and retained as a text step so
-existing stop/answer checks and saved conversation text still apply. Complex
-changes, deletion, omitted drafts and failures retain the normal loop. This
-adds no fixed question chain or new profile write path. Generic optional turn
-signal classification is bypassed in this dedicated interface. Stream stop
-registration is immediate; old-stream cleanup starts after the durable user
-message write to avoid competing for a cold database connection. Fine-grained
-preparation times are recorded without message content. See
-[typed latency task](../../docs/tasks/active/onboarding-typed-latency.md).
+KeepInTax extension: the onboarding update tool can carry a bounded reply draft for straightforward new share/defer facts. It becomes visible only after the canonical profile commit succeeds. The matching sole successful tool result ends the model loop; the response is emitted and retained as a text step so existing stop/answer checks and saved conversation text still apply. Complex changes, deletion, omitted drafts and failures retain the normal loop. This adds no fixed question chain or new profile write path. Generic optional turn signal classification is bypassed in this dedicated interface. Stream stop registration is immediate; old-stream cleanup starts after the durable user message write to avoid competing for a cold database connection. Fine-grained preparation times are recorded without message content. See [typed latency task](../../docs/tasks/active/onboarding-typed-latency.md).
 
-Deferred cleanup is bounded by the original database claim timestamp, so an
-older stopped request cannot delete a newer stream's chunks or steers. If the
-claim time cannot be recovered, that optional cleanup is skipped. Lease renewal
-and release fencing are unchanged.
+Deferred cleanup is bounded by the original database claim timestamp, so an older stopped request cannot delete a newer stream's chunks or steers. If the claim time cannot be recovered, that optional cleanup is skipped. Lease renewal and release fencing are unchanged.
+
+## Canonical profile projection (2026-12-01)
+
+The model-facing allowlist is profile-model-context.ts. Fresh profile context is transient, never appended to persisted data-userContext. Historical profile snapshots/tool results are compacted before short-term history folding. UI/audit reads remain separate from canonical readMemory. readUserProfile defaults to current facts; includeHistory=true retrieves dated history explicitly. Writes return receipts instead of repeating the profile. Only preference entries from legacy agent_memories enter automatic context; legacy business facts stay stored.
+
+Onboarding uses a concise interface policy with the same agent/model/runtime, not an additional classifier. Questions alone do not create profile facts; mixed messages retain volunteered information. Approved summary documents have a new additive migration; see ../src/agent-onboarding/README.md and the profile-memory task for deployment, preservation, performance evidence and verification limits.

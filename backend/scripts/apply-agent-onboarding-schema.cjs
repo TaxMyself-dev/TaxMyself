@@ -20,22 +20,32 @@ async function main() {
     ...process.env,
     ONBOARDING_APPROVED_DATABASE: 'keepintax-dev',
   });
-  const raw = readFileSync(
-    join(__dirname, 'migrations/2026-11-19_agent_onboarding.sql'),
-    'utf8',
-  );
+  const raw = [
+    '2026-11-19_agent_onboarding.sql',
+    '2026-12-01_profile_memory_summaries.sql',
+  ]
+    .map((file) => readFileSync(join(__dirname, 'migrations', file), 'utf8'))
+    .join('\n');
   const statements = raw
     .replace(/^--.*$/gm, '')
     .split(';')
     .map((s) => s.trim())
     .filter(Boolean);
-  const names = statements.map(
-    (s) =>
-      /^CREATE TABLE IF NOT EXISTS (agent_onboarding_[a-z_]+)\s*\(/.exec(
-        s,
-      )?.[1],
-  );
-  if (statements.length !== 5 || names.some((n, i) => n !== TABLES[i]))
+  const names = statements
+    .slice(0, TABLES.length)
+    .map(
+      (s) =>
+        /^CREATE TABLE IF NOT EXISTS (agent_onboarding_[a-z_]+)\s*\(/.exec(
+          s,
+        )?.[1],
+    );
+  if (
+    statements.length !== TABLES.length + 1 ||
+    names.some((n, i) => n !== TABLES[i]) ||
+    !statements
+      .at(-1)
+      .startsWith('INSERT IGNORE INTO agent_onboarding_summaries ')
+  )
     throw new Error('ONBOARDING_SCHEMA_NOT_ALLOWLISTED');
   const { username, ...connectionConfig } = config;
   const conn = await mysql.createConnection({
@@ -73,7 +83,7 @@ async function main() {
       ).join(',')})`,
       TABLES,
     );
-    for (let i = 0; i < statements.length; i++) {
+    for (let i = 0; i < TABLES.length; i++) {
       const body = statements[i].slice(statements[i].indexOf('(') + 1);
       const expected = [
         ...body.matchAll(

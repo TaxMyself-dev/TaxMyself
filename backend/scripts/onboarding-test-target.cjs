@@ -38,6 +38,7 @@ const TABLES = [
   'agent_onboarding_changes',
   'agent_onboarding_facts',
   'agent_onboarding_story_versions',
+  'agent_onboarding_summaries',
 ];
 async function cleanupOwners(db, owners) {
   if (
@@ -62,6 +63,7 @@ async function cleanupOwners(db, owners) {
       );
     }
     for (const table of [
+      'agent_onboarding_summaries',
       'agent_onboarding_proposals',
       'agent_onboarding_changes',
       'agent_onboarding_profiles',
@@ -76,6 +78,7 @@ async function cleanupOwners(db, owners) {
   for (const table of [
     'agent_onboarding_proposals',
     'agent_onboarding_changes',
+    'agent_onboarding_summaries',
     'agent_onboarding_profiles',
   ]) {
     const rows = await db.query(

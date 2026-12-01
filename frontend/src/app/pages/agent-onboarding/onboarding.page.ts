@@ -54,6 +54,7 @@ interface Fact {
   change_kind: string;
 }
 interface Snapshot {
+  summary?: { id: string; approvedAt: string; current: boolean } | null;
   businessNumber: string;
   version: { person: number; business: number };
   invitation: string;

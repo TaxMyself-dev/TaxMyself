@@ -55,13 +55,17 @@ suite('onboarding transactional MySQL', () => {
     await db.initialize();
     if (approvedDev) await assertDevelopmentDatabase(db);
     else {
-      const sql = readFileSync(
-        join(
-          __dirname,
-          '../../scripts/migrations/2026-11-19_agent_onboarding.sql',
-        ),
-        'utf8',
-      );
+      const sql = [
+        '2026-11-19_agent_onboarding.sql',
+        '2026-12-01_profile_memory_summaries.sql',
+      ]
+        .map((file) =>
+          readFileSync(
+            join(__dirname, '../../scripts/migrations', file),
+            'utf8',
+          ),
+        )
+        .join('\n');
       for (const statement of sql.split(';').filter((s) => s.trim()))
         await db.query(statement);
     }
@@ -209,7 +213,7 @@ suite('onboarding transactional MySQL', () => {
   });
   it('rejects cross-owner proposal IDs', async () => {
     const state = await service.read(user, '111');
-    extraction = { facts: [], clarification: 'ממתי?' };
+    extraction = { facts: [f(null, 'business', 'עדכון')], clarification: null };
     const proposal = await prepare(service, user, {
       businessNumber: '111',
       version: state.version,
@@ -335,7 +339,10 @@ suite('onboarding transactional MySQL', () => {
   });
   it('expires previews using database time without applying changes', async () => {
     const state = await service.read(user, '111');
-    extraction = { facts: [], clarification: 'ממתי?' };
+    extraction = {
+      facts: [f(null, 'business', 'עדכון ישן')],
+      clarification: null,
+    };
     const proposal = await prepare(service, user, {
       businessNumber: '111',
       version: state.version,
@@ -634,5 +641,49 @@ suite('onboarding transactional MySQL', () => {
     expect(fresh.facts.some((fact) => fact.statement === 'פרט במקביל')).toBe(
       true,
     );
+  });
+  it('saves an approved summary without changing canonical fact versions', async () => {
+    const before = await service.read(user, '111');
+    const saved = await service.saveSummary(user, {
+      businessNumber: '111',
+      version: before.version,
+      summary: 'סיכום בדיקה מאושר',
+    });
+    expect(saved.version).toEqual(before.version);
+    expect(saved.summary?.current).toBe(true);
+  });
+  it('retains an approved summary when only the business facts change', async () => {
+    const before = await service.read(user, '111');
+    const changed = await save(
+      [f(null, 'business', 'פרט חדש לאחר אישור הסיכום')],
+      'פרט חדש לאחר אישור הסיכום',
+    );
+    expect(changed.snapshot.story.approved).toBe('סיכום בדיקה מאושר');
+    expect(changed.snapshot.summary?.current).toBe(false);
+    expect(changed.snapshot.version.person).toBe(before.version.person);
+    expect(changed.snapshot.version.business).toBe(before.version.business + 1);
+  });
+  it('removes an approved summary when its facts are forgotten', async () => {
+    const state = await service.read(user, '111');
+    const target = state.facts.find(
+      (fact) => fact.statement === 'פרט חדש לאחר אישור הסיכום',
+    );
+    const after = await service.forget(user, '111', target.id, state.version);
+    expect(after.story.approved).toBe('');
+  });
+  it('reads canonical model memory without presentation/audit snapshots and rejects no-op saves', async () => {
+    const memory = await service.readMemory(user, '111');
+    expect(memory).not.toHaveProperty('turns');
+    expect(memory.story).not.toHaveProperty('narrative');
+    expect(memory.story).not.toHaveProperty('approved');
+    await expect(
+      service.prepareChanges(user, {
+        businessNumber: '111',
+        version: memory.version,
+        message: 'מה צריך לדעת?',
+        operationId: randomUUID(),
+        extraction: { intent: 'guidance', facts: [], clarification: null },
+      }),
+    ).rejects.toThrow('AGENT_PROFILE_NO_CHANGE');
   });
 });

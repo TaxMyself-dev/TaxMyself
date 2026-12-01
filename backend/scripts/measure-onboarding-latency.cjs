@@ -10,9 +10,9 @@ require('tsconfig-paths').register({
   paths: { 'src/*': ['src/*'] },
 });
 const { DataSource } = require('typeorm');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
-const { writeFileSync, mkdirSync } = require('node:fs');
+const { writeFileSync, mkdirSync, readFileSync } = require('node:fs');
 const {
   OnboardingService,
 } = require('../src/agent-onboarding/onboarding.service');
@@ -26,6 +26,12 @@ if (process.argv[2] !== '--database=keepintax-dev')
 const label = process.argv[3] || 'baseline';
 const prepOnly = process.argv.includes('--prep-only');
 const quickAnswer = process.argv.includes('--quick-answer');
+const populated = process.argv.includes('--populated');
+const scenario =
+  process.argv.find((arg) => arg.startsWith('--scenario='))?.slice(11) ||
+  'share';
+if (!['share', 'guidance', 'mixed', 'recall'].includes(scenario))
+  throw Error('Invalid diagnostic scenario');
 process.env.JOURNEY_TIMINGS_FILE = join(
   __dirname,
   '../../.local-ai-dev',
@@ -56,6 +62,17 @@ const db = new DataSource({
 });
 const report = {
   label,
+  syntheticOwner: owner,
+  agentBundleSha256: createHash('sha256')
+    .update(readFileSync(join(__dirname, '../agent/dist/agent-http.mjs')))
+    .digest('hex'),
+  profileServiceSha256: createHash('sha256')
+    .update(
+      readFileSync(
+        join(__dirname, '../src/agent-onboarding/onboarding.service.ts'),
+      ),
+    )
+    .digest('hex'),
   boundary:
     'agent HTTP after Firebase authentication; real model/dev MySQL; synthetic authorization',
   tools: [],
@@ -93,7 +110,10 @@ mysql.createPool = (...args) => {
           return await query(...queryArgs);
         } finally {
           if (active) {
-            const sql = typeof queryArgs[0] === "string" ? queryArgs[0] : queryArgs[0].sql;
+            const sql =
+              typeof queryArgs[0] === 'string'
+                ? queryArgs[0]
+                : queryArgs[0].sql;
             report.gatewayStatements.push({
               startMs: began,
               ms: stamp() - began,
@@ -212,6 +232,38 @@ const timed =
       ],
     });
     let initial = await service.read(user, '111');
+    if (populated) {
+      const statements = Array.from({ length: 24 }, (_, index) =>
+        index === 0
+          ? 'אני נגר עצמאי'
+          : index === 1
+          ? 'אני עובד מהבית'
+          : 'אני מבצע עבודות עץ מסוג ' + (index + 1),
+      );
+      const seeded = await service.prepareChanges(user, {
+        businessNumber: '111',
+        version: initial.version,
+        message: statements.join('. '),
+        operationId: randomUUID(),
+        extraction: {
+          intent: 'share',
+          clarification: null,
+          facts: statements.map((statement, index) => ({
+            field: index === 0 ? 'activity' : index === 1 ? 'workplace' : null,
+            scope: 'business',
+            statement,
+            value: statement,
+            state: 'known',
+            change: 'add',
+            replaces: null,
+            effectiveDate: null,
+            precision: 'unknown',
+            evidence: statement,
+          })),
+        },
+      });
+      initial = await service.commit(user, '111', seeded.id);
+    }
     if (quickAnswer) {
       const proposal = await service.prepareChanges(user, {
         businessNumber: '111',
@@ -270,6 +322,58 @@ const timed =
     if (typeof value === 'string') value = JSON.parse(value);
     if (!value.userId) throw Error('Session contract mismatch');
     const conversation = randomUUID();
+    const baselineFacts = initial.facts.length;
+    if (populated) {
+      const existingUsers = await db.query(
+        'SELECT id FROM agent_users WHERE firebase_id=? AND data_owner_firebase_id=?',
+        [owner, owner],
+      );
+      const agentId = existingUsers[0]?.id ?? randomUUID();
+      if (!existingUsers.length)
+        await db.query(
+          'INSERT INTO agent_users (id,firebase_id,data_owner_firebase_id) VALUES (?,?,?)',
+          [agentId, owner, owner],
+        );
+      await db.query('INSERT IGNORE INTO user_settings (user_id) VALUES (?)', [
+        agentId,
+      ]);
+      await db.query(
+        'INSERT INTO agent_chat_conversations (id,user_id,business_number) VALUES (?,?,?)',
+        [conversation, agentId, '111'],
+      );
+      for (let i = 0; i < 4; i++) {
+        const parts =
+          i % 2 === 0
+            ? [
+                {
+                  type: 'data-userContext',
+                  data: {
+                    text:
+                      '<user_context>Legacy settings<onboarding_profile>' +
+                      JSON.stringify(initial) +
+                      '</onboarding_profile></user_context>',
+                  },
+                },
+                {
+                  type: 'data-onboardingContext',
+                  data: { businessNumber: '111' },
+                },
+                { type: 'text', text: 'אני נגר ועובד מהבית' },
+              ]
+            : [{ type: 'text', text: 'הבנתי, אפשר להמשיך להכיר את העסק.' }];
+        await db.query(
+          'INSERT INTO agent_chat_messages (id,conversation_id,user_id,role,parts,created_at) VALUES (?,?,?,?,?,?)',
+          [
+            randomUUID(),
+            conversation,
+            agentId,
+            i % 2 === 0 ? 'user' : 'assistant',
+            JSON.stringify(parts),
+            new Date(Date.now() - 10000 + i * 1000),
+          ],
+        );
+      }
+    }
     origin = performance.now();
     active = true;
     const response = await call('/api/agent/chat', {
@@ -289,6 +393,12 @@ const timed =
               type: 'text',
               text: quickAnswer
                 ? 'מצב העסק: פעיל'
+                : scenario === 'guidance'
+                ? 'תגיד לי אתה, מה אתה צריך לדעת עליי כדי לסווג לי דברים נכון?'
+                : scenario === 'recall'
+                ? 'מה אתם יודעים עליי ועל העסק?'
+                : scenario === 'mixed'
+                ? 'אני גם שכיר בחצי משרה. איזה מידע נוסף אתם צריכים?'
                 : 'אני נגר עצמאי. העסק שלי כבר פעיל ואני עובד מהבית.',
             },
           ],
@@ -360,10 +470,15 @@ const timed =
     }
     report.persistedMs = stamp();
     const state = await service.read(user, '111');
+    report.scenario = scenario;
+    report.populated = populated;
+    report.baselineFactCount = baselineFacts;
+    report.finalFactCount = state.facts.length;
     report.savedFacts = state.facts
       .filter((f) => f.status === 'active')
       .map((f) => f.field_key);
     report.answerChars = text.length;
+    report.answerPreview = text.slice(0, 1500);
     report.quickAnswer = quickAnswer;
     if (
       quickAnswer &&
@@ -379,24 +494,40 @@ const timed =
       !prepOnly &&
       (report.events.some((e) => e.type === 'error') ||
         !text.length ||
-        !report.savedFacts.includes('business_stage'))
+        (scenario === 'share'
+          ? !report.savedFacts.includes('business_stage')
+          : scenario === 'mixed'
+          ? !report.savedFacts.includes('employment') ||
+            report.finalFactCount !== baselineFacts + 1
+          : report.finalFactCount !== baselineFacts ||
+            report.tools.some((tool) => tool.name === 'profile.update')))
     )
       throw Error('Diagnostic acceptance failed');
+  } catch (error) {
+    report.error = error.message;
+    throw error;
   } finally {
     active = false;
-    if (http) await http.disposeAppRuntime();
-    if (db.isInitialized) {
-      await cleanupOwners(db, [owner]);
-      await db.query(
-        'DELETE FROM agent_users WHERE firebase_id=? AND data_owner_firebase_id=?',
-        [owner, owner],
-      );
-      const remaining = await db.query(
-        'SELECT COUNT(*) AS n FROM agent_users WHERE firebase_id=? OR data_owner_firebase_id=?',
-        [owner, owner],
-      );
-      report.cleanupVerified = Number(remaining[0].n) === 0;
-      await db.destroy();
+    try {
+      if (http) await http.disposeAppRuntime();
+      if (db.isInitialized) {
+        await cleanupOwners(db, [owner]);
+        await db.query(
+          'DELETE FROM agent_users WHERE firebase_id=? AND data_owner_firebase_id=?',
+          [owner, owner],
+        );
+        const remaining = await db.query(
+          'SELECT COUNT(*) AS n FROM agent_users WHERE firebase_id=? OR data_owner_firebase_id=?',
+          [owner, owner],
+        );
+        report.cleanupVerified = Number(remaining[0].n) === 0;
+        await db.destroy();
+      }
+    } catch (error) {
+      report.cleanupVerified = false;
+      report.cleanupError = error.message;
+      process.exitCode = 1;
+      if (db.isInitialized) await db.destroy().catch(() => {});
     }
     const dir = join(__dirname, '../../.local-ai-dev');
     mkdirSync(dir, { recursive: true });
