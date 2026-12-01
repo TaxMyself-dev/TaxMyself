@@ -1,6 +1,6 @@
 # Document AI queue scheduling fix
 
-- Status: WORKER_COMPLETE (local feature; integration not approved)
+- Status: LOCAL_MAIN_INTEGRATED (user approved; not pushed or deployed)
 - Worktree: C:/Users/user/Keepintax/TaxMyself-document-ai-queue-fix
 - Branch: codex/document-ai-queue-fix
 - Base commit: dfe299f69d59d495b59210f5670f7fa376afa3c3 (verified equal to origin/main)
@@ -67,3 +67,39 @@ Empty/full/busy wakes and legacy out-of-order deliveries acknowledge normally. T
 - From backend: node node_modules/eslint/bin/eslint.js src/document-ai/document-ai-concurrency.spec.ts — exit 0, no errors or warnings. Final git diff --check and staged review passed.
 - Backend build evidence from runtime revision 53b00913 is reused: runtime/build inputs are unchanged; no repeat of the full build or unrelated suites was warranted.
 - No live DB, provider, Cloud Tasks delivery, deployment, main integration or push. Mock transactions exercise admission logic but do not prove actual MySQL lock behavior or cloud failover.
+
+## Approved local main integration
+
+Elazar explicitly approved merging into local main and requested post-merge integration checks. Main was clean at 9d6a400b812389560f3a60096ba8d89b88d23847; fetched origin/main was dfe299f69d59d495b59210f5670f7fa376afa3c3. Feature worktree was clean at fee35b84. The existing local AI-cost provisional-FX change was preserved.
+
+### Pre-merge ports and merge
+
+- node frontend/scripts/start-local.js --print-config: frontend 4200, backend 3000, API http://localhost:3000/, main defaults.
+- node backend/scripts/start-watch.js --print-config: backend 3000, synchronize disabled. backend/.env PORT=3000; no process PORT override.
+- git merge --no-ff codex/document-ai-queue-fix -m "Merge document AI fair queue scheduling fix locally" — exit 0, no conflicts. Merge commit c7415140aa430e6c9816199ab5864b589896af2d. Verified feature ancestry and unchanged frontend relative to pre-merge main.
+
+### Integration checks after merge
+
+On the merge commit, from backend:
+
+node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/document-ai/document-ai-tasks.spec.ts src/document-ai/document-ai-task.controller.spec.ts src/document-ai/document-ai.worker.spec.ts src/document-ai/document-ai.store.spec.ts src/document-ai/document-ai-concurrency.spec.ts src/document-ai/document-ai.capacity.spec.ts src/document-ai/document-ai-scheduler.spec.ts src/document-ai/document-ai-scheduler.store.spec.ts src/document-ai/document-ai.execution.spec.ts src/document-ai/document-ai.sources.spec.ts src/document-ai/document-ai.link.spec.ts src/email-intake/email-processing.spec.ts src/ai-costs/ai-costs.spec.ts --json --outputFile=<private-workspace>/deliverables/document-ai-queue-fix/main-integration-tests.json
+
+Result: exit 0, all 225 tests in 13 suites passed in 174.442 seconds; zero failed tests, no snapshots. Expected synthetic fault-injection logs include email storage/lease failures, UNKNOWN outcomes, enqueue failure and cancellation; these are passing offline cases. The real worker/store fairness regressions ran with serialized mock transactions and mock providers, not live MySQL/provider/cloud calls.
+
+npm run build — exit 0 on the same merged runtime. git show --check and git diff --check passed. Frontend build and unrelated repository suites were not rerun because integration changed backend queue behavior only; shared AI-cost integration was included. No live DB, bootstrap, real providers, production mutation or schema application.
+
+### Required worktree cleanup
+
+Pending final removal verification. Private backup verified at C:/Users/user/.codex/worktree-backups/document-ai-queue-fix-1796160924239, preserving backend/.env with matching SHA-256. Inventory: 63,783 ignored files, 834,422,240 logical bytes (approximately 796 MiB); all other ignored files are dependency/build caches. The branch and commits must remain preserved.
+
+### Delivery boundary
+
+No push or deployment. This final record changes documentation only after tests on c7415140; executable build inputs remain identical. Elazar must personally test the current local main and explicitly approve any main push under the standing gate.
+
+### Required completed-worktree cleanup
+
+Removed C:/Users/user/Keepintax/TaxMyself-document-ai-queue-fix using git worktree remove without force after verifying exact path, clean status, branch codex/document-ai-queue-fix, HEAD fee35b843642f87ddcb7777f6ba11ec8d91f9f36 and ancestry in local main. No active node/npm server used that path. The branch and commits were preserved.
+
+Preserved backend/.env outside Git at C:/Users/user/.codex/worktree-backups/document-ai-queue-fix-1796160924239/backend/.env; source/backup SHA-256 equality was verified before removal, and a private manifest records the source and feature HEAD. Pre-removal inventory measured 63,783 ignored files totaling 834,422,240 logical bytes (about 796 MiB), predominantly independent dependencies/build caches. This is a file-size measurement, not a physical free-space delta. The primary main checkout was retained.
+
+This final integration/cleanup record changes documentation only; executable main remains exactly the code tested at c7415140. No push or deployment occurred.
