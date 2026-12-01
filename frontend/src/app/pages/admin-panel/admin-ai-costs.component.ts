@@ -47,6 +47,7 @@ export class AdminAiCostsComponent implements OnInit {
     },error:()=>{this.operationLoading=false;this.operationMessage='העדכון לא הושלם. יש לבדוק את התקופה ואת הגדרות המקור; הנתונים שנשמרו לא נמחקו.';}});
     step();
   }
-  average(row:any):string{return +row.incomplete || !+row.events?'חסר נתון':this.money(Number(row.costIls)/Number(row.events));}
+  costLabel(row:any):string{return this.money(row.costIls ?? row.cost_ils)+(+row.estimatedFx || +row.estimated_fx ? ' (משוער)' : '');}
+  average(row:any):string{return +row.incomplete || !+row.events?'חסר נתון':this.money(Number(row.costIls)/Number(row.events))+(+row.estimatedFx?' (משוער)':'');}
   user(owner:string){this.form.controls.owner.setValue(owner||'all');this.load();}
 }

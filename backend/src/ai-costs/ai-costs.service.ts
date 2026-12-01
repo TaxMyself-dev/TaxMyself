@@ -236,20 +236,33 @@ export class AiCostsService {
       const offset = Number(query.offset || 0);
       if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000)
         throw new BadRequestException('Invalid offset');
-      // Prices and FX are immutable, selected as of the event. Missing data stays NULL.
-      const cte = `WITH costs AS (SELECT e.*,e.cost_usd*e.fx_rate AS cost_ils FROM ai_cost_events e WHERE ${filter}) `;
+      // Estimates are a read-only projection; immutable ledger snapshots are never replaced.
+      // Never use a future observation or one more than seven days old.
+      const cte = `WITH valued AS (
+        SELECT e.*,COALESCE(e.fx_rate,f.ils_per_usd) AS display_fx_rate,
+        (e.fx_rate IS NULL AND f.rate_date IS NOT NULL) AS estimated_fx,
+        IF(e.fx_rate IS NULL,IF(f.rate_date IS NULL,NULL,
+          JSON_OBJECT('date',f.rate_date,'effectiveDate',f.effective_date,'source',f.source)),e.fx_json) AS display_fx_json
+        FROM ai_cost_events e LEFT JOIN ai_cost_fx f ON e.fx_rate IS NULL AND f.rate_date=(
+          SELECT MAX(recent.rate_date) FROM ai_cost_fx recent
+          WHERE recent.rate_date<=DATE(e.created_at)
+          AND recent.effective_date<=DATE(e.created_at)
+          AND recent.effective_date>=DATE_SUB(DATE(e.created_at),INTERVAL 7 DAY))
+        WHERE ${filter}
+      ), costs AS (SELECT valued.*,cost_usd*display_fx_rate AS cost_ils FROM valued) `;
       const totals = await reader.query(
         cte +
           `SELECT COUNT(*) AS events,SUM(cost_ils) AS costIls,SUM(cost_usd) AS costUsd,
       COALESCE(SUM(cost_ils IS NULL),0) AS incomplete,COALESCE(SUM(units_json IS NULL),0) AS missingUsage,
-      COALESCE(SUM(cost_usd IS NULL),0) AS missingPrice,COALESCE(SUM(fx_rate IS NULL),0) AS missingFx,
+      COALESCE(SUM(cost_usd IS NULL),0) AS missingPrice,COALESCE(SUM(display_fx_rate IS NULL),0) AS missingFx,
+      COALESCE(SUM(estimated_fx AND cost_ils IS NOT NULL),0) AS estimatedFx,
       COALESCE(SUM(status IN ('failed','unknown')),0) AS failed FROM costs`,
         params,
       );
       const group = async (columns: string, grouping = columns) =>
         reader.query(
           cte +
-            `SELECT ${columns},COUNT(*) AS events,SUM(cost_ils) AS costIls,COALESCE(SUM(cost_ils IS NULL),0) AS incomplete FROM costs GROUP BY ${grouping} ORDER BY costIls DESC`,
+            `SELECT ${columns},COUNT(*) AS events,SUM(cost_ils) AS costIls,COALESCE(SUM(cost_ils IS NULL),0) AS incomplete,COALESCE(SUM(estimated_fx AND cost_ils IS NOT NULL),0) AS estimatedFx FROM costs GROUP BY ${grouping} ORDER BY costIls DESC`,
           params,
         );
       const features = await group('feature,service'),

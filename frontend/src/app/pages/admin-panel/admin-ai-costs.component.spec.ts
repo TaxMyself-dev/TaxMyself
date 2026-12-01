@@ -54,4 +54,11 @@ describe('AI cost dashboard',()=>{
      expect(fixture.componentInstance.form.controls.owner.value).toBe('named-user');
    } finally {fixture.destroy();}
  });
+ it('labels estimates without hiding missing cost or claiming finalized totals',()=>{
+   expect(component.costLabel({costIls:'1',estimatedFx:2})).toContain('משוער');
+   expect(component.costLabel({costIls:'1',estimatedFx:0})).not.toContain('משוער');
+   expect(component.costLabel({cost_ils:'0.002',estimated_fx:1})).toContain('0.002');
+   expect(component.costLabel({costIls:null})).toBe('חסר נתון');
+   expect(component.average({events:2,costIls:'1',incomplete:0,estimatedFx:1})).toContain('משוער');
+ });
 });

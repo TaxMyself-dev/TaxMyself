@@ -78,3 +78,28 @@ Filters combine with AND. Email OCR is feature=email_intake, service=document_an
 ## Background agent OCR integration
 
 The durable queue adapter named `agent` calls OpenAI. Its cost event uses provider `openai` and the frozen job model, with cached input separated from ordinary input using the shared OpenAI normalizer. Queue/provider selection remains unchanged; the ledger still uses the existing purpose-to-feature attribution and owner/actor/business scope. The production agent build includes the shared cost contract and normalizer.
+
+## Provisional ILS reporting (2026-12-01)
+
+Reports display a provisional ILS estimate when an event has a USD cost but no
+frozen FX snapshot. A read-only CTE selects the latest saved rate dated on or
+before the event's existing UTC accounting date, with an effective publication
+date no later than that date and at most seven days earlier. Future observations
+and stale rates are excluded. No external request runs per event or report.
+
+The estimate never writes ai_cost_events or manufactures an ai_cost_fx row for
+today. The existing 22:00 Asia/Jerusalem job and completion retries import daily
+rates and reprice unresolved events; the resulting exact-date snapshot replaces
+the display estimate naturally, while existing frozen snapshots never change.
+If synchronization fails, the estimate stays visibly provisional. No usable rate
+still means NULL/incomplete; unknown usage or USD cost is never made free.
+
+Totals, feature/service, users and daily groups return estimatedFx (the number
+of numerically estimated ILS costs). Events retain their original fx_rate/fx_json
+and add display_fx_rate/display_fx_json/estimated_fx. The UI labels affected sums,
+averages and events as estimated and shows the actual source date in event details.
+All report sections still share one repeatable-read snapshot and exact DECIMAL
+arithmetic. Supplier bill reconciliation continues to use measured USD.
+
+No schema or environment variable changes are needed. A saved prior rate must
+exist in the connected database; estimates never read a different environment's DB.
