@@ -112,8 +112,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         current.state === 'RESULT_SAVED'
           ? await this.store.claimCompletion(profile, target)
           : await this.store.claimNext(profile, target);
-      if (!job)
-        throw new ServiceUnavailableException('Document admission deferred');
+      // Legacy ID deliveries can arrive out of fairness order. The durable row
+      // remains queued for the next wake; normal contention is not a failure.
+      if (!job) return { status: 'waiting' };
       this.logger.log(
         JSON.stringify({
           event: 'document_ai_task_claimed',
@@ -146,6 +147,15 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
   async round(signal: AbortSignal) {
     if (process.env.DOCUMENT_AI_DISPATCH_MODE === 'tasks')
       return this.repair(signal);
+    return this.processRound(signal);
+  }
+  /** Authenticated queue wake: fill free slots using fair DB admission. */
+  async wake(signal: AbortSignal) {
+    if (process.env.DOCUMENT_AI_DISPATCH_MODE !== 'tasks')
+      throw new ServiceUnavailableException('Document tasks disabled');
+    return this.processRound(signal);
+  }
+  private async processRound(signal: AbortSignal) {
     if (this.stopping)
       throw new ServiceUnavailableException('Document worker stopping');
     if (this.dispatching) return { status: 'busy', admitted: 0 };
@@ -162,6 +172,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       }),
     );
     const tasks = new Set<Promise<void>>();
+    setDocumentExecutionDeadline(cancellation.signal, Date.now() + 120000);
     const admissionUntil = Date.now() + 60000;
     let admitted = 0;
     let failed = false;
@@ -377,10 +388,10 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                   job.purpose === 'GMAIL'
                     ? 'email_intake'
                     : job.purpose === 'FORM_FILL'
-                      ? 'form_fill'
-                      : job.purpose === 'TRANSACTION_LINK'
-                        ? 'transaction_link'
-                        : 'documents',
+                    ? 'form_fill'
+                    : job.purpose === 'TRANSACTION_LINK'
+                    ? 'transaction_link'
+                    : 'documents',
                 service: 'document_analysis',
                 operation: job.purpose.toLowerCase(),
                 provider: job.provider === 'agent' ? 'openai' : job.provider,
@@ -514,12 +525,12 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           code === 'PASSWORD_REQUIRED'
             ? 'PASSWORD_REQUIRED'
             : error instanceof AnalysisInputError ||
-                (!saved && job.attempts >= 5) ||
-                (saved && Number(job.completion_attempts || 0) >= 5)
-              ? 'BLOCKED'
-              : saved
-                ? 'RESULT_SAVED'
-                : 'READY',
+              (!saved && job.attempts >= 5) ||
+              (saved && Number(job.completion_attempts || 0) >= 5)
+            ? 'BLOCKED'
+            : saved
+            ? 'RESULT_SAVED'
+            : 'READY',
         error_code: code,
         next_at: new Date(Date.now() + 60000),
         lease_token: null,
