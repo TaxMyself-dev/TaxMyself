@@ -1,3 +1,7 @@
+// Isolate the store unit: no live Nest billing/PDF module graph is used here.
+jest.mock('../agent-harness/agent-domain.service', () => ({
+  AgentDomainService: class {},
+}));
 import { onboardingChoiceFact } from './onboarding-choices';
 import { FIELDS } from './onboarding.domain';
 const snapshot = (first = 'business_stage') => ({

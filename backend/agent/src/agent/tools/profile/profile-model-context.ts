@@ -53,50 +53,28 @@ export const profileContextHistory = (
   );
   return messages.map((message, index) => ({
     ...message,
-    parts: message.parts.flatMap<AgentChatMessagePart>((part) =>
-      part.type === "tool-readUserProfile" && part.state === "output-available"
-        ? [
-            {
-              ...part,
-              output: {
-                businessNumber: part.output.businessNumber,
-                version: part.output.version,
-                fields: [],
-                facts: [],
-                missing: [],
-                historyAvailable: true,
-              },
-            },
-          ]
-        : part.type === "tool-updateUserProfile" &&
-            part.state === "output-available"
-          ? [
-              {
-                ...part,
-                output: {
-                  businessNumber: part.output.businessNumber,
-                  version: part.output.version,
-                  profileOperation: part.output.profileOperation,
-                  changedFields: part.output.changedFields ?? [],
-                  changedFactCount: part.output.changedFactCount ?? 0,
-                },
-              },
-            ]
-          : part.type !== "data-userContext"
-            ? [part]
-            : index !== latestContext
-              ? []
-              : [
-                  {
-                    ...part,
-                    data: {
-                      text: part.data.text
-                        .replace(oldProfileSections, "")
-                        .trim(),
-                    },
-                  },
-                ]
-    ),
+    parts: message.parts.flatMap<AgentChatMessagePart>((part) => {
+      if (
+        (part.type === "tool-readUserProfile" ||
+          part.type === "tool-updateUserProfile") &&
+        part.state === "output-available"
+      ) {
+        // Audit records remain stored; the model receives fresh canonical state.
+        return [];
+      }
+      if (part.type !== "data-userContext") {
+        return [part];
+      }
+      if (index !== latestContext) {
+        return [];
+      }
+      return [
+        {
+          ...part,
+          data: { text: part.data.text.replace(oldProfileSections, "").trim() },
+        },
+      ];
+    }),
   }));
 };
 

@@ -13,7 +13,8 @@
     "src/app/pages/agent-onboarding/onboarding.page.spec.ts",
     "src/polyfills.ts",
     "src/app/pages/dev-agent/agent-voice.spec.ts",
-    "src/app/pages/dev-agent/dev-agent-chat.spec.ts"
+    "src/app/pages/dev-agent/dev-agent-chat.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-startup.spec.ts"
   ],
   "files": [
     "src/test.ts"

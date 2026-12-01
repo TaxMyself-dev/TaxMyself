@@ -28,34 +28,11 @@
 } @else { @if (snapshot(); as s) {
 @if (!summary()) {
 <section class="conversation" aria-label="שיחת ההיכרות" [attr.aria-busy]="busy()">
-<div #turns class="turns" role="log" aria-label="הודעות שיחת ההיכרות" aria-live="polite">
-@if (!messages().length) {<article class="turn assistant"><p>{{s.opening}}</p></article>}
-@for (message of messages(); track message.id) {<article class="turn" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'"><p>{{message.text}}</p></article>}
-@if (waitingForResponse()) {<article class="turn assistant thinking" role="status"><p><span class="thinking-dot" aria-hidden="true"></span>{{summarizing() ? 'מחבר את כל מה ששמעתי לסיפור שלך…' : 'חושב על התשובה שלך…'}}</p></article>}
-@if (!busy() && hasNarrative()) {@if (guidedQuestion(); as question) {<div class="guided" [attr.aria-label]="question.question"><div class="quick-options">@for (option of question.options; track option) {<app-p-button [buttonText]="option" [buttonSize]="ButtonSize.AUTO" [buttonColor]="ButtonColor.WHITE_BORDER" [disabled]="!canInteract() || !!draft.trim()" (onButtonClicked)="answer(option)" />}</div></div>}}
-</div>
-@if (voice.error(); as voiceError) {<p class="voice-error" role="alert">{{voiceError}}</p>}
-<form (ngSubmit)="send()" class="composer">
-@if (voice.active) {
-  <div class="voice-status" role="status" aria-live="polite">
-    @switch (voice.state()) {
-      @case ('connecting') {<span>מכין הקלטה…</span>}
-      @case ('recording') {<span class="recording-dot" aria-hidden="true"></span><span>מקליט</span>}
-      @case ('processing') {<span>מעבד הקלטה…</span>}
-    }
-    <span class="voice-time" dir="ltr">{{voice.minutes}}:{{voice.seconds() % 60 | number:'2.0-0'}}</span>
-  </div>
-  <app-p-button buttonText="ביטול ומחיקת ההקלטה" icon="pi pi-trash" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" variant="text" [buttonColor]="ButtonColor.TRANSPARET" (onButtonClicked)="voice.cancel()" />
-  <app-p-button buttonText="סיום ושליחת ההקלטה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="voice.state() !== 'recording'" (onButtonClicked)="voice.finish()" />
-} @else {
-  <app-p-button class="microphone" buttonText="הקלטת הודעה קולית" icon="pi pi-microphone" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.YELLOW" [disabled]="!canInteract() || !agentUserId()" (onButtonClicked)="startVoice()" />
-  <label class="sr-only" for="story-input">הודעה לעוזר ההיכרות</label>
-  <textarea pTextarea [autoResize]="true" id="story-input" name="draft" [(ngModel)]="draft" placeholder="תשאל אותי הכל…" maxlength="5000" rows="1" [disabled]="busy()" (keydown)="onComposerKeydown($event)"></textarea>
-  <app-p-button type="submit" buttonText="שליחת הודעה" icon="pi pi-arrow-right" [iconOnly]="true" [buttonSize]="ButtonSize.ICON" [buttonColor]="ButtonColor.BLACK" [disabled]="!canInteract() || !draft.trim()" />
+@for (business of [selected]; track business) {
+ <app-dev-agent [onboardingBusiness]="business" [onboardingOpening]="s.opening" (turnCompleted)="answerFinished($event)" />
 }
-</form>
-<div class="conversation-controls"><app-p-button buttonText="דילוג על השאלה" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || (hasNarrative() && !guidedQuestion())" (onButtonClicked)="skip()" /><app-p-button [buttonSize]="ButtonSize.AUTO" buttonText="סיום ההיכרות" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canInteract() || !!draft.trim() || !hasNarrative()" (onButtonClicked)="finish()" /></div>
-
+@if (summarizing()) {<p role="status">מחבר את הסיכום שלך…</p>}
+<div class="conversation-controls"><app-p-button buttonText="דילוג על השאלה" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canSendControl()" (onButtonClicked)="skip()" /><app-p-button buttonText="סיום ההיכרות" [buttonSize]="ButtonSize.AUTO" variant="text" [buttonColor]="ButtonColor.TRANSPARET" [disabled]="!canSendControl() || !hasNarrative()" (onButtonClicked)="finish()" /></div>
 </section>
 } @else {
 <section class="memory" aria-label="סיכום ההיכרות">

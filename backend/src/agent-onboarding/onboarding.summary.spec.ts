@@ -1,3 +1,7 @@
+// Isolate the store unit: no live Nest billing/PDF module graph is used here.
+jest.mock('../agent-harness/agent-domain.service', () => ({
+  AgentDomainService: class {},
+}));
 import { OnboardingService } from './onboarding.service';
 const user: any = {
   actorFirebaseId: 'owner',

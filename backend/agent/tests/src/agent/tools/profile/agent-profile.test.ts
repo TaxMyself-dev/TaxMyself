@@ -17,7 +17,6 @@ import {
 import {
   readUserProfileTool,
   updateUserProfileTool,
-  updateCurrentUserProfileTool,
 } from "@/agent/tools/profile/agent-profile-tools";
 import { profileModelView } from "@/agent/tools/profile/profile-model-context";
 import type { AgentChatMessage } from "@/lib/agent-chat/conversation/agent-chat-messages";
@@ -105,10 +104,12 @@ describe("one agent, shared profile", () => {
     expect(agentInstructions("he")).toContain(
       "Ordinary chat never starts onboarding questions"
     );
-    expect(agentInstructions("he")).toContain("updateUserProfile");
-    expect(agentInstructions("he", "111")).toContain("<onboarding_interface>");
-    expect(agentInstructions("he", "111")).not.toContain(
-      "never ask about the user"
+    expect(agentInstructions("he", "111")).toContain("<onboarding_task>");
+    expect(
+      agentInstructions("he", "111").startsWith(agentInstructions("he"))
+    ).toBeTruthy();
+    expect(agentInstructions("he", "111")).toContain(
+      "explicitly asked to get acquainted"
     );
     expect(agentInstructions("he", "111")).toContain("<approvals>");
   });
@@ -189,9 +190,7 @@ describe("one agent, shared profile", () => {
     expect(port.update.mock.lastCall?.[0].extraction).toMatchObject({
       facts: [{ field: null, statement: "רוצה להרחיב את העסק" }],
     });
-    expect(agentInstructions("he", "111")).toContain(
-      "Needs and goals are optional"
-    );
+    expect(agentInstructions("he", "111")).toContain("require optional goals");
   });
 
   it("rejects writes without a new source message and writes for another business", async () => {
@@ -301,54 +300,31 @@ describe("onboarding interface admin boundary", () => {
   });
 });
 
-describe("server-bound onboarding evidence", () => {
-  it("uses the exact current source without model-supplied punctuation", async () => {
-    const source = "העסק שלי כבר פעיל ואני עובד מהבית.";
-    const ctx = context(source + " יש לי גם עובדים.");
-    port.update.mockResolvedValue(snapshot);
-    await updateCurrentUserProfileTool.execute?.(
+describe("shared profile evidence and surface", () => {
+  it("keeps the source server-bound while using ordinary quote evidence", async () => {
+    const source = "אני נגר עצמאי ועובד מהבית.";
+    await updateUserProfileTool.execute?.(
       {
         ...update,
         facts: [
           {
-            field: "business_stage",
+            field: "activity",
             scope: "business",
-            statement: "העסק פעיל",
-            value: "פעיל",
+            statement: "נגר עצמאי",
+            value: "נגרות",
             state: "known",
             change: "add",
             precision: "unknown",
-            evidence: ["source-0"],
+            evidence: ["נגר עצמאי"],
           },
         ],
       },
-      { context: ctx, toolCallId: "reference", messages: [] }
+      { context: context(source), toolCallId: "shared-quote", messages: [] }
     );
-    expect(port.update.mock.lastCall?.[0].extraction).toMatchObject({
-      facts: [{ evidence: [source] }],
+    expect(port.update.mock.lastCall?.[0]).toMatchObject({
+      message: source,
+      extraction: { facts: [{ evidence: ["נגר עצמאי"] }] },
     });
-  });
-  it("rejects arbitrary source references and cannot borrow an earlier message", async () => {
-    await expect(
-      updateCurrentUserProfileTool.execute?.(
-        {
-          ...update,
-          facts: [
-            {
-              field: null,
-              scope: "person",
-              statement: "פרט",
-              value: null,
-              state: "known",
-              change: "add",
-              precision: "unknown",
-              evidence: ["old-message"],
-            },
-          ],
-        } as never,
-        { context: context("מקור נוכחי"), toolCallId: "invalid", messages: [] }
-      )
-    ).rejects.toThrow("INVALID_SOURCE_REFERENCE");
   });
   it("returns the already authorized snapshot and rejects a foreign one", async () => {
     const domain = {

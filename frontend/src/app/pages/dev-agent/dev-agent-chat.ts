@@ -189,7 +189,6 @@ export const createDevAgentChat = (options: {
           conversation: { name: null, pinned: false },
           locale: options.locale,
           ...(options.onboarding && { onboarding: options.onboarding }),
-          ...(options.onboarding && body?.['onboardingAnswer'] && {onboardingAnswer:body['onboardingAnswer']}),
           ...(body?.['origin'] === 'follow-up' && { origin: 'follow-up' }),
         },
       }),

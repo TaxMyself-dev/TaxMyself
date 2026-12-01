@@ -143,7 +143,6 @@ interface AgentChatAnswerRun {
   readonly requestStartedAt?: number;
   readonly profileContext?: string;
   readonly onboardingBusiness?: string;
-  readonly onboardingChoiceApplied?: boolean;
   readonly request: Request;
   readonly supabase: UserSupabaseClient;
   readonly body: AgentChatRequest;
@@ -218,15 +217,13 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
     // Runs the answer inside its Langfuse trace; finishTrace records its text.
     const runAgentChatAnswer = async (finishTrace: (output: string) => void) =>
       await streamAgentChatTurn({
-        onboardingBusiness: run.onboardingBusiness,
         profileContext: run.profileContext,
         onFirstText: () => timing.emit("first_text"),
         agent: createAppAgent({
           onboardingBusiness: run.onboardingBusiness,
-          onboardingChoiceApplied: run.onboardingChoiceApplied,
           profileMemory: currentAgentDomain()?.profile,
           profileMessage:
-            !run.onboardingChoiceApplied && body.message.role === "user"
+            body.message.role === "user"
               ? agentChatSentText(body.message.parts)
               : undefined,
           conversationId: body.id,

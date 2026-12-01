@@ -181,11 +181,11 @@ describe("shared chat completion outcome", () => {
   });
 });
 
-describe('onboarding quick-answer transport',()=>{
-  it('forwards choice metadata only for the dedicated onboarding surface',async()=>{
+describe('onboarding standard-message transport',()=>{
+  it('keeps interface binding but never forwards the retired questionnaire metadata',async()=>{
     const fetch=spyOn(window,'fetch').and.callFake(async(_url,init)=>{
       const body=JSON.parse(String(init?.body));
-      expect(body.onboardingAnswer).toEqual({field:'business_stage',choice:'פעיל',version:{person:1,business:2}});
+      expect(body.onboardingAnswer).toBeUndefined();
       expect(body.onboarding).toEqual({businessNumber:'111'});
       return new Response('data: {"type":"start","messageId":"answer"}\n\ndata: {"type":"finish"}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream','x-vercel-ai-ui-message-stream':'v1'}});
     });

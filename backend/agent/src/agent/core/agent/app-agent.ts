@@ -15,8 +15,6 @@ import { noAgentChatPageData } from "@/agent/core/tool-runtime/agent-chat-page-d
 import type { AgentChatPageData } from "@/agent/core/tool-runtime/agent-chat-page-data-port";
 import { prepareClassificationApprovalStep } from "@/agent/tools/books/classification-orchestration";
 import { repairAgentPlanInput } from "@/agent/tools/conversation/agent-plan-tool";
-import { updateCurrentUserProfileTool } from "@/agent/tools/profile/agent-profile-tools";
-import { onboardingSavedReply } from "@/agent/tools/profile/onboarding-saved-reply";
 import type { AgentChatTurnOrigin } from "@/lib/agent-chat/conversation/agent-chat-messages";
 import type { AppLocale } from "@/lib/i18n/app-intl-locale";
 import type { UserSettings } from "@/lib/settings/user-settings/user-settings-schema";
@@ -51,7 +49,6 @@ import { agentInstructions } from "./agent-instructions";
 // in the user context (agent-user-context.ts), part of the messages.
 interface AppAgentRequest {
   onboardingBusiness?: string;
-  onboardingChoiceApplied?: boolean;
   profileMessage?: string;
   profileMemory?: UserProfileMemory;
   conversationId: string;
@@ -242,11 +239,7 @@ export const createAppAgent = (request: AppAgentRequest) => {
   // The tools as they run (failures explained, changes and approvals
   // queued); the agent gets them with the rare ones deferred.
   const runnableTools = queueExclusiveAgentTools(
-    addAgentToolErrorNextSteps(
-      request.onboardingBusiness === undefined
-        ? appAgentTools
-        : { ...appAgentTools, updateUserProfile: updateCurrentUserProfileTool }
-    )
+    addAgentToolErrorNextSteps(appAgentTools)
   );
 
   const agentProviderOptions = {
@@ -297,11 +290,7 @@ export const createAppAgent = (request: AppAgentRequest) => {
         ].includes(name))
   );
 
-  const firstStepTools = offeredTools.filter(
-    (name) =>
-      name !== "updatePlan" &&
-      (!request.onboardingChoiceApplied || name !== "updateUserProfile")
-  );
+  const firstStepTools = offeredTools.filter((name) => name !== "updatePlan");
 
   // A new steer supersedes earlier prepared classification proposals. Only
   // preparations made after it may force a card in this answer.
@@ -380,9 +369,24 @@ export const createAppAgent = (request: AppAgentRequest) => {
           ),
     stopWhen: [
       isStepCount(agentMaxSteps),
-      ({ steps }) =>
-        request.onboardingBusiness !== undefined &&
-        onboardingSavedReply(steps.at(-1)) !== undefined,
+      // A conversational answer followed by a successful profile receipt is
+      // complete on either surface. Failures still enter the ordinary repair loop.
+      ({ steps }) => {
+        const last = steps.at(-1);
+
+        return (
+          Boolean(last?.text.trim()) &&
+          Boolean(last?.toolResults.length) &&
+          Boolean(
+            last?.toolResults.every(
+              (result) =>
+                result.toolName === "updateUserProfile" &&
+                Predicate.isObjectKeyword(result.output) &&
+                "profileOperation" in result.output
+            )
+          )
+        );
+      },
     ],
     // Adaptive reasoning: each turn starts at agentBaseReasoningEffort and
     // rises with the work through message-level effort updates, which need

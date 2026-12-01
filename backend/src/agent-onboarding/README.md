@@ -32,7 +32,7 @@ personal profile. Ordinary accounting tools retain their existing permissions.
 Users tell their story freely and can request guidance in text. The same model
 interprets short answers from the actual transcript. It asks missing basic fields
 one at a time, accepts unknown/deferral, and answers profile-recall questions.
-There are no guidance/skip buttons or repeated textarea placeholders. Enter sends,
+There are no preset field-answer buttons or separate guided-question controller. A skip control sends ordinary text referring to the actual last question. Enter sends,
 Shift+Enter inserts a newline. Finishing sends an ordinary request in the same
 conversation; its answer becomes the narrative summary. The UI keeps grouped
 basic fields and the existing system buttons/dialogs. It does not recap after
@@ -163,3 +163,22 @@ first text, tool execution, token usage and final persistence. They contain no
 profile content or user identifiers. The measurement script supports --populated
 with --scenario=guidance|mixed|recall|share, guarded to synthetic keepintax-dev data.
 It measures the authenticated server boundary, not browser/Firebase latency.
+
+## Shared main-chat popup (2026-12-02)
+
+The popup now hosts the actual DevAgentPage component with separate owned-business
+conversation storage. The page shell owns only business selection, explicit finish,
+summary editing/approval and memory management. Messages, composer, voice, stop,
+questions, error recovery and history loading use the ordinary chat component.
+Saved notices require successful versioned profile tool receipts; error payloads
+never count as saved. The old INTRO_STEPS questionnaire and quick-choice metadata
+path are retired. No schema/data migration or user reset is required.
+
+The agent keeps its ordinary instructions, profile tool schema and stream/stop
+loop. A short explicit task permits useful acquaintance questions and preserves
+profile-only permissions. No reply is generated inside a mutation or held for
+a custom saved-reply step. Successful old profile tool wire records are pruned
+only from model input; the stored transcript and canonical history stay intact.
+Comparison uses real HTTP/model/dev-DB requests with isolated synthetic owners
+and the user's reported message sequence, alternating mode order by turn. It
+excludes browser/Firebase latency and does not mutate the real user's profile.

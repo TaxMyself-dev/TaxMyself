@@ -5,7 +5,6 @@ import { toStandardSchema } from "../../../../backend/shared/schema/standard-sch
 import type { AgentToolContext } from "../../core/tool-runtime/agent-tool-context";
 import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-context";
 import { agentToolCallKey } from "../../core/tool-runtime/agent-tool-idempotency";
-import { currentProfileSources } from "./agent-profile-surface";
 import { profileModelView } from "./profile-model-context";
 
 const nullableText = Schema.NullOr(Schema.String);
@@ -150,77 +149,6 @@ export const updateUserProfileTool = tool({
       profileOperation: input.intent,
       changedFields: [...new Set(input.facts.map((entry) => entry.field))],
       changedFactCount: input.facts.length,
-    };
-  },
-});
-
-/** Onboarding uses a server-owned source reference; the model never rewrites quotations. */
-export const updateCurrentUserProfileTool = tool({
-  contextSchema: agentToolContextSchema,
-  description:
-    updateUserProfileTool.description +
-    " For evidence, select source IDs from currentMessageSources in the server profile context. The server binds each ID to its exact current-message segment; never supply rewritten quotations. For a straightforward share/defer with only new facts, include reply: your brief natural response and next useful question, written for AFTER this update succeeds. It is shown only after the server commits. Do not write a separate text response. For corrections, transitions, deletion, ambiguity or any need to inspect the resulting profile, omit reply and continue normally.",
-  inputSchema: toStandardSchema(
-    Schema.Struct({
-      businessNumber: Schema.String,
-      version: Schema.Struct({ person: Schema.Int, business: Schema.Int }),
-      intent: Schema.Literals(["share", "defer", "forget_facts", "forget_all"]),
-      facts: Schema.Array(
-        Schema.Struct({
-          ...fact.fields,
-          evidence: Schema.Array(
-            Schema.String.check(Schema.isPattern(/^source-\d+$/u))
-          ).check(Schema.isMinLength(1), Schema.isMaxLength(10)),
-        })
-      ).check(Schema.isMaxLength(30)),
-      reply: Schema.optionalKey(
-        Schema.NullOr(
-          Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1200))
-        )
-      ),
-      forgetIds: Schema.optionalKey(
-        Schema.Array(Schema.String).check(Schema.isMaxLength(50))
-      ),
-    })
-  ),
-  execute: async (input, options) => {
-    const message = options.context.profileMessage;
-    if (!message?.trim()) throw new Error("AGENT_PROFILE_NO_SOURCE");
-    const sources = new Map(
-      currentProfileSources(message).map((source) => [source.id, source.text])
-    );
-    const resolve = (id: string) => {
-      const quote = sources.get(id);
-      if (!quote) throw new Error("AGENT_PROFILE_INVALID_SOURCE_REFERENCE");
-      return quote;
-    };
-    const result = await updateUserProfileTool.execute!(
-      {
-        ...input,
-        facts: input.facts.map((entry) => ({
-          ...entry,
-          evidence: entry.evidence.map(resolve),
-        })),
-      },
-      options
-    );
-    if (Symbol.asyncIterator in result)
-      throw new Error("AGENT_PROFILE_UNEXPECTED_STREAM");
-    const canReply =
-      (input.intent === "share" || input.intent === "defer") &&
-      input.facts.length > 0 &&
-      !input.forgetIds?.length &&
-      input.facts.every(
-        (entry) =>
-          entry.change === "add" &&
-          !entry.replaces &&
-          !entry.invalidates?.length
-      );
-    return {
-      ...result,
-      ...(canReply && input.reply?.trim()
-        ? { onboardingReply: input.reply.trim() }
-        : {}),
     };
   },
 });

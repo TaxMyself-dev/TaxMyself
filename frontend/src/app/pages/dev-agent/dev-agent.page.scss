@@ -314,3 +314,14 @@ pre {
 .voice-discard { color: #b91c1c; }
 .recording-dot { width: 9px; height: 9px; background: #dc2626; border-radius: 50%; }
 .voice-error { color: #991b1b; padding: 8px 0; font-size: 14px; }
+
+// The popup hosts this same chat; only its surrounding chrome is compact.
+.dev-agent.embedded {
+  max-width: none; padding: 0; background: white; color: #25575d;
+  .role, .tool, .reasoning, .data, .status { display: none; }
+  .messages { padding: 12px 16px; }
+  .composer { margin: 0 12px; }
+  .voice-start { background: #e8ff63; }
+  .profile-save { font-size: 12px; color: #647875; }
+  .profile-save.failure { color: #b42318; }
+}
