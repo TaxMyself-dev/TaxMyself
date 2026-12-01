@@ -140,3 +140,37 @@ passed16/16 in3files (agent-chat-response, profile-turn-timing, onboarding-saved
 and the bundle rebuilt successfully after this numeric-observability fix.
 JS structural typecheck was also rerun successfully before this final boolean-only
 timing change. Local Markdown link check verified8 links in the three changed docs.
+
+## Authorized local main integration — 2026-12-01
+
+Elazar explicitly requested local main integration to test onboarding again.
+No GitHub push is authorized. Main initially c7415140, then b265c1f3 added only
+another task's completion documentation. Candidate b785a952 merges both into
+codex/profile-memory without conflicts. Dependency manifests/locks unchanged;
+main's intervening document-AI/cost changes are outside onboarding source files.
+
+Pre-integration effective configuration checked with:
+node frontend/scripts/start-local.js --print-config
+node backend/scripts/start-watch.js --print-config
+Frontend4200, backend3000, API http://localhost:3000/, synchronize=false.
+No main worktree port override and no process PORT override; backend/.env PORT3000.
+No running development server was found using the feature worktree.
+
+Combined-tree verification (same source, later merge was documentation only):
+- Agent Vitest --project unit --maxWorkers=1: 8files/65tests passed; selected
+  profile projection/tools/saved reply/timing/context/HTTP/prompt/harness checks.
+- JavaScript TypeScript structural check --noEmit passed. Previously documented
+  native compiler/typed-lint execution limitations remain, not claimed passing.
+- Nest focused onboarding service/summary/choice suites: 3suites/32tests passed.
+- Angular onboarding popup/page ChromeHeadless:23 SUCCESS; shutdown warned that
+  headless Chrome did not exit within its kill grace period; tests completed.
+- Angular production build passed, hash e2875c7acffccecd, 244026ms; existing
+  bundle/style/CommonJS/unused-import warnings remain.
+- Guarded schema --check: keepintax-dev, six tables present, expected SQL hash.
+  No migration writes or real-model calls repeated for integration. Reused prior
+  real-DB22/22 evidence because all store/migration inputs are unchanged.
+
+Private cleanup backup: C:\Users\user\Keepintax-private-backups\profile-memory-20261201-233826.
+Includes backend/.env, ignored local evidence/configuration and inlang local
+state. Hash verification and worktree removal will finish after all builds exit.
+Branch/commits are retained. Main server/agent bundles will rebuild after FF.
