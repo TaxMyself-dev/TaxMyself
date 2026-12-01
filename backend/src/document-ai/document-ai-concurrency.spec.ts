@@ -287,3 +287,120 @@ describe('four global AI slots with unchanged paid-call protections', () => {
     expect(executor.completeQueuedAnalysis).toHaveBeenCalledTimes(4);
   });
 });
+
+describe('coalesced wakes preserve distributed fair admission', () => {
+  it('rotates clients through real store/worker claims and never analyzes twice under duplicate concurrent wakes', async () => {
+    process.env.DOCUMENT_AI_DISPATCH_MODE = 'tasks';
+    process.env.DOCUMENT_AI_MAX_CONCURRENCY = '2';
+    const d = database();
+    d.rows.forEach((r, i) => {
+      r.owner =
+        i < 10
+          ? 'a-large-import'
+          : i === 10
+          ? 'b-one-document'
+          : 'c-one-document';
+      r.business = 'business';
+    });
+    const prepared: string[] = [];
+    const provider: any = {
+      id: 'anthropic',
+      analyze: jest.fn(async () => ({
+        invoices: [],
+        rawResponse: 'synthetic',
+        usage: { input: 10, output: 1 },
+      })),
+    };
+    const executor: any = {
+      prepareQueuedAnalysis: jest.fn(async (job) => {
+        prepared.push(job.owner);
+        return { estimatedInput: 100, estimatedOutput: 10 };
+      }),
+      completeQueuedAnalysis: jest.fn().mockResolvedValue({ saved: true }),
+    };
+    const workers = [0, 1].map(() => {
+      const store = new DocumentAiStore(d.db);
+      jest.spyOn(store, 'recoverExpired').mockResolvedValue(undefined);
+      jest.spyOn(store, 'unreportedGmailFailures').mockResolvedValue([]);
+      return new DocumentAiWorker(store, executor, [provider]);
+    });
+    const responses = await Promise.all(
+      Array.from({ length: 8 }, (_, i) =>
+        workers[i % 2].wake(new AbortController().signal),
+      ),
+    );
+    expect(
+      responses.every((r) => ['completed', 'busy'].includes(r.status)),
+    ).toBe(true);
+    expect(prepared.slice(0, 3)).toEqual([
+      'a-large-import',
+      'b-one-document',
+      'c-one-document',
+    ]);
+    expect(prepared).toHaveLength(12);
+    expect(provider.analyze).toHaveBeenCalledTimes(12);
+    expect(executor.completeQueuedAnalysis).toHaveBeenCalledTimes(12);
+    expect(
+      d.rows.every((r) => r.state === 'COMPLETED' && r.attempts === 1),
+    ).toBe(true);
+    const replay = await Promise.all(
+      workers.map((w) => w.wake(new AbortController().signal)),
+    );
+    expect(
+      replay.every((r) => r.status === 'completed' && r.admitted === 0),
+    ).toBe(true);
+    expect(provider.analyze).toHaveBeenCalledTimes(12);
+    await Promise.all(workers.map((w) => w.drain()));
+  });
+  it('persists interactive/background 3:1 fairness across different store instances', async () => {
+    const d = database();
+    d.rows.forEach((r, i) => {
+      r.owner = i < 9 ? 'interactive-client' : 'background-client';
+      r.business = 'business';
+      r.interactive = i < 9 ? 1 : 0;
+    });
+    const stores = [new DocumentAiStore(d.db), new DocumentAiStore(d.db)];
+    const lanes: number[] = [];
+    for (let n = 0; n < 8; n++) {
+      const store = stores[n % 2];
+      const job = await store.claimNext(capacityProfile());
+      expect(job).not.toBeNull();
+      lanes.push(job.interactive);
+      await store.patch(job, {
+        state: 'COMPLETED',
+        lease_token: null,
+        lease_expires_at: null,
+      });
+    }
+    expect(lanes).toEqual([1, 1, 1, 0, 1, 1, 1, 0]);
+  });
+  it('lets one client fill spare slots and gives a newly arriving client the next free admission', async () => {
+    const d = database();
+    d.rows.forEach((r) => {
+      r.owner = 'a-large-import';
+      r.business = 'business';
+    });
+    const first = new DocumentAiStore(d.db),
+      second = new DocumentAiStore(d.db);
+    const jobs = await Promise.all(
+      Array.from({ length: 4 }, () => first.claimNext(capacityProfile())),
+    );
+    expect(jobs.every(Boolean)).toBe(true);
+    d.rows.push({
+      ...d.rows[8],
+      id: 'new-client',
+      sequence: 99,
+      owner: 'b-new-client',
+    });
+    expect(await second.claimNext(capacityProfile())).toBeNull();
+    await first.patch(jobs[0], {
+      state: 'COMPLETED',
+      lease_token: null,
+      lease_expires_at: null,
+    });
+    expect((await second.claimNext(capacityProfile())).owner).toBe(
+      'b-new-client',
+    );
+    expect(d.active()).toHaveLength(4);
+  });
+});

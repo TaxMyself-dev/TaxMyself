@@ -93,34 +93,23 @@ export class DocumentAiStore {
   }
   async repairTasks(): Promise<{ enqueued: number; failed: number }> {
     const scope = emailAnalysisScope(this.emailWorker);
-    const until = Date.now() + 45000;
-    let enqueued = 0,
-      failed = 0;
-    // updated_at is a recovery admission cursor, never an assertion of task delivery.
+    // The database is the durable queue. Repair publishes one coalesced wake,
+    // never another delivery for each waiting document or a timestamp cursor.
     const jobs = await this.query(
-      `SELECT * FROM document_processing_jobs WHERE
+      `SELECT id FROM document_processing_jobs WHERE
       ((state='READY' AND attempt_id IS NULL) OR (state='RESULT_SAVED' AND completion_attempts<5))
       AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))
       AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3))
-      AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(3))
-      AND updated_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 1 MINUTE)` +
+      AND (expires_at IS NULL OR expires_at>UTC_TIMESTAMP(3))` +
         scope.sql +
-        ' ORDER BY updated_at,sequence LIMIT 100',
+        ' LIMIT 1',
       scope.params,
     );
-    for (const job of jobs) {
-      if (Date.now() >= until) break;
-      const ok = await this.dispatch(
-        job.id,
-        true,
-        'repair-' + Math.floor(Date.now() / 60000),
-      );
-      if (ok) enqueued++;
-      else failed++;
-      await this.query(
-        'UPDATE document_processing_jobs SET updated_at=UTC_TIMESTAMP(3) WHERE id=? AND state=? AND attempts=? AND completion_attempts=?',
-        [job.id, job.state, job.attempts, job.completion_attempts],
-      );
+    let enqueued = 0,
+      failed = 0;
+    if (jobs.length) {
+      if (await this.tasks.enqueueWake(new Date(), true)) enqueued = 1;
+      else failed = 1;
     }
     const [attention] = await this.query(
       "SELECT COUNT(*) AS unknownCount FROM document_processing_jobs WHERE state='UNKNOWN'" +

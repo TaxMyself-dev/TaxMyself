@@ -21,7 +21,7 @@ docs/features/email-worker-scope.md.
 
 ## Cloud Tasks mode
 
-DOCUMENT_AI_DISPATCH_MODE=tasks reuses this store and worker for ID/generation delivery. Follow docs/features/document-ai-cloud-tasks.md. Enqueue only after commit, including manual retry and upload bind. Manual counter resets must rotate context_json.taskEpoch. Old rounds are enqueue-only repair; document cron wrappers must stay suppressed. Generic retry never rearms unresolved paid work; UNKNOWN_OUTCOME requires investigation. Preserve the global admission lock, quota/fairness and saved-result completion.
+DOCUMENT_AI_DISPATCH_MODE=tasks uses data-free coalesced wakes and request-bound fair DB rounds. At most one new wake name per minute/provider profile/email scope is shared across producers and repair; do not reintroduce per-job repair names or HTTP 503 for normal admission contention. Legacy ID/generation bodies remain supported with generation fencing for rollout. See the scheduling correction in docs/features/document-ai-cloud-tasks.md. Follow docs/features/document-ai-cloud-tasks.md. Enqueue only after commit, including manual retry and upload bind. Manual counter resets must rotate context_json.taskEpoch. Old rounds are enqueue-only repair; document cron wrappers must stay suppressed. Generic retry never rearms unresolved paid work; UNKNOWN_OUTCOME requires investigation. Preserve the global admission lock, quota/fairness and saved-result completion.
 
 ## Exact Drive identity during repair
 

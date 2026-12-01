@@ -1,6 +1,8 @@
 import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { createHash } from 'crypto';
+import { capacityProfile } from './document-ai.capacity';
+import { emailWorkerScope } from '../email-intake/email-worker-scope';
 import {
   GoogleHttpTaskTransport,
   GoogleTaskTransport,
@@ -118,6 +120,19 @@ export class DocumentAiTasks {
     repairGeneration = '',
   ): Promise<boolean> {
     if (!this.enabled()) return false;
+    if (
+      !/^[a-f0-9-]{36}$/.test(id) ||
+      !/^(READY|RESULT_SAVED):\d+:\d+(?::[a-f0-9-]{36})?$/.test(generation)
+    )
+      return false;
+    // Legacy callers may supply a per-job repair suffix; it must not split wakes.
+    void repairGeneration;
+    return this.enqueueWake(due, background);
+  }
+
+  /** One queue-wide wake per minute, shared by producers and every repair replica. */
+  async enqueueWake(due: Date, background = false): Promise<boolean> {
+    if (!this.enabled()) return false;
     // Foreground issuance stays fast; retry/repair requests can tolerate a slow task API.
     const timeoutMs = background
       ? DOCUMENT_AI_BACKGROUND_ENQUEUE_TIMEOUT_MS
@@ -125,27 +140,32 @@ export class DocumentAiTasks {
     const abort = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
     try {
-      if (
-        !/^[a-f0-9-]{36}$/.test(id) ||
-        !/^(READY|RESULT_SAVED):\d+:\d+(?::[a-f0-9-]{36})?$/.test(generation) ||
-        !Number.isFinite(due.getTime())
-      )
-        throw Error('INVALID_ANALYSIS_ID');
+      if (!Number.isFinite(due.getTime())) throw Error('INVALID_ANALYSIS_ID');
       const config = this.configuration();
+      const profile = capacityProfile();
+      const scheduledAt = Math.max(Date.now(), due.getTime());
+      const bucket = Math.floor(scheduledAt / 60000);
       const name = createHash('sha256')
-        .update(`${id}:${generation}:${repairGeneration}`)
+        .update(
+          JSON.stringify([
+            'wake-v1',
+            profile.key,
+            profile.provider,
+            profile.model,
+            emailWorkerScope(),
+            bucket,
+          ]),
+        )
         .digest('hex');
       const task = {
         name: `${config.parent}/tasks/document-ai-${name}`,
-        scheduleTime: new Date(
-          Math.max(Date.now(), due.getTime()),
-        ).toISOString(),
+        scheduleTime: new Date(scheduledAt).toISOString(),
         dispatchDeadline: '240s',
         httpRequest: {
           httpMethod: 'POST',
           url: config.target,
           headers: { 'Content-Type': 'application/json' },
-          body: Buffer.from(JSON.stringify({ id, generation })).toString(
+          body: Buffer.from(JSON.stringify({ kind: 'dispatch' })).toString(
             'base64',
           ),
           oidcToken: {
@@ -174,7 +194,7 @@ export class DocumentAiTasks {
       )
         return true;
       this.logger.warn(
-        JSON.stringify({ event: 'document_ai_enqueue_failed', jobId: id }),
+        JSON.stringify({ event: 'document_ai_wake_enqueue_failed' }),
       );
       return false;
     } finally {

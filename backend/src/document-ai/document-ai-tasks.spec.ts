@@ -59,20 +59,20 @@ const row = (values: any = {}) => ({
 function transport() {
   return {
     create: jest.fn().mockResolvedValue(undefined),
-    verify: jest
-      .fn()
-      .mockResolvedValue({
-        aud: 'https://worker.test',
-        email: process.env.DOCUMENT_AI_TASKS_SERVICE_ACCOUNT,
-        sub: process.env.DOCUMENT_AI_TASKS_SERVICE_ACCOUNT_SUB,
-        email_verified: true,
-        iss: 'https://accounts.google.com',
-        exp: Date.now() / 1000 + 60,
-      }),
+    verify: jest.fn().mockResolvedValue({
+      aud: 'https://worker.test',
+      email: process.env.DOCUMENT_AI_TASKS_SERVICE_ACCOUNT,
+      sub: process.env.DOCUMENT_AI_TASKS_SERVICE_ACCOUNT_SUB,
+      email_verified: true,
+      iss: 'https://accounts.google.com',
+      exp: Date.now() / 1000 + 60,
+    }),
   };
 }
 describe('AI task wire and identity (no network)', () => {
-  it('sends only id/generation and separates recovery names from original task names', async () => {
+  it('coalesces producers and repair into one data-free wake per minute', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-01T10:00:05Z'));
     const t = transport(),
       s = new DocumentAiTasks({ options: { database: 'mock-db' } } as any, t);
     expect(await s.enqueue(id, new Date(), 'READY:0:0')).toBe(true);
@@ -83,14 +83,19 @@ describe('AI task wire and identity (no network)', () => {
       b: any = t.create.mock.calls[1][1];
     expect(
       JSON.parse(Buffer.from(a.httpRequest.body, 'base64').toString()),
-    ).toEqual({ id, generation: 'READY:0:0' });
-    expect(a.name).not.toEqual(b.name);
+    ).toEqual({ kind: 'dispatch' });
+    expect(a.name).toEqual(b.name);
     expect(a.dispatchDeadline).toBe('240s');
   });
   it('bounds stalled enqueue and aborts it without throwing to producer', async () => {
     jest.useFakeTimers();
     const t = transport();
-    t.create.mockImplementation(() => new Promise(() => {}));
+    t.create.mockImplementation(
+      () =>
+        new Promise(() => {
+          /* Deliberately stalled transport. */
+        }),
+    );
     const s = new DocumentAiTasks(
         { options: { database: 'mock-db' } } as any,
         t,
@@ -214,21 +219,20 @@ describe('committed work and repair boundaries', () => {
     } as any);
     expect(tasks.enqueue).not.toHaveBeenCalled();
   });
-  it('repairs due abandoned jobs with fresh names and fair bounded scan', async () => {
+  it('repairs due abandoned jobs with one wake and no timestamp rewrites', async () => {
     const query = jest.fn(async (sql: string) =>
       sql.startsWith('SELECT') ? [row()] : { affectedRows: 1 },
     );
     const tasks: any = {
       enabled: () => true,
-      enqueue: jest.fn().mockResolvedValue(true),
+      enqueueWake: jest.fn().mockResolvedValue(true),
     };
     expect(
       await new DocumentAiStore({ query } as any, tasks).repairTasks(),
     ).toEqual({ enqueued: 1, failed: 0 });
-    expect(tasks.enqueue.mock.calls[0][4]).toMatch(/^repair-/);
-    expect(query.mock.calls[0][0]).toContain(
-      'ORDER BY updated_at,sequence LIMIT 100',
-    );
+    expect(tasks.enqueueWake).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.every((c) => c[0].startsWith('SELECT'))).toBe(true);
+    expect(query.mock.calls[0][0]).toContain('LIMIT 1');
     expect(query.mock.calls[0][0]).toContain('next_at<=UTC_TIMESTAMP(3)');
   });
 });
@@ -275,11 +279,11 @@ describe('focused worker delivery', () => {
     expect(store.claimNext).not.toHaveBeenCalled();
     expect(store.dispatch).toHaveBeenCalled();
   });
-  it('retries admission contention instead of processing a different ID', async () => {
+  it('acknowledges legacy admission contention without HTTP 503', async () => {
     const { w, store } = subject(row());
     await expect(
       w.task(id, 'READY:0:0', new AbortController().signal),
-    ).rejects.toThrow('admission deferred');
+    ).resolves.toEqual({ status: 'waiting' });
     expect(store.claimNext).toHaveBeenCalledWith(expect.anything(), {
       id,
       generation: 'READY:0:0',
@@ -418,7 +422,147 @@ describe('targeted claim concurrency and generation fences', () => {
   });
 });
 
-it('manual retry epoch invalidates tasks even when application counters are reset',()=>{
- const previous=row(),current=row({context_json:{taskEpoch:'22222222-2222-4222-8222-222222222222'}});
- expect(taskGeneration(previous)).toBe('READY:0:0');expect(taskGeneration(current)).not.toBe(taskGeneration(previous));
+it('manual retry epoch invalidates tasks even when application counters are reset', () => {
+  const previous = row(),
+    current = row({
+      context_json: { taskEpoch: '22222222-2222-4222-8222-222222222222' },
+    });
+  expect(taskGeneration(previous)).toBe('READY:0:0');
+  expect(taskGeneration(current)).not.toBe(taskGeneration(previous));
+});
+
+describe('bounded queue wake regression', () => {
+  it('thousands of producer/repair requests use one task name; next minute recovers acknowledged/exhausted wakes', async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date('2026-12-01T10:00:05Z'));
+    const names = new Set<string>();
+    const t = transport();
+    t.create.mockImplementation(async (_parent, task) => {
+      if (names.has(task.name))
+        throw {
+          response: {
+            status: 409,
+            data: { error: { status: 'ALREADY_EXISTS' } },
+          },
+        };
+      names.add(task.name);
+    });
+    const tasks = new DocumentAiTasks(
+      { options: { database: 'mock-db' } } as any,
+      t,
+    );
+    for (let n = 0; n < 2500; n++) {
+      const jobId =
+        n.toString(16).padStart(8, '0') + '-1111-4111-8111-111111111111';
+      expect(
+        await tasks.enqueue(
+          jobId,
+          new Date(),
+          'READY:0:0',
+          true,
+          'repair-' + n,
+        ),
+      ).toBe(true);
+    }
+    expect(names.size).toBe(1);
+    jest.setSystemTime(new Date('2026-12-01T10:01:00Z'));
+    expect(await tasks.enqueueWake(new Date(), true)).toBe(true);
+    expect(names.size).toBe(2);
+  });
+  it('repair emits one notification regardless of backlog and never updates documents', async () => {
+    const tasks: any = {
+      enabled: () => true,
+      enqueueWake: jest.fn().mockResolvedValue(true),
+    };
+    const query = jest.fn(async (sql: string) =>
+      sql.includes('unknownCount') ? [{ unknownCount: 0 }] : [{ id }],
+    );
+    const store = new DocumentAiStore({ query } as any, tasks);
+    expect(await store.repairTasks()).toEqual({ enqueued: 1, failed: 0 });
+    expect(tasks.enqueueWake).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls.every((c) => c[0].startsWith('SELECT'))).toBe(true);
+    expect(query.mock.calls[0][0]).toContain('LIMIT 1');
+    query.mockResolvedValue([]);
+    expect(await store.repairTasks()).toEqual({ enqueued: 0, failed: 0 });
+    expect(tasks.enqueueWake).toHaveBeenCalledTimes(1);
+  });
+  function worker(jobs: any[] = []) {
+    const store: any = {
+      recoverExpired: jest.fn().mockResolvedValue(undefined),
+      unreportedGmailFailures: jest.fn().mockResolvedValue([]),
+      claimCompletion: jest.fn().mockResolvedValue(null),
+      claimNext: jest.fn(async () => jobs.shift() || null),
+    };
+    const w = new DocumentAiWorker(
+      store,
+      {} as any,
+      [{ id: 'anthropic' }] as any,
+    );
+    return { w, store };
+  }
+  it('fills slots and starts waiting work as soon as a slot frees, without targeting a delivered ID', async () => {
+    const jobs = [1, 2, 3].map((n) =>
+      row({ id: String(n), state: 'PREPARING' }),
+    );
+    const { w, store } = worker([...jobs]);
+    const releases: (() => void)[] = [];
+    let concurrent = 0,
+      maximum = 0;
+    const run = jest.spyOn(w, 'run').mockImplementation(async () => {
+      maximum = Math.max(maximum, ++concurrent);
+      await new Promise<void>((resolve) => releases.push(resolve));
+      concurrent--;
+    });
+    const pending = w.wake(new AbortController().signal);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(await w.wake(new AbortController().signal)).toEqual({
+      status: 'busy',
+      admitted: 0,
+    });
+    releases[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(maximum).toBe(2);
+    releases[1]();
+    releases[2]();
+    expect(await pending).toEqual({ status: 'completed', admitted: 3 });
+    expect(store.claimNext.mock.calls.every((c) => c.length === 1)).toBe(true);
+    await w.drain();
+  });
+  it('acknowledges no available capacity/work without 503 and retains genuine database failures', async () => {
+    const { w, store } = worker();
+    expect(await w.wake(new AbortController().signal)).toEqual({
+      status: 'completed',
+      admitted: 0,
+    });
+    store.claimNext.mockRejectedValue(Error('database unavailable'));
+    await expect(w.wake(new AbortController().signal)).rejects.toThrow(
+      'retained for recovery',
+    );
+  });
+  it('prioritizes saved completion and drains active work on request cancellation', async () => {
+    const { w, store } = worker();
+    store.claimCompletion.mockResolvedValueOnce(row({ state: 'COMPLETING' }));
+    let finish: () => void;
+    const run = jest
+      .spyOn(w, 'run')
+      .mockImplementation(
+        () => new Promise<void>((resolve) => (finish = resolve)),
+      );
+    const cancellation = new AbortController();
+    let done = false;
+    const pending = w.wake(cancellation.signal).then((value) => {
+      done = true;
+      return value;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(run).toHaveBeenCalledTimes(1);
+    cancellation.abort();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(done).toBe(false);
+    finish();
+    expect(await pending).toEqual({ status: 'cancelled', admitted: 1 });
+    await w.drain();
+  });
 });

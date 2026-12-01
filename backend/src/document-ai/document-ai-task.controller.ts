@@ -26,6 +26,8 @@ export class DocumentAiTaskController {
   ) {
     if (!(await this.tasks.verifyAuthorization(req.headers.authorization)))
       throw new UnauthorizedException();
+    if (body?.kind === 'dispatch' && Object.keys(body).join(',') === 'kind')
+      return this.execute(req, res, (signal) => this.worker.wake(signal));
     if (
       !body ||
       Object.keys(body).sort().join(',') !== 'generation,id' ||

@@ -5,6 +5,7 @@ const fixture = () => {
   const tasks: any = { verifyAuthorization: jest.fn().mockResolvedValue(true) },
     worker: any = {
       task: jest.fn().mockResolvedValue({ status: 'done' }),
+      wake: jest.fn().mockResolvedValue({ status: 'completed', admitted: 0 }),
       repair: jest.fn().mockResolvedValue({ enqueued: 0 }),
     };
   const req: any = Object.assign(new EventEmitter(), {
@@ -31,6 +32,8 @@ describe('AI task HTTP boundary (offline)', () => {
   it.each([
     { id, generation: 'READY:0:0', owner: 'untrusted' },
     { id: 1, generation: 'READY:0:0' },
+    { kind: 'dispatch', owner: 'untrusted' },
+    { kind: 'other' },
     { id, generation: 'IN_FLIGHT:0:0' },
     {},
   ])('rejects unsafe body %j', async (body) => {
@@ -58,6 +61,17 @@ describe('AI task HTTP boundary (offline)', () => {
     release();
     await work;
     expect(t.res.listenerCount('close')).toBe(0);
+  });
+  it('accepts only the data-free wake after task identity verification', async () => {
+    const t = fixture();
+    await t.c.task({ kind: 'dispatch' }, t.req, t.res);
+    expect(t.worker.wake).toHaveBeenCalledWith(expect.any(AbortSignal));
+    expect(t.worker.task).not.toHaveBeenCalled();
+    t.tasks.verifyAuthorization.mockResolvedValue(false);
+    await expect(t.c.task({ kind: 'dispatch' }, t.req, t.res)).rejects.toThrow(
+      'Unauthorized',
+    );
+    expect(t.worker.wake).toHaveBeenCalledTimes(1);
   });
   it('repair uses the recovery identity selector', async () => {
     const t = fixture();

@@ -1,5 +1,47 @@
 # Shared document AI: Cloud Tasks and Scheduler repair
 
+## Queue scheduling correction (2026-12-01)
+
+The database is the durable job queue. Cloud Tasks now sends a data-free
+`{kind:"dispatch"}` wake rather than one targeted task per job. Producers retain
+their existing commit-before-dispatch contract. All producers and repair replicas
+use the same deterministic wake name per minute, provider/model/capacity group and
+email worker scope. ALREADY_EXISTS coalesces both live deliveries and tombstones.
+There is at most one distinct new wake per minute per configured dispatcher group,
+independent of document count. Transport attempts can still return 409; they do
+not create additional tasks. A new minute gives recovery a fresh name even if the
+previous wake was acknowledged, exhausted retries or never reached the worker.
+
+Each authenticated wake reuses the request-bound round: claim saved completion
+first, then fair READY work, fill the configured free slots, and refill when a
+local job finishes for up to 60 seconds. Shared DB admission still enforces the
+global leased ceiling, tenant fairness and provider quotas across replicas. Empty,
+locally busy or globally full rounds acknowledge with HTTP 200, leaving jobs in
+the DB. No fairness mismatch is an HTTP failure. Real storage/configuration or
+worker errors still return 503 for bounded transport retries. Cancellation and
+shutdown await every active job and heartbeat; paid ambiguity remains UNKNOWN.
+
+Repair only checks whether eligible due work exists (LIMIT 1) and emits one wake.
+It never rewrites every waiting job's updated_at and never creates per-job repair
+names. The existing authenticated once-per-minute repair schedule is required:
+a producer arriving after a same-minute wake has completed may wait until the
+next repair minute. A future next_at is always rechecked by DB admission; a wake
+is a hint, never authorization to bypass a retry date or a generation fence.
+
+Legacy ID/generation task bodies remain accepted during rollout. Terminal, stale
+or leased deliveries remain no-ops. A current legacy task not selected by fair
+admission acknowledges as waiting rather than 503; repair wakes recover that DB
+work. Existing legacy queue entries are not purged or migrated by this change.
+Old /round remains repair-only in tasks mode, while /task accepts the data-free
+wake under the existing exact task identity. Recovery identity is unchanged.
+
+No schema, IAM, provider budgets or queue resource changes are required. Deploy
+all receiving revisions before publishing new-format wakes; an old revision
+rejects the new body. Rollback requires pausing delivery and repair and draining
+active requests before restoring old code. Retain DB state and unresolved paid
+attempts. The sections below retain rollout history and document the current delivery rules.
+
+
 Prepared on 2026-11-29 from clean local main
 `54aa084bc5dec2282e1663e12657b13a9bf770f1`, which contains the observed remote main
 `941379df2b7b3112ae32bb47acdd35bee15998d4`. Feature branch: `codex/document-ai-tasks`.
@@ -19,7 +61,7 @@ live schema check.
 | --- | --- |
 | Inbox discovery, manual upload and retained-content reuse | `DocumentsService` calls store enqueue; reservation and identity lookup now share a transaction; dispatch follows its commit |
 | Buffer document extraction, transaction linking, form fill | Existing upload reservation starts UPLOADING; claim/upload/hash verification precedes READY via `bindUpload`; dispatch follows the committed bind |
-| Gmail and Outlook attachments / supported linked PDFs | Shared email worker calls `queueEmailWork`; job and imported document AI_QUEUED transition share the caller's transaction; exact job ID dispatches after commit |
+| Gmail and Outlook attachments / supported linked PDFs | Shared email worker calls `queueEmailWork`; job and imported document AI_QUEUED transition share the caller's transaction; coalesced wake dispatches after commit |
 | Protected PDF | Existing password/inspection workflow remains; unlocking re-enters shared upload/email admission; no password bypass |
 | Upload recovery | Separate maintenance finds tagged upload and verifies hash, calls the same bindUpload and dispatch |
 | Re-link already analyzed transaction document | Saved result resumes completion, without AI; a durable taskEpoch UUID invalidates tasks from previous completion cycles |
@@ -45,11 +87,11 @@ interactive/bulk 3:1 fairness and tenant rotation. Request/input/output token
 reservations are unchanged. These are rate/token budgets, not a new currency spend
 cap. Every replica sharing a provider quota pool must use the same limit group.
 
-An ID task must be the job selected by existing fairness; it never processes a
-different ID to fill capacity. Contention returns 503 without a paid submission.
-The payload is only `{id,generation}`. Generation is state:attempts:completion_attempts with an optional durable taskEpoch UUID;
-claim rechecks it inside the admission transaction. Owner, business, source content,
-instructions and credentials are loaded from the DB, never from Cloud Tasks.
+Wake tasks contain only {kind:"dispatch"}. DB claims select eligible jobs using the
+existing fairness algorithm, independent of delivery order. Legacy ID/generation
+bodies retain their transactional generation checks; a legacy delivery that is
+not selected acknowledges without changing the durable job. Owner, business,
+source content, instructions and credentials always come from the DB.
 
 IN_FLIGHT and a unique attempt ID commit before calling the only production adapter,
 Anthropic Messages. The SDK timeout is 45s and maxRetries=0. Explicit 429 uses the
@@ -152,22 +194,19 @@ startup. `cron` (including unset) and `scheduler` remain supported local/legacy 
 task/repair endpoints fail closed outside tasks mode. Disabling tasks mode does not
 disable analysis: explicitly choose and run exactly one legacy mode if desired.
 
-Task processing awaits the full worker and pending heartbeat. Terminal/missing,
-old-generation and already leased work acknowledge as no-ops. Early delivery
-publishes a separately named scheduled continuation; DB UTC eligibility still
-controls claims. Safe application retry publishes the new persisted generation and
-next_at. Failed continuation enqueue returns 503; redelivery re-reads the DB.
-Admission contention returns 503. Cloud Tasks retries never directly authorize a
-paid retry. An enqueue 409 means accepted/coalesced, not delivered or completed.
+Task processing awaits the full worker and pending heartbeat. Wakes refill free
+slots for 60 seconds and drain before responding. Busy/full/empty admission is a
+successful acknowledgement, not 503. Real processing/storage/enqueue failures
+remain retryable. Legacy terminal, old-generation and leased deliveries are no-ops;
+early legacy delivery publishes a coalesced wake. All DB due dates still apply.
+An enqueue 409 means accepted/coalesced, never delivered or completed.
 
-Repair first runs bounded existing expired-lease transitions (100 rows per state),
-propagates up to ten source failures, then scans up to 100 due READY/RESULT_SAVED jobs
-at least one minute old. It starts enqueue work for at most 45s (one admitted
-3s enqueue/SQL can extend wall time). Oldest updated_at/sequence admission order and
-a conditional timestamp marker prevent permanently failed first rows from hiding
-others. Repair uses a fresh minute suffix, bypassing deleted/completed task-name
-retention. It covers commit/enqueue gaps, deleted/expired/exhausted tasks and crashes.
-It does not require or trust a Cloud Tasks listing as evidence of DB completion.
+Repair first runs bounded expired-lease transitions (100 rows per state) and
+propagates up to ten source failures, then checks for eligible due work with LIMIT
+1. If work exists it emits one queue-wide wake, shared with producers in the same
+minute. It never emits per-job recovery tasks or updates every job's timestamp.
+The next minute recovers commit/enqueue gaps, expired/exhausted wakes and crashes.
+No Cloud Tasks listing is trusted as proof of durable completion.
 
 Maintenance separately retains the existing 60s admission window, max ten upload
 recoveries and ten temporary cleanup candidates, full drain, exact ownership/hash/
@@ -180,7 +219,7 @@ enabled even when queue traffic appears healthy.
 | --- | --- | --- |
 | Global application + queue concurrency | DOCUMENT_AI_MAX_CONCURRENCY=4 | One shared DB ceiling including completion; queue uses the same configured value |
 | Cloud Tasks rate | 1/s | Conservative dispatch rate; application RPM/TPM gates paid traffic across instances |
-| Task retry | max attempts 8; min/max backoff 10/60s; doublings 3; max duration 600s | Bounded transport/admission retries; minute DB repair provides continued recovery |
+| Task retry | max attempts 8; min/max backoff 10/60s; doublings 3; max duration 600s | Bounded transport/failure retries; minute DB repair provides continued recovery |
 | Provider transport | 45s; SDK retries 0 | Ambiguous paid calls are quarantined |
 | Queue-related Drive transport | 30s, retries false | Existing cooperative cancellation |
 | Application request budget | 120s; minimum 55s remaining before paid admission | Reserve provider timeout plus persistence margin; slow preparation defers without AI |
@@ -346,8 +385,8 @@ document_ai_attention, document_ai_repair (enqueued/failed/UNKNOWN count).
 Alert on enqueue failures, sustained repair failures, 401/403, UNKNOWN count >0,
 stale leased jobs, due READY/RESULT_SAVED age and backlog growth. Use job ID to join
 provider request ID in protected DB diagnostics. Do not log raw responses, document
-bytes, prompts, tokens, secrets or user identity. Existing UNKNOWN holds may keep
-compatible jobs retrying admission; investigate rather than raising retries.
+bytes, prompts, tokens, secrets or user identity. Existing UNKNOWN holds keep compatible jobs pending without a paid retry;
+investigate rather than clearing the hold.
 
 Offline mocks cover rollback/commit gap, duplicate delivery, serialized workers,
 global ceiling, paid lease loss, response/save failure, ambiguous timeout, saved
