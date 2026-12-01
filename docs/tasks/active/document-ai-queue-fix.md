@@ -43,3 +43,27 @@ New work arriving after an acknowledged same-minute wake may wait for the existi
 Final focused tests: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/document-ai/document-ai-tasks.spec.ts src/document-ai/document-ai-task.controller.spec.ts --json --outputFile=queue-focused-final.json — exit 0, 2 suites / 46 tests passed in 94.328 seconds on the final executable source. Together with the unchanged-behavior regression run: 181 unique passing tests across 11 suites; not a single combined full-suite run.
 Final-source build confirmation: npm run build — exit 0; subsequent git diff --check — exit 0.
 Local commit: the feature commit containing this record; no merge or push.
+
+## Follow-up: fairness verification requested by Elazar
+
+Runtime revision: 53b009136bb4ba12bcb424b57a0d4649ccb82314. The follow-up changes only regression tests and this record; no production code, configuration, quotas or schema changed.
+
+### Fairness
+
+Added integrated regressions using real DocumentAiWorker and DocumentAiStore logic over serialized mock transactions, with offline provider/executor fixtures. Two workers receive eight concurrent wake deliveries. A client with ten jobs competes with two clients with one job each: first three preparations rotate through all three clients rather than draining the large client first. A separate real-store test persists interactive/background 3:1 selection across alternating store instances. Another fills four slots from one client, introduces a second client while full, then verifies it receives the next free admission.
+
+### Duplicate deliveries and paid boundaries
+
+All twelve jobs complete with exactly one attempt and twelve mocked provider calls under concurrent wake delivery. Replayed wakes after completion admit zero jobs and make no further calls. Existing 2,500-request coalescing, generation/lease fences, shared global capacity, saved completion reuse, ambiguous paid outcome and save-failure regressions also passed.
+
+### HTTP outcomes
+
+Empty/full/busy wakes and legacy out-of-order deliveries acknowledge normally. The targeted suite still checks that a genuine database failure throws ServiceUnavailableException while ordinary admission has no unnecessary 503. These are offline controller/worker tests, not a live HTTP/cloud validation.
+
+### Commands and results
+
+- From backend: node node_modules/prettier/bin-prettier.js --write src/document-ai/document-ai-concurrency.spec.ts — exit 0.
+- From backend: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/document-ai/document-ai-concurrency.spec.ts src/document-ai/document-ai.capacity.spec.ts src/document-ai/document-ai-tasks.spec.ts src/document-ai/document-ai-task.controller.spec.ts src/document-ai/document-ai.worker.spec.ts --json --outputFile=queue-fairness-verification.json — exit 0; 5 suites, 96 tests passed; 144.489 seconds. Expected synthetic enqueue-failure/UNKNOWN warnings only.
+- From backend: node node_modules/eslint/bin/eslint.js src/document-ai/document-ai-concurrency.spec.ts — exit 0, no errors or warnings. Final git diff --check and staged review passed.
+- Backend build evidence from runtime revision 53b00913 is reused: runtime/build inputs are unchanged; no repeat of the full build or unrelated suites was warranted.
+- No live DB, provider, Cloud Tasks delivery, deployment, main integration or push. Mock transactions exercise admission logic but do not prove actual MySQL lock behavior or cloud failover.
