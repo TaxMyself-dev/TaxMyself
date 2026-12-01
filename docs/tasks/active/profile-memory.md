@@ -128,7 +128,7 @@ Optional background fiber-interruption warnings during disposal remain visible;
 no production suppression was added. Database network stability and provider wait
 remain independent risks. Three samples cannot establish stable4-second latency.
 
-## Delivery boundaries
+## Implementation handoff before integration
 
 Local feature commit only. No main integration, push or worktree cleanup yet.
 The feature requires manual review on the actual account and native checks in an
@@ -174,3 +174,37 @@ Private cleanup backup: C:\Users\user\Keepintax-private-backups\profile-memory-2
 Includes backend/.env, ignored local evidence/configuration and inlang local
 state. Hash verification and worktree removal will finish after all builds exit.
 Branch/commits are retained. Main server/agent bundles will rebuild after FF.
+### Main verification and cleanup outcome
+
+Local main fast-forwarded to a368b18f (feature source 0cb3a33d plus reviewed
+integration merges/documentation). Main remained clean before this final
+status-only documentation commit. No push was performed.
+
+From primary checkout, npm --prefix backend/agent run build passed, including
+i18n generation and agent/worker bundles. npm --prefix backend run build passed.
+Fresh main dist includes readMemory and independent summary storage. Main-local
+schema runner --check also passed against keepintax-dev/six tables; its working
+copy SQL hash is 437ab91368eb023f99f958c960af0915467515d78e77a2517b4a742a2cf344fa.
+No SQL write/reset, paid model request or application server launch was repeated.
+
+Cleanup preconditions verified exact absolute feature path, branch
+codex/profile-memory, HEAD a368b18f, clean tracked/staged state, no non-ignored
+untracked files, ancestry in current main, and no feature development processes.
+46 private environment/configuration/evidence/inlang files (1,215,131 bytes)
+were hash-verified against source and backup before removal. Backup is outside
+Git at C:\Users\user\Keepintax-private-backups\profile-memory-20261201-233826.
+
+Non-force git worktree remove unregistered the worktree but reported Filename
+too long while deleting Windows files. Native PowerShell/.NET cleanup using the
+validated extended absolute path removed all remaining source/dependency/cache
+contents. Final directory enumeration is empty and Git has no worktree entry.
+The empty C:\Users\user\Keepintax\TaxMyself-profile-memory directory remains:
+Windows reports another process holds it open. No unrelated/user process was
+closed to release it. Branch and commits are preserved at a368b18f. Total storage
+reclaimed was not measured; optional redundant size inventory was stopped.
+
+Main is ready for Elazar's manual onboarding test on frontend4200/backend3000.
+GitHub main push still requires his explicit confirmation of testing this main
+revision and separate push approval. Native compiler/typed-lint limitations
+remain documented; structural types, focused tests and builds are the executed
+checks, not an all-green native/full-suite claim.
