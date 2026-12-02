@@ -1,3 +1,4 @@
+import { bankingFlowTrace } from './core/banking-flow-trace';
 import { feezbackDiagnosticContext } from './core/feezback-diagnostic-context';
 import { DirectCardReadiness, canClassifyDirectCard } from './consent/direct-card-readiness';
 import { connectionOperation } from './consent/connection-operation';
@@ -730,6 +731,7 @@ export class FeezbackService {
 
   private async refreshUserSourcesUnlocked(firebaseId: string, eventLabel: string, readiness?: DirectCardReadiness): Promise<DisconnectionTargets> {
     const observedAt = new Date();
+    bankingFlowTrace(this.logger, 'discovery_started', firebaseId, {lastSourcesRefreshAttemptAt:observedAt});
     const owner = await this.userRepository.findOne({ where: { firebaseId } });
     if (!owner) throw new BadRequestException('User not found');
     if (usesSyntheticOpenBanking(owner.email)) throw new BadRequestException({ code: 'SYNTHETIC_OPEN_BANKING', message: 'Synthetic connection' });
@@ -766,6 +768,10 @@ export class FeezbackService {
     } catch(error) {
       throw new BankingBatchError([bankingIssue(this.logger,'connection_save',firebaseId,'refresh_result_not_saved',error)]);
     }
+    bankingFlowTrace(this.logger, 'discovery_result', firebaseId, {lastSourcesRefreshAttemptAt:observedAt,
+      ...(reconciled && saved !== false ? {lastSourcesRefreshAt:observedAt} : {}),
+      sourcesRefreshFailureReason:issue ? issue.code : null},
+      saved === false ? 'stale_result_rejected' : reconciled ? 'complete' : 'incomplete');
     if (saved === false) throw new BankingBatchError([bankingIssue(this.logger, 'connection_save', firebaseId, 'stale_sources_refresh')]);
     // Only an explicitly approved trial enrollment may react to connection verification.
     if (connected && !manual) {

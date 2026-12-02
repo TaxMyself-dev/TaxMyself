@@ -179,3 +179,7 @@ admin sync-if-empty do not create this context. See
 ## Durable transaction rejection (2026-11-27)
 
 `slim_transactions.isRejected` is a user decision, default false, independent of catalog-derived `isRecognized`. Classification and sync never reset it. Review, pending archive and matching exclude rejected rows; approval rechecks under lock. Reject/restore are owner/business-scoped, EXPENSES_APPROVE + OPEN_BANKING operations. Rejection detaches a matched document without deleting or rejecting it. The bank ledger retains the payment and exposes an explicit restore action. No financial snapshot fallback exists: missing cache is normal and silently omitted. Expense/document financial records remain unchanged. Apply only `docs/features/transaction-rejection-and-cache-only.sql`, not cumulative cutover.sql.
+
+## Banking flow diagnostics
+
+`[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.

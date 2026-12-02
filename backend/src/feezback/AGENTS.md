@@ -229,3 +229,7 @@ omit it. Never store/reuse a user's IP on a singleton or add it to auth/link
 requests. Diagnostics redact it; the proxy preserves the explicit header.
 See [activity attribution](../../../docs/features/feezback-user-activity.md)
 for fixed local/Cloud Run address resolution and local verification.
+
+## Banking flow diagnostics
+
+`[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.

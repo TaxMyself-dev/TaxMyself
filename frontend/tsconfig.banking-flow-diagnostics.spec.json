@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/pages/my-account/banking-flow-diagnostics.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

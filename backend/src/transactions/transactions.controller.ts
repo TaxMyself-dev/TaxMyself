@@ -1,3 +1,4 @@
+import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
 import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
@@ -475,13 +476,16 @@ export class TransactionsController {
     // (the decision below uses only timestamps, not source rows).
     const state = await this.userSyncStateService.getSyncState(userId);
 
+    bankingFlowTrace(this.logger, 'post_consent_check', userId, state);
     const discoveryError = issueFromReason(state?.sourcesRefreshFailureReason);
     if (discoveryError && state?.lastConsentInitiatedAt && state.lastSourcesRefreshAttemptAt &&
       new Date(state.lastSourcesRefreshAttemptAt).getTime() >= new Date(state.lastConsentInitiatedAt).getTime()) {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'failed:discovery_error');
       return {status:'failed',supportError:discoveryError};
     }
 
     if (state?.fullProcessStatus === 'running') {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'pending:sync_running');
       this.logger.log(`[PostConsentSync] Sync in flight — frontend will poll | firebaseId=${masked}`);
       return { status: 'pending' };
     }
@@ -490,6 +494,7 @@ export class TransactionsController {
     // Same helper used by /sync-status and triggerPostLoginSync — single
     // source of truth, no timestamp tolerance.
     if (this.feezbackService.hasUnprocessedConsentFlow(state)) {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'pending:discovery_older_than_consent');
       this.logger.log(
         `[PostConsent] user ${masked} back from feezback success consent flow — waiting for data-available webhook`,
       );
@@ -499,6 +504,7 @@ export class TransactionsController {
     this.logger.log(
       `[PostConsentSync] Webhook sync already completed for this flow | firebaseId=${masked}`,
     );
+    bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'completed:no_unprocessed_consent');
     return { status: 'completed' };
   }
 

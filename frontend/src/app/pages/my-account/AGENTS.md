@@ -83,3 +83,7 @@ Owner-visible OB-03/OB-04 notifications include the action משוך מחדש א�
 ## Frontend transaction cache
 
 Transaction list GETs use the tab-memory TransactionCacheInterceptor before token acquisition for a verified matching actor; misses still traverse authentication. Five-minute fresh hits and shared in-flight requests prevent duplicate entry/status loads. Stale hits refresh in the background. Successful mutations and new terminal sync results invalidate; identity changes clear pending reads. See docs/features/transaction-frontend-cache.md.
+
+## Banking flow diagnostics
+
+`[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.
