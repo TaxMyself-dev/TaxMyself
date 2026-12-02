@@ -11,7 +11,8 @@ import { AvatarModule } from 'primeng/avatar';
 import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, EMPTY, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
+import { isEqual } from 'lodash';
+import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -167,6 +168,8 @@ export class MyAccountPage implements OnInit {
   transToClassify: Observable<ITransactionData[]>;
   private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
   private transactionRead?: Subscription;
+  private lastTransactionRows?: IRowDataTable[];
+  readonly transactionSnapshotReady = signal(false);
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
@@ -1324,6 +1327,8 @@ export class MyAccountPage implements OnInit {
     if (!this.transToClassify) this.transToClassify = this.transactionRows.asObservable();
     this.transactionRead?.unsubscribe();
     if (this.hasOpenBanking() === false) {
+      this.lastTransactionRows = undefined;
+      this.transactionSnapshotReady.set(false);
       this.transactionRows.next([]);
       this.isLoadingDataTable.set(false);
       return;
@@ -1333,7 +1338,15 @@ export class MyAccountPage implements OnInit {
       .getTransToClassify()
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        tap(() => this.isLoadingDataTable.set(false)),
+        tap(() => {
+          this.isLoadingDataTable.set(false);
+          this.transactionSnapshotReady.set(true);
+        }),
+        filter(rows => {
+          if (isEqual(this.lastTransactionRows, rows)) return false;
+          this.lastTransactionRows = rows;
+          return true;
+        }),
         catchError(err => {
           console.error('Error in getTransToClassify:', err);
           return EMPTY;

@@ -61,10 +61,10 @@
       }
 
       <app-generic-table (resetFilters)="resetFilters($event)" [arrayFilters]="filterData()"
-        [isLoadingState]="isLoadingStateTable()" [actions]="expenseRowActions"
+        [isLoadingState]="expenseLoading()" [snapshotReady]="expenseSnapshotReady()" [actions]="expenseRowActions"
         [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הוצאות'" [columnsTitle]="fieldsNamesExpenses()"
-        [dataTable]="filteredExpensesData()" [tableHeight]="'500px'"
-        [emptyText]="tableEmptyText()"
+        [dataTable]="filteredExpensesData()" [tableHeight]="'500px'" [virtualRows]="true"
+        [emptyText]="tableEmptyText(expenseLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"
         (syncTriggered)="onSyncTriggered()"
         [mobileCardConfig]="mobileCardConfig"></app-generic-table>
@@ -72,10 +72,10 @@
     <!-- incomes table -->
     <div class="table-wrap">
       <app-generic-table [incomeMode]="true"
-        [isLoadingState]="isLoadingStateTable()"
+        [isLoadingState]="incomeLoading()" [snapshotReady]="incomeSnapshotReady()"
         [actions]="incomeRowActions" [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הכנסות'"
-        [columnsTitle]="fieldsNamesIncome()" [dataTable]="filteredIncomesData()" [tableHeight]="'500px'"
-        [emptyText]="tableEmptyText()"
+        [columnsTitle]="fieldsNamesIncome()" [dataTable]="filteredIncomesData()" [tableHeight]="'500px'" [virtualRows]="true"
+        [emptyText]="tableEmptyText(incomeLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"
         (syncTriggered)="onSyncTriggered()"
         [mobileCardConfig]="mobileCardConfig"></app-generic-table>

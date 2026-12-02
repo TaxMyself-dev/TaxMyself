@@ -13,3 +13,22 @@ No server, schema, provider, accounting or service-worker changes. A browser rel
 Warm and stale snapshots emit without waiting for a new Firebase token. Cache hits do not masquerade as successful network requests. The dashboard keeps one replayed row stream throughout status-triggered refreshes, cancels superseded readers and clears rows on verified banking disconnection. Thus the async pipe cannot briefly replace readable rows with null between requests. Both banking pages retain readable rows when a refresh trigger fails.
 
 The shared table's existing preserveRowsDuringSync opt-in now retains rows during table reads and running sync on desktop and mobile. Empty tables and non-opted-in consumers keep their loading behavior; filtered-out retained rows do not falsely show a banking failure. A transient failed sync-status GET emits an unavailable stage and continues polling, rather than dereferencing null and manufacturing a failed pull. True terminal failures and the existing bounded-polling timeout remain distinct.
+
+## Independent tables and virtual scrolling
+
+Cashflow publishes income and expense snapshots independently. Each table has
+its own readiness, loading and error state. A new query cancels the previous
+readers so old filters cannot overwrite the new tables. Sync refreshes use the
+active query and keep its readable tables in place.
+
+Home and cashflow compare successive raw results before formatting or
+publishing rows. Sync status still invalidates cache according to the existing
+identity and run rules. The backend's rowsWritten counts inserts only, so a
+new run with zero inserts can still change existing rows and is still checked.
+
+The three transaction tables opt into virtual rendering for lists longer than
+12 rows. Desktop uses the existing PrimeNG viewport with 76-pixel rows.
+Truncated cell content opens in a popover so reading it does not change the
+virtual item size. Mobile keeps native page scrolling and mounts only nearby
+groups of variable-height cards. Offscreen groups reserve their measured
+height, and scrolling back mounts the cards again.
