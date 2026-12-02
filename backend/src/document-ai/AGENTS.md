@@ -1,11 +1,11 @@
 # Shared document AI queue
 
-`AgentDocumentProvider` registers provider `agent` alongside Anthropic. It loads
-the agent bundle's `analyzeDocument` export and requires the shared agent model.
+`OpenAiDocumentProvider` registers provider `openai` alongside Anthropic. It loads
+the agent bundle's `analyzeDocument` export and passes the frozen OCR model independently of AGENT_MODEL.
 The existing worker supplies scoped document bytes, catalog and cancellation.
 Source rules are rechecked before generation. Validation failures retain raw
 evidence and return unresolved results; ambiguous paid failures stay UNKNOWN.
-Activation uses an explicit provider/model and measured OpenAI capacity group.
+Activation uses an explicit provider/model and reviewed explicit OpenAI capacity group (real calibration pending).
 See backend/agent/GUIDE.md for prompt editing and token controls.
 
 All document AI admission belongs here. One tenant may use all spare capacity; fairness applies only when tenants compete. Provider/model quotas and leases are shared through short DB transactions, never connection-holding locks during AI. Unknown paid outcomes must not be replayed or switched to another provider automatically. Preserve purpose-specific retention and ownership. No live DB, app bootstrap, schema application, existing-work migration, real providers or deletion during development.
@@ -41,3 +41,4 @@ temporary tables, never dotenv/application bootstrap or a shared DB. Without
 the explicit port flag it is skipped. Docker setup: mysql:8.0, bind
 127.0.0.1:33421:3306, MYSQL_ALLOW_EMPTY_PASSWORD=yes,
 MYSQL_DATABASE=drive_id_comparison_test, tmpfs /var/lib/mysql.
+Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.

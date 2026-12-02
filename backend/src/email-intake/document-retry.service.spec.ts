@@ -124,16 +124,14 @@ describe('scoped and serialized retry requests', () => {
     process.env = {
       ...original,
       ANTHROPIC_API_KEY: 'synthetic',
-      DOCUMENT_AI_LIMIT_GROUP: 'test',
-      DOCUMENT_AI_PROVIDER: 'anthropic',
-      DOCUMENT_AI_MODEL: 'claude-test',
-      DOCUMENT_AI_MAX_CONCURRENCY: '2',
-      DOCUMENT_AI_RPM: '2',
-      DOCUMENT_AI_ITPM: '1000',
-      DOCUMENT_AI_OTPM: '1000',
-      DOCUMENT_AI_PDF_PAGE_TOKENS: '20',
-      DOCUMENT_AI_IMAGE_TOKENS: '20',
-      DOCUMENT_AI_OUTPUT_ESTIMATE: '20',
+      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
+                  DOCUMENT_AI_MAX_CONCURRENCY: '2',
+      DOCUMENT_AI_ANTHROPIC_RPM: '2',
+      DOCUMENT_AI_ANTHROPIC_ITPM: '1000',
+      DOCUMENT_AI_ANTHROPIC_OTPM: '1000',
+      DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS: '20',
+      DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS: '20',
+      DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '20',
     };
     delete process.env.EMAIL_WORKER_SCOPE;
   });
@@ -149,7 +147,7 @@ describe('scoped and serialized retry requests', () => {
   });
   it('rejects missing capacity before any release', async () => {
     const f = fixture();
-    delete process.env.DOCUMENT_AI_RPM;
+    delete process.env.DOCUMENT_AI_ANTHROPIC_RPM;
     await expect(
       f.service.retryFiles('owner', 'business', ['file']),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);

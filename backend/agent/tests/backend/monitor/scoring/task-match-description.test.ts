@@ -1,3 +1,12 @@
+import { vi } from "vitest";
+
+import type { QuotaStore } from "../../../../../src/ai-quota/openai-quota";
+vi.mock(import("../../../../../src/ai-quota/quota-mysql"), () => ({
+  runtimeQuotaStore: (): QuotaStore => ({
+    update: async (_key, work) => work(null, Date.now()).result,
+  }),
+}));
+
 import { assert, effect as test } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 

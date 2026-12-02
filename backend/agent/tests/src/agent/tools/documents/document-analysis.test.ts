@@ -38,10 +38,13 @@ const result = (changes = {}) => ({
 });
 
 const input = {
+  model: "frozen-test-model",
+  images: 1,
+  estimatedInput: 500,
   bytes: new Uint8Array([1]),
   mimeType: "image/png",
   gmailPolicy: false,
-  estimatedOutput: 4096,
+  maxOutputTokens: 4096,
   catalog: [
     {
       categoryName: "Office",

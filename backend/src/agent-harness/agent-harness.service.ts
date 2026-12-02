@@ -1,3 +1,5 @@
+import { closeQuotaPool } from '../ai-quota/quota-mysql';
+import { AgentMediaEstimate } from './agent-media-estimate';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { AutoClassificationService } from '../auto-classification/auto-classification.service';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
@@ -59,6 +61,7 @@ export class AgentHarnessService implements OnModuleDestroy {
     private readonly onboarding?: OnboardingService,
     private readonly automation?: AutoClassificationService,
     private readonly costs?: AiCostsService,
+    private readonly media?: AgentMediaEstimate,
   ) {}
 
   load(): Promise<AgentHarnessBundle> {
@@ -90,6 +93,9 @@ export class AgentHarnessService implements OnModuleDestroy {
       // Includes promises scheduled by the SDK after this response ends.
       return await bundle.handleAgentHttpRequest(request, user, {
         ...this.agentDomain.forUser(user),
+        estimateOpenAiMedia: (body) => this.media
+          ? this.media.estimate(body)
+          : Promise.reject(new Error('AI_QUOTA_MEDIA_INSPECTION_UNAVAILABLE')),
         recordAiCost: (call) =>
           this.costs.record(
             { owner: user.firebaseId, actor: user.actorFirebaseId },
@@ -111,6 +117,7 @@ export class AgentHarnessService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    await closeQuotaPool();
     if (!this.bundle) {
       return;
     }

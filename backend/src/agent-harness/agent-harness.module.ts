@@ -1,5 +1,7 @@
 import { OnboardingController, OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
+import { AgentMediaEstimate } from './agent-media-estimate';
+import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
 import { Module } from '@nestjs/common';
 import { AgentAiGuard } from './agent-ai.guard';
 import { AutoClassificationService } from '../auto-classification/auto-classification.service';
@@ -44,6 +46,7 @@ import { AgentHarnessService } from './agent-harness.service';
     AccountantTasksModule,
     BillingModule,
     SharedModule,
+    ProtectedPdfModule,
   ],
   controllers: [AgentHarnessController, OnboardingController, AutoClassificationController],
   providers: [AutoClassificationService, AutoClassificationModel,
@@ -51,6 +54,7 @@ import { AgentHarnessService } from './agent-harness.service';
     OnboardingAiGuard,
     AgentAiGuard,
     AgentHarnessService,
+    AgentMediaEstimate,
     AgentDomainService,
     AgentBooksService,
     AgentClassificationService,

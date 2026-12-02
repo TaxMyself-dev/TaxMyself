@@ -5,7 +5,8 @@ import { generateText, Output } from "ai";
 import type { LanguageModel } from "ai";
 import { Schema } from "effect";
 
-import { KEEPINTAX_AGENT_MODEL_ID } from "../../../../../src/agent-harness/agent-model.config";
+import { modelId } from "../../../../../src/ai-quota/ai-config";
+import { createQuotaFetch } from "../../../../../src/ai-quota/openai-fetch";
 import { GMAIL_POLICY_PROMPT } from "../../../../../src/documents/gmail-document-policy";
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
 import {
@@ -20,7 +21,14 @@ import {
 /**
  * Scoped file and accounting catalog supplied by the durable document worker.
  */
+export const documentAnalysisProtocolVersion = 2;
+
 export interface DocumentAnalysisInput {
+  model: string;
+  estimatedInput: number;
+  /** PDF page/image count supplied by scoped preparation, also used for IPM admission. */
+  images: number;
+  beforeAnalyze?: () => Promise<void>;
   bytes: Uint8Array;
   mimeType: string;
   catalog: readonly {
@@ -31,7 +39,7 @@ export interface DocumentAnalysisInput {
     isEquipment: boolean;
   }[];
   gmailPolicy: boolean;
-  estimatedOutput: number;
+  maxOutputTokens: number;
   signal?: AbortSignal;
 }
 
@@ -43,13 +51,17 @@ export interface DocumentAnalysisInput {
  */
 export const analyzeDocument = async (
   input: DocumentAnalysisInput,
-  model: LanguageModel = createOpenAI({ apiKey: process.env.OPENAI_API_KEY })(
-    KEEPINTAX_AGENT_MODEL_ID
-  )
+  model: LanguageModel = createOpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+    fetch: createQuotaFetch("background", {
+      beforeSend: input.beforeAnalyze,
+      estimate: { inputTokens: input.estimatedInput, images: input.images },
+    }),
+  })(modelId(input.model, "frozen OCR model"))
 ) => {
   if (
-    !Number.isSafeInteger(input.estimatedOutput) ||
-    input.estimatedOutput < 1
+    !Number.isSafeInteger(input.maxOutputTokens) ||
+    input.maxOutputTokens < 1
   ) {
     throw new Error("INVALID_OUTPUT_BUDGET");
   }
@@ -63,7 +75,7 @@ export const analyzeDocument = async (
   const response = await generateText({
     model,
     maxRetries: 0,
-    maxOutputTokens: input.estimatedOutput,
+    maxOutputTokens: input.maxOutputTokens,
     abortSignal: AbortSignal.any([
       AbortSignal.timeout(45_000),
       ...(input.signal ? [input.signal] : []),
@@ -97,6 +109,9 @@ export const analyzeDocument = async (
     response.output
   );
 
+  const providerRequestId =
+    response.response.headers?.["x-request-id"] ?? response.response.id;
+
   const usage = {
     input: response.usage.inputTokens ?? 0,
     output: response.usage.outputTokens ?? 0,
@@ -111,6 +126,7 @@ export const analyzeDocument = async (
       intakeDecision: "uncertain" as const,
       rawResponse: JSON.stringify(result),
       usage,
+      providerRequestId,
       technicalCode:
         error instanceof Error ? error.message : "DOCUMENT_ANALYSIS_INVALID",
       analysisVersion: documentAnalysisVersion,
@@ -123,6 +139,7 @@ export const analyzeDocument = async (
       intakeDecision: "uncertain" as const,
       rawResponse: JSON.stringify(result),
       usage,
+      providerRequestId,
       technicalCode: "DOCUMENT_ANALYSIS_UNCERTAIN",
       analysisVersion: documentAnalysisVersion,
     };
@@ -146,6 +163,7 @@ export const analyzeDocument = async (
     rawResponse: JSON.stringify({ decision: result.decision, invoices }),
     intakeDecision: result.decision,
     usage,
+    providerRequestId,
     analysisVersion: documentAnalysisVersion,
   };
 };

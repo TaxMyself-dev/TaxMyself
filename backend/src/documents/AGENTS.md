@@ -1,7 +1,7 @@
 ## Purpose
 
-The shared document worker can also select provider `agent`, implemented by
-`AgentDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
+The shared document worker can also select provider `openai`, implemented by
+`OpenAiDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
 providers use existing scoped preparation and purpose-specific completion.
 Prompt editing and activation are documented in backend/agent/GUIDE.md.
 
@@ -243,3 +243,5 @@ schema. See ../../../docs/features/document-email-cloud-tasks.md for full env,
 IAM/OIDC, queue rates, recovery, rolling cutover/rollback and test limitations.
 
 Retry/recovery enqueue keeps a separate 3-second budget, outside issuance.
+
+Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.

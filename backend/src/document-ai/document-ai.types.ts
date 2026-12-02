@@ -84,8 +84,10 @@ export interface AnalysisInput {
   mimeType: string;
   catalog: any[];
   gmailPolicy: boolean;
+  quotaGroup?: string;
+  images?: number;
   estimatedInput: number;
-  estimatedOutput: number;
+  maxOutputTokens: number;
   timings?: Record<string, number>;
 }
 export interface DocumentAiProvider {

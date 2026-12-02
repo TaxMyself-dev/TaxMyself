@@ -86,3 +86,20 @@ describe('provider request correlation (mock only)',()=>{
   await expect(new AnthropicDocumentProvider({extract} as any).analyze(input,'claude-test')).rejects.toMatchObject({requestId:'req_unknown'});expect(extract).toHaveBeenCalledTimes(1);
  });
 });
+
+describe('raw processor explicit configuration',()=>{
+ it('has no constant model or output fallback when standalone config is missing',async()=>{
+  const {DocumentProcessorService}=require('../documents/document-processor.service');
+  const oldModel=process.env.DOCUMENT_AI_ANTHROPIC_MODEL,oldCap=process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;
+  delete process.env.DOCUMENT_AI_ANTHROPIC_MODEL;delete process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;
+  try{
+   const service:any=new DocumentProcessorService(),create=jest.fn();service.client={messages:{create}};
+   await expect(service.extract(Buffer.from('fixture'),'image/png')).rejects.toThrow('DOCUMENT_AI_ANTHROPIC_MODEL');
+   await expect(service.extract(Buffer.from('fixture'),'image/png',[],false,{model:'claude-frozen'})).rejects.toThrow('DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
+   expect(create).not.toHaveBeenCalled();
+  }finally{
+   if(oldModel===undefined)delete process.env.DOCUMENT_AI_ANTHROPIC_MODEL;else process.env.DOCUMENT_AI_ANTHROPIC_MODEL=oldModel;
+   if(oldCap===undefined)delete process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;else process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS=oldCap;
+  }
+ });
+});

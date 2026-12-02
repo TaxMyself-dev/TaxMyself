@@ -58,7 +58,7 @@ import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { DocumentAnalysisExecutor } from '../document-ai/document-ai.executor';
 import { DOCUMENT_AI_PROVIDERS, DocumentAiWorker } from '../document-ai/document-ai.worker';
 import { AnthropicDocumentProvider } from '../document-ai/anthropic-document.provider';
-import { AgentDocumentProvider } from '../document-ai/agent-document.provider';
+import { OpenAiDocumentProvider } from '../document-ai/openai-document.provider';
 import { MatchingService } from '../reports/matching.service';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
@@ -79,8 +79,8 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
   controllers: [DocumentAiTaskController, DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController, DocumentEmailTaskController],
   providers: [
     AnthropicDocumentProvider,
-    AgentDocumentProvider,
-    {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider, agent:AgentDocumentProvider)=>[provider,agent],inject:[AnthropicDocumentProvider,AgentDocumentProvider]},
+    OpenAiDocumentProvider,
+    {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider, agent:OpenAiDocumentProvider)=>[provider,agent],inject:[AnthropicDocumentProvider,OpenAiDocumentProvider]},
     {provide:DocumentAnalysisExecutor,useExisting:DocumentsService},
     DocumentAiWorker,
     DocumentSchedulerGuard,

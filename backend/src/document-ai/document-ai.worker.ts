@@ -343,6 +343,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       if (!['COMPLETING', 'RESULT_SAVED'].includes(job.state)) {
         assertDocumentExecution();
         const input = await this.executor.prepareQueuedAnalysis(job, profile);
+        input.quotaGroup = job.capacity_key;
         assertDocumentExecution();
         if (lostLease) throw new Error('Preparation lease lost');
         if (input.cached) {
@@ -362,7 +363,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
               job,
               profile,
               input.estimatedInput,
-              input.estimatedOutput,
+              input.maxOutputTokens,
             ))
           ) {
             if (job.state === 'BLOCKED')
@@ -394,7 +395,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                     : 'documents',
                 service: 'document_analysis',
                 operation: job.purpose.toLowerCase(),
-                provider: job.provider === 'agent' ? 'openai' : job.provider,
+                provider: job.provider,
                 model: job.model,
                 parentId: job.id,
                 status: 'pending' as const,
@@ -412,7 +413,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                   ...event,
                   status: usage ? 'completed' : 'unknown',
                   units: usage
-                    ? job.provider === 'agent'
+                    ? job.provider === 'openai'
                       ? openAiUnits(
                           {
                             input_tokens: usage.input,

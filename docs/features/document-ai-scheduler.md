@@ -219,15 +219,16 @@ DOCUMENT_AI_SCHEDULER_AUDIENCE=<schedulerUrl above>
 DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT=keepintax-document-scheduler@taxmyself-prod.iam.gserviceaccount.com
 DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT_SUB=<schedulerSubject above>
 DOCUMENT_AI_PROVIDER=anthropic
-DOCUMENT_AI_MODEL=claude-sonnet-4-6
-DOCUMENT_AI_LIMIT_GROUP=prod-anthropic-sonnet-4-6
+DOCUMENT_AI_ANTHROPIC_MODEL=claude-sonnet-4-6
+DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP=prod-anthropic-sonnet-4-6
 DOCUMENT_AI_MAX_CONCURRENCY=4
-DOCUMENT_AI_RPM=60
-DOCUMENT_AI_ITPM=200000
-DOCUMENT_AI_OTPM=100000
-DOCUMENT_AI_PDF_PAGE_TOKENS=5000
-DOCUMENT_AI_IMAGE_TOKENS=5000
-DOCUMENT_AI_OUTPUT_ESTIMATE=8192
+DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT=10
+DOCUMENT_AI_ANTHROPIC_RPM=10000
+DOCUMENT_AI_ANTHROPIC_ITPM=10000000
+DOCUMENT_AI_ANTHROPIC_OTPM=2000000
+DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS=5000
+DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS=5000
+DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS=8192
 ```
 
 Do not silently change DISABLE_SCHEDULED_TASKS. Inventory the uncovered paths and
@@ -251,15 +252,16 @@ $schedulerSettings = @(
   "DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT=$schedulerAccount"
   "DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT_SUB=$schedulerSubject"
   'DOCUMENT_AI_PROVIDER=anthropic'
-  'DOCUMENT_AI_MODEL=claude-sonnet-4-6'
-  'DOCUMENT_AI_LIMIT_GROUP=prod-anthropic-sonnet-4-6'
+  'DOCUMENT_AI_ANTHROPIC_MODEL=claude-sonnet-4-6'
+  'DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP=prod-anthropic-sonnet-4-6'
   'DOCUMENT_AI_MAX_CONCURRENCY=4'
-  'DOCUMENT_AI_RPM=60'
-  'DOCUMENT_AI_ITPM=200000'
-  'DOCUMENT_AI_OTPM=100000'
-  'DOCUMENT_AI_PDF_PAGE_TOKENS=5000'
-  'DOCUMENT_AI_IMAGE_TOKENS=5000'
-  'DOCUMENT_AI_OUTPUT_ESTIMATE=8192'
+  'DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT=10'
+  'DOCUMENT_AI_ANTHROPIC_RPM=10000'
+  'DOCUMENT_AI_ANTHROPIC_ITPM=10000000'
+  'DOCUMENT_AI_ANTHROPIC_OTPM=2000000'
+  'DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS=5000'
+  'DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS=5000'
+  'DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS=8192'
 ) -join ','
 gcloud run services update $schedulerService --project=$schedulerProject --region=$schedulerRegion --timeout=180s --update-env-vars=$schedulerSettings
 ```
@@ -315,3 +317,7 @@ clear an alert. Review terminal/blocked outcomes using existing ownership scopes
 - [Cloud Run request timeouts](https://docs.cloud.google.com/run/docs/configuring/request-timeout)
 - [Cloud Run CPU and termination contract](https://docs.cloud.google.com/run/docs/container-contract)
 - [Cloud Run service authentication](https://docs.cloud.google.com/run/docs/authenticating/service-to-service)
+
+## Provider profiles (2026-12-02)
+
+See [AI provider profiles](ai-provider-profiles.md) and the complete example. The Anthropic-specific snippets above configure only that profile; OpenAI and AGENT_MODEL configuration is also required for OpenAI consumers. Global concurrency is independent from provider quotas and the proposed operating margin. Historical estimates are not measurements.

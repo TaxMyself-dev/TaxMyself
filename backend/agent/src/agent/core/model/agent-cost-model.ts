@@ -5,6 +5,7 @@ import { wrapLanguageModel } from "ai";
 
 import { currentAgentDomain } from "@/server/runtime/agent-request-context";
 
+import { getAgentModelId } from "../../../../../src/agent-harness/agent-model.config";
 import type { AiCostCall } from "../../../../../src/ai-costs/ai-costs.contract";
 import { openAiUnits } from "../../../../../src/ai-costs/ai-costs.units";
 
@@ -15,7 +16,8 @@ import { openAiUnits } from "../../../../../src/ai-costs/ai-costs.units";
  * @returns Billing quantities, or undefined when totals are unavailable.
  */
 export const costUnits = (
-  usage: LanguageModelV4Usage
+  usage: LanguageModelV4Usage,
+  model = getAgentModelId()
 ): Record<string, number> | undefined => {
   const { raw } = usage;
 
@@ -29,7 +31,7 @@ export const costUnits = (
       },
     },
     false,
-    "gpt-6-luna"
+    model
   );
 };
 
@@ -79,7 +81,7 @@ export const costModel = (
       await record({
         ...event,
         status: usage ? "completed" : "unknown",
-        units: usage ? costUnits(usage) : undefined,
+        units: usage ? costUnits(usage, model.modelId) : undefined,
         requestId,
       });
     } catch {

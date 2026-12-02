@@ -4,6 +4,7 @@ import {
   publicLink,
 } from './link-policy';
 import { publicAddress } from './link-network';
+jest.mock('../../ai-quota/openai-fetch',()=>({createQuotaFetch:()=> (...args:Parameters<typeof fetch>)=>global.fetch(...args)}));
 import { LinkSelector } from './link-selector';
 import { LinkDownloader, staticCandidates } from './link-downloader.service';
 import { LinkNetwork } from './link-network';

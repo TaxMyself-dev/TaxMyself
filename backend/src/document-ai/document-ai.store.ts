@@ -352,6 +352,12 @@ export class DocumentAiStore {
         m,
       );
       const { state } = await this.lockedCapacity(p, m);
+      const legacy = await this.query(
+        "SELECT COUNT(*) AS legacy_count FROM document_processing_jobs WHERE provider='agent' AND state IN ('UPLOADING','READY','PREPARING','IN_FLIGHT','UNKNOWN')",
+        [], m,
+      );
+      if (Number(legacy[0]?.legacy_count))
+        throw new Error('LEGACY_AGENT_DOCUMENT_JOBS_REQUIRE_REVIEW');
       const [count] = await this.query(
         "SELECT COUNT(*) AS active FROM document_processing_jobs WHERE state IN ('PREPARING','IN_FLIGHT','RESULT_SAVED','COMPLETING') AND lease_expires_at>UTC_TIMESTAMP(3)",
         [],
@@ -533,7 +539,7 @@ export class DocumentAiStore {
         )
           throw new Error('Analysis result fence changed');
         const row: any = current;
-        if (outcome.usage) {
+        if (outcome.usage && p.provider === 'anthropic') {
           // Reconcile reserved tokens, including overestimates and actual overruns. Missing usage earns no refund.
           state.input = Math.min(
             p.itpm,

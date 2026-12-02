@@ -6,7 +6,7 @@ The DEV measurements and schema/activation notes below record that earlier deliv
 
 ## Ownership and admission
 
-`DocumentAiWorker` is the sole document-provider caller. Gmail hands off through `queueEmailWork`; other INBOX intake (including Drive, WhatsApp and forwarded email) registers jobs during the existing discovery sweep. Manual uploads, transaction uploads and form autofill reserve durable jobs before uploading. Protected replacements rejoin their existing intake route. No agent runtime was changed.
+`DocumentAiWorker` is the sole document-provider caller. Gmail hands off through `queueEmailWork`; other INBOX intake (including Drive, WhatsApp and forwarded email) registers jobs during the existing discovery sweep. Manual uploads, transaction uploads and form autofill reserve durable jobs before uploading. Protected replacements rejoin their existing intake route. The original delivery did not change the agent runtime; current OpenAI calls share the transport coordinator described in ai-provider-profiles.md.
 
 The queue uses MySQL, not an external queue product. `document_processing_jobs` freezes owner, business, actor, source, purpose, SHA-256, provider, model and policy. Status requests require authentication, the existing delegation scope and the selected business. Raw provider responses are never included in polling responses.
 
@@ -18,22 +18,22 @@ The feature worktree has a conservative local DEV profile based on the controlle
 
 | Variable | Meaning / source |
 | --- | --- |
-| `DOCUMENT_AI_PROVIDER` | `anthropic` currently; a future provider needs its adapter |
-| `DOCUMENT_AI_MODEL` | Exact supported model to freeze on new jobs |
-| `DOCUMENT_AI_LIMIT_GROUP` | Stable key for the actual provider/account/model quota pool, shared by every replica using that pool |
-| `DOCUMENT_AI_MAX_CONCURRENCY` | Server-safe measured concurrent document tasks, not a per-business limit |
-| `DOCUMENT_AI_RPM` | Reviewed requests/minute budget below the account's effective quota |
-| `DOCUMENT_AI_ITPM` | Reviewed input tokens/minute budget |
-| `DOCUMENT_AI_OTPM` | Reviewed output tokens/minute budget |
-| `DOCUMENT_AI_PDF_PAGE_TOKENS` | Conservative measured input estimate per PDF page for this model |
-| `DOCUMENT_AI_IMAGE_TOKENS` | Conservative measured image input estimate |
-| `DOCUMENT_AI_OUTPUT_ESTIMATE` | Conservative measured output reservation per request |
+| `DOCUMENT_AI_PROVIDER` | `anthropic` or `openai`; selects the complete configured profile |
+| `DOCUMENT_AI_ANTHROPIC_MODEL` | Exact supported model to freeze on new jobs |
+| `DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP` | Stable key for the actual provider/account/model quota pool, shared by every replica using that pool |
+| `DOCUMENT_AI_MAX_CONCURRENCY` | Configured global server/DB ceiling; production load validation pending |
+| `DOCUMENT_AI_ANTHROPIC_RPM` | Reviewed requests/minute budget below the account's effective quota |
+| `DOCUMENT_AI_ANTHROPIC_ITPM` | Reviewed input tokens/minute budget |
+| `DOCUMENT_AI_ANTHROPIC_OTPM` | Reviewed output tokens/minute budget |
+| `DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS` | Provisional uncalibrated input estimate per PDF page for this model |
+| `DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS` | Provisional uncalibrated image input estimate |
+| `DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS` | Actual output ceiling and initial output reservation; uncalibrated |
 
 Numeric settings are required positive integers. DOCUMENT_AI_MAX_CONCURRENCY sets the global document-task ceiling, including saved-result completion; there is no second numeric ceiling in code. The requested profile is four, with unchanged RPM/TPM budgets. All worker instances must use the same configured ceiling. Historical DEV measurements below are not the current activation profile. Missing/invalid configuration fails closed. Existing jobs keep their provider/model/policy; changing the active quota group does not migrate them.
 
-The admission engine reserves separate request/input/output budgets and reconciles observed usage, including cache writes. Missing usage does not earn a refund. Successful response headers may reduce remaining budgets; confirmed 429 responses honor Retry-After. Text prompt size is estimated in addition to measured image/page cost. Estimates are conservative inputs, not exact token counting or a guarantee that the provider will never throttle.
+Anthropic admission reserves separate request/input/output budgets and reconciles observed usage, including cache writes. Missing usage does not earn a refund. Successful response headers may reduce remaining budgets; confirmed 429 responses honor Retry-After. Text prompt size is estimated in addition to provider-specific provisional image/page estimates. Estimates are conservative inputs, not exact token counting or a guarantee that the provider will never throttle.
 
-Per-job `usage_json` and `timings_json` retain input/output/cache usage, wait/preparation/provider/completion duration and a process RSS/heap/CPU snapshot. Process measurements include concurrent work and must not be interpreted as the exclusive cost of one document. Start a separately authorized calibration with a small synthetic batch, compare estimates to observed usage, then increase concurrency while observing provider 429s, latency percentiles, process memory/CPU, MySQL pool usage and Drive latency. Set a safety margin from those measurements and the provider dashboard. The same normalized request/input/output dimensions support an OpenAI adapter; account/model quota semantics must be mapped by that adapter. The current OpenAI coverage is a fake adapter only.
+Per-job `usage_json` and `timings_json` retain input/output/cache usage, wait/preparation/provider/completion duration and a process RSS/heap/CPU snapshot. Process measurements include concurrent work and must not be interpreted as the exclusive cost of one document. Start a separately authorized calibration with a small synthetic batch, compare estimates to observed usage, then increase concurrency while observing provider 429s, latency percentiles, process memory/CPU, MySQL pool usage and Drive latency. Set a safety margin from those measurements and the provider dashboard. OpenAI uses one shared TPM bucket plus RPM/IPM at the transport boundary across OCR and agent/other calls; see ai-provider-profiles.md. Real-provider calibration remains pending.
 
 ## Lifecycle and recovery
 
@@ -83,3 +83,9 @@ The scheduler needs a process with CPU time. Before future Cloud Run activation,
 ## Verification
 
 The controlled live report is `document-ai-live-verification-2026-11-22.md`. It records real MySQL contention, provider/Drive operations on synthetic fixtures, exact scope and limits, and authenticated browser verification through 4204. The active task records offline checks after current main was merged into the feature branch. No new live operations were used for merge preparation. Representative 300-document throughput, deployment sizing and live financial transaction linking remain unmeasured; they are not claimed by the synthetic tests.
+
+## Provider profiles (2026-12-02)
+
+See [AI provider profiles](ai-provider-profiles.md) and the complete example. The Anthropic-specific snippets above configure only that profile; OpenAI and AGENT_MODEL configuration is also required for OpenAI consumers. Global concurrency is independent from provider quotas and the proposed operating margin. Historical estimates are not measurements.
+
+Anthropic requires DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT (0-99); it is a provider-wide operating margin, not server capacity.

@@ -15,16 +15,14 @@ const env = {
   DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT:
     'scheduler@project.iam.gserviceaccount.com',
   DOCUMENT_AI_SCHEDULER_SERVICE_ACCOUNT_SUB: '123456789012345678901',
-  DOCUMENT_AI_PROVIDER: 'anthropic',
-  DOCUMENT_AI_MODEL: 'claude-sonnet-4-6',
-  DOCUMENT_AI_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
   DOCUMENT_AI_MAX_CONCURRENCY: '2',
-  DOCUMENT_AI_RPM: '60',
-  DOCUMENT_AI_ITPM: '200000',
-  DOCUMENT_AI_OTPM: '100000',
-  DOCUMENT_AI_PDF_PAGE_TOKENS: '5000',
-  DOCUMENT_AI_IMAGE_TOKENS: '5000',
-  DOCUMENT_AI_OUTPUT_ESTIMATE: '8192',
+  DOCUMENT_AI_ANTHROPIC_RPM: '60',
+  DOCUMENT_AI_ANTHROPIC_ITPM: '200000',
+  DOCUMENT_AI_ANTHROPIC_OTPM: '100000',
+  DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS: '5000',
+  DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS: '5000',
+  DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '8192',
 };
 function deferred() {
   let resolve: (v?: any) => void;
@@ -50,7 +48,7 @@ function subject() {
   const executor: any = {
     prepareQueuedAnalysis: jest
       .fn()
-      .mockResolvedValue({ estimatedInput: 1, estimatedOutput: 1 }),
+      .mockResolvedValue({ estimatedInput: 1, maxOutputTokens: 1 }),
     completeQueuedAnalysis: jest.fn().mockResolvedValue({ ok: true }),
     recordQueuedFailure: jest.fn(),
     recoverQueuedUploads: jest.fn().mockResolvedValue(undefined),

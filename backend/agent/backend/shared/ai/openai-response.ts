@@ -1,7 +1,16 @@
-import { Config, Context, Effect, Layer, Option, Schema } from "effect";
-import type { Duration, Redacted } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  Config,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  Redacted,
+} from "effect";
+import type { Duration } from "effect";
+import { FetchHttpClient } from "effect/http";
 
+import { createQuotaFetch } from "../../../../src/ai-quota/openai-fetch";
 import { OpenAiResponseError } from "./openai-response-error";
 
 // The one place that POSTs to the OpenAI Responses API (POST /v1/responses),
@@ -101,36 +110,36 @@ export class OpenAiResponses extends Context.Service<
         Config.option(Config.Redacted("OPENAI_API_KEY"))
       );
 
+      const transport = yield* FetchHttpClient.Fetch;
+      const quotaFetch = createQuotaFetch("background", { fetch: transport });
+
       // No trace headers: the request carries only what OpenAI asks for.
-      const client = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.transformResponse(
-          Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-        )
-      );
 
       const postOpenAiResponse = Effect.fnUntraced(function* postOpenAiResponse(
         apiKey: Redacted.Redacted,
         body: OpenAiResponseRequest
       ) {
-        const response = yield* client
-          .execute(
-            HttpClientRequest.post("https://api.openai.com/v1/responses").pipe(
-              HttpClientRequest.bearerToken(apiKey),
-              HttpClientRequest.bodyText(
-                JSON.stringify(body),
-                "application/json"
-              )
-            )
-          )
-          .pipe(Effect.mapError(openAiResponseUnavailable));
+        const response = yield* Effect.tryPromise({
+          try: (signal) =>
+            quotaFetch("https://api.openai.com/v1/responses", {
+              method: "POST",
+              signal,
+              headers: {
+                Authorization: `Bearer ${Redacted.value(apiKey)}`,
+                "Content-Type": "application/json",
+              },
+              body: JSON.stringify(body),
+            }),
+          catch: openAiResponseUnavailable,
+        });
 
-        if (response.status < 200 || response.status > 299) {
+        if (!response.ok) {
           return yield* new OpenAiResponseError({ failure: "rejected" });
         }
-
-        return yield* response.text.pipe(
-          Effect.mapError(openAiResponseUnavailable)
-        );
+        return yield* Effect.tryPromise({
+          try: () => response.text(),
+          catch: openAiResponseUnavailable,
+        });
       });
 
       const create = Effect.fn("OpenAiResponses.create")(function* create(

@@ -8,6 +8,7 @@ WORKDIR /usr/src/app/agent
 COPY agent/ ./
 # Shared compile-time model config used by both backend packages.
 COPY src/agent-harness/agent-model.config.ts /usr/src/app/src/agent-harness/agent-model.config.ts
+COPY src/ai-quota/ /usr/src/app/src/ai-quota/
 RUN npm ci --no-audit --no-fund && npm run build
 
 FROM base AS agent-runtime-deps

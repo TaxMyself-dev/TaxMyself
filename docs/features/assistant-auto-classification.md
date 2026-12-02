@@ -142,7 +142,7 @@ node backend/scripts/auto-classification-schema.cjs --database=keepintax-dev --a
 After schema verification, configure the existing `OPENAI_API_KEY`.
 There are no onboarding or automatic-classification deployment switches: standing
 owner consent controls processing, alongside the existing eligibility checks.
-Legacy AGENT_ONBOARDING_ENABLED and AGENT_AUTO_CLASSIFICATION_ENABLED values are ignored. The classifier and primary agent share `KEEPINTAX_AGENT_MODEL_ID` from
+Legacy AGENT_ONBOARDING_ENABLED and AGENT_AUTO_CLASSIFICATION_ENABLED values are ignored. The classifier and primary agent resolve `AGENT_MODEL` at runtime through `getAgentModelId` from
 `backend/src/agent-harness/agent-model.config.ts`, currently `gpt-6-luna`.
 Classification uses bounded structured Responses API output with low reasoning.
 The old independent `AGENT_AUTO_CLASSIFICATION_MODEL` override is ignored. Never commit environment files.

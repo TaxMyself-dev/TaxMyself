@@ -3,16 +3,14 @@ import { DocumentAiWorker } from './document-ai.worker';
 import { capacityProfile, CapacityProfile } from './document-ai.capacity';
 
 const env = {
-  DOCUMENT_AI_PROVIDER: 'anthropic',
-  DOCUMENT_AI_MODEL: 'claude-test',
-  DOCUMENT_AI_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
   DOCUMENT_AI_MAX_CONCURRENCY: '4',
-  DOCUMENT_AI_RPM: '60',
-  DOCUMENT_AI_ITPM: '200000',
-  DOCUMENT_AI_OTPM: '100000',
-  DOCUMENT_AI_PDF_PAGE_TOKENS: '5000',
-  DOCUMENT_AI_IMAGE_TOKENS: '5000',
-  DOCUMENT_AI_OUTPUT_ESTIMATE: '8192',
+  DOCUMENT_AI_ANTHROPIC_RPM: '60',
+  DOCUMENT_AI_ANTHROPIC_ITPM: '200000',
+  DOCUMENT_AI_ANTHROPIC_OTPM: '100000',
+  DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS: '5000',
+  DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS: '5000',
+  DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '8192',
 };
 const original = { ...process.env };
 beforeEach(() => {
@@ -261,7 +259,7 @@ describe('four global AI slots with unchanged paid-call protections', () => {
     const executor: any = {
       prepareQueuedAnalysis: jest
         .fn()
-        .mockResolvedValue({ estimatedInput: 100, estimatedOutput: 10 }),
+        .mockResolvedValue({ estimatedInput: 100, maxOutputTokens: 10 }),
       completeQueuedAnalysis: jest.fn().mockResolvedValue({ saved: true }),
     };
     const workers = [
@@ -314,7 +312,7 @@ describe('coalesced wakes preserve distributed fair admission', () => {
     const executor: any = {
       prepareQueuedAnalysis: jest.fn(async (job) => {
         prepared.push(job.owner);
-        return { estimatedInput: 100, estimatedOutput: 10 };
+        return { estimatedInput: 100, maxOutputTokens: 10 };
       }),
       completeQueuedAnalysis: jest.fn().mockResolvedValue({ saved: true }),
     };

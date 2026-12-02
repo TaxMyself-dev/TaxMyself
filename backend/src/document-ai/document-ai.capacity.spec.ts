@@ -16,7 +16,7 @@ export const profile: CapacityProfile = {
   otpm: 6000,
   pdfPageTokens: 1000,
   imageTokens: 1000,
-  outputEstimate: 100,
+  maxOutputTokens: 100,
 };
 const job = (owner: string, sequence: number, interactive = 0) =>
   ({
@@ -33,7 +33,7 @@ describe('work-conserving fair document admission', () => {
     ).toThrow('Invalid persisted');
   });
   it('never invents provider limits when the operational profile is absent', () => {
-    expect(() => capacityProfile({})).toThrow('limit group');
+    expect(() => capacityProfile({})).toThrow('DOCUMENT_AI_PROVIDER');
   });
   it('allows a single tenant to occupy every available admission', () => {
     let state = refill(profile, null, 0);
@@ -108,10 +108,10 @@ describe('work-conserving fair document admission', () => {
 });
 
 describe('environment-driven global concurrency',()=>{
- const env:any={DOCUMENT_AI_LIMIT_GROUP:'test-group',DOCUMENT_AI_RPM:'60',DOCUMENT_AI_ITPM:'200000',DOCUMENT_AI_OTPM:'100000',DOCUMENT_AI_PDF_PAGE_TOKENS:'5000',DOCUMENT_AI_IMAGE_TOKENS:'5000',DOCUMENT_AI_OUTPUT_ESTIMATE:'8192'};
+ const env:any={DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP:'test-group',DOCUMENT_AI_ANTHROPIC_RPM:'60',DOCUMENT_AI_ANTHROPIC_ITPM:'200000',DOCUMENT_AI_ANTHROPIC_OTPM:'100000',DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS:'5000',DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS:'5000',DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS:'8192'};
  it.each([1,4,7])('uses %i without changing request or token budgets',concurrency=>{
   const p=capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:String(concurrency)});
-  expect(p.concurrency).toBe(concurrency);expect(p).toMatchObject({rpm:60,itpm:200000,otpm:100000,pdfPageTokens:5000,imageTokens:5000,outputEstimate:8192});
+  expect(p.concurrency).toBe(concurrency);expect(p).toMatchObject({rpm:60,itpm:200000,otpm:100000,pdfPageTokens:5000,imageTokens:5000,maxOutputTokens:8192});
  });
  it.each([undefined,'','0','-1','1.5','four','Infinity','9007199254740992'])('rejects invalid concurrency %p',value=>{
   expect(()=>capacityProfile({...env,DOCUMENT_AI_MAX_CONCURRENCY:value})).toThrow('DOCUMENT_AI_MAX_CONCURRENCY');

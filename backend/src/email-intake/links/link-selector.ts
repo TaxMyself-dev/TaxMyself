@@ -1,3 +1,4 @@
+import { createQuotaFetch } from '../../ai-quota/openai-fetch';
 import { AiCostsService } from '../../ai-costs/ai-costs.service';
 import { openAiUnits } from '../../ai-costs/ai-costs.units';
 import { Injectable, Optional } from '@nestjs/common';
@@ -47,7 +48,7 @@ export class LinkSelector {
     metrics.calls++;
     metrics.reservedUSD += upper;
     const request=async(report?:(usage:any)=>Promise<void>)=>{
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
+    const response = await createQuotaFetch('background')('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       signal,
       headers: {

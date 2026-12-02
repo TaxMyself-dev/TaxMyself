@@ -2,14 +2,14 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { OpenAIProvider } from "@ai-sdk/openai";
 import { Config, Context, Effect, Layer, Option, Redacted } from "effect";
 
-import { KEEPINTAX_AGENT_MODEL_ID } from "../../../../../src/agent-harness/agent-model.config";
+import { currentAgentDomain } from "@/server/runtime/agent-request-context";
 
-// The model behind the agent: gpt-6-luna, the model the rest of the app's AI
-// uses (join answers, monitor scoring), through the Responses API.
-// Not a pinned snapshot: OpenAI lists no dated gpt-6-luna version, and its
-// answers name only "gpt-6-luna" (checked 2026-10-15), so when OpenAI
-// announces a change to it, run the evals again before trusting it.
-export const agentModelId = KEEPINTAX_AGENT_MODEL_ID;
+import { getAgentModelId } from "../../../../../src/agent-harness/agent-model.config";
+import { createQuotaFetch } from "../../../../../src/ai-quota/openai-fetch";
+
+// The model behind chat, tools, titles and summaries is read from AGENT_MODEL.
+// A model change requires environment update/restart, not a rebuild. Re-run evals before rollout.
+export const agentModelId = getAgentModelId;
 
 /**
  * The agent's model as the AI SDK calls it (the chat's agent loop, chat
@@ -29,10 +29,30 @@ export class AgentLanguageModel extends Context.Service<
       );
 
       const openai = createOpenAI({
+        fetch: createQuotaFetch("interactive", {
+          mediaEstimate: async (body) => {
+            const estimate = currentAgentDomain()?.estimateOpenAiMedia;
+
+            if (estimate) {
+              return estimate(body);
+            }
+            if (
+              /"(?:input_image|input_file|image_url|file)"/.test(
+                JSON.stringify(body)
+              )
+            ) {
+              throw new Error("AI_QUOTA_MEDIA_INSPECTION_UNAVAILABLE");
+            }
+            return {
+              inputTokens: Buffer.byteLength(JSON.stringify(body), "utf-8"),
+              images: 0,
+            };
+          },
+        }),
         apiKey: key.pipe(Option.map(Redacted.value), Option.getOrUndefined),
       });
 
-      return AgentLanguageModel.of({ model: openai(agentModelId) });
+      return AgentLanguageModel.of({ model: openai(agentModelId()) });
     })
   );
 }

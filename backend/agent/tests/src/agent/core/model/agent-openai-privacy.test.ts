@@ -41,7 +41,7 @@ describe("agent openai privacy", () => {
 
         return await Promise.reject(new Error("AGENT_TEST_REQUEST_CAUGHT"));
       },
-    })(agentModelId);
+    })(agentModelId());
 
     const agent = createAppAgent({
       conversationId: "c1",
@@ -64,8 +64,8 @@ describe("agent openai privacy", () => {
     }
 
     const body = requestBody(bodies[0]);
-    assert.strictEqual(body.model, agentModelId);
-    assert.strictEqual(agentModelId, "gpt-6-luna");
+    assert.strictEqual(body.model, agentModelId());
+    assert.strictEqual(agentModelId(), process.env.AGENT_MODEL);
     assert.isFalse(body.store);
     assert.match(body.safety_identifier, /^gh_[\da-f]{32}$/u);
     assert.notInclude(bodies[0], userId);

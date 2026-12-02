@@ -11,7 +11,7 @@ const profile: CapacityProfile = {
   otpm: 6000,
   pdfPageTokens: 1000,
   imageTokens: 1000,
-  outputEstimate: 100,
+  maxOutputTokens: 100,
 };
 function subject(state = 'PREPARING') {
   const job = {
@@ -47,7 +47,7 @@ function subject(state = 'PREPARING') {
     catalog: [],
     gmailPolicy: true,
     estimatedInput: 100,
-    estimatedOutput: 100,
+    maxOutputTokens: 100,
   };
   const executor: any = {
     prepareQueuedAnalysis: jest.fn().mockResolvedValue(input),
@@ -67,14 +67,14 @@ describe('shared document worker (no real provider)', () => {
   it('eventually drains 300 synthetic jobs without exceeding configured concurrency', async () => {
     const saved = { ...process.env };
     Object.assign(process.env, {
-      DOCUMENT_AI_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
       DOCUMENT_AI_MAX_CONCURRENCY: '2',
-      DOCUMENT_AI_RPM: '60',
-      DOCUMENT_AI_ITPM: '60000',
-      DOCUMENT_AI_OTPM: '6000',
-      DOCUMENT_AI_PDF_PAGE_TOKENS: '1000',
-      DOCUMENT_AI_IMAGE_TOKENS: '1000',
-      DOCUMENT_AI_OUTPUT_ESTIMATE: '100',
+      DOCUMENT_AI_ANTHROPIC_RPM: '60',
+      DOCUMENT_AI_ANTHROPIC_ITPM: '60000',
+      DOCUMENT_AI_ANTHROPIC_OTPM: '6000',
+      DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS: '1000',
+      DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS: '1000',
+      DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '100',
     });
     const t = subject(),
       jobs = Array.from({ length: 300 }, (_, i) => ({
@@ -179,14 +179,14 @@ describe('shared document worker (no real provider)', () => {
   it('fills the entire configured capacity from one business', async () => {
     const saved = { ...process.env };
     Object.assign(process.env, {
-      DOCUMENT_AI_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
       DOCUMENT_AI_MAX_CONCURRENCY: '2',
-      DOCUMENT_AI_RPM: '60',
-      DOCUMENT_AI_ITPM: '60000',
-      DOCUMENT_AI_OTPM: '6000',
-      DOCUMENT_AI_PDF_PAGE_TOKENS: '1000',
-      DOCUMENT_AI_IMAGE_TOKENS: '1000',
-      DOCUMENT_AI_OUTPUT_ESTIMATE: '100',
+      DOCUMENT_AI_ANTHROPIC_RPM: '60',
+      DOCUMENT_AI_ANTHROPIC_ITPM: '60000',
+      DOCUMENT_AI_ANTHROPIC_OTPM: '6000',
+      DOCUMENT_AI_ANTHROPIC_PDF_PAGE_TOKENS: '1000',
+      DOCUMENT_AI_ANTHROPIC_IMAGE_TOKENS: '1000',
+      DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '100',
     });
     const t = subject();
     let release: () => void;
@@ -267,17 +267,17 @@ it('defers before paid admission if preparation consumes the task budget', async
   }
 });
 
-describe('agent OCR cost integration', () => {
+describe('OpenAI OCR cost integration', () => {
   it('bills OpenAI once with disjoint cached input and the frozen owner scope', async () => {
     const t = subject();
     Object.assign(t.job, {
-      provider: 'agent',
+      provider: 'openai',
       model: 'gpt-6-luna',
       purpose: 'GMAIL',
       attempt_id: 'attempt',
       actor: 'actor',
     });
-    t.provider.id = 'agent';
+    t.provider.id = 'openai';
     t.provider.analyze.mockResolvedValue({
       invoices: [],
       rawResponse: '{}',
@@ -286,7 +286,7 @@ describe('agent OCR cost integration', () => {
     const costs: any = { record: jest.fn(), settle: jest.fn() };
     await new DocumentAiWorker(t.store, t.executor, [t.provider], costs).run(
       t.job,
-      { ...profile, provider: 'agent' },
+      { ...profile, provider: 'openai' },
     );
     expect(costs.record).toHaveBeenCalledWith(
       { owner: 'owner', actor: 'actor', business: 'business' },

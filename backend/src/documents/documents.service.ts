@@ -3378,7 +3378,7 @@ export class DocumentsService {
     });
     const catalog=cached?[]:await this.buildExtractionCatalog(job.owner,job.business);
     const beforeAnalyze=job.purpose==='GMAIL'&&this.emailRouting?()=>this.emailRouting.assertImportedAllowed(job.owner,Number(analysisContext(job.context_json).importId)):undefined;
-    return {bytes,mimeType:job.mime_type,catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*profile.pdfPageTokens:profile.imageTokens)),estimatedOutput:profile.outputEstimate};
+    return {bytes,mimeType:job.mime_type,catalog,gmailPolicy:job.source==='GMAIL',cached,beforeAnalyze,images:job.mime_type==='application/pdf'?pages:1,estimatedInput:Math.max(1,this.documentProcessor.estimatePromptTokens(catalog,job.source==='GMAIL')+(job.mime_type==='application/pdf'?pages*profile.pdfPageTokens:profile.imageTokens)),maxOutputTokens:profile.maxOutputTokens};
   }
   async completeQueuedAnalysis(job:AnalysisJob,outcome:AnalysisOutcome):Promise<Record<string,any>>{
     const {user,business}=await this.analysisBusiness(job.owner,job.business),context=analysisContext(job.context_json);

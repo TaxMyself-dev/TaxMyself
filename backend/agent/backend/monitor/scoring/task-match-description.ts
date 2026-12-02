@@ -1,5 +1,6 @@
 import { Duration, Effect, Schema } from "effect";
 
+import { getAgentModelId } from "../../../../src/agent-harness/agent-model.config";
 import {
   OpenAiResponses,
   readOpenAiOutputText,
@@ -131,7 +132,7 @@ export const describeTaskMatches = Effect.fn("describeTaskMatches")(
     const parsed = yield* openAi
       .create(
         {
-          model: "gpt-6-luna",
+          model: getAgentModelId(),
           store: false,
           reasoning: { effort: "low" },
           max_output_tokens: 6000,

@@ -1,3 +1,4 @@
+import { retryAfterSeconds } from '../ai-quota/retry-after';
 import { documentExecution } from './document-ai.execution';
 import { Injectable } from '@nestjs/common';
 import { DocumentProcessorService } from '../documents/document-processor.service';
@@ -16,7 +17,7 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
   readonly id = 'anthropic';
   constructor(private readonly processor: DocumentProcessorService) {}
   async analyze(input: AnalysisInput, model: string): Promise<AnalysisOutcome> {
-    if (!model.startsWith('claude-'))
+    if (!model || !model.startsWith('claude-'))
       throw new ProviderRejectedError('PROVIDER_MODEL_MISMATCH');
     if (input.beforeAnalyze) {
       try {
@@ -40,6 +41,7 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
         input.gmailPolicy,
         {
           model,
+          maxOutputTokens: input.maxOutputTokens,
           onUsage: (value) => {
             usage = value;
             input.onCostUsage?.(value);
@@ -90,18 +92,7 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
     } catch (error: any) {
       const status = Number(error?.status);
       if (status === 429) {
-        const raw =
-          typeof error?.headers?.get === 'function'
-            ? error.headers.get('retry-after')
-            : error?.headers?.['retry-after'];
-        const seconds =
-          raw !== null && raw !== undefined && String(raw).trim() !== ''
-            ? Number.isFinite(Number(raw))
-              ? Math.max(0, Number(raw))
-              : Number.isFinite(Date.parse(raw))
-              ? Math.max(0, (Date.parse(raw) - Date.now()) / 1000)
-              : undefined
-            : undefined;
+        const seconds = retryAfterSeconds(error?.headers);
         throw new ProviderRejectedError('RATE_LIMIT', seconds);
       }
       if ([400, 401, 403, 404, 413, 422].includes(status))

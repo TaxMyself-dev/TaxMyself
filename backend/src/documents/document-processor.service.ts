@@ -1,3 +1,4 @@
+import { required, positive, modelId } from '../ai-quota/ai-config';
 import { buildGmailExtractionPrompt } from './gmail-document-policy';
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
@@ -5,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { EmailAiDecision, parseEmailAiOutcome } from './email-ai-outcome';
 import { AnalysisUsage } from '../document-ai/document-ai.types';
 
-const MODEL = 'claude-sonnet-4-6';
+
 
 /**
  * The static extraction prompt — combined SYSTEM_PROMPT + extraction template.
@@ -254,13 +255,17 @@ export class DocumentProcessorService {
     mimeType: string,
     catalog: CatalogEntry[] = [],
     emailIntakeReview = false,
-    options?: {model:string;onUsage?:(usage:AnalysisUsage)=>void;onHeaders?:(headers:{get(name:string):string|null})=>void;bounded?:boolean;signal?:AbortSignal},
+    options?: {model:string;maxOutputTokens?:number;onUsage?:(usage:AnalysisUsage)=>void;onHeaders?:(headers:{get(name:string):string|null})=>void;bounded?:boolean;signal?:AbortSignal},
   ): Promise<ProcessOutcome> {
     if (mimeType === 'application/pdf') {
       if (!this.pdfInspection) throw new Error('PDF validation service unavailable');
       const result = await this.pdfInspection.inspect(fileBuffer);
       if (result.kind !== 'readable') throw new BadRequestException({ code: result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : result.kind === 'limit' ? 'PDF_VALIDATION_LIMIT' : 'INVALID_PDF', message: 'PDF cannot be sent for processing' });
     }
+    const model = modelId(options?.model ?? required('DOCUMENT_AI_ANTHROPIC_MODEL'), 'DOCUMENT_AI_ANTHROPIC_MODEL');
+    const maxOutputTokens = options?.maxOutputTokens ?? positive('DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
+    if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
+      throw new Error('AI_CONFIG_POSITIVE_INTEGER: DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
     const client = this.getClient();
     const base64 = fileBuffer.toString('base64');
     const catalogBlock = buildCatalogBlock(catalog);
@@ -276,14 +281,14 @@ export class DocumentProcessorService {
             source: { type: 'base64' as const, media_type: mimeType as any, data: base64 },
           };
 
-    this.logger.log(`Calling document AI (${options?.model || MODEL}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
+    this.logger.log(`Calling document AI (${model}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
 
     const request = client.messages.create({
-      model: options?.model || MODEL,
+      model: model,
       // Bumped from 1024 — multi-invoice statements (e.g. monthly fuel with
       // 12+ rows) can exceed 1024 tokens of structured JSON and get truncated,
       // which leaves the closing ``` missing and the JSON unparseable.
-      max_tokens: 8192,
+      max_tokens: maxOutputTokens,
       // Two system blocks:
       //   [0] Static extraction prompt — bytes never change. By itself ~700-900
       //       tokens (below Sonnet 4.6's 2048-token cache minimum), so no
