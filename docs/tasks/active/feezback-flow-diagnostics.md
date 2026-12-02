@@ -1,6 +1,6 @@
 # Feezback connection diagnostics
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Worktree: C:/Users/user/Keepintax/TaxMyself-feezback-flow-diagnostics
 - Branch: codex/feezback-flow-diagnostics
 - Base: 91f16a42c7a405786da4fad21e9dffcb36676532 (verified local main; remote main is older)
@@ -26,4 +26,10 @@ Server ownerTrace is a hash; consentStartedAt identifies the connection attempt;
 - Independent npm ci completed in both packages. Frontend warns Node 24 differs from package engine ^20.11.1 and reports cleanup EPERM; actual tests/build passed.
 - No full repository suite, DB access, application startup, provider calls or browser/manual connection performed for this implementation. Tests use synthetic fixtures. Manual reproduction is pending activation and a new user connection.
 - No schema, API response, accounting, deployment or provider-contract changes. Main and existing local files untouched.
-- Local integration/push not performed; separate explicit integration approval required.
+- User explicitly approved local integration. Main fast-forwarded to c5ecdd43; exact tested executable sources are unchanged. No push performed.
+
+## Local integration
+- Main source tree matched c5ecdd43 exactly after fast-forward; git show --check passed.
+- Effective frontend 4200, backend 3000, frontend API http://localhost:3000/, synchronize disabled verified with both startup scripts --print-config and running listeners.
+- Existing main watch servers recompile automatically. Confirm live trace code before the next connection.
+- Cleanup: feature environment is byte-identical to the ignored original main backend/.env, which remains outside the removed worktree; no unique local environment/data to back up. No active feature node process may remain at removal. Preserve branch and commits.
