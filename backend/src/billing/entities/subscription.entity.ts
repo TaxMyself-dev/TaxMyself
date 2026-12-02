@@ -128,6 +128,9 @@ export class Subscription {
   @Column({ name: 'custom_monthly_price_agorot', type: 'int', nullable: true, default: null })
   customMonthlyPriceAgorot?: number | null;
 
+  @Column({ name: 'custom_monthly_price_including_vat_agorot', type: 'int', nullable: true, default: null })
+  customMonthlyPriceIncludingVatAgorot?: number | null;
+
   @Column({ name: 'custom_price_start_date', type: 'date', nullable: true, default: null })
   customPriceStartDate?: string | null;
 

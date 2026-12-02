@@ -14,10 +14,15 @@ export function jerusalemDate(at: Date): string {
 export function dateOnly(value: Date | string | null | undefined): string | null {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value ?? null;
 }
-export function resolveSubscriptionBase(planId: number, planBase: number, sub: Partial<Subscription> | null, today: string): { source: PriceSource; baseAmountAgorot: number } {
+export function resolveSubscriptionBase(planId: number, planBase: number, sub: Partial<Subscription> | null, today: string): { source: PriceSource; baseAmountAgorot: number } | { source: 'CUSTOM'; customTotalAgorot: number } {
   const start = dateOnly(sub?.customPriceStartDate), end = dateOnly(sub?.customPriceEndDate);
-  if (sub?.customMonthlyPriceAgorot != null && (!start || today >= start) && (!end || today <= end)) {
-    return { source: 'CUSTOM', baseAmountAgorot: sub.customMonthlyPriceAgorot };
+  if (sub && (!start || today >= start) && (!end || today <= end)) {
+    if (sub.customMonthlyPriceIncludingVatAgorot != null) {
+      return { source: 'CUSTOM', customTotalAgorot: sub.customMonthlyPriceIncludingVatAgorot };
+    }
+    if (sub.customMonthlyPriceAgorot != null) {
+      return { source: 'CUSTOM', baseAmountAgorot: sub.customMonthlyPriceAgorot };
+    }
   }
   if (sub?.pricePolicy === 'FROZEN' && sub.frozenPlanId === planId && sub.frozenMonthlyPriceAgorot != null) {
     return { source: 'FROZEN', baseAmountAgorot: sub.frozenMonthlyPriceAgorot };
@@ -30,7 +35,8 @@ export function pricingFingerprint(sub: Partial<Subscription> | null, plan: Part
     dateOnly(sub?.customPriceStartDate), dateOnly(sub?.customPriceEndDate), sub?.discountPercent ?? null,
     sub?.discountAmountAgorot ?? null, dateOnly(sub?.discountStartDate), dateOnly(sub?.discountEndDate),
     plan.id, plan.priceMonthlyAgorot, plan.licensedDealerPriceMonthlyAgorot ?? null, plan.currency,
-    plan.isActive !== false, businessType, day]);
+    plan.isActive !== false, businessType, day,
+    ...(sub?.customMonthlyPriceIncludingVatAgorot != null ? [sub.customMonthlyPriceIncludingVatAgorot] : [])]);
 }
 export async function assertPricingFingerprint(manager: EntityManager, sub: Subscription, planId: number, expected?: string): Promise<void> {
   if (!expected) return; // Frozen debt and historical in-flight commands have no new-price assertion.

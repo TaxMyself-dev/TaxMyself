@@ -162,20 +162,12 @@ export class PricingService {
     ];
 
     const resolved = this.resolveMonthlyPrice(plan, subscription, billingBusinessType, at);
-    const workingAmount = resolved.amountBeforeVatAgorot;
+    const { amountBeforeVatAgorot, vatRate, vatAmountAgorot, amountIncludingVatAgorot } = resolved;
     explanation.push(`Price source: ${resolved.source}`);
 
-    const unclamped = Math.round(workingAmount);
-    const amountBeforeVatAgorot = Math.max(0, unclamped);
     const discountAmountAgorot = resolved.source === 'CUSTOM' ? 0 : Math.max(0, resolved.baseAmountAgorot - amountBeforeVatAgorot);
-
-    if (unclamped < 0) {
-      explanation.push('Final amount clamped to 0 agorot (cannot go negative)');
-    }
-
-    const vat = this.calculateBillingAmounts(amountBeforeVatAgorot, at);
     explanation.push(
-      `VAT ${vat.vatRate}%: ${amountBeforeVatAgorot} + ${vat.vatAmountAgorot} = ${vat.amountIncludingVatAgorot} agorot`,
+      `VAT ${vatRate}%: ${amountBeforeVatAgorot} + ${vatAmountAgorot} = ${amountIncludingVatAgorot} agorot`,
     );
 
     return {
@@ -183,10 +175,10 @@ export class PricingService {
       pricingFingerprint: pricingFingerprint(subscription, plan, billingBusinessType, jerusalemDate(at)),
       originalAmountAgorot: baseAmount,
       discountAmountAgorot,
-      finalAmountAgorot: vat.amountIncludingVatAgorot,
-      amountBeforeVatAgorot: vat.amountBeforeVatAgorot,
-      vatRate: vat.vatRate,
-      vatAmountAgorot: vat.vatAmountAgorot,
+      finalAmountAgorot: amountIncludingVatAgorot,
+      amountBeforeVatAgorot,
+      vatRate,
+      vatAmountAgorot,
       currency: plan.currency,
       billingBusinessType,
       explanation,
@@ -194,22 +186,27 @@ export class PricingService {
   }
 
   resolveMonthlyPrice(plan: SubscriptionPlan, subscription: Partial<Subscription> | null, businessType: BillingBusinessType, at = new Date()) {
-    const resolved = resolveSubscriptionBase(plan.id, this.resolveEffectivePlanPrice(plan, businessType), subscription, jerusalemDate(at));
-    const net = resolved.source === 'CUSTOM' || !subscription ? resolved.baseAmountAgorot
-      : this.applySubscriptionDiscount(resolved.baseAmountAgorot, subscription as Subscription, jerusalemDate(at)).finalAmountAgorot;
-    return { ...resolved, ...this.calculateBillingAmounts(Math.max(0, net), at) };
+    const today = jerusalemDate(at);
+    const resolved = resolveSubscriptionBase(
+      plan.id, this.resolveEffectivePlanPrice(plan, businessType), subscription, today,
+    );
+    if ('customTotalAgorot' in resolved) {
+      const amounts = this.splitBillingTotal(resolved.customTotalAgorot, at);
+      return { source: resolved.source, baseAmountAgorot: amounts.amountBeforeVatAgorot, ...amounts };
+    }
+    const { source, baseAmountAgorot } = resolved;
+    const net = source === 'CUSTOM' || !subscription ? baseAmountAgorot
+      : this.applySubscriptionDiscount(baseAmountAgorot, subscription as Subscription, today).finalAmountAgorot;
+    return { source, baseAmountAgorot, ...this.calculateBillingAmounts(Math.max(0, Math.round(net)), at) };
   }
 
   /**
-   * Canonical VAT calculation for all billing flows.
-   * VAT is computed from the base price — never back-calculated from a total —
-   * so base + vatAmount === total always holds without rounding drift.
+   * VAT calculation for prices specified before VAT.
    *
    * VAT rate is resolved from the current calendar year via VAT_RATES.
    */
   calculateBillingAmounts(priceBeforeVatAgorot: number, at: Date = new Date()): BillingAmounts {
-    const year = at.getFullYear();
-    const vatDecimal = VAT_RATES[year] ?? 0.18;
+    const vatDecimal = this.billingVatDecimal(at);
     const vatRate = Math.round(vatDecimal * 100); // e.g. 18
     const vatAmountAgorot = Math.round(priceBeforeVatAgorot * vatDecimal);
     return {
@@ -218,6 +215,21 @@ export class PricingService {
       vatAmountAgorot,
       amountIncludingVatAgorot: priceBeforeVatAgorot + vatAmountAgorot,
     };
+  }
+
+  splitBillingTotal(totalAgorot: number, at: Date = new Date()): BillingAmounts {
+    const vatDecimal = this.billingVatDecimal(at);
+    const net = Math.round(totalAgorot / (1 + vatDecimal));
+    return {
+      amountBeforeVatAgorot: net,
+      vatRate: Math.round(vatDecimal * 100),
+      vatAmountAgorot: totalAgorot - net,
+      amountIncludingVatAgorot: totalAgorot,
+    };
+  }
+
+  private billingVatDecimal(at: Date): number {
+    return VAT_RATES[at.getFullYear()] ?? 0.18;
   }
 
   /**

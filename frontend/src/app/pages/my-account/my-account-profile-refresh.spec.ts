@@ -38,12 +38,12 @@ describe('dashboard background cache refresh', () => {
   it('shows the first cached result without waiting for the refresh to complete', () => {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
     const rows = new Subject<any[]>();
-    Object.assign(page as any, { transactionService: { getTransToClassify: () => rows }, isLoadingDataTable: signal(false),
+    Object.assign(page as any, { transactionService: { getTransToClassify: () => rows }, isLoadingDataTable: signal(false), transactionSnapshotReady: signal(false),
       hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1), destroyRef: { onDestroy: () => () => {} } });
     page.getTransToClassify(); expect(page.isLoadingDataTable()).toBeTrue();
     const received: any[] = []; const subscription = page.transToClassify.subscribe(value => received.push(value));
     rows.next([]); expect(page.isLoadingDataTable()).toBeFalse(); expect(received.length).toBe(1);
-    rows.next([]); expect(received.length).toBe(2); subscription.unsubscribe();
+    rows.next([]); expect(received.length).toBe(1); expect(page.transactionSnapshotReady()).toBeTrue(); subscription.unsubscribe();
   });
 });
 
@@ -53,7 +53,7 @@ describe('dashboard stable rows during status-triggered refresh', () => {
     const first = new Subject<any[]>(), next = new Subject<any[]>(); let requests = 0;
     Object.assign(page as any, {
       transactionService: { getTransToClassify: () => ++requests === 1 ? first : next },
-      isLoadingDataTable: signal(false), hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
+      isLoadingDataTable: signal(false), transactionSnapshotReady: signal(false), hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
       destroyRef: { onDestroy: () => () => {} }, genericService: { addComma: String }, userData: {},
     });
     page.getTransToClassify(); const source = page.transToClassify; const received: any[] = [];
@@ -62,6 +62,7 @@ describe('dashboard stable rows during status-triggered refresh', () => {
     page.getTransToClassify(); expect(page.transToClassify).toBe(source);
     expect(received.length).toBe(1); expect(received[0][0].id).toBe(1);
     first.next([{ id: 99, sum: 10 }]); expect(received.length).toBe(1);
+    next.next([{ id: 1, sum: 10 }]); expect(received.length).toBe(1);
     next.next([{ id: 2, sum: 20 }]); expect(received[1][0].id).toBe(2);
     expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe(); next.complete();
   });

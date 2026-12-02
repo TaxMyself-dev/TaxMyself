@@ -104,7 +104,7 @@ subscription/pending-dependency guard; historical billing is preserved.
 
 The subscription drawer lazily loads its authoritative pricing context separately
 from payment exceptions and cancels old requests when switching/closing drawers.
-It exposes LIVE/FROZEN price policy and an optional final custom net monthly
+It exposes LIVE/FROZEN price policy and an optional VAT-inclusive custom monthly
 price, including zero, with date-only start and optional inclusive Israel-time
 end date. Custom prices override discounts and survive plan changes. Existing
 plan, trial, access-mode and discount controls remain. The summary distinguishes

@@ -1,7 +1,8 @@
 ## Admin plan and personal pricing (2026-11-05)
 
-Subscription supports LIVE/FROZEN base policy plus permanent/dated final personal
-net price. PricingService resolves CUSTOM > same-plan FROZEN > catalog, then applies
+Subscription supports LIVE/FROZEN base policy plus a permanent or dated personal
+VAT-inclusive price. Existing net overrides retain their original basis. PricingService
+splits a VAT-inclusive price into rounded net and residual VAT and resolves CUSTOM > same-plan FROZEN > catalog, then applies
 legacy discounts only without CUSTOM. Jerusalem DATE boundaries apply. Plan modules
 always stay live (explicit [] grants none). Actual plan transitions atomically
 reset frozen base via frozenPricePlanPatch; debt recovery preserves current plan

@@ -84,17 +84,6 @@ export class BillingOverdueRecoveryService {
       const periodStart = billingDate(dueAt);
       const anchorDay = subscription.billingAnchorDay ?? Number(periodStart.slice(8));
       const periodEnd = nextBillingPeriod(periodStart, anchorDay);
-      const baseAmount = this.pricing.resolveEffectivePlanPrice(plan, billingBusinessType);
-      const discounted = this.pricing.applySubscriptionDiscount(
-        baseAmount,
-        subscription,
-        periodStart,
-      );
-      const amountBeforeVatAgorot = Math.max(0, Math.round(discounted.finalAmountAgorot));
-      const amounts = this.pricing.calculateBillingAmounts(
-        amountBeforeVatAgorot,
-        dueAt,
-      );
       const obligationKey = `subscription:${subscription.id}:period:${periodStart}`;
 
       let obligation = await manager.findOne(BillingObligation, {
@@ -109,12 +98,13 @@ export class BillingOverdueRecoveryService {
           obligation.planId === plan.id &&
           obligation.periodStart === periodStart &&
           obligation.periodEnd === periodEnd &&
-          obligation.amountAgorot === amounts.amountIncludingVatAgorot &&
-          obligation.amountBeforeVatAgorot === amounts.amountBeforeVatAgorot &&
-          obligation.vatAmountAgorot === amounts.vatAmountAgorot &&
           obligation.currency === plan.currency;
         if (!matches) throw new ConflictException('Existing debt requires billing review');
       } else {
+        const amounts = this.pricing.resolveMonthlyPrice(plan, subscription, billingBusinessType, dueAt);
+        if (amounts.amountIncludingVatAgorot === 0) {
+          throw new ConflictException('המנוי יתחדש ללא חיוב בתהליך החידוש הרגיל.');
+        }
         obligation = await manager.save(BillingObligation, manager.create(BillingObligation, {
           subscriptionId: subscription.id,
           firebaseIdSnapshot: subscription.firebaseId,

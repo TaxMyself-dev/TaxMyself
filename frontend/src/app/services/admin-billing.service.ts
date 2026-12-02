@@ -53,11 +53,14 @@ export interface AdminPriceQuote {
   amountBeforeVatAgorot: number; amountIncludingVatAgorot: number; vatAmountAgorot: number; vatRate: number;
 }
 export interface UpdateSubscriptionPricingPayload {
-  pricePolicy: 'LIVE' | 'FROZEN'; customMonthlyPriceAgorot: number | null;
+  pricePolicy: 'LIVE' | 'FROZEN';
+  customMonthlyPriceAgorot?: number | null;
+  customMonthlyPriceIncludingVatAgorot?: number | null;
   customPriceStartDate: string | null; customPriceEndDate: string | null;
 }
 export interface AdminSubscriptionPricing extends UpdateSubscriptionPricingPayload {
   subscriptionId: number; planId: number | null; frozenPlanId: number | null;
+  customMonthlyTotalAgorot: number | null;
   frozenMonthlyPriceAgorot: number | null; current: AdminPriceQuote | null;
   next: AdminPriceQuote | null; nextBillingDate: string | null;
 }
