@@ -6,6 +6,7 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
+import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('standing-consent classifier', () => {
   const old = { ...process.env };
   afterEach(() => {
@@ -35,6 +36,7 @@ describe('standing-consent classifier', () => {
       field_states: fields,
       story: 'explicit context',
       ...Object.fromEntries(FIELDS.map((f) => [f.key, 'known value'])),
+      ...setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }),
     }));
     const item = { id: 'item', state: 'pending', attempts: 0, answer: null };
     const category: any = {

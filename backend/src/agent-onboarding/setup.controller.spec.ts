@@ -1,0 +1,218 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
+import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
+import { SetupController } from './setup.controller';
+import { emptySetup } from './setup.domain';
+import { Bill } from '../transactions/bill.entity';
+import { Source } from '../transactions/source.entity';
+
+describe('owner setup API', () => {
+  const req: any = { user: { firebaseId: 'owner' } };
+  function fixture() {
+    const scope = {
+      owner: 'owner',
+      business: 'biz',
+      directory: [
+        {
+          businessNumber: 'biz',
+          businessName: 'עסק',
+          businessType: 'LICENSED',
+        },
+      ],
+    };
+    const snapshot: any = {
+      businessNumber: 'biz',
+      version: { person: 1, business: 1 },
+      fields: [],
+      facts: [],
+    };
+    const profiles: any = {
+      scope: jest.fn(async (user) => {
+        if (
+          user.firebaseId !== user.actorFirebaseId ||
+          user.isDelegatedAccess ||
+          user.isAdminImpersonation
+        )
+          throw new Error('OWNER_REQUIRED');
+        return scope;
+      }),
+      readMemory: jest.fn(async () => snapshot),
+      prepareChanges: jest.fn(async () => ({ id: 'operation' })),
+      commit: jest.fn(),
+    };
+    const repo: any = {
+      findOne: jest.fn(async () => null),
+      find: jest.fn(async () => []),
+      create: jest.fn((v) => v),
+      save: jest.fn(async (v) => ({ id: 42, ...v })),
+    };
+    const sourceRepo: any = {
+      find: jest.fn(async () => []),
+      findOne: jest.fn(async () => ({
+        id: 7,
+        userId: 'owner',
+        sourceName: 'card',
+        sourceType: 'card',
+      })),
+    };
+    const db: any = {
+      query: jest.fn(async () => []),
+      getRepository: jest.fn((entity) =>
+        entity === Source ? sourceRepo : repo,
+      ),
+    };
+    db.transaction = jest.fn((callback) => callback(db));
+    const domain: any = {
+      ownerBusinesses: jest.fn(async () => scope.directory),
+      assertAiAccess: jest.fn(),
+    };
+    const transactions: any = {
+      addSourceToBill: jest.fn(async () => ({ id: 7 })),
+    };
+    const service = new SetupController(profiles, domain, db, transactions);
+    return {
+      service,
+      profiles,
+      db,
+      repo,
+      sourceRepo,
+      domain,
+      transactions,
+      snapshot,
+    };
+  }
+  it('requires both authentication and real actor AI entitlement', () =>
+    expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
+      FirebaseAuthGuard,
+      AgentAiGuard,
+    ]));
+  it('refuses represented profile reads before querying data', async () => {
+    const f = fixture();
+    await expect(
+      f.service.read({ ...req, isDelegatedAccess: true }),
+    ).rejects.toThrow();
+    expect(f.db.getRepository).not.toHaveBeenCalled();
+  });
+  it('persists structured answers through the versioned canonical fact boundary', async () => {
+    const f = fixture();
+    await f.service.save(req, {
+      businessNumber: 'biz',
+      version: { person: 1, business: 1 },
+      operationId: 'c9116442-f74c-44c9-98a4-359c4eb3c243',
+      answers: { ...emptySetup(), activity: 'עיצוב' },
+    });
+    expect(f.profiles.prepareChanges).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        message: 'עיצוב',
+        extraction: expect.objectContaining({
+          facts: [
+            expect.objectContaining({ field: 'activity', value: 'עיצוב' }),
+          ],
+        }),
+      }),
+      f.snapshot,
+    );
+    expect(f.profiles.commit).toHaveBeenCalled();
+  });
+  it('rejects stale form versions without writing facts', async () => {
+    const f = fixture();
+    await expect(
+      f.service.save(req, {
+        businessNumber: 'biz',
+        version: { person: 0, business: 0 },
+        operationId: 'c9116442-f74c-44c9-98a4-359c4eb3c243',
+        answers: emptySetup(),
+      }),
+    ).rejects.toThrow();
+    expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+  });
+  it('reuses a previously applied operation even after its profile version advanced', async () => {
+    const f = fixture();
+    f.db.query.mockResolvedValue([{ applied_at: new Date() }]);
+    await f.service.save(req, {
+      businessNumber: 'biz',
+      version: { person: 0, business: 0 },
+      operationId: 'c9116442-f74c-44c9-98a4-359c4eb3c243',
+      answers: emptySetup(),
+    });
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+  });
+  it('creates a named account for the verified business under the owner lock', async () => {
+    const f = fixture();
+    await f.service.createAccount(req, {
+      businessNumber: 'biz',
+      name: ' בית ',
+      usageType: 'home',
+    });
+    expect(f.repo.save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'owner',
+        businessNumber: 'biz',
+        billName: 'בית',
+        usageType: 'home',
+      }),
+    );
+    expect(f.db.transaction).toHaveBeenCalled();
+  });
+  it('reconciles an uncertain account retry rather than creating duplicates', async () => {
+    const f = fixture();
+    f.repo.findOne.mockResolvedValue({
+      id: 42,
+      businessNumber: 'biz',
+      usageType: 'home',
+    });
+    expect(
+      await f.service.createAccount(req, {
+        businessNumber: 'biz',
+        name: 'בית',
+        usageType: 'home',
+      }),
+    ).toMatchObject({ id: 42 });
+    expect(f.repo.save).not.toHaveBeenCalled();
+  });
+  it('rejects a named account with different existing business scope', async () => {
+    const f = fixture();
+    f.repo.findOne.mockResolvedValue({
+      id: 42,
+      businessNumber: 'other',
+      usageType: 'home',
+    });
+    await expect(
+      f.service.createAccount(req, {
+        businessNumber: 'biz',
+        name: 'בית',
+        usageType: 'home',
+      }),
+    ).rejects.toThrow();
+  });
+  it('verifies the permanent source and target account before association', async () => {
+    const f = fixture();
+    f.repo.findOne.mockResolvedValue({
+      id: 42,
+      userId: 'owner',
+      businessNumber: 'biz',
+    });
+    await f.service.assign(req, '7', { businessNumber: 'biz', billId: 42 });
+    expect(f.sourceRepo.findOne).toHaveBeenCalledWith({
+      where: { id: 7, userId: 'owner' },
+    });
+    expect(f.repo.findOne).toHaveBeenCalledWith({
+      where: { id: 42, userId: 'owner', businessNumber: 'biz' },
+    });
+    expect(f.transactions.addSourceToBill).toHaveBeenCalledWith(
+      42,
+      'card',
+      'card',
+      'owner',
+      7,
+    );
+  });
+  it('never associates an account outside the selected owned business', async () => {
+    const f = fixture();
+    await expect(
+      f.service.assign(req, '7', { businessNumber: 'biz', billId: 999 }),
+    ).rejects.toThrow();
+    expect(f.transactions.addSourceToBill).not.toHaveBeenCalled();
+  });
+});

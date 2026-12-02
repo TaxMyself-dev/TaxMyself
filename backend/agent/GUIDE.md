@@ -1,5 +1,13 @@
 # KeepInTax agent: guide
 
+## Structured owner setup
+
+The `/agent/setup` form writes through existing canonical profile memory rather
+than invoking another assistant. The profile tool field enum now includes
+`materials`; its reviewed tool snapshot matches. Read ../../docs/features/owner-onboarding-setup.md
+for the setup contract and schema activation gate. Conversational history and
+existing profile tools remain available.
+
 ## Automatic document analysis tool
 
 `analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `OpenAiDocumentProvider` (provider id `openai`). It uses the frozen OCR model from the OpenAI provider profile, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.

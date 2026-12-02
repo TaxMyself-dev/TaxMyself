@@ -1,0 +1,234 @@
+import { signal } from "@angular/core";
+import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { provideHttpClient } from "@angular/common/http";
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from "@angular/common/http/testing";
+import { provideRouter, Router } from "@angular/router";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
+import { of } from "rxjs";
+import { SetupComponent, connectionReturnMessage } from "./setup.component";
+import { MyAgentService } from "../../components/my-agent/my-agent.service";
+import { StartupService } from "../../services/startup.service";
+import { IntegrationsService } from "../../services/integrations.service";
+import { environment } from "src/environments/environment";
+
+describe("owner setup state and tenant boundaries", () => {
+  let fixture: ComponentFixture<SetupComponent>,
+    component: SetupComponent,
+    http: HttpTestingController;
+  let owner: ReturnType<typeof signal<string | null>>, consent: jasmine.Spy;
+  const base = environment.apiUrl.replace(/\/?$/, "/") + "api/agent-setup";
+  const data = () => ({
+    businessNumber: "biz",
+    businesses: [{ number: "biz", name: "עסק בדיקה", type: "LICENSED" }],
+    ownerName: "יואב",
+    spouseName: "דנה",
+    version: { person: 1, business: 1 },
+    answers: {
+      activity: "",
+      workplace: "",
+      vehicle: "",
+      vehicleUse: "",
+      materials: "",
+      materialDetails: "",
+      employees: "",
+    },
+    missing: [{ key: "activity", label: "פעילות העסק" }],
+    bills: [{ id: 2, name: "בית", businessNumber: "biz", usageType: "home" }],
+    sources: [{ id: 7, name: "כרטיס 1234", type: "card", billId: null }],
+    unassigned: [7],
+  });
+  beforeEach(() => {
+    sessionStorage.removeItem("keepintax.setup.return");
+    owner = signal<string | null>("owner");
+    consent = jasmine.createSpy().and.resolveTo({});
+    TestBed.configureTestingModule({
+      imports: [SetupComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideNoopAnimations(),
+        {
+          provide: IntegrationsService,
+          useValue: {
+            getGmailSyncStatus: () =>
+              of({
+                accounts: [],
+                minFromDate: "2026-01-01",
+                maxToDate: "2026-12-02",
+              }),
+          },
+        },
+        {
+          provide: MyAgentService,
+          useValue: {
+            context: () => owner(),
+            status: async () => ({
+              connected: true,
+              enabled: false,
+              businesses: [],
+            }),
+            consent,
+          },
+        },
+        { provide: StartupService, useValue: { ready: signal(true) } },
+      ],
+    }).overrideComponent(SetupComponent, { set: { template: "" } });
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+  });
+  afterEach(() => {
+    http.verify();
+    sessionStorage.removeItem("keepintax.setup.return");
+  });
+  async function load() {
+    http.expectOne(base).flush(data());
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+  it("opens for an incomplete owner and keeps registration identity outside the form", async () => {
+    await load();
+    expect(component.visible()).toBeTrue();
+    expect(component.businessName()).toBe("עסק בדיקה");
+    expect(component.form.get("businessName")).toBeNull();
+    expect(component.canEnable()).toBeFalse();
+  });
+  it("saves answers with business binding, versions and an operation id", async () => {
+    await load();
+    component.choose("activity", "עיצוב");
+    const moving = component.move(1);
+    const req = http.expectOne(base + "/profile");
+    expect(req.request.body.businessNumber).toBe("biz");
+    expect(req.request.body.version).toEqual({ person: 1, business: 1 });
+    expect(req.request.body.operationId).toMatch(/^[0-9a-f-]{36}$/i);
+    req.flush(data());
+    await moving;
+    expect(component.step()).toBe(1);
+  });
+  it("preserves edited answers when saving fails", async () => {
+    await load();
+    component.choose("activity", "עיצוב");
+    const moving = component.move(1);
+    http
+      .expectOne(base + "/profile")
+      .flush({}, { status: 409, statusText: "Conflict" });
+    await moving;
+    expect(component.value("activity")).toBe("עיצוב");
+    expect(component.step()).toBe(0);
+    expect(component.error()).toBeTruthy();
+  });
+  it("requires profile completion and source assignments before enabling", async () => {
+    await load();
+    component.state.set({ ...data(), missing: [] });
+    expect(component.canEnable()).toBeFalse();
+    component.state.set({ ...data(), missing: [], unassigned: [] });
+    expect(component.canEnable()).toBeTrue();
+  });
+  it("warns instead of enabling when an unassigned source remains", async () => {
+    await load();
+    await component.finish();
+    expect(component.warning()).toBeTrue();
+    expect(consent).not.toHaveBeenCalled();
+  });
+  it("assigns by permanent source id and an owned account", async () => {
+    await load();
+    component.assignmentForm.controls["7"].setValue("2");
+    const assigned = component.assign(7);
+    const req = http.expectOne(base + "/sources/7/assignment");
+    expect(req.request.body).toEqual({ businessNumber: "biz", billId: 2 });
+    req.flush({});
+    await Promise.resolve();
+    http.expectOne((r) => r.url === base).flush(data());
+    await assigned;
+  });
+  it("ignores a previous owner response after an identity change", async () => {
+    const req = http.expectOne(base);
+    owner.set(null);
+    fixture.detectChanges();
+    req.flush(data());
+    await fixture.whenStable();
+    expect(component.state()).toBeNull();
+    expect(component.visible()).toBeFalse();
+    expect(component.value("activity")).toBe("");
+  });
+  it("binds callback context to the current owner and business and clears it on sign-out", async () => {
+    await load();
+    component.rememberReturn();
+    const marker = JSON.parse(
+      sessionStorage.getItem("keepintax.setup.return")!
+    );
+    expect(marker.owner).toBe("owner");
+    expect(marker.business).toBe("biz");
+    owner.set(null);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(sessionStorage.getItem("keepintax.setup.return")).toBeNull();
+  });
+  it("never infers private account suggestions from the name when business-only is selected", async () => {
+    await load();
+    component.pickScope("business");
+    expect(
+      component.suggestions().every((a) => a.type === "business")
+    ).toBeTrue();
+  });
+  it("preserves the owner, business and route before banking navigation", async () => {
+    await load();
+    const navigate = spyOn(
+      TestBed.inject(Router),
+      "navigateByUrl"
+    ).and.resolveTo(true);
+    await component.bank();
+    const marker = JSON.parse(
+      sessionStorage.getItem("keepintax.setup.return")!
+    );
+    expect(marker).toEqual({ owner: "owner", business: "biz", path: "/" });
+    expect(navigate).toHaveBeenCalledWith("/billing/open-banking");
+  });
+  it("does not navigate to a malformed saved return path", async () => {
+    await load();
+    component.visible.set(false);
+    const navigate = spyOn(
+      TestBed.inject(Router),
+      "navigateByUrl"
+    ).and.resolveTo(true);
+    sessionStorage.setItem(
+      "keepintax.setup.return",
+      JSON.stringify({
+        owner: "owner",
+        business: "biz",
+        path: "//external.example",
+      })
+    );
+    await component.maybeOpen();
+    expect(navigate).not.toHaveBeenCalled();
+    expect(component.visible()).toBeFalse();
+  });
+  it("does not overwrite an answer typed while a refresh is in flight", async () => {
+    await load();
+    const refresh = (component as any).load("biz");
+    const req = http.expectOne((r) => r.url === base);
+    component.choose("activity", "תשובה חדשה");
+    req.flush(data());
+    await refresh;
+    expect(component.value("activity")).toBe("תשובה חדשה");
+  });
+  it("treats provider callback outcomes as feedback rather than connection proof", async () => {
+    await load();
+    expect(
+      connectionReturnMessage("/my-account?feezbackStatus=failure")
+    ).toContain("לא הושלם");
+    expect(
+      connectionReturnMessage("/settings?outlookIntegration=error")
+    ).toContain("לא הושלם");
+    expect(
+      connectionReturnMessage("/settings?googleIntegration=success")
+    ).toContain("לפי האימות בשרת");
+    expect(connectionReturnMessage("/ai")).toBe("");
+    expect(component.status()?.connected).toBeTrue();
+  });
+});

@@ -1,5 +1,6 @@
 import { OnboardingController, OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
+import { SetupController } from '../agent-onboarding/setup.controller';
 import { AgentMediaEstimate } from './agent-media-estimate';
 import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
 import { Module } from '@nestjs/common';
@@ -48,7 +49,7 @@ import { AgentHarnessService } from './agent-harness.service';
     SharedModule,
     ProtectedPdfModule,
   ],
-  controllers: [AgentHarnessController, OnboardingController, AutoClassificationController],
+  controllers: [AgentHarnessController, OnboardingController, AutoClassificationController, SetupController],
   providers: [AutoClassificationService, AutoClassificationModel,
     OnboardingService,
     OnboardingAiGuard,

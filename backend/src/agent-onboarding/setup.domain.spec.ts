@@ -1,0 +1,153 @@
+import {
+  emptySetup,
+  setupFacts,
+  setupFromFields,
+  setupMissing,
+  setupValues,
+  validateSetup,
+} from './setup.domain';
+describe('owner setup contract', () => {
+  const complete = () => ({
+    ...emptySetup(),
+    activity: 'עיצוב וייצור רהיטים',
+    workplace: 'both' as const,
+    vehicle: 'yes' as const,
+    vehicleUse: 'business' as const,
+    materials: 'yes' as const,
+    materialDetails: 'עץ וצבע',
+    employees: 'no' as const,
+  });
+  it('requires exactly the five initial questions', () =>
+    expect(setupMissing(emptySetup())).toHaveLength(5));
+  it('requires conditional vehicle use and material details', () =>
+    expect(
+      setupMissing({ ...complete(), vehicleUse: '', materialDetails: ' ' }).map(
+        (f) => f.key,
+      ),
+    ).toEqual(['vehicleUse', 'materialDetails']));
+  it('accepts explicit no answers without inventing positive facts', () => {
+    const value = {
+      ...complete(),
+      vehicle: 'no' as const,
+      vehicleUse: '' as const,
+      materials: 'no' as const,
+      materialDetails: '',
+    };
+    expect(setupMissing(value)).toEqual([]);
+    expect(setupValues(value).vehicle).toBe('אין רכב');
+  });
+  it('round trips the complete and partial canonical projections', () => {
+    for (const value of [
+      complete(),
+      { ...complete(), vehicleUse: '' as const, materialDetails: '' },
+    ]) {
+      const fields = Object.entries(setupValues(value)).map(([key, value]) => ({
+        key,
+        value,
+        state: 'known',
+      }));
+      expect(setupFromFields(fields)).toEqual(value);
+    }
+  });
+  it('never treats skipped or unknown answers as sufficient', () => {
+    const fields = Object.entries(setupValues(complete())).map(
+      ([key, value]) => ({
+        key,
+        value,
+        state: key === 'activity' ? 'skipped' : 'known',
+      }),
+    );
+    expect(setupMissing(setupFromFields(fields))).toEqual([
+      { key: 'activity', label: 'פעילות העסק' },
+    ]);
+  });
+  it('rejects unsupported choices and extra fields', () => {
+    expect(() =>
+      validateSetup({ ...complete(), workplace: 'guess' }),
+    ).toThrow();
+    expect(() =>
+      validateSetup({ ...complete(), businessNumber: 'another-owner' }),
+    ).toThrow();
+    expect(() =>
+      validateSetup(JSON.parse('{"constructor":"injected"}')),
+    ).toThrow();
+  });
+  it('requires fresh user confirmation for unstructured legacy answers', () => {
+    const fields = Object.entries(setupValues(complete())).map(
+      ([key, value]) => ({
+        key,
+        value: key === 'vehicle' ? 'יש שימוש עסקי ברכב' : value,
+        state: 'known',
+      }),
+    );
+    expect(setupMissing(setupFromFields(fields)).map((f) => f.key)).toContain(
+      'vehicle',
+    );
+  });
+  it('creates exact-evidence mutations and targets the existing owned fact for correction', () => {
+    const old = [{ key: 'activity', state: 'known', value: 'ישן' }];
+    const facts = setupFacts(complete(), old, [
+      {
+        id: 'fact',
+        scope_kind: 'business',
+        field_key: 'activity',
+        status: 'active',
+      },
+    ]);
+    expect(facts.find((f) => f.field === 'activity')).toMatchObject({
+      replaces: 'fact',
+      change: 'correction',
+      evidence: 'עיצוב וייצור רהיטים',
+    });
+  });
+  it('does not create repeat facts for unchanged answers', () => {
+    const fields = Object.entries(setupValues(complete())).map(
+      ([key, value]) => ({ key, value, state: 'known' }),
+    );
+    expect(setupFacts(complete(), fields, [])).toEqual([]);
+  });
+  it('preserves legacy workplace facts when an equivalent prefilled answer is submitted', () => {
+    const fields = [
+      { key: 'workplace', value: 'בית וגם משרד', state: 'known' },
+    ];
+    const answers = setupFromFields(fields);
+    expect(answers.workplace).toBe('both');
+    expect(setupFacts(answers, fields, [])).toEqual([]);
+  });
+  it('does not erase an unprojectable legacy fact while saving unrelated answers', () => {
+    const fields = [
+      { key: 'vehicle', value: 'יש שימוש עסקי ברכב', state: 'known' },
+    ];
+    const answers = { ...setupFromFields(fields), activity: 'עיצוב' };
+    const facts = setupFacts(answers, fields, [
+      {
+        id: 'vehicle-fact',
+        scope_kind: 'business',
+        field_key: 'vehicle',
+        status: 'active',
+      },
+    ]);
+    expect(facts.map((f) => f.field)).toEqual(['activity']);
+  });
+  it('clearing a previous answer records uncertainty rather than retaining readiness', () => {
+    const facts = setupFacts(
+      emptySetup(),
+      [{ key: 'activity', value: 'ישן', state: 'known' }],
+      [
+        {
+          id: 'fact',
+          field_key: 'activity',
+          scope_kind: 'business',
+          status: 'active',
+        },
+      ],
+    );
+    expect(facts).toHaveLength(1);
+    expect(facts[0]).toMatchObject({
+      field: 'activity',
+      state: 'unknown',
+      value: null,
+      replaces: 'fact',
+    });
+  });
+});

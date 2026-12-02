@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { FIELDS, ProfileRow } from '../agent-onboarding/onboarding.domain';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { ForbiddenException } from '@nestjs/common';
+import { setupFromFields, setupMissing } from '../agent-onboarding/setup.domain';
 
 export function assertSelf(user: AgentHarnessUser) {
   if (
@@ -15,18 +16,7 @@ export function assertSelf(user: AgentHarnessUser) {
 // Onboarding's missingFields means unanswered, including explicit skips as answered.
 // Automation additionally requires actual information, never an unknown/skipped answer.
 export function automationMissing(person?: ProfileRow, business?: ProfileRow) {
-  return FIELDS.filter((f) => {
-    const row = f.scope === 'person' ? person : business;
-    const state = row?.field_states?.[f.key];
-    return (
-      state !== 'not_applicable' &&
-      !(
-        state === 'known' &&
-        typeof row?.[f.key] === 'string' &&
-        String(row[f.key]).trim()
-      )
-    );
-  }).map((f) => ({ key: f.key, label: f.label }));
+  return setupMissing(setupFromFields(FIELDS.filter(f => f.scope === 'business').map(f => ({ key: f.key, value: business?.[f.key], state: business?.field_states?.[f.key] || 'unasked' }))));
 }
 export function fingerprint(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');

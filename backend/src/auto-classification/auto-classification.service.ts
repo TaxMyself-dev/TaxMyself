@@ -156,6 +156,8 @@ export class AutoClassificationService {
         throw new ConflictException(
           'יש להשלים את שדות החובה בהיכרות לפני הפעלת הסיווג',
         );
+      const unassigned = await this.db.query('SELECT id FROM source WHERE userId=? AND billId IS NULL LIMIT 1', [user.firebaseId]);
+      if (unassigned.length) throw new ConflictException('יש לשייך את אמצעי התשלום לחשבונות לפני הפעלת הסיווג');
     }
     await this.db.transaction(async (manager) => {
       await manager.getRepository(User).findOne({
@@ -464,10 +466,12 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return 'skip';
     const source = await this.db.query(
-      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=?',
+      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=?',
       [cache.sourceRecordId, owner, cache.billId, business],
     );
     if (!source.length) return 'skip';
+    const usage = ({ business: 'עסקית', home: 'פרטית', mixed: 'עסקית ופרטית' } as Record<string, string>)[source[0].usageType];
+    profile.context.business += usage ? `\nהמשתמש הגדיר שהפעילות בחשבון הזה היא ${usage}. זהו הקשר לסיווג; מטרת כל רכישה עדיין מחייבת ראיות.` : '\nאופי הפעילות בחשבון לא הוגדר על ידי המשתמש. אין להסיק אותו משם החשבון.';
     await this.db.query(
       `INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES (?,?,?,?,?)`,
       [
@@ -614,11 +618,12 @@ export class AutoClassificationService {
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
           const [linked] = await manager.query(
-            'SELECT s.id FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? FOR UPDATE',
+            'SELECT s.id,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? FOR UPDATE',
             [current.sourceRecordId, owner, current.billId, business],
           );
           if (
             !linked ||
+            (linked.usageType || 'unknown') !== (source[0].usageType || 'unknown') ||
             fingerprint(current) !== fingerprint(cache) ||
             slim ||
             current.confirmed ||

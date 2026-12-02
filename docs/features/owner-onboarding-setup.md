@@ -1,0 +1,23 @@
+# Structured owner onboarding
+
+Status: implementation candidate on `codex/onboarding-setup`; schema activation requires explicit approval. No database migration, main integration, push, provider call or production action was performed.
+
+## Experience
+
+`/agent/setup` opens the global owner-only modal. The four top steps cover the business, connections, named accounts/source assignments and explicit automation consent. Registration business name/type are read-only. Existing `/agent/onboarding` conversations remain available; ordinary entry points use the new setup.
+
+Five structured business answers are mandatory: activity, workplace, vehicle/main use, materials/details, and employees. Partial answers persist through the canonical profile memory service, including version checks, history and corrections. Existing facts that cannot be projected into a choice are preserved rather than silently overwritten. There is no parallel profile store or new model invocation.
+
+Banking and mailbox connections retain owner/business/initiating route context. Only safe local return paths are accepted. A callback message is presentation only: server state determines whether connection succeeded. Existing provider handlers remain responsible for callbacks, and bounded polling reconciles delayed data. Existing settings connections retain their original destinations. Mail initial import uses the existing bounded-date API.
+
+Accounts use the existing Bill domain and permanent Source IDs. Names are suggested from business/owner/spouse data and confirmed by the user. Purpose is explicit business/home/mixed; legacy accounts default to unknown and names never imply purpose. Creation is scoped and retry-safe, editing checks duplicates, assignment checks ownership. Unassigned sources cannot enable automation and remain visible in exit warnings. Readiness and consent are server-enforced; source/account context is rechecked before classification writes.
+
+Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs, tax planning and VAT estimates remain outside this setup.
+
+## Schema proposal — not applied
+
+[Candidate migration](../../backend/scripts/migrations/2026-12-02_onboarding_setup.sql) adds `agent_onboarding_profiles.materials` (nullable TEXT) and `bill.usageType` (VARCHAR(16), default `unknown`). It is idempotent and is not appended to shared cutover SQL. Review and explicit schema approval are required by [authority policy](../coordination/AUTHORITY.md) before activation. Do not start this candidate against the old schema.
+
+## Verification and limits
+
+See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. No authenticated manual walkthrough, live OAuth or database migration was performed. DEV demo fixtures are a separately scoped task.
