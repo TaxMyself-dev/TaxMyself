@@ -34,15 +34,17 @@ export class AgentLanguageModel extends Context.Service<
             const estimate = currentAgentDomain()?.estimateOpenAiMedia;
 
             if (estimate) {
-              return estimate(body);
+              return await estimate(body);
             }
+
             if (
-              /"(?:input_image|input_file|image_url|file)"/.test(
+              /"(?:input_image|input_file|image_url|file)"/u.test(
                 JSON.stringify(body)
               )
             ) {
               throw new Error("AI_QUOTA_MEDIA_INSPECTION_UNAVAILABLE");
             }
+
             return {
               inputTokens: Buffer.byteLength(JSON.stringify(body), "utf-8"),
               images: 0,

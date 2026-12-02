@@ -13,6 +13,7 @@ import { openAiUnits } from "../../../../../src/ai-costs/ai-costs.units";
 /**
  * Converts OpenAI inclusive token totals to disjoint billing quantities.
  * @param usage - Provider-reported token totals.
+ * @param model - Exact model used for this billed generation.
  * @returns Billing quantities, or undefined when totals are unavailable.
  */
 export const costUnits = (

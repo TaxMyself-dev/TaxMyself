@@ -23,6 +23,7 @@ import {
  */
 export const documentAnalysisProtocolVersion = 2;
 
+/** Scoped document bytes, frozen model and admission estimates supplied by the host. */
 export interface DocumentAnalysisInput {
   model: string;
   estimatedInput: number;
@@ -110,7 +111,8 @@ export const analyzeDocument = async (
   );
 
   const providerRequestId =
-    response.response.headers?.["x-request-id"] ?? response.response.id;
+    response.finalStep.response.headers?.["x-request-id"] ??
+    response.finalStep.response.id;
 
   const usage = {
     input: response.usage.inputTokens ?? 0,

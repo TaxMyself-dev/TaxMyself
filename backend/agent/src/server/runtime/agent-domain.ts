@@ -22,9 +22,11 @@ type PromiseOf<Read> = Read extends (
  * CODE:.
  */
 export type AgentDomain = {
-  estimateOpenAiMedia?: (
-    body: Record<string, unknown>
-  ) => Promise<{ inputTokens: number; images: number }>;
+  estimateOpenAiMedia?: (body: {
+    model?: string;
+    input?: unknown;
+    messages?: unknown;
+  }) => Promise<{ inputTokens: number; images: number }>;
   recordAiCost?: (call: AiCostCall) => Promise<void>;
   authorizeOnboarding?: () => Promise<void>;
   profile?: UserProfileMemory;
