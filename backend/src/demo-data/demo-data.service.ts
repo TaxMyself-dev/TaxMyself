@@ -215,6 +215,7 @@ export class DemoDataService {
     const userRepo = this.dataSource.getRepository(User);
     const out: DemoProfileListItem[] = [];
     for (const p of DEMO_PROFILES) {
+      if (p.id === 'onboarding-exempt' || p.id === 'onboarding-licensed') continue; // private CLI-only fixtures
       const existing = await userRepo.findOne({ where: { email: p.email } });
 
       // Look up firebaseId for each delegated client so the frontend can use
@@ -1620,6 +1621,7 @@ export class DemoDataService {
   // ---------------- Internals ----------------
 
   private findProfile(id: string): DemoProfile {
+    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') throw new ForbiddenException('Use the private DEV onboarding CLI; generic seed/reset is forbidden');
     const profile = DEMO_PROFILES.find((p) => p.id === id);
     if (!profile) {
       throw new NotFoundException(`Demo profile "${id}" not found`);
