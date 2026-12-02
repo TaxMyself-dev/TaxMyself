@@ -20,6 +20,7 @@ export interface AnalysisUsage {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  cacheWrite1h?: number;
 }
 export interface ProviderCapacitySnapshot {
   requestsRemaining?: number;
@@ -76,6 +77,7 @@ export interface AnalysisJob {
   expires_at: Date | null;
 }
 export interface AnalysisInput {
+  onCostUsage?: (usage: AnalysisUsage) => void;
   /** Re-read current source rules immediately before a paid provider call. */
   beforeAnalyze?: () => Promise<void>;
   bytes: Buffer;

@@ -68,6 +68,8 @@ COPY agent/messages ./messages
 RUN npm pkg delete scripts.prepare && npm ci
 COPY agent/ ./
 COPY src/agent-harness/agent-model.config.ts /usr/src/app/src/agent-harness/agent-model.config.ts
+COPY src/ai-costs/ai-costs.contract.ts /usr/src/app/src/ai-costs/ai-costs.contract.ts
+COPY src/ai-costs/ai-costs.units.ts /usr/src/app/src/ai-costs/ai-costs.units.ts
 COPY src/documents/gmail-document-policy.ts /usr/src/app/src/documents/gmail-document-policy.ts
 RUN npm run build
 

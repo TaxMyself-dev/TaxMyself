@@ -16,6 +16,13 @@ export const agentChatRequestSchema = Schema.Struct({
   onboarding: Schema.optionalKey(
     Schema.Struct({ businessNumber: trimmedLengthString(1, 100) })
   ),
+  onboardingAnswer: Schema.optionalKey(
+    Schema.Struct({
+      field: trimmedLengthString(1, 100),
+      choice: trimmedLengthString(1, 200),
+      version: Schema.Struct({ person: Schema.Int, business: Schema.Int }),
+    })
+  ),
   userId: agentChatUuid,
   id: agentChatUuid,
   message: Schema.Struct({

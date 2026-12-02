@@ -1,4 +1,19 @@
+import type { SupabaseAgentTables } from "./supabase-agent-tables";
 import type { Json } from "./supabase-json";
+import type { SupabaseUserTables } from "./supabase-user-tables";
+export interface ChatPreparationSnapshot {
+  timings?: Record<string, number>;
+  history: Pick<
+    SupabaseAgentTables["agent_chat_messages"]["Row"],
+    "id" | "role" | "parts" | "created_at" | "finished_at"
+  >[];
+  messageStored: boolean;
+  settings: SupabaseUserTables["user_settings"]["Row"] | null;
+  memories: Pick<
+    SupabaseAgentTables["agent_memories"]["Row"],
+    "id" | "content" | "created_at" | "updated_at"
+  >[];
+}
 
 // The database functions the app and the worker call (supabase.rpc), as
 // Supabase's generator writes them; supabase-database.ts names them under
@@ -63,8 +78,14 @@ export interface SupabaseFunctions {
       chat_pinned: boolean;
       answer_stream_id: string;
       lease_seconds: number;
+      include_preparation?: boolean;
+      message_id?: string;
     };
-    Returns: { status: string; answering_until: string | null }[];
+    Returns: {
+      status: string;
+      answering_until: string | null;
+      preparation?: ChatPreparationSnapshot;
+    }[];
   };
   list_agent_chat_conversations: {
     Args: Record<string, never>;

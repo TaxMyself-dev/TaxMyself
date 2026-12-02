@@ -317,7 +317,7 @@ export class DocumentProcessorService {
     if(options?.onUsage&&response.usage&&Number.isFinite(response.usage.input_tokens)&&Number.isFinite(response.usage.output_tokens)&&response.usage.input_tokens>=0&&response.usage.output_tokens>=0){
       const usage:any=response.usage;
       const count=(value:any)=>Number.isSafeInteger(value)&&value>=0?value:0;
-      options.onUsage({input:count(usage.input_tokens),output:count(usage.output_tokens),cacheRead:count(usage.cache_read_input_tokens),cacheWrite:count(usage.cache_creation_input_tokens)});
+      options.onUsage({input:count(usage.input_tokens),output:count(usage.output_tokens),cacheRead:count(usage.cache_read_input_tokens),cacheWrite:count(usage.cache_creation_input_tokens),...(usage.cache_creation?.ephemeral_1h_input_tokens?{cacheWrite1h:count(usage.cache_creation.ephemeral_1h_input_tokens)}:{})});
     }
 
     // Cache telemetry — surfaces whether the rewrite is actually paying off.

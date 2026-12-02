@@ -6,6 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { randomUUID } from 'crypto';
+import {
+  onboardingChoiceFact,
+  OnboardingChoiceInput,
+} from './onboarding-choices';
 import { DataSource, EntityManager } from 'typeorm';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
@@ -81,7 +85,7 @@ export class OnboardingService {
         name: b.businessName || b.businessNumber,
         invitation: personal?.invitation ?? 'new',
         onboardingStatus:
-          missing.length === 0
+          business?.invitation === 'completed' || missing.length === 0
             ? 'completed'
             : business || personal
             ? 'in_progress'
@@ -98,11 +102,10 @@ export class OnboardingService {
     create = false,
   ) {
     if (create)
-      for (const key of ['', business])
-        await manager.query(
-          `INSERT IGNORE INTO agent_onboarding_profiles (id,owner_uid,scope_key,field_states,story) VALUES (?,?,?,JSON_OBJECT(),'')`,
-          [randomUUID(), owner, key],
-        );
+      await manager.query(
+        `INSERT IGNORE INTO agent_onboarding_profiles (id,owner_uid,scope_key,field_states,story) VALUES (?,?,?,JSON_OBJECT(),''),(?,?,?,JSON_OBJECT(),'')`,
+        [randomUUID(), owner, '', randomUUID(), owner, business],
+      );
     const rows = (await manager.query(
       'SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key IN (?,?) ORDER BY scope_key',
       [owner, '', business],
@@ -125,8 +128,17 @@ export class OnboardingService {
       AUTHORIZED_PARTNERSHIP: 'שותפות מורשה',
       EXEMPT_PARTNERSHIP: 'שותפות פטורה',
     };
-    await this.profiles(this.db.manager, scope.owner, scope.business, true);
-    if (registrationLabels[registered])
+    const initial = await this.profiles(
+      this.db.manager,
+      scope.owner,
+      scope.business,
+      true,
+    );
+    const seedRegistration =
+      registrationLabels[registered] &&
+      initial.business.version === 0 &&
+      !initial.business.field_states.registration;
+    if (seedRegistration)
       await this.db.transaction(async (manager) => {
         const rows = await manager.query(
           'SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=? FOR UPDATE',
@@ -172,24 +184,27 @@ export class OnboardingService {
           );
         }
       });
-    const { person, business } = await this.profiles(
-      this.db.manager,
-      scope.owner,
-      scope.business,
-      true,
-    );
-    const facts = await this.db.query(
-      `SELECT * FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id`,
-      [person.id, business.id],
-    );
+    const { person, business } = seedRegistration
+      ? await this.profiles(this.db.manager, scope.owner, scope.business)
+      : initial;
+    const [facts, turns, approved] = await Promise.all([
+      this.db.query(
+        `SELECT * FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id`,
+        [person.id, business.id],
+      ),
+      this.db.query(
+        `SELECT c.source_text,c.assistant_text,c.created_at,JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.askedField')) AS asked_field FROM agent_onboarding_changes c LEFT JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number WHERE c.owner_uid=? AND c.business_number=? ORDER BY c.created_at,c.id`,
+        [scope.owner, scope.business],
+      ),
+      this.db.query(
+        `SELECT s.story FROM agent_onboarding_story_versions s JOIN agent_onboarding_changes c ON c.id=s.change_id WHERE s.profile_id=? AND s.version=? AND c.owner_uid=? AND c.business_number=? AND c.source_text='[onboarding-summary]' LIMIT 1`,
+        [business.id, business.version, scope.owner, scope.business],
+      ),
+    ]);
     // Retain legacy need facts/history as flexible memories, not basic fields.
     for (const fact of facts) {
       if (fact.field_key === 'current_need') fact.field_key = null;
     }
-    const turns = await this.db.query(
-      `SELECT c.source_text,c.assistant_text,c.created_at,JSON_UNQUOTE(JSON_EXTRACT(p.payload,'$.askedField')) AS asked_field FROM agent_onboarding_changes c LEFT JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number WHERE c.owner_uid=? AND c.business_number=? ORDER BY c.created_at,c.id`,
-      [scope.owner, scope.business],
-    );
     const fields = FIELDS.map((f) => {
       const row = f.scope === 'person' ? person : business;
       return {
@@ -205,16 +220,84 @@ export class OnboardingService {
       story: {
         person: person.story,
         business: business.story,
-        narrative: narrativeFromTurns(turns),
+        narrative: narrativeFromTurns(
+          turns.filter((t) => t.source_text !== '[onboarding-summary]'),
+        ),
+        approved: approved[0]?.story ?? '',
       },
       fields,
       facts,
-      turns,
+      turns: turns.filter((t) => t.source_text !== '[onboarding-summary]'),
       missing: missingFields(person, business).map((f) => f.key),
       opening,
     };
   }
   /** Structured writes from the shared agent. No inference or conversation routing here. */
+  async saveSummary(
+    user: AgentHarnessUser,
+    body: {
+      businessNumber: string;
+      version: { person: number; business: number };
+      summary: string;
+    },
+  ) {
+    const scope = await this.scope(user, body.businessNumber);
+    const summary = body.summary?.trim();
+    if (!summary || summary.length > 12000)
+      throw new BadRequestException('נדרש סיכום באורך עד 12000 תווים');
+    await this.db.transaction(async (manager) => {
+      await manager.query(
+        'SELECT id FROM agent_onboarding_profiles WHERE owner_uid=? ORDER BY scope_key FOR UPDATE',
+        [scope.owner],
+      );
+      const { person, business } = await this.profiles(
+        manager,
+        scope.owner,
+        scope.business,
+      );
+      if (!person || !business)
+        throw new ConflictException('יש לטעון את ההיכרות לפני השמירה');
+      this.checkVersion(body.version, {
+        person: person.version,
+        business: business.version,
+      });
+      const change = randomUUID();
+      // Keep the approved presentation separate from canonical, evidence-backed facts.
+      // Existing proposal/change/version tables retain the explicit user approval atomically.
+      await manager.query(
+        `INSERT INTO agent_onboarding_proposals (id,owner_uid,business_number,base_person_version,base_business_version,payload,source_text,applied_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6))`,
+        [
+          change,
+          scope.owner,
+          scope.business,
+          person.version,
+          business.version,
+          JSON.stringify({ kind: 'summary_approval' }),
+          '[onboarding-summary]',
+        ],
+      );
+      await manager.query(
+        `INSERT INTO agent_onboarding_changes (id,owner_uid,business_number,source_text,assistant_text,proposal_id) VALUES (?,?,?,?,?,?)`,
+        [
+          change,
+          scope.owner,
+          scope.business,
+          '[onboarding-summary]',
+          summary,
+          change,
+        ],
+      );
+      await manager.query(
+        `UPDATE agent_onboarding_profiles SET version=version+1,invitation='completed' WHERE id=?`,
+        [business.id],
+      );
+      await manager.query(
+        `INSERT INTO agent_onboarding_story_versions (id,profile_id,version,story,change_id) VALUES (?,?,?,?,?)`,
+        [randomUUID(), business.id, business.version + 1, summary, change],
+      );
+    });
+    return this.read(user, scope.business);
+  }
   async prepareChanges(
     user: AgentHarnessUser,
     body: {
@@ -224,8 +307,11 @@ export class OnboardingService {
       extraction: unknown;
       operationId: string;
     },
+    requestSnapshot?: Awaited<ReturnType<OnboardingService['read']>>,
   ) {
     const scope = await this.scope(user, body.businessNumber);
+    if (requestSnapshot && requestSnapshot.businessNumber !== scope.business)
+      throw new BadRequestException('Snapshot business mismatch');
     if (!/^[0-9a-f-]{36}$/i.test(body.operationId))
       throw new BadRequestException('Invalid operation id');
     const prior = await this.db.query(
@@ -233,7 +319,8 @@ export class OnboardingService {
       [body.operationId, scope.owner, scope.business],
     );
     if (prior.length) return { id: body.operationId };
-    const snapshot = await this.read(user, body.businessNumber);
+    const snapshot =
+      requestSnapshot ?? (await this.read(user, body.businessNumber));
     this.checkVersion(body.version, snapshot.version);
     const message = body.message?.trim();
     if (!message || message.length > 12000)
@@ -689,6 +776,81 @@ export class OnboardingService {
       `UPDATE agent_onboarding_profiles SET ${fields},field_states=JSON_OBJECT(),story='',version=version+1,invitation='deferred' WHERE owner_uid=?`,
       [owner],
     );
+  }
+  /** Request-local cache only. Recheck access, invalidate on errors, retain locked commit checks. */
+  forRequest(user: AgentHarnessUser) {
+    const snapshots = new Map<string, ReturnType<OnboardingService['read']>>();
+    const read = async (business: string) => {
+      // An explicit tool reread must see concurrent changes and new steers.
+      const pending = this.read(user, business);
+      snapshots.set(business, pending);
+      try {
+        return await pending;
+      } catch (error) {
+        snapshots.delete(business);
+        throw error;
+      }
+    };
+    const update = async (
+      input: Parameters<OnboardingService['prepareChanges']>[1],
+    ) => {
+      const snapshot = await snapshots.get(input.businessNumber);
+      try {
+        const proposal = await this.prepareChanges(user, input, snapshot);
+        const saved = await this.commit(
+          user,
+          input.businessNumber,
+          proposal.id,
+        );
+        snapshots.set(input.businessNumber, Promise.resolve(saved));
+        return saved;
+      } catch (error) {
+        snapshots.delete(input.businessNumber);
+        throw error;
+      }
+    };
+    return {
+      read,
+      update,
+      answerChoice: async (input: OnboardingChoiceInput) => {
+        const scope = await this.scope(user, input.businessNumber);
+        if (!/^[0-9a-f-]{36}$/i.test(input.operationId))
+          throw new BadRequestException('Invalid operation id');
+        const prior = await this.db.query(
+          'SELECT id,source_text,payload FROM agent_onboarding_proposals WHERE id=? AND owner_uid=? AND business_number=?',
+          [input.operationId, scope.owner, scope.business],
+        );
+        if (prior.length) {
+          const marker = decode<any>(prior[0].payload).quickAnswer;
+          if (
+            prior[0].source_text !== input.message ||
+            marker?.field !== input.field ||
+            marker?.choice !== input.choice
+          )
+            throw new ConflictException('Quick answer replay mismatch');
+          const saved = await this.commit(
+            user,
+            input.businessNumber,
+            input.operationId,
+          );
+          snapshots.set(input.businessNumber, Promise.resolve(saved));
+          return saved;
+        }
+        const snapshot = await (snapshots.get(input.businessNumber) ??
+          read(input.businessNumber));
+        const fact = onboardingChoiceFact(snapshot, input);
+        if (!fact) return null;
+        return update({
+          ...input,
+          extraction: {
+            facts: [fact],
+            intent: input.choice === '__skip__' ? 'defer' : 'share',
+            clarification: null,
+            quickAnswer: { field: input.field, choice: input.choice },
+          },
+        });
+      },
+    };
   }
   async context(user: AgentHarnessUser, businessNumber: string | null) {
     // No delegated exposure: the personal profile is owned by the person, not their accountant.

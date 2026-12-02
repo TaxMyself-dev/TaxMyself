@@ -753,10 +753,12 @@ export class DocumentAiStore {
       "SELECT * FROM document_processing_jobs WHERE purpose='FORM_FILL' AND expires_at<UTC_TIMESTAMP(3) AND state IN ('COMPLETED','BLOCKED','PASSWORD_REQUIRED','UNKNOWN','FAILED') AND cleanup_state NOT IN ('DONE','SHARED','ATTENTION') AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3)) ORDER BY sequence LIMIT 10",
     );
   }
+  // Drive IDs are opaque: preserve exact bytes, including case and trailing spaces.
+  // Binary casts also avoid coupling legacy/new table collations; the claim ID still narrows the lookup.
   async unreportedGmailFailures(): Promise<AnalysisJob[]> {
     const scope = emailAnalysisScope(this.emailWorker, 'j');
     return this.query(
-      "SELECT j.* FROM document_processing_jobs j WHERE j.state IN ('UNKNOWN','BLOCKED','PASSWORD_REQUIRED') AND ((j.purpose='GMAIL' AND EXISTS (SELECT 1 FROM imported_documents d WHERE d.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(j.context_json,'$.importId')) AS UNSIGNED) AND d.firebase_id=j.owner AND d.business_number=j.business AND d.email_work_state='AI_QUEUED')) OR (j.purpose IN ('DOCUMENT','TRANSACTION_LINK') AND EXISTS (SELECT 1 FROM extracted_document e WHERE e.id=j.claim_id AND e.drive_file_id=j.drive_file_id AND e.status='processing')))" +
+      "SELECT j.* FROM document_processing_jobs j WHERE j.state IN ('UNKNOWN','BLOCKED','PASSWORD_REQUIRED') AND ((j.purpose='GMAIL' AND EXISTS (SELECT 1 FROM imported_documents d WHERE d.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(j.context_json,'$.importId')) AS UNSIGNED) AND d.firebase_id=j.owner AND d.business_number=j.business AND d.email_work_state='AI_QUEUED')) OR (j.purpose IN ('DOCUMENT','TRANSACTION_LINK') AND EXISTS (SELECT 1 FROM extracted_document e WHERE e.id=j.claim_id AND CAST(e.drive_file_id AS BINARY)=CAST(j.drive_file_id AS BINARY) AND e.status='processing')))" +
         scope.sql +
         ' ORDER BY j.sequence LIMIT 10',
       scope.params,

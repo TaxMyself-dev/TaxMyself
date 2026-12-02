@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/onboarding-popup-spec",
+    "types": [
+      "jasmine",
+      "node"
+    ],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/app/pages/agent-onboarding/onboarding-popup.spec.ts",
+    "src/app/pages/agent-onboarding/onboarding.page.spec.ts",
+    "src/polyfills.ts",
+    "src/app/pages/dev-agent/agent-voice.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-chat.spec.ts"
+  ],
+  "files": [
+    "src/test.ts"
+  ]
+}

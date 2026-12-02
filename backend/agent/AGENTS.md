@@ -2,11 +2,7 @@
 
 ## Purpose
 
-Automatic document extraction is a host-invoked agent tool exported as
-`analyzeDocument` from the bundle. Edit its versioned instructions under
-`src/agent/tools/documents/document-analysis-instructions.ts`; adjacent schema
-validation enforces currency/VAT consistency. Sorted catalog indices are mapped
-back to server accounting values. See GUIDE.md for activation and measurements.
+Automatic document extraction is a host-invoked agent tool exported as `analyzeDocument` from the bundle. Edit its versioned instructions under `src/agent/tools/documents/document-analysis-instructions.ts`; adjacent schema validation enforces currency/VAT consistency. Sorted catalog indices are mapped back to server accounting values. See GUIDE.md for activation and measurements.
 
 The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its chat runtime, tool loop and harness, memory, skills, tracking tasks and background monitor, evals and harnessing. A separate strict ESM package (Effect 4, AI SDK 7, TypeScript 6/7, vitest, deepeval), because the Nest backend is CommonJS on TypeScript 5. Read [GUIDE.md](GUIDE.md) first; the template's own guide is [TEMPLATE-GUIDE.md](TEMPLATE-GUIDE.md).
 
@@ -20,11 +16,7 @@ The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its
 - The Nest module `backend/src/agent-harness` verifies the Firebase token and calls `handleAgentHttpRequest` (`src/server/agent-http.server.ts`) with the verified user; routes and server functions are the template's.
 - The task worker (`npm run worker:tasks`, `dist/task-worker.mjs`) runs beside the backend, never inside a request.
 - Dev-cloud packaging is `backend/Dockerfile.agent-dev` (Debian/Node 24, independent installs/builds with npm 11.6.2, production-only agent dependencies in the runtime). It does not start the example task worker. See `docs/operations/dev-ai-assistant.md`.
-- Production `backend/Dockerfile` copies the shared model configuration and
-  `src/documents/gmail-document-policy.ts` into `agent-build` before bundling.
-  Imports outside the agent package need their source available in that stage.
-  The release preflight checks relative shared imports and their transitive
-  dependencies with `backend/scripts/check-agent-build-context.cjs`.
+- Production `backend/Dockerfile` copies the shared model configuration and `src/documents/gmail-document-policy.ts` into `agent-build` before bundling. Imports outside the agent package need their source available in that stage. The release preflight checks relative shared imports and their transitive dependencies with `backend/scripts/check-agent-build-context.cjs`.
 
 ## Invariants
 

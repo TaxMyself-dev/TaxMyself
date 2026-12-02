@@ -17,6 +17,7 @@ import {
 import {
   readUserProfileTool,
   updateUserProfileTool,
+  updateCurrentUserProfileTool,
 } from "@/agent/tools/profile/agent-profile-tools";
 import type { AgentChatMessage } from "@/lib/agent-chat/conversation/agent-chat-messages";
 
@@ -272,5 +273,66 @@ describe("onboarding interface admin boundary", () => {
       "111"
     );
     expect(read).toHaveBeenCalledExactlyOnceWith("111");
+  });
+});
+
+describe("server-bound onboarding evidence", () => {
+  it("uses the exact current source without model-supplied punctuation", async () => {
+    const source = "העסק שלי כבר פעיל ואני עובד מהבית.";
+    const ctx = context(source + " יש לי גם עובדים.");
+    port.update.mockResolvedValue(snapshot);
+    await updateCurrentUserProfileTool.execute?.(
+      {
+        ...update,
+        facts: [
+          {
+            field: "business_stage",
+            scope: "business",
+            statement: "העסק פעיל",
+            value: "פעיל",
+            state: "known",
+            change: "add",
+            precision: "unknown",
+            evidence: ["source-0"],
+          },
+        ],
+      },
+      { context: ctx, toolCallId: "reference", messages: [] }
+    );
+    expect(port.update.mock.lastCall?.[0].extraction).toMatchObject({
+      facts: [{ evidence: [source] }],
+    });
+  });
+  it("rejects arbitrary source references and cannot borrow an earlier message", async () => {
+    await expect(
+      updateCurrentUserProfileTool.execute?.(
+        {
+          ...update,
+          facts: [
+            {
+              field: null,
+              scope: "person",
+              statement: "פרט",
+              value: null,
+              state: "known",
+              change: "add",
+              precision: "unknown",
+              evidence: ["old-message"],
+            },
+          ],
+        } as never,
+        { context: context("מקור נוכחי"), toolCallId: "invalid", messages: [] }
+      )
+    ).rejects.toThrow("INVALID_SOURCE_REFERENCE");
+  });
+  it("returns the already authorized snapshot and rejects a foreign one", async () => {
+    const domain = {
+      authorizeOnboarding: async () => {},
+      profile: { ...port, read: async () => snapshot },
+    };
+    expect(await authorizeOnboardingSurface(domain, "111")).toBe(snapshot);
+    await expect(authorizeOnboardingSurface(domain, "222")).rejects.toThrow(
+      "BUSINESS_MISMATCH"
+    );
   });
 });

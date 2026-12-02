@@ -22,3 +22,22 @@ docs/features/email-worker-scope.md.
 ## Cloud Tasks mode
 
 DOCUMENT_AI_DISPATCH_MODE=tasks reuses this store and worker for ID/generation delivery. Follow docs/features/document-ai-cloud-tasks.md. Enqueue only after commit, including manual retry and upload bind. Manual counter resets must rotate context_json.taskEpoch. Old rounds are enqueue-only repair; document cron wrappers must stay suppressed. Generic retry never rearms unresolved paid work; UNKNOWN_OUTCOME requires investigation. Preserve the global admission lock, quota/fairness and saved-result completion.
+
+## Exact Drive identity during repair
+
+`unreportedGmailFailures` compares the job/source Drive file IDs with
+`CAST(... AS BINARY)` on both operands. IDs are opaque and must match exact
+bytes (case and trailing spaces included), consistent with existing JavaScript
+strict equality. Do not choose a linguistic collation or normalize IDs. This
+query-local fix supports mixed utf8mb4_unicode_ci / utf8mb4_0900_ai_ci tables
+without a schema migration. The claim-ID primary-key lookup remains present.
+Owner/business, source-state, purpose and terminal-state guards remain intact.
+
+Real MySQL regression: `DRIVE_ID_MYSQL_TEST_PORT=33421` then run Jest with
+`--runInBand --runTestsByPath src/document-ai/document-ai-drive-id.mysql.spec.ts`.
+The suite accepts only disposable loopback MySQL 8, database
+`drive_id_comparison_test`, root with an empty password; uses connection-local
+temporary tables, never dotenv/application bootstrap or a shared DB. Without
+the explicit port flag it is skipped. Docker setup: mysql:8.0, bind
+127.0.0.1:33421:3306, MYSQL_ALLOW_EMPTY_PASSWORD=yes,
+MYSQL_DATABASE=drive_id_comparison_test, tmpfs /var/lib/mysql.

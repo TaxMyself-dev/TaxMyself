@@ -2,34 +2,13 @@
 
 ## Automatic document analysis tool
 
-`analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle.
-The durable document worker invokes it through `AgentDocumentProvider` (provider
-id `agent`). It uses the shared agent model, one structured generation, bounded
-output/cancellation, store:false and zero SDK retries. It has no chat history or
-memory dependency. It is a host-invoked background tool, not an offered chat tool.
+`analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `AgentDocumentProvider` (provider id `agent`). It uses the shared agent model, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.
 
-Edit `src/agent/tools/documents/document-analysis-instructions.ts` for extraction
-instructions and increment its version when changing behavior. Put each observed
-correction into a regression fixture. The currency/VAT checks live beside it in
-`document-analysis-schema.ts`; a prompt cannot override those checks. For example,
-gross 168 USD, taxable net 100, exempt 50 and VAT 18 is valid. Missing VAT stays
-null. Unknown currency with an amount and inconsistent totals are retained as
-unresolved evidence for existing failure/review handling. The 0.02 tolerance is
-an extraction consistency tolerance in document currency, not a tax rule.
+Edit `src/agent/tools/documents/document-analysis-instructions.ts` for extraction instructions and increment its version when changing behavior. Put each observed correction into a regression fixture. The currency/VAT checks live beside it in `document-analysis-schema.ts`; a prompt cannot override those checks. For example, gross 168 USD, taxable net 100, exempt 50 and VAT 18 is valid. Missing VAT stays null. Unknown currency with an amount and inconsistent totals are retained as unresolved evidence for existing failure/review handling. The 0.02 tolerance is an extraction consistency tolerance in document currency, not a tax rule.
 
-Token controls: a stable concise instruction prefix; sorted catalog rows with
-only index/category/subcategory; server-side reconstruction of accounting values;
-no page transcription; low reasoning; the queue's output reservation is the
-generation's output ceiling. Cache-read/input/output token counts are returned
-to the worker. Actual savings and accuracy require measured document runs.
+Token controls: a stable concise instruction prefix; sorted catalog rows with only index/category/subcategory; server-side reconstruction of accounting values; no page transcription; low reasoning; the queue's output reservation is the generation's output ceiling. Cache-read/input/output token counts are returned to the worker. Actual savings and accuracy require measured document runs.
 
-Activate only with an agent build, OPENAI_API_KEY, DOCUMENT_AI_PROVIDER=agent,
-DOCUMENT_AI_MODEL equal to KEEPINTAX_AGENT_MODEL_ID and measured OpenAI queue
-capacity settings/limit group. Existing jobs retain their provider/model. The
-existing Claude default and environment files are not changed by this delivery.
-Gmail continues to use its six-type policy and outcome parser. Saved extraction
-results resume completion without another paid call; ambiguous provider outcomes
-follow the worker's UNKNOWN lifecycle. No schema change.
+Activate only with an agent build, OPENAI_API_KEY, DOCUMENT_AI_PROVIDER=agent, DOCUMENT_AI_MODEL equal to KEEPINTAX_AGENT_MODEL_ID and measured OpenAI queue capacity settings/limit group. Existing jobs retain their provider/model. The existing Claude default and environment files are not changed by this delivery. Gmail continues to use its six-type policy and outcome parser. Saved extraction results resume completion without another paid call; ambiguous provider outcomes follow the worker's UNKNOWN lifecycle. No schema change.
 
 This package is the KeepInTax AI agent's backend, ported 1:1 from the team's agent template (`agent-template-2026-10-22`; its own guide is kept verbatim in [TEMPLATE-GUIDE.md](TEMPLATE-GUIDE.md)). The harness is the template's, file for file: the agent and its tool loop, the tool runtime (traits, approvals and action rules, error next steps, the exclusive runner, null repair, output cuts, tool search and namespace rules), the turn (stop hooks, plan gate, turn gates, answer check, turn signals, follow-ups), the model (prompt cache, privacy, adaptive reasoning, visible retries, telemetry, usage), memory (long-term, short-term folding, earlier results), skills, attached documents, the chat runtime (answer lease, resumable streams, stop, steer, titles), the tracking tasks and their background monitor, and the tests, evals, harnessing and trace mining.
 
@@ -324,3 +303,44 @@ The deferred books tool startAutomaticClassification takes scope=all and only en
 ### Shared model configuration (2026-11-22)
 
 The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID from ../src/agent-harness/agent-model.config.ts (gpt-6-luna). This pure shared module has no Nest imports and is bundled into the ESM agent, avoiding any new runtime cross-package dependency. The classifier uses the Responses API with strict JSON output, low reasoning and store:false. Its consent/evidence guards remain separate from model selection. No independent classifier model override.
+
+## AI cost measurement
+
+KeepInTax extension: `agent-cost-model.ts` wraps answer, title and follow-up provider calls, including individual SDK attempts, through the optional verified request-domain `recordAiCost` port. Legacy agent_usage remains independent. Soniox temporary keys bind a server-generated cost reference. No content or keys enter the ledger. See ../../docs/features/ai-cost-analytics.md for activation, pricing, reconciliation and coverage limits. Standalone template callers without the port retain previous behavior.
+
+Onboarding latency extension: the surface authorization returns the server-read
+profile snapshot for current-turn context. The onboarding tool uses the same
+updateUserProfile name with a current-message-only evidence schema and binds that
+reference to an exact current server-message segment; stored and ordinary-chat tool
+contracts are retained. Request-local host profile reuse never skips authorization
+or locked commit version checks. See ../../docs/tasks/active/onboarding-latency.md.
+
+Preparation/quick-choice extension: claim_agent_chat_answer optionally returns
+owner-scoped settings, memories, message existence and a short history snapshot
+on the same connection. Validators are retained; full history pages use the old
+paginated path. The onboardingAnswer request metadata is untrusted; the Nest host
+maps allowlisted choices/skips to canonical facts with exact source, current
+versions and stable operation receipts. Only successfully committed choices are
+marked applied in model context, and fresh steers retain the normal source path.
+Ordinary chat and the existing lease renewal/fencing behavior are unchanged.
+
+
+## Onboarding typed-response latency
+
+KeepInTax extension: the onboarding update tool can carry a bounded reply draft
+for straightforward new share/defer facts. It becomes visible only after the
+canonical profile commit succeeds. The matching sole successful tool result
+ends the model loop; the response is emitted and retained as a text step so
+existing stop/answer checks and saved conversation text still apply. Complex
+changes, deletion, omitted drafts and failures retain the normal loop. This
+adds no fixed question chain or new profile write path. Generic optional turn
+signal classification is bypassed in this dedicated interface. Stream stop
+registration is immediate; old-stream cleanup starts after the durable user
+message write to avoid competing for a cold database connection. Fine-grained
+preparation times are recorded without message content. See
+[typed latency task](../../docs/tasks/active/onboarding-typed-latency.md).
+
+Deferred cleanup is bounded by the original database claim timestamp, so an
+older stopped request cannot delete a newer stream's chunks or steers. If the
+claim time cannot be recovered, that optional cleanup is skipped. Lease renewal
+and release fencing are unchanged.

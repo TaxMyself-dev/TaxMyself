@@ -42,6 +42,7 @@ export class AnthropicDocumentProvider implements DocumentAiProvider {
           model,
           onUsage: (value) => {
             usage = value;
+            input.onCostUsage?.(value);
           },
           onHeaders: (headers) => {
             const value = headers.get('request-id');

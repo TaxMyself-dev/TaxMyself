@@ -557,6 +557,8 @@ export class AutoClassificationService {
             })),
           },
           catalog.map((c) => c.id),
+          {owner,actor:owner,business},
+          String(item.id),
         );
         if (result.kind === 'clarify') {
           await this.issue(item.id, result.reason, result.question);

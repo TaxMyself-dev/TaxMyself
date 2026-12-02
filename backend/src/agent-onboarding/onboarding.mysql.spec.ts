@@ -5,11 +5,11 @@ import { DataSource } from 'typeorm';
 import { OnboardingService } from './onboarding.service';
 // Local disposable DB, or the explicitly approved keepintax-dev via the guarded runner.
 // A unique synthetic owner namespace is cleaned in afterAll; real users are never used.
-const {
+import {
   developmentOptions,
   assertDevelopmentDatabase,
   cleanupOwners,
-} = require('../../scripts/onboarding-test-target.cjs');
+} from '../../scripts/onboarding-test-target.cjs';
 const approvedDev =
   process.env.ONBOARDING_APPROVED_DATABASE === 'keepintax-dev';
 const runId = randomUUID();
@@ -511,6 +511,128 @@ suite('onboarding transactional MySQL', () => {
     );
     expect(after.fields.find((field) => field.key === 'employment')).toEqual(
       employment,
+    );
+  });
+  it('rejects a stale request snapshot under commit locks without losing another save', async () => {
+    const isolatedUser = {
+      ...user,
+      firebaseId: owners[1],
+      actorFirebaseId: owners[1],
+    };
+    const request = service.forRequest(isolatedUser);
+    const stale = await request.read('111');
+    const input = (version: typeof stale.version, statement: string) => ({
+      businessNumber: '111',
+      version,
+      message: statement,
+      operationId: randomUUID(),
+      extraction: {
+        facts: [f(null, 'business', statement)],
+        clarification: null,
+      },
+    });
+    const winning = input(stale.version, 'מידע שנשמר במקביל');
+    const proposal = await service.prepareChanges(isolatedUser, winning);
+    await service.commit(isolatedUser, '111', proposal.id);
+    await expect(
+      request.update(input(stale.version, 'מידע ישן שלא יישמר')),
+    ).rejects.toThrow('עודכן');
+    const fresh = await request.read('111');
+    expect(
+      fresh.facts.some((fact) => fact.statement === 'מידע שנשמר במקביל'),
+    ).toBe(true);
+    expect(
+      fresh.facts.some((fact) => fact.statement === 'מידע ישן שלא יישמר'),
+    ).toBe(false);
+  });
+  it('keeps request-scoped replay idempotent after a successful flexible save', async () => {
+    const isolatedUser = {
+      ...user,
+      firebaseId: owners[1],
+      actorFirebaseId: owners[1],
+    };
+    const request = service.forRequest(isolatedUser);
+    const fresh = await request.read('111');
+    const current = {
+      businessNumber: '111',
+      version: fresh.version,
+      message: 'מידע חופשי נוסף',
+      operationId: randomUUID(),
+      extraction: {
+        facts: [f(null, 'business', 'מידע חופשי נוסף')],
+        clarification: null,
+      },
+    };
+    const saved = await request.update(current);
+    expect(
+      saved.facts.some((fact) => fact.statement === 'מידע חופשי נוסף'),
+    ).toBe(true);
+    const replay = await request.update(current);
+    expect(replay.facts).toHaveLength(saved.facts.length);
+    expect(replay.version).toEqual(saved.version);
+  });
+  it('persists an explicit button exactly once and rejects changed replay metadata', async () => {
+    const owner = {
+      ...user,
+      firebaseId: owners[2],
+      actorFirebaseId: owners[2],
+    };
+    const request = service.forRequest(owner);
+    const initial = await request.read('111');
+    const input = {
+      businessNumber: '111',
+      field: 'activity',
+      choice: 'ייעוץ',
+      version: initial.version,
+      message: 'פעילות העסק: ייעוץ',
+      operationId: randomUUID(),
+    };
+    const saved = await request.answerChoice(input);
+    expect(saved?.fields.find((field) => field.key === 'activity')?.value).toBe(
+      'ייעוץ',
+    );
+    const replay = await request.answerChoice(input);
+    expect(replay?.version).toEqual(saved?.version);
+    expect(replay?.facts).toHaveLength(saved!.facts.length);
+    await expect(
+      request.answerChoice({ ...input, choice: 'צילום והפקה' }),
+    ).rejects.toThrow('replay mismatch');
+  });
+  it('rejects a stale button after a concurrent profile update without writing its fact', async () => {
+    const owner = {
+      ...user,
+      firebaseId: owners[3],
+      actorFirebaseId: owners[3],
+    };
+    const request = service.forRequest(owner);
+    const initial = await request.read('111');
+    const proposal = await service.prepareChanges(owner, {
+      businessNumber: '111',
+      version: initial.version,
+      message: 'פרט במקביל',
+      operationId: randomUUID(),
+      extraction: {
+        facts: [f(null, 'business', 'פרט במקביל')],
+        clarification: null,
+      },
+    });
+    await service.commit(owner, '111', proposal.id);
+    await expect(
+      request.answerChoice({
+        businessNumber: '111',
+        field: 'activity',
+        choice: 'ייעוץ',
+        version: initial.version,
+        message: 'פעילות העסק: ייעוץ',
+        operationId: randomUUID(),
+      }),
+    ).rejects.toThrow('עודכן');
+    const fresh = await request.read('111');
+    expect(fresh.facts.some((fact) => fact.field_key === 'activity')).toBe(
+      false,
+    );
+    expect(fresh.facts.some((fact) => fact.statement === 'פרט במקביל')).toBe(
+      true,
     );
   });
 });

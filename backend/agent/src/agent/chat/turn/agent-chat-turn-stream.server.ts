@@ -16,6 +16,7 @@ import {
   agentTurnAnswerText,
   agentTurnUserText,
 } from "@/agent/core/turn/agent-turn-text";
+import { onboardingSavedReply } from "@/agent/tools/profile/onboarding-saved-reply";
 import type {
   AgentChatMessage,
   AgentChatMessageMetadata,
@@ -32,6 +33,7 @@ import type {
 // first sends the message's start.
 
 interface AgentChatTurnInput {
+  onboardingBusiness?: string;
   agent: ReturnType<typeof createAppAgent>;
   // The conversation as the model reads it (agentChatModelHistory).
   history: AgentChatMessage[];
@@ -139,13 +141,35 @@ export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
           return null;
         }
 
-        steps.push(...(await result.steps));
+        const runSteps = await result.steps;
+        steps.push(...runSteps);
+        const last = runSteps.at(-1);
+        const savedReply =
+          input.onboardingBusiness === undefined
+            ? undefined
+            : onboardingSavedReply(last);
+        if (savedReply && last) {
+          const id = crypto.randomUUID();
+          writer.write({ type: "text-start", id });
+          writer.write({ type: "text-delta", id, delta: savedReply });
+          writer.write({ type: "text-end", id });
+          steps.push({
+            ...last,
+            text: savedReply,
+            toolCalls: [],
+            toolResults: [],
+            content: [{ type: "text", text: savedReply }],
+            finishReason: "stop",
+          });
+        }
 
         // Every step's messages, and the results of tools the user approved
         // before the first: since AI SDK 7 a step's response.messages hold
         // that step's alone, so the check and a run a hook sends back need
         // the run's whole responseMessages.
         const responseMessages = await result.responseMessages;
+        if (savedReply)
+          responseMessages.push({ role: "assistant", content: savedReply });
 
         const messages = [
           ...prompt,

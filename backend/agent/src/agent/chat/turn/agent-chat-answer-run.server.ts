@@ -13,6 +13,7 @@ import { agentChatTurnOriginOf } from "@/agent/chat/turn/agent-chat-turn-origin"
 import { streamAgentChatTurn } from "@/agent/chat/turn/agent-chat-turn-stream.server";
 import type { createAgentChatUserSteers } from "@/agent/chat/turn/agent-chat-user-steers.server";
 import { createAppAgent } from "@/agent/core/agent/app-agent";
+import { costModel } from "@/agent/core/model/agent-cost-model";
 import { AgentLanguageModel } from "@/agent/core/model/agent-model";
 import { recordAgentUsage } from "@/agent/core/model/agent-usage.server";
 import { AgentToolError } from "@/agent/core/tool-runtime/agent-tool-error-next-step";
@@ -89,7 +90,10 @@ const saveAgentFollowUpQuestions = Effect.fn("saveAgentFollowUpQuestions")(
       answerMessage: AgentChatMessage;
     }
   ) {
-    const questions = yield* writeAgentFollowUpQuestions(input);
+    const questions = yield* writeAgentFollowUpQuestions({
+      ...input,
+      conversationId,
+    });
 
     if (questions.length === 0) {
       return questions;
@@ -135,6 +139,7 @@ const logAgentChatAnswerSaveFailure = (error: SupabaseQueryError) =>
  */
 interface AgentChatAnswerRun {
   readonly onboardingBusiness?: string;
+  readonly onboardingChoiceApplied?: boolean;
   readonly request: Request;
   readonly supabase: UserSupabaseClient;
   readonly body: AgentChatRequest;
@@ -201,16 +206,18 @@ export const streamAgentChatAnswer = Effect.fn("streamAgentChatAnswer")(
     // Runs the answer inside its Langfuse trace; finishTrace records its text.
     const runAgentChatAnswer = async (finishTrace: (output: string) => void) =>
       await streamAgentChatTurn({
+        onboardingBusiness: run.onboardingBusiness,
         agent: createAppAgent({
           onboardingBusiness: run.onboardingBusiness,
+          onboardingChoiceApplied: run.onboardingChoiceApplied,
           profileMemory: currentAgentDomain()?.profile,
           profileMessage:
-            body.message.role === "user"
+            !run.onboardingChoiceApplied && body.message.role === "user"
               ? agentChatSentText(body.message.parts)
               : undefined,
           conversationId: body.id,
           userId,
-          model,
+          model: costModel(model, "answer", body.id),
           supabase,
           settings,
           // The tools' ports (agent-ports.server.ts).

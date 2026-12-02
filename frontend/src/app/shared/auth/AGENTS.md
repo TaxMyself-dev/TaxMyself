@@ -31,3 +31,5 @@ Small shared authentication-navigation primitives.
 
 - `frontend/src/app/shared/guard/AGENTS.md`
 - `frontend/src/app/pages/login/AGENTS.md`
+
+- `transaction-request-identity.ts` captures a financial request's actor/client/business context before Firebase token acquisition. AuthInterceptor preserves that snapshot for the outgoing headers and refuses dispatch after an actor change. The cache may serve a verified actor's memory before token acquisition; cold reads retain the ordinary authentication and HTTP-error path.

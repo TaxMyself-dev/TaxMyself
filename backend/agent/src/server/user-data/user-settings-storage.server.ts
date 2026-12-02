@@ -22,7 +22,7 @@ const decodeUserSettings = decodeSupabaseValue(
   userSettingsSchema
 );
 
-const readUserSettingsRow = (row: UserSettingsRow) =>
+export const readUserSettingsRow = (row: UserSettingsRow) =>
   decodeUserSettings({
     profile: {
       kind: row.profile_kind,
