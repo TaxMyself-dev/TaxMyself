@@ -32,6 +32,76 @@ Replace the entry questionnaire with the approved large modal: registration iden
 
 ## Handoff
 
+### Combined demo flow — 2026-12-02
+
+User requested full verification with both prepared demos, preserving the no-main-
+integration/no-push boundary. Cherry-picked only demo implementation df9d3450 into
+this feature branch as eb09e492; the original demo worktree remains unchanged.
+Added a guarded provider-page host and a narrow onboarding connection adapter.
+Setup returns a DEV-only display hint for registered fixture emails; every actual
+attempt/status/import is independently authorized by the existing fixture API.
+Normal owners retain their existing provider paths. The host excludes provider
+pages from automatic modal opening, retains the initiating owner/business/path,
+and restores the connections step after the server-derived return-target event.
+Pending attempts and explicit synthetic mail collection can be reopened from
+the connections step. Real mailbox status/import routes are skipped for demos.
+
+Initial read-only verification from the original demo worktree:
+`node -r ts-node/register/transpile-only -r tsconfig-paths/register
+scripts/onboarding-demo.ts --verify --initial` passed for both at 0 accounts,
+sources, transactions and documents, disconnected. No reset/seed was performed.
+
+Ignored `.local-ai-dev/full-demo-http.cjs` signs in both manifest-pinned identities
+through ordinary Firebase password authentication and calls the running localhost
+3010 HTTP routes with real bearer tokens; no direct controller/guard bypass.
+The first invocation failed to connect before server startup completed; after
+GET / returned 200 the complete run passed (exit 0) for both. It covers bank,
+Gmail and Outlook cancel/failure, onboarding/settings return-target enums, bank
+pending while mail collection proceeds, failed/completed/repeated collection,
+bank import failure/retry, five mandatory profile answers, retry-safe named account
+creation, actual permanent-source assignments, refusal with all/one unassigned,
+reconnection preserving source IDs/assignments, consent persistence, and reciprocal
+404 denial of another owner's attempts. This is HTTP-stack E2E, not a claim of
+manual browser clicks with both demo sessions or live OAuth.
+
+Results: exempt 2 sources / 1 business account / 8 transactions / 3 documents;
+licensed 5 sources / 2 business+household accounts / 12 transactions / 6 documents.
+Both have zero unassigned sources. `.local-ai-dev/verify-demo-results.cjs` then
+queried only these pinned DEV owners: all 8/12 cache transactions have bill/business
+assignments, and zero slim/classified transactions exist. Consent was successfully
+enabled/read back and disabled again under the existing global classification
+advisory lock to prevent any concurrent development worker from invoking paid AI.
+It remains disabled for both after verification; their test progression is retained.
+No paid model, real bank/mail provider or production service was invoked.
+
+Combined focused checks: 62 backend tests in 5 suites passed (221.668s), command
+`npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts
+src/demo-data/onboarding/connection.domain.spec.ts src/demo-data/onboarding/connection.service.spec.ts
+src/demo-data/onboarding/provider-fence.spec.ts src/demo-data/onboarding/registration.fixture.spec.ts`.
+Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json
+--include=src/app/pages/agent-setup/*.spec.ts --include=src/app/pages/onboarding-demo-provider/*.spec.ts`
+passed 21 tests, including demo button dispatch, preserved origin and component
+owner-change isolation. Frontend production build passed, main artifact
+`main.65ad29509863a7ea.js`, same existing budget/CommonJS/unused-import warnings.
+
+Pre-browser review found fresh app signin could provision real Drive folders.
+Added a DEV-only exact UID+email-pair exception at provisionDriveStructure for
+these two fixtures; normal login bookkeeping and ordinary Drive behavior remain.
+Fresh browser login for the two demos is a manual-authentication handoff; the
+existing authenticated browser session belongs to the earlier ordinary owner.
+The final Drive change passed 9 tests in 3 suites (118.196s):
+`npm test -- --runInBand --runTestsByPath src/users/users.onboarding-demo-drive.spec.ts
+src/users/users.drive-provisioning.spec.ts src/users/users.controller.demo-sync.spec.ts`.
+The final backend `npm run build` passed; HTTP flow evidence predates only this
+isolated provisioning exception, so it is not presented as a full rerun on the
+final source. No onboarding/account/connection behavior changed after that run.
+Final-source ordinary app signin: `.local-ai-dev/demo-app-signin.cjs` passed for
+both identities using Firebase password auth followed by GET /auth/signin?freshLogin=true.
+Both retained null real Drive folder IDs. An initial diagnostic query used the
+entity property name instead of the physical drive_folder_id column and failed
+ER_BAD_FIELD_ERROR; only that read-only diagnostic was corrected, then both passed.
+No token/password was printed, stored in Git or sent outside Firebase/app auth.
+
 ### Approved local activation — 2026-12-02
 
 Elazar explicitly approved both DB additions and local flow testing, excluding main integration and GitHub push.

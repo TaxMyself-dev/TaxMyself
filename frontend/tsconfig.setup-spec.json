@@ -7,6 +7,7 @@
   },
   "include": [
     "src/app/pages/agent-setup/*.spec.ts",
+    "src/app/pages/onboarding-demo-provider/*.spec.ts",
     "src/app/pages/agent-onboarding/onboarding-invitation.component.spec.ts",
     "src/polyfills.ts"
   ],

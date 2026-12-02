@@ -24,6 +24,7 @@ import {
 } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
+import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 interface Answers {
   activity: string;
   workplace: string;
@@ -34,6 +35,7 @@ interface Answers {
   employees: string;
 }
 interface SetupState {
+  syntheticConnections?: boolean;
   businessNumber: string;
   businesses: { number: string; name: string; type: string }[];
   ownerName: string;
@@ -93,6 +95,8 @@ export class SetupComponent implements OnDestroy {
   private agent = inject(MyAgentService);
   private startup = inject(StartupService);
   private integrations = inject(IntegrationsService);
+  private demo = inject(OnboardingDemoConnector);
+  readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
   readonly importAccount = signal<number | null>(null);
   readonly managementScope = signal<"business" | "both">("both");
@@ -212,6 +216,7 @@ export class SetupComponent implements OnDestroy {
     this.state.set(null);
     this.status.set(null);
     this.mailStatus.set(null);
+    this.demoConnections.set(null);
     this.form.reset(empty(), { emitEvent: false });
     this.accountForm.reset({ name: "", usageType: "mixed" });
     this.dirty = false;
@@ -242,7 +247,7 @@ export class SetupComponent implements OnDestroy {
   private allowed() {
     return (
       this.startup.ready() &&
-      !/^\/(login|register|billing|referral-consent|agent\/onboarding)(\/|\?|$)/.test(
+      !/^\/(login|register|billing|referral-consent|agent\/onboarding|agent\/demo-connection)(\/|\?|$)/.test(
         this.router.url
       )
     );
@@ -343,16 +348,17 @@ export class SetupComponent implements OnDestroy {
     generation = this.generation
   ) {
     if (!owner) return;
-    const [state, status, mail] = await Promise.all([
-      firstValueFrom(
-        this.http.get<SetupState>(this.base, {
-          params: business ? { businessNumber: business } : {},
-        })
-      ),
+    const state = await firstValueFrom(this.http.get<SetupState>(this.base, {
+      params: business ? { businessNumber: business } : {},
+    }));
+    if (!this.valid(owner, generation)) return;
+    const [status, mail, demoState] = await Promise.all([
       this.agent.status(),
-      firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null),
+      state.syntheticConnections ? Promise.resolve(null) : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null),
+      state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
     ]);
     if (!this.valid(owner, generation)) return;
+    this.demoConnections.set(demoState);
     this.status.set(status);
     this.mailStatus.set(mail);
     if (this.dirty) return;
@@ -718,6 +724,13 @@ export class SetupComponent implements OnDestroy {
       if (!this.valid(owner, generation)) return;
       this.rememberReturn();
       if (this.error()) return;
+      if (this.state()?.syntheticConnections) {
+        const attempt = await this.demo.begin('bank', 'onboarding', this.state()!.businessNumber);
+        if (!this.valid(owner, generation)) return;
+        this.visible.set(false);
+        await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(attempt.id));
+        return;
+      }
       this.visible.set(false);
       await this.router.navigateByUrl("/billing/open-banking");
     } catch {
@@ -726,6 +739,22 @@ export class SetupComponent implements OnDestroy {
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
+  }
+  async resumeDemo(id: string) {
+    const owner = this.owner, generation = this.generation;
+    if (!owner || this.busy() || !this.state()?.syntheticConnections ||
+      !this.demoConnections()?.attempts?.some((attempt: any) => attempt.id === id)) return;
+    this.busy.set(true);
+    try {
+      await this.saveProfile();
+      if (!this.valid(owner, generation)) return;
+      this.rememberReturn();
+      if (this.error()) return;
+      this.visible.set(false);
+      await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(id));
+    } catch {
+      if (this.valid(owner, generation)) this.error.set('לא ניתן לפתוח את חיבור הדמו. נסה שוב.');
+    } finally { if (this.valid(owner, generation)) this.busy.set(false); }
   }
   async connectMail(provider: "GOOGLE" | "MICROSOFT") {
     if (this.busy() || !this.owner || !this.state()) return;
@@ -736,6 +765,16 @@ export class SetupComponent implements OnDestroy {
     this.error.set("");
     try {
       await this.saveProfile();
+      if (!this.valid(owner, generation)) return;
+      if (this.state()?.syntheticConnections) {
+        this.rememberReturn();
+        if (this.error()) return;
+        const attempt = await this.demo.begin(provider === 'GOOGLE' ? 'gmail' : 'outlook', 'onboarding', business);
+        if (!this.valid(owner, generation)) return;
+        this.visible.set(false);
+        await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(attempt.id));
+        return;
+      }
       const result = await firstValueFrom(
         provider === "GOOGLE"
           ? this.integrations.getGoogleConnectUrl(undefined, business)

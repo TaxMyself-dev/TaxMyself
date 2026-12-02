@@ -40,6 +40,7 @@ import { User } from '../users/user.entity';
 import { Source } from '../transactions/source.entity';
 import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
+import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 
 class VersionDto {
@@ -94,7 +95,7 @@ export class SetupController {
     const snapshot = await this.profiles.readMemory(user, scope.business);
     const owner = await this.db.getRepository(User).findOne({
       where: { firebaseId: scope.owner },
-      select: ['fName', 'spouseFName'],
+      select: ['fName', 'spouseFName', 'email'],
     });
     const bills = await this.db
       .getRepository(Bill)
@@ -116,6 +117,9 @@ export class SetupController {
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
+      syntheticConnections: process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
+        process.env.DB_DATABASE === 'keepintax-dev' &&
+        Object.values(ONBOARDING_IDENTITIES).some((identity) => identity.email === owner?.email),
       version: snapshot.version,
       answers,
       missing: setupMissing(answers),

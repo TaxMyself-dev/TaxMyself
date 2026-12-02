@@ -20,4 +20,15 @@ Incomplete setup reappears on a fresh authenticated owner session. Identity chan
 
 ## Verification and limits
 
+The prepared DEV demo backend is now integrated into onboarding's normal connection
+buttons through an authenticated provider-page host. The synthetic API validates
+the pinned owner, fixture authority, generation and business on every action; its
+display hint is not authorization. Ordinary owners keep their normal providers.
+Both demo HTTP-stack journeys passed with real Firebase tokens, actual canonical
+profile/account/source persistence, cancel/pending/failure/retry outcomes and
+consent activation. Consent is disabled again after proof to avoid paid background
+work. Manual browser traversal with these two demo identities still needs login.
+Settings-host wiring and ordinary synthetic PDF preview remain separate gaps;
+the settings-origin server enum was tested without claiming settings browser E2E.
+
 See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. An authenticated DEV walkthrough verified the modal, conditional fields, two-business switching, incomplete-state warnings, named-account creation/editing and narrow layout. Duplicate masked sources show their explicit connection holder and source type. The empty temporary account was removed after reference checks. Fresh OAuth, actual reassignment and complete activation remain unverified with the existing-data user. The approved development migration passed initial and repeat execution. Fresh DEV demo fixtures are a separately scoped task.

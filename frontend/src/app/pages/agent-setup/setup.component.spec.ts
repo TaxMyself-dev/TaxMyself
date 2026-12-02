@@ -13,6 +13,7 @@ import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
 import { IntegrationsService } from "../../services/integrations.service";
 import { environment } from "src/environments/environment";
+import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 
 describe("owner setup state and tenant boundaries", () => {
   let fixture: ComponentFixture<SetupComponent>,
@@ -109,6 +110,25 @@ describe("owner setup state and tenant boundaries", () => {
     req.flush(data());
     await moving;
     expect(component.step()).toBe(1);
+  });
+  it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
+    await load();
+    component.state.update((state) => ({ ...state!, syntheticConnections: true }));
+    const begin = spyOn(TestBed.inject(OnboardingDemoConnector), 'begin').and.resolveTo({id:'owned-attempt', returnTarget:'onboarding-connections'});
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    await component.bank();
+    expect(begin).toHaveBeenCalledWith('bank', 'onboarding', 'biz');
+    expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/owned-attempt');
+    expect(JSON.parse(sessionStorage.getItem('keepintax.setup.return')!)).toEqual(jasmine.objectContaining({owner:'owner', business:'biz'}));
+  });
+  it("routes demo mail through simulation instead of requesting a live OAuth URL", async () => {
+    await load();
+    component.state.update((state) => ({ ...state!, syntheticConnections: true }));
+    const begin = spyOn(TestBed.inject(OnboardingDemoConnector), 'begin').and.resolveTo({id:'mail-attempt', returnTarget:'onboarding-connections'});
+    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    await component.connectMail('MICROSOFT');
+    expect(begin).toHaveBeenCalledWith('outlook', 'onboarding', 'biz');
+    expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/mail-attempt');
   });
   it("distinguishes equal masked numbers by source type and connection owner", async () => {
     await load();
