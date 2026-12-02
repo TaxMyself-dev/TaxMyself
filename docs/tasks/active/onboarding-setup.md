@@ -1,6 +1,6 @@
 # Owner onboarding setup
 
-- Status: `IMPLEMENTED_PENDING_SCHEMA_APPROVAL`
+- Status: `LOCAL_FLOW_VERIFICATION_IN_PROGRESS`
 - Task manager: current onboarding chat
 - Worktree: dedicated onboarding-setup checkout
 - Branch: codex/onboarding-setup
@@ -31,6 +31,28 @@ Replace the entry questionnaire with the approved large modal: registration iden
 - No main integration or push without Elazar's separate approvals.
 
 ## Handoff
+
+### Approved local activation — 2026-12-02
+
+Elazar explicitly approved both DB additions and local flow testing, excluding main integration and GitHub push.
+The ignored `.local-ai-dev/apply-setup.cjs` loads only the feature environment,
+requires the exact development host/database, and runs the reviewed SQL without
+booting Nest. Before: neither column existed. After: profile materials TEXT NULL,
+bill usageType VARCHAR(16) NOT NULL DEFAULT unknown; exact definitions verified.
+No production DB access. Local frontend/backend ports are 4210/3010 via ignored
+worktree config. Backend launched from existing build with DISABLE_SYNCHRONIZE,
+SKIP_BOOT_SEED and DISABLE_SCHEDULED_TASKS all true. GET / returns 200/status ok;
+unauthenticated GET /api/agent-setup returns 401. GET /ready intentionally returns
+503 because ReadinessService is a production deployment check hardcoded to
+keepintax-prod, not a development liveness probe. No readiness policy was changed.
+
+Historical checkpoint below describes the implementation before this approval.
+
+Migration idempotency: second completed execution reported both exact columns
+before and after, unchanged. One intervening connection attempt had ECONNRESET
+before inspection/SQL; a single retry completed. No data-row mutation was issued.
+Authenticated manual acceptance awaits a user-selected DEV identity or user login;
+credentials were not requested in chat and authentication was not bypassed.
 
 Implementation criteria above are covered by source review and automated checks;
 their boxes remain open for authenticated manual acceptance after schema approval.

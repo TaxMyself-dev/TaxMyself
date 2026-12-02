@@ -1,6 +1,6 @@
 # Structured owner onboarding
 
-Status: implementation candidate on `codex/onboarding-setup`; schema activation requires explicit approval. No database migration, main integration, push, provider call or production action was performed.
+Status: implementation candidate on `codex/onboarding-setup`. Elazar explicitly approved the two schema additions on 2026-12-02; they were applied and verified on `keepintax-dev` only. No main integration, push or production action was performed.
 
 ## Experience
 
@@ -14,9 +14,9 @@ Accounts use the existing Bill domain and permanent Source IDs. Names are sugges
 
 Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs, tax planning and VAT estimates remain outside this setup.
 
-## Schema proposal — not applied
+## Approved development schema
 
-[Candidate migration](../../backend/scripts/migrations/2026-12-02_onboarding_setup.sql) adds `agent_onboarding_profiles.materials` (nullable TEXT) and `bill.usageType` (VARCHAR(16), default `unknown`). It is idempotent and is not appended to shared cutover SQL. Review and explicit schema approval are required by [authority policy](../coordination/AUTHORITY.md) before activation. Do not start this candidate against the old schema.
+[Migration](../../backend/scripts/migrations/2026-12-02_onboarding_setup.sql) adds `agent_onboarding_profiles.materials` (nullable TEXT) and `bill.usageType` (VARCHAR(16), default `unknown`). Both were absent before execution and both exact definitions were verified afterward on `keepintax-dev`. It is idempotent and is not appended to shared production cutover SQL. Production activation is outside the local approval. Do not start this candidate against an old schema.
 
 ## Verification and limits
 
