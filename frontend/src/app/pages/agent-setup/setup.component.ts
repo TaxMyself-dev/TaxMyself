@@ -47,7 +47,7 @@ interface SetupState {
     businessNumber: string;
     usageType: string;
   }[];
-  sources: { id: number; name: string; type: string; billId: number | null }[];
+  sources: { id: number; name: string; type: string; connectionRole?: string | null; billId: number | null }[];
   unassigned: number[];
 }
 const empty = (): Answers => ({
@@ -432,6 +432,15 @@ export class SetupComponent implements OnDestroy {
       name: b.name,
       value: String(b.id),
     }));
+  }
+  sourceLabel(source: SetupState["sources"][number]) {
+    const type = source.type === "CREDIT_CARD" ? "כרטיס" : source.type === "BANK_ACCOUNT" ? "חשבון בנק" : "אמצעי תשלום";
+    const holder = source.connectionRole === "spouse"
+      ? this.state()?.spouseName || "בן/בת הזוג"
+      : source.connectionRole === "primary"
+      ? this.state()?.ownerName || "בעל החשבון"
+      : "לא מזוהה";
+    return `${type} ${source.name} · חיבור ${holder}`;
   }
   businessOptions() {
     return (this.state()?.businesses || []).map((b) => ({

@@ -110,6 +110,16 @@ describe("owner setup state and tenant boundaries", () => {
     await moving;
     expect(component.step()).toBe(1);
   });
+  it("distinguishes equal masked numbers by source type and connection owner", async () => {
+    await load();
+    const card = { id: 7, name: "1234", type: "CREDIT_CARD", billId: null };
+    const primary = component.sourceLabel({ ...card, connectionRole: "primary" });
+    const spouse = component.sourceLabel({ ...card, connectionRole: "spouse" });
+    const bank = component.sourceLabel({ ...card, type: "BANK_ACCOUNT", connectionRole: "primary" });
+    expect(primary).toContain("כרטיס 1234");
+    expect(new Set([primary, spouse, bank]).size).toBe(3);
+    expect(component.sourceLabel(card)).toContain("חיבור לא מזוהה");
+  });
   it("preserves edited answers when saving fails", async () => {
     await load();
     component.choose("activity", "עיצוב");

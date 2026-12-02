@@ -1,6 +1,6 @@
 # Owner onboarding setup
 
-- Status: `LOCAL_FLOW_VERIFICATION_IN_PROGRESS`
+- Status: `LOCAL_REVIEW_CANDIDATE`
 - Task manager: current onboarding chat
 - Worktree: dedicated onboarding-setup checkout
 - Branch: codex/onboarding-setup
@@ -63,6 +63,51 @@ http://localhost:4210/agent/setup visibly reached the real existing login page
 (email/password, Google sign-in, submit disabled while empty). Elazar will log in
 manually in the preserved Chrome tab before authenticated flow verification.
 The two local server processes remain running for that handoff.
+
+### Authenticated local browser check — 2026-12-02
+
+Elazar logged into an existing DEV owner with two businesses (exempt and licensed),
+existing banking/mail connections, and three unassigned sources. Verified in the
+real application: automatic modal opening; read-only registration; all four top
+steps; connected provider states; incomplete-profile/assignment activation block;
+exit warning and return to completion; reopening after reload; conditional vehicle
+main-use and materials-details fields; switching businesses loads the correct
+name/type/profile. Temporary conditional answers were discarded by reload and
+their absence was verified. The activity field was submitted with its identical
+existing text, without inventing new business facts. No consent was enabled.
+
+Created a clearly named empty temporary account through the UI, edited its name,
+and verified the saved name. Cleanup removed only that account (ID 237) after an
+exact-name/type check and zero references across all four DEV tables containing
+billId. Existing accounts, sources and assignments were unchanged. The assignment
+picker was opened and its owned account choices verified; an existing source was
+not reassigned merely for testing.
+
+Browser findings fixed: equal masked source numbers now include source type and
+the explicit primary/spouse connection holder from Source.connectionRole in row,
+accessible picker label and summary; names never imply business/private purpose.
+The narrow modal step buttons now wrap within their columns. Both fixes were
+verified visually in the existing 449px-wide browser viewport.
+
+Final affected checks: backend `npm test -- --runInBand --runTestsByPath
+src/agent-onboarding/setup.controller.spec.ts` passed 11 tests (163.615s), including
+same masked number/different connection identity. Backend `npm run build` passed,
+and its rebuilt server is running on 3010 with the same safe flags. Frontend
+`npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json
+--include=src/app/pages/agent-setup/*.spec.ts` passed 15 tests, including actual
+dialog composition. An earlier invocation exited 1 with no test summary; it is
+not counted as passing. The completed retry above supplies the final evidence.
+Final frontend `npm run build -- --configuration production` passed (exit 0),
+initial bundle 3.24 MB, main artifact `main.34397bccb98478c3.js`. Existing budget,
+CommonJS and unused settings-import warnings remain; no limits were changed.
+`git diff --check` passed. Prior broad agent baseline/lint limitations recorded
+below remain applicable; no agent files changed in this local-browser follow-up.
+
+Not exercised with this existing-data account: fresh external bank/mail OAuth
+and return, new meaningful profile facts, actual reassignment, complete consent
+activation and transaction classification. Those require the separately scoped
+fresh demo fixtures or real user answers/permissions; unit coverage is not claimed
+as a live provider or complete end-to-end run. No main integration or GitHub push.
 
 Implementation criteria above are covered by source review and automated checks;
 their boxes remain open for authenticated manual acceptance after schema approval.

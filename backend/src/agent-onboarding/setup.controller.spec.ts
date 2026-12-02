@@ -86,6 +86,42 @@ describe('owner setup API', () => {
       FirebaseAuthGuard,
       AgentAiGuard,
     ]));
+  it('preserves connection identity for equal masked source names', async () => {
+    const f = fixture();
+    f.sourceRepo.find.mockResolvedValue([
+      {
+        id: 7,
+        sourceName: '1234',
+        sourceType: 'CREDIT_CARD',
+        connectionRole: 'primary',
+        bill: null,
+      },
+      {
+        id: 8,
+        sourceName: '1234',
+        sourceType: 'CREDIT_CARD',
+        connectionRole: 'spouse',
+        bill: null,
+      },
+    ]);
+    const result = await f.service.read(req, 'biz');
+    expect(result.sources).toEqual([
+      {
+        id: 7,
+        name: '1234',
+        type: 'CREDIT_CARD',
+        connectionRole: 'primary',
+        billId: null,
+      },
+      {
+        id: 8,
+        name: '1234',
+        type: 'CREDIT_CARD',
+        connectionRole: 'spouse',
+        billId: null,
+      },
+    ]);
+  });
   it('refuses represented profile reads before querying data', async () => {
     const f = fixture();
     await expect(

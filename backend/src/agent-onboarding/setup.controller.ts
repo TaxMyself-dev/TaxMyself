@@ -92,22 +92,18 @@ export class SetupController {
       requested ?? owned[0]?.businessNumber,
     );
     const snapshot = await this.profiles.readMemory(user, scope.business);
-    const owner = await this.db
-      .getRepository(User)
-      .findOne({
-        where: { firebaseId: scope.owner },
-        select: ['fName', 'spouseFName'],
-      });
+    const owner = await this.db.getRepository(User).findOne({
+      where: { firebaseId: scope.owner },
+      select: ['fName', 'spouseFName'],
+    });
     const bills = await this.db
       .getRepository(Bill)
       .find({ where: { userId: scope.owner }, order: { id: 'ASC' } });
-    const sources = await this.db
-      .getRepository(Source)
-      .find({
-        where: { userId: scope.owner },
-        relations: ['bill'],
-        order: { id: 'ASC' },
-      });
+    const sources = await this.db.getRepository(Source).find({
+      where: { userId: scope.owner },
+      relations: ['bill'],
+      order: { id: 'ASC' },
+    });
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
     const answers = setupFromFields(snapshot.fields);
@@ -133,6 +129,7 @@ export class SetupController {
         id: src.id,
         name: src.sourceName,
         type: src.sourceType,
+        connectionRole: src.connectionRole ?? null,
         billId: src.bill?.id ?? null,
       })),
       unassigned: sources.filter((src) => !src.bill).map((src) => src.id),
@@ -193,12 +190,10 @@ export class SetupController {
     await this.domain.assertAiAccess(user);
     // Serialize same-owner creates with the existing owner row; an uncertain retry cannot duplicate.
     return this.db.transaction(async (manager) => {
-      await manager
-        .getRepository(User)
-        .findOne({
-          where: { firebaseId: scope.owner },
-          lock: { mode: 'pessimistic_write' },
-        });
+      await manager.getRepository(User).findOne({
+        where: { firebaseId: scope.owner },
+        lock: { mode: 'pessimistic_write' },
+      });
       const repo = manager.getRepository(Bill);
       const previous = await repo.findOne({
         where: { userId: scope.owner, billName: name },
@@ -235,15 +230,13 @@ export class SetupController {
     const source = await this.db
       .getRepository(Source)
       .findOne({ where: { id, userId: scope.owner } });
-    const bill = await this.db
-      .getRepository(Bill)
-      .findOne({
-        where: {
-          id: body.billId,
-          userId: scope.owner,
-          businessNumber: scope.business,
-        },
-      });
+    const bill = await this.db.getRepository(Bill).findOne({
+      where: {
+        id: body.billId,
+        userId: scope.owner,
+        businessNumber: scope.business,
+      },
+    });
     if (!source || !bill)
       throw new NotFoundException('החשבון או האמצעי אינם זמינים לעסק הזה');
     await this.domain.assertAiAccess(user);
@@ -269,12 +262,10 @@ export class SetupController {
       throw new BadRequestException('חשבון או שם לא תקינים');
     await this.domain.assertAiAccess(user);
     return this.db.transaction(async (manager) => {
-      await manager
-        .getRepository(User)
-        .findOne({
-          where: { firebaseId: scope.owner },
-          lock: { mode: 'pessimistic_write' },
-        });
+      await manager.getRepository(User).findOne({
+        where: { firebaseId: scope.owner },
+        lock: { mode: 'pessimistic_write' },
+      });
       const repo = manager.getRepository(Bill),
         account = await repo.findOne({
           where: { id, userId: scope.owner, businessNumber: scope.business },
