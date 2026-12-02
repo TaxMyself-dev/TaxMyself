@@ -20,4 +20,4 @@ Incomplete setup reappears on a fresh authenticated owner session. Identity chan
 
 ## Verification and limits
 
-See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. No authenticated manual walkthrough, live OAuth or database migration was performed. DEV demo fixtures are a separately scoped task.
+See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. Authenticated manual walkthrough and live OAuth remain unverified. The approved development migration passed initial and repeat execution. DEV demo fixtures are a separately scoped task.

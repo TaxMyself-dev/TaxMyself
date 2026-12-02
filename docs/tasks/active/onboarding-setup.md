@@ -53,6 +53,16 @@ before and after, unchanged. One intervening connection attempt had ECONNRESET
 before inspection/SQL; a single retry completed. No data-row mutation was issued.
 Authenticated manual acceptance awaits a user-selected DEV identity or user login;
 credentials were not requested in chat and authentication was not bypassed.
+Elazar selected manual login. The first dev-server compile was stopped after
+roughly ten minutes of resource contention with another checkout's build.
+The ignored start-front.cjs reuses the original launcher with sourceMap=false
+only in the worktree override; tracked source and quality thresholds are unchanged.
+That build completed successfully in 204088ms, hash f9f8c62ca2a69a91,
+WORKTREE_READY frontend=4210 backend=3010. Browser navigation to
+http://localhost:4210/agent/setup visibly reached the real existing login page
+(email/password, Google sign-in, submit disabled while empty). Elazar will log in
+manually in the preserved Chrome tab before authenticated flow verification.
+The two local server processes remain running for that handoff.
 
 Implementation criteria above are covered by source review and automated checks;
 their boxes remain open for authenticated manual acceptance after schema approval.
