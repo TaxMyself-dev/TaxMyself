@@ -131,3 +131,36 @@ backend/journey-timings.local. Local feature commit only; no merge or push.
 Real browser authentication/keystroke-to-first-paint was not measured.
 Optional Langfuse export warnings and background-fiber interruption at synthetic
 runtime disposal do not indicate a chat stream failure; raw reports retain them.
+
+## Local main integration — 2026-12-02
+
+User explicitly approved merging this feature into local main. Fast-forwarded
+6ebbc389 to 434c5ab1 without conflicts; exact feature tree preserved. No push.
+Before integration, start-local.js --print-config verified frontend 4200,
+backend 3000 and http://localhost:3000/; start-watch.js --print-config verified
+backend 3000 with synchronization disabled. No feature port overrides integrated.
+
+Post-integration: focused agent command recorded above passed 42/42 on main;
+agent and Nest builds passed. Existing production frontend build evidence is
+reused because the integrated tracked tree is identical to the tested feature.
+No new paid-model comparisons were necessary for an identical tree.
+
+Angular test invocation initially omitted --include and failed compilation by
+collecting specs outside the narrowed tsconfig. Corrected command:
+node node_modules/@angular/cli/bin/ng.js test --watch=false
+--browsers=ChromeHeadless --ts-config=tsconfig.onboarding-popup-spec.json
+with explicit --include selectors for onboarding-popup, onboarding.page,
+agent-voice and dev-agent-chat specs: 42/43 passed. The remaining failure is
+layout ratio: 0.56168 versus required >2/3 in this headless viewport. Isolated
+popup rerun reproduced it (2/3 tests passed). This is NOT presented as passing
+or merely test-order noise; current main needs a visual review at small viewport.
+No assertions, CSS or thresholds were changed to hide it. Earlier isolated
+feature pass does not override this integration result.
+
+Ignored main backend/journey-timings.local preserved. No real-user/accounting
+records touched. Feature local environment, ports, raw comparison evidence and
+translation metadata were copied into the private non-Git backup:
+C:/Users/user/Keepintax/.private-worktree-backups/onboarding-main-chat-20261202.
+Environment and evidence backup hashes verified; translation metadata 7 files
+verified. Feature tree measured 2,765,892,796 file bytes before cleanup. Branch
+and feature commits retained. No feature development process was running.
