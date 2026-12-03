@@ -2,7 +2,7 @@
 
 - Branch: codex/ai-test-env
 - Base: bc950295 (verified current main equals origin/main).
-- Status: READY_FOR_MAIN_APPROVAL
+- Status: INTEGRATED_LOCAL_MAIN
 - Cause: Jest has no dotenv/setupFiles hook; six mocked-provider suites still
   assumed model/output-token defaults removed by runtime-only AI configuration.
   Production fail-closed configuration is intentional, not a loader regression.
@@ -46,3 +46,16 @@ node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/auto-classif
 The last command starts with invalid inherited values for all three AI variables.
 The fixtures replace them with synthetic settings; original values are restored
 after each case. Provider SDK/fetch calls remain mocked, not paid requests.
+## Authorized local integration
+
+Owner explicitly approved integration into local main, without pushing.
+Main bc950295 fast-forwarded to feature 8f839b76; the same eight suites passed
+68/68 tests on local main in 69.3 seconds with all three AI settings absent from
+the runner environment. Evidence: ignored deployment-logs/ai-test-env-main.json.
+Required effective local configuration was verified before integration:
+frontend 4200, backend PORT=3000 and API http://localhost:3000/, no PORT override.
+No deployment process was active. This integration-record update changes only
+documentation; passing executable-tree evidence is retained. The completed clean
+feature worktree is removed after privately backing up and hash-verifying its
+ignored environment and three diagnostic reports. Branch/commits are preserved.
+Remote push remains unauthorized pending owner's manual current-main check.
