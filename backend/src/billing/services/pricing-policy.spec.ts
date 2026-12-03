@@ -11,6 +11,25 @@ describe('subscription pricing policies', () => {
   const sub = { id: 1, firebaseId: 'owner', planId: 7, discountPercent: 10 } as Subscription;
   const at = new Date('2026-11-05T10:00:00Z');
   const pricing = new PricingService({} as any, {} as any, {} as any);
+  it('selects personal prices by target plan, restores them on return and falls back for other plans', () => {
+    const terms = { ...sub, customPlanPrices: [
+      { planId: 7, amountAgorot: 7900, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null }, { planId: 8, amountAgorot: 9900, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null },
+      { planId: 9, amountAgorot: 0, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null } ] };
+    for (const [id, total] of [[7, 7900], [8, 9900], [9, 0], [7, 7900]]) {
+      expect(pricing.resolveMonthlyPrice({ ...plan, id }, terms, 'LICENSED', at))
+        .toMatchObject({ source: 'CUSTOM', amountIncludingVatAgorot: total });
+    }
+    expect(pricing.resolveMonthlyPrice({ ...plan, id: 10 }, terms, 'LICENSED', at))
+      .toMatchObject({ source: 'PLAN', amountBeforeVatAgorot: 13500 });
+    expect(pricing.resolveMonthlyPrice(plan, { ...terms, customPlanPrices: [] }, 'EXEMPT', at))
+      .toMatchObject({ source: 'PLAN', amountBeforeVatAgorot: 9000 });
+  });
+  it('rejects a stale quote after a plan-specific price changes', async () => {
+    const terms = { ...sub, customPlanPrices: [{ planId: 7, amountAgorot: 7900, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null }] };
+    const fingerprint = pricingFingerprint(terms, plan, 'EXEMPT', jerusalemDate(new Date()));
+    const manager = { findOne: jest.fn(async entity => entity === SubscriptionPlan ? plan : null) } as any;
+    await expect(assertPricingFingerprint(manager, { ...terms, customPlanPrices: [{ planId: 7, amountAgorot: 8000, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null }] }, 7, fingerprint)).rejects.toThrow('תנאי המחיר השתנו');
+  });
   it('defaults to current business-specific plan price with legacy discounts', () => {
     expect(pricing.resolveMonthlyPrice(plan, sub, 'EXEMPT', at).amountBeforeVatAgorot).toBe(9000);
     expect(pricing.resolveMonthlyPrice(plan, sub, 'LICENSED', at).amountBeforeVatAgorot).toBe(13500);
@@ -21,12 +40,23 @@ describe('subscription pricing policies', () => {
   });
   it.each([0, 7900, 20000])('custom final net %s wins over all price policies and discounts', amount => {
     expect(pricing.resolveMonthlyPrice(plan, { ...sub, pricePolicy: 'FROZEN', frozenPlanId: 7, frozenMonthlyPriceAgorot: 8000,
-      customMonthlyPriceAgorot: amount }, 'LICENSED', at)).toMatchObject({ source: 'CUSTOM', amountBeforeVatAgorot: amount,
+      customPlanPrices: [{ planId: 7, amountAgorot: amount, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }] }, 'LICENSED', at)).toMatchObject({ source: 'CUSTOM', amountBeforeVatAgorot: amount,
         amountIncludingVatAgorot: Math.round(amount * 1.18) });
   });
+  it.each([[0, 0, 0], [3, 3, 0], [10000, 8475, 1525]])(
+    'uses the exact gross price %s in checkout',
+    async (gross, net, vat) => {
+      const service = new PricingService({ findOne: jest.fn().mockResolvedValue(plan) } as any,
+        { findOne: jest.fn().mockResolvedValue({ ...sub, customPlanPrices: [{ planId: 7, amountAgorot: gross, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }] }) } as any,
+        { getUserBusinesses: jest.fn().mockResolvedValue([]) } as any);
+      expect(await service.calculateCheckoutPrice('owner', 7, at)).toMatchObject({
+        priceSource: 'CUSTOM', amountBeforeVatAgorot: net, vatAmountAgorot: vat, finalAmountAgorot: gross,
+      });
+    },
+  );
   it('uses inclusive Jerusalem dates and restores frozen discounted price on expiry', () => {
     const terms = { ...sub, pricePolicy: 'FROZEN' as const, frozenPlanId: 7, frozenMonthlyPriceAgorot: 8000,
-      customMonthlyPriceAgorot: 5000, customPriceStartDate: '2026-11-05', customPriceEndDate: '2026-11-05' };
+      customPlanPrices: [{ planId: 7, amountAgorot: 5000, vatBasis: 'EXCLUSIVE' as const, startDate: '2026-11-05', endDate: '2026-11-05' }] };
     expect(jerusalemDate(new Date('2026-11-04T22:01:00Z'))).toBe('2026-11-05');
     expect(pricing.resolveMonthlyPrice(plan, terms, 'EXEMPT', new Date('2026-11-04T21:59:00Z')).source).toBe('FROZEN');
     expect(pricing.resolveMonthlyPrice(plan, terms, 'EXEMPT', new Date('2026-11-05T21:59:59Z')).source).toBe('CUSTOM');
@@ -57,7 +87,7 @@ describe('subscription pricing policies', () => {
   });
   it('custom above catalog is an override and never reported as a negative discount', async () => {
     const service = new PricingService({ findOne: jest.fn().mockResolvedValue(plan) } as any,
-      { findOne: jest.fn().mockResolvedValue({ ...sub, customMonthlyPriceAgorot: 20000 }) } as any, { getUserBusinesses: jest.fn().mockResolvedValue([]) } as any);
+      { findOne: jest.fn().mockResolvedValue({ ...sub, customPlanPrices: [{ planId: 7, amountAgorot: 20000, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }] }) } as any, { getUserBusinesses: jest.fn().mockResolvedValue([]) } as any);
     expect(await service.calculateCheckoutPrice('owner', 7, at)).toMatchObject({ discountAmountAgorot: 0, amountBeforeVatAgorot: 20000, priceSource: 'CUSTOM' });
   });
   it('rechecks policy, business type, catalog and calendar day under the subscription lock', async () => {
@@ -66,7 +96,7 @@ describe('subscription pricing policies', () => {
       const manager = { findOne: jest.fn(async entity => entity === SubscriptionPlan ? plan : null) } as any;
       const fingerprint = pricingFingerprint(sub, plan, 'EXEMPT', '2026-11-05');
       await expect(assertPricingFingerprint(manager, sub, 7, fingerprint)).resolves.toBeUndefined();
-      await expect(assertPricingFingerprint(manager, { ...sub, customMonthlyPriceAgorot: 1000 }, 7, fingerprint)).rejects.toThrow('תנאי המחיר השתנו');
+      await expect(assertPricingFingerprint(manager, { ...sub, customPlanPrices: [{ planId: 7, amountAgorot: 1000, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }] }, 7, fingerprint)).rejects.toThrow('תנאי המחיר השתנו');
       manager.findOne.mockImplementation(async entity => entity === SubscriptionPlan ? plan : {});
       await expect(assertPricingFingerprint(manager, sub, 7, fingerprint)).rejects.toThrow();
       manager.findOne.mockImplementation(async entity => entity === SubscriptionPlan ? plan : null);

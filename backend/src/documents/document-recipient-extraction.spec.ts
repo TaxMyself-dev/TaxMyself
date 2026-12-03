@@ -1,4 +1,14 @@
 import { DocumentProcessorService } from './document-processor.service';
+// Offline provider fixtures: never load a developer's .env or rely on runtime defaults.
+const originalAiEnvironment = { ...process.env };
+beforeEach(() => {
+  Object.assign(process.env, {
+    DOCUMENT_AI_ANTHROPIC_MODEL: 'document-test-model',
+    DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '1234',
+  });
+});
+afterEach(() => { process.env = { ...originalAiEnvironment }; });
+
 describe('recipient identity uses the existing single document AI response', () => {
   it('asks for buyer and seller separately and retains recipient fields from the same response', async () => {
     const fields = {

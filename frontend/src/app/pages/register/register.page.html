@@ -55,7 +55,7 @@
               <app-input-text [controlName]="registerFormControls.EMAIL" labelText="כתובת אימייל"
                 [placeholder]="'example@gmail.com'" [parentForm]="companyForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.MEDIUM"
                 [customStyle]="'rounded-border'" [errorText]="'כתובת המייל אינה חוקית'"></app-input-text>
-              <app-input-text [controlName]="registerFormControls.PHONE" labelText="מספר פלאפון"
+              <app-input-text class="registration-phone" [controlName]="registerFormControls.PHONE" labelText="מספר פלאפון"
                 [placeholder]="'0500011223'" [parentForm]="companyForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"
                 [customStyle]="'rounded-border'" [errorText]="phoneError"></app-input-text>
             </div>
@@ -92,7 +92,7 @@
                 [placeholder]="'example@gmail.com'" [parentForm]="personalForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.MEDIUM"
                 [customStyle]="'rounded-border'" [errorText]="'כתובת המייל אינה חוקית'"></app-input-text>
               <!----phone ----->
-              <app-input-text [controlName]="registerFormControls.PHONE" labelText="מספר פלאפון"
+              <app-input-text class="registration-phone" [controlName]="registerFormControls.PHONE" labelText="מספר פלאפון"
                 [placeholder]="'0500011223'" [parentForm]="personalForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"
                 [customStyle]="'rounded-border'" [errorText]="phoneError"></app-input-text>
             </div>
@@ -153,7 +153,7 @@
               <app-input-date [controlName]="registerFormControls.SPOUSEDATEOFBIRTH" labelText="תאריך לידה"
                 placeholder="00/00/0000" [parentForm]="spouseForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN" [customStyle]="'register'"></app-input-date>
               <!----phone ----->
-              <app-input-text [controlName]="registerFormControls.SPOUSEPHONE" labelText="מספר פלאפון"
+              <app-input-text class="registration-phone" [controlName]="registerFormControls.SPOUSEPHONE" labelText="מספר פלאפון"
                 [placeholder]="'0500011223'" [parentForm]="spouseForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"
                 [customStyle]="'rounded-border'" [errorText]="phoneError"></app-input-text>
             </div>

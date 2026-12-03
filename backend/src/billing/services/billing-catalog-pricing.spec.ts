@@ -18,10 +18,10 @@ describe('authenticated plan catalog personal pricing', () => {
     service = new BillingService(planRepo as any, subscriptionRepo as any, {} as any, {} as any,
       {} as any, pricing, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
   });
-  it.each([0, 7900, 30000])('shows personal net price %s for every selectable plan', async amount => {
-    subscription.customMonthlyPriceAgorot = amount;
+  it.each([0, 7900, 30000])('shows personal net price %s only for its selected plan', async amount => {
+    subscription.customPlanPrices = [{ planId: 1, amountAgorot: amount, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }];
     const cards = await service.getPlans('owner');
-    expect(cards.map(card => card.effectivePriceMonthlyAgorot)).toEqual([amount, amount]);
+    expect(cards.map(card => card.effectivePriceMonthlyAgorot)).toEqual([amount, 20000]);
     expect(cards.map(card => card.priceMonthlyAgorot)).toEqual([10000, 20000]);
   });
   it('shows a saved price for the current plan and the new base for another plan', async () => {
@@ -29,7 +29,7 @@ describe('authenticated plan catalog personal pricing', () => {
     expect((await service.getPlans('owner')).map(card => card.effectivePriceMonthlyAgorot)).toEqual([8000, 20000]);
   });
   it('restores ordinary plan prices after the personal window expires', async () => {
-    Object.assign(subscription, { customMonthlyPriceAgorot: 7900, customPriceEndDate: '2000-01-01' });
+    Object.assign(subscription, { customPlanPrices: [{ planId: 1, amountAgorot: 7900, vatBasis: 'EXCLUSIVE', startDate: null, endDate: '2000-01-01' }] });
     expect((await service.getPlans('owner')).map(card => card.effectivePriceMonthlyAgorot)).toEqual([10000, 20000]);
   });
 });

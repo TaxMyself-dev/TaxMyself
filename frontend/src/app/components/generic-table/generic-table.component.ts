@@ -6,6 +6,9 @@ import { ButtonGroupModule } from 'primeng/buttongroup';
 import { InputIcon } from 'primeng/inputicon';
 import { IconField } from 'primeng/iconfield';
 import { TableModule } from 'primeng/table';
+import { Popover, PopoverModule } from 'primeng/popover';
+import { ScrollerOptions } from 'primeng/api';
+import { VirtualTableCardGroupDirective } from './virtual-table-card-group.directive';
 import { TooltipModule } from 'primeng/tooltip';
 import { InputGroupModule } from 'primeng/inputgroup';
 import { InputGroupAddonModule } from 'primeng/inputgroupaddon';
@@ -42,7 +45,7 @@ import { animate, state, style, transition, trigger } from '@angular/animations'
   ],
   templateUrl: './generic-table.component.html',
   styleUrls: ['./generic-table.component.scss'],
-  imports: [CommonModule, InputIcon, IconField, InputGroupModule, InputGroupAddonModule, InputTextModule, ButtonComponent, TableModule, TooltipModule, TruncatePointerDirective, HighlightPipe, ButtonModule, ButtonGroupModule, DateFormatPipe, MobileRowCardComponent, TableRowActionsMenuComponent],
+  imports: [CommonModule, InputIcon, IconField, InputGroupModule, InputGroupAddonModule, InputTextModule, ButtonComponent, TableModule, TooltipModule, TruncatePointerDirective, HighlightPipe, ButtonModule, ButtonGroupModule, DateFormatPipe, MobileRowCardComponent, TableRowActionsMenuComponent, PopoverModule, VirtualTableCardGroupDirective],
   providers: [],
   changeDetection: ChangeDetectionStrategy.OnPush,
 
@@ -82,6 +85,42 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
   isLoadingState = input<boolean>(false);
   useSyncState = input<boolean>(false);
   preserveRowsDuringSync = input<boolean>(false);
+  snapshotReady = input(false);
+  virtualRows = input(false);
+  readonly virtualRowHeight = 76;
+  readonly desktopVirtualRows = computed(() => this.virtualRows() && (this.filteredDataTable()?.length ?? 0) > 12);
+  readonly mobileCardGroups = computed(() => {
+    const rows = this.filteredDataTable() ?? [];
+    const groups: IRowDataTable[][] = [];
+    for (let index = 0; index < rows.length; index += 6) {
+      groups.push(rows.slice(index, index + 6));
+    }
+    return groups;
+  });
+  readonly virtualCellText = signal('');
+  readonly expandedMobileCards = signal<ReadonlySet<unknown>>(new Set());
+
+  onMobileCardExpanded(row: IRowDataTable, expanded: boolean): void {
+    if (!this.virtualRows()) return;
+    const key = row[this.selectionKey()];
+    this.expandedMobileCards.update(current => {
+      const next = new Set(current);
+      if (expanded) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+  }
+
+  readonly virtualScrollOptions: ScrollerOptions = {
+    onScroll: () => {
+      clearTimeout(this.hoverTimeout);
+      this.isRowHovered.set(false);
+      this.isFloatingHovered.set(false);
+      this.hoveredRowInfo.set(null);
+      this.cellDetails?.hide();
+    },
+  };
+  @ViewChild('cellDetails') private cellDetails?: Popover;
   processStatus = input<'running' | 'completed' | 'failed' | null>(null);
   incomeMode = input<boolean>(false);
   showCheckbox = input<boolean>(false);
@@ -222,8 +261,8 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
 
   hasRetainedRows = computed(() => this.preserveRowsDuringSync() && !!this.dataTable()?.length);
   // Banking pages retain readable rows through background reads and sync-status updates.
-  // Empty tables and consumers that do not opt in keep their normal loading state.
-  effectiveIsLoading = computed(() => !this.hasRetainedRows() &&
+  // The caller can also retain a successful empty snapshot during a refresh.
+  effectiveIsLoading = computed(() => !this.hasRetainedRows() && !this.snapshotReady() &&
     (this.isLoadingState() || (this.useSyncState() && this.processStatus() === 'running')));
 
   filteredDataTable = computed(() => {
@@ -515,6 +554,13 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
     setTimeout(() => {
       this.isSlideIn.set(true);
     }, 100); // small delay to avoid flicker
+  }
+
+  showVirtualCellDetails(event: Event): void {
+    const cell = event.currentTarget as HTMLElement;
+    if (cell.scrollWidth <= cell.clientWidth) return;
+    this.virtualCellText.set(cell.innerText);
+    this.cellDetails?.show(event, cell);
   }
 
   isExpanded(rowData: any): boolean {

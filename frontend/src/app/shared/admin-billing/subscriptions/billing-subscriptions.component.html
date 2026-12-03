@@ -370,26 +370,21 @@
               <small>המחיר השמור: {{ formatAmount(context.frozenMonthlyPriceAgorot) }} לפני מע״מ.
                 בשינוי תוכנית יישמר המחיר של התוכנית החדשה. היכולות תמיד יתעדכנו לפי התוכנית.</small>
             }
-            <label class="pricing-checkbox"><input type="checkbox" formControlName="customPriceEnabled" /> הגדרת מחיר אישי קבוע</label>
-            @if (editForm.get('customPriceEnabled')?.value) {
-              <label for="subscriptionCustomPrice">מחיר חודשי אישי לפני מע״מ (₪)</label>
-              <input id="subscriptionCustomPrice" type="number" min="0" max="1000000" step="0.01" formControlName="customPriceShekels" />
-              <small>המחיר האישי גובר על המחיר השמור ועל ההנחות, ונשאר גם במעבר לתוכנית אחרת.</small>
-              <label for="subscriptionCustomStart">תחילת תוקף (ריק = מיד)</label>
-              <input id="subscriptionCustomStart" type="date" formControlName="customPriceStartDate" />
-              <label class="pricing-checkbox"><input type="checkbox" formControlName="customPriceTemporary" /> מחיר לתקופה מוגדרת</label>
-              @if (editForm.get('customPriceTemporary')?.value) {
-                <label for="subscriptionCustomEnd">בתוקף עד (כולל, לפי שעון ישראל)</label>
-                <input id="subscriptionCustomEnd" type="date" formControlName="customPriceEndDate" />
-                <small>לאחר סיום התקופה יחול המחיר השמור או מחיר התוכנית, לפי המדיניות שנבחרה וההנחה הקיימת.</small>
-              } @else { <small>ללא תאריך סיום.</small> }
-              @if (!pricingPayload()) { <p class="pricing-error" role="alert">יש להזין מחיר בין 0 ל־1,000,000 ₪ וטווח תאריכים תקין. לתקופה מוגדרת נדרש תאריך סיום.</p> }
+            <small>מחיר אישי חל רק על התוכנית שנבחרה וגובר על הנחות. לתוכנית ללא מחיר אישי בתוקף יחול המחיר הרגיל לפי מדיניות המחיר וההנחות.</small>
+            @for (row of planPriceRows.controls; track row; let i = $index) {
+              <div class="form-row">
+                <app-input-select [parentForm]="row" controlName="planId" [items]="planOptions()" labelText="תוכנית למחיר האישי" />
+                <app-input-text [parentForm]="row" controlName="amount" type="number" [min]="0" [max]="1000000" [step]="0.01" labelText="מחיר חודשי אישי (₪)" />
+                <app-input-select [parentForm]="row" controlName="vatBasis" [items]="vatBasisOptions" [showClear]="false" labelText="מע״מ" />
+                <app-input-date [parentForm]="row" controlName="startDate" labelText="תחילת תוקף (ריק = מיד)" />
+                <app-input-date [parentForm]="row" controlName="endDate" labelText="סיום תוקף כולל (ריק = ללא הגבלה)" />
+                <app-p-button buttonText="הסרת מחיר" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="planPriceRows.removeAt(i)" />
+              </div>
             }
+            <app-p-button buttonText="הוספת מחיר לתוכנית" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="addPlanPrice()" />
+            @if (!pricingPayload()) { <p role="alert">יש לבחור תוכנית שונה בכל שורה ולהזין מחיר וטווח תאריכים תקינים.</p> }
             @if (pricingChanged() || editForm.get('planId')?.value !== context.planId) {
               <p class="pricing-pending">השינויים טרם נשמרו. הסכומים למעלה משקפים את ההגדרות השמורות.
-                @if (editForm.get('customPriceEnabled')?.value && pricingPayload(); as proposed) {
-                  המחיר האישי המבוקש: {{ formatAmount(proposed.customMonthlyPriceAgorot) }} לפני מע״מ.
-                }
                 השינוי יחול על חיובים עתידיים.</p>
             }
           }

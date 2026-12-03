@@ -4,7 +4,7 @@ import {
   computed,
   input,
   output,
-  signal,
+  model,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
@@ -47,7 +47,7 @@ export class MobileRowCardComponent {
   checkedChange = output<boolean>();
 
   // ─── Internal signals ────────────────────────────────────────────────────
-  expanded = signal(false);
+  expanded = model(false);
 
   // ─── Computed: hero column lookups ───────────────────────────────────────
   titleColumn = computed(() =>

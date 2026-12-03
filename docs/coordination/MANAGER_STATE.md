@@ -1,5 +1,21 @@
 # Primary manager state
 
+## Personal prices per plan — local integration 2026-12-03
+
+Elazar explicitly authorized local main integration. Main was clean, fetched and
+matched origin/main at 28771ea5. codex/integration and main were fast-forwarded to
+333d5fb9 without conflicts. Main local configuration is frontend 4200/backend 3000,
+API http://localhost:3000/ and synchronize disabled. Combined main verification:
+63 backend Jest, 20 migration unit and 19 frontend Chrome tests passed; Nest build
+and Angular production build passed (hash 71e4b423084be5c1, 3.19 MB initial). No live DB operation,
+server restart, push or deployment is part of this integration.
+Task evidence: docs/tasks/active/user-plan-pricing.md. Private local environment
+and logs are backed up and verified under C:/Users/user/Keepintax/.private-backups/user-plan-pricing-worktree-20261203.
+The clean, fully merged feature worktree was removed without force after the
+checks and backup verification; branch and commits remain. Approximate volume
+free-space gain: 2.84 GiB. Main manual verification and explicit push
+approval remain separate and pending. Later delivery edits are documentation only.
+
 ## Transaction cache — verified local integration 2026-11-30
 
 Elazar authorized local main integration. Feature commits cb2b04ca/dce0eed0 were

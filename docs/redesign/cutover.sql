@@ -3355,3 +3355,13 @@ JOIN agent_onboarding_changes c ON c.id=s.change_id
 JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number
 JOIN agent_onboarding_profiles profile ON profile.id=s.profile_id AND profile.owner_uid=c.owner_uid AND profile.scope_key=c.business_number
 WHERE c.source_text='[onboarding-summary]' AND p.applied_at IS NOT NULL;
+
+-- 2026-11-30: VAT-inclusive custom subscription price.
+-- Apply this section once before starting the updated backend.
+-- Existing prices retain their pre-VAT basis.
+ALTER TABLE subscription
+  ADD COLUMN custom_monthly_price_including_vat_agorot INT NULL DEFAULT NULL,
+  ADD CONSTRAINT ck_subscription_custom_gross_price CHECK (
+    custom_monthly_price_including_vat_agorot IS NULL OR
+    (custom_monthly_price_including_vat_agorot BETWEEN 0 AND 100000000 AND custom_monthly_price_agorot IS NULL)
+  );

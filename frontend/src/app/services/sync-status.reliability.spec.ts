@@ -11,10 +11,12 @@ describe('Banking polling recovery', () => {
   beforeEach(()=>{TestBed.configureTestingModule({imports:[HttpClientTestingModule]});service=TestBed.inject(SyncStatusService);http=TestBed.inject(HttpTestingController);});
   afterEach(()=>http.verify());
   function pullPage(baseline:any, status='started') {
-    return {feezbackDialogStatus:signal('prompt'),feezbackDialogTitle:signal(''),feezbackDialogIcon:signal<string|null>(null),
+    return Object.assign(Object.create(MyAccountPage.prototype), {
+      bankingTracePage:'polling-test',feezbackDialogVisible:signal(true),
+      feezbackDialogStatus:signal('prompt'),feezbackDialogTitle:signal(''),feezbackDialogIcon:signal<string|null>(null),
       bankingError:signal<any>(null),syncSourceResults:signal<any[]>([{sourceId:'old'}]),restartPolling$:{next:jasmine.createSpy()},pendingPostConsentSimulate:false,
       syncStatusService:{getSyncResponse:()=>of(baseline),triggerSync:jasmine.createSpy().and.returnValue(of({status}))},
-      startSyncStatusPolling:jasmine.createSpy()};
+      startSyncStatusPolling:jasmine.createSpy()});
   }
   it('captures the preceding run before triggering the post-consent pull',()=>{
     const page=pullPage({fullSync:{runId:'previous'}});

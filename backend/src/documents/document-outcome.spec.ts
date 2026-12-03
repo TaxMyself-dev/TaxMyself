@@ -5,6 +5,16 @@ import {
 import { DocumentsService } from './documents.service';
 import { DocumentProcessorService } from './document-processor.service';
 
+// Offline provider fixtures: never load a developer's .env or rely on runtime defaults.
+const originalAiEnvironment = { ...process.env };
+beforeEach(() => {
+  Object.assign(process.env, {
+    DOCUMENT_AI_ANTHROPIC_MODEL: 'document-test-model',
+    DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '1234',
+  });
+});
+afterEach(() => { process.env = { ...originalAiEnvironment }; });
+
 describe('completed extraction without an invoice', () => {
   it.each(['{"invoices":[]}', '[]', '```json\n{"invoices":[]}\n```'])(
     'recognizes only a complete legacy empty response: %s',

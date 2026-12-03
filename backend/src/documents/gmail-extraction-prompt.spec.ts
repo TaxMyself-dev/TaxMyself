@@ -1,8 +1,12 @@
 import { DocumentProcessorService } from './document-processor.service';
 import { GMAIL_DOCUMENT_TYPES } from './gmail-document-policy';
 const saved = { ...process.env };
+beforeEach(() => Object.assign(process.env, {
+  DOCUMENT_AI_ANTHROPIC_MODEL: 'document-test-model',
+  DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '1234',
+}));
 afterEach(() => {
-  for (const key of ['GMAIL_DURABLE_INTAKE_ENABLED', 'PROTECTED_PDF_ENABLED']) {
+  for (const key of ['GMAIL_DURABLE_INTAKE_ENABLED', 'PROTECTED_PDF_ENABLED', 'DOCUMENT_AI_ANTHROPIC_MODEL', 'DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS']) {
     if (saved[key] === undefined) delete process.env[key];
     else process.env[key] = saved[key];
   }
@@ -42,6 +46,9 @@ it('sends one coherent six-type contract to the actual SDK boundary', async () =
     [],
     true,
   );
+  expect(t.create.mock.calls[0][0]).toMatchObject({
+    model: 'document-test-model', max_tokens: 1234,
+  });
   const prompt = t.create.mock.calls[0][0].system[0].text;
   expect(prompt).toContain('insurance_policy');
   expect(prompt).toContain('license_fee');
