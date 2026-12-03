@@ -104,9 +104,10 @@ subscription/pending-dependency guard; historical billing is preserved.
 
 The subscription drawer lazily loads its authoritative pricing context separately
 from payment exceptions and cancels old requests when switching/closing drawers.
-It exposes LIVE/FROZEN price policy and an optional VAT-inclusive custom monthly
-price, including zero, with date-only start and optional inclusive Israel-time
-end date. Custom prices override discounts and survive plan changes. Existing
+It exposes LIVE/FROZEN price policy and a list of personal prices per plan,
+including zero, explicit INCLUSIVE/EXCLUSIVE VAT basis and optional inclusive
+Israel-time dates. Matching personal prices override discounts; other plans use
+normal pricing. Existing
 plan, trial, access-mode and discount controls remain. The summary distinguishes
 saved current/next amounts and source from unsaved requested changes. Pricing
 load failure blocks ordinary save and offers retry. Access-mode confirmation is
@@ -132,13 +133,12 @@ requests, date/zero validation, impact confirmation/cancellation, safe deletion,
 SUPPORT mapping and API request contracts. Production build is verified separately
 by the task integration manager against the final combined feature revision.
 
-## Plan-specific personal pricing (2026-12-03)
+## Unified personal pricing (2026-12-03)
 
-`customPlanPrices` enables permanent VAT-inclusive prices keyed by target plan.
-NULL retains global legacy pricing; [] uses regular prices for all plans.
-A matching override wins over discounts, including zero; unmatched plans use the
-normal LIVE/FROZEN business-specific price plus existing discounts. Returning to
-a plan restores its personal price. Global and per-plan modes are exclusive.
-Apply `backend/scripts/migrations/2026-12-03_subscription_plan_prices.sql` manually
-before startup. Existing debts/attempts/approved agreements never reprice.
-See `docs/features/admin-subscription-pricing.md` for operation and limitations.
+The drawer edits `customPlanPrices` only. Each row uses shared select/text/date/
+button controls and stores plan, integer agorot, VAT basis and date-only window.
+Removed rows restore ordinary pricing. Duplicate plans, missing/invalid amounts
+and reversed dates block saving; migrated net prices round-trip without converting
+their basis. There is no legacy/global price mode. Existing payment guards, actor
+audit, immutable debts and request sequencing remain in place.
+Runbook: `docs/features/subscription-plan-prices-migration.md`.

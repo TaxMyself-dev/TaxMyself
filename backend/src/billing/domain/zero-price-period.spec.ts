@@ -13,7 +13,7 @@ describe('zero-price service periods', () => {
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(now);
     sub = { id: 1, firebaseId: 'owner', planId: 7, status: SubscriptionStatus.ACTIVE, billingAccessMode: BillingAccessMode.STANDARD,
-      nextBillingDate: start, currentPeriodEnd: start, currentPeriodStart: new Date('2026-09-01T09:00:00Z'), customMonthlyPriceAgorot: 0 };
+      nextBillingDate: start, currentPeriodEnd: start, currentPeriodStart: new Date('2026-09-01T09:00:00Z'), customPlanPrices: [{ planId: 7, amountAgorot: 0, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }] };
     plan = { id: 7, priceMonthlyAgorot: 10000, currency: 'ILS', isActive: true };
     manager = { findOne: jest.fn(async entity => entity === Subscription ? sub : entity === SubscriptionPlan ? plan : null),
       find: jest.fn().mockResolvedValue([]), update: jest.fn().mockResolvedValue({ affected: 1 }), create: jest.fn((_, data) => data), save: jest.fn() };
@@ -44,7 +44,7 @@ describe('zero-price service periods', () => {
     return expect(applyZeroPricePeriod(manager, input())).rejects.toThrow('חיוב קיים');
   });
   it('honors a saved zero enrollment agreement after catalog/custom prices change, without repricing', async () => {
-    Object.assign(sub, { currentPeriodStart: null, customMonthlyPriceAgorot: 9900 });
+    Object.assign(sub, { currentPeriodStart: null, customPlanPrices: [{ planId: 7, amountAgorot: 9900, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }] });
     manager.find.mockResolvedValue([{ id: 11, metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command: 'ACTIVATE',
       planId: 7, trialEnd: start.toISOString(), amountAgorot: 0, amountBeforeVatAgorot: 0, vatAmountAgorot: 0, currency: 'ILS' } }]);
     await expect(applyZeroPricePeriod(manager, { ...input(), fingerprint: undefined, agreementEventId: 11 })).resolves.toBe(true);

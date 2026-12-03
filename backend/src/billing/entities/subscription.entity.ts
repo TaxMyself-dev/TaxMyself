@@ -12,6 +12,14 @@ import {
 import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
 import { PaymentMethodUpdateAttempt } from './payment-method-update-attempt.entity';
 
+export interface SubscriptionPlanPrice {
+  planId: number;
+  amountAgorot: number;
+  vatBasis: 'INCLUSIVE' | 'EXCLUSIVE';
+  startDate: string | null;
+  endDate: string | null;
+}
+
 /**
  * One record per user. Created automatically on registration/trial start.
  * planId is nullable because during the trial the user may not have selected
@@ -125,21 +133,9 @@ export class Subscription {
   @Column({ name: 'frozen_monthly_price_agorot', type: 'int', nullable: true, default: null })
   frozenMonthlyPriceAgorot?: number | null;
 
-  @Column({ name: 'custom_monthly_price_agorot', type: 'int', nullable: true, default: null })
-  customMonthlyPriceAgorot?: number | null;
-
-  @Column({ name: 'custom_monthly_price_including_vat_agorot', type: 'int', nullable: true, default: null })
-  customMonthlyPriceIncludingVatAgorot?: number | null;
-
-  @Column({ name: 'custom_price_start_date', type: 'date', nullable: true, default: null })
-  customPriceStartDate?: string | null;
-
-  @Column({ name: 'custom_price_end_date', type: 'date', nullable: true, default: null })
-  customPriceEndDate?: string | null;
-
-  /** null preserves legacy global pricing; an array enables plan-specific pricing. */
+  /** The only personal-pricing source. Missing/empty means ordinary plan pricing. */
   @Column({ name: 'custom_plan_prices', type: 'json', nullable: true })
-  customPlanPrices?: { planId: number; amountIncludingVatAgorot: number }[] | null;
+  customPlanPrices?: SubscriptionPlanPrice[] | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

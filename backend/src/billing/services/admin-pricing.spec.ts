@@ -22,27 +22,28 @@ describe('admin price management', () => {
       { findOneBy: jest.fn(async () => sub), find: jest.fn(async () => [sub]) } as any,
       db, {} as any, {} as any, {} as any, {} as any, new PricingService({} as any, {} as any, {} as any));
   });
-  const terms = { pricePolicy: 'FROZEN' as const, customMonthlyPriceAgorot: 5000, customPriceStartDate: null, customPriceEndDate: null };
+  const price = { planId: 7, amountAgorot: 5000, vatBasis: 'EXCLUSIVE' as const, startDate: null, endDate: null };
+  const terms = { pricePolicy: 'FROZEN' as const, customPlanPrices: [price] };
   it('saves plan-specific zero prices with audit and authoritative quote', async () => {
-    const customPlanPrices = [{ planId: 7, amountIncludingVatAgorot: 0 }];
+    const customPlanPrices = [{ planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 0 }];
     const result = await service.updateSubscriptionPricing(1, { ...terms, customPlanPrices }, 'admin');
     expect(result).toMatchObject({ customPlanPrices, current: { source: 'CUSTOM', amountIncludingVatAgorot: 0 } });
     expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({ metadata: expect.objectContaining({
       after: expect.objectContaining({ customPlanPrices }) }) }));
   });
   it.each([
-    [{ planId: 7, amountIncludingVatAgorot: 10 }, { planId: 7, amountIncludingVatAgorot: 20 }],
-    [{ planId: 7, amountIncludingVatAgorot: -1 }],
-    [{ planId: 7, amountIncludingVatAgorot: 0.1 }],
-    [{ planId: 7, amountIncludingVatAgorot: 100000001 }],
-    [{ planId: 0, amountIncludingVatAgorot: 100 }],
+    [{ planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 10 }, { planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 20 }],
+    [{ planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: -1 }],
+    [{ planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 0.1 }],
+    [{ planId: 7, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 100000001 }],
+    [{ planId: 0, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 100 }],
   ])('rejects invalid plan prices atomically: %j', async (...prices) => {
     await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: prices as any }, 'admin')).rejects.toThrow();
     expect(manager.update).not.toHaveBeenCalled();
   });
   it('rejects a missing target plan before writing any prices', async () => {
     manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : null);
-    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ planId: 99, amountIncludingVatAgorot: 100 }] }, 'admin')).rejects.toThrow('התוכנית');
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ planId: 99, vatBasis: 'INCLUSIVE' as const, startDate: null, endDate: null, amountAgorot: 100 }] }, 'admin')).rejects.toThrow('התוכנית');
     expect(manager.update).not.toHaveBeenCalled();
   });
   it('freezes business-specific base even while personal price is active and audits before/after', async () => {
@@ -52,36 +53,29 @@ describe('admin price management', () => {
     expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({ metadata: expect.objectContaining({
       actorFirebaseId: 'admin', before: expect.objectContaining({ pricePolicy: 'LIVE' }), after: expect.objectContaining({ frozenMonthlyPriceAgorot: 15000 }) }) }));
   });
-  it('loads a legacy price as a total and replaces it when a new total is entered', async () => {
-    sub.customMonthlyPriceAgorot = 5000;
-    expect(await service.getSubscriptionPricing(1)).toMatchObject({ customMonthlyTotalAgorot: 5900 });
-    const result = await service.updateSubscriptionPricing(1, {
-      pricePolicy: 'LIVE', customMonthlyPriceIncludingVatAgorot: 10000,
-      customPriceStartDate: null, customPriceEndDate: null,
-    }, 'admin');
-    expect(manager.update).toHaveBeenCalledWith(Subscription, 1, expect.objectContaining({
-      customMonthlyPriceAgorot: null, customMonthlyPriceIncludingVatAgorot: 10000,
-    }));
-    expect(result).toMatchObject({ customMonthlyTotalAgorot: 10000, current: {
-      source: 'CUSTOM', amountBeforeVatAgorot: 8475, vatAmountAgorot: 1525, amountIncludingVatAgorot: 10000,
-    } });
+  it('keeps net terms visible and supports explicitly replacing them with a gross amount', async () => {
+    sub.customPlanPrices = [price];
+    expect(await service.getSubscriptionPricing(1)).toMatchObject({ customPlanPrices: [price], current: { amountIncludingVatAgorot: 5900 } });
+    const result = await service.updateSubscriptionPricing(1, { pricePolicy: 'LIVE', customPlanPrices: [
+      { ...price, amountAgorot: 10000, vatBasis: 'INCLUSIVE' }] }, 'admin');
+    expect(result).toMatchObject({ current: { source: 'CUSTOM', amountBeforeVatAgorot: 8475, vatAmountAgorot: 1525, amountIncludingVatAgorot: 10000 } });
   });
   it('preserves snapshot on repeated frozen save, even after catalog change', async () => {
     Object.assign(sub, { pricePolicy: 'FROZEN', frozenPlanId: 7, frozenMonthlyPriceAgorot: 8000 });
     expect((await service.updateSubscriptionPricing(1, terms, 'admin')).frozenMonthlyPriceAgorot).toBe(8000);
   });
   it.each(['2026-02-31', 'invalid', '2026-13-01'])('rejects invalid calendar date %s', async value => {
-    await expect(service.updateSubscriptionPricing(1, { ...terms, customPriceEndDate: value }, 'admin')).rejects.toThrow();
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ ...price, endDate: value }] }, 'admin')).rejects.toThrow();
     expect(manager.update).not.toHaveBeenCalled();
   });
   it('rejects reversed dates and out-of-range money before a write', async () => {
-    await expect(service.updateSubscriptionPricing(1, { ...terms, customPriceStartDate: '2026-11-06', customPriceEndDate: '2026-11-05' }, 'admin')).rejects.toThrow();
-    await expect(service.updateSubscriptionPricing(1, { ...terms, customMonthlyPriceAgorot: 100000001 }, 'admin')).rejects.toThrow();
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ ...price, startDate: '2026-11-06', endDate: '2026-11-05' }] }, 'admin')).rejects.toThrow();
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ ...price, amountAgorot: 100000001 }] }, 'admin')).rejects.toThrow();
     expect(manager.update).not.toHaveBeenCalled();
   });
   it('accepts zero personal price and clears all custom dates when removed', async () => {
-    expect((await service.updateSubscriptionPricing(1, { ...terms, customMonthlyPriceAgorot: 0 }, 'admin')).current?.amountBeforeVatAgorot).toBe(0);
-    expect(await service.updateSubscriptionPricing(1, { ...terms, customMonthlyPriceAgorot: null }, 'admin')).toMatchObject({ customPriceStartDate: null, customPriceEndDate: null });
+    expect((await service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ ...price, amountAgorot: 0 }] }, 'admin')).current?.amountBeforeVatAgorot).toBe(0);
+    expect(await service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [] }, 'admin')).toMatchObject({ customPlanPrices: [] });
   });
   it('blocks pricing changes while an unresolved payment or approved enrollment exists', async () => {
     manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : entity === BillingAttempt ? { id: 5 } : plan);

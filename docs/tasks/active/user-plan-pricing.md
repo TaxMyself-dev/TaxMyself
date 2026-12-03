@@ -1,90 +1,113 @@
-# User-specific permanent prices per subscription plan
+# Unified personal subscription prices per plan
 
 - Status: `MANAGER_REVIEW`
-- Task manager: Codex
-- Worker: none
+- Task manager: Codex; no delegated workers.
 - Worktree: `C:/Users/user/Keepintax/TaxMyself-user-plan-pricing`
 - Branch: `codex/user-plan-pricing`
-- Base commit: `28771ea5` (main matched origin/main after fetch)
+- Initial base: `28771ea5`; first feature commit: `00e7569d`.
+- Continuation: owner explicitly requested unification, development DB migration,
+  verification and exact production instructions on 2026-12-03.
 
-## Business outcome
+## Business outcome and acceptance
 
-An admin can save a permanent VAT-inclusive price for each selected plan for one
-user. Moving to a priced plan applies its own amount; unpriced plans use the
-regular LIVE/FROZEN business-specific price and existing discounts. Returning to
-a plan restores its saved amount. Legacy global personal prices remain supported.
+- [x] One personal-pricing source, `customPlanPrices`, keyed by target plan.
+- [x] Preserve exact integer agorot, INCLUSIVE/EXCLUSIVE VAT basis and inclusive Jerusalem dates.
+- [x] Target plans without an active override use existing LIVE/FROZEN prices and discounts.
+- [x] Multiple plans, zero prices, return to a plan and date expiry are covered.
+- [x] Remove global-mode API/UI and all four legacy entity fields.
+- [x] Preserve admin authorization, row lock, audit, payment/enrollment guards and quote freshness.
+- [x] Back up and migrate keepintax-dev; compare every surviving subscription field.
+- [x] Prepare explicit production steps, verified backups, stop conditions and recovery.
 
-## Acceptance criteria
+## Development DB execution
 
-- [x] Multiple plan-specific prices, including zero, can be loaded and edited.
-- [x] Target plan resolves its own amount; unmatched target uses normal pricing.
-- [x] Existing global prices preserve behavior until the admin changes mode.
-- [x] Duplicate plans, missing plans and invalid amounts are rejected before writes.
-- [x] Prices retain subscription lock, admin authorization, audit and stale-quote protection.
-- [x] Existing debt/attempt/approved first-period amounts remain immutable.
-- [x] Plans with saved personal prices cannot be deleted while those prices remain.
+Target verified by SELECT DATABASE(): `keepintax-dev`; MySQL `8.0.37-google`.
+There were 50 subscriptions and zero legacy custom prices/date windows; only one
+subscription has a current plan. No production connection, provider call, Nest
+bootstrap, synchronize, main integration, push or deployment was performed.
+No local servers were listening on checked 3000/3001/4200/4201 ports.
 
-## Scope and constraints
+From backend, exact successful mutation commands:
 
-- Scope: billing pricing domain, admin API and subscription drawer, migration SQL.
-- Out of scope: timed per-plan prices, live DB operations, provider calls, main integration, push.
-- Approval boundaries: local feature commit authorized; main integration and push require the owner's separate approvals.
+```sh
+node scripts/unify-subscription-plan-prices.cjs --apply --database keepintax-dev --backup-dir C:\Users\user\Keepintax\.private-backups\subscription-plan-prices-dev-2026-12-03 --maintenance-confirmed
+node scripts/unify-subscription-plan-prices.cjs --contract --database keepintax-dev --backup C:\Users\user\Keepintax\.private-backups\subscription-plan-prices-dev-2026-12-03\subscription-plan-prices-2026-12-03T08-42-39-462Z.json --maintenance-confirmed
+node scripts/unify-subscription-plan-prices.cjs --inspect --database keepintax-dev
+```
 
-## Handoff and verification
+The first apply connection ended ECONNRESET. A read-only inspection proved no
+new column or backup had been created before retry. The subsequent apply and
+contract each returned verified=true, rowsCompared=50. The target JSON contains
+[] for all existing subscriptions. Four old columns and three dependent checks
+were removed; all other values including updated_at matched the source snapshot.
+Final inspect returned legacyColumns=[], hasTarget=true and zero personal prices.
+The final runner also rejects unexpected triggers, non-MySQL-8 and changed column
+types; final inspect after adding these guards passed.
 
-All commands below were run in this feature worktree on 2026-12-03. No complete
-repository-wide suite was run; the affected service/domain/API/component tier
-was selected. Dependencies were installed independently with `npm ci --no-audit
---no-fund` in backend and frontend. Frontend reports Node 24 versus its declared
-Node 20 engine range; install, Chrome tests and production build succeeded.
+Private backup directory is the --backup-dir above. Verified source snapshot:
+`subscription-plan-prices-2026-12-03T08-42-39-462Z.json` plus `.sha256`.
+Before-contraction snapshot: `before-contract-1796287383290.json` plus SHA-256
+and `before-contract-1796287383290.json.restore-legacy.sql`. None is in Git.
 
-Backend commands (from `backend`):
+## Automated verification and exact results
 
-- `npm test -- --runInBand pricing-policy.spec.ts admin-pricing.spec.ts billing-catalog-pricing.spec.ts`:
-  pricing-policy and billing-catalog-pricing passed 22 tests. Admin-pricing failed
-  to load due to decorator import order in the new DTO; fixed before later checks.
-- `npm test -- --runInBand admin-pricing.spec.ts`: 28/28 passed on final service
-  revision (including deletion protection). The 22 earlier tests are reused;
-  their source/domain inputs did not change. This is combined evidence from
-  focused runs, not one 50-test run on the final tree.
-- `npm run build`: passed after final executable backend edits.
+Affected backend service/domain tier and frontend component/API tier; no full
+repository-wide suite. Commands are from backend unless specified otherwise.
 
-Frontend commands (from `frontend`):
+- `node --test scripts/unify-subscription-plan-prices.test.cjs`: 20/20 passed.
+  Covers net/gross/zero/date preservation, first-feature JSON conversion,
+  idempotent backfill, fail-closed invalid/conflicting/unassigned terms and redacted assertion failures.
+- `node -r ts-node/register/transpile-only -r tsconfig-paths/register scripts/qa/rehearse-subscription-plan-prices-dev.cjs`:
+  real keepintax-dev TEMPORARY TABLE only; 7 synthetic rows, 56 price comparisons,
+  every unrelated field unchanged, legacy-column contraction verified. Connection
+  closure removes the table. No real subscription fixtures were inserted.
+- `node -r ts-node/register/transpile-only -r tsconfig-paths/register scripts/qa/verify-subscription-plan-prices-dev.cjs C:\Users\user\Keepintax\.private-backups\subscription-plan-prices-dev-2026-12-03\subscription-plan-prices-2026-12-03T08-42-39-462Z.json`:
+  read-only independent comparison to the old resolver loaded in memory from
+  Git commit 00e7569d. All 50 rows match other fields; one assigned plan, two
+  business types x four dates = 8 live-data price comparisons, zero differences.
+- `npm test -- --runInBand pricing-policy.spec.ts admin-pricing.spec.ts billing-catalog-pricing.spec.ts zero-price-period.spec.ts billing-overdue-recovery.service.spec.ts`:
+  initial unified run 62/63 passed; one debt-quote expectation was mistakenly
+  converted to the new personal-price entry shape. Reviewed and restored the
+  unchanged debt-quote contract, without changing production code.
+- `npm test -- --runInBand admin-pricing.spec.ts`: final 28/28 passed.
+  Reuse the unchanged four other suites' 35 passing tests. This is 63 passing
+  tests across focused runs, not a single all-green final 63-test invocation.
+- `npm run build`: backend passed after final executable backend edits.
+- From frontend: `npm test -- --watch=false --browsers=ChromeHeadless --progress=false --karma-config=karma.admin-subscription-pricing.cjs --ts-config=tsconfig.admin-subscription-pricing.spec.json --include=src/app/shared/admin-billing/subscriptions/billing-subscriptions.component.spec.ts --include=src/app/services/admin-billing.pricing.spec.ts`:
+  19/19 passed in Chrome Headless 158, including net/date round-trip and saved
+  per-plan amount preservation and stable comparison despite MySQL JSON key order.
+- From frontend: `npm run build -- --configuration production --progress=false`:
+  passed, initial bundle 3.19 MB. Warnings reference unrelated component CSS budgets,
+  unused imports, CommonJS packages and the initial warning budget. No baseline
+  rebuild was run to label these proven baseline warnings.
+- `git diff --check` and final `git show --check` are required before handoff.
+  Search found no executable backend/frontend references to removed price fields.
 
-- `npm test -- --watch=false --browsers=ChromeHeadless --progress=false --karma-config=karma.admin-subscription-pricing.cjs --ts-config=tsconfig.admin-subscription-pricing.spec.json --include=src/app/shared/admin-billing/subscriptions/billing-subscriptions.component.spec.ts --include=src/app/services/admin-billing.pricing.spec.ts`:
-  final run 19/19 passed in Chrome Headless 158. An earlier new test assumed a
-  real button's text despite the existing suite stubbing that component; corrected
-  to assert the declared button element, retaining the load/edit/save assertions.
-- `npm run build -- --configuration production --progress=false`: passed;
-  application initial bundle 3.19 MB. Warnings reference unrelated component CSS
-  budgets, unused imports, CommonJS packages and the initial 2 MB warning budget.
-  No baseline build was rerun to classify them as proven baseline warnings.
-- Full production build rerun after final template adjustment: passed (exit 0), with the same warning categories.
+No snapshot updates or remaining selected-test failures. No authenticated manual
+browser test or hosted-dev deployment was performed. Test mocks cover admin
+transactions; the rehearsal, migration and independent check use actual MySQL.
+The contracted dev DB requires the new feature backend; old main binaries are
+incompatible until separately approved integration/deployment.
 
-`git diff --check` passed. No snapshot updates. No baseline test failures remain
-in the selected checks. No end-to-end authenticated/manual UI or live MySQL
-migration/JSON query integration test was executed; service tests mock persistence.
+## Schema, security, accounting and external impact
 
-## Schema / production / security / accounting / external impact
+Add one JSON column; backfill plan-scoped terms; remove the four old columns and
+three checks. Price validation moves to nested DTO/service/migration validation.
+The migration backs up full subscriptions and schema with checksums, table locks
+writes, preserves updated_at, compares all values and separates additive and
+contract phases. The contract phase requires unchanged data since the saved
+snapshot, so production writers must remain paused until completion.
+No invoice, obligation, attempt, payment event, plan, discount or accounting data
+is written. Frozen obligations and approved terms retain original amounts.
+The API contract changes; backend/frontend must release together. Old quotes
+must refresh. Production rollout and main/push approval gates remain binding.
 
-- Schema: additive nullable JSON column `subscription.custom_plan_prices`.
-  Apply `backend/scripts/migrations/2026-12-03_subscription_plan_prices.sql`
-  manually before starting this application revision. NULL preserves old behavior.
-- Production: no deployment, database access/change or charge was performed.
-- Security: existing real-admin gate and subscription-scoped locking remain;
-  DTO/service validate plan IDs, unique entries, integer agorot and bounds.
-- Accounting/provider contracts: unchanged. Existing obligations and attempts
-  retain their frozen amounts. Fresh pricing fingerprints include saved plan prices.
-- Local environment: copied `backend/.env` from primary checkout without
-  overwriting an existing file; `git check-ignore backend/.env` confirmed ignored.
-  No local environment files existed in the root/frontend/agent source locations.
-- Documentation: feature pricing guide and both nearest topic AGENTS updated.
+Documentation: [feature guide](../../features/admin-subscription-pricing.md),
+[Hebrew production runbook](../../features/subscription-plan-prices-migration.md),
+nearest billing/admin-billing AGENTS. The obsolete additive-only SQL was removed
+so the phased runner is the sole supported migration entry point.
 
 ## Integration
 
-- Integrated commit: none. Local main and origin/main unchanged by this task.
-- Manual follow-up: apply additive schema in an approved dev database; open
-  admin subscriptions, choose a user, select separate prices under personal-price
-  association, add plans/amounts, save, reopen, and verify target plan cards/quotes
-  before any real charge. Existing invoices/debts must retain original totals.
-- Main integration, owner's manual main test and main push remain separately gated.
+Local feature commit only. Main and origin/main not modified. Do not clean up this
+worktree until separately approved integration and its checks are complete.

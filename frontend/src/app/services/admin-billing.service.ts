@@ -52,16 +52,16 @@ export interface AdminPriceQuote {
   source: 'PLAN' | 'FROZEN' | 'CUSTOM' | 'DEBT' | 'AGREED'; baseAmountAgorot: number;
   amountBeforeVatAgorot: number; amountIncludingVatAgorot: number; vatAmountAgorot: number; vatRate: number;
 }
+export interface AdminPlanPrice {
+  planId: number; amountAgorot: number; vatBasis: 'INCLUSIVE' | 'EXCLUSIVE';
+  startDate: string | null; endDate: string | null;
+}
 export interface UpdateSubscriptionPricingPayload {
-  customPlanPrices?: { planId: number; amountIncludingVatAgorot: number }[] | null;
   pricePolicy: 'LIVE' | 'FROZEN';
-  customMonthlyPriceAgorot?: number | null;
-  customMonthlyPriceIncludingVatAgorot?: number | null;
-  customPriceStartDate: string | null; customPriceEndDate: string | null;
+  customPlanPrices: AdminPlanPrice[];
 }
 export interface AdminSubscriptionPricing extends UpdateSubscriptionPricingPayload {
   subscriptionId: number; planId: number | null; frozenPlanId: number | null;
-  customMonthlyTotalAgorot: number | null;
   frozenMonthlyPriceAgorot: number | null; current: AdminPriceQuote | null;
   next: AdminPriceQuote | null; nextBillingDate: string | null;
 }

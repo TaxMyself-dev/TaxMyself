@@ -105,20 +105,20 @@ describe('BillingOverdueRecoveryService', () => {
   });
 
   it('freezes the exact VAT-inclusive amount and reuses it after the price changes', async () => {
-    subscription.customMonthlyPriceIncludingVatAgorot = 10003;
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 10003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
     await service.prepare(owner);
     expect(obligations[0]).toMatchObject({
       amountAgorot: 10003, amountBeforeVatAgorot: 8477, vatAmountAgorot: 1526,
     });
     subscription.status = SubscriptionStatus.ACTIVE;
-    subscription.customMonthlyPriceIncludingVatAgorot = 12000;
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 12000, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
     await expect(service.prepare(owner)).resolves.toMatchObject({ obligationId: 11 });
     expect(obligations).toHaveLength(1);
     expect(obligations[0].amountAgorot).toBe(10003);
   });
 
   it('defers zero-price periods to normal renewal without opening debt', async () => {
-    subscription.customMonthlyPriceIncludingVatAgorot = 0;
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 0, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
     await expect(service.prepare(owner)).rejects.toThrow('המנוי יתחדש ללא חיוב');
     expect(manager.save).not.toHaveBeenCalled();
   });

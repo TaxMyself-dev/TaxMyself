@@ -6,25 +6,22 @@ class CustomPlanPriceDto {
   planId: number;
 
   @IsInt() @Min(0) @Max(100000000)
-  amountIncludingVatAgorot: number;
+  amountAgorot: number;
+
+  @IsIn(['INCLUSIVE', 'EXCLUSIVE'])
+  vatBasis: 'INCLUSIVE' | 'EXCLUSIVE';
+
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startDate: string | null;
+
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endDate: string | null;
 }
 
 export class UpdateSubscriptionPricingDto {
-  @IsOptional() @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => CustomPlanPriceDto)
-  customPlanPrices?: CustomPlanPriceDto[] | null;
+  @IsArray() @ArrayMaxSize(100) @ValidateNested({ each: true }) @Type(() => CustomPlanPriceDto)
+  customPlanPrices: CustomPlanPriceDto[];
 
   @IsIn(['LIVE', 'FROZEN'])
   pricePolicy: 'LIVE' | 'FROZEN';
-
-  @IsOptional() @IsInt() @Min(0) @Max(100000000)
-  customMonthlyPriceAgorot?: number | null;
-
-  @IsOptional() @IsInt() @Min(0) @Max(100000000)
-  customMonthlyPriceIncludingVatAgorot?: number | null;
-
-  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  customPriceStartDate: string | null;
-
-  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
-  customPriceEndDate: string | null;
 }

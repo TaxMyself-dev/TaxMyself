@@ -1,7 +1,8 @@
 ## Admin plan and personal pricing (2026-11-05)
 
-Subscription supports LIVE/FROZEN base policy plus a permanent or dated personal
-VAT-inclusive price. Existing net overrides retain their original basis. PricingService
+Subscription supports LIVE/FROZEN base policy plus permanent or dated personal
+prices per plan in `customPlanPrices` only. Every entry stores integer agorot,
+INCLUSIVE/EXCLUSIVE VAT basis and inclusive Jerusalem start/end dates. PricingService
 splits a VAT-inclusive price into rounded net and residual VAT and resolves CUSTOM > same-plan FROZEN > catalog, then applies
 legacy discounts only without CUSTOM. Jerusalem DATE boundaries apply. Plan modules
 always stay live (explicit [] grants none). Actual plan transitions atomically
@@ -17,8 +18,8 @@ Zero-price periods advance locally without provider/receipt/accounting, with dur
 ZERO_PRICE_PERIOD_V1 evidence for subsequent upgrades. Approved zero banking first
 periods validate their ACTIVATE event rather than current catalog pricing.
 
-Apply the prepared subscription_pricing SQL manually before app startup; no live
-DB or provider work was performed. Full rules/migration/manual checks:
+Use the phased unification runner before app startup; development DB execution
+is documented in the migration runbook. No production/provider work was performed. Full rules/migration/manual checks:
 `docs/features/admin-subscription-pricing.md`. Main integration and any GitHub push
 remain subject to the user approval boundaries recorded in the task.
 
@@ -866,13 +867,15 @@ payloads, identity checks, completion/mail/charge policies and default transport
 timeout are unchanged. Document recipient email uses its own configuration,
 queue and exact worker/recovery identities; do not couple activation switches.
 
-## Plan-specific personal pricing (2026-12-03)
+## Unified personal pricing (2026-12-03)
 
-`customPlanPrices` enables permanent VAT-inclusive prices keyed by target plan.
-NULL retains global legacy pricing; [] uses regular prices for all plans.
-A matching override wins over discounts, including zero; unmatched plans use the
-normal LIVE/FROZEN business-specific price plus existing discounts. Returning to
-a plan restores its personal price. Global and per-plan modes are exclusive.
-Apply `backend/scripts/migrations/2026-12-03_subscription_plan_prices.sql` manually
-before startup. Existing debts/attempts/approved agreements never reprice.
-See `docs/features/admin-subscription-pricing.md` for operation and limitations.
+The four legacy custom-price columns are removed from the entity and API.
+`customPlanPrices` is the only source; null/empty means ordinary pricing. Matching
+plan/date entries override discounts, including zero. The admin drawer supports
+one price per plan, explicit VAT basis and optional dates. No global override mode.
+Run `backend/scripts/unify-subscription-plan-prices.cjs` in separate inspect,
+apply/backfill and contract phases; always select the database explicitly and
+keep the private checksummed backup outside Git. The runner never boots Nest.
+Development migration and before/after verification were completed on 2026-12-03.
+Production procedure: `docs/features/subscription-plan-prices-migration.md`.
+Main integration and push remain separately gated.

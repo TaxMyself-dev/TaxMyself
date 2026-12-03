@@ -194,11 +194,12 @@ export class BillingSubscriptionsComponent implements OnInit {
   readonly priceSourceLabels = { PLAN: 'מחיר התוכנית', FROZEN: 'מחיר שמור', CUSTOM: 'מחיר אישי', DEBT: 'חיוב קיים', AGREED: 'תנאי הצטרפות מאושרים' };
 
   /** Plan dropdown options for the edit-dialog "תוכנית" field. */
-  readonly personalPriceModes = [{ name: 'מחיר אישי לכל תוכנית בנפרד', value: 'PLAN' }, { name: 'מחיר אישי אחיד לכל התוכניות', value: 'GLOBAL' }];
+  readonly vatBasisOptions = [{ name: 'כולל מע״מ', value: 'INCLUSIVE' }, { name: 'לפני מע״מ', value: 'EXCLUSIVE' }];
   readonly planPriceRows = this.fb.array<ReturnType<typeof this.newPlanPriceRow>>([]);
 
   newPlanPriceRow(planId: number | null = null, amount: number | null = null) {
-    return this.fb.group({ planId: [planId], amount: [amount] });
+    return this.fb.group({ planId: [planId], amount: [amount], vatBasis: ['INCLUSIVE' as 'INCLUSIVE' | 'EXCLUSIVE'],
+      startDate: [null as Date | null], endDate: [null as Date | null] });
   }
 
   addPlanPrice(): void { this.planPriceRows.push(this.newPlanPriceRow()); }
@@ -218,12 +219,6 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   readonly editForm = this.fb.group({
     pricePolicy: ['LIVE' as 'LIVE' | 'FROZEN'],
-    personalPriceMode: ['GLOBAL'],
-    customPriceEnabled: [false],
-    customPriceShekels: [null as number | null],
-    customPriceTemporary: [false],
-    customPriceStartDate: [''],
-    customPriceEndDate: [''],
     billingAccessMode:      ['STANDARD' as BillingAccessMode],
     planId:                 [null as number | null],
     trialEnd:                [null as Date | null],
@@ -429,17 +424,12 @@ export class BillingSubscriptionsComponent implements OnInit {
         this.pricing.set(context);
         this.planPriceRows.clear();
         for (const price of context.customPlanPrices ?? []) {
-          this.planPriceRows.push(this.newPlanPriceRow(price.planId, price.amountIncludingVatAgorot / 100));
+          const row = this.newPlanPriceRow(price.planId, price.amountAgorot / 100);
+          row.patchValue({ vatBasis: price.vatBasis, startDate: price.startDate ? new Date(price.startDate + 'T12:00:00') : null,
+            endDate: price.endDate ? new Date(price.endDate + 'T12:00:00') : null });
+          this.planPriceRows.push(row);
         }
-        this.editForm.patchValue({
-          personalPriceMode: context.customPlanPrices != null ? 'PLAN' : 'GLOBAL',
-          pricePolicy: context.pricePolicy,
-          customPriceEnabled: context.customMonthlyTotalAgorot != null,
-          customPriceShekels: context.customMonthlyTotalAgorot != null ? context.customMonthlyTotalAgorot / 100 : null,
-          customPriceTemporary: context.customPriceEndDate != null,
-          customPriceStartDate: context.customPriceStartDate ?? '',
-          customPriceEndDate: context.customPriceEndDate ?? '',
-        });
+        this.editForm.patchValue({ pricePolicy: context.pricePolicy });
       },
       error: () => this.pricingFailed.set(true),
     });
@@ -447,37 +437,27 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   pricingPayload(): UpdateSubscriptionPricingPayload | null {
     const raw = this.editForm.getRawValue();
-    if (raw.personalPriceMode === 'PLAN') {
-      const rows = this.planPriceRows.getRawValue();
-      const customPlanPrices = rows.map(row => ({ planId: Number(row.planId), amountIncludingVatAgorot: Math.round(Number(row.amount) * 100) }));
-      if (rows.some(row => row.planId == null || row.amount == null || row.amount === ('' as any) || !Number.isFinite(Number(row.amount)) || Number(row.amount) < 0 || Number(row.amount) > 1000000) ||
-        customPlanPrices.some(row => !Number.isSafeInteger(row.planId) || row.planId < 1) || new Set(customPlanPrices.map(p => p.planId)).size !== rows.length) return null;
-      return { pricePolicy: raw.pricePolicy ?? 'LIVE', customPlanPrices,
-        customMonthlyPriceIncludingVatAgorot: null, customPriceStartDate: null, customPriceEndDate: null };
-    }
-    const amount = Number(raw.customPriceShekels);
-    const amountAgorot = Math.round(amount * 100);
-    const savedTotal = this.pricing()?.customMonthlyTotalAgorot;
-    if (raw.customPriceEnabled && (raw.customPriceShekels == null || raw.customPriceShekels === ('' as any) ||
-      !Number.isFinite(amount) || amount < 0 || (amount > 1000000 && amountAgorot !== savedTotal))) return null;
-    const start = raw.customPriceEnabled ? raw.customPriceStartDate || null : null;
-    const end = raw.customPriceEnabled && raw.customPriceTemporary ? raw.customPriceEndDate || null : null;
-    if (raw.customPriceEnabled && raw.customPriceTemporary && !end) return null;
-    if (start && end && start > end) return null;
-    return {
-      pricePolicy: raw.pricePolicy ?? 'LIVE',
-      ...(this.pricing()?.customPlanPrices != null ? { customPlanPrices: null } : {}),
-      customMonthlyPriceIncludingVatAgorot: raw.customPriceEnabled ? amountAgorot : null,
-      customPriceStartDate: start, customPriceEndDate: end,
+    const rows = this.planPriceRows.getRawValue();
+    const dateOnly = (value: Date | null) => {
+      if (!value || !Number.isFinite(value.getTime())) return null;
+      return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
     };
+    const customPlanPrices = rows.map(row => ({ planId: Number(row.planId), amountAgorot: Math.round(Number(row.amount) * 100),
+      vatBasis: row.vatBasis ?? 'INCLUSIVE', startDate: dateOnly(row.startDate), endDate: dateOnly(row.endDate) }));
+    if (rows.some(row => row.planId == null || row.amount == null || row.amount === ('' as any) || !Number.isFinite(Number(row.amount)) || Number(row.amount) < 0 || Number(row.amount) > 1000000 ||
+      (row.startDate && !Number.isFinite(row.startDate.getTime())) || (row.endDate && !Number.isFinite(row.endDate.getTime()))) ||
+      customPlanPrices.some(row => !Number.isSafeInteger(row.planId) || row.planId < 1 || !['INCLUSIVE', 'EXCLUSIVE'].includes(row.vatBasis) ||
+        (row.startDate && row.endDate && row.startDate > row.endDate)) || new Set(customPlanPrices.map(p => p.planId)).size !== rows.length) return null;
+    return { pricePolicy: raw.pricePolicy ?? 'LIVE', customPlanPrices };
   }
 
   pricingChanged(): boolean {
-    const context = this.pricing();
-    const payload = this.pricingPayload();
-    return !!context && !!payload && (JSON.stringify(payload.customPlanPrices ?? null) !== JSON.stringify(context.customPlanPrices ?? null) || payload.pricePolicy !== context.pricePolicy ||
-      payload.customMonthlyPriceIncludingVatAgorot !== context.customMonthlyTotalAgorot ||
-      payload.customPriceStartDate !== context.customPriceStartDate || payload.customPriceEndDate !== context.customPriceEndDate);
+    const context = this.pricing(), payload = this.pricingPayload();
+    // MySQL JSON can reorder object keys; compare pricing values in a stable order.
+    const values = (prices: UpdateSubscriptionPricingPayload['customPlanPrices']) => prices.map(p =>
+      [p.planId, p.amountAgorot, p.vatBasis, p.startDate ?? null, p.endDate ?? null]);
+    return !!context && !!payload && (JSON.stringify(values(payload.customPlanPrices)) !== JSON.stringify(values(context.customPlanPrices ?? [])) ||
+      payload.pricePolicy !== context.pricePolicy);
   }
 
   formatDate(value: string | null | undefined): string {
@@ -537,17 +517,6 @@ export class BillingSubscriptionsComponent implements OnInit {
     }
     let pricingPayload = this.pricingPayload();
     const updatePricing = this.pricingChanged();
-    const pricing = this.pricing();
-    if (pricingPayload && pricing?.customMonthlyPriceAgorot != null &&
-      pricingPayload.customMonthlyPriceIncludingVatAgorot === pricing.customMonthlyTotalAgorot) {
-      pricingPayload = {
-        pricePolicy: pricingPayload.pricePolicy,
-        ...(pricingPayload.customPlanPrices !== undefined ? { customPlanPrices: pricingPayload.customPlanPrices } : {}),
-        customMonthlyPriceAgorot: pricing.customMonthlyPriceAgorot,
-        customPriceStartDate: pricingPayload.customPriceStartDate,
-        customPriceEndDate: pricingPayload.customPriceEndDate,
-      };
-    }
     // Business dates are date-only, not timestamps — format using local date
     // parts to avoid the UTC-shift toISOString() would introduce.
     const toLocalDateString = (d: Date | null): string | null => {
