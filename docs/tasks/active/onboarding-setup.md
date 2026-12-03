@@ -354,3 +354,27 @@ Frozen final-source production build repeated after all executable edits:
 runtime.700647e918939fa2.js, initial bundle 3.28 MB. This supersedes the earlier
 mixed-timing build above. Existing bundle/stylesheet/CommonJS warnings remain.
 Final `git diff --check` passed. No main integration, push or production action.
+
+### Active payment sources and concise labels — 2026-12-03
+
+Removed primary/spouse holder text from onboarding source labels while preserving
+permanent source IDs and ownership internally. The connections section now has
+heading "אמצעי תשלום שכבר מחוברים" and active/inactive badges. Activity is based
+on saved bank connection plus an owned source's nonempty saved permission and
+resource pointers, not the last transaction-pull status; no live provider call
+is made for this display. Existing disconnection metadata remains authoritative.
+
+Assignment rows show only active sources. Setup unassigned IDs and automation
+activation/unlinked-source checks use the same predicate, so a disconnected
+historical unassigned source no longer blocks the flow. Historical source rows,
+account associations and transaction data remain intact. No schema or DB writes.
+Read-only verification against the two pinned DEV fixtures returned 2 active
+sources for exempt and 5 for licensed; the query ran successfully on MySQL.
+
+Focused verification for the active-source follow-up:
+- Backend `npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/auto-classification/auto-classification.service.spec.ts`: 2 suites / 31 passed, exit 0 (151.686s).
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts`: 27 passed, exit 0. Headless Chrome teardown warnings delayed exit but the command completed; no assertions were weakened.
+- Backend `npm run build`: exit 0. Frontend production build was not repeated for this label/filter follow-up; the focused Angular batch compiled the final template, and served main.js was checked for activeSources(). Previous whole-build evidence above is for the preceding revision.
+- Rebuilt feature backend restarted on 3001; frontend 4201 and backend 3001 both returned HTTP 200. An extra launch attempt encountered occupied ports; only the backend process verified to belong to this worktree's dist/main was restarted. The existing frontend was preserved and finished compiling.
+- `git diff --check` passed. Authenticated visual verification remains pending the existing manual sign-in handoff; no CUA actions were taken while that handoff remained pending.
+No main integration or GitHub push.

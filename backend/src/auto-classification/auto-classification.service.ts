@@ -1,3 +1,4 @@
+import { ACTIVE_SETUP_SOURCE_SQL } from '../agent-onboarding/source-activity';
 import {
   BadRequestException,
   ConflictException,
@@ -109,7 +110,7 @@ export class AutoClassificationService {
         missing: (await this.profile(owner, b.businessNumber)).missing,
       });
     const unlinked = await this.db.query(
-      'SELECT id,sourceName,sourceType,connectionRole FROM source WHERE userId=? AND billId IS NULL ORDER BY id',
+      'SELECT id,sourceName,sourceType,connectionRole FROM source s WHERE s.userId=? AND s.billId IS NULL AND ' + ACTIVE_SETUP_SOURCE_SQL + ' ORDER BY id',
       [owner],
     );
     const bills = await this.db.query(
@@ -156,7 +157,7 @@ export class AutoClassificationService {
         throw new ConflictException(
           'יש להשלים את שדות החובה בהיכרות לפני הפעלת הסיווג',
         );
-      const unassigned = await this.db.query('SELECT id FROM source WHERE userId=? AND billId IS NULL LIMIT 1', [user.firebaseId]);
+      const unassigned = await this.db.query('SELECT id FROM source s WHERE s.userId=? AND s.billId IS NULL AND ' + ACTIVE_SETUP_SOURCE_SQL + ' LIMIT 1', [user.firebaseId]);
       if (unassigned.length) throw new ConflictException('יש לשייך את אמצעי התשלום לחשבונות לפני הפעלת הסיווג');
     }
     await this.db.transaction(async (manager) => {

@@ -1,3 +1,4 @@
+import { ACTIVE_SETUP_SOURCE_SQL } from './source-activity';
 import {
   Body,
   Controller,
@@ -105,6 +106,11 @@ export class SetupController {
       relations: ['bill'],
       order: { id: 'ASC' },
     });
+    const activeRows = await this.db.query(
+      'SELECT s.id FROM source s WHERE s.userId=? AND ' + ACTIVE_SETUP_SOURCE_SQL,
+      [scope.owner],
+    );
+    const activeIds = new Set(activeRows.map((row: {id:number}) => Number(row.id)));
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
     const answers = setupFromFields(snapshot.fields);
@@ -135,8 +141,9 @@ export class SetupController {
         type: src.sourceType,
         connectionRole: src.connectionRole ?? null,
         billId: src.bill?.id ?? null,
+        active: activeIds.has(src.id),
       })),
-      unassigned: sources.filter((src) => !src.bill).map((src) => src.id),
+      unassigned: sources.filter((src) => activeIds.has(src.id) && !src.bill).map((src) => src.id),
     };
   }
 

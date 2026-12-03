@@ -38,7 +38,7 @@ describe("owner setup state and tenant boundaries", () => {
     },
     missing: [{ key: "activity", label: "פעילות העסק" }],
     bills: [{ id: 2, name: "בית", businessNumber: "biz", usageType: "home" }],
-    sources: [{ id: 7, name: "כרטיס 1234", type: "card", billId: null }],
+    sources: [{ id: 7, name: "כרטיס 1234", type: "card", active: true, billId: null }],
     unassigned: [7],
   });
   beforeEach(() => {
@@ -139,16 +139,18 @@ describe("owner setup state and tenant boundaries", () => {
     expect(begin).toHaveBeenCalledWith('outlook', 'onboarding', 'biz');
     expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/mail-attempt');
   });
-  it("distinguishes equal masked numbers by source type and connection owner", async () => {
+  it("labels source type and number without connection owner", async () => {
     await load();
     const card = { id: 7, name: "1234", type: "CREDIT_CARD", billId: null };
     const primary = component.sourceLabel({ ...card, connectionRole: "primary" });
     const spouse = component.sourceLabel({ ...card, connectionRole: "spouse" });
     const bank = component.sourceLabel({ ...card, type: "BANK_ACCOUNT", connectionRole: "primary" });
     expect(primary).toContain("כרטיס 1234");
-    expect(new Set([primary, spouse, bank]).size).toBe(3);
-    expect(component.sourceLabel(card)).toContain("חיבור לא מזוהה");
+    expect(primary).toBe(spouse);
+    expect(new Set([primary, bank]).size).toBe(2);
+    expect(component.sourceLabel(card)).not.toContain("חיבור");
   });
+  it("offers only active sources for assignment",async()=>{await load();component.state.update(s=>({...s!,sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:null},{id:8,name:'5678',type:'CREDIT_CARD',active:false,billId:null}]}));expect(component.activeSources().map(s=>s.id)).toEqual([7]);});
   it("preserves edited answers when saving fails", async () => {
     await load();
     component.choose("activity", "עיצוב");

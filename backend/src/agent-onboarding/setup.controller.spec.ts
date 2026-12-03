@@ -104,7 +104,9 @@ describe('owner setup API', () => {
         bill: null,
       },
     ]);
+    f.db.query.mockResolvedValue([{id:7}]);
     const result = await f.service.read(req, 'biz');
+    expect(result.unassigned).toEqual([7]);
     expect(result.sources).toEqual([
       {
         id: 7,
@@ -112,6 +114,7 @@ describe('owner setup API', () => {
         type: 'CREDIT_CARD',
         connectionRole: 'primary',
         billId: null,
+        active: true,
       },
       {
         id: 8,
@@ -119,6 +122,7 @@ describe('owner setup API', () => {
         type: 'CREDIT_CARD',
         connectionRole: 'spouse',
         billId: null,
+        active: false,
       },
     ]);
   });

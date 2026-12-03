@@ -64,3 +64,14 @@ An incomplete-setup reminder with a reopen action remains visible outside the
 modal on eligible owner pages; metadata/status refreshes continue after closing.
 The agent settings section always exposes the setup entry point, including after
 setup completion. Incomplete owners still receive the modal on a fresh login.
+
+## Source activity display — 2026-12-03
+
+Onboarding shows source type/number without the connection-holder name. Permanent
+source IDs still distinguish identical masked numbers internally. Connections
+show all saved sources with active/inactive labels; assignment and unassigned
+readiness include only active sources. The shared predicate requires the stored
+owner banking flag and a matching owned source permission/resource pointer.
+A failed transaction pull alone does not make a source inactive. This is saved
+connection state, not a new live provider probe or entitlement bypass. Existing
+historical sources and mappings are preserved.
