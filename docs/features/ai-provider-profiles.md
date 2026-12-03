@@ -92,3 +92,15 @@ This query does not itself stop a deployment and an empty snapshot does not stop
 ## Verification
 
 See docs/tasks/active/ai-provider-quotas.md for exact commands, revisions and results. SQL locking and inter-instance behavior are tested with serialized fake stores/connection protocol, not a real MySQL contention run. No live provider calls, DB connection/application, production inspection, deployment, main integration or push was performed. There are no measured OCR accuracy, latency, token savings, monetary cost or server-throughput results.
+
+## Offline Jest configuration
+
+Jest deliberately does not load backend/.env. Unit suites that mock AI providers
+must configure their own synthetic model/output-token settings and restore the
+environment after each test. Document extraction fixtures set
+DOCUMENT_AI_ANTHROPIC_MODEL and DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS; automatic
+classification fixtures set AGENT_MODEL and assert that the configured model is
+forwarded. Do not reintroduce a production model default or populate a global
+Jest fallback to make these tests pass. Missing-config tests must continue to
+fail before any provider call. No developer credentials or live quota/DB/provider
+access is needed for this test fixture setup.
