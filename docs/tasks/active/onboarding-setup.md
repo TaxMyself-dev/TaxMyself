@@ -32,6 +32,30 @@ Replace the entry questionnaire with the approved large modal: registration iden
 
 ## Handoff
 
+### Browser demo access recovery — 2026-12-03
+
+After machine restart, relaunched the same feature servers on 3010/4210 with
+synchronize/seed/scheduled work disabled and DEV synthetic connections enabled.
+Read-only fixture verification retained 8/12 assigned cache transactions and no
+classified rows. Elazar manually signed the exempt fixture into Chrome.
+
+The real browser exposed a billing prerequisite missed by prior narrow HTTP
+checks: GET /billing/me returned 500 because the shared DEV schema no longer has
+subscription.custom_monthly_price_agorot. The AI route failed closed correctly.
+The two subscriptions remain ordinary active TRIALs through 2027-01-16; no access
+override, role mutation or schema restoration was introduced.
+
+Reviewed current local main (738e684b) and its already-integrated pricing schema
+update, then merged main INTO THIS FEATURE ONLY as 9bb5f3c0, without conflicts.
+Primary main was not changed; no push and no SQL/migration was executed. This
+uses the existing approved billing implementation rather than resurrecting old
+columns or bypassing access checks.
+
+An attempted private-password diagnostic script was rejected by automatic approval
+review and was not executed. Continued safely with server error logs, public local
+bundle inspection and scoped DEV subscription reads, without reading/transmitting
+the private demo passwords. No alternative credential script was used.
+
 ### Combined demo flow — 2026-12-02
 
 User requested full verification with both prepared demos, preserving the no-main-
@@ -198,3 +222,35 @@ No database was opened or altered. No application servers were launched.
 - Schema approval needed: nullable materials profile column and account usageType column default unknown, as documented in the feature contract. Candidate SQL is reviewable but unapplied.
 - Environment drift: copied feature backend/.env is ignored; primary backend/.env later changed. Feature environment was not overwritten. No secrets were printed.
 - Environment: copied ignored local environment file without displaying secrets; source backend/.env exists.
+
+### Visual exempt demo checkpoint — 2026-12-03
+
+Final executable revision: 9bb5f3c0 (main merged into the feature only).
+Backend `npm run build` passed. Focused backend command:
+`npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/billing/services/ai-module-access.spec.ts src/users/users.onboarding-demo-drive.spec.ts`
+passed 3 suites / 17 tests (75.035s). Frontend
+`npm run build -- --configuration production` passed exit 0, initial bundle
+3.26 MB, main artifact `main.7e52a2093b37a993.js`. Existing stylesheet/initial
+budget, CommonJS and unused-import warnings remain. The development watcher
+failed while upstream files were being merged; restarting it on the complete
+revision compiled successfully (hash dd9870ab38432f16, 92151ms). That intermediate
+failure is not final-revision test evidence.
+
+Authenticated Chrome checks with the manually signed-in exempt demo passed:
+read-only registration business name/type; five persisted answers; bank cancel
+and successful reconnect through the guarded provider page; Gmail connection,
+explicit document collection and return. Both bank and Gmail returned to the
+initiating /my-account screen with the modal at the connection step. The provider
+page hides the modal. Both permanent sources remained assigned to the existing
+business account after reconnect. Summary displayed all requirements complete.
+Clicked the real activation button; modal closed. An ignored bounded DEV helper
+held the existing classifier advisory lock, observed enabled=true in the exact
+exempt demo preference row, restored enabled=false and released the lock (exit 0).
+It did not read user login passwords. This tests consent activation, not execution
+or accuracy of AI classification. No paid classification or live provider used.
+
+Post-UI read-only `node .local-ai-dev/verify-demo-results.cjs` passed: exempt 8,
+licensed 12 cache transactions, no missing Bill/business assignments and zero
+classified rows for either. UI Outlook scenarios and the licensed demo browser
+pass remain pending; previous two-demo HTTP evidence is separate. No feature
+integration into main or GitHub push.
