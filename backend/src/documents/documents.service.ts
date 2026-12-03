@@ -3679,8 +3679,6 @@ export class DocumentsService {
         [work.firebase_id, plan.finalBusiness, work.content_hash, work.id],
         manager,
       );
-      if (duplicate.length)
-        throw new Error('Routing target already contains this content');
       const claim = await manager.getRepository(ExtractedDocument).findOne({
         where: {
           id: current.email_claim_id,
@@ -3696,9 +3694,130 @@ export class DocumentsService {
         claim.confirmedExpenseId
       )
         throw new Error('Routing document is no longer pending');
-      return { current, claim };
+      let retained: { work: EmailWork; claim: ExtractedDocument } | undefined;
+      if (duplicate.length) {
+        const existing = await this.emailStore.work(
+          duplicate[0].id,
+          work.firebase_id,
+          plan.finalBusiness,
+          manager,
+        );
+        if (
+          !existing ||
+          existing.content_hash !== work.content_hash ||
+          existing.email_work_state !== 'AWAITING_APPROVAL' ||
+          existing.email_ai_state !== 'RESULT_SAVED' ||
+          existing.email_lease_token ||
+          !existing.drive_file_id ||
+          existing.drive_file_id === work.drive_file_id ||
+          existing.drive_folder_id !== target.driveProcessedFolderId
+        )
+          throw new Error('Routing duplicate is not safely completed');
+        const existingClaim = await manager
+          .getRepository(ExtractedDocument)
+          .findOne({
+            where: {
+              id: existing.email_claim_id,
+              userId: claim.userId,
+              businessNumber: plan.finalBusiness,
+              driveFileId: existing.drive_file_id,
+            },
+            lock: { mode: 'pessimistic_read' },
+          });
+        if (
+          !existingClaim ||
+          existingClaim.deletedAt ||
+          !existingClaim.driveFileMd5 ||
+          ![
+            ExtractedDocStatus.PENDING_REVIEW,
+            ExtractedDocStatus.APPROVED,
+            ExtractedDocStatus.ARCHIVED,
+            ExtractedDocStatus.NOT_AN_EXPENSE,
+          ].includes(existingClaim.status)
+        )
+          throw new Error('Routing duplicate is not safely completed');
+        retained = { work: existing, claim: existingClaim };
+      }
+      return { current, claim, retained };
     };
-    await this.emailStore.transaction(check);
+    const initial = await this.emailStore.transaction(check);
+    if (initial.retained) {
+      // Read Drive outside the transaction, then recheck the same retained identity
+      // under locks. Neither the target nor the redundant source file is deleted.
+      const retained = initial.retained;
+      const metadata = await this.googleDriveService.getIntakeFileMetadata(
+        retained.work.drive_file_id,
+      );
+      if (
+        metadata.trashed ||
+        metadata.parents?.length !== 1 ||
+        metadata.parents[0] !== target.driveProcessedFolderId ||
+        metadata.md5Checksum !== retained.claim.driveFileMd5
+      )
+        throw new Error('Routing duplicate file is unavailable or changed');
+      const resolved = {
+        ...plan,
+        duplicateImportId: retained.work.id,
+        duplicateClaimId: retained.claim.id,
+        duplicateResolvedAt: new Date().toISOString(),
+      };
+      await this.emailStore.transaction(async (manager) => {
+        const fresh = await check(manager);
+        if (
+          !fresh.retained ||
+          fresh.retained.work.id !== retained.work.id ||
+          fresh.retained.work.drive_file_id !== retained.work.drive_file_id ||
+          fresh.retained.claim.id !== retained.claim.id ||
+          fresh.retained.claim.driveFileMd5 !== metadata.md5Checksum
+        )
+          throw new Error('Routing duplicate changed during verification');
+        const updated = await this.emailStore.query(
+          "UPDATE imported_documents SET email_work_state='REPLACED',email_routing_json=?,email_result_json=NULL,email_error_code=NULL,email_decided_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=? AND email_work_state='ROUTING_PENDING'",
+          [
+            JSON.stringify(resolved),
+            work.id,
+            work.firebase_id,
+            work.business_number,
+            token,
+          ],
+          manager,
+        );
+        if (updated.affectedRows !== 1)
+          throw new Error('Routing commit lease changed');
+        const retired = await this.emailStore.query(
+          "UPDATE extracted_document SET status=?,rejection_reason='ROUTING_DUPLICATE',email_routing_json=? WHERE id=? AND user_id=? AND business_number=? AND drive_file_id=? AND status=? AND deleted_at IS NULL AND confirmed_expense_id IS NULL",
+          [
+            ExtractedDocStatus.REJECTED,
+            JSON.stringify(resolved),
+            fresh.claim.id,
+            fresh.claim.userId,
+            work.business_number,
+            work.drive_file_id,
+            ExtractedDocStatus.PROCESSING,
+          ],
+          manager,
+        );
+        if (retired.affectedRows !== 1)
+          throw new Error('Routing document is no longer pending');
+        await this.emailStore.query(
+          "UPDATE email_import_items i JOIN email_import_runs r ON r.id=i.run_id SET i.state='DUPLICATE',i.imported_document_id=?,i.error_code=NULL,i.source_metadata_json=JSON_SET(COALESCE(i.source_metadata_json,JSON_OBJECT()),'$.routingDuplicate',CAST(? AS JSON)) WHERE i.imported_document_id=? AND r.firebase_id=?",
+          [
+            retained.work.id,
+            JSON.stringify({ sourceImportId: work.id, ...resolved }),
+            work.id,
+            work.firebase_id,
+          ],
+          manager,
+        );
+      });
+      Object.assign(work, {
+        email_work_state: 'REPLACED',
+        email_routing_json: resolved,
+        email_result_json: null,
+        email_error_code: null,
+      });
+      return;
+    }
     const metadata = await this.googleDriveService.getIntakeFileMetadata(
       work.drive_file_id,
     );
@@ -3749,7 +3868,8 @@ export class DocumentsService {
     });
     const completed = { ...plan, movedAt: new Date().toISOString() };
     await this.emailStore.transaction(async (manager) => {
-      const { claim } = await check(manager);
+      const { claim, retained } = await check(manager);
+      if (retained) throw new Error('Routing target already contains this content');
       const repository = manager.getRepository(ExtractedDocument);
       claim.emailRouting = completed;
       await this.persistExtractedRows(

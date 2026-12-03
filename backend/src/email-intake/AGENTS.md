@@ -38,8 +38,13 @@ Source dedup is owner + mailbox + message + MIME path, independent of final
 business; preserve immutable runs/items when moving the retained import row.
 ROUTING_PENDING freezes the saved result/decision before a same-file move to the
 existing target processed folder. Resume after Drive success/DB failure without
-AI or upload. Only unedited PROCESSING claims can move. Never delete duplicates
-in the target. Resolve classification against the final catalog or clear it.
+AI or upload. Only unedited PROCESSING claims can move. A verified completed
+target duplicate is reused by relinking owned source items,
+retiring the unedited source claim and marking the source import REPLACED in one
+transaction. Recheck ownership/leases/claims after target Drive checksum and folder
+verification. Blocked, active, rejected or unverifiable targets remain for handling.
+Preserve both files; never delete duplicates in the target. Resolve classification
+against the final catalog or clear it.
 Three nullable JSON columns are prepared only; no database application authorized.
 
 ## Manual processing retry
