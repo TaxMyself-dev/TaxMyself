@@ -111,6 +111,15 @@ describe("owner setup state and tenant boundaries", () => {
     await moving;
     expect(component.step()).toBe(1);
   });
+  it("requires explicit banking consent before leaving setup", async () => {
+    await load();const bank=spyOn(component,'bank').and.resolveTo();
+    component.requestBank();expect(component.bankConsentVisible()).toBeTrue();
+    component.confirmBank();expect(bank).not.toHaveBeenCalled();
+    component.bankConsentChecked.set(true);component.confirmBank();expect(bank).toHaveBeenCalled();
+  });
+  it("keeps a persistent completion reminder after the modal is dismissed",async()=>{
+    await load();component.dismiss();expect(component.showReminder()).toBeTrue();
+  });
   it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
     await load();
     component.state.update((state) => ({ ...state!, syntheticConnections: true }));

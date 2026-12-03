@@ -332,3 +332,11 @@ p {
     font-size: 25px;
   }
 }
+
+.setup-banner { position: fixed; top: 72px; right: 20px; z-index: 1000; width: min(560px, calc(100vw - 40px)); pointer-events: none; }
+.setup-reminder, .collection-progress { pointer-events: auto; background: #fff; border: 1px solid #d8e6df; border-radius: 16px; padding: 16px; margin-bottom: 10px; box-shadow: 0 5px 20px #123c3020; }
+.setup-reminder { display:flex; align-items:center; gap:16px; }
+.collection-progress summary { cursor:pointer; font-weight:600; margin-bottom:12px; }
+.connected-sources { margin: -8px 0 20px; padding: 0 20px; border-right: 2px solid #d8e6df; }
+.consent-choice {display:flex;align-items:center;gap:10px;}
+@media(max-width:600px){.setup-banner{top:64px;right:12px;width:calc(100vw - 24px)}.setup-reminder{align-items:flex-start;flex-direction:column;gap:10px}}

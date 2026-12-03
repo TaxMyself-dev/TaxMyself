@@ -289,3 +289,68 @@ passed exit 0 after the selection fix: main.65baf178abf065ae.js, initial 3.26 MB
 Existing bundle/stylesheet budget, CommonJS and unused-import warnings remain;
 no budget or validation threshold was changed. This supersedes the pre-fix
 frontend build evidence above for the final executable source.
+
+### Connection-only onboarding follow-up — 2026-12-03
+
+User requested seven UI/flow changes from real screenshots. Implemented source
+listing in connections, explicit banking notice and checkbox, onboarding-only
+Feezback callback suppression, no mid-step mail import, additional-mailbox labels,
+a persistent incomplete reminder/reopen action and permanent agent-settings entry.
+The final explicit action starts the existing bank/mail imports and leaves
+owner-scoped progress visible independently of modal navigation. Provider statuses
+are separate; stale bank results cannot finish the current run. Date bounds come
+from the existing server response and are disclosed before starting. Root status
+refresh discovers later unassigned sources without automatically reopening during
+navigation. A read sequence prevents older reads overwriting newer state.
+
+Synthetic onboarding banking now discovers Source/consent metadata without cache
+inserts; its explicit owner/fixture/generation-gated collect endpoint performs the
+existing idempotent import later. Ordinary provider contracts and callback URLs
+are unchanged in tracked code, and settings-origin demo behavior is preserved.
+No schema changes, SQL execution, real provider import or paid model run was
+performed for this follow-up. Existing scheduled imports/already-running jobs
+are not canceled; the new boundary concerns actions initiated by onboarding.
+
+Backend `npm run build` passed exit 0. Backend focused command:
+`npm test -- --runInBand --runTestsByPath src/demo-data/onboarding/connection.service.spec.ts src/agent-onboarding/setup.controller.spec.ts`
+passed 2 suites / 20 tests (92.652s), including no transaction inserts until collect.
+Frontend focused command:
+`npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts --include=src/app/pages/onboarding-demo-provider/*.spec.ts`
+passed 30/30 after fixing the reminder timer to run outside Angular's tracked
+zone. A prior batch failed its actual-dialog assertion/time limit because the
+in-zone timer prevented stability; assertions/timeouts were not weakened.
+An initial compilation that discovered a newly created spec during its run failed
+with missing-from-compilation; it is not counted as passing. Intermediate 27-test
+pass preceded the final reminder and return tests.
+
+Frontend production `npm run build -- --configuration production` passed exit 0,
+main.d677cb0106ad1618.js, initial 3.28 MB, existing budget/CommonJS warnings.
+This build ran while a final auth-context null guard was being adjusted; the
+separate final callback test/dev compile below are the final-source evidence for
+that adjustment, not a claim that the earlier whole build used a single frozen
+revision. No budget was relaxed.
+
+Ignored local launcher now binds bank/Gmail/Outlook returns to the requested
+feature frontend port, preserving backend/.env rather than overwriting it.
+The ignored port file was observed externally changed to 4200/3000; restored
+Elazar's last explicit 4201/3001 request. Only task-owned backend processes were
+stopped/restarted; an unrelated frontend on 4200 was left running. A historical
+missing-key error was investigated by path checks only; the ignored feature key
+already existed and was preserved. No key material was printed or transmitted.
+
+Final-source focused callback command:
+`npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup-return.spec.ts`
+passed 3/3, exit 0, after the final optional auth guard. The complete final-source
+dev server compiled and served on 4201 with API 3001. Backend readiness reports
+3001 with synchronize=false; existing seed/scheduler safeguards are retained.
+Chrome opened the final /agent/setup entry at 4201 and was correctly redirected
+to /login: no authenticated tab/session exists at that origin. Authenticated
+visual review of this follow-up remains pending manual sign-in. The earlier
+browser walkthroughs above predate these changes and are not claimed for this
+follow-up. No private login credentials were read or scripted.
+
+Frozen final-source production build repeated after all executable edits:
+`npm run build -- --configuration production` passed exit 0, main.d677cb0106ad1618.js,
+runtime.700647e918939fa2.js, initial bundle 3.28 MB. This supersedes the earlier
+mixed-timing build above. Existing bundle/stylesheet/CommonJS warnings remain.
+Final `git diff --check` passed. No main integration, push or production action.

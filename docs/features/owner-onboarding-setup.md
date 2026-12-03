@@ -32,3 +32,35 @@ Settings-host wiring and ordinary synthetic PDF preview remain separate gaps;
 the settings-origin server enum was tested without claiming settings browser E2E.
 
 See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. An authenticated DEV walkthrough verified the modal, conditional fields, two-business switching, incomplete-state warnings, named-account creation/editing and narrow layout. Duplicate masked sources show their explicit connection holder and source type. The empty temporary account was removed after reference checks. Fresh OAuth, actual reassignment and complete activation remain unverified with the existing-data user. The approved development migration passed initial and repeat execution. Fresh DEV demo fixtures are a separately scoped task.
+
+## Connection-only onboarding and deferred collection — 2026-12-03
+
+The connection step lists saved bank/card source identities and verified mailbox
+state, with additional-connection labels for existing mail providers. It presents
+an explicit banking notice/checkbox before opening the existing plan/card
+enrollment route; no billing prerequisite is bypassed. The Feezback dashboard
+callback detects an owner-bound safe onboarding return marker and opens setup
+without the ordinary post-consent celebration/pull dialog. Other origins retain
+their prior behavior. Provider verification/source discovery remains independent
+of transaction import so users can assign sources before collecting transactions.
+
+No manual mail import action is rendered inside the onboarding connections step.
+The final explicit automation action starts collection through the existing bank
+trigger and mailbox date-bounded import APIs. The summary discloses the server
+date range. A root collection service tracks each source independently, preserves
+progress in owner-scoped tab session storage, ignores stale bank run results,
+and shows running/success/partial/failure/unconfirmed states after the modal
+closes. Status-read failures never prove collection failure or success; polling
+is bounded and users can explicitly check again. It does not introduce a new
+server queue, provider contract or schema. Existing scheduled imports and already
+running jobs are not canceled by onboarding.
+
+The synthetic onboarding bank flow now creates/verifies source metadata without
+transaction insertion. A separately owner/fixture/generation-gated collection
+endpoint performs the existing idempotent import at the final action. Settings
+origin demo behavior retains its original import contract.
+
+An incomplete-setup reminder with a reopen action remains visible outside the
+modal on eligible owner pages; metadata/status refreshes continue after closing.
+The agent settings section always exposes the setup entry point, including after
+setup completion. Incomplete owners still receive the modal on a fresh login.

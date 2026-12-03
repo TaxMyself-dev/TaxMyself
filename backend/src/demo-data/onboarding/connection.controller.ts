@@ -79,6 +79,9 @@ export class OnboardingDemoController {
       body?.importFailure === true,
     );
   }
+  @Post('connections/:id/collect') collectBank(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    return this.connections.collectBank(request, id);
+  }
   @Post('mailboxes/:id/collect') collect(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,

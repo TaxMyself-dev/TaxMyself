@@ -33,10 +33,10 @@ import { InputTextComponent } from 'src/app/components/input-text/input-text.com
         </div>
       </div>
       <div class="actions" *ngIf="state?.provider === 'bank' && ['pending','verified'].includes(state.authorization)">
-        <app-p-button buttonText="בדיקת DEV: השלם אימות וייבוא" [disabled]="busy" (onButtonClicked)="complete(false)" />
+        <app-p-button buttonText="בדיקת DEV: השלם אימות" [disabled]="busy" (onButtonClicked)="complete(false)" />
         <app-p-button buttonText="בדיקת DEV: הדגם כשל בייבוא" [disabled]="busy" (onButtonClicked)="complete(true)" />
       </div>
-      <div *ngIf="state?.provider !== 'bank' && state?.authorization === 'verified'">
+      <div *ngIf="state?.origin !== 'onboarding' && state?.provider !== 'bank' && state?.authorization === 'verified'">
         <p>החיבור לבדו אינו אוסף מסמכים. בחרו טווח והתחילו איסוף במפורש.</p>
         <app-input-text labelText="מתאריך (YYYY-MM-DD)" [value]="from" (onInputText)="from=$event" />
         <app-input-text labelText="עד תאריך (YYYY-MM-DD)" [value]="to" (onInputText)="to=$event" />

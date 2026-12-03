@@ -1,19 +1,21 @@
-import { Component, effect, inject, OnDestroy, signal } from "@angular/core";
+import { Component, effect, inject, NgZone, OnDestroy, signal } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import {
   FormControl,
   FormGroup,
   ReactiveFormsModule,
+  FormsModule,
   Validators,
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
 import { firstValueFrom, Subscription, filter } from "rxjs";
+import { CheckboxModule } from 'primeng/checkbox';
+import { SetupCollectionService } from './setup-collection.service';
 import { DialogModule } from "primeng/dialog";
 import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { InputTextComponent } from "../../components/input-text/input-text.component";
 import { InputSelectComponent } from "../../components/input-select/input-select.component";
-import { InputDateComponent } from "../../components/input-date/input-date.component";
 import {
   IntegrationsService,
   GmailSyncStatus,
@@ -80,30 +82,42 @@ export function connectionReturnMessage(url: string): string {
   standalone: true,
   imports: [
     DialogModule,
+    CheckboxModule,
+    FormsModule,
     ReactiveFormsModule,
     ButtonComponent,
     InputTextComponent,
     InputSelectComponent,
-    InputDateComponent,
   ],
   templateUrl: "./setup.component.html",
   styleUrls: ["./setup.component.scss"],
 })
 export class SetupComponent implements OnDestroy {
   private http = inject(HttpClient);
+  private zone = inject(NgZone);
   private router = inject(Router);
   private agent = inject(MyAgentService);
   private startup = inject(StartupService);
   private integrations = inject(IntegrationsService);
   private demo = inject(OnboardingDemoConnector);
+  readonly collection = inject(SetupCollectionService);
+  readonly bankConsentVisible = signal(false);
+  readonly bankConsentChecked = signal(false);
+  requestBank() { this.bankConsentChecked.set(false); this.bankConsentVisible.set(true); }
+  confirmBank() { if (!this.bankConsentChecked()) return; this.bankConsentVisible.set(false); void this.bank(); }
+  showReminder() { return !!this.owner && this.allowed() && !!this.state() && !this.visible() && this.incomplete(); }
+  readonly collectionFailed = (job:{state:string}) => job.state === 'failed' || job.state === 'partial';
+  showCollection() { return !!this.owner && this.allowed() && !this.visible() && !!this.collection.jobs().length; }
+  openSetup() { void this.router.navigateByUrl('/agent/setup'); }
+  retryCollection() { if (this.owner && this.canEnable()) void this.collection.start(this.owner, !!this.state()?.syntheticConnections); }
+  connectedMailboxes() {
+    if (!this.state()?.syntheticConnections) return this.mailStatus()?.accounts || [];
+    return (this.demoConnections()?.mailboxes || []).map((m:any) => ({id:m.id,provider:m.provider==='gmail'?'GOOGLE':'MICROSOFT',accountEmail:(m.provider==='gmail'?'Gmail':'Outlook')+' · '+(m.mailboxKey==='primary'?'תיבה ראשית':'תיבה נוספת'),connected:m.authorization==='verified'}));
+  }
+  hasMailbox(provider:'GOOGLE'|'MICROSOFT') { return this.connectedMailboxes().some((m:any)=>m.provider===provider&&m.connected); }
   readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
-  readonly importAccount = signal<number | null>(null);
   readonly managementScope = signal<"business" | "both">("both");
-  readonly importForm = new FormGroup({
-    fromDate: new FormControl<Date | null>(null),
-    toDate: new FormControl<Date | null>(null),
-  });
   readonly C = ButtonColor;
   readonly S = ButtonSize;
   readonly visible = signal(false);
@@ -176,8 +190,14 @@ export class SetupComponent implements OnDestroy {
   private subscriptions = new Subscription();
   private observer?: MutationObserver;
   private poll?: ReturnType<typeof setInterval>;
+  private reminderPoll?: ReturnType<typeof setInterval>;
+  private readSerial = 0;
   private dirty = false;
   constructor() {
+    this.reminderPoll = this.zone.runOutsideAngular(() => setInterval(() => {
+      if (this.owner && this.allowed() && this.state() && !this.visible() && !this.busy() && !this.dirty)
+        void this.zone.run(() => this.load(this.state()?.businessNumber)).catch(() => {});
+    }, 30000));
     this.subscriptions.add(
       this.form.valueChanges.subscribe(() => {
         this.dirty = true;
@@ -209,8 +229,9 @@ export class SetupComponent implements OnDestroy {
     this.error.set("");
     this.connectionFeedback.set("");
     this.warning.set(false);
+    this.bankConsentVisible.set(false);
+    this.bankConsentChecked.set(false);
     this.accountDialog.set(false);
-    this.importAccount.set(null);
     this.editingAccount.set(null);
     this.visible.set(false);
     this.state.set(null);
@@ -348,6 +369,7 @@ export class SetupComponent implements OnDestroy {
     generation = this.generation
   ) {
     if (!owner) return;
+    const serial = ++this.readSerial;
     const state = await firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
@@ -358,6 +380,7 @@ export class SetupComponent implements OnDestroy {
       state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
     ]);
     if (!this.valid(owner, generation)) return;
+    if (serial !== this.readSerial) return;
     this.demoConnections.set(demoState);
     this.status.set(status);
     this.mailStatus.set(mail);
@@ -575,6 +598,7 @@ export class SetupComponent implements OnDestroy {
       const status = await this.agent.status();
       if (this.valid(owner, generation)) {
         this.status.set(status);
+        void this.collection.start(owner, !!this.state()?.syntheticConnections);
         this.dismiss();
       }
     } catch {
@@ -792,74 +816,6 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  private localDate(value: string | undefined): Date | null {
-    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-    const [y, m, d] = value.split("-").map(Number);
-    return new Date(y, m - 1, d);
-  }
-  openImport(id: number) {
-    this.importForm.setValue({
-      fromDate: this.localDate(this.mailStatus()?.minFromDate),
-      toDate: this.localDate(this.mailStatus()?.maxToDate),
-    });
-    this.importAccount.set(id);
-  }
-  minImportDate() {
-    return this.localDate(this.mailStatus()?.minFromDate);
-  }
-  maxImportDate() {
-    return this.localDate(this.mailStatus()?.maxToDate);
-  }
-  async startImport() {
-    const { fromDate, toDate } = this.importForm.getRawValue(),
-      min = this.localDate(this.mailStatus()?.minFromDate),
-      max = this.localDate(this.mailStatus()?.maxToDate),
-      id = this.importAccount();
-    if (
-      id === null ||
-      !fromDate ||
-      !toDate ||
-      !min ||
-      !max ||
-      !Number.isFinite(fromDate.getTime()) ||
-      !Number.isFinite(toDate.getTime()) ||
-      fromDate < min ||
-      toDate > max ||
-      fromDate > toDate
-    ) {
-      this.error.set("בחר טווח תאריכים תקין בהתאם לטווח הזמין.");
-      return;
-    }
-    const format = (d: Date) =>
-      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
-        d.getDate()
-      ).padStart(2, "0")}`;
-    const owner = this.owner,
-      generation = this.generation;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      await firstValueFrom(
-        this.integrations.startInitialGmailImport(
-          id,
-          format(fromDate),
-          format(toDate)
-        )
-      );
-      if (owner && this.valid(owner, generation)) {
-        this.importAccount.set(null);
-        await this.load(this.state()?.businessNumber, owner, generation);
-        this.startPolling();
-      }
-    } catch {
-      if (owner && this.valid(owner, generation))
-        this.error.set(
-          "לא ניתן לאשר את תחילת האיסוף. בדוק את מצב התיבה לפני ניסיון נוסף."
-        );
-    } finally {
-      if (owner && this.valid(owner, generation)) this.busy.set(false);
-    }
-  }
   private startPolling() {
     this.stopPolling();
     let attempts = 0;
@@ -877,6 +833,7 @@ export class SetupComponent implements OnDestroy {
     this.poll = undefined;
   }
   ngOnDestroy() {
+    if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();
     this.observer?.disconnect();

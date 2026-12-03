@@ -223,6 +223,7 @@ export class OnboardingDemoConnections {
             root,
             payload,
             body.importFailure === true,
+            payload.origin === 'onboarding',
           );
         if (
           payload.authorization === 'verified' &&
@@ -261,7 +262,17 @@ export class OnboardingDemoConnections {
       )
         throw new ConflictException('NO_PENDING_DEMO_VERIFICATION');
       payload.authorization = 'verified';
-      await this.activateBank(m, root, payload, importFailure);
+      await this.activateBank(m, root, payload, importFailure, payload.origin === 'onboarding');
+      await this.save(m, row, payload);
+      return this.view({ ...row, payload });
+    });
+  }
+  async collectBank(request: AuthenticatedRequest, id: string) {
+    return this.withOwner(request, async (m, root) => {
+      const row = await this.attempt(m, root, id), payload = decodeDemoPayload(row);
+      if (payload.provider !== 'bank' || payload.authorization !== 'verified')
+        throw new ConflictException('DEMO_BANK_NOT_VERIFIED');
+      await this.activateBank(m, root, payload, false);
       await this.save(m, row, payload);
       return this.view({ ...row, payload });
     });
@@ -271,6 +282,7 @@ export class OnboardingDemoConnections {
     root: DemoRecord,
     payload: DemoAttempt,
     fail: boolean,
+    deferImport = false,
   ) {
     await this.assertBankAccess(m, root);
     const fixture = selectedBankFixture(root.fixture_key, payload.selection);
@@ -308,7 +320,7 @@ export class OnboardingDemoConnections {
       const payments = fixture.payments.filter(
         (p) => p.paymentIdentifier === source.sourceName,
       );
-      for (const payment of fail ? [] : payments) {
+      for (const payment of fail || deferImport ? [] : payments) {
         const existing = await m.findOne(FullTransactionCache, {
           where: {
             userId: root.owner_uid,
@@ -350,7 +362,7 @@ export class OnboardingDemoConnections {
           consentId: `synthetic-onboarding:${root.owner_uid}:${root.generation}`,
           resourceId: `synthetic:${source.id}`,
           consentVerifiedAt: new Date(),
-          status: fail && !count ? 'failed' : 'success',
+          status: deferImport ? (priorSync?.status ?? 'not_synced') : fail && !count ? 'failed' : 'success',
           transactionCount: count,
           error: fail && !count ? 'SYNTHETIC_IMPORT_FAILURE' : null,
         }),
@@ -362,6 +374,7 @@ export class OnboardingDemoConnections {
       { hasOpenBanking: true },
     );
     payload.availability = 'available';
+    if (deferImport) { payload.imported = 'not_started'; return; }
     payload.imported = fail ? 'failed' : 'completed';
     const state = await m.findOne(UserSyncState, {
       where: { userId: root.owner_uid },
