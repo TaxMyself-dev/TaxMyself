@@ -404,3 +404,26 @@ Verification:
 - Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts`: 29 passed, exit 0. Includes exempt render with optional story, conditional VAT visibility and mocked dictation appending without auto-save. Initial Chrome launch timed out; runner's own retry connected and passed. A subsequent explanation-only lead-copy update did not alter behavior; full tests were not repeated for wording. Production frontend build not repeated.
 - `git diff --check` passed. Actual microphone permission, audio capture and paid transcription remain manual verification; no bypass or credential script was used.
 No integration into local main or GitHub push.
+
+### Reporting cadence is now mandatory — 2026-12-03
+
+Elazar explicitly changed the previous optional rule: every non-exempt business
+must have MONTHLY_REPORT or DUAL_MONTH_REPORT to enable automation. Setup and
+automation readiness share setupReportingMissing(); EXEMPT and
+EXEMPT_PARTNERSHIP remain exempt. Consent activation checks every owned business
+for this missing field, even if another business is otherwise ready. Existing
+partial-progress saving remains available. Free narrative and dictation remain
+optional and do not add a readiness requirement.
+
+Classification profile reads current owned Business metadata alongside canonical
+memory, includes type/cadence in its fingerprint and rechecks/locks that business
+row before classification writes. Thus old standing consent does not permit
+classification for a non-exempt business missing cadence, and a changed cadence
+cannot silently pass the final revalidation. No schema change or DB writes here.
+
+Focused final verification:
+- Backend `npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.domain.spec.ts src/agent-onboarding/setup.controller.spec.ts src/auto-classification/auto-classification.service.spec.ts`: 3 suites / 48 passed, exit 0 (82.59s). Covers exempt/non-exempt cadence and refusal to activate when another owned business lacks cadence.
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts`: 29 passed, exit 0. Existing reactive-form disabled warnings remain.
+Application servers were not launched or restarted, preserving manual startup.
+No main integration or GitHub push.
+Final backend npm run build passed (exit 0); git diff --check passed. No frontend production build repeated for this focused follow-up.

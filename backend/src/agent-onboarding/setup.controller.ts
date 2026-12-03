@@ -1,6 +1,6 @@
 import { BusinessService } from '../business/business.service';
 import { isExemptBusinessType, VATReportingType } from '../enum';
-import { setupStory } from './setup.domain';
+import { setupStory, setupReportingMissing } from './setup.domain';
 import { ACTIVE_SETUP_SOURCE_SQL } from './source-activity';
 import {
   Body,
@@ -135,7 +135,7 @@ export class SetupController {
         Object.values(ONBOARDING_IDENTITIES).some((identity) => identity.email === owner?.email),
       version: snapshot.version,
       answers: {...answers,businessStory:setupStory(snapshot.facts)},
-      missing: setupMissing(answers),
+      missing: [...setupMissing(answers),...setupReportingMissing(scope.directory.find(b=>b.businessNumber===scope.business)?.businessType,scope.directory.find(b=>b.businessNumber===scope.business)?.vatReportingType)],
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,

@@ -1,3 +1,4 @@
+import { setupReportingMissing } from '../agent-onboarding/setup.domain';
 import { ACTIVE_SETUP_SOURCE_SQL } from '../agent-onboarding/source-activity';
 import {
   BadRequestException,
@@ -86,10 +87,14 @@ export class AutoClassificationService {
     rows.forEach((r) => (r.field_states = decode(r.field_states)));
     const person = rows.find((r) => r.scope_key === ''),
       work = rows.find((r) => r.scope_key === business);
+    const [registration] = await manager.query(
+      'SELECT businessType,vatReportingType FROM business WHERE firebaseId=? AND businessNumber=?' + (lock ? ' FOR UPDATE' : ''),
+      [owner,business],
+    );
     return {
-      missing: automationMissing(person, work),
+      missing: [...automationMissing(person, work),...setupReportingMissing(registration?.businessType,registration?.vatReportingType)],
       version: fingerprint(
-        rows.map((r) => [r.scope_key, r.version, r.field_states]),
+        [rows.map((r) => [r.scope_key, r.version, r.field_states]),registration?.businessType,registration?.vatReportingType],
       ),
       context: { personal: person?.story ?? '', business: work?.story ?? '' },
     };
@@ -147,12 +152,11 @@ export class AutoClassificationService {
         throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
       const businesses = await this.domain.ownerBusinesses(user);
       let ready = false;
-      for (const b of businesses)
-        if (
-          !(await this.profile(user.firebaseId, b.businessNumber)).missing
-            .length
-        )
-          ready = true;
+      for (const b of businesses) {
+        const profile=await this.profile(user.firebaseId,b.businessNumber);
+        if(profile.missing.some(field=>field.key==='vatReportingType')) throw new ConflictException('יש להשלים תקופת דיווח מע״מ לכל עסק שאינו פטור');
+        if(!profile.missing.length) ready=true;
+      }
       if (!ready)
         throw new ConflictException(
           'יש להשלים את שדות החובה בהיכרות לפני הפעלת הסיווג',

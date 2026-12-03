@@ -90,9 +90,20 @@ the existing canonical onboarding memory, with a distinct setup-narrative prefix
 Read/correct/clear preserve history and unrelated narrative. Older clients omitting
 the field preserve it. No new profile column or alternate storage was introduced.
 
-Non-exempt businesses additionally see optional monthly/bimonthly VAT reporting
+Non-exempt businesses must provide monthly/bimonthly VAT reporting
 cadence, prefilled from their registered Business.vatReportingType. EXEMPT and
 EXEMPT_PARTNERSHIP hide it and server submissions are refused. Saving uses the
 existing owner-scoped BusinessService update path, preserving its open-period
-rebucketing and validation. These two optional additions do not change the five
-mandatory classification questions. No database schema change is required.
+rebucketing and validation. The narrative remains optional. VAT cadence is an additional mandatory readiness
+condition for non-exempt businesses; the five existing questions remain required. No database schema change is required.
+
+## Required reporting cadence — 2026-12-03
+
+Per Elazar's explicit follow-up, missing/NOT_REQUIRED VAT cadence blocks readiness
+for non-exempt businesses. Setup missing fields and automation status share the
+same check against the existing Business registration. Enabling owner-wide consent
+rejects a missing cadence in any owned non-exempt business even if another is ready.
+The classification profile also reads the registration through its manager, locks
+it during final revalidation, and includes business type/cadence in its fingerprint.
+Exempt businesses and exempt partnerships do not require it. Partial setup can
+still be saved; free narrative and voice remain optional. No schema change.

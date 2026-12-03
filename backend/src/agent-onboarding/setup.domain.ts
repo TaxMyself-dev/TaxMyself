@@ -1,3 +1,4 @@
+import { isExemptBusinessType, VATReportingType } from '../enum';
 import { BadRequestException } from '@nestjs/common';
 import { FactInput } from './onboarding.domain';
 
@@ -204,4 +205,9 @@ export const SETUP_STORY_PREFIX='תיאור העסק (אונבורדינג): ';
 export function setupStory(facts:readonly {scope_kind:string;field_key:string|null;status:string;statement:string;value_text?:string|null}[]){
  const fact=facts.find(f=>f.scope_kind==='business'&&f.field_key===null&&f.status==='active'&&f.statement?.startsWith(SETUP_STORY_PREFIX));
  return fact?.value_text===null?'':fact?.statement.slice(SETUP_STORY_PREFIX.length)||'';
+}
+
+export function setupReportingMissing(type: string | null | undefined, period: string | null | undefined) {
+  return isExemptBusinessType(type) || [VATReportingType.MONTHLY_REPORT,VATReportingType.DUAL_MONTH_REPORT].includes(period as VATReportingType)
+    ? [] : [{key:'vatReportingType',label:'תקופת דיווח מע״מ'}];
 }

@@ -1,5 +1,6 @@
 import {
   emptySetup,
+  setupReportingMissing,
   setupStory,
   SETUP_STORY_PREFIX,
   setupFacts,
@@ -32,6 +33,10 @@ describe('owner setup contract', () => {
     const cleared=setupFacts(emptySetup(),[],[old])[0];
     const saved={...old,id:'clear',statement:cleared.statement,value_text:null};
     expect(setupStory([saved])).toBe('');expect(setupFacts(emptySetup(),[],[saved])).toEqual([]);
+  });
+  it('requires a valid reporting period only for non-exempt businesses',()=>{
+    for(const type of ['LICENSED','LTD','PARTNERSHIP']){expect(setupReportingMissing(type,null)).toHaveLength(1);expect(setupReportingMissing(type,'NOT_REQUIRED')).toHaveLength(1);expect(setupReportingMissing(type,'MONTHLY_REPORT')).toEqual([]);expect(setupReportingMissing(type,'DUAL_MONTH_REPORT')).toEqual([]);}
+    expect(setupReportingMissing('EXEMPT',null)).toEqual([]);expect(setupReportingMissing('EXEMPT_PARTNERSHIP',null)).toEqual([]);
   });
   it('requires exactly the five initial questions', () =>
     expect(setupMissing(emptySetup())).toHaveLength(5));
