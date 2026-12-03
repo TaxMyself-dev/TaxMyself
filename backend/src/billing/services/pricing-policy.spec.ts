@@ -11,6 +11,25 @@ describe('subscription pricing policies', () => {
   const sub = { id: 1, firebaseId: 'owner', planId: 7, discountPercent: 10 } as Subscription;
   const at = new Date('2026-11-05T10:00:00Z');
   const pricing = new PricingService({} as any, {} as any, {} as any);
+  it('selects personal prices by target plan, restores them on return and falls back for other plans', () => {
+    const terms = { ...sub, customMonthlyPriceAgorot: 1, customPlanPrices: [
+      { planId: 7, amountIncludingVatAgorot: 7900 }, { planId: 8, amountIncludingVatAgorot: 9900 },
+      { planId: 9, amountIncludingVatAgorot: 0 } ] };
+    for (const [id, total] of [[7, 7900], [8, 9900], [9, 0], [7, 7900]]) {
+      expect(pricing.resolveMonthlyPrice({ ...plan, id }, terms, 'LICENSED', at))
+        .toMatchObject({ source: 'CUSTOM', amountIncludingVatAgorot: total });
+    }
+    expect(pricing.resolveMonthlyPrice({ ...plan, id: 10 }, terms, 'LICENSED', at))
+      .toMatchObject({ source: 'PLAN', amountBeforeVatAgorot: 13500 });
+    expect(pricing.resolveMonthlyPrice(plan, { ...terms, customPlanPrices: [] }, 'EXEMPT', at))
+      .toMatchObject({ source: 'PLAN', amountBeforeVatAgorot: 9000 });
+  });
+  it('rejects a stale quote after a plan-specific price changes', async () => {
+    const terms = { ...sub, customPlanPrices: [{ planId: 7, amountIncludingVatAgorot: 7900 }] };
+    const fingerprint = pricingFingerprint(terms, plan, 'EXEMPT', jerusalemDate(new Date()));
+    const manager = { findOne: jest.fn(async entity => entity === SubscriptionPlan ? plan : null) } as any;
+    await expect(assertPricingFingerprint(manager, { ...terms, customPlanPrices: [{ planId: 7, amountIncludingVatAgorot: 8000 }] }, 7, fingerprint)).rejects.toThrow('תנאי המחיר השתנו');
+  });
   it('defaults to current business-specific plan price with legacy discounts', () => {
     expect(pricing.resolveMonthlyPrice(plan, sub, 'EXEMPT', at).amountBeforeVatAgorot).toBe(9000);
     expect(pricing.resolveMonthlyPrice(plan, sub, 'LICENSED', at).amountBeforeVatAgorot).toBe(13500);

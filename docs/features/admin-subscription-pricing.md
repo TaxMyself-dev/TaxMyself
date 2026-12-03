@@ -119,3 +119,24 @@ requires approval before any local integration into main. After that approval,
 GitHub push still requires his confirmation that he personally tested the current
 local main revision and his explicit push approval. No main merge, push or deploy
 is part of this worker's handoff.
+
+## Plan-specific permanent prices (2026-12-03)
+
+The admin drawer offers separate permanent VAT-inclusive prices per plan, including
+zero. The same user's target plan chooses its own override; returning to a plan
+restores its saved override. A plan without an override uses the existing LIVE or
+FROZEN business-specific price and applicable legacy discounts. Overrides suppress
+discounts. Plan changes never erase saved overrides. Global and plan-specific modes
+are mutually exclusive; existing users retain the global mode until explicitly changed.
+Changing to plan mode clears global override fields on save; returning to global mode
+requires entering that price again. Per-plan prices have no date windows.
+
+Apply `backend/scripts/migrations/2026-12-03_subscription_plan_prices.sql` manually
+before starting the new application revision. It adds nullable JSON
+`subscription.custom_plan_prices`; NULL preserves legacy behavior, [] enables plan
+mode without overrides. No database or provider operation was performed in this task.
+The existing subscription-row transaction lock, payment/enrollment guards and actor
+before/after audit cover these prices. Fresh charge fingerprints include the entire
+saved plan-price set. Existing debts, payment attempts and approved first-period
+agreements retain their frozen amounts. No accounting or external-provider contract
+changes are required. The frontend and backend must be released together.

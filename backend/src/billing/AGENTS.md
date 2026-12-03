@@ -865,3 +865,14 @@ existing BillingTaskTransport injection/type contract. Billing queue settings,
 payloads, identity checks, completion/mail/charge policies and default transport
 timeout are unchanged. Document recipient email uses its own configuration,
 queue and exact worker/recovery identities; do not couple activation switches.
+
+## Plan-specific personal pricing (2026-12-03)
+
+`customPlanPrices` enables permanent VAT-inclusive prices keyed by target plan.
+NULL retains global legacy pricing; [] uses regular prices for all plans.
+A matching override wins over discounts, including zero; unmatched plans use the
+normal LIVE/FROZEN business-specific price plus existing discounts. Returning to
+a plan restores its personal price. Global and per-plan modes are exclusive.
+Apply `backend/scripts/migrations/2026-12-03_subscription_plan_prices.sql` manually
+before startup. Existing debts/attempts/approved agreements never reprice.
+See `docs/features/admin-subscription-pricing.md` for operation and limitations.

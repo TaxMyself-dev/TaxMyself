@@ -16,7 +16,9 @@ export function dateOnly(value: Date | string | null | undefined): string | null
 }
 export function resolveSubscriptionBase(planId: number, planBase: number, sub: Partial<Subscription> | null, today: string): { source: PriceSource; baseAmountAgorot: number } | { source: 'CUSTOM'; customTotalAgorot: number } {
   const start = dateOnly(sub?.customPriceStartDate), end = dateOnly(sub?.customPriceEndDate);
-  if (sub && (!start || today >= start) && (!end || today <= end)) {
+  const planPrice = sub?.customPlanPrices?.find(price => price.planId === planId);
+  if (planPrice) return { source: 'CUSTOM', customTotalAgorot: planPrice.amountIncludingVatAgorot };
+  if (sub && sub.customPlanPrices == null && (!start || today >= start) && (!end || today <= end)) {
     if (sub.customMonthlyPriceIncludingVatAgorot != null) {
       return { source: 'CUSTOM', customTotalAgorot: sub.customMonthlyPriceIncludingVatAgorot };
     }
@@ -36,7 +38,8 @@ export function pricingFingerprint(sub: Partial<Subscription> | null, plan: Part
     sub?.discountAmountAgorot ?? null, dateOnly(sub?.discountStartDate), dateOnly(sub?.discountEndDate),
     plan.id, plan.priceMonthlyAgorot, plan.licensedDealerPriceMonthlyAgorot ?? null, plan.currency,
     plan.isActive !== false, businessType, day,
-    ...(sub?.customMonthlyPriceIncludingVatAgorot != null ? [sub.customMonthlyPriceIncludingVatAgorot] : [])]);
+    ...(sub?.customMonthlyPriceIncludingVatAgorot != null ? [sub.customMonthlyPriceIncludingVatAgorot] : []),
+    ...(sub?.customPlanPrices != null ? [sub.customPlanPrices] : [])]);
 }
 export async function assertPricingFingerprint(manager: EntityManager, sub: Subscription, planId: number, expected?: string): Promise<void> {
   if (!expected) return; // Frozen debt and historical in-flight commands have no new-price assertion.

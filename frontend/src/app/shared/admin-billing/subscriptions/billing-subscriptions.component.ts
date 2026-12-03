@@ -194,6 +194,15 @@ export class BillingSubscriptionsComponent implements OnInit {
   readonly priceSourceLabels = { PLAN: 'מחיר התוכנית', FROZEN: 'מחיר שמור', CUSTOM: 'מחיר אישי', DEBT: 'חיוב קיים', AGREED: 'תנאי הצטרפות מאושרים' };
 
   /** Plan dropdown options for the edit-dialog "תוכנית" field. */
+  readonly personalPriceModes = [{ name: 'מחיר אישי לכל תוכנית בנפרד', value: 'PLAN' }, { name: 'מחיר אישי אחיד לכל התוכניות', value: 'GLOBAL' }];
+  readonly planPriceRows = this.fb.array<ReturnType<typeof this.newPlanPriceRow>>([]);
+
+  newPlanPriceRow(planId: number | null = null, amount: number | null = null) {
+    return this.fb.group({ planId: [planId], amount: [amount] });
+  }
+
+  addPlanPrice(): void { this.planPriceRows.push(this.newPlanPriceRow()); }
+
   planOptions = signal<ISelectItem[]>([]);
   /** subscriptionId currently being charged, or null. Mirrors the isClearingCache
    *  pattern used elsewhere — disables the "charge now" action across all rows
@@ -209,6 +218,7 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   readonly editForm = this.fb.group({
     pricePolicy: ['LIVE' as 'LIVE' | 'FROZEN'],
+    personalPriceMode: ['GLOBAL'],
     customPriceEnabled: [false],
     customPriceShekels: [null as number | null],
     customPriceTemporary: [false],
@@ -417,7 +427,12 @@ export class BillingSubscriptionsComponent implements OnInit {
       next: context => {
         if (this.selectedSub()?.subscriptionId !== subscriptionId) return;
         this.pricing.set(context);
+        this.planPriceRows.clear();
+        for (const price of context.customPlanPrices ?? []) {
+          this.planPriceRows.push(this.newPlanPriceRow(price.planId, price.amountIncludingVatAgorot / 100));
+        }
         this.editForm.patchValue({
+          personalPriceMode: context.customPlanPrices != null ? 'PLAN' : 'GLOBAL',
           pricePolicy: context.pricePolicy,
           customPriceEnabled: context.customMonthlyTotalAgorot != null,
           customPriceShekels: context.customMonthlyTotalAgorot != null ? context.customMonthlyTotalAgorot / 100 : null,
@@ -432,6 +447,14 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   pricingPayload(): UpdateSubscriptionPricingPayload | null {
     const raw = this.editForm.getRawValue();
+    if (raw.personalPriceMode === 'PLAN') {
+      const rows = this.planPriceRows.getRawValue();
+      const customPlanPrices = rows.map(row => ({ planId: Number(row.planId), amountIncludingVatAgorot: Math.round(Number(row.amount) * 100) }));
+      if (rows.some(row => row.planId == null || row.amount == null || row.amount === ('' as any) || !Number.isFinite(Number(row.amount)) || Number(row.amount) < 0 || Number(row.amount) > 1000000) ||
+        customPlanPrices.some(row => !Number.isSafeInteger(row.planId) || row.planId < 1) || new Set(customPlanPrices.map(p => p.planId)).size !== rows.length) return null;
+      return { pricePolicy: raw.pricePolicy ?? 'LIVE', customPlanPrices,
+        customMonthlyPriceIncludingVatAgorot: null, customPriceStartDate: null, customPriceEndDate: null };
+    }
     const amount = Number(raw.customPriceShekels);
     const amountAgorot = Math.round(amount * 100);
     const savedTotal = this.pricing()?.customMonthlyTotalAgorot;
@@ -443,6 +466,7 @@ export class BillingSubscriptionsComponent implements OnInit {
     if (start && end && start > end) return null;
     return {
       pricePolicy: raw.pricePolicy ?? 'LIVE',
+      ...(this.pricing()?.customPlanPrices != null ? { customPlanPrices: null } : {}),
       customMonthlyPriceIncludingVatAgorot: raw.customPriceEnabled ? amountAgorot : null,
       customPriceStartDate: start, customPriceEndDate: end,
     };
@@ -451,7 +475,7 @@ export class BillingSubscriptionsComponent implements OnInit {
   pricingChanged(): boolean {
     const context = this.pricing();
     const payload = this.pricingPayload();
-    return !!context && !!payload && (payload.pricePolicy !== context.pricePolicy ||
+    return !!context && !!payload && (JSON.stringify(payload.customPlanPrices ?? null) !== JSON.stringify(context.customPlanPrices ?? null) || payload.pricePolicy !== context.pricePolicy ||
       payload.customMonthlyPriceIncludingVatAgorot !== context.customMonthlyTotalAgorot ||
       payload.customPriceStartDate !== context.customPriceStartDate || payload.customPriceEndDate !== context.customPriceEndDate);
   }
@@ -518,6 +542,7 @@ export class BillingSubscriptionsComponent implements OnInit {
       pricingPayload.customMonthlyPriceIncludingVatAgorot === pricing.customMonthlyTotalAgorot) {
       pricingPayload = {
         pricePolicy: pricingPayload.pricePolicy,
+        ...(pricingPayload.customPlanPrices !== undefined ? { customPlanPrices: pricingPayload.customPlanPrices } : {}),
         customMonthlyPriceAgorot: pricing.customMonthlyPriceAgorot,
         customPriceStartDate: pricingPayload.customPriceStartDate,
         customPriceEndDate: pricingPayload.customPriceEndDate,

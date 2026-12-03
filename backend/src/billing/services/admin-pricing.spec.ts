@@ -23,6 +23,28 @@ describe('admin price management', () => {
       db, {} as any, {} as any, {} as any, {} as any, new PricingService({} as any, {} as any, {} as any));
   });
   const terms = { pricePolicy: 'FROZEN' as const, customMonthlyPriceAgorot: 5000, customPriceStartDate: null, customPriceEndDate: null };
+  it('saves plan-specific zero prices with audit and authoritative quote', async () => {
+    const customPlanPrices = [{ planId: 7, amountIncludingVatAgorot: 0 }];
+    const result = await service.updateSubscriptionPricing(1, { ...terms, customPlanPrices }, 'admin');
+    expect(result).toMatchObject({ customPlanPrices, current: { source: 'CUSTOM', amountIncludingVatAgorot: 0 } });
+    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({ metadata: expect.objectContaining({
+      after: expect.objectContaining({ customPlanPrices }) }) }));
+  });
+  it.each([
+    [{ planId: 7, amountIncludingVatAgorot: 10 }, { planId: 7, amountIncludingVatAgorot: 20 }],
+    [{ planId: 7, amountIncludingVatAgorot: -1 }],
+    [{ planId: 7, amountIncludingVatAgorot: 0.1 }],
+    [{ planId: 7, amountIncludingVatAgorot: 100000001 }],
+    [{ planId: 0, amountIncludingVatAgorot: 100 }],
+  ])('rejects invalid plan prices atomically: %j', async (...prices) => {
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: prices as any }, 'admin')).rejects.toThrow();
+    expect(manager.update).not.toHaveBeenCalled();
+  });
+  it('rejects a missing target plan before writing any prices', async () => {
+    manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : null);
+    await expect(service.updateSubscriptionPricing(1, { ...terms, customPlanPrices: [{ planId: 99, amountIncludingVatAgorot: 100 }] }, 'admin')).rejects.toThrow('התוכנית');
+    expect(manager.update).not.toHaveBeenCalled();
+  });
   it('freezes business-specific base even while personal price is active and audits before/after', async () => {
     manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : entity === SubscriptionPlan ? plan : entity === Business ? {} : null);
     const result = await service.updateSubscriptionPricing(1, terms, 'admin');
@@ -80,6 +102,11 @@ describe('admin price management', () => {
     sub.nextBillingDate = new Date('2026-11-06');
     manager.find.mockImplementation(async entity => entity === BillingObligation ? [{ kind: 'RENEWAL', amountBeforeVatAgorot: 8000, amountAgorot: 9440, vatAmountAgorot: 1440 }] : []);
     expect((await service.getSubscriptionPricing(1)).next).toMatchObject({ source: 'DEBT', amountIncludingVatAgorot: 9440 });
+  });
+  it('blocks deleting a plan with personal prices for users on other plans', async () => {
+    manager.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    await expect(service.deletePlan(7, 'admin')).rejects.toThrow('מחירים אישיים');
+    expect(manager.softDelete).not.toHaveBeenCalled();
   });
   it('soft deletion preserves history and audits actor; attached members block it', async () => {
     await expect(service.deletePlan(7, 'admin')).resolves.toEqual({ deleted: true });

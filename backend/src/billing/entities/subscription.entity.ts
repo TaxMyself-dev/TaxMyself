@@ -137,6 +137,10 @@ export class Subscription {
   @Column({ name: 'custom_price_end_date', type: 'date', nullable: true, default: null })
   customPriceEndDate?: string | null;
 
+  /** null preserves legacy global pricing; an array enables plan-specific pricing. */
+  @Column({ name: 'custom_plan_prices', type: 'json', nullable: true })
+  customPlanPrices?: { planId: number; amountIncludingVatAgorot: number }[] | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

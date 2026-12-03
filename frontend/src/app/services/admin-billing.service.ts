@@ -53,6 +53,7 @@ export interface AdminPriceQuote {
   amountBeforeVatAgorot: number; amountIncludingVatAgorot: number; vatAmountAgorot: number; vatRate: number;
 }
 export interface UpdateSubscriptionPricingPayload {
+  customPlanPrices?: { planId: number; amountIncludingVatAgorot: number }[] | null;
   pricePolicy: 'LIVE' | 'FROZEN';
   customMonthlyPriceAgorot?: number | null;
   customMonthlyPriceIncludingVatAgorot?: number | null;

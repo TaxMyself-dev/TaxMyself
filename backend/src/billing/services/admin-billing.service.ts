@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Raw, Repository } from 'typeorm';
 import { UpdateSubscriptionPricingDto } from '../dtos/admin/update-subscription-pricing.dto';
 import { dateOnly, frozenPricePlanPatch, jerusalemDate } from '../domain/subscription-pricing';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
@@ -419,7 +419,7 @@ export class AdminBillingService {
   }
 
   private pricingSettings(sub: Subscription) {
-    return { pricePolicy: sub.pricePolicy ?? 'LIVE', frozenPlanId: sub.frozenPlanId ?? null,
+    return { customPlanPrices: sub.customPlanPrices ?? null, pricePolicy: sub.pricePolicy ?? 'LIVE', frozenPlanId: sub.frozenPlanId ?? null,
       frozenMonthlyPriceAgorot: sub.frozenMonthlyPriceAgorot ?? null,
       customMonthlyPriceAgorot: sub.customMonthlyPriceAgorot ?? null,
       customMonthlyPriceIncludingVatAgorot: sub.customMonthlyPriceIncludingVatAgorot ?? null,
@@ -482,6 +482,21 @@ export class AdminBillingService {
         (customAmount != null && (!Number.isSafeInteger(customAmount) || customAmount < 0 || customAmount > 100000000))) {
         throw new BadRequestException('הגדרת המחיר אינה תקינה');
       }
+      const planPrices = dto.customPlanPrices === undefined ? sub.customPlanPrices ?? null : dto.customPlanPrices;
+      if (planPrices != null) {
+        if (!Array.isArray(planPrices) || planPrices.length > 100 || new Set(planPrices.map(p => p?.planId)).size !== planPrices.length) {
+          throw new BadRequestException('יש להגדיר מחיר אחד לכל תוכנית');
+        }
+        for (const price of planPrices) {
+          if (!price || !Number.isSafeInteger(price.planId) || price.planId < 1 ||
+            !Number.isSafeInteger(price.amountIncludingVatAgorot) || price.amountIncludingVatAgorot < 0 || price.amountIncludingVatAgorot > 100000000) {
+            throw new BadRequestException('מחיר התוכנית אינו תקין');
+          }
+          if (!await manager.findOne(SubscriptionPlan, { where: { id: price.planId }, lock: { mode: 'pessimistic_read' } })) {
+            throw new BadRequestException('התוכנית למחיר האישי לא נמצאה');
+          }
+        }
+      }
       const before = this.pricingSettings(sub);
       let frozen = { frozenPlanId: null as number | null, frozenMonthlyPriceAgorot: null as number | null };
       if (dto.pricePolicy === 'FROZEN') {
@@ -495,7 +510,7 @@ export class AdminBillingService {
           frozen = { frozenPlanId: plan.id, frozenMonthlyPriceAgorot: this.pricingService.resolveEffectivePlanPrice(plan, licensed ? 'LICENSED' : 'EXEMPT') };
         }
       }
-      const patch = { pricePolicy: dto.pricePolicy, ...frozen,
+      const patch = { customPlanPrices: planPrices, pricePolicy: dto.pricePolicy, ...frozen,
         customMonthlyPriceAgorot: net ?? null,
         customMonthlyPriceIncludingVatAgorot: gross ?? null,
         customPriceStartDate: customAmount != null ? dto.customPriceStartDate ?? null : null,
@@ -512,7 +527,7 @@ export class AdminBillingService {
     if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
     const subscriptions = await this.subscriptionRepo.find({ where: { planId: id } });
     const today = jerusalemDate(new Date());
-    const custom = (s: Subscription) => (s.customMonthlyPriceIncludingVatAgorot ?? s.customMonthlyPriceAgorot) != null &&
+    const custom = (s: Subscription) => s.customPlanPrices != null ? s.customPlanPrices.some(p => p.planId === id) : (s.customMonthlyPriceIncludingVatAgorot ?? s.customMonthlyPriceAgorot) != null &&
       (!s.customPriceStartDate || today >= String(s.customPriceStartDate)) && (!s.customPriceEndDate || today <= String(s.customPriceEndDate));
     return { totalSubscribers: subscriptions.length, customPrice: subscriptions.filter(custom).length,
       frozenPrice: subscriptions.filter(s => !custom(s) && s.pricePolicy === 'FROZEN' && s.frozenPlanId === id).length,
@@ -527,6 +542,10 @@ export class AdminBillingService {
         await manager.count(BillingObligation, { where: { planId: id, status: 'OPEN' as any } }) ||
         await manager.count(BillingAttempt, { where: { planId: id, status: In(UNRESOLVED_ATTEMPT_STATUSES) } })) {
         throw new ConflictException('לא ניתן למחוק תוכנית עם מנויים או חיובים פתוחים. אפשר להפסיק הצטרפות אליה.');
+      }
+      if (await manager.count(Subscription, { where: { customPlanPrices: Raw(alias =>
+        `JSON_CONTAINS(${alias}, :personalPricePlan)`, { personalPricePlan: JSON.stringify({ planId: id }) }) } })) {
+        throw new ConflictException('לא ניתן למחוק תוכנית שיש עבורה מחירים אישיים. יש להסיר אותם תחילה או להפסיק הצטרפות לתוכנית.');
       }
       const events = await manager.find(BillingEvent, { where: { eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
       const seen = new Set<string>();
@@ -625,6 +644,7 @@ export class AdminBillingService {
       .addSelect('s.frozenMonthlyPriceAgorot', 'frozenMonthlyPriceAgorot')
       .addSelect('s.customMonthlyPriceAgorot', 'customMonthlyPriceAgorot')
       .addSelect('s.customMonthlyPriceIncludingVatAgorot', 'customMonthlyPriceIncludingVatAgorot')
+      .addSelect('s.customPlanPrices', 'customPlanPrices')
       .addSelect('s.customPriceStartDate', 'customPriceStartDate')
       .addSelect('s.customPriceEndDate', 'customPriceEndDate')
       .addSelect('p.licensedDealerPriceMonthlyAgorot', 'licensedDealerPriceMonthlyAgorot')
@@ -713,7 +733,7 @@ export class AdminBillingService {
       const demo = isDemoEmail(user?.email);
       const planPriceAgorot = r.planPriceAgorot != null ? Number(r.planPriceAgorot) : null;
 
-      const priceSub = { ...r, planId: r.planId == null ? null : Number(r.planId),
+      const priceSub = { ...r, customPlanPrices: typeof r.customPlanPrices === 'string' ? JSON.parse(r.customPlanPrices) : r.customPlanPrices, planId: r.planId == null ? null : Number(r.planId),
         frozenPlanId: r.frozenPlanId == null ? null : Number(r.frozenPlanId),
         frozenMonthlyPriceAgorot: r.frozenMonthlyPriceAgorot == null ? null : Number(r.frozenMonthlyPriceAgorot),
         customMonthlyPriceAgorot: r.customMonthlyPriceAgorot == null ? null : Number(r.customMonthlyPriceAgorot),

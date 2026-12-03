@@ -154,6 +154,40 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
       .compileComponents();
   });
 
+  it('edits separate plan prices, accepts zero and rejects duplicate plans', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.editForm.patchValue({ personalPriceMode: 'PLAN', pricePolicy: 'LIVE' });
+    component.planPriceRows.push(component.newPlanPriceRow(7, 79));
+    component.planPriceRows.push(component.newPlanPriceRow(8, 0));
+    expect(component.pricingPayload()).toEqual({ pricePolicy: 'LIVE', customPlanPrices: [
+      { planId: 7, amountIncludingVatAgorot: 7900 }, { planId: 8, amountIncludingVatAgorot: 0 }],
+      customMonthlyPriceIncludingVatAgorot: null, customPriceStartDate: null, customPriceEndDate: null });
+    component.planPriceRows.at(1).patchValue({ planId: 7 });
+    expect(component.pricingPayload()).toBeNull();
+    component.planPriceRows.at(1).patchValue({ planId: 8, amount: null });
+    expect(component.pricingPayload()).toBeNull();
+    component.planPriceRows.clear();
+    expect(component.pricingPayload()?.customPlanPrices).toEqual([]);
+  });
+  it('loads saved plan prices and saves an edited amount without changing the other plan', async () => {
+    await render([subscription(7)]);
+    api.getSubscriptionPricing.and.returnValue(of({ ...pricingContext(7), customPlanPrices: [
+      { planId: 7, amountIncludingVatAgorot: 7900 }, { planId: 8, amountIncludingVatAgorot: 9900 }] }));
+    component.openEdit(7);
+    fixture.detectChanges();
+    expect(component.editForm.get('personalPriceMode')?.value).toBe('PLAN');
+    expect(fixture.nativeElement.querySelector('app-p-button[buttonText="הוספת מחיר לתוכנית"]')).not.toBeNull();
+    expect(component.pricingChanged()).toBeFalse();
+    component.planPriceRows.at(0).patchValue({ amount: 80.03 });
+    api.updateSubscriptionPlan.and.returnValue(of({} as any));
+    api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
+    api.updateSubscriptionDiscount.and.returnValue(of({} as any));
+    api.updateSubscriptionPricing.and.returnValue(of(pricingContext(7)));
+    component.saveEdit();
+    expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, jasmine.objectContaining({ customPlanPrices: [
+      { planId: 7, amountIncludingVatAgorot: 8003 }, { planId: 8, amountIncludingVatAgorot: 9900 }] }));
+  });
   it('requests demo subscriptions only after the admin enables the checkbox', async () => {
     await render([]);
     expect(api.getSubscriptions).toHaveBeenCalledWith(false);
