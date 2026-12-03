@@ -21,6 +21,8 @@ $image = "me-west1-docker.pkg.dev/test/cloud-run-source-deploy/backend@$digest"
 function Invoke-NativeCapture {
   param($Command, $Arguments)
   if ($Command -eq 'git-stub') {
+    Assert-CacheTest ($Arguments[0] -eq '-C' -and $Arguments[1] -eq $repositoryRoot) 'Cache Git queries must be anchored to repository root'
+    $Arguments = $Arguments[2..($Arguments.Count-1)]
     if ($Arguments[0] -eq 'rev-parse') {
       if ($Arguments[1] -eq 'HEAD:backend') { return $script:mockBackendTree }
       if ($Arguments[1] -eq 'HEAD:frontend') { return $script:mockFrontendTree }
