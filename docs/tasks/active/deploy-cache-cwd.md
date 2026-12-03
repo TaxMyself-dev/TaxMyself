@@ -2,7 +2,7 @@
 
 - Branch: codex/deploy-cache-cwd
 - Base: ac9e0eb9, verified equal to origin/main at task start.
-- Status: READY_FOR_MAIN_APPROVAL
+- Status: INTEGRATED_LOCAL_MAIN
 - Isolation: primary checkout, active deployment process, artifacts, build cache,
   installed dependencies and cloud resources are not modified by this task.
 
@@ -61,3 +61,21 @@ SDK consumers, not the unrelated hour-long backend suite.
 - Final diff review and git diff --check passed. Local .env is unchanged.
 - Changes to release scripts and backend lock inputs require one fresh verification/build
   after separately approved integration; do not rewrite or adopt the active run cache.
+
+## Authorized local integration
+
+Owner authorized integration only after the active deployment finished, without
+pushing. Release r20261203-125131-0038 completed successfully at 13:35 on 2026-12-03
+(including signup/login/cleanup and exact-candidate latest routing); no deploy
+process remained. Clean main ac9e0eb9 was verified equal to origin/main.
+Effective local ports/API were verified: frontend 4200, backend PORT=3000,
+http://localhost:3000/, no process PORT override.
+
+Main fast-forwarded to bc1e2401. On that exact executable tree in primary main,
+Windows PowerShell deploy.Tests.ps1 and deploy-build-cache-real.Tests.ps1 passed.
+Earlier clean-install/full-tree validation, 40 mocked SDK tests and the Nest build
+are reused unchanged; main node_modules is intentionally not reinstalled here.
+This final integration record changes documentation only. The feature worktree
+is removed after verifying the private environment/evidence backup and that no
+active process needs it; branch/commits are retained. GitHub push remains pending
+owner manual verification of current main and explicit approval.
