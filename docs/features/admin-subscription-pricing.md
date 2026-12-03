@@ -44,7 +44,7 @@ The old four custom-price columns and their three CHECK constraints are removed
 only after a backed-up additive backfill and comparison. LIVE/FROZEN and discount
 columns remain. The backend/frontend API must be released together; old binaries
 cannot run against the contracted schema. No TypeORM synchronize or application
-startup is used to migrate. See [the migration runbook](subscription-plan-prices-migration.md).
+startup is used to migrate.
 
 Main integration, the owner's manual test of that main revision and GitHub push
 remain subject to separate explicit approvals. Development database migration

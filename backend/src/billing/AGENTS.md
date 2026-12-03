@@ -19,7 +19,7 @@ ZERO_PRICE_PERIOD_V1 evidence for subsequent upgrades. Approved zero banking fir
 periods validate their ACTIVATE event rather than current catalog pricing.
 
 Use the phased unification runner before app startup; development DB execution
-is documented in the migration runbook. No production/provider work was performed. Full rules/migration/manual checks:
+is documented in `docs/tasks/active/user-plan-pricing.md`. No production/provider work was performed. Full rules/migration/manual checks:
 `docs/features/admin-subscription-pricing.md`. Main integration and any GitHub push
 remain subject to the user approval boundaries recorded in the task.
 
@@ -877,5 +877,4 @@ Run `backend/scripts/unify-subscription-plan-prices.cjs` in separate inspect,
 apply/backfill and contract phases; always select the database explicitly and
 keep the private checksummed backup outside Git. The runner never boots Nest.
 Development migration and before/after verification were completed on 2026-12-03.
-Production procedure: `docs/features/subscription-plan-prices-migration.md`.
 Main integration and push remain separately gated.

@@ -141,4 +141,3 @@ Removed rows restore ordinary pricing. Duplicate plans, missing/invalid amounts
 and reversed dates block saving; migrated net prices round-trip without converting
 their basis. There is no legacy/global price mode. Existing payment guards, actor
 audit, immutable debts and request sequencing remain in place.
-Runbook: `docs/features/subscription-plan-prices-migration.md`.

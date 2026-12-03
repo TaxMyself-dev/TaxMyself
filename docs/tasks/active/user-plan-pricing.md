@@ -103,7 +103,6 @@ The API contract changes; backend/frontend must release together. Old quotes
 must refresh. Production rollout and main/push approval gates remain binding.
 
 Documentation: [feature guide](../../features/admin-subscription-pricing.md),
-[Hebrew production runbook](../../features/subscription-plan-prices-migration.md),
 nearest billing/admin-billing AGENTS. The obsolete additive-only SQL was removed
 so the phased runner is the sole supported migration entry point.
 
