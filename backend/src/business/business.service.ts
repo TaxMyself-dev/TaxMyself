@@ -4,9 +4,10 @@ import { DocumentType } from 'src/enum';
 import { BadRequestException, ConflictException, forwardRef, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Business } from './business.entity';
+import { User } from '../users/user.entity';
 import { EntityManager, Repository } from 'typeorm';
 import { UsersService } from 'src/users/users.service';
-import { BusinessProprietorRole, BusinessType, ExpenseApprovalStatus, isBusinessTypeAllowedForUser, isExemptBusinessType, VATReportingType } from 'src/enum';
+import { BusinessProprietorRole, BusinessStatus, BusinessType, ExpenseApprovalStatus, isBusinessTypeAllowedForUser, isExemptBusinessType, VATReportingType } from 'src/enum';
 import { SharedService } from 'src/shared/shared.service';
 import { Expense } from 'src/expenses/expenses.entity';
 import { JournalEntry } from 'src/bookkeeping/jouranl-entry.entity';
@@ -333,7 +334,7 @@ export class BusinessService {
       advanceTaxPercent: dto?.advanceTaxPercent ?? null,
       vatReportingType,
     });
-    const saved = await this.businessRepo.save(business);
+    const saved = await this.mutateBusinesses(firebaseId, repo => repo.save(business));
 
     // Fire-and-forget Drive folder provisioning for the new business so the
     // request returns immediately. provisionDriveStructure iterates all the
@@ -392,12 +393,37 @@ export class BusinessService {
     }
   }
 
+  /** Serialize same-owner mutations and commit the derived status with the business. */
+  private async mutateBusinesses<T>(
+    firebaseId: string,
+    mutate: (repo: Repository<Business>) => Promise<T>,
+  ): Promise<T> {
+    return this.businessRepo.manager.transaction(async manager => {
+      const users = manager.getRepository(User);
+      const owner = await users.findOne({
+        where: { firebaseId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!owner) throw new NotFoundException('User not found');
+
+      const businesses = manager.getRepository(Business);
+      const result = await mutate(businesses);
+      const count = await businesses.count({ where: { firebaseId } });
+      const businessStatus = count === 0 ? BusinessStatus.NO_BUSINESS
+        : count === 1 ? BusinessStatus.SINGLE_BUSINESS : BusinessStatus.MULTI_BUSINESS;
+      await users.update({ firebaseId }, { businessStatus });
+      return result;
+    });
+  }
+
   async deleteBusiness(firebaseId: string, id: number): Promise<void> {
-    const business = await this.businessRepo.findOne({ where: { id, firebaseId } });
-    if (!business) {
-      throw new NotFoundException('Business not found or not owned by user');
-    }
-    await this.businessRepo.remove(business);
+    await this.mutateBusinesses(firebaseId, async repo => {
+      const business = await repo.findOne({ where: { id, firebaseId } });
+      if (!business) {
+        throw new NotFoundException('Business not found or not owned by user');
+      }
+      await repo.remove(business);
+    });
   }
 
 }

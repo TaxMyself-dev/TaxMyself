@@ -32,3 +32,11 @@ The document form asks explicitly before changing defaults and keeps document
 snapshots independent. Apply the approved additive SQL manually before boot;
 this task did not apply schema. See docs/features/business-bank-defaults.md
 from repository root for behavior, commands, results and rollout limits.
+
+## Derived business status
+
+Owner create/delete acquire a pessimistic write lock on the User row, mutate the
+Business rows, count only that owner's remaining businesses and update
+user.businessStatus in one transaction. Zero/one/many map to
+NO_BUSINESS/SINGLE_BUSINESS/MULTI_BUSINESS. Keep all writes on the transaction
+manager; provision Drive only after commit. No schema or bulk repair is involved.

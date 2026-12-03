@@ -17,7 +17,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { familyStatusOptionsList, employmentTypeOptionsList, businessTypeOptionsList, companyBusinessTypeOptionsList, businessFieldTypeOptionsList, BusinessProprietorRole, isExemptBusinessType, paymentIdentifierType, VATReportingType, TaxReportingType, inputsSize } from 'src/app/shared/enums';
 import { TransactionsService } from 'src/app/pages/transactions/transactions.page.service';
 import { SyncStatusService } from 'src/app/services/sync-status.service';
-import { catchError, EMPTY, finalize, take } from 'rxjs';
+import { catchError, EMPTY, finalize, firstValueFrom, take } from 'rxjs';
 import { DriveDocsService, MAX_UPLOAD_TO_INBOX_FILES } from 'src/app/services/drive-docs.service';
 import { SETTINGS_TABS, shouldLoadOpenBankingAccountSources } from './settings-access.policy';
 import {
@@ -860,7 +860,8 @@ export class SettingsFormBase implements OnInit {
       advanceTaxPercent: v.advanceTaxPercent ?? undefined,
     };
     this.genericService.createBusiness(payload)
-      .then(() => {
+      .then(async () => {
+        await this.refreshBusinessOwnerProfile();
         const updated = this.genericService.businesses();
         this.businesses.set(updated);
         this.patchBusinessesFormArray(updated);
@@ -873,6 +874,12 @@ export class SettingsFormBase implements OnInit {
       .finally(() => this.addingBusiness.set(false));
   }
 
+  private async refreshBusinessOwnerProfile(): Promise<void> {
+    if (this.authService.isViewingAsClient()) return;
+    const profile = await firstValueFrom(this.authService.refreshOwnerProfile());
+    if (profile) this.userData = profile;
+  }
+
   deleteBusiness(business: Business): void {
     if (business.id == null) return;
     this.confirmationService.confirm({
@@ -883,7 +890,8 @@ export class SettingsFormBase implements OnInit {
       rejectLabel: 'ביטול',
       accept: () => {
         this.genericService.deleteBusiness(business.id!)
-          .then(() => {
+          .then(async () => {
+            await this.refreshBusinessOwnerProfile();
             const updated = this.genericService.businesses();
             this.businesses.set(updated);
             this.patchBusinessesFormArray(updated);

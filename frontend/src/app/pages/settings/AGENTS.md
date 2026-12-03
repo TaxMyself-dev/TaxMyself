@@ -196,3 +196,11 @@ The document form asks explicitly before changing defaults and keeps document
 snapshots independent. Apply the approved additive SQL manually before boot;
 this task did not apply schema. See docs/features/business-bank-defaults.md
 from repository root for behavior, commands, results and rollout limits.
+
+## Business mutation profile refresh
+
+After successful owner business create/delete, refresh the real-owner profile
+through AuthService.refreshOwnerProfile before completing the settings success
+flow. This updates the identity-scoped cached businessStatus without another
+login. Preserve the existing represented-client guard, null/offline fallback and
+authentication generation checks; a failed mutation does not refresh the profile.
