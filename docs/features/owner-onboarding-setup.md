@@ -27,7 +27,7 @@ display hint is not authorization. Ordinary owners keep their normal providers.
 Both demo HTTP-stack journeys passed with real Firebase tokens, actual canonical
 profile/account/source persistence, cancel/pending/failure/retry outcomes and
 consent activation. Consent is disabled again after proof to avoid paid background
-work. Manual browser traversal with these two demo identities still needs login.
+work. Authenticated browser checks now cover exempt bank cancel/reconnect and Gmail collection/return, and licensed bank pending/verify, Outlook collection/return, source reassignment persistence and consent activation. A select event timing defect discovered by the licensed walkthrough was fixed by submitting the emitted value; a regression test uses a stale form value.
 Settings-host wiring and ordinary synthetic PDF preview remain separate gaps;
 the settings-origin server enum was tested without claiming settings browser E2E.
 

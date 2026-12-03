@@ -254,3 +254,38 @@ licensed 12 cache transactions, no missing Bill/business assignments and zero
 classified rows for either. UI Outlook scenarios and the licensed demo browser
 pass remain pending; previous two-demo HTTP evidence is separate. No feature
 integration into main or GitHub push.
+
+### Licensed demo browser checkpoint — 2026-12-03
+
+Elazar manually signed in as the licensed fixture. Chrome verified two explicit
+business/mixed accounts, owner/spouse labels, five sources, bank pending then
+successful verification/import, Outlook connect and explicit collection, and
+return to /my-account with the modal at the connections step.
+
+Actual reassignment exposed a select event ordering defect: the displayed choice
+could update while assign() submitted the previous reactive-control value.
+Changed the onboarding select handler to pass its emitted value explicitly, and
+changed the focused assignment regression test to supply a stale control value.
+After the fix, restoring card 9421 to the mixed home account persisted through a
+full browser reload, including the cache-backed home-screen transaction labels.
+The licensed demo activation button then completed and dismissed the modal.
+The bounded existing-lock guard observed persisted enabled=true, restored false
+and released the lock (exit 0). Its first attempt exited Worker busy without any
+mutation; a later attempt acquired normally. No worker was bypassed or terminated.
+
+Final affected command in frontend:
+`npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts`
+passed 17/17 tests, exit 0. An initial pre-edit test start was canceled, not counted.
+The final code's dev compilation passed hash 2fb6af6438e41992. Post-browser
+`node .local-ai-dev/verify-demo-results.cjs` passed: exempt 8 and licensed 12,
+no unassigned or missing-business cache rows, zero classified rows.
+`git diff --check` passed. Previous backend checks remain applicable (backend
+source unchanged). This checks onboarding consent, not model classification
+accuracy. Real provider OAuth, settings UI connections and synthetic PDF preview
+remain outside this browser evidence. No main integration or GitHub push.
+
+Final frontend production command `npm run build -- --configuration production`
+passed exit 0 after the selection fix: main.65baf178abf065ae.js, initial 3.26 MB.
+Existing bundle/stylesheet budget, CommonJS and unused-import warnings remain;
+no budget or validation threshold was changed. This supersedes the pre-fix
+frontend build evidence above for the final executable source.

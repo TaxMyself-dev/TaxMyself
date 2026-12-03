@@ -647,8 +647,8 @@ export class SetupComponent implements OnDestroy {
       if (owner && this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  async assign(id: number) {
-    const billId = Number(this.assignmentForm.controls[String(id)]?.value),
+  async assign(id: number, selectedValue?: string | boolean) {
+    const billId = Number(selectedValue ?? this.assignmentForm.controls[String(id)]?.value),
       owner = this.owner,
       generation = this.generation,
       selected = this.state()?.businessNumber,

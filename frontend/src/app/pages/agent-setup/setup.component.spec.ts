@@ -167,8 +167,8 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("assigns by permanent source id and an owned account", async () => {
     await load();
-    component.assignmentForm.controls["7"].setValue("2");
-    const assigned = component.assign(7);
+    component.assignmentForm.controls["7"].setValue("999");
+    const assigned = component.assign(7, "2");
     const req = http.expectOne(base + "/sources/7/assignment");
     expect(req.request.body).toEqual({ businessNumber: "biz", billId: 2 });
     req.flush({});
