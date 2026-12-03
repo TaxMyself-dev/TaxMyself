@@ -1,6 +1,6 @@
 # Unified personal subscription prices per plan
 
-- Status: `MANAGER_REVIEW`
+- Status: `INTEGRATED`
 - Task manager: Codex; no delegated workers.
 - Worktree: `C:/Users/user/Keepintax/TaxMyself-user-plan-pricing`
 - Branch: `codex/user-plan-pricing`
@@ -109,5 +109,42 @@ so the phased runner is the sole supported migration entry point.
 
 ## Integration
 
-Local feature commit only. Main and origin/main not modified. Do not clean up this
-worktree until separately approved integration and its checks are complete.
+Initial feature delivery stopped before main integration. The separately approved
+local integration and cleanup are recorded below; origin/main remains unchanged.
+
+## Approved local main integration — 2026-12-03
+
+Elazar explicitly requested local main integration. Before the fast-forward,
+main was clean at 28771ea5 and matched origin/main after fetch. The clean feature
+head 333d5fb9 was a direct descendant. codex/integration was first fast-forwarded
+to current main, then to the feature, and main was fast-forwarded to 333d5fb9.
+No conflicts, executable follow-up edits, push, deployment or database mutation.
+
+Effective main launch configuration was verified using:
+`node frontend/scripts/start-local.js --print-config` and
+`node backend/scripts/start-watch.js --print-config`, with frontend serve
+configuration, local API and whitelisted process/environment overrides inspected.
+Frontend=4200, backend=3000, API=http://localhost:3000/; synchronize=false,
+no ignored main port override and no conflicting server listener.
+
+Integrated-tree commands (same selectors as above) ran in the main checkout:
+63/63 backend Jest tests passed in one complete run; 20/20 migration unit tests
+passed; 19/19 frontend Chrome tests passed; backend Nest build passed.
+Angular production build passed: hash 71e4b423084be5c1, 221399 ms, initial bundle
+3.19 MB. Warnings concern CSS/initial budgets, CommonJS and unused imports.
+All checks ran on main executable revision 333d5fb9; only delivery documentation
+changed afterwards, so passing executable evidence was reused.
+No production or development DB command was rerun for this integration.
+
+Worktree cleanup was authorized by the standing post-integration cleanup rule.
+Four ignored local files (backend/.env and three frontend build logs) were copied
+to C:/Users/user/Keepintax/.private-backups/user-plan-pricing-worktree-20261203,
+with individual SHA-256 comparison and a private manifest. Dependencies/build
+caches are disposable; no tracked or untracked work was present. The slow full
+cache-size inventory was stopped to avoid unnecessary recursive filesystem work.
+Worktree removed with `git worktree remove` without force after HEAD 333d5fb9,
+branch codex/user-plan-pricing, clean status, main ancestry and no active server
+were rechecked. Directory absence was confirmed; branch and commits retained.
+Approximate free-space gain: 2.84 GiB (volume free-space delta).
+Private cleanup-result.json records before/after bytes and the verified identities.
+Manual testing of current local main and explicit main-push approval remain pending.
