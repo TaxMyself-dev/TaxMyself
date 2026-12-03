@@ -111,6 +111,8 @@ describe("owner setup state and tenant boundaries", () => {
     await moving;
     expect(component.step()).toBe(1);
   });
+  it("shows reporting cadence only for non-exempt businesses",async()=>{await load();expect(component.needsReporting()).toBeTrue();for(const type of ['EXEMPT','EXEMPT_PARTNERSHIP']){component.state.update(s=>({...s!,businesses:[{number:'biz',name:'עסק',type}]}));expect(component.needsReporting()).toBeFalse();}});
+  it("appends voice transcription to the draft without auto-saving",async()=>{await load();component.form.controls['businessStory'].setValue('טקסט כתוב');const start=spyOn(component.voice,'start').and.callFake(async options=>{options.send('טקסט מוקלט');});await component.startVoice();expect(start).toHaveBeenCalled();expect(component.value('businessStory')).toBe('טקסט כתוב\nטקסט מוקלט');http.expectNone(r=>r.method==='POST');});
   it("requires explicit banking consent before leaving setup", async () => {
     await load();const bank=spyOn(component,'bank').and.resolveTo();
     component.requestBank();expect(component.bankConsentVisible()).toBeTrue();

@@ -1,5 +1,7 @@
 import {
   emptySetup,
+  setupStory,
+  SETUP_STORY_PREFIX,
   setupFacts,
   setupFromFields,
   setupMissing,
@@ -16,6 +18,20 @@ describe('owner setup contract', () => {
     materials: 'yes' as const,
     materialDetails: 'עץ וצבע',
     employees: 'no' as const,
+  });
+  it('stores optional narrative as an auditable business fact without another profile column',()=>{
+    const facts=setupFacts({...emptySetup(),businessStory:'מתקין רשתות אצל לקוחות'},[],[]);
+    expect(facts).toEqual([expect.objectContaining({field:null,scope:'business',value:'מתקין רשתות אצל לקוחות'})]);
+    expect(setupMissing({...emptySetup(),businessStory:'טקסט'})).toHaveLength(5);
+    expect(()=>validateSetup({...emptySetup(),businessStory:'x'.repeat(2001)})).toThrow();
+  });
+  it('reads, corrects and clears only the setup narrative without repeated empty facts',()=>{
+    const old={id:'old',scope_kind:'business',field_key:null,status:'active',statement:SETUP_STORY_PREFIX+'ישן',value_text:'ישן'};
+    expect(setupStory([old])).toBe('ישן');
+    expect(setupFacts({...emptySetup(),businessStory:'חדש'},[],[old])[0]).toEqual(expect.objectContaining({replaces:'old',change:'correction',value:'חדש'}));
+    const cleared=setupFacts(emptySetup(),[],[old])[0];
+    const saved={...old,id:'clear',statement:cleared.statement,value_text:null};
+    expect(setupStory([saved])).toBe('');expect(setupFacts(emptySetup(),[],[saved])).toEqual([]);
   });
   it('requires exactly the five initial questions', () =>
     expect(setupMissing(emptySetup())).toHaveLength(5));

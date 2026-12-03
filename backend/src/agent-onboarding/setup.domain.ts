@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { FactInput } from './onboarding.domain';
 
 export interface SetupAnswers {
+  businessStory?: string;
   activity: string;
   workplace: '' | 'home' | 'office' | 'both';
   vehicle: '' | 'yes' | 'no';
@@ -11,6 +12,7 @@ export interface SetupAnswers {
   employees: '' | 'yes' | 'no';
 }
 export const emptySetup = (): SetupAnswers => ({
+  businessStory: '',
   activity: '',
   workplace: '',
   vehicle: '',
@@ -47,8 +49,10 @@ export function validateSetup(value: unknown): SetupAnswers {
   }))
     if (!allowed.includes(v[key]))
       throw new BadRequestException('בחירה לא תקינה');
+  if (v.businessStory !== undefined && (typeof v.businessStory !== 'string' || v.businessStory.length > 2000)) throw new BadRequestException('תיאור העסק ארוך מדי או אינו תקין');
   return {
     ...v,
+    businessStory: v.businessStory?.trim(),
     activity: v.activity.trim(),
     vehicleUse: v.vehicle === 'yes' ? v.vehicleUse : '',
     materialDetails: v.materials === 'yes' ? v.materialDetails.trim() : '',
@@ -153,12 +157,14 @@ export function setupFacts(
   facts: readonly {
     id: string;
     scope_kind: string;
-    field_key: string;
+    field_key: string | null;
     status: string;
+    statement?: string;
+    value_text?: string | null;
   }[],
 ): FactInput[] {
   const previousValues = setupValues(setupFromFields(fields));
-  return Object.entries(setupValues(answers)).flatMap(([field, value]) => {
+  const structured: FactInput[] = Object.entries(setupValues(answers)).flatMap<FactInput>(([field, value]) => {
     const previous = fields.find((f) => f.key === field);
     // An unprojectable legacy fact must survive saving unrelated form answers.
     // Equivalent legacy labels also remain truthful history, not synthetic corrections.
@@ -188,4 +194,14 @@ export function setupFacts(
       },
     ];
   });
+  if (answers.businessStory === undefined) return structured;
+  const old = facts.find(f=>f.scope_kind==='business' && f.field_key===null && f.status==='active' && f.statement?.startsWith(SETUP_STORY_PREFIX));
+  const text=answers.businessStory.trim();
+  if ((old?.value_text===null?'':old?.statement?.slice(SETUP_STORY_PREFIX.length)||'')===text) return structured;
+  return [...structured,{field:null,scope:'business',statement:SETUP_STORY_PREFIX+(text||'לא נמסר תיאור נוסף'),value:text||null,state:text?'known':'unknown',replaces:old?.id??null,change:old?'correction':'add',effectiveDate:null,precision:'unknown',evidence:SETUP_STORY_PREFIX+(text||'לא נמסר תיאור נוסף')}];
+}
+export const SETUP_STORY_PREFIX='תיאור העסק (אונבורדינג): ';
+export function setupStory(facts:readonly {scope_kind:string;field_key:string|null;status:string;statement:string;value_text?:string|null}[]){
+ const fact=facts.find(f=>f.scope_kind==='business'&&f.field_key===null&&f.status==='active'&&f.statement?.startsWith(SETUP_STORY_PREFIX));
+ return fact?.value_text===null?'':fact?.statement.slice(SETUP_STORY_PREFIX.length)||'';
 }

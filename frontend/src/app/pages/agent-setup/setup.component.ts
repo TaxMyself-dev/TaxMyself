@@ -9,6 +9,8 @@ import {
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
 import { firstValueFrom, Subscription, filter } from "rxjs";
+import { TextareaModule } from 'primeng/textarea';
+import { AgentVoice } from '../dev-agent/agent-voice';
 import { CheckboxModule } from 'primeng/checkbox';
 import { SetupCollectionService } from './setup-collection.service';
 import { DialogModule } from "primeng/dialog";
@@ -28,6 +30,7 @@ import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 interface Answers {
+  businessStory?: string;
   activity: string;
   workplace: string;
   vehicle: string;
@@ -39,7 +42,7 @@ interface Answers {
 interface SetupState {
   syntheticConnections?: boolean;
   businessNumber: string;
-  businesses: { number: string; name: string; type: string }[];
+  businesses: { number: string; name: string; type: string; vatReportingType?: string | null }[];
   ownerName: string;
   spouseName: string;
   version: { person: number; business: number };
@@ -55,6 +58,7 @@ interface SetupState {
   unassigned: number[];
 }
 const empty = (): Answers => ({
+  businessStory: "",
   activity: "",
   workplace: "",
   vehicle: "",
@@ -83,6 +87,7 @@ export function connectionReturnMessage(url: string): string {
   imports: [
     DialogModule,
     CheckboxModule,
+    TextareaModule,
     FormsModule,
     ReactiveFormsModule,
     ButtonComponent,
@@ -100,6 +105,22 @@ export class SetupComponent implements OnDestroy {
   private startup = inject(StartupService);
   private integrations = inject(IntegrationsService);
   private demo = inject(OnboardingDemoConnector);
+  readonly voice = new AgentVoice();
+  readonly reportingForm = new FormGroup({period:new FormControl('',{nonNullable:true})});
+  readonly reportingOptions=[{name:'חודשי',value:'MONTHLY_REPORT'},{name:'דו־חודשי',value:'DUAL_MONTH_REPORT'}];
+  needsReporting(){const type=this.state()?.businesses.find(b=>b.number===this.state()?.businessNumber)?.type;return !!type&&!['EXEMPT','EXEMPT_PARTNERSHIP'].includes(type);}
+  async startVoice(){
+    const owner=this.owner,generation=this.generation,business=this.state()?.businessNumber;
+    if(!owner||this.busy()||this.voice.active)return;
+    await this.voice.start({locale:'he',current:()=>this.valid(owner,generation)&&this.visible()&&this.state()?.businessNumber===business,
+      key:async()=>{
+        const session=await firstValueFrom(this.http.get<{userId:string}>(environment.apiUrl+'api/agent/fn/readAgentSession'));
+        if(!this.valid(owner,generation))throw Error('Identity changed');
+        return firstValueFrom(this.http.post<string>(environment.apiUrl+'api/agent/fn/createAgentChatDictationKey',{userId:session.userId}));
+      },
+      send:text=>{if(this.valid(owner,generation)){const previous=this.value('businessStory');this.form.controls['businessStory'].setValue(previous?previous+'\n'+text:text);}}
+    });
+  }
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
@@ -194,6 +215,7 @@ export class SetupComponent implements OnDestroy {
   private readSerial = 0;
   private dirty = false;
   constructor() {
+    this.subscriptions.add(this.reportingForm.valueChanges.subscribe(()=>{this.dirty=true;}));
     this.reminderPoll = this.zone.runOutsideAngular(() => setInterval(() => {
       if (this.owner && this.allowed() && this.state() && !this.visible() && !this.busy() && !this.dirty)
         void this.zone.run(() => this.load(this.state()?.businessNumber)).catch(() => {});
@@ -228,6 +250,8 @@ export class SetupComponent implements OnDestroy {
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
+    this.voice.cancel();
+    this.reportingForm.reset({period:''},{emitEvent:false});
     this.warning.set(false);
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
@@ -386,7 +410,9 @@ export class SetupComponent implements OnDestroy {
     this.mailStatus.set(mail);
     if (this.dirty) return;
     this.state.set(state);
-    this.form.reset(state.answers, { emitEvent: false });
+    const period=state.businesses.find(b=>b.number===state.businessNumber)?.vatReportingType||'';
+    this.reportingForm.reset({period:['MONTHLY_REPORT','DUAL_MONTH_REPORT'].includes(period)?period:''},{emitEvent:false});
+    this.form.reset({...empty(),...state.answers}, { emitEvent: false });
     this.businessForm.setValue(
       { number: state.businessNumber },
       { emitEvent: false }
@@ -505,6 +531,8 @@ export class SetupComponent implements OnDestroy {
     );
   }
   async saveProfile() {
+    if(this.voice.active) throw new Error('יש לסיים או לבטל את ההקלטה לפני המעבר');
+    if(this.value('businessStory').length>2000) throw new Error('תיאור העסק מוגבל ל־2000 תווים');
     if (!this.dirty || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
@@ -515,6 +543,7 @@ export class SetupComponent implements OnDestroy {
         version: snapshot.version,
         operationId: crypto.randomUUID(),
         answers: this.form.getRawValue(),
+        ...(this.needsReporting() && this.reportingForm.controls.period.value ? {vatReportingType:this.reportingForm.controls.period.value} : {}),
       })
     );
     if (owner && this.valid(owner, generation)) {
@@ -571,6 +600,7 @@ export class SetupComponent implements OnDestroy {
     }
   }
   dismiss() {
+    this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
     this.stopPolling();
@@ -829,6 +859,7 @@ export class SetupComponent implements OnDestroy {
     this.poll = undefined;
   }
   ngOnDestroy() {
+    this.voice.cancel();
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();

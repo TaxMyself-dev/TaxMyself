@@ -1,3 +1,4 @@
+import { VATReportingType } from '../enum';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
@@ -69,9 +70,12 @@ describe('owner setup API', () => {
     const transactions: any = {
       addSourceToBill: jest.fn(async () => ({ id: 7 })),
     };
-    const service = new SetupController(profiles, domain, db, transactions);
+    const businesses={updateBusiness:jest.fn()};
+    const service = new SetupController(profiles, domain, db, transactions, businesses as any);
     return {
       service,
+      scope,
+      businesses,
       profiles,
       db,
       repo,
@@ -154,6 +158,12 @@ describe('owner setup API', () => {
       f.snapshot,
     );
     expect(f.profiles.commit).toHaveBeenCalled();
+  });
+  it('saves reporting cadence through the owned business service and rejects exempt reporting',async()=>{
+    const f=fixture();const body:any={businessNumber:'biz',version:{person:1,business:1},operationId:'c9116442-f74c-44c9-98a4-359c4eb3c243',answers:emptySetup(),vatReportingType:VATReportingType.MONTHLY_REPORT};
+    await f.service.save(req,body);expect(f.businesses.updateBusiness).toHaveBeenCalledWith('owner',{businessNumber:'biz',vatReportingType:VATReportingType.MONTHLY_REPORT});
+    f.businesses.updateBusiness.mockClear();f.scope.directory[0].businessType='EXEMPT';
+    await expect(f.service.save(req,body)).rejects.toThrow();expect(f.businesses.updateBusiness).not.toHaveBeenCalled();
   });
   it('rejects stale form versions without writing facts', async () => {
     const f = fixture();

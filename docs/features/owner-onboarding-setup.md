@@ -75,3 +75,24 @@ owner banking flag and a matching owned source permission/resource pointer.
 A failed transaction pull alone does not make a source inactive. This is saved
 connection state, not a new live provider probe or entitlement bypass. Existing
 historical sources and mappings are preserved.
+
+## Optional business narrative and VAT cadence — 2026-12-03
+
+At the end of the business questions, owners can add up to 2000 characters of
+free business context or dictate through the existing AgentVoice/Soniox path.
+Dictation reads the existing authenticated agent session and obtains the normal
+short-lived dictation key; no new provider/scopes or permanent key in the browser.
+The transcript is appended to the editable draft, never automatically submitted.
+Microphone activity is canceled on owner change, dismissal and component teardown;
+recording must end/cancel before saving or moving between businesses/steps.
+Narrative is optional and uses a dated, replaceable field-null business fact in
+the existing canonical onboarding memory, with a distinct setup-narrative prefix.
+Read/correct/clear preserve history and unrelated narrative. Older clients omitting
+the field preserve it. No new profile column or alternate storage was introduced.
+
+Non-exempt businesses additionally see optional monthly/bimonthly VAT reporting
+cadence, prefilled from their registered Business.vatReportingType. EXEMPT and
+EXEMPT_PARTNERSHIP hide it and server submissions are refused. Saving uses the
+existing owner-scoped BusinessService update path, preserving its open-period
+rebucketing and validation. These two optional additions do not change the five
+mandatory classification questions. No database schema change is required.

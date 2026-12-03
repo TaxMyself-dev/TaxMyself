@@ -340,3 +340,5 @@ p {
 .connected-sources { margin: -8px 0 20px; padding: 0 20px; border-right: 2px solid #d8e6df; }
 .consent-choice {display:flex;align-items:center;gap:10px;}
 @media(max-width:600px){.setup-banner{top:64px;right:12px;width:calc(100vw - 24px)}.setup-reminder{align-items:flex-start;flex-direction:column;gap:10px}}
+
+textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:border-box}

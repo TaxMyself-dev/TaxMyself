@@ -378,3 +378,29 @@ Focused verification for the active-source follow-up:
 - Rebuilt feature backend restarted on 3001; frontend 4201 and backend 3001 both returned HTTP 200. An extra launch attempt encountered occupied ports; only the backend process verified to belong to this worktree's dist/main was restarted. The existing frontend was preserved and finished compiling.
 - `git diff --check` passed. Authenticated visual verification remains pending the existing manual sign-in handoff; no CUA actions were taken while that handoff remained pending.
 No main integration or GitHub push.
+
+### Optional narrative, dictation and reporting cadence — 2026-12-03
+
+Added an optional free-text business story at the end of the question step,
+with the existing AgentVoice implementation and authenticated short-lived
+Soniox dictation-key function. Transcription appends to the editable draft;
+there is no automatic submission, audio persistence or new transcription
+provider. Narrative is limited to 2000 characters and stored through canonical
+field-null business facts, including versioned correction/clearing and history.
+Older clients omitting the new field do not clear existing narrative.
+
+For all non-exempt business types the UI shows monthly/bimonthly VAT reporting,
+prefilled from Business.vatReportingType. EXEMPT and EXEMPT_PARTNERSHIP hide it;
+the server rejects their submissions. Changes go through the existing owned
+BusinessService update and its reporting-period rebucketing. Both additions
+remain optional; five mandatory classification questions remain unchanged.
+No schema changes, database writes, live microphone/provider calls or app-server
+launches were performed for this follow-up. User-managed servers were untouched.
+
+Verification:
+- Backend `npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.domain.spec.ts src/agent-onboarding/setup.controller.spec.ts`: 25 tests / 2 suites passed, exit 0 (66.558s).
+- After adding narrative read/correct/clear regression coverage, affected `npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.domain.spec.ts`: 14 passed, exit 0 (47.059s). This is a focused final-domain rerun, not a second full batch; controller source unchanged.
+- Backend `npm run build` passed exit 0 after correcting the explicit FactInput array type. Initial tests/build failed TypeScript inference before that correction; those failed starts are not counted as passes.
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/*.spec.ts`: 29 passed, exit 0. Includes exempt render with optional story, conditional VAT visibility and mocked dictation appending without auto-save. Initial Chrome launch timed out; runner's own retry connected and passed. A subsequent explanation-only lead-copy update did not alter behavior; full tests were not repeated for wording. Production frontend build not repeated.
+- `git diff --check` passed. Actual microphone permission, audio capture and paid transcription remain manual verification; no bypass or credential script was used.
+No integration into local main or GitHub push.

@@ -1,3 +1,6 @@
+import { BusinessService } from '../business/business.service';
+import { isExemptBusinessType, VATReportingType } from '../enum';
+import { setupStory } from './setup.domain';
 import { ACTIVE_SETUP_SOURCE_SQL } from './source-activity';
 import {
   Body,
@@ -14,6 +17,7 @@ import {
 } from '@nestjs/common';
 import {
   IsIn,
+  IsOptional,
   IsInt,
   IsObject,
   IsString,
@@ -49,6 +53,7 @@ class VersionDto {
   @IsInt() business: number;
 }
 class FormDto {
+  @IsOptional() @IsIn([VATReportingType.MONTHLY_REPORT, VATReportingType.DUAL_MONTH_REPORT]) vatReportingType?: VATReportingType;
   @IsString() @MaxLength(32) businessNumber: string;
   @ValidateNested() @Type(() => VersionDto) version: VersionDto;
   @IsUUID() operationId: string;
@@ -80,6 +85,7 @@ export class SetupController {
     private readonly domain: AgentDomainService,
     private readonly db: DataSource,
     private readonly transactions: TransactionsService,
+    private readonly businesses: BusinessService,
   ) {}
 
   @Get() async read(
@@ -120,6 +126,7 @@ export class SetupController {
         number: b.businessNumber,
         name: b.businessName || b.businessNumber,
         type: b.businessType,
+        vatReportingType: b.vatReportingType ?? null,
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
@@ -127,7 +134,7 @@ export class SetupController {
         process.env.DB_DATABASE === 'keepintax-dev' &&
         Object.values(ONBOARDING_IDENTITIES).some((identity) => identity.email === owner?.email),
       version: snapshot.version,
-      answers,
+      answers: {...answers,businessStory:setupStory(snapshot.facts)},
       missing: setupMissing(answers),
       bills: bills.map((b) => ({
         id: b.id,
@@ -165,6 +172,11 @@ export class SetupController {
       snapshot.version.business !== body.version?.business
     )
       throw new ConflictException('הפרופיל השתנה. יש לרענן לפני שמירה.');
+    if (body.vatReportingType !== undefined) {
+      const business=scope.directory.find(b=>b.businessNumber===scope.business);
+      if (!business?.businessType || isExemptBusinessType(business.businessType)) throw new BadRequestException('תקופת דיווח מע״מ אינה נדרשת לעוסק פטור');
+      await this.businesses.updateBusiness(scope.owner,{businessNumber:scope.business,vatReportingType:body.vatReportingType});
+    }
     const facts = setupFacts(answers, snapshot.fields, snapshot.facts);
     if (facts.length) {
       // Structured form text is the exact submitted answer projection; no model extraction.
