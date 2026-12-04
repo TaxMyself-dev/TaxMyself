@@ -427,3 +427,31 @@ Focused final verification:
 Application servers were not launched or restarted, preserving manual startup.
 No main integration or GitHub push.
 Final backend npm run build passed (exit 0); git diff --check passed. No frontend production build repeated for this focused follow-up.
+
+### Business-understanding phase 1 — 2026-12-04
+
+User approved starting the plan: first define sufficient understanding, write
+application-model instructions and prepare expected-behavior cases before the
+analysis adapter/UI connection. Added docs/features/business-understanding with
+Hebrew definition/experiment plan, model instructions, strict output JSON schema,
+15 synthetic expected-behavior cases, a readable Hebrew catalog and an offline
+fixture/schema validator. This is application prompt/evaluation preparation, not
+a newly installed personal Codex Skill, a second agent or runtime implementation.
+
+Cases cover vague versus sufficiently specific professions, narrative resolving
+a short answer, optional missing detail, true/apparent contradictions, multiple
+activities, deferral, follow-up resolution, prompt injection and exhausted
+clarification budget. Twelve development and three reserved cases; reserved cases
+are review-visible, not a blind holdout or statistical proof. Expected decisions:
+8 ready/no question, 5 clarification-needed, 2 unresolved/no further question.
+The expected labels are authored specifications, not observed model performance.
+
+`node docs/features/business-understanding/validate-cases.cjs` passed exit 0:
+15 unique synthetic cases, exact source quotation references, consistent budgets,
+12/3 split and valid draft-07 output schema (including positive/negative envelope
+examples). It makes zero model/provider/DB calls. Model quality: NOT_EVALUATED.
+`git diff --check` passed. No runtime files, UI, schemas, existing readiness gates
+or classification logic changed; no app server started/restarted, no paid evals,
+no local-main integration and no GitHub push. Existing shared-agent/profile-memory
+architecture remains authoritative for a later analysis adapter. Full builds and
+app suites were not repeated for these specification/fixture artifacts.
