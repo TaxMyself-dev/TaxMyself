@@ -132,3 +132,93 @@ both completed successfully. Production service generation, revision template,
 container image/resources and traffic were identical in before/after snapshots
 (generation 463, revision taxmys16elf-prod-ram2gi-20261204). No main integration,
 push or production service deployment took place.
+
+## Compatible browser runtime experiment — 2026-12-04
+
+Acceptance: Google-only synthetic download fixtures; Chromium sandbox verified
+active, unchanged PDF validation/hash assertions, no customer data or paid AI;
+production service untouched. This is runtime diagnosis, not a release validation.
+
+Temporary image built by Cloud Build d4f666bb-9cec-4e98-98b0-2b3c13a37c06:
+me-west1-docker.pkg.dev/taxmyself-prod/keepintax-pdf/kt-browser-compat
+sha256:1e830c500354a5c96f33f00a017f0c4d06b179cddd8bb9cf1aa75994878337ce.
+The synthetic Dockerfile used node:22.22.3-bookworm-slim (base digest
+e21fc383b50d5347dc7a9f1cae45b8f4e2f0d39f7ade28e4eef7d2934522b752),
+apt chromium/ca-certificates/gosu, and copied only dist/node_modules from the
+unchanged production image digest recorded above. The browser wrapper retained
+the same profile/UID safeguards, using gosu in place of Alpine su-exec.
+Observed Chromium 156.0.8078.114, Node 22.22.3, Puppeteer core 24.17.1.
+Puppeteer's official troubleshooting page warns that Chrome does not support
+Alpine out of the box: https://pptr.dev/troubleshooting. The tested package pair
+is empirical fixture evidence, not a claim that it is the officially supported
+version pairing; dependency/browser alignment and supported security updates
+must be reviewed when preparing a real candidate build.
+
+Job kt-browser-compat-20261204 in me-west1: exact immutable test-image digest,
+1 CPU/2Gi, tasks/parallelism 1, retries 0, timeout 180s. Dedicated temporary service
+account had no project role bindings. No job environment/secrets, VPC or Cloud
+SQL connectors. No Nest startup, database, Gmail, Drive or real source replay.
+Only the synthetic fixture hostname resolved; unrelated background requests were
+rejected by the fixture network adapter. No sandbox-disabling or GPU flags used.
+
+Executed commands from the local diagnostic workspace:
+node cloud-browser-compat.cjs build (gcloud builds submit --async --timeout=900s);
+node cloud-browser-compat.cjs build-status; prepare; node --check
+output/cloud-browser-compat/probe.cjs; create; execute; logs <execution-name>.
+For expanded runs: prepare --all-cases, update, execute, logs <execution-name>.
+Generated TLS fixtures, image recipe, controller and sanitized evidence remain
+in output/cloud-browser-compat and cloud-browser-compat.cjs in the local diagnostic
+workspace; generated keys/evidence were not added to Git.
+
+| Execution suffix | Application behavior in temporary job | Result |
+| --- | --- | --- |
+| wxhfk | Unchanged production downloader; initial five cases | 3/5, exit 1 |
+| nqz75 | Same behavior, byte/hash diagnostics; all cases | 10/12, exit 1 |
+| n44gt | Test-only empty-capture fallback; all cases | 12/12, exit 0 |
+
+All browser launches reported PID and network namespaces and Seccomp-BPF/TSYNC
+active via chrome://sandbox: "You are adequately sandboxed." The Alpine GPU
+abort did not reproduce in these Debian runs. Changing OS/browser together does
+not isolate which package/library change is responsible; no claim is made that
+an OS change alone fixes every historical link failure.
+
+The remaining unchanged-code failures were POST download and two-step POST.
+Diagnostics showed a captured response buffer of zero bytes, versus the valid
+458-byte fixture. Existing downloaded() immediately called checked(captured),
+which correctly rejected the empty buffer but prevented collecting the actual
+download. A temporary-job-only compiled-code experiment changed the single
+condition `if (captured)` to `if (captured?.length)`. Empty captures then fall
+through to the existing download-file handling/wait loop. Nonempty responses,
+PDF parser validation, size limits and exact fixture SHA-256 assertions stayed
+unchanged. No source file in the repository was modified for this experiment.
+
+The final run passed direct, tracking, original/copy choice, embedded PDF, POST,
+blob, two-step, ambiguous-selector fixture, login-required, expired, fake PDF
+and prompt-injection fixtures. All successful downloads exactly matched the
+original PDF; fake PDF remained rejected. Zero destructive requests, zero paid
+model calls (the ambiguous case used a synthetic selector), and no browser crash.
+Cloud Run marked n44gt successful in 24.63 seconds.
+
+Conclusion: a working sandboxed synthetic combination was demonstrated on Google,
+including the separate empty-response handling candidate. This is not yet an
+implemented application fix or a fully built/tested release. A production candidate
+needs proper dependency installation/build on its selected base, the source-level
+empty-response regression test, package/security version alignment, and normal
+backend/image checks. Real supplier URLs and production egress were not tested.
+No Nest build or Jest suite was rerun for this documentation-only repository change.
+
+Cleanup: the temporary job, service account, exact test image/version and generated
+Cloud Build source object were deleted successfully. Before/after production
+service snapshots matched (generation 463, revision taxmys16elf-prod-ram2gi-20261204,
+same image/resources/traffic). Cloud Build/execution logs were retained as evidence.
+No production deployment, main integration or push took place.
+
+Final candidate preparation command was:
+node cloud-browser-compat.cjs prepare --all-cases --empty-capture-fallback
+followed by node --check output/cloud-browser-compat/probe.cjs, update, execute
+and logs kt-browser-compat-20261204-n44gt. Earlier unpatched failed runs above
+are preserved separately and are not described as passing.
+Documentation verification: complete appended diff reviewed; git diff --check
+passed. One root AGENTS.md and no competing root instruction file were found.
+No repository Markdown-link checker was found by filename search; the added
+primary Puppeteer URL was opened successfully. No new relative links were added.
