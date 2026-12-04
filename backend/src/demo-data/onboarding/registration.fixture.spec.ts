@@ -1,0 +1,101 @@
+import { BusinessType, FamilyStatus, UserRole } from 'src/enum';
+import {
+  onboardingRegistration,
+  ONBOARDING_IDENTITIES,
+  selectedBankFixture,
+  waitingOnboardingFixture,
+} from './registration.fixture';
+import { ONBOARDING_EXPECTATIONS } from './expected-outcomes';
+
+describe('isolated onboarding waiting fixtures', () => {
+  const password = 'test-only-not-a-login-password';
+  it.each(['exempt', 'licensed'] as const)(
+    '%s starts with registration only',
+    (key) => {
+      const profile = onboardingRegistration(key, password);
+      expect(profile.role).toEqual([UserRole.REGULAR]);
+      expect(profile.hasOpenBanking).toBe(false);
+      expect(profile.syntheticOpenBanking).toBe(true);
+      expect(profile.allowSelfReset).toBe(false);
+      for (const field of [
+        'bills',
+        'standaloneSources',
+        'transactions',
+        'sourceSyncStates',
+        'documents',
+        'expenses',
+      ])
+        expect(profile[field]).toEqual([]);
+      expect(profile.businesses).toHaveLength(1);
+      expect(profile.businesses[0].businessType).toBe(
+        key === 'exempt' ? BusinessType.EXEMPT : BusinessType.LICENSED,
+      );
+      expect(JSON.stringify(profile)).not.toMatch(
+        /consent|field_states|activity|workplace|vehicleUse/,
+      );
+    },
+  );
+  it('has separate identities, one spouse and no spouse business', () => {
+    const a = onboardingRegistration('exempt', password),
+      b = onboardingRegistration('licensed', password);
+    expect(a.email).not.toBe(b.email);
+    expect(a.user.id).not.toBe(b.user.id);
+    expect(a.spouse).toBeUndefined();
+    expect(b.user.familyStatus).toBe(FamilyStatus.MARRIED);
+    expect(b.spouse.id).not.toBe(b.businesses[0].businessNumber);
+  });
+  it.each(['exempt', 'licensed'] as const)(
+    '%s has stable, unassigned provenance and partial document coverage',
+    (key) => {
+      const fixture = waitingOnboardingFixture(key);
+      expect(fixture).toEqual(waitingOnboardingFixture(key));
+      expect(fixture.sources).toHaveLength(key === 'exempt' ? 2 : 5);
+      expect(fixture.payments).toHaveLength(key === 'exempt' ? 8 : 12);
+      expect(new Set(fixture.payments.map((p) => p.fixtureId)).size).toBe(
+        fixture.payments.length,
+      );
+      for (const payment of fixture.payments) {
+        expect(
+          fixture.sources.some(
+            (s) => s.sourceName === payment.paymentIdentifier,
+          ),
+        ).toBe(true);
+        expect(payment.billKey).toBeUndefined();
+        expect(payment.businessNumberRef).toBe(ONBOARDING_IDENTITIES[key].id);
+        expect(payment.transactionDate).toMatch(/^2026-11-\d\d$/);
+      }
+      expect(fixture.documents.length).toBeGreaterThan(0);
+      expect(fixture.documents.length).toBeLessThan(
+        fixture.payments.filter((p) => p.amount < 0).length,
+      );
+      expect(ONBOARDING_EXPECTATIONS[key]).toHaveLength(
+        fixture.payments.length,
+      );
+    },
+  );
+  it('reveals only selected sources; later additions leave an existing selection stable', () => {
+    const initial = selectedBankFixture('licensed', ['9421']);
+    expect(initial.sources).toHaveLength(1);
+    expect(initial.payments.every((p) => p.paymentIdentifier === '9421')).toBe(
+      true,
+    );
+    selectedBankFixture('licensed', ['99420002']);
+    expect(initial).toEqual(selectedBankFixture('licensed', ['9421']));
+  });
+  it.each([[], ['9421', '9421'], ['9411'], ['unknown']])(
+    'rejects invalid selection %j',
+    (...names) => {
+      expect(() => selectedBankFixture('licensed', names as string[])).toThrow(
+        'INVALID_FIXTURE_SOURCE_SELECTION',
+      );
+    },
+  );
+  it('requires a private password and rejects unknown profile keys', () => {
+    expect(() => onboardingRegistration('exempt', '')).toThrow(
+      'PRIVATE_GENERATED_PASSWORD_REQUIRED',
+    );
+    expect(() => onboardingRegistration('unknown' as any, password)).toThrow(
+      'UNKNOWN_ONBOARDING_DEMO',
+    );
+  });
+});

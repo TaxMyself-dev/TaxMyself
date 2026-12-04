@@ -1,5 +1,11 @@
 # Automatic classification
 
+Owner setup readiness now uses the five structured business answers and their
+conditional details, not future personal tax-planning fields. Unassigned sources
+block activation. Explicit account purpose is context, never a tax-recognition
+decision inferred from an account name. Preserve under-lock source/purpose
+revalidation. See ../../../docs/features/owner-onboarding-setup.md.
+
 See ../../../docs/features/assistant-auto-classification.md for the approved
 behavior, schema gates, API/UI and load limits.
 

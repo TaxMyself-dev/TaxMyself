@@ -16,6 +16,7 @@ import { SettingDocuments } from 'src/documents/settingDocuments.entity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { Delegation, DelegationStatus, DelegationScope } from '../delegation/delegation.entity';
 import { canSelfResetDemoEmail, isDemoEmail } from '../demo-data/profiles';
+import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { BillingService } from '../billing/services/billing.service';
 import { Subscription } from '../billing/entities/subscription.entity';
 import { SubscriptionPlan } from '../billing/entities/subscription-plan.entity';
@@ -685,6 +686,11 @@ export class UsersService {
    */
   async provisionDriveStructure(user: User, additionalShareEmails: string[] = []): Promise<void> {
     if (!user.firebaseId) return;
+    // These two DEV fixtures store synthetic document IDs, never real Drive folders.
+    // Keep normal signup/signin bookkeeping while preventing background provider egress.
+    if (process.env.DB_DATABASE === 'keepintax-dev' &&
+      Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
+        user.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email)) return;
     await withDriveProvisioningLock(this.dataSource, user.firebaseId, async runner => {
       const userRepo = runner.manager.getRepository(User);
       const businessRepo = runner.manager.getRepository(Business);

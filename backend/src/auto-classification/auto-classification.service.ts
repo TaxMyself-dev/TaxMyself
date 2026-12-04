@@ -1,3 +1,5 @@
+import { setupReportingMissing } from '../agent-onboarding/setup.domain';
+import { ACTIVE_SETUP_SOURCE_SQL } from '../agent-onboarding/source-activity';
 import {
   BadRequestException,
   ConflictException,
@@ -85,10 +87,14 @@ export class AutoClassificationService {
     rows.forEach((r) => (r.field_states = decode(r.field_states)));
     const person = rows.find((r) => r.scope_key === ''),
       work = rows.find((r) => r.scope_key === business);
+    const [registration] = await manager.query(
+      'SELECT businessType,vatReportingType FROM business WHERE firebaseId=? AND businessNumber=?' + (lock ? ' FOR UPDATE' : ''),
+      [owner,business],
+    );
     return {
-      missing: automationMissing(person, work),
+      missing: [...automationMissing(person, work),...setupReportingMissing(registration?.businessType,registration?.vatReportingType)],
       version: fingerprint(
-        rows.map((r) => [r.scope_key, r.version, r.field_states]),
+        [rows.map((r) => [r.scope_key, r.version, r.field_states]),registration?.businessType,registration?.vatReportingType],
       ),
       context: { personal: person?.story ?? '', business: work?.story ?? '' },
     };
@@ -109,7 +115,7 @@ export class AutoClassificationService {
         missing: (await this.profile(owner, b.businessNumber)).missing,
       });
     const unlinked = await this.db.query(
-      'SELECT id,sourceName,sourceType,connectionRole FROM source WHERE userId=? AND billId IS NULL ORDER BY id',
+      'SELECT id,sourceName,sourceType,connectionRole FROM source s WHERE s.userId=? AND s.billId IS NULL AND ' + ACTIVE_SETUP_SOURCE_SQL + ' ORDER BY id',
       [owner],
     );
     const bills = await this.db.query(
@@ -146,16 +152,17 @@ export class AutoClassificationService {
         throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
       const businesses = await this.domain.ownerBusinesses(user);
       let ready = false;
-      for (const b of businesses)
-        if (
-          !(await this.profile(user.firebaseId, b.businessNumber)).missing
-            .length
-        )
-          ready = true;
+      for (const b of businesses) {
+        const profile=await this.profile(user.firebaseId,b.businessNumber);
+        if(profile.missing.some(field=>field.key==='vatReportingType')) throw new ConflictException('יש להשלים תקופת דיווח מע״מ לכל עסק שאינו פטור');
+        if(!profile.missing.length) ready=true;
+      }
       if (!ready)
         throw new ConflictException(
           'יש להשלים את שדות החובה בהיכרות לפני הפעלת הסיווג',
         );
+      const unassigned = await this.db.query('SELECT id FROM source s WHERE s.userId=? AND s.billId IS NULL AND ' + ACTIVE_SETUP_SOURCE_SQL + ' LIMIT 1', [user.firebaseId]);
+      if (unassigned.length) throw new ConflictException('יש לשייך את אמצעי התשלום לחשבונות לפני הפעלת הסיווג');
     }
     await this.db.transaction(async (manager) => {
       await manager.getRepository(User).findOne({
@@ -464,10 +471,12 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return 'skip';
     const source = await this.db.query(
-      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=?',
+      'SELECT s.id,s.sourceName,s.sourceType,s.connectionRole,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=?',
       [cache.sourceRecordId, owner, cache.billId, business],
     );
     if (!source.length) return 'skip';
+    const usage = ({ business: 'עסקית', home: 'פרטית', mixed: 'עסקית ופרטית' } as Record<string, string>)[source[0].usageType];
+    profile.context.business += usage ? `\nהמשתמש הגדיר שהפעילות בחשבון הזה היא ${usage}. זהו הקשר לסיווג; מטרת כל רכישה עדיין מחייבת ראיות.` : '\nאופי הפעילות בחשבון לא הוגדר על ידי המשתמש. אין להסיק אותו משם החשבון.';
     await this.db.query(
       `INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES (?,?,?,?,?)`,
       [
@@ -614,11 +623,12 @@ export class AutoClassificationService {
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
           const [linked] = await manager.query(
-            'SELECT s.id FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? FOR UPDATE',
+            'SELECT s.id,b.usageType FROM source s JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL JOIN bill b ON b.id=s.billId AND b.userId=s.userId WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? FOR UPDATE',
             [current.sourceRecordId, owner, current.billId, business],
           );
           if (
             !linked ||
+            (linked.usageType || 'unknown') !== (source[0].usageType || 'unknown') ||
             fingerprint(current) !== fingerprint(cache) ||
             slim ||
             current.confirmed ||
