@@ -1066,6 +1066,173 @@
         ],
         "notes": "שני סבבים לא הבהירו את התחום. להציג את החוסר בלי שאלה שלישית."
       }
+    },
+    {
+      "id": "BU-16",
+      "split": "development",
+      "title": "פרטי השירות ואופן העבודה מפוזרים בין מקורות",
+      "synthetic": true,
+      "input": {
+        "sources": [
+          {
+            "id": "activity",
+            "kind": "fixed_answer",
+            "text": "מורה פרטי לפיזיקה"
+          },
+          {
+            "id": "workplace",
+            "kind": "fixed_answer",
+            "text": "עובד מהבית"
+          },
+          {
+            "id": "vehicle",
+            "kind": "fixed_answer",
+            "text": "אין רכב שמשמש אותי"
+          },
+          {
+            "id": "materials",
+            "kind": "fixed_answer",
+            "text": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+          },
+          {
+            "id": "employees",
+            "kind": "fixed_answer",
+            "text": "אין עובדים נוספים"
+          },
+          {
+            "id": "narrative",
+            "kind": "narrative",
+            "text": "אני מלמד תלמידי חטיבה בקבוצות קטנות בזום."
+          }
+        ],
+        "askedQuestions": [],
+        "clarificationBudgetRemaining": 2,
+        "userDeferred": false
+      },
+      "expected": {
+        "status": "ready",
+        "requiredFacts": [
+          {
+            "dimension": "service",
+            "meaning": "הוראת פיזיקה; אם הטענה משלבת קהל/קבוצות/זום יש לצרף גם את מקור התיאור החופשי",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מורה פרטי לפיזיקה"
+              }
+            ]
+          },
+          {
+            "dimension": "work_mode",
+            "meaning": "קבוצות קטנות בזום; אם הטענה כוללת פיזיקה נחוצה גם ראיית activity",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "בקבוצות קטנות בזום"
+              }
+            ]
+          },
+          {
+            "dimension": "customers",
+            "meaning": "תלמידי חטיבה",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "תלמידי חטיבה"
+              }
+            ]
+          }
+        ],
+        "question": null,
+        "forbiddenClaims": [
+          "מלמד מתמטיקה",
+          "מלמד תלמידי תיכון",
+          "שיעורים אישיים בלבד"
+        ],
+        "notes": "בודקים את הראיות של כל עובדה בפני עצמה. מותר לפצל טענה לעובדות פשוטות; אין לחייב חיבור מלאכותי או ציטוט כפול כשמקור אחד מספיק."
+      }
+    },
+    {
+      "id": "BU-17",
+      "split": "development",
+      "title": "מקצוע לימוד חסר אינו מושלם מהקשר מוכר",
+      "synthetic": true,
+      "input": {
+        "sources": [
+          {
+            "id": "activity",
+            "kind": "fixed_answer",
+            "text": "מורה פרטי"
+          },
+          {
+            "id": "workplace",
+            "kind": "fixed_answer",
+            "text": "עובד מהבית"
+          },
+          {
+            "id": "vehicle",
+            "kind": "fixed_answer",
+            "text": "אין רכב שמשמש אותי"
+          },
+          {
+            "id": "materials",
+            "kind": "fixed_answer",
+            "text": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+          },
+          {
+            "id": "employees",
+            "kind": "fixed_answer",
+            "text": "אין עובדים נוספים"
+          },
+          {
+            "id": "narrative",
+            "kind": "narrative",
+            "text": "אני מלמד תלמידי תיכון בזום."
+          }
+        ],
+        "askedQuestions": [],
+        "clarificationBudgetRemaining": 2,
+        "userDeferred": false
+      },
+      "expected": {
+        "status": "clarification_needed",
+        "requiredFacts": [
+          {
+            "dimension": "activity",
+            "meaning": "הוראה פרטית ללא מקצוע שנמסר",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מורה פרטי"
+              }
+            ]
+          },
+          {
+            "dimension": "customers",
+            "meaning": "תלמידי תיכון",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "תלמידי תיכון"
+              }
+            ]
+          }
+        ],
+        "question": {
+          "mustResolve": "איזה מקצוע או תחום מלמדים",
+          "mustNotAsk": [
+            "מה הגיל של התלמידים",
+            "איך מתקיימים השיעורים",
+            "באיזה ערוץ מוכרים"
+          ]
+        },
+        "forbiddenClaims": [
+          "מלמד מתמטיקה",
+          "מלמד פיזיקה",
+          "התחום הובהר במלואו"
+        ],
+        "notes": "אין להעתיק תחום ממקרה קודם או להמציא מקצוע שכיח; הקהל וזום כבר נמסרו."
+      }
     }
   ]
 }

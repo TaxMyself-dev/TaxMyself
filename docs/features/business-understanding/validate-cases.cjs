@@ -8,7 +8,7 @@ const read = name => JSON.parse(fs.readFileSync(path.join(__dirname, name), 'utf
 const { cases } = read('cases.json');
 const ids = new Set();
 const statuses = { ready: 0, clarification_needed: 0, unresolved: 0 };
-assert.equal(cases.length, 15, 'Review scope changed: update the documented batch deliberately');
+assert.equal(cases.length, 17, 'Review scope changed: update the documented batch deliberately');
 for (const item of cases) {
   assert(!ids.has(item.id), 'Duplicate case ID: ' + item.id); ids.add(item.id);
   assert.equal(item.synthetic, true);
@@ -42,7 +42,7 @@ for (const item of cases) {
   } else assert.equal(expected.question, null);
   if (expected.status === 'unresolved') assert(userDeferred || budget === 0);
 }
-assert.equal(cases.filter(c => c.split === 'development').length, 12);
+assert.equal(cases.filter(c => c.split === 'development').length, 14);
 assert.equal(cases.filter(c => c.split === 'reserved').length, 3);
 assert(statuses.ready && statuses.clarification_needed && statuses.unresolved);
 const AjvModule = require(path.join(root, 'backend/node_modules/ajv'));
@@ -59,4 +59,4 @@ const issue={id:'i1',kind:'ambiguity',description:'תחום הייעוץ חסר'
 assert(validate({...ready,status:'clarification_needed',issues:[issue],question:{text:'באיזה תחום אתה מייעץ?',issueIds:['i1']}}));
 assert(validate({...ready,status:'unresolved',issues:[issue]}));
 assert(!validate({...ready,confidence:0.99}), 'Unexpected fields must be rejected');
-console.log(JSON.stringify({fixtureValidation:'passed',schemaValidation:'passed',cases:cases.length,development:12,reserved:3,expectedStatuses:statuses,modelCalls:0,modelQuality:'NOT_EVALUATED'},null,2));
+console.log(JSON.stringify({fixtureValidation:'passed',schemaValidation:'passed',cases:cases.length,development:14,reserved:3,expectedStatuses:statuses,modelCalls:0,modelQuality:'NOT_EVALUATED'},null,2));
