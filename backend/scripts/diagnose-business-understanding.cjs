@@ -29,12 +29,13 @@ const code = fs.readFileSync(
 );
 const shape = new Ajv({ allErrors: true, strict: false }).compile(schema);
 const args = process.argv.slice(2);
-const custom = args.length === 2 && args[0] === '--cases';
+const reserved = args.length === 2 && args[0] === '--reserved-cases';
+const custom = args.length === 2 && (args[0] === '--cases' || reserved);
 if (
   !custom &&
   (args.length !== 1 || !['--prepare', '--run', '--run-two'].includes(args[0]))
 )
-  throw Error('Use --prepare, --run, --run-two or --cases BU-03,BU-06,BU-07');
+  throw Error('Use --prepare, --run, --run-two, --cases IDs or --reserved-cases IDs');
 const caseIds = custom
   ? args[1].split(',')
   : args[0] === '--run-two'
@@ -48,8 +49,8 @@ if (
   throw Error('ONE_TO_THREE_UNIQUE_CASES_REQUIRED');
 const selected = caseIds.map((id) => {
   const item = dataset.cases.find((c) => c.id === id);
-  if (!item || item.split !== 'development' || item.synthetic !== true)
-    throw Error('SYNTHETIC_DEVELOPMENT_CASE_REQUIRED');
+  if (!item || item.split !== (reserved ? 'reserved' : 'development') || item.synthetic !== true)
+    throw Error(reserved ? 'SYNTHETIC_RESERVED_CASE_REQUIRED' : 'SYNTHETIC_DEVELOPMENT_CASE_REQUIRED');
   validateUnderstandingInput(item.input);
   return item;
 });
@@ -68,6 +69,7 @@ const manifest = {
   schemaHash: understandingHash(schema),
   caseFileHash: understandingHash(dataset),
   caseIds: selected.map((c) => c.id),
+  split: reserved ? 'reserved' : 'development',
   inputHashes: selected.map((c) => understandingHash(c.input)),
   maxOutputTokens: 3500,
 };
