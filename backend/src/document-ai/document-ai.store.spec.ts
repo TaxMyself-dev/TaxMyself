@@ -138,26 +138,252 @@ describe('document queue DB boundaries (mock only)', () => {
   });
 });
 
-describe('provider-specific quota reconciliation and legacy safety',()=>{
- it('excludes Anthropic cache reads but includes cache writes in ITPM',async()=>{
-  const job:any={id:'j',owner:'o',business:'b',provider:'anthropic',capacity_key:profile.key,state:'IN_FLIGHT',lease_token:'lease',reserved_input:1000,reserved_output:100};
-  let capacity:any;
-  const query=jest.fn(async(sql:string,params:any[]=[])=>{
-   if(sql.includes('state_json FROM'))return [{state_json:JSON.stringify({at:1000,requests:59,input:59000,output:5900})}];
-   if(sql.includes('now_ms'))return [{now_ms:1000}];if(sql.startsWith('SELECT *'))return [{...job}];
-   if(sql.startsWith('UPDATE document_ai_capacity'))capacity=JSON.parse(params[0]);return {affectedRows:1};});
-  const store=new DocumentAiStore({transaction:(fn:any)=>fn({query})} as any);
-  await store.saveResult(job,profile,{invoices:[],rawResponse:'saved',usage:{input:100,cacheWrite:200,cacheRead:9000,output:50}},{});
-  expect(capacity.input).toBe(59700);expect(capacity.output).toBe(5950);expect(job.state).toBe('RESULT_SAVED');});
- it('does not refund OpenAI reservations using billed or cached token totals',async()=>{
-  const job:any={id:'j',owner:'o',business:'b',provider:'openai',capacity_key:profile.key,state:'IN_FLIGHT',lease_token:'lease',reserved_input:1000,reserved_output:100};let capacity:any;
-  const query=jest.fn(async(sql:string,params:any[]=[])=>{
-   if(sql.includes('state_json FROM'))return [{state_json:null}];if(sql.includes('now_ms'))return [{now_ms:1000}];if(sql.startsWith('SELECT *'))return [{...job}];
-   if(sql.startsWith('UPDATE document_ai_capacity'))capacity=JSON.parse(params[0]);return {affectedRows:1};});
-  await new DocumentAiStore({transaction:(fn:any)=>fn({query})} as any).saveResult(job,{...profile,provider:'openai',itpm:0,otpm:0},{invoices:[],rawResponse:'saved',usage:{input:100,cacheRead:80,output:10}},{});
-  expect(capacity.input).toBe(0);expect(capacity.output).toBe(0);expect(job.state).toBe('RESULT_SAVED');});
- it('refuses legacy active agent jobs without rewriting or deleting them',async()=>{
-  const query=jest.fn(async(sql:string)=>sql.includes('legacy_count')?[{legacy_count:1}]:sql.includes('state_json FROM')?[{state_json:null}]:sql.includes('now_ms')?[{now_ms:1000}]:[]);
-  await expect(new DocumentAiStore({transaction:(fn:any)=>fn({query})} as any).claimNext(profile)).rejects.toThrow('LEGACY_AGENT_DOCUMENT_JOBS_REQUIRE_REVIEW');
-  expect(query.mock.calls.some(c=>/UPDATE document_processing_jobs|DELETE/.test(c[0]))).toBe(false);});
+describe('provider-specific quota reconciliation and legacy safety', () => {
+  it('excludes Anthropic cache reads but includes cache writes in ITPM', async () => {
+    const job: any = {
+      id: 'j',
+      owner: 'o',
+      business: 'b',
+      provider: 'anthropic',
+      capacity_key: profile.key,
+      state: 'IN_FLIGHT',
+      lease_token: 'lease',
+      reserved_input: 1000,
+      reserved_output: 100,
+    };
+    let capacity: any;
+    const query = jest.fn(async (sql: string, params: any[] = []) => {
+      if (sql.includes('state_json FROM'))
+        return [
+          {
+            state_json: JSON.stringify({
+              at: 1000,
+              requests: 59,
+              input: 59000,
+              output: 5900,
+            }),
+          },
+        ];
+      if (sql.includes('now_ms')) return [{ now_ms: 1000 }];
+      if (sql.startsWith('SELECT *')) return [{ ...job }];
+      if (sql.startsWith('UPDATE document_ai_capacity'))
+        capacity = JSON.parse(params[0]);
+      return { affectedRows: 1 };
+    });
+    const store = new DocumentAiStore({
+      transaction: (fn: any) => fn({ query }),
+    } as any);
+    await store.saveResult(
+      job,
+      profile,
+      {
+        invoices: [],
+        rawResponse: 'saved',
+        usage: { input: 100, cacheWrite: 200, cacheRead: 9000, output: 50 },
+      },
+      {},
+    );
+    expect(capacity.input).toBe(59700);
+    expect(capacity.output).toBe(5950);
+    expect(job.state).toBe('RESULT_SAVED');
+  });
+  it('does not refund OpenAI reservations using billed or cached token totals', async () => {
+    const job: any = {
+      id: 'j',
+      owner: 'o',
+      business: 'b',
+      provider: 'openai',
+      capacity_key: profile.key,
+      state: 'IN_FLIGHT',
+      lease_token: 'lease',
+      reserved_input: 1000,
+      reserved_output: 100,
+    };
+    let capacity: any;
+    const query = jest.fn(async (sql: string, params: any[] = []) => {
+      if (sql.includes('state_json FROM')) return [{ state_json: null }];
+      if (sql.includes('now_ms')) return [{ now_ms: 1000 }];
+      if (sql.startsWith('SELECT *')) return [{ ...job }];
+      if (sql.startsWith('UPDATE document_ai_capacity'))
+        capacity = JSON.parse(params[0]);
+      return { affectedRows: 1 };
+    });
+    await new DocumentAiStore({
+      transaction: (fn: any) => fn({ query }),
+    } as any).saveResult(
+      job,
+      { ...profile, provider: 'openai', itpm: 0, otpm: 0 },
+      {
+        invoices: [],
+        rawResponse: 'saved',
+        usage: { input: 100, cacheRead: 80, output: 10 },
+      },
+      {},
+    );
+    expect(capacity.input).toBe(0);
+    expect(capacity.output).toBe(0);
+    expect(job.state).toBe('RESULT_SAVED');
+  });
+  it('refuses legacy active agent jobs without rewriting or deleting them', async () => {
+    const query = jest.fn(async (sql: string) =>
+      sql.includes('legacy_count')
+        ? [{ legacy_count: 1 }]
+        : sql.includes('state_json FROM')
+        ? [{ state_json: null }]
+        : sql.includes('now_ms')
+        ? [{ now_ms: 1000 }]
+        : [],
+    );
+    await expect(
+      new DocumentAiStore({
+        transaction: (fn: any) => fn({ query }),
+      } as any).claimNext(profile),
+    ).rejects.toThrow('LEGACY_AGENT_DOCUMENT_JOBS_REQUIRE_REVIEW');
+    expect(
+      query.mock.calls.some((c) =>
+        /UPDATE document_processing_jobs|DELETE/.test(c[0]),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('ambiguous result-save commit acknowledgement', () => {
+  function fixture(overrides: any = {}) {
+    const outcome = {
+      invoices: [],
+      rawResponse: 'same answer',
+      usage: { input: 1, output: 2 },
+    };
+    const job: any = {
+      id: 'job',
+      owner: 'owner',
+      business: 'business',
+      state: 'IN_FLIGHT',
+      lease_token: 'lease',
+      attempt_id: 'attempt',
+    };
+    const current: any = {
+      ...job,
+      state: 'RESULT_SAVED',
+      result_json: JSON.stringify({
+        usage: { output: 2, input: 1 },
+        rawResponse: 'same answer',
+        invoices: [],
+      }),
+      ...overrides,
+    };
+    const query = jest.fn(async (sql: string, args: any[]) => {
+      if (sql.startsWith('SELECT *')) {
+        expect(args).toEqual(['job', 'owner', 'business']);
+        return [current];
+      }
+      if (sql.includes('state_json FROM')) return [{ state_json: null }];
+      if (sql.includes('now_ms')) return [{ now_ms: 1000 }];
+      return { affectedRows: 1 };
+    });
+    return {
+      job,
+      current,
+      outcome,
+      query,
+      store: new DocumentAiStore({
+        transaction: (fn: any) => fn({ query }),
+      } as any),
+    };
+  }
+  it('recognizes the exact already-saved attempt without saving or adjusting quota twice', async () => {
+    const t = fixture();
+    await t.store.saveResult(t.job, profile, t.outcome, {});
+    expect(t.job.state).toBe('RESULT_SAVED');
+    expect(t.query.mock.calls.some(([sql]) => sql.startsWith('UPDATE'))).toBe(
+      false,
+    );
+  });
+  it.each([
+    { lease_token: 'new-lease' },
+    { attempt_id: 'new-attempt' },
+    { result_json: { rawResponse: 'different' } },
+    { state: 'COMPLETED' },
+  ])(
+    'does not accept a changed lease/attempt/result/state: %o',
+    async (overrides) => {
+      const t = fixture(overrides);
+      await expect(
+        t.store.saveResult(t.job, profile, t.outcome, {}),
+      ).rejects.toThrow('fence changed');
+      expect(t.job.state).toBe('IN_FLIGHT');
+      expect(t.query.mock.calls.some(([sql]) => sql.startsWith('UPDATE'))).toBe(
+        false,
+      );
+    },
+  );
+});
+
+it('does not quarantine a result already durably saved after repeated lost acknowledgements', async () => {
+  const job: any = {
+    id: 'job',
+    owner: 'owner',
+    business: 'business',
+    state: 'IN_FLIGHT',
+    lease_token: 'lease',
+  };
+  const query = jest.fn(async (sql: string) => {
+    expect(sql).toContain("AND state='IN_FLIGHT'");
+    return { affectedRows: 0 }; // Durable row is RESULT_SAVED, despite the stale in-memory state.
+  });
+  await expect(
+    new DocumentAiStore({ query } as any).patch(job, { state: 'UNKNOWN' }),
+  ).rejects.toThrow('lease changed');
+  expect(job.state).toBe('IN_FLIGHT');
+});
+it('recovers an actual committed save whose acknowledgement was lost without reconciling quota twice', async () => {
+  const outcome = {
+    invoices: [],
+    rawResponse: 'saved',
+    usage: { input: 1, output: 1 },
+  };
+  const job: any = {
+    id: 'j',
+    owner: 'u',
+    business: 'b',
+    state: 'IN_FLIGHT',
+    lease_token: 'l',
+    attempt_id: 'a',
+  };
+  let durable = { ...job };
+  let lostAck = true;
+  const query = jest.fn(async (sql: string, args: any[]) => {
+    if (sql.includes('state_json FROM')) return [{ state_json: null }];
+    if (sql.includes('now_ms')) return [{ now_ms: 1000 }];
+    if (sql.startsWith('SELECT *')) return [{ ...durable }];
+    if (sql.startsWith('UPDATE document_processing_jobs'))
+      durable = { ...durable, state: 'RESULT_SAVED', result_json: args[1] };
+    return { affectedRows: 1 };
+  });
+  const store = new DocumentAiStore({
+    transaction: async (fn: any) => {
+      await fn({ query });
+      if (lostAck) {
+        lostAck = false;
+        throw Error('commit acknowledgement lost');
+      }
+    },
+  } as any);
+  await expect(store.saveResult(job, profile, outcome, {})).rejects.toThrow(
+    'acknowledgement lost',
+  );
+  expect(job.state).toBe('IN_FLIGHT');
+  expect(durable.state).toBe('RESULT_SAVED');
+  await store.saveResult(job, profile, outcome, {});
+  expect(job.state).toBe('RESULT_SAVED');
+  expect(
+    query.mock.calls.filter(([sql]) =>
+      sql.startsWith('UPDATE document_processing_jobs'),
+    ),
+  ).toHaveLength(1);
+  expect(
+    query.mock.calls.filter(([sql]) =>
+      sql.startsWith('UPDATE document_ai_capacity'),
+    ),
+  ).toHaveLength(1);
 });

@@ -64,6 +64,7 @@ export interface AnalysisJob {
   interactive: number;
   context_json: any;
   result_json: any;
+  timings_json?: any;
   completion_json: any;
   lease_token: string | null;
   lease_expires_at: Date | null;
@@ -113,3 +114,11 @@ export class ProviderRejectedError extends Error {
 }
 export const analysisContext = (value: any): Record<string, any> =>
   typeof value === 'string' ? JSON.parse(value) : value || {};
+
+/** A changed lease/attempt must never be overwritten by a save retry. */
+export class AnalysisResultFenceError extends Error {
+  constructor() {
+    super('Analysis result fence changed');
+    this.name = 'AnalysisResultFenceError';
+  }
+}
