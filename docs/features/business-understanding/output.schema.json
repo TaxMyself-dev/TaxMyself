@@ -53,7 +53,8 @@
               "resources",
               "people",
               "sales_channel"
-            ]
+            ],
+            "description": "activity: תחום הפעילות; service: השירות או המוצר; customers: סוג לקוחות; work_mode: אופן מתן השירות כגון זום, פגישה או ביקור בשטח; workplace: מקום עבודה פיזי; resources: רכב, חומרים וציוד; people: עובדים או ספקי משנה שנמסרו; sales_channel: ערוץ מכירה כגון חנות מקוונת או חנות פיזית. פגישת ייעוץ בזום שייכת ל-work_mode ולא ל-sales_channel."
           },
           "value": {
             "type": "string",
