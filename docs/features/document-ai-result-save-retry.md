@@ -12,7 +12,9 @@ If a commit succeeded but its acknowledgement was lost, a repeated save accepts
 only RESULT_SAVED with the same owner/business lookup, lease, nonempty attempt ID
 and exact JSON-equivalent outcome. It adopts the saved state without another
 result write or a second capacity reconciliation. Other states/identities/results
-remain fenced. Completion then uses the existing saved-result lifecycle.
+remain fenced. UNKNOWN updates are conditioned on IN_FLIGHT so an already
+durable result cannot be overwritten by a stale quarantine attempt. Completion
+then uses the existing saved-result lifecycle.
 
 ## Diagnostics
 
