@@ -1,3 +1,4 @@
+import { linkFailure } from './links/link-failure';
 import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
 import { Cron } from '@nestjs/schedule';
@@ -298,7 +299,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               await this.store.finishItem(run,token,item,result.duplicate?'DUPLICATE':'IMPORTED',result.id);
             }catch(error){
               if(error instanceof EmailRuleBlockedError){await this.store.finishItem(run,token,item,'FILTERED');return;}
-              if(error?.metrics)await this.store.linkTelemetry(run,token,item,{...error.metrics,ms:error.ms});
+              await this.store.linkTelemetry(run, token, item, {
+                ...(error?.metrics || {}),
+                ...(Number.isFinite(error?.ms) ? { ms: error.ms } : {}),
+                failure: linkFailure('unknown', error),
+              });
               // Never replay a possibly paid browser/model attempt after a crash or failure.
               await this.store.finishItem(run,token,item,'BLOCKED',error?.intakeWorkId,error instanceof LinkDownloadError?error.code:'LINK_DOWNLOAD_UNAVAILABLE');
             }

@@ -144,3 +144,43 @@ selected run one step per round. Every step reacquires its run lease and selects
 only due source items. No-progress/lease contention/future retries stop the burst.
 Per-step bounds remain one metadata message and two file downloads; browser and
 AI limits are unchanged. No separate download queue was introduced.
+
+## Browser startup failures and cleanup (2026-12-04)
+
+Failures retain a bounded diagnostic under source_metadata_json.linkDownloadMetrics.failure:
+stage, fixed runtime reason, recognized network/system code, recognized browser
+error type, HTTP status when known, and cleanupFailed when applicable. Do not
+persist signed URLs, query tokens, page text, raw exceptions, browser stderr or
+credentials in diagnostics. Existing source URL storage/access controls are unchanged.
+
+A missing executable or browser startup failure becomes LINK_BROWSER_UNAVAILABLE.
+When startup explicitly reports an unsupported sandbox/namespace, this process
+stops launching further browsers until restart. Waiting attempts recheck that state
+after acquiring the slot. Direct HTTPS PDF downloads continue. Unexplained or
+transient startup failures do not permanently disable the browser. No source is
+automatically replayed and no paid selector is called after a startup failure.
+
+Browser close is bounded by a 1.5-second kill fallback. A rejected close also
+attempts termination. Kill failures cannot escape timers. Proxy and temporary
+directory cleanup are attempted independently and the browser slot is always
+released; cleanup failure does not replace the primary classified error.
+Chromium sandbox and public-only DNS-pinned network protections remain enabled.
+
+### Deployment limitation
+
+This change diagnoses and contains browser runtime failures; it does not claim
+to make unsupported Linux namespaces available or repair historical blocked links.
+Historical Adobe/Bezeq/tracking-link sample failures coincide with child-process
+signals. A local Alpine Chromium about:blank startup under an unprivileged user,
+default container isolation and disabled networking failed with Operation not
+permitted while creating namespaces. This reproduces a runtime restriction; it
+does not prove the exact kernel cause of every historical Cloud Run failure.
+
+Before rollout, verify the same sandboxed browser launch in a suitable runtime.
+Google documents full namespace/system-call support in the second-generation
+environment, which is a candidate to validate rather than a proven deployment fix:
+[execution environments](https://docs.cloud.google.com/run/docs/configuring/execution-environments).
+Unspecified Cloud Run configuration can select either generation. No execution
+environment, production service, user document or historical result was changed.
+Never use --no-sandbox as a workaround. If the hosting environment still cannot
+support the browser, use a sandbox-capable runtime as described above.

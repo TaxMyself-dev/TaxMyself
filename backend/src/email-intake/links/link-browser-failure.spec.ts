@@ -1,0 +1,212 @@
+jest.mock('puppeteer-core', () => ({ launch: jest.fn() }));
+jest.mock('../../ai-quota/openai-fetch', () => ({
+  createQuotaFetch: () => global.fetch,
+}));
+import * as puppeteer from 'puppeteer-core';
+import { LinkDownloader } from './link-downloader.service';
+import { linkFailure } from './link-failure';
+
+const launch = puppeteer.launch as jest.Mock;
+function fixture() {
+  launch.mockReset();
+  const close = jest.fn(async () => {});
+  const network: any = {
+    get: jest.fn(async () => ({
+      url: 'https://docs.example.org/view',
+      status: 200,
+      type: 'text/html',
+      bytes: Buffer.from('<html>Invoice viewer</html>'),
+    })),
+    proxy: jest.fn(async () => ({ url: 'http://127.0.0.1:12345', close })),
+  };
+  const selector: any = { choose: jest.fn() };
+  const pdf: any = { inspect: jest.fn(async () => ({ kind: 'readable' })) };
+  const service = new LinkDownloader(network, selector, pdf);
+  (service as any).executable = () => '/fixture/chromium';
+  const context = {
+    assertAllowed: jest.fn(async () => {}),
+    reserveModel: jest.fn(async () => {}),
+  };
+  return { service, network, selector, close, context };
+}
+describe('browser startup isolation and cleanup', () => {
+  it('reports an unsupported sandbox without storing stderr/URLs and skips later browser launches', async () => {
+    const t = fixture();
+    launch.mockRejectedValue(
+      new Error(
+        'Failed to move to new namespace: Operation not permitted https://private/?token=secret',
+      ),
+    );
+    const first = await t.service
+      .download('https://docs.example.org/view', t.context)
+      .catch((e) => e);
+    expect(first.code).toBe('LINK_BROWSER_UNAVAILABLE');
+    expect(first.diagnostic).toMatchObject({
+      stage: 'browser_start',
+      reason: 'SANDBOX_UNSUPPORTED',
+    });
+    expect(JSON.stringify(first)).not.toMatch(/private|secret|namespace/);
+    await expect(
+      t.service.download('https://docs.example.org/next', t.context),
+    ).rejects.toMatchObject({
+      code: 'LINK_BROWSER_UNAVAILABLE',
+      diagnostic: { reason: 'SANDBOX_UNSUPPORTED' },
+    });
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(t.context.reserveModel).not.toHaveBeenCalled();
+    expect((t.service as any).active).toBe(0);
+    const opts = launch.mock.calls[0][0];
+    expect(opts.args.join(' ')).not.toMatch(
+      /--no-sandbox|--disable-setuid-sandbox/,
+    );
+    expect(Object.keys(opts.env)).not.toContain('OPENAI_API_KEY');
+  });
+  it('still permits direct PDF downloads after a sandbox failure', async () => {
+    const t = fixture();
+    launch.mockRejectedValue(Error('No usable sandbox'));
+    await expect(
+      t.service.download('https://docs.example.org/view', t.context),
+    ).rejects.toThrow();
+    t.network.get.mockResolvedValue({
+      url: 'https://docs.example.org/a.pdf',
+      status: 200,
+      type: 'application/pdf',
+      bytes: Buffer.from('%PDF-fixture'),
+    });
+    const result = await t.service.download(
+      'https://docs.example.org/a.pdf',
+      t.context,
+    );
+    expect(result.bytes.toString()).toBe('%PDF-fixture');
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+  it('does not permanently disable the browser after an unexplained transient launch failure', async () => {
+    const t = fixture();
+    launch.mockRejectedValue(
+      Error('temporary launch failure with private credentials'),
+    );
+    for (let i = 0; i < 2; i++)
+      await expect(
+        t.service.download('https://docs.example.org/view', t.context),
+      ).rejects.toMatchObject({
+        code: 'LINK_BROWSER_UNAVAILABLE',
+        diagnostic: { stage: 'browser_start' },
+      });
+    expect(launch).toHaveBeenCalledTimes(2);
+    expect((t.service as any).active).toBe(0);
+  });
+  it('releases the browser slot even when proxy cleanup fails, preserving the original classified failure', async () => {
+    const t = fixture();
+    t.close.mockRejectedValueOnce(Error('private cleanup failure'));
+    launch.mockRejectedValue(Error('No usable sandbox'));
+    await expect(
+      t.service.download('https://docs.example.org/view', t.context),
+    ).rejects.toMatchObject({
+      code: 'LINK_BROWSER_UNAVAILABLE',
+      diagnostic: { reason: 'SANDBOX_UNSUPPORTED', cleanupFailed: true },
+    });
+    expect((t.service as any).active).toBe(0);
+    await expect(
+      t.service.download('https://docs.example.org/next', t.context),
+    ).rejects.toMatchObject({ code: 'LINK_BROWSER_UNAVAILABLE' });
+    expect(launch).toHaveBeenCalledTimes(1);
+  });
+  it('rechecks the unsupported sandbox after a queued attempt acquires the slot', async () => {
+    const t = fixture();
+    launch.mockRejectedValue(Error('No usable sandbox'));
+    const results = await Promise.allSettled([
+      t.service.download('https://docs.example.org/a', t.context),
+      t.service.download('https://docs.example.org/b', t.context),
+    ]);
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect((t.service as any).active).toBe(0);
+  });
+  it('records static HTTP failures without starting a browser or persisting page content', async () => {
+    const t = fixture();
+    t.network.get.mockResolvedValue({
+      url: 'https://docs.example.org/view?token=secret',
+      status: 503,
+      type: 'text/html',
+      bytes: Buffer.from('private body'),
+    });
+    const result = await t.service
+      .download('https://docs.example.org/view', t.context)
+      .catch((e) => e);
+    expect(result.diagnostic).toMatchObject({
+      stage: 'direct_fetch',
+      httpStatus: 503,
+    });
+    expect(JSON.stringify(result)).not.toMatch(/private|secret/);
+    expect(launch).not.toHaveBeenCalled();
+  });
+  it('identifies a missing executable separately from a failed document link', async () => {
+    const t = fixture();
+    (t.service as any).executable = () => undefined;
+    await expect(
+      t.service.download('https://docs.example.org/view', t.context),
+    ).rejects.toMatchObject({
+      code: 'LINK_BROWSER_UNAVAILABLE',
+      diagnostic: { reason: 'EXECUTABLE_MISSING' },
+    });
+    expect((t.service as any).active).toBe(0);
+  });
+  it('kills the child and releases its slot if browser.close rejects', async () => {
+    const t = fixture();
+    const kill = jest.fn();
+    const browser = {
+      createBrowserContext: jest
+        .fn()
+        .mockRejectedValue(Error('context failed')),
+      close: jest.fn().mockRejectedValue(Error('close failed')),
+      process: () => ({ kill }),
+    };
+    launch.mockResolvedValue(browser);
+    await expect(
+      t.service.download('https://docs.example.org/view', t.context),
+    ).rejects.toMatchObject({
+      code: 'LINK_BROWSER_UNAVAILABLE',
+      diagnostic: { cleanupFailed: true },
+    });
+    expect(kill).toHaveBeenCalledWith('SIGKILL');
+    expect((t.service as any).active).toBe(0);
+    expect(t.close).toHaveBeenCalled();
+  });
+  it('bounds a hung browser.close and tolerates a failed kill without leaking the slot', async () => {
+    const t = fixture();
+    const kill = jest.fn(() => {
+      throw Error('kill denied');
+    });
+    launch.mockResolvedValue({
+      createBrowserContext: jest
+        .fn()
+        .mockRejectedValue(Error('context failed')),
+      close: () => new Promise(() => {}),
+      process: () => ({ kill }),
+    });
+    const error = await t.service
+      .download('https://docs.example.org/view', t.context)
+      .catch((e) => e);
+    expect(error.diagnostic.cleanupFailed).toBe(true);
+    expect((t.service as any).active).toBe(0);
+    expect(kill).toHaveBeenCalled();
+  });
+  it('allows only fixed diagnostic fields and known operational codes', () => {
+    const result = linkFailure('secret', {
+      message: 'private body',
+      code: 'ECONNRESET',
+      diagnostic: {
+        stage: 'browser_start',
+        reason: 'secret reason',
+        token: 'private',
+        httpStatus: 503,
+      },
+    });
+    expect(result).toMatchObject({
+      stage: 'browser_start',
+      systemCode: 'ECONNRESET',
+      httpStatus: 503,
+    });
+    expect(JSON.stringify(result)).not.toMatch(/private|secret|token/);
+  });
+});
