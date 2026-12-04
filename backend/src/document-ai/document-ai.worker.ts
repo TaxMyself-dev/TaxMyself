@@ -1,3 +1,5 @@
+import { documentAiFailure } from './document-ai.failure';
+import { AnalysisResultFenceError } from './document-ai.types';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { Optional } from '@nestjs/common';
@@ -324,6 +326,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       return;
     let lostLease = false;
     let providerRequestId: string | undefined;
+    let failureStage = 'provider_call';
+    let providerOutcomeReceived = false;
+    let resultSaveAttempts = 0;
     let pendingHeartbeat: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
       if (!pendingHeartbeat)
@@ -407,6 +412,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
               };
               try {
                 outcome = await provider.analyze(input, job.model);
+                providerOutcomeReceived = true;
                 usage = outcome.usage || usage;
               } finally {
                 await this.costs.settle(owner, {
@@ -438,7 +444,10 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                     : undefined,
                 });
               }
-            } else outcome = await provider.analyze(input, job.model);
+            } else {
+              outcome = await provider.analyze(input, job.model);
+              providerOutcomeReceived = true;
+            }
           } catch (error) {
             if (error instanceof ProviderRejectedError) {
               await this.store.rejectBeforeProcessing(
@@ -460,6 +469,10 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                   error instanceof ProviderUnknownError
                     ? error.requestId
                     : undefined,
+                failureStage,
+                providerOutcomeReceived,
+                resultSaveAttempts,
+                failure: documentAiFailure(error),
               }),
               lease_token: null,
               lease_expires_at: null,
@@ -474,7 +487,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           if (lostLease) throw new Error('Paid outcome lease lost');
           const memory = process.memoryUsage(),
             usedCpu = process.cpuUsage(cpu);
-          await this.store.saveResult(job, profile, outcome, {
+          const saveTimings = {
             ...input.timings,
             preparationMs: aiStart - started,
             aiMs: Date.now() - aiStart,
@@ -482,7 +495,33 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             processRssBytes: memory.rss,
             processHeapBytes: memory.heapUsed,
             processCpuMicrosDuringJob: usedCpu.user + usedCpu.system,
-          });
+          };
+          failureStage = 'save_result';
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            assertDocumentExecution();
+            if (lostLease) throw new AnalysisResultFenceError();
+            resultSaveAttempts = attempt;
+            try {
+              await this.store.saveResult(job, profile, outcome, saveTimings);
+              break;
+            } catch (error) {
+              this.logger.warn(
+                JSON.stringify({
+                  event: 'document_ai_result_save_failed',
+                  jobId: job.id,
+                  attemptId: job.attempt_id,
+                  saveAttempt: attempt,
+                  providerRequestId,
+                  failure: documentAiFailure(error),
+                }),
+              );
+              if (attempt === 3 || error instanceof AnalysisResultFenceError)
+                throw error;
+              await new Promise((resolve) =>
+                setTimeout(resolve, attempt * 100),
+              );
+            }
+          }
         }
       }
       assertDocumentExecution();
@@ -511,7 +550,13 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         await this.store.patch(job, {
           state: 'UNKNOWN',
           error_code: 'AI_UNKNOWN_OUTCOME',
-          timings_json: JSON.stringify({ providerRequestId }),
+          timings_json: JSON.stringify({
+            providerRequestId,
+            failureStage,
+            providerOutcomeReceived,
+            resultSaveAttempts,
+            failure: documentAiFailure(error),
+          }),
           lease_token: null,
           lease_expires_at: null,
         });
@@ -544,6 +589,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         this.logger.warn(
           JSON.stringify({
             event: 'document_ai_unknown',
+            failureStage,
+            providerOutcomeReceived,
+            resultSaveAttempts,
             jobId: job.id,
             attemptId: job.attempt_id,
           }),

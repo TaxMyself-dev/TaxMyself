@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   emailWorkerScope,
   emailAnalysisScope,
@@ -16,6 +17,7 @@ import {
   AnalysisPurpose,
   AnalysisState,
   AnalysisOutcome,
+  AnalysisResultFenceError,
   analysisContext,
 } from './document-ai.types';
 import {
@@ -354,7 +356,8 @@ export class DocumentAiStore {
       const { state } = await this.lockedCapacity(p, m);
       const legacy = await this.query(
         "SELECT COUNT(*) AS legacy_count FROM document_processing_jobs WHERE provider='agent' AND state IN ('UPLOADING','READY','PREPARING','IN_FLIGHT','UNKNOWN')",
-        [], m,
+        [],
+        m,
       );
       if (Number(legacy[0]?.legacy_count))
         throw new Error('LEGACY_AGENT_DOCUMENT_JOBS_REQUIRE_REVIEW');
@@ -509,7 +512,8 @@ export class DocumentAiStore {
     const result = await this.query(
       'UPDATE document_processing_jobs SET ' +
         keys.map((k) => k + '=?').join(',') +
-        ' WHERE id=? AND owner=? AND business=? AND lease_token=?',
+        ' WHERE id=? AND owner=? AND business=? AND lease_token=?' +
+        (values.state === 'UNKNOWN' ? " AND state='IN_FLIGHT'" : ''),
       [
         ...keys.map((k) => values[k]),
         job.id,
@@ -533,11 +537,27 @@ export class DocumentAiStore {
       await this.db.transaction(async (m) => {
         const { state } = await this.lockedCapacity(p, m);
         const current = await this.get(job.id, job.owner, job.business, m);
+        // A commit may have succeeded even if its acknowledgement was lost.
+        // Recognize only this exact attempt/result; do not reconcile capacity twice.
+        if (
+          current.state === 'RESULT_SAVED' &&
+          job.attempt_id &&
+          current.attempt_id === job.attempt_id &&
+          current.lease_token === job.lease_token &&
+          isDeepStrictEqual(
+            analysisContext(current.result_json),
+            JSON.parse(JSON.stringify(outcome)),
+          )
+        ) {
+          Object.assign(job, current);
+          return;
+        }
         if (
           current.lease_token !== job.lease_token ||
+          current.attempt_id !== job.attempt_id ||
           current.state !== 'IN_FLIGHT'
         )
-          throw new Error('Analysis result fence changed');
+          throw new AnalysisResultFenceError();
         const row: any = current;
         if (outcome.usage && p.provider === 'anthropic') {
           // Reconcile reserved tokens, including overestimates and actual overruns. Missing usage earns no refund.

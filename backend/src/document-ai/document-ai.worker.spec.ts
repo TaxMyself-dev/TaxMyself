@@ -1,5 +1,9 @@
 import { DocumentAiWorker } from './document-ai.worker';
-import { AnalysisJob, ProviderRejectedError } from './document-ai.types';
+import {
+  AnalysisJob,
+  ProviderRejectedError,
+  AnalysisResultFenceError,
+} from './document-ai.types';
 import { CapacityProfile } from './document-ai.capacity';
 const profile: CapacityProfile = {
   provider: 'anthropic',
@@ -67,7 +71,10 @@ describe('shared document worker (no real provider)', () => {
   it('eventually drains 300 synthetic jobs without exceeding configured concurrency', async () => {
     const saved = { ...process.env };
     Object.assign(process.env, {
-      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic',
+      DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test',
+      DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0',
+      DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
       DOCUMENT_AI_MAX_CONCURRENCY: '2',
       DOCUMENT_AI_ANTHROPIC_RPM: '60',
       DOCUMENT_AI_ANTHROPIC_ITPM: '60000',
@@ -179,7 +186,10 @@ describe('shared document worker (no real provider)', () => {
   it('fills the entire configured capacity from one business', async () => {
     const saved = { ...process.env };
     Object.assign(process.env, {
-      DOCUMENT_AI_PROVIDER: 'anthropic', DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test', DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0', DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
+      DOCUMENT_AI_PROVIDER: 'anthropic',
+      DOCUMENT_AI_ANTHROPIC_MODEL: 'claude-test',
+      DOCUMENT_AI_ANTHROPIC_HEADROOM_PERCENT: '0',
+      DOCUMENT_AI_ANTHROPIC_LIMIT_GROUP: 'test',
       DOCUMENT_AI_MAX_CONCURRENCY: '2',
       DOCUMENT_AI_ANTHROPIC_RPM: '60',
       DOCUMENT_AI_ANTHROPIC_ITPM: '60000',
@@ -214,13 +224,17 @@ describe('shared document worker (no real provider)', () => {
 });
 
 describe('paid boundary failure injection (mock provider)', () => {
-  it('provider response followed by durable save failure becomes UNKNOWN without replay', async () => {
+  it('retries only saving after a returned response, then completes without another paid call', async () => {
     const t = subject();
     t.store.saveResult.mockRejectedValueOnce(
       Error('DB unavailable after response'),
     );
     await t.worker.run(t.job, profile);
-    expect(t.job.state).toBe('UNKNOWN');
+    expect(t.job.state).toBe('COMPLETED');
+    expect(t.store.saveResult).toHaveBeenCalledTimes(2);
+    expect(t.store.saveResult.mock.calls[0][2]).toBe(
+      t.store.saveResult.mock.calls[1][2],
+    );
     await t.worker.run(t.job, profile);
     expect(t.provider.analyze).toHaveBeenCalledTimes(1);
   });
@@ -307,5 +321,90 @@ describe('OpenAI OCR cost integration', () => {
     );
     expect(t.provider.analyze).toHaveBeenCalledTimes(1);
     expect(t.job.state).toBe('COMPLETED');
+  });
+});
+
+describe('bounded result-save retries without provider replay', () => {
+  it('tries at most three saves and records a post-response failure when all fail', async () => {
+    const t = subject();
+    t.provider.analyze.mockResolvedValue({
+      invoices: [],
+      rawResponse: 'private response',
+      providerRequestId: 'req_test',
+    });
+    t.store.saveResult.mockRejectedValue(
+      Object.assign(new Error('secret SQL body'), {
+        code: 'ER_LOCK_DEADLOCK',
+        sqlState: '40001',
+        errno: 1213,
+      }),
+    );
+    await t.worker.run(t.job, profile);
+    expect(t.store.saveResult).toHaveBeenCalledTimes(3);
+    expect(t.job.state).toBe('UNKNOWN');
+    expect(JSON.parse(t.job.timings_json)).toMatchObject({
+      failureStage: 'save_result',
+      providerOutcomeReceived: true,
+      resultSaveAttempts: 3,
+      providerRequestId: 'req_test',
+      failure: [{ code: 'ER_LOCK_DEADLOCK', sqlState: '40001' }],
+    });
+    expect(t.job.timings_json).not.toMatch(/private|secret|SQL body/);
+    await t.worker.run(t.job, profile);
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+    expect(t.executor.completeQueuedAnalysis).not.toHaveBeenCalled();
+  });
+  it('distinguishes an unknown provider call and never retries that call', async () => {
+    const t = subject();
+    t.provider.analyze.mockRejectedValue(
+      Object.assign(new Error('private body'), { code: 'ECONNRESET' }),
+    );
+    await t.worker.run(t.job, profile);
+    expect(JSON.parse(t.job.timings_json)).toMatchObject({
+      failureStage: 'provider_call',
+      providerOutcomeReceived: false,
+      resultSaveAttempts: 0,
+      failure: [{ code: 'ECONNRESET' }],
+    });
+    expect(t.store.saveResult).not.toHaveBeenCalled();
+    await t.worker.run(t.job, profile);
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+  });
+  it('succeeds on the third save of the very same result and timings', async () => {
+    const t = subject();
+    t.store.saveResult
+      .mockRejectedValueOnce(Error('temporary'))
+      .mockRejectedValueOnce(Error('temporary'));
+    await t.worker.run(t.job, profile);
+    expect(t.job.state).toBe('COMPLETED');
+    expect(t.store.saveResult).toHaveBeenCalledTimes(3);
+    const calls = t.store.saveResult.mock.calls;
+    expect(
+      calls.every((c) => c[2] === calls[0][2] && c[3] === calls[0][3]),
+    ).toBe(true);
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+  });
+  it('does not retry a definite result fence mismatch', async () => {
+    const t = subject();
+    t.store.saveResult.mockRejectedValue(new AnalysisResultFenceError());
+    await t.worker.run(t.job, profile);
+    expect(t.store.saveResult).toHaveBeenCalledTimes(1);
+    expect(t.executor.completeQueuedAnalysis).not.toHaveBeenCalled();
+  });
+  it('stops retrying saves when the request is cancelled', async () => {
+    const t = subject();
+    const { documentExecution } = await import('./document-ai.execution');
+    const controller = new AbortController();
+    t.store.saveResult.mockImplementation(async () => {
+      controller.abort();
+      throw Error('temporary');
+    });
+    await documentExecution.run(controller.signal, () =>
+      t.worker.run(t.job, profile),
+    );
+    expect(t.store.saveResult).toHaveBeenCalledTimes(1);
+    expect(t.provider.analyze).toHaveBeenCalledTimes(1);
+    expect(t.job.state).toBe('UNKNOWN');
+    expect(JSON.parse(t.job.timings_json).providerOutcomeReceived).toBe(true);
   });
 });
