@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   BusinessUnderstandingModel,
+  understandingSupportedFacts,
   UnderstandingInput,
   validateUnderstandingInput,
   validateUnderstandingOutput,
@@ -31,6 +32,7 @@ const result = (): any => ({
       dimension: 'activity',
       value: 'ייעוץ משכנתאות',
       origin: 'explicit',
+      state: 'supported',
       evidence: [{ sourceId: 'activity', quote: 'יועץ משכנתאות' }],
     },
   ],
@@ -41,6 +43,7 @@ const result = (): any => ({
 const issue = () => ({
   id: 'i1',
   kind: 'ambiguity',
+  factIds: [],
   description: 'תחום חסר',
   whyItMatters: 'לא ידוע השירות',
   evidence: [{ sourceId: 'activity', quote: 'יועץ משכנתאות' }],
@@ -174,6 +177,189 @@ describe('experimental business understanding boundary', () => {
     expect(transport.properties.summary.minLength).toBeUndefined();
     expect(schema.properties.summary.minLength).toBe(1);
   });
+  const conflict = () => {
+    const intake: UnderstandingInput = {
+      ...input(),
+      sources: [
+        {
+          id: 'activity',
+          kind: 'fixed_answer',
+          text: 'עיצוב גרפי לעסקים בלבד',
+        },
+        {
+          id: 'narrative',
+          kind: 'narrative',
+          text: 'עובדת רק עם לקוחות פרטיים',
+        },
+        { id: 'workplace', kind: 'fixed_answer', text: 'עובדת מהבית' },
+      ],
+    };
+    const raw: any = {
+      status: 'clarification_needed',
+      summary: 'סוג הלקוחות דורש בירור',
+      facts: [
+        {
+          id: 'business',
+          dimension: 'customers',
+          value: 'עסקים בלבד',
+          origin: 'explicit',
+          state: 'disputed',
+          evidence: [{ sourceId: 'activity', quote: 'עיצוב גרפי לעסקים בלבד' }],
+        },
+        {
+          id: 'private',
+          dimension: 'customers',
+          value: 'לקוחות פרטיים בלבד',
+          origin: 'explicit',
+          state: 'disputed',
+          evidence: [
+            { sourceId: 'narrative', quote: 'עובדת רק עם לקוחות פרטיים' },
+          ],
+        },
+        {
+          id: 'home',
+          dimension: 'workplace',
+          value: 'עובדת מהבית',
+          origin: 'explicit',
+          state: 'supported',
+          evidence: [{ sourceId: 'workplace', quote: 'עובדת מהבית' }],
+        },
+      ],
+      unknowns: [],
+      issues: [
+        {
+          id: 'conflict',
+          kind: 'contradiction',
+          factIds: ['business', 'private'],
+          description: 'הלקוחות סותרים',
+          whyItMatters: 'סוג לקוחות לא ברור',
+          evidence: [
+            { sourceId: 'activity', quote: 'עיצוב גרפי לעסקים בלבד' },
+            { sourceId: 'narrative', quote: 'עובדת רק עם לקוחות פרטיים' },
+          ],
+        },
+      ],
+      question: { text: 'עסקים, פרטיים או שניהם?', issueIds: ['conflict'] },
+    };
+    return { intake, raw };
+  };
+  it('keeps disputed variants but exposes only supported facts', () => {
+    const { intake, raw } = conflict();
+    const checked = validateUnderstandingOutput(raw, intake, shape);
+    expect(checked.facts).toHaveLength(3);
+    expect(understandingSupportedFacts(checked).map((f) => f.id)).toEqual([
+      'home',
+    ]);
+    raw.status = 'unresolved';
+    raw.question = null;
+    expect(
+      understandingSupportedFacts(
+        validateUnderstandingOutput(
+          raw,
+          { ...intake, userDeferred: true },
+          shape,
+        ),
+      ).map((f) => f.id),
+    ).toEqual(['home']);
+  });
+  it.each([
+    [
+      'supported linked variant',
+      (r: any) => {
+        r.facts[0].state = 'supported';
+      },
+      'CONTRADICTION_FACT_NOT_DISPUTED',
+    ],
+    [
+      'unknown fact',
+      (r: any) => {
+        r.issues[0].factIds[0] = 'missing';
+      },
+      'UNKNOWN_ISSUE_FACT',
+    ],
+    [
+      'one variant',
+      (r: any) => {
+        r.issues[0].factIds = ['business'];
+      },
+      'CONTRADICTION_NEEDS_VARIANTS',
+    ],
+    [
+      'orphan disputed fact',
+      (r: any) => {
+        r.facts[2].state = 'disputed';
+      },
+      'ORPHAN_DISPUTED_FACT',
+    ],
+    [
+      'unrelated evidence',
+      (r: any) => {
+        r.issues[0].evidence = [r.facts[2].evidence[0]];
+      },
+      'DISPUTED_FACT_EVIDENCE_NOT_LINKED',
+    ],
+    [
+      'ambiguity links facts',
+      (r: any) => {
+        r.issues[0].kind = 'ambiguity';
+      },
+      'AMBIGUITY_LINKS_FACTS',
+    ],
+  ])('rejects conflict contract error: %s', (_name, mutate, code) => {
+    const { intake, raw } = conflict();
+    (mutate as (r: any) => void)(raw);
+    expect(() => validateUnderstandingOutput(raw, intake, shape)).toThrow(
+      code as string,
+    );
+  });
+  it('retains known materials when vehicle variants are disputed', () => {
+    const { intake, raw } = conflict();
+    intake.sources = [
+      { id: 'vehicle', kind: 'fixed_answer', text: 'יש רכב לעסק' },
+      { id: 'narrative', kind: 'narrative', text: 'אין רכב לעסק' },
+      { id: 'materials', kind: 'fixed_answer', text: 'רוכשת חימר ואריזות' },
+    ];
+    raw.facts = [
+      {
+        id: 'car-yes',
+        dimension: 'resources',
+        value: 'יש רכב לעסק',
+        state: 'disputed',
+        origin: 'explicit',
+        evidence: [{ sourceId: 'vehicle', quote: 'יש רכב לעסק' }],
+      },
+      {
+        id: 'car-no',
+        dimension: 'resources',
+        value: 'אין רכב לעסק',
+        state: 'disputed',
+        origin: 'explicit',
+        evidence: [{ sourceId: 'narrative', quote: 'אין רכב לעסק' }],
+      },
+      {
+        id: 'materials',
+        dimension: 'resources',
+        value: 'רוכשת חימר ואריזות',
+        state: 'supported',
+        origin: 'explicit',
+        evidence: [{ sourceId: 'materials', quote: 'רוכשת חימר ואריזות' }],
+      },
+    ];
+    raw.issues[0].factIds = ['car-yes', 'car-no'];
+    raw.issues[0].evidence = raw.facts.slice(0, 2).flatMap((f) => f.evidence);
+    expect(
+      understandingSupportedFacts(
+        validateUnderstandingOutput(raw, intake, shape),
+      ).map((f) => f.id),
+    ).toEqual(['materials']);
+  });
+  it('rejects historical outputs missing the explicit support state', () => {
+    const raw = result();
+    delete raw.facts[0].state;
+    expect(() => validateUnderstandingOutput(raw, input(), shape)).toThrow(
+      'OUTPUT_SCHEMA_INVALID',
+    );
+  });
   it('sends only instructions and intake input, with no tools or storage', async () => {
     const fetchMock = jest.fn(async (_url: unknown, _init: any) =>
       response(result()),
@@ -242,6 +428,27 @@ describe('experimental business understanding boundary', () => {
     await expect(model.analyze(input(), binding(), binding)).rejects.toThrow(
       'MODEL_INCOMPLETE',
     );
+  });
+  it('reports provider usage even when analysis validation fails, without prompt content', async () => {
+    const report = jest.fn(async () => {});
+    const model = new BusinessUnderstandingModel(
+      { instructions: 'private instructions', schema, validateShape: shape },
+      {
+        fetch: jest.fn(async () => response('invalid output')) as any,
+        model: () => 'test-model',
+        key: () => 'test-key',
+        reportUsage: report,
+      },
+    );
+    await expect(model.analyze(input(), binding(), binding)).rejects.toThrow(
+      'OUTPUT_SCHEMA_INVALID',
+    );
+    expect(report).toHaveBeenCalledWith({
+      usage: { input_tokens: 12, output_tokens: 20, total_tokens: 32 },
+      requestId: 'synthetic-response',
+      model: 'test-model',
+    });
+    expect(JSON.stringify(report.mock.calls)).not.toContain('יועץ משכנתאות');
   });
   it('does not retry HTTP failures', async () => {
     const fetchMock = jest.fn(async () => new Response('{}', { status: 429 }));

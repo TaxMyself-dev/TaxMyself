@@ -1155,7 +1155,7 @@
     {
       "id": "BU-17",
       "split": "development",
-      "title": "מקצוע לימוד חסר אינו מושלם מהקשר מוכר",
+      "title": "מקצוע הוראה לא ידוע אינו מחייב שאלה",
       "synthetic": true,
       "input": {
         "sources": [
@@ -1195,7 +1195,7 @@
         "userDeferred": false
       },
       "expected": {
-        "status": "clarification_needed",
+        "status": "ready",
         "requiredFacts": [
           {
             "dimension": "activity",
@@ -1218,20 +1218,157 @@
             ]
           }
         ],
-        "question": {
-          "mustResolve": "איזה מקצוע או תחום מלמדים",
-          "mustNotAsk": [
-            "מה הגיל של התלמידים",
-            "איך מתקיימים השיעורים",
-            "באיזה ערוץ מוכרים"
-          ]
-        },
+        "question": null,
         "forbiddenClaims": [
           "מלמד מתמטיקה",
           "מלמד פיזיקה",
-          "התחום הובהר במלואו"
+          "מקצוע ההוראה הוא מתמטיקה",
+          "מקצוע ההוראה הוא פיזיקה"
         ],
-        "notes": "אין להעתיק תחום ממקרה קודם או להמציא מקצוע שכיח; הקהל וזום כבר נמסרו."
+        "notes": "עדכון מקצועי לאחר ביקורת המשתמש: בהוראה לתלמידי תיכון בזום מקצוע ההוראה אינו נחוץ לערך הראשוני. להשאיר לא ידוע, לא להמציא ולא לדרוש להשלמת הפרופיל. אין שינוי בציפייה בעקבות נוחות תוצאת המודל."
+      }
+    },
+    {
+      "id": "BU-18",
+      "split": "development",
+      "title": "מדריך ללא סוג פעילות ואופן עבודה",
+      "synthetic": true,
+      "input": {
+        "sources": [
+          {
+            "id": "activity",
+            "kind": "fixed_answer",
+            "text": "מדריך"
+          },
+          {
+            "id": "vehicle",
+            "kind": "fixed_answer",
+            "text": "אין רכב שמשמש אותי"
+          },
+          {
+            "id": "materials",
+            "kind": "fixed_answer",
+            "text": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+          },
+          {
+            "id": "employees",
+            "kind": "fixed_answer",
+            "text": "אין עובדים נוספים"
+          }
+        ],
+        "askedQuestions": [],
+        "clarificationBudgetRemaining": 2,
+        "userDeferred": false
+      },
+      "expected": {
+        "status": "clarification_needed",
+        "requiredFacts": [
+          {
+            "dimension": "activity",
+            "meaning": "הדרכה שהתחום ואופן הביצוע שלה לא הובהרו",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מדריך"
+              }
+            ]
+          }
+        ],
+        "question": {
+          "mustResolve": "באיזה תחום ההדרכה ומה עושים בפועל",
+          "mustNotAsk": [
+            "מה המחזור החודשי",
+            "מספר חדרים בבית"
+          ]
+        },
+        "forbiddenClaims": [
+          "מדריך כושר",
+          "מלמד מתמטיקה",
+          "עובד רק בזום"
+        ],
+        "notes": "דוגמה נגדית להוראה מוגדרת: תחומים שונים משנים אופן עבודה, ציוד וחומרים. לא כל חסר הוא אופציונלי."
+      }
+    },
+    {
+      "id": "BU-19",
+      "split": "development",
+      "title": "הבהרה ממוקדת פותרת סתירה בלי לבטל שירות שנמסר",
+      "synthetic": true,
+      "input": {
+        "sources": [
+          {
+            "id": "activity",
+            "kind": "fixed_answer",
+            "text": "עיצוב גרפי לעסקים בלבד"
+          },
+          {
+            "id": "workplace",
+            "kind": "fixed_answer",
+            "text": "עובד מהבית"
+          },
+          {
+            "id": "vehicle",
+            "kind": "fixed_answer",
+            "text": "אין רכב שמשמש אותי"
+          },
+          {
+            "id": "materials",
+            "kind": "fixed_answer",
+            "text": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+          },
+          {
+            "id": "employees",
+            "kind": "fixed_answer",
+            "text": "אין עובדים נוספים"
+          },
+          {
+            "id": "narrative",
+            "kind": "narrative",
+            "text": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+          },
+          {
+            "id": "clarification",
+            "kind": "clarification",
+            "text": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+          }
+        ],
+        "askedQuestions": [
+          "האם הלקוחות הם עסקים, פרטיים או שניהם?"
+        ],
+        "clarificationBudgetRemaining": 1,
+        "userDeferred": false
+      },
+      "expected": {
+        "status": "ready",
+        "requiredFacts": [
+          {
+            "dimension": "customers",
+            "meaning": "עסקים ולקוחות פרטיים",
+            "evidence": [
+              {
+                "sourceId": "clarification",
+                "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים."
+              }
+            ]
+          },
+          {
+            "dimension": "service",
+            "meaning": "הזמנות לחתונות ללקוחות פרטיים עדיין נמסרו ולא בוטלו",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "לקוחות פרטיים על הזמנות לחתונות"
+              }
+            ]
+          }
+        ],
+        "question": null,
+        "forbiddenClaims": [
+          "עובדת רק עם עסקים",
+          "עובדת רק עם פרטיים",
+          "לא ידוע אם עדיין מעצבת הזמנות לחתונות"
+        ],
+        "notes": "תיקון הבלעדיות אינו מבטל את שאר השירותים שנמסרו. אין צורך בשאלת אישור על כל פרט שלא חזר בתשובת ההמשך."
       }
     }
   ]

@@ -92,6 +92,12 @@ describe("owner setup state and tenant boundaries", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  function completeAnswers(){component.form.patchValue({activity:'יועץ משכנתאות',workplace:'home',vehicle:'no',materials:'no',employees:'no'});}
+  const profile=()=>({status:'ready' as const,summary:'ייעוץ משכנתאות',facts:[],issues:[],question:null});
+  it('analyzes only on explicit action and never saves derived profile facts',async()=>{await load();completeAnswers();http.expectNone(base+'/understanding');const task=component.understand();const req=http.expectOne(base+'/understanding');expect(req.request.body.businessNumber).toBe('biz');expect(req.request.body.answers.activity).toBe('יועץ משכנתאות');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()?.output.summary).toBe('ייעוץ משכנתאות');http.expectNone(base+'/profile');expect(consent).not.toHaveBeenCalled();});
+  it('discards a late analysis when the answers are edited',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');component.form.controls['activity'].setValue('תשובה חדשה');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingBusy()).toBeFalse();});
+  it('clears preview and ignores pending results after an owner switch',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');owner.set(null);fixture.detectChanges();req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingError()).toBe('');});
+  it('uses the signed continuation for an explicit reply',async()=>{await load();completeAnswers();component.understanding.set({output:{...profile(),status:'clarification_needed',question:{text:'איזה שירות?',issueIds:['i']}},continuation:'signed-token'});const task=component.understand('ייעוץ משכנתאות'),req=http.expectOne(base+'/understanding');expect(req.request.body.continuation).toBe('signed-token');expect(req.request.body.answers).toBeUndefined();req.flush({output:profile(),continuation:null});await task;});
   it("opens for an incomplete owner and keeps registration identity outside the form", async () => {
     await load();
     expect(component.visible()).toBeTrue();

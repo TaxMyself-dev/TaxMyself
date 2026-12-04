@@ -1,3 +1,4 @@
+import {UnderstandingPreviewService} from '../agent-onboarding/understanding-preview.service';
 import { OnboardingController, OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import { OnboardingService } from '../agent-onboarding/onboarding.service';
 import { SetupController } from '../agent-onboarding/setup.controller';
@@ -52,6 +53,7 @@ import { AgentHarnessService } from './agent-harness.service';
   controllers: [AgentHarnessController, OnboardingController, AutoClassificationController, SetupController],
   providers: [AutoClassificationService, AutoClassificationModel,
     OnboardingService,
+    UnderstandingPreviewService,
     OnboardingAiGuard,
     AgentAiGuard,
     AgentHarnessService,

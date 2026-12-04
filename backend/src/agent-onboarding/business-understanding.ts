@@ -25,19 +25,21 @@ export interface UnderstandingOutput {
     dimension: string;
     value: string;
     origin: 'explicit' | 'semantic_interpretation';
+    state: 'supported' | 'disputed';
     evidence: Evidence[];
   }[];
   unknowns: string[];
   issues: {
     id: string;
     kind: 'ambiguity' | 'contradiction';
+    factIds: string[];
     description: string;
     whyItMatters: string;
     evidence: Evidence[];
   }[];
   question: null | { text: string; issueIds: string[] };
 }
-interface Evidence {
+export interface Evidence {
   sourceId: string;
   quote: string;
 }
@@ -147,6 +149,35 @@ export function validateUnderstandingOutput(
     issues.add(issue.id);
     evidence(issue.evidence);
   }
+  const byId = new Map(output.facts.map((f) => [f.id, f]));
+  const disputed = new Set<string>();
+  for (const issue of output.issues) {
+    if (new Set(issue.factIds).size !== issue.factIds.length)
+      throw new UnderstandingError('DUPLICATE_ISSUE_FACT', raw);
+    if (issue.kind === 'ambiguity' && issue.factIds.length)
+      throw new UnderstandingError('AMBIGUITY_LINKS_FACTS', raw);
+    if (issue.kind === 'contradiction' && issue.factIds.length < 2)
+      throw new UnderstandingError('CONTRADICTION_NEEDS_VARIANTS', raw);
+    for (const id of issue.factIds) {
+      const fact = byId.get(id);
+      if (!fact) throw new UnderstandingError('UNKNOWN_ISSUE_FACT', raw);
+      if (fact.state !== 'disputed')
+        throw new UnderstandingError('CONTRADICTION_FACT_NOT_DISPUTED', raw);
+      if (
+        !fact.evidence.some((e) =>
+          issue.evidence.some(
+            (i) => i.sourceId === e.sourceId && i.quote.includes(e.quote),
+          ),
+        )
+      )
+        throw new UnderstandingError('DISPUTED_FACT_EVIDENCE_NOT_LINKED', raw);
+      disputed.add(id);
+    }
+  }
+  for (const fact of output.facts) {
+    if (fact.state === 'disputed' && !disputed.has(fact.id))
+      throw new UnderstandingError('ORPHAN_DISPUTED_FACT', raw);
+  }
   if (output.question) {
     if (output.question.issueIds.some((id) => !issues.has(id)))
       throw new UnderstandingError('UNKNOWN_QUESTION_ISSUE', raw);
@@ -163,6 +194,17 @@ export function validateUnderstandingOutput(
       throw new UnderstandingError('REPEATED_QUESTION', raw);
   }
   return output;
+}
+/** Downstream experiment consumers receive only supported, undisputed facts. Not a classification approval. */
+export function understandingSupportedFacts(output: UnderstandingOutput) {
+  const linked = new Set(
+    output.issues
+      .filter((i) => i.kind === 'contradiction')
+      .flatMap((i) => i.factIds),
+  );
+  return output.facts.filter(
+    (f) => f.state === 'supported' && !linked.has(f.id),
+  );
 }
 /** Transport supports the structural shape; the complete schema still runs locally. */
 export function understandingTransportSchema(schema: Record<string, unknown>) {
@@ -197,7 +239,7 @@ export interface UnderstandingContract {
   schema: Record<string, unknown>;
   validateShape: (raw: unknown) => boolean;
 }
-/** Experimental host-invoked analysis only. Not registered as an API, tool or independent agent. */
+/** Shared analysis boundary, invoked by the experimental preview host without write tools. */
 export class BusinessUnderstandingModel {
   constructor(
     private readonly contract: UnderstandingContract,
@@ -206,6 +248,11 @@ export class BusinessUnderstandingModel {
       model?: () => string;
       key?: () => string | undefined;
       maxOutputTokens?: number;
+      reportUsage?: (data: {
+        usage: unknown;
+        requestId?: string;
+        model: string;
+      }) => Promise<void>;
     } = {},
   ) {}
   async analyze(
@@ -292,6 +339,12 @@ export class BusinessUnderstandingModel {
       });
     }
     const body: any = await response.json();
+    if (this.options.reportUsage)
+      await this.options.reportUsage({
+        usage: body.usage,
+        requestId: body.id,
+        model,
+      });
     await live();
     const messages =
       body.output?.filter((item: any) => item.type === 'message') || [];

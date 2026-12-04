@@ -1,3 +1,4 @@
+import {UnderstandingPreviewService,PreviewRequest} from './understanding-preview.service';
 import { BusinessService } from '../business/business.service';
 import { isExemptBusinessType, VATReportingType } from '../enum';
 import { setupStory, setupReportingMissing } from './setup.domain';
@@ -86,7 +87,10 @@ export class SetupController {
     private readonly db: DataSource,
     private readonly transactions: TransactionsService,
     private readonly businesses: BusinessService,
+    private readonly understanding?: UnderstandingPreviewService,
   ) {}
+
+  @Post('understanding') preview(@Req() req: AuthenticatedRequest,@Body() body: PreviewRequest){return this.understanding.preview(identity(req),body);}
 
   @Get() async read(
     @Req() req: AuthenticatedRequest,

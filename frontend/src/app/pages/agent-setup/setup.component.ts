@@ -1,3 +1,4 @@
+import {UnderstandingPreviewComponent,UnderstandingPreview} from './understanding-preview.component';
 import { Component, effect, inject, NgZone, OnDestroy, signal } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import {
@@ -85,6 +86,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    UnderstandingPreviewComponent,
     DialogModule,
     CheckboxModule,
     TextareaModule,
@@ -145,6 +147,22 @@ export class SetupComponent implements OnDestroy {
   readonly busy = signal(false);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
+  readonly understanding=signal<{output:UnderstandingPreview;continuation:string|null}|null>(null);
+  readonly understandingBusy=signal(false);
+  readonly understandingError=signal('');
+  private understandingSerial=0;
+  clearUnderstanding(){++this.understandingSerial;this.understanding.set(null);this.understandingError.set('');}
+  canUnderstand(){return !!this.state()&&!!this.value('activity').trim()&&!!this.value('workplace')&&!!this.value('vehicle')&&(this.value('vehicle')!=='yes'||!!this.value('vehicleUse'))&&!!this.value('materials')&&(this.value('materials')!=='yes'||!!this.value('materialDetails').trim())&&!!this.value('employees')&&!this.voice.active;}
+  async understand(reply?:string){
+    const owner=this.owner,generation=this.generation,snapshot=this.state(),continuation=reply?this.understanding()?.continuation:undefined;
+    if(!owner||!snapshot||this.busy()||this.understandingBusy()||!this.canUnderstand()||(reply&&!continuation))return;
+    const serial=++this.understandingSerial,answers=this.form.getRawValue(),fingerprint=JSON.stringify(answers);
+    this.understandingBusy.set(true);this.understandingError.set('');
+    const current=()=>this.valid(owner,generation)&&serial===this.understandingSerial&&this.visible()&&this.state()?.businessNumber===snapshot.businessNumber&&JSON.stringify(this.state()?.version)===JSON.stringify(snapshot.version)&&JSON.stringify(this.form.getRawValue())===fingerprint;
+    try{const result=await firstValueFrom(this.http.post<{output:UnderstandingPreview;continuation:string|null}>(this.base+'/understanding',{businessNumber:snapshot.businessNumber,version:snapshot.version,...(reply?{continuation,reply}:{answers})}));if(current())this.understanding.set(result);}
+    catch{if(current())this.understandingError.set('לא הצלחנו לבדוק את התיאור כעת. הפרטים נשארו בטופס; אפשר לנסות שוב.');}
+    finally{if(this.valid(owner,generation))this.understandingBusy.set(false);}
+  }
   readonly state = signal<SetupState | null>(null);
   readonly status = signal<AgentStatus | null>(null);
   readonly step = signal(0);
@@ -222,6 +240,7 @@ export class SetupComponent implements OnDestroy {
     }, 30000));
     this.subscriptions.add(
       this.form.valueChanges.subscribe(() => {
+        this.clearUnderstanding();
         this.dirty = true;
       })
     );
@@ -243,6 +262,7 @@ export class SetupComponent implements OnDestroy {
     });
   }
   private changeOwner(owner: string | null) {
+    this.clearUnderstanding();this.understandingBusy.set(false);
     if (this.owner) this.clearReturn();
     this.owner = owner;
     ++this.generation;
@@ -409,6 +429,7 @@ export class SetupComponent implements OnDestroy {
     this.status.set(status);
     this.mailStatus.set(mail);
     if (this.dirty) return;
+    if(this.state()?.businessNumber!==state.businessNumber||JSON.stringify(this.state()?.version)!==JSON.stringify(state.version))this.clearUnderstanding();
     this.state.set(state);
     const period=state.businesses.find(b=>b.number===state.businessNumber)?.vatReportingType||'';
     this.reportingForm.reset({period:['MONTHLY_REPORT','DUAL_MONTH_REPORT'].includes(period)?period:''},{emitEvent:false});
@@ -500,6 +521,7 @@ export class SetupComponent implements OnDestroy {
     }));
   }
   async changeBusiness() {
+    this.clearUnderstanding();
     const requested = this.businessForm.controls.number.value,
       old = this.state()?.businessNumber,
       owner = this.owner,
@@ -547,6 +569,7 @@ export class SetupComponent implements OnDestroy {
       })
     );
     if (owner && this.valid(owner, generation)) {
+      this.clearUnderstanding();
       this.state.set(updated);
       this.status.update((status) =>
         status
@@ -564,6 +587,7 @@ export class SetupComponent implements OnDestroy {
     }
   }
   async move(next: number) {
+    this.clearUnderstanding();
     if (this.busy() || !this.owner) return;
     const owner = this.owner,
       generation = this.generation;
@@ -600,6 +624,7 @@ export class SetupComponent implements OnDestroy {
     }
   }
   dismiss() {
+    this.clearUnderstanding();
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
@@ -859,6 +884,7 @@ export class SetupComponent implements OnDestroy {
     this.poll = undefined;
   }
   ngOnDestroy() {
+    this.clearUnderstanding();
     this.voice.cancel();
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;

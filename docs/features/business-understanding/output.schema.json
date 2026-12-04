@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Business understanding analysis v0.1",
+  "title": "Business understanding analysis v0.2",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -35,7 +35,8 @@
           "dimension",
           "value",
           "origin",
-          "evidence"
+          "evidence",
+          "state"
         ],
         "properties": {
           "id": {
@@ -91,6 +92,14 @@
                 }
               }
             }
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "supported",
+              "disputed"
+            ],
+            "description": "supported: נתמך במקורות ללא סתירה פתוחה; disputed: גרסה מדווחת שבמחלוקת, אסורה לשימוש כעובדה נתמכת."
           }
         }
       }
@@ -115,7 +124,8 @@
           "kind",
           "description",
           "whyItMatters",
-          "evidence"
+          "evidence",
+          "factIds"
         ],
         "properties": {
           "id": {
@@ -163,6 +173,17 @@
                 }
               }
             }
+          },
+          "factIds": {
+            "type": "array",
+            "maxItems": 24,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "description": "בסתירה: מזהי כל הגרסאות שבמחלוקת, לפחות שניים, וכל העובדות המקושרות disputed. בעמימות: מערך ריק."
           }
         }
       }
