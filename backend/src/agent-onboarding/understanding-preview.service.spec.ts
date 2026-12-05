@@ -77,6 +77,12 @@ function fixture(costs?: any) {
   return { service, profiles, domain, analyze, snapshot };
 }
 describe('owner-bound understanding preview', () => {
+  it('passes custom answers verbatim to the analyzer without inventing a workplace', async () => {
+    const f=fixture();
+    await f.service.preview(owner(), {...body(),answers:{...body().answers,workplace:'other',workplaceOther:'מהבית ובשטח, אין משרד שכור'}});
+    expect(f.analyze.mock.calls[0][0].sources).toContainEqual({id:'workplace',kind:'fixed_answer',text:'אחר: מהבית ובשטח, אין משרד שכור'});
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+  });
   it('does not write canonical facts and maps structured answers plus narrative', async () => {
     const f = fixture();
     const result = await f.service.preview(owner(), body());

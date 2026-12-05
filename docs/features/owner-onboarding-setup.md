@@ -107,3 +107,11 @@ The classification profile also reads the registration through its manager, lock
 it during final revalidation, and includes business type/cadence in its fingerprint.
 Exempt businesses and exempt partnerships do not require it. Partial setup can
 still be saved; free narrative and voice remain optional. No schema change.
+
+## Custom answers for fixed business questions — 2026-12-05
+
+Workplace, vehicle availability, primary vehicle use, materials purchasing and employees each offer an Other choice, opening a shared app-input-text control. Activity, material details and the optional narrative already accept free text. Registration identity and mandatory monthly/bimonthly reporting cadence retain their existing contracts.
+
+Selected Other answers require nonblank details before understanding preview or automatic-classification readiness; partial profile saves remain allowed. Detail inputs are validated as strings up to 1500 characters server-side. Inactive detail drafts are ignored when a preset is selected; vehicle-use detail is inactive unless a vehicle is explicitly selected Yes.
+
+The existing canonical text fields store the exact trimmed custom text with an Other prefix. Projection restores both choice and text for edits; corrections/history use the existing memory/version path. Preview sources use the same canonical projection so a workplace description such as home/client sites is not coerced to the preset office choice. No schema, model prompt, classification policy, account assignment or provider-connection changes.

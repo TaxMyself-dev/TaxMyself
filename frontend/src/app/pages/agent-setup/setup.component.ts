@@ -31,6 +31,12 @@ import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 interface Answers {
+  workplaceOther?: string;
+  vehicleOther?: string;
+  vehicleUseOther?: string;
+  materialsOther?: string;
+  employeesOther?: string;
+
   businessStory?: string;
   activity: string;
   workplace: string;
@@ -62,11 +68,16 @@ const empty = (): Answers => ({
   businessStory: "",
   activity: "",
   workplace: "",
+  workplaceOther: "",
   vehicle: "",
+  vehicleOther: "",
   vehicleUse: "",
+  vehicleUseOther: "",
   materials: "",
+  materialsOther: "",
   materialDetails: "",
   employees: "",
+  employeesOther: "",
 });
 const RETURN_KEY = "keepintax.setup.return";
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
@@ -152,7 +163,8 @@ export class SetupComponent implements OnDestroy {
   readonly understandingError=signal('');
   private understandingSerial=0;
   clearUnderstanding(){++this.understandingSerial;this.understanding.set(null);this.understandingError.set('');}
-  canUnderstand(){return !!this.state()&&!!this.value('activity').trim()&&!!this.value('workplace')&&!!this.value('vehicle')&&(this.value('vehicle')!=='yes'||!!this.value('vehicleUse'))&&!!this.value('materials')&&(this.value('materials')!=='yes'||!!this.value('materialDetails').trim())&&!!this.value('employees')&&!this.voice.active;}
+  otherAnswersComplete(){return ['workplace','vehicle','vehicleUse','materials','employees'].every(key => (key === 'vehicleUse' && this.value('vehicle') !== 'yes') || this.value(key) !== 'other' || !!this.value(key+'Other').trim());}
+  canUnderstand(){return this.otherAnswersComplete()&&!!this.state()&&!!this.value('activity').trim()&&!!this.value('workplace')&&!!this.value('vehicle')&&(this.value('vehicle')!=='yes'||!!this.value('vehicleUse'))&&!!this.value('materials')&&(this.value('materials')!=='yes'||!!this.value('materialDetails').trim())&&!!this.value('employees')&&!this.voice.active;}
   async understand(reply?:string){
     const owner=this.owner,generation=this.generation,snapshot=this.state(),continuation=reply?this.understanding()?.continuation:undefined;
     if(!owner||!snapshot||this.busy()||this.understandingBusy()||!this.canUnderstand()||(reply&&!continuation))return;
@@ -177,16 +189,19 @@ export class SetupComponent implements OnDestroy {
   readonly yesNo = [
     { value: "yes", text: "כן" },
     { value: "no", text: "לא" },
+    { value: "other", text: "אחר" },
   ];
   readonly places = [
     { value: "home", text: "מהבית" },
     { value: "office", text: "ממשרד" },
     { value: "both", text: "גם וגם" },
+    { value: "other", text: "אחר" },
   ];
   readonly uses = [
     { value: "business", text: "בעיקר לעסק" },
     { value: "private", text: "בעיקר פרטי" },
     { value: "mixed", text: "עסקי ופרטי" },
+    { value: "other", text: "אחר" },
   ];
   readonly form = new FormGroup(
     Object.fromEntries(

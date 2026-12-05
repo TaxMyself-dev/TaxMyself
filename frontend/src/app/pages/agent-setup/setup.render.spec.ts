@@ -106,6 +106,19 @@ describe("owner setup actual modal composition", () => {
     expect(bounds.width).toBeGreaterThan(300);
     expect(bounds.left).toBeGreaterThanOrEqual(0);
     expect(bounds.right).toBeLessThanOrEqual(window.innerWidth + 1);
+    const component=fixture.componentInstance;
+    for(const key of ['workplace','vehicle','vehicleUse','materials','employees']) {
+      if(key==='vehicleUse') component.choose('vehicle','yes');
+      component.choose(key,'other');
+      fixture.detectChanges();
+      const input=modal.querySelector(`app-input-text[controlName="${key}Other"] input`) as HTMLInputElement;
+      expect(input).withContext(key+' must open a free answer').toBeTruthy();
+      input.value='תשובה מותאמת '+key;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      expect(component.value(key+'Other')).toBe(input.value);
+    }
+    component.choose('workplace','home');fixture.detectChanges();
+    expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
     http.verify();
   });
 });

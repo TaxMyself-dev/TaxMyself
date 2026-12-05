@@ -94,6 +94,16 @@ describe("owner setup state and tenant boundaries", () => {
   }
   function completeAnswers(){component.form.patchValue({activity:'יועץ משכנתאות',workplace:'home',vehicle:'no',materials:'no',employees:'no'});}
   const profile=()=>({status:'ready' as const,summary:'ייעוץ משכנתאות',facts:[],issues:[],question:null});
+  it('requires custom details before analysis, and ignores inactive vehicle-use drafts', async () => {
+    await load();
+    component.form.patchValue({activity:'ייעוץ בטיחות',workplace:'other',workplaceOther:'',vehicle:'no',materials:'no',employees:'no'});
+    expect(component.canUnderstand()).toBeFalse();
+    component.form.patchValue({workplaceOther:'בבית ובשטח',vehicleUse:'other',vehicleUseOther:''});
+    expect(component.canUnderstand()).toBeTrue();
+    component.choose('vehicle','yes');expect(component.canUnderstand()).toBeFalse();
+    component.form.controls['vehicleUseOther'].setValue('בין אתרי לקוחות');
+    expect(component.canUnderstand()).toBeTrue();
+  });
   it('analyzes only on explicit action and never saves derived profile facts',async()=>{await load();completeAnswers();http.expectNone(base+'/understanding');const task=component.understand();const req=http.expectOne(base+'/understanding');expect(req.request.body.businessNumber).toBe('biz');expect(req.request.body.answers.activity).toBe('יועץ משכנתאות');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()?.output.summary).toBe('ייעוץ משכנתאות');http.expectNone(base+'/profile');expect(consent).not.toHaveBeenCalled();});
   it('discards a late analysis when the answers are edited',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');component.form.controls['activity'].setValue('תשובה חדשה');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingBusy()).toBeFalse();});
   it('clears preview and ignores pending results after an owner switch',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');owner.set(null);fixture.detectChanges();req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingError()).toBe('');});

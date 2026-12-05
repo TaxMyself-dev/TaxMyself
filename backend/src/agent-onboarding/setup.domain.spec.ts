@@ -20,6 +20,38 @@ describe('owner setup contract', () => {
     materialDetails: 'עץ וצבע',
     employees: 'no' as const,
   });
+  it('round trips free answers without turning client sites into an office', () => {
+    const answers = validateSetup({...complete(), workplace:'other', workplaceOther:'  מהבית ובאתרי לקוחות  ', vehicle:'other', vehicleOther:'רכב שכור לפי צורך', materials:'other', materialsOther:'הלקוח מספק את הציוד', employees:'other', employeesOther:'קבלני משנה בלבד'});
+    expect(setupMissing(answers)).toEqual([]);
+    const values = setupValues(answers);
+    expect(values.workplace).toBe('אחר: מהבית ובאתרי לקוחות');
+    expect(values.employees).toBe('אחר: קבלני משנה בלבד');
+    const fields = Object.entries(values).map(([key,value])=>({key,value,state:'known'}));
+    expect(setupFromFields(fields)).toEqual(answers);
+    expect(setupFacts(answers, fields, [])).toEqual([]);
+  });
+  it('requires nonblank detail for each selected other answer', () => {
+    for (const key of ['workplace','vehicle','vehicleUse','materials','employees'] as const) {
+      const answers = validateSetup({...complete(), [key]:'other', [key+'Other']:'  '});
+      expect(setupMissing(answers).map(x=>x.key)).toContain(key+'Other');
+    }
+  });
+  it('preserves a custom vehicle use and ignores hidden drafts after changing choices', () => {
+    const answers=validateSetup({...complete(),vehicleUse:'other',vehicleUseOther:'שליחויות בלבד ובסופי שבוע פרטי'});
+    const fields=Object.entries(setupValues(answers)).map(([key,value])=>({key,value,state:'known'}));
+    expect(setupFromFields(fields)).toEqual(answers);
+    const changed=validateSetup({...answers,vehicle:'no',workplaceOther:'מידע ישן',employeesOther:'מידע ישן'});
+    expect(changed.vehicleUseOther).toBe('');
+    expect(changed.workplaceOther).toBe('');
+    expect(changed.employeesOther).toBe('');
+    expect(setupValues(changed).vehicle).toBe('אין רכב');
+  });
+  it('rejects invalid or oversized free answers while accepting older clients', () => {
+    expect(()=>validateSetup({...complete(),workplaceOther:5})).toThrow();
+    expect(()=>validateSetup({...complete(),employeesOther:'x'.repeat(1501)})).toThrow();
+    const old={...complete()}; delete old.workplaceOther; delete old.vehicleOther; delete old.vehicleUseOther; delete old.materialsOther; delete old.employeesOther;
+    expect(setupMissing(validateSetup(old))).toEqual([]);
+  });
   it('stores optional narrative as an auditable business fact without another profile column',()=>{
     const facts=setupFacts({...emptySetup(),businessStory:'מתקין רשתות אצל לקוחות'},[],[]);
     expect(facts).toEqual([expect.objectContaining({field:null,scope:'business',value:'מתקין רשתות אצל לקוחות'})]);
