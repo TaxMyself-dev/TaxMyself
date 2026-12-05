@@ -115,3 +115,7 @@ Workplace, vehicle availability, primary vehicle use, materials purchasing and e
 Selected Other answers require nonblank details before understanding preview or automatic-classification readiness; partial profile saves remain allowed. Detail inputs are validated as strings up to 1500 characters server-side. Inactive detail drafts are ignored when a preset is selected; vehicle-use detail is inactive unless a vehicle is explicitly selected Yes.
 
 The existing canonical text fields store the exact trimmed custom text with an Other prefix. Projection restores both choice and text for edits; corrections/history use the existing memory/version path. Preview sources use the same canonical projection so a workplace description such as home/client sites is not coerced to the preset office choice. No schema, model prompt, classification policy, account assignment or provider-connection changes.
+
+## AI-only onboarding host — 2026-12-05
+
+The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.

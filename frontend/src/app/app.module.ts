@@ -1,5 +1,5 @@
 import { BankingToastContentComponent } from './components/open-banking-management/banking-toast-content.component';
-import { SetupComponent } from './pages/agent-setup/setup.component';
+import { SetupHostComponent } from './pages/agent-setup/setup-host.component';
 import { NgModule } from '@angular/core';
 import { BrowserModule } from '@angular/platform-browser';
 import { RouteReuseStrategy } from '@angular/router';
@@ -65,7 +65,7 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
     UpgradeRequiredDialogComponent,
     PwaBannersComponent,
     BankingToastContentComponent,
-    SetupComponent,
+    SetupHostComponent,
 ],
   providers: [
     providePrimeNG({theme: {preset: Aura}}),
