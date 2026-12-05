@@ -94,6 +94,16 @@ describe("owner setup state and tenant boundaries", () => {
   }
   function completeAnswers(){component.form.patchValue({activity:'יועץ משכנתאות',workplace:'home',vehicle:'no',materials:'no',employees:'no'});}
   const profile=()=>({status:'ready' as const,summary:'ייעוץ משכנתאות',facts:[],issues:[],question:null});
+  it('does not auto-open over the classification experiment and routes only saved demo state to it',async()=>{
+    await load();
+    const router=TestBed.inject(Router),navigate=spyOn(router,'navigate').and.resolveTo(true);
+    component.openClassificationPreview();expect(navigate).not.toHaveBeenCalled();
+    component.state.update(s=>({...s!,syntheticConnections:true}));component.openClassificationPreview();
+    expect(navigate).toHaveBeenCalledWith(['/agent/classification-preview'],{queryParams:{businessNumber:'biz'}});
+    Object.defineProperty(router,'url',{value:'/agent/classification-preview',configurable:true});
+    (component as any).prompted=false;component.visible.set(false);await component.maybeOpen();
+    http.expectNone(base);expect(component.visible()).toBeFalse();
+  });
   it('requires custom details before analysis, and ignores inactive vehicle-use drafts', async () => {
     await load();
     component.form.patchValue({activity:'ייעוץ בטיחות',workplace:'other',workplaceOther:'',vehicle:'no',materials:'no',employees:'no'});

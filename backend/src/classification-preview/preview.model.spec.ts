@@ -1,0 +1,93 @@
+import { PurposePreviewModel } from './preview.model';
+import { createQuotaFetch } from '../ai-quota/openai-fetch';
+jest.mock('../ai-quota/openai-fetch', () => ({ createQuotaFetch: jest.fn() }));
+jest.mock('../agent-harness/agent-model.config', () => ({
+  getAgentModelId: () => 'test-model',
+}));
+const input = {
+  sources: [
+    { id: 'profile:activity', text: 'עריכה לשונית' },
+    { id: 'transaction', text: 'מנוי תוכנת עריכה' },
+  ],
+  amount: -118,
+  currency: 'ILS',
+};
+const decision = () => ({
+  purpose: 'business',
+  reason: 'תוכנה לפעילות העריכה',
+  question: null,
+  missingInformation: [],
+  evidence: [
+    { sourceId: 'profile:activity', quote: 'עריכה לשונית' },
+    { sourceId: 'transaction', quote: 'מנוי תוכנת עריכה' },
+  ],
+});
+const response = (d: any = decision()) => ({
+  ok: true,
+  json: async () => ({
+    status: 'completed',
+    output: [
+      {
+        type: 'message',
+        status: 'completed',
+        content: [{ type: 'output_text', text: JSON.stringify(d) }],
+      },
+    ],
+  }),
+});
+describe('purpose preview shared model transport', () => {
+  const oldCap = process.env.AGENT_MAX_OUTPUT_TOKENS,
+    oldKey = process.env.OPENAI_API_KEY;
+  beforeEach(() => {
+    process.env.AGENT_MAX_OUTPUT_TOKENS = '1800';
+    process.env.OPENAI_API_KEY = 'synthetic-test-key';
+    jest.clearAllMocks();
+  });
+  afterEach(() => {
+    if (oldCap === undefined) delete process.env.AGENT_MAX_OUTPUT_TOKENS;
+    else process.env.AGENT_MAX_OUTPUT_TOKENS = oldCap;
+    if (oldKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = oldKey;
+  });
+  it('uses shared quota, guarded context checks, strict output and store:false', async () => {
+    const fetch = jest.fn(async (..._args: any[]) => response());
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const live = jest.fn(async () => {});
+    const result = await new PurposePreviewModel().decide(input, live);
+    expect(result.purpose).toBe('business');
+    expect(createQuotaFetch).toHaveBeenCalledWith('interactive', {
+      beforeSend: live,
+    });
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.store).toBe(false);
+    expect(body.max_output_tokens).toBe(1800);
+    expect(body.text.format.strict).toBe(true);
+    expect(live).toHaveBeenCalledTimes(2);
+  });
+  it('does not retry a failed provider request or accept invented supporting quotes', async () => {
+    const fetch = jest.fn(async () => ({ ok: false }));
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    await expect(
+      new PurposePreviewModel().decide(input, async () => {}),
+    ).rejects.toThrow('UNAVAILABLE');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    (createQuotaFetch as jest.Mock).mockReturnValue(async () =>
+      response({
+        ...decision(),
+        evidence: [{ sourceId: 'transaction', quote: 'הוצאה עסקית בוודאות' }],
+      }),
+    );
+    await expect(
+      new PurposePreviewModel().decide(input, async () => {}),
+    ).rejects.toThrow('UNGROUNDED');
+  });
+  it('does not use incomplete output as a proposed classification', async () => {
+    (createQuotaFetch as jest.Mock).mockReturnValue(async () => ({
+      ok: true,
+      json: async () => ({ status: 'incomplete', output: [] }),
+    }));
+    await expect(
+      new PurposePreviewModel().decide(input, async () => {}),
+    ).rejects.toThrow('INCOMPLETE');
+  });
+});

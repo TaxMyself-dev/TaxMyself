@@ -47,6 +47,7 @@
         <p class="muted">לא נסיק מהשם של החשבון אם הוא עסקי או פרטי. אתה מגדיר את אופי הפעילות. חשבון משולב דורש הבחנה לפי ההקשר של כל הוצאה.</p>
       }
       @case (3) {
+        @if (data.syntheticConnections) {<div class="notice"><strong>ניסוי סיווג לדמו — ללא שמירת סיווגים</strong><p>אפשר לבדוק את התנועות לפי הסיפור והפרופיל, בלי להפעיל את האוטומציה.</p><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="openClassificationPreview()" /></div>}
         <h1>בודקים את הבסיס ומתחילים</h1><div class="notice">בסיום נחיל את ההגדרות ונתחיל למשוך תנועות ומסמכים מהמקורות המחוברים. ההתקדמות והתוצאה יוצגו במערכת; אפשר להמשיך לעבוד בזמן האיסוף.</div>@if (mailStatus(); as mail) {@if (connectedMailboxes().length) {<p class="muted">טווח איסוף המסמכים: {{mail.minFromDate}} — {{mail.maxToDate}}.</p>}}<p class="lead">העוזר יסווג לפי פרופיל העסק ושיוך אמצעי התשלום שלך.</p>
         <div class="summary-row"><strong>פרופיל העסק</strong><span>{{data.missing.length?'נדרשת השלמה':'כל שאלות החובה הושלמו'}}</span></div>
         @for (business of status()?.businesses || []; track business.number) {@if (business.number!==data.businessNumber && business.missing.length) {<div class="notice warning">נשאר להשלים פרטים גם עבור {{business.name}}. אפשר לעבור אליו בבחירת העסק בראש הטופס.</div>}}

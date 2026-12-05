@@ -1,0 +1,260 @@
+'use strict';
+// DEV-only diagnostic: no server bootstrap, no seeding, no classification/profile writes.
+const fs = require('fs'),
+  path = require('path'),
+  crypto = require('crypto');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
+require('ts-node/register/transpile-only');
+require('tsconfig-paths/register');
+const {
+  ClassificationPreviewService,
+} = require('../src/classification-preview/preview.service');
+const {
+  PurposePreviewModel,
+} = require('../src/classification-preview/preview.model');
+const {
+  SubscriptionAccessService,
+} = require('../src/billing/services/subscription-access.service');
+const { AiCostsService } = require('../src/ai-costs/ai-costs.service');
+const {
+  ONBOARDING_IDENTITIES,
+  waitingOnboardingFixture,
+} = require('../src/demo-data/onboarding/registration.fixture');
+const { closeQuotaPool } = require('../src/ai-quota/quota-mysql');
+const mysql = require('mysql2/promise');
+const args = process.argv.slice(2);
+const run = args[0] === '--run',
+  prepare = args[0] === '--prepare';
+if (
+  (!run && !prepare) ||
+  (prepare && args.length !== 1) ||
+  (run &&
+    (![3, 5].includes(args.length) ||
+      args[1] !== '--cases' ||
+      (args.length === 5 && args[3] !== '--answer-file')))
+)
+  throw Error('Use --prepare or --run --cases exempt:2,licensed:3 (1-3 cases)');
+const cases = run ? args[2].split(',') : [];
+if (
+  run &&
+  (!cases.length ||
+    cases.length > 3 ||
+    new Set(cases).size !== cases.length ||
+    cases.some((x) => !/^(exempt|licensed):([1-9]|1[0-2])$/.test(x)))
+)
+  throw Error('BOUNDED_DEMO_CASES_REQUIRED');
+if (
+  process.env.DB_DATABASE !== 'keepintax-dev' ||
+  process.env.ONBOARDING_DEMO_ENABLED !== 'true'
+)
+  throw Error('DEV_DEMO_ONLY');
+let reply;
+if (args.length === 5) {
+  if (cases.length !== 1) throw Error('ONE_REPLY_CASE_REQUIRED');
+  const file = path.resolve(args[4]),
+    root = path.resolve(__dirname, '../../.test-tmp') + path.sep;
+  if (
+    !file.startsWith(root) ||
+    path.extname(file) !== '.txt' ||
+    fs.lstatSync(file).isSymbolicLink()
+  )
+    throw Error('PRIVATE_DEMO_REPLY_FILE_REQUIRED');
+  reply = fs.readFileSync(file, 'utf8').trim();
+  if (!reply || reply.length > 1500) throw Error('INVALID_DEMO_REPLY');
+}
+const hash = (v) =>
+  crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex');
+(async () => {
+  const pool = mysql.createPool({
+    host: process.env.DB_HOST,
+    port: +process.env.DB_PORT,
+    user: process.env.DB_USERNAME,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_DATABASE,
+    connectionLimit: 2,
+    timezone: 'Z',
+  });
+  const report = {
+    startedAt: new Date().toISOString(),
+    mode: run ? 'bounded-model-diagnostic' : 'prepare',
+    results: [],
+    usage: [],
+  };
+  try {
+    const query = async (sql, params = []) => {
+      if (!/^SELECT\b/i.test(sql)) throw Error('APPLICATION_WRITE_FORBIDDEN');
+      const [rows] = await pool.query(sql, params);
+      return rows;
+    };
+    if ((await query('SELECT DATABASE() db'))[0].db !== 'keepintax-dev')
+      throw Error('DEV_DATABASE_REQUIRED');
+    const access = new SubscriptionAccessService();
+    const domain = {
+      assertAiAccess: async (user) => {
+        const [s] = await query(
+          'SELECT status,billing_access_mode AS billingAccessMode,plan_id AS planId,trial_end AS trialEnd,current_period_end AS currentPeriodEnd,next_billing_date AS nextBillingDate,canceled_at AS canceledAt,ended_at AS endedAt FROM subscription WHERE firebase_id=?',
+          [user.actorFirebaseId],
+        );
+        if (!s) throw Error('AI_PERMISSION_REQUIRED');
+        const plan = s.planId
+          ? (
+              await query('SELECT modules FROM subscription_plan WHERE id=?', [
+                s.planId,
+              ])
+            )[0]
+          : null;
+        if (plan && typeof plan.modules === 'string')
+          plan.modules = JSON.parse(plan.modules);
+        if (!access.resolveModulesAccess(s, plan, false, false).includes('AI'))
+          throw Error('AI_PERMISSION_REQUIRED');
+      },
+      ownerBusinesses: (user) =>
+        query(
+          'SELECT businessNumber,businessName FROM business WHERE firebaseId=? ORDER BY businessNumber',
+          [user.firebaseId],
+        ),
+    };
+    const costs = new AiCostsService({
+      query: async (sql, params) => {
+        if (
+          !/^(INSERT INTO ai_cost_events\b|UPDATE ai_cost_events\b)/i.test(
+            sql.trim(),
+          )
+        )
+          throw Error('COST_METADATA_ONLY');
+        const [rows] = await pool.query(sql, params);
+        return rows;
+      },
+    });
+    const measured = {
+      measure: (owner, call, work) =>
+        costs.measure(owner, call, (reportUsage) =>
+          work(async (usage) => {
+            report.usage.push(usage.units);
+            await reportUsage(usage);
+          }),
+        ),
+    };
+    const service = new ClassificationPreviewService(
+      { query },
+      domain,
+      new PurposePreviewModel(measured),
+    );
+    const users = Object.fromEntries(
+      Object.keys(ONBOARDING_IDENTITIES).map((key) => [
+        key,
+        {
+          firebaseId: 'onboarding-demo-' + key + '-v1',
+          actorFirebaseId: 'onboarding-demo-' + key + '-v1',
+          businessNumber: null,
+          delegationScopes: [],
+          isDelegatedAccess: false,
+          isAdminImpersonation: false,
+        },
+      ]),
+    );
+    const fingerprint = async () => {
+      const data = {};
+      for (const [key, user] of Object.entries(users)) {
+        data[key] = {};
+        for (const table of [
+          'full_transactions_cache',
+          'slim_transactions',
+          'classified_transactions',
+          'bill',
+          'source',
+        ])
+          data[key][table] = await query(
+            'SELECT * FROM ' + table + ' WHERE userId=? ORDER BY id',
+            [user.firebaseId],
+          );
+        data[key].profiles = await query(
+          'SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? ORDER BY id',
+          [user.firebaseId],
+        );
+        data[key].facts = await query(
+          'SELECT f.* FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? ORDER BY f.id',
+          [user.firebaseId],
+        );
+      }
+      return hash(data);
+    };
+    report.phase = 'fingerprint-before';
+    report.before = await fingerprint();
+    const snapshots = {};
+    for (const key of Object.keys(users)) {
+      report.phase = 'read-demo:' + key;
+      snapshots[key] = await service.read(
+        users[key],
+        ONBOARDING_IDENTITIES[key].id,
+      );
+      console.log(
+        JSON.stringify({
+          demo: key,
+          profileSources: snapshots[key].profile.length,
+          rows: snapshots[key].rows.length,
+          unassigned: snapshots[key].rows.filter(
+            (r) => !r.accountId || r.accountPurpose === 'unknown',
+          ).length,
+        }),
+      );
+    }
+    report.snapshots = snapshots;
+    if (run)
+      for (const selected of cases) {
+        const [key, index] = selected.split(':');
+        const payment = waitingOnboardingFixture(key).payments[+index - 1];
+        if (!payment) throw Error('UNKNOWN_CASE');
+        const row = snapshots[key].rows.find(
+          (r) => r.externalId === payment.fixtureId,
+        );
+        if (!row) throw Error('DEMO_TRANSACTION_NOT_COLLECTED');
+        report.phase = 'model:' + selected;
+        const result = await service.decide(users[key], {
+          businessNumber: snapshots[key].businessNumber,
+          transactionId: row.id,
+          snapshotId: row.snapshotId,
+          ...(reply ? { answer: reply } : {}),
+        });
+        report.results.push({
+          case: selected,
+          merchant: row.merchant,
+          ...result,
+        });
+        console.log(
+          JSON.stringify({
+            case: selected,
+            modelCalled: result.modelCalled,
+            purpose: result.decision.purpose,
+            reason: result.decision.reason,
+            question: result.decision.question,
+          }),
+        );
+      }
+    report.phase = 'fingerprint-after';
+    report.after = await fingerprint();
+    report.applicationStateUnchanged = report.before === report.after;
+    if (!report.applicationStateUnchanged)
+      throw Error('APPLICATION_STATE_CHANGED');
+  } catch (error) {
+    report.error = error.message;
+    process.exitCode = 1;
+    console.error('DIAGNOSTIC_FAILED:' + error.message);
+  } finally {
+    report.completedAt = new Date().toISOString();
+    const dir = path.join(__dirname, '../../.test-tmp');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'preview-diagnostic-' + Date.now() + '.json');
+    fs.writeFileSync(file, JSON.stringify(report, null, 2));
+    console.log(
+      JSON.stringify({
+        report: path.basename(file),
+        applicationStateUnchanged: report.applicationStateUnchanged,
+        completedCases: report.results.length,
+        usageEvents: report.usage.length,
+      }),
+    );
+    await pool.end();
+    await closeQuotaPool();
+  }
+})();

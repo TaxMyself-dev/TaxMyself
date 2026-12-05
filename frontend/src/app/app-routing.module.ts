@@ -25,6 +25,7 @@ const appRoutes: Routes = [
   {path:'ai',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai.page').then(m=>m.AiPage)},
   {path:'agent/chat',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/dev-agent/dev-agent.page').then(m=>m.DevAgentPage)},
   {path:'agent/onboarding',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-onboarding/onboarding.page').then(m=>m.OnboardingPage)},
+  {path:'agent/classification-preview',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/classification-preview/classification-preview.page').then(m=>m.ClassificationPreviewPage)},
   {path:'agent/setup',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-setup/setup-entry.component').then(m=>m.SetupEntryComponent)},
   {path:'agent/demo-connection/:id',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/onboarding-demo-provider/onboarding-demo-page.component').then(m=>m.OnboardingDemoPageComponent)},
   {path:'agent/automation',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai-automation.page').then(m=>m.AiAutomationPage)},

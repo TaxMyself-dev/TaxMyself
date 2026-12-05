@@ -1,0 +1,66 @@
+# Read-only demo transaction classification preview
+
+## Experience
+
+`/agent/classification-preview` is an AI-module protected experiment for the two registered onboarding demo owners in keepintax-dev. Open it directly after normal owner login, or from the demo onboarding summary via **פתיחת ניסוי הסיווג**. Admin/delegate view-as is deliberately refused.
+
+The page displays saved business answers and active known business narrative alongside the demo transaction rows and their existing classification. Each outgoing payment can be checked separately. A sequential batch checks only expenses without a result and can stop before subsequent requests; it stops on errors. Incoming transactions are displayed but not treated as expenses. Nothing imports or resets demo data.
+
+Proposals are business, private, mixed, or clarification needed. Each has an explanation and expandable verbatim supporting quotations. A clarification can be answered for that one transaction and explicitly rechecked. The page has no apply/save-classification action. Results and answers live only in page memory, clear on refresh/owner change, and survive unrelated billing/profile refreshes for the same owner. A changed server fingerprint rejects stale results. The onboarding auto-popup does not cover this experiment; explicit profile editing remains available.
+
+The prototype assesses purpose, not accounting categories, statutory recognition or VAT/tax percentages. It neither creates rules nor enables automatic classification. It does not change existing automation consent or stop independently running application jobs.
+
+## Input and read-only boundary
+
+- Controller: FirebaseAuthGuard and AgentAiGuard; service also enforces current-owner identity and rechecks own AI permission.
+- DEV flag and configured/actual DB must identify keepintax-dev. Persisted demo authority, role, email/identity, capability/version and business binding are checked with the existing pure demo fence.
+- Only the fixed fixture transaction IDs owned by that caller are selected (maximum 20). Source-ID ownership and the actual Source → Bill relation determine account context. Names are never inferred as purpose. Unassigned/unknown-purpose sources return a local clarification without a paid call.
+- Profile reads are explicit SELECTs: they do not use readMemory/profileState, which can lazily create/seed profiles. Structured fields must be known; business narrative must be active, non-null and answer_state known. No personal tax-planning profile is sent.
+- The model receives the saved profile, selected transaction text, explicit account purpose and optional transaction-specific answer. The uncommitted AI understanding-summary preview is not implicitly trusted or persisted; canonical answers/story are the source. Existing classifications and test expectation labels are never model input.
+- Evidence is checked against exact supplied-source substrings. Business proposals require both profile and purchase evidence; private and mixed proposals require transaction/answer evidence. Uncertainty requires a question; incomplete/refused/invalid/provider-error output is not a label. There are no confidence thresholds or automatic retries.
+- Profile/version, fixture generation, source/account association and transaction content are fingerprinted and revalidated before send and after the provider call. No locks span network calls. One in-flight request per owner per process; shared quota remains the global provider constraint.
+- Uses the existing configured model, createQuotaFetch interactive lane, store:false, configured output cap (bounded to 2000), and existing optional AiCosts measurement. Only ordinary quota/cost metadata may be written. There are no imports/calls to classification/rule/expense/journal mutation APIs, profile commits or reset/seed helpers.
+
+## Local operation
+
+Use the feature checkout's normal backend and frontend commands in separate terminals:
+
+```powershell
+# backend directory
+npm run start:dev
+# frontend directory
+npm start
+```
+
+Use the ports printed by the ignored worktree startup configuration. Log directly into each existing demo owner in turn. Add or edit the optional business story through onboarding, save it explicitly, then return and refresh the trial. At verification time both demos had all six structured sources but no saved optional narrative; narrative forwarding is covered by the service test. Do not claim a live long-story evaluation from those inputs.
+
+No schema change is needed. ONBOARDING_DEMO_ENABLED must be true and DB_DATABASE must be keepintax-dev. Normal model/quota/cost settings are required; no new secret/configuration key was introduced. Existing demo connections/data must already have been collected. No app servers or deployments are started automatically by this task.
+
+## Bounded diagnostic CLI
+
+From backend:
+
+```powershell
+node scripts/diagnose-classification-preview.cjs --prepare
+node scripts/diagnose-classification-preview.cjs --run --cases exempt:2,licensed:3
+node scripts/diagnose-classification-preview.cjs --run --cases licensed:8 --answer-file ../.test-tmp/fuel-reply.txt
+```
+
+prepare makes no provider call; run accepts 1–3 fixed demo cases per invocation. An answer file is allowed only for one case, under the ignored .test-tmp directory, as a non-symlink .txt file up to 1500 characters. The CLI reads existing subscriptions and reuses SubscriptionAccessService's own-access policy; it does not bypass AI or bootstrap the app. Before/after fingerprints compare cache/slim classifications, rules, accounts, sources and canonical profiles/facts. Shared quota/cost accounting is expected and excluded from that application-state comparison. Private reports remain ignored.
+
+## Observed diagnostic, 2026-12-05
+
+Eight completed provider calls across both real DEV demo datasets (8 exempt rows, 12 licensed rows), including two transaction-specific replies. All application-state before/after comparisons were unchanged. Final read fingerprints and evidence were revalidated under the final contract without repeating paid requests. Total observed usage: 5014 input + 1563 output = 6577 tokens; no hidden provider retry.
+
+| Case | Observation |
+| --- | --- |
+| Exempt editing software | Business, linked to language-editing activity and the specific software payment. |
+| Licensed household groceries | Private, grounded in explicit household purpose despite a mixed account. |
+| Shared communications | Clarification about business/personal use. |
+| Fuel | Clarification about which journeys this payment served. |
+| Ambiguous refreshments | Clarification about office/home destination. |
+| Fuel + explicit private-trip answer | Private, no repeated question. |
+| Generic software/tools in computer-service business | Clarification requesting software/use details. |
+| Communications + explicit business and family lines in one payment | Mixed, no repeated question or invented allocation percentage. |
+
+Open calibration item: the existing test-only fixture expectation for licensed:2 says business, while this purpose preview asked for clarification. The fixture labels were not changed or sent to the model. Whether “tools” in transaction text is sufficient evidence remains a review question; this is not counted as demonstrated 90% accuracy. This is a small semantic diagnostic, not a full 16-expense benchmark or legal recognition validation. No browser/Firebase login journey was run; transport/owner/lifecycle behavior was tested with isolated fakes and the real saved datasets were exercised at service/model level.

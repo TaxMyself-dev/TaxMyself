@@ -327,7 +327,7 @@ export class SetupComponent implements OnDestroy {
   private allowed() {
     return (
       this.startup.ready() &&
-      !/^\/(login|register|billing|referral-consent|agent\/onboarding|agent\/demo-connection)(\/|\?|$)/.test(
+      !/^\/(login|register|billing|referral-consent|agent\/onboarding|agent\/classification-preview|agent\/demo-connection)(\/|\?|$)/.test(
         this.router.url
       )
     );
@@ -646,6 +646,13 @@ export class SetupComponent implements OnDestroy {
     this.stopPolling();
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
+  }
+  openClassificationPreview() {
+    const state=this.state();
+    if(!state?.syntheticConnections||this.busy()||this.voice.active)return;
+    if(this.dirty){this.error.set('יש לשמור את התשובות לפני מעבר לניסוי.');return;}
+    this.clearUnderstanding();this.visible.set(false);this.stopPolling();
+    void this.router.navigate(['/agent/classification-preview'],{queryParams:{businessNumber:state.businessNumber}});
   }
   async finish() {
     const owner = this.owner,

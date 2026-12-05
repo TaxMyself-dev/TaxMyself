@@ -1,0 +1,227 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ClassificationPreviewService } from './preview.service';
+const user = {
+  firebaseId: 'onboarding-demo-exempt-v1',
+  actorFirebaseId: 'onboarding-demo-exempt-v1',
+  businessNumber: null,
+  delegationScopes: [],
+  isDelegatedAccess: false,
+  isAdminImpersonation: false,
+};
+const env = { ...process.env };
+function fixture() {
+  const profile = {
+    id: 'profile',
+    version: 3,
+    activity: 'עריכה לשונית',
+    workplace: 'מהבית',
+    field_states: { activity: 'known', workplace: 'known' },
+  };
+  const row: any = {
+    id: 7,
+    externalTransactionId: 'onboarding-exempt-payment-2',
+    merchantName: 'מנוי תוכנת עריכה',
+    note: 'סינתטי',
+    amount: -118,
+    currency: 'ILS',
+    date: '2026-11-03',
+    sourceId: 1,
+    accountId: 2,
+    accountName: 'עסק',
+    accountPurpose: 'business',
+    accountBusiness: '999410012',
+    currentCategory: 'CURRENT_NOT_MODEL_INPUT',
+    currentSubCategory: null,
+  };
+  const db: any = {
+    query: jest.fn(async (sql: string, args: any[]) => {
+      if (!/^SELECT /i.test(sql)) throw Error('WRITE_FORBIDDEN');
+      if (sql.startsWith('SELECT DATABASE'))
+        return [{ database: 'keepintax-dev' }];
+      if (sql.includes('FROM demo_connection_attempt'))
+        return [
+          {
+            owner_uid: user.firebaseId,
+            fixture_key: 'exempt',
+            business_number: '999410012',
+            generation: 1,
+            payload: { fixtureVersion: 1, syntheticOpenBanking: true },
+            email: 'demo+onboarding-exempt@keepintax.local',
+            id: '999410012',
+            role: 'REGULAR',
+          },
+        ];
+      if (sql.includes('FROM agent_onboarding_profiles')) return [profile];
+      if (sql.includes('FROM agent_onboarding_facts'))
+        return [
+          {
+            id: 'story',
+            statement: 'תיאור העסק (אונבורדינג): אני עורכת ספרים',
+          },
+        ];
+      if (sql.includes('FROM full_transactions_cache')) {
+        expect(args[0]).toBe(user.firebaseId);
+        return [{ ...row }];
+      }
+      throw Error('UNEXPECTED_QUERY');
+    }),
+  };
+  const domain: any = {
+    assertAiAccess: jest.fn(async () => {}),
+    ownerBusinesses: jest.fn(async () => [
+      { businessNumber: '999410012', businessName: 'דמו עריכה' },
+    ]),
+  };
+  const model: any = {
+    decide: jest.fn(async (_input, live) => {
+      await live();
+      return {
+        purpose: 'business',
+        reason: 'מתאים לתחום העריכה',
+        question: null,
+        missingInformation: [],
+        evidence: [
+          { sourceId: 'profile:activity', quote: 'עריכה לשונית' },
+          { sourceId: 'transaction', quote: 'מנוי תוכנת עריכה' },
+        ],
+      };
+    }),
+  };
+  const service = new ClassificationPreviewService(db, domain, model);
+  return { db, domain, model, service, profile, row };
+}
+const request = (snapshot: any) => ({
+  businessNumber: snapshot.businessNumber,
+  transactionId: snapshot.rows[0].id,
+  snapshotId: snapshot.rows[0].snapshotId,
+});
+describe('demo purpose preview isolation', () => {
+  beforeEach(() => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+    process.env.ONBOARDING_DEMO_ENABLED = 'true';
+  });
+  afterEach(() => {
+    process.env.DB_DATABASE = env.DB_DATABASE;
+    if (env.ONBOARDING_DEMO_ENABLED === undefined)
+      delete process.env.ONBOARDING_DEMO_ENABLED;
+    else process.env.ONBOARDING_DEMO_ENABLED = env.ONBOARDING_DEMO_ENABLED;
+  });
+  it('reads only owned fixed demo rows and passes saved story, never existing categories, to the model', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user, '999410012');
+    const result = await f.service.decide(user, request(snapshot));
+    expect(result.readOnly).toBe(true);
+    const input = f.model.decide.mock.calls[0][0];
+    expect(JSON.stringify(input)).toContain('אני עורכת ספרים');
+    expect(f.db.query).toHaveBeenCalledWith(
+      expect.stringContaining('answer_state=?'),
+      ['profile', 'business', 'active', 'known'],
+    );
+    expect(JSON.stringify(input)).not.toContain('CURRENT_NOT_MODEL_INPUT');
+    expect(
+      f.db.query.mock.calls.every(([sql]) => sql.startsWith('SELECT ')),
+    ).toBe(true);
+  });
+  it('rejects delegates, nonowned businesses, disabled/prod environment and missing AI before model calls', async () => {
+    const f = fixture();
+    await expect(
+      f.service.read({ ...user, isDelegatedAccess: true }, '999410012'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(f.service.read(user, '999410020')).rejects.toThrow();
+    process.env.DB_DATABASE = 'keepintax-prod';
+    await expect(f.service.read(user, '999410012')).rejects.toThrow();
+    process.env.DB_DATABASE = 'keepintax-dev';
+    f.domain.assertAiAccess.mockRejectedValueOnce(new ForbiddenException());
+    await expect(f.service.read(user, '999410012')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('rejects a persisted admin/multi-role fixture rather than bypassing the demo fence', async () => {
+    const f = fixture(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => {
+      const rows = await original(sql, args);
+      if (sql.includes('FROM demo_connection_attempt'))
+        rows[0].role = 'REGULAR,ADMIN';
+      return rows;
+    });
+    await expect(f.service.read(user)).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('refuses stale fingerprints and arbitrary transaction ids', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    await expect(
+      f.service.decide(user, {
+        ...request(snapshot),
+        snapshotId: '0'.repeat(64),
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      f.service.decide(user, { ...request(snapshot), transactionId: 99999 }),
+    ).rejects.toThrow();
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('does not call a model for unassigned sources or incoming payments', async () => {
+    const f = fixture();
+    f.row.accountId = null;
+    let snapshot = await f.service.read(user);
+    expect((await f.service.decide(user, request(snapshot))).modelCalled).toBe(
+      false,
+    );
+    f.row.accountId = 2;
+    f.row.amount = 100;
+    snapshot = await f.service.read(user);
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow();
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('discards results if profile, assignment or permission changes during the call', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.decide.mockImplementationOnce(async (_input, live) => {
+      f.profile.activity = 'פעילות חדשה';
+      await live();
+    });
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).rejects.toBeInstanceOf(ConflictException);
+    const next = await f.service.read(user);
+    f.model.decide.mockImplementationOnce(async (_input, live) => {
+      f.domain.assertAiAccess.mockRejectedValueOnce(new ForbiddenException());
+      await live();
+    });
+    await expect(f.service.decide(user, request(next))).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+  it('returns no label on provider failure and releases the owner lock without retrying', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.decide.mockRejectedValueOnce(Error('UNKNOWN_PROVIDER_FAILURE'));
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
+      'הבדיקה לא הושלמה',
+    );
+    expect(f.model.decide).toHaveBeenCalledTimes(1);
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).resolves.toHaveProperty('readOnly', true);
+  });
+  it('binds explicit answers to the selected transaction without saving profile facts', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    await f.service.decide(user, {
+      ...request(snapshot),
+      answer: 'רכשתי תוכנה לעריכת ספרי לקוחות',
+    });
+    expect(f.model.decide.mock.calls[0][0].sources).toContainEqual({
+      id: 'answer',
+      text: 'רכשתי תוכנה לעריכת ספרי לקוחות',
+    });
+    await expect(
+      f.service.decide(user, { ...request(snapshot), owner: 'someone-else' }),
+    ).rejects.toThrow();
+  });
+});
