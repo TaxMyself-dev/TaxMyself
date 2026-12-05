@@ -432,3 +432,128 @@ It is not serving traffic. No source reset or historical retry was performed.
 Built Dockerfile SHA-256 E7AAE970916CC248BA872F0A0BD35E69266AC9EF013C19EC187BC146CF3E0221
 matched the worktree Dockerfile before delivery. Only documentation changed after
 the build; the final executable tree matches the tested source context. Final checks passed: git diff --check, full diff review, git show --check and two changed-document local Markdown links. Root AGENTS.md discovery was verified.
+
+## Full application HTTP acceptance with an isolated database — 2026-12-05
+
+User explicitly authorized running the exact new image with a test database and
+checking central application/backend flows without touching production. This
+supersedes the development-only no-Nest/no-live-DB restriction for this scoped
+acceptance run. No application code changed in this task. Executable branch
+revision remains 4a028434 and the exact retained image was used:
+sha256:ab3cc28b25483bb05d6e427d46c52e1c0e28c5a216ef02389e10fd0fc72e5832.
+
+Read-only preflight verified Cloud Run taxmys16elf-dev, MySQL keepintax-dev on
+34.165.27.179 and Firebase taxmyself-5d8a0. A new scratch database
+kt_browser_qa_20261205_bdadc2 received only the structure of126 DEV tables, no
+customer rows. Dedicated ktbqa_bdadc2 had privileges only on this scratch schema.
+The running image proved this boundary by failing to SELECT existing DEV.user.
+TypeORM synchronize, automatic seed, all scheduled jobs, mail queue, task dispatch
+and paid AI were off. Existing shared DEV schema and data were not modified.
+
+Security preflight rejections were resolved through safer configuration: no DEV
+env/credential file was exported locally; actual Firebase key and random SQL
+password were supplied via two temporary DEV Secret Manager secrets, versioned
+references and secret-specific accessor rights for the temporary runtime identity.
+Secret Manager was initially disabled; it was enabled only in taxmyself-5d8a0,
+not in taxmyself-prod, and restored to disabled after cleanup. All such secrets,
+versions, accessor bindings and temporary runtime identities were removed.
+No existing backend-service credentials/configuration or traffic was modified;
+manual IAM grants were confined to the two newly created secret resources.
+
+Temporary job kt-app-qa-20261205-bdadc2 ran the immutable image with1CPU/2Gi,
+one task, retries0,600s timeout. A test parent started the real dist/main.js with
+its actual AppModule, controllers, guards, services and MySQL repositories, then
+exercised HTTP on loopback. No application providers were mocked/replaced.
+The extra preload fenced outbound HTTP to required Google Auth/Storage and local
+targets. No production DB/Drive/banking/payment/AI/email credentials were supplied.
+Mandatory billing/SHAAM startup settings used disabled synthetic values only.
+
+DEV Firebase created two owned synthetic identities, exercised custom-token and
+real email/password login plus refresh-token exchange, and verified tokens. Email
+verification was pre-set on these test identities; no verification or welcome
+email was requested. No existing identity/password was used or changed.
+
+Execution evidence (same application image throughout; changes were QA fixtures,
+required dummy startup settings and explicit Google OAuth egress paths):
+
+| Execution suffix | Result | Interpretation |
+| --- | --- | --- |
+| fskxc | 2/3; exit1 | DB boundary/Auth passed; missing SHAAM dummy startup config |
+| n4n25 | 12/16; exit1 | Missing DTO totals/query parameter and OAuth egress in test |
+| tlv2l | 15/16; exit1 | All broad flows except second Storage OAuth token endpoint |
+| 8hcw2 | focused5/5; exit0 | Auth/DB/boot prerequisites and affected profile-storage flow |
+
+The first two diagnostic failures were inspected before corrections. The document
+payload was aligned with the real DTO/service (totalDiscount=0 and totals); catalog
+was given its required businessNumber query. Both Google OAuth endpoint exceptions
+were matched to the actual Firebase/Admin/Auth library code. No production logic,
+authorization guard, validation threshold or schema was weakened for a pass.
+Separate unresolved API robustness finding: totalDiscount is optional in the DTO,
+but transformDocumentData assigns it to disSum and calls toFixed without a default.
+Omitting it produced HTTP500 before any document save/PDF rendering. Supplying0
+matches the normal frontend contract and passed; the missing-field case remains
+an observed failure, not a fixed or passing negative test. This pure application
+code is unchanged by the Chromium packaging commit and is a separate follow-up.
+Before the broad corrected run, only the owned scratch tables were reset after
+verifying that every user was one of our two identities. No reset was done on
+the original DEV database. Test user IDs were reserved from900000000 onward to
+avoid sharing ordinary DEV image-storage numeric namespaces.
+
+Passing coverage, with real HTTP/database operations:
+
+- Real full Nest bootstrap and root/public cities endpoint.
+- Missing, invalid and unregistered authentication rejection.
+- DEV Firebase identity/session, password sign-in and token refresh.
+- Signup persists user, business and trial subscription atomically.
+- Conflicting business signup returns409 and rolls back the partial new user.
+- Authenticated profile read/update/persistence and sign-in endpoint.
+- Business listing scoped to owner; second user sees no first-user business.
+- Client creation/read/update/delete; foreign-owner update404 and empty reads.
+- Document draft save/load/delete persisted through real MySQL transactions.
+- Actual document-preview HTTP renders a27186-byte readable one-page PDF via
+  Chromium and shipped fonts; it is a price-quote preview, not real issuance.
+- Documents/catalog read endpoints return valid responses on the empty catalog.
+- Actual Sharp profile PNG upload to DEV Firebase Storage, authenticated download,
+  other-user404, API reference removal and subsequent404. Physical test object
+  was explicitly deleted in test cleanup; API removal alone clears its reference.
+
+Sixteen distinct checks were covered successfully across the broad15/16 run and
+the targeted successful storage rerun. This is NOT a claim of a single16/16 green
+execution: the focused run deliberately skipped11 already-passing broad checks
+and repeated4 prerequisites. No broad backend suite or rebuild was repeated,
+because the immutable application image and source were unchanged. Earlier
+67 focused tests,10 image-contract tests and full-image build evidence still apply.
+
+Limits: API workflows, not frontend-browser UI; no paid OCR/AI/provider calls,
+real Drive provisioning or inbox import, banking sync, payment capture, tax API,
+email delivery, final document issuance/expense approval or concurrent load.
+Drive provisioning was intentionally unavailable (no Drive credential), with its
+background error contained. No unknown SQL columns were observed in exercised
+flows. No OOM occurred in the tested1CPU/2Gi runs, but this task did not measure
+full-app peak memory/CPU or establish production capacity. The earlier680MiB
+fixture measurement must not be presented as the full Nest server's memory use.
+
+Local diagnostic scripts: app-db-test-preflight.cjs, app-db-qa-common.cjs,
+provision-app-qa.cjs, enable-dev-qa-secrets.cjs, deploy-app-qa.cjs,
+qa-app-runtime.cjs, qa-app-egress.cjs, app-qa-control.cjs,
+reset-own-app-qa.cjs, cleanup-app-qa.cjs, verify-app-qa-cleanup.cjs.
+Executed commands included node app-db-test-preflight.cjs,
+node provision-app-qa.cjs, node enable-dev-qa-secrets.cjs,
+node deploy-app-qa.cjs, node app-qa-control.cjs execute,
+node app-qa-control.cjs status, node app-qa-control.cjs logs,
+node reset-own-app-qa.cjs, then corrected deploy/execute/status/logs.
+Final affected rerun: node deploy-app-qa.cjs --profile-only followed by the same
+control execute/status/logs commands. Cleanup: node cleanup-app-qa.cjs and
+node verify-app-qa-cleanup.cjs. Node --check passed for the QA runner/egress scripts.
+Sanitized reports preserved in diagnostic output/app-db-validation: initial-boot,
+diagnostic-http,functional-15,profile-focused,cleanup-report,cleanup-verified.
+Secrets/tokens/passwords and raw application stdout were not saved to evidence.
+
+Cleanup independently verified: temporary job/SA, scratch schema and SQL user
+absent; owned Firebase users/storage object absent; temporary secrets deleted
+before the DEV API was disabled again. Original DEV still has126 tables. Both
+DEV and production Secret Manager service states are DISABLED, matching preflight.
+Existing production/development backend services, traffic, frontend hosting,
+production data and historical jobs were never update/delete targets.
+The previously validated release image is retained privately, not serving traffic.
+No main integration, new push or production deployment occurred.
