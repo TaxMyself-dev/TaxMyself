@@ -29,3 +29,18 @@ Actual DEV identities have 8/12 transactions and saved business fields. prepare 
 - No app servers started/stopped, no live HTTP/Firebase/browser acceptance claimed. No schema/migration, accounting-category/tax-law edits, provider connection, main integration, GitHub push, TEST or production deployment.
 
 Private command logs and diagnostic JSON are under ignored .test-tmp. Do not commit those or local env. Backend must precede the frontend when this feature is later deployed. Owner fixture and DEV-only gates must remain authoritative.
+
+## Twenty payments per existing demo — 2026-12-05
+
+User explicitly requested 20 transactions for each existing owner, with business/private/unclear examples. Continued the same feature worktree from ffaf56d109db60ef9342d8546f79ffc852d6cb8a. Preserved the original 8/12 rows and the two incoming payments per owner; appended 12 exempt + 8 licensed outgoing rows. Intended test-only expense distribution is 6 business / 6 private / 6 clarification per demo, not saved classifications or a quality score. The earlier generic-software ambiguity remains flagged; no original expectation was weakened.
+
+Changed the static waiting fixtures and extended test-only expectations to 20, leaving original 3/6 document fixtures unchanged. Added a pure missing-ID planner and a separate explicit DEV maintenance script, never imported by the read-only preview. The script checks configured/actual DB, persisted fixture authority and simple-array role, capability version, owned business and existing source/account ownership. A single transaction adds only missing cache rows for both users, refusing unrelated/duplicate IDs. It never updates/deletes existing rows or seeds/resets users. Protected fingerprints cover existing transactions, profiles/facts, rules, slim rows, accounts and sources; new rows must have null classification fields and confirmed/isRecognized false. No migrations, expense/journal writes, sync-state edits or provider/model calls.
+
+Verification:
+- npx.cmd jest --runInBand --runTestsByPath src/demo-data/onboarding/registration.fixture.spec.ts src/demo-data/onboarding/append-payments.domain.spec.ts src/demo-data/onboarding/connection.service.spec.ts: 23/23 passed, 3 suites, exit 0.
+- npm.cmd run build (backend): passed, exit 0. Frontend unchanged; no repeated UI/build suite.
+- node scripts/expand-onboarding-demo-payments.cjs --plan: exempt 8 + 12 missing, licensed 12 + 8 missing, no writes.
+- --apply: committed additions, both owners now 20; original transactions and protected state hashes unchanged.
+- --verify: both 20, zero missing/inserted; each 18 outgoing + 2 incoming (enforced by verifier). Raw DB subcategory field uses sub_category_id, not the entity property name.
+- node scripts/diagnose-classification-preview.cjs --prepare: actual preview returned 20 rows and zero unassigned for each demo; application state unchanged, 0 model calls/usage events. Diagnostic case selector now accepts 1–20, still max 3 cases per invocation.
+- git diff --check passed. No app startup/shutdown, main integration, GitHub push or cloud deployment. Actual data additions were only to the two registered keepintax-dev fixtures as explicitly authorized.

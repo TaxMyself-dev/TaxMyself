@@ -40,7 +40,7 @@ if (
   (!cases.length ||
     cases.length > 3 ||
     new Set(cases).size !== cases.length ||
-    cases.some((x) => !/^(exempt|licensed):([1-9]|1[0-2])$/.test(x)))
+    cases.some((x) => !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x)))
 )
   throw Error('BOUNDED_DEMO_CASES_REQUIRED');
 if (

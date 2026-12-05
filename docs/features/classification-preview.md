@@ -64,3 +64,19 @@ Eight completed provider calls across both real DEV demo datasets (8 exempt rows
 | Communications + explicit business and family lines in one payment | Mixed, no repeated question or invented allocation percentage. |
 
 Open calibration item: the existing test-only fixture expectation for licensed:2 says business, while this purpose preview asked for clarification. The fixture labels were not changed or sent to the model. Whether “tools” in transaction text is sufficient evidence remains a review question; this is not counted as demonstrated 90% accuracy. This is a small semantic diagnostic, not a full 16-expense benchmark or legal recognition validation. No browser/Firebase login journey was run; transport/owner/lifecycle behavior was tested with isolated fakes and the real saved datasets were exercised at service/model level.
+
+## Twenty-transaction demo expansion — 2026-12-05
+
+At the user's explicit request, both demo datasets now contain 20 stable transaction IDs: 18 outgoing and the two original incoming payments. Test-only intended-purpose references divide the expenses 6 business / 6 private / 6 clarification cases per demo. Existing generic licensed software remains the previously flagged calibration case; labels are intended test references, not a claim that the model should ignore ambiguity. Private purchases deliberately also occur on business/mixed payment sources to test that account context does not dictate purpose.
+
+The expansion appends 12 exempt and 8 licensed payments, preserving every existing transaction and its classification. Existing sources/accounts, profile/facts, slim rows and permanent rules are fingerprinted and unchanged. New cache rows have null category/subcategory/classification type/source and are neither confirmed nor recognized. No seed/reset, provider, journal or expense API is invoked. Stable original IDs, dates and 3/6 original document fixtures remain; no new mailbox documents were added.
+
+Explicit DEV-only maintenance CLI (from backend):
+
+```powershell
+node scripts/expand-onboarding-demo-payments.cjs --plan
+node scripts/expand-onboarding-demo-payments.cjs --apply
+node scripts/expand-onboarding-demo-payments.cjs --verify
+```
+
+The helper verifies actual keepintax-dev, both persisted demo identities/capabilities/business ownership and unique existing sources. Both additions occur in one transaction; errors roll back both users. It inserts only missing fixture IDs, refuses unrelated/duplicate existing rows and never deletes or overwrites. It is not imported by the read-only preview. The diagnostic --cases range now supports 1–20, still bounded to 1–3 calls per invocation. Refresh the preview to load the expanded rows.

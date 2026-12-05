@@ -36,8 +36,8 @@ use this feature revision when testing their application behavior.
 
 | Key | Owner / registration | Waiting sources | Payments | Documents |
 | --- | --- | --- | --- | --- |
-| exempt | Tamar; exempt language-editing business; single | 1 bank + 1 card | 8 | 3 |
-| licensed | Amit; licensed computer maintenance; spouse Michal is an employee; one PRIMARY business | 2 banks + 3 cards | 12 | 6 |
+| exempt | Tamar; exempt language-editing business; single | 1 bank + 1 card | 20 | 3 |
+| licensed | Amit; licensed computer maintenance; spouse Michal is an employee; one PRIMARY business | 2 banks + 3 cards | 20 | 6 |
 
 Both are REGULAR, with no delegation/admin role or self-reset. Trial subscriptions
 were created through the existing BillingService helper (45 configured trial days),
@@ -291,3 +291,5 @@ inventory also found only backend/.env, confirming no nested agent .env was miss
 The CLI typecheck was also repeated after enrollment hardening and exited 0.
 Frontend AppModule's existing AuthInterceptor attaches the ordinary Firebase Bearer
 for these HttpClient requests; no alternate authentication path was added.
+
+The 2026-12-05 classification-preview expansion adds transactions only: 18 expenses and 2 original incoming payments per demo, preserving the original documents and saved user state. See docs/features/classification-preview.md for its additive DEV-only CLI.

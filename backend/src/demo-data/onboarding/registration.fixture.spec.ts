@@ -50,7 +50,17 @@ describe('isolated onboarding waiting fixtures', () => {
       const fixture = waitingOnboardingFixture(key);
       expect(fixture).toEqual(waitingOnboardingFixture(key));
       expect(fixture.sources).toHaveLength(key === 'exempt' ? 2 : 5);
-      expect(fixture.payments).toHaveLength(key === 'exempt' ? 8 : 12);
+      expect(fixture.payments).toHaveLength(20);
+      expect(fixture.payments.filter((p) => p.amount >= 0)).toHaveLength(2);
+      for (const purpose of ['business', 'private', 'clarify']) {
+        expect(
+          fixture.payments.filter(
+            (p, i) =>
+              p.amount < 0 && ONBOARDING_EXPECTATIONS[key][i] === purpose,
+          ),
+        ).toHaveLength(6);
+      }
+      expect(fixture.documents).toHaveLength(key === 'exempt' ? 3 : 6);
       expect(new Set(fixture.payments.map((p) => p.fixtureId)).size).toBe(
         fixture.payments.length,
       );
