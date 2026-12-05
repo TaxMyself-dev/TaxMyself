@@ -222,3 +222,106 @@ Documentation verification: complete appended diff reviewed; git diff --check
 passed. One root AGENTS.md and no competing root instruction file were found.
 No repository Markdown-link checker was found by filename search; the added
 primary Puppeteer URL was opened successfully. No new relative links were added.
+
+## Alpine browser compatibility experiment — 2026-12-05
+
+Acceptance: isolated Google synthetic fixtures only; active Chromium sandbox;
+unchanged PDF validation, limits and exact SHA-256 assertions. No production
+service/configuration change, main integration, DB/Gmail/Drive operation, real
+supplier replay or paid model call. Base branch was clean at 07864c6c.
+
+Cloud Build f7a34371-470f-4aeb-8d71-83cfbb397244 succeeded. The temporary image
+derived directly from the existing production digest recorded above, retaining
+the original app dist/node_modules, Node, Alpine base and browser UID wrapper.
+It did not deploy this feature branch's source changes. Image:
+me-west1-docker.pkg.dev/taxmyself-prod/keepintax-pdf/kt-alpine-browser
+sha256:00083f2950d55cda3a6f662e5681e881b8afbb048a379ce2a837f564196f9b6f.
+
+Observed original base: Alpine 3.24.1; repositories v3.24/main and community;
+Chromium/angle/common 158.0.8127.36-r0. chromium-swiftshader was absent.
+Mesa 26.1.6-r0 (including DRI/EGL/GL/GLES), Vulkan loader 1.4.347-r0 and musl
+1.2.6-r2 were already installed. This rules out claiming all graphics libraries
+were missing or that Alpine itself is intrinsically incompatible.
+
+The test Dockerfile ran `apk add --no-cache chromium chromium-swiftshader`
+against those same repositories. Resolution updated chromium, chromium-angle
+and chromium-common to 158.0.8127.107-r0 and installed matching
+chromium-swiftshader 158.0.8127.107-r0. Other listed Mesa/musl versions remained
+unchanged. The added files included /usr/lib/chromium/libvk_swiftshader.so and
+vk_swiftshader_icd.json. Observed runtime Node 22.22.3 / Puppeteer core 24.17.1.
+No cross-release repository, --no-sandbox, GPU-sandbox disabling, unsafe
+SwiftShader opt-in, extra container capabilities or GPU hardware was introduced.
+
+Temporary job kt-alpine-browser-20261205, me-west1, used the exact digest above;
+1 CPU, 2Gi, tasks/parallelism 1, retries 0, timeout 180s. Dedicated service
+account had no project role bindings. No configured env/secrets, VPC or Cloud SQL
+connector. Only the fixture hostname resolved to the local synthetic HTTPS
+server; unrelated browser background requests were rejected. No Nest bootstrap.
+
+Executed local-controller commands:
+node --check cloud-alpine-browser.cjs
+node cloud-alpine-browser.cjs build; build-status; build-log
+node cloud-alpine-browser.cjs prepare
+node --check output/cloud-alpine-browser/probe.cjs
+node cloud-alpine-browser.cjs create; execute
+node cloud-alpine-browser.cjs logs kt-alpine-browser-20261205-krr4x
+node cloud-alpine-browser.cjs prepare --all-cases; update; execute
+node cloud-alpine-browser.cjs logs kt-alpine-browser-20261205-jrjbm
+
+Results: krr4x passed the initial five cases, exit 0, Cloud Run 22.74s.
+jrjbm passed all 12 cases, exit 0, Cloud Run 24.84s. Direct, redirect, original
+choice, embedded PDF, POST, blob, two-step, ambiguous-selector, login, expired,
+fake-PDF and injection fixtures all matched their unchanged expected outcomes.
+All successful PDFs exactly matched the 458-byte fixture; fake PDF stayed
+rejected. Zero destructive requests; zero paid AI calls (one synthetic selector
+choice in the ambiguous case). No browser abort. chrome://sandbox reported PID
+and network namespaces plus Seccomp-BPF/TSYNC active and adequate sandboxing.
+
+These successful Alpine runs used the existing downloader, with diagnostic
+wrappers only. No test-only empty-capture fallback was injected. Thus the earlier
+Debian empty-response failure is not a prerequisite to reproducing successful
+downloads on this Alpine combination. Its separate robustness candidate remains
+unimplemented; this result does not prove an empty capture is impossible elsewhere.
+
+An extra one-case negative control used the same image/browser version but
+renamed only the SwiftShader .so and ICD files inside that disposable execution.
+Preparation: node cloud-alpine-browser.cjs prepare --blob-only --without-swiftshader
+followed by syntax check, update, execute and logs. No package, application source
+or sandbox configuration was changed for this comparison.
+
+Negative-control execution 4c5sd failed 0/1, exit 1: Chrome 158.0.8127.107 exited
+SIGABRT with the same FATAL gpu_data_manager_impl_private.cc:385 / GPU process
+isn't usable message. This controlled comparison isolates a necessary role for
+the SwiftShader files in the tested environment; a browser patch update alone
+did not eliminate the failure when those files were hidden. This is stronger
+evidence than the earlier Alpine-versus-Debian comparison. The negative control
+is intentionally recorded as failing, not included in successful test counts.
+
+Local artifacts: controller cloud-alpine-browser.cjs and output/cloud-alpine-browser
+in the diagnostic workspace; no generated certificates, keys, app output or raw
+logs were added to Git. A first full-report save failed locally with ENOSPC;
+verified duplicate prior probe logs were removed, an owned log was compressed
+losslessly, and the same cloud execution's logs were fetched successfully.
+No runtime result or test threshold was changed to address that local failure.
+
+Scope limit: synthetic browser compatibility is demonstrated, not a full release
+validation or proof of the cause of every historical failed link. A real candidate
+still needs a source Dockerfile change with reproducible package selection,
+appropriate dependency/browser version review, a full image build, existing image
+contracts and focused backend checks, then isolated verification of that exact
+candidate before any separately approved production deployment. No backend source
+change was made, so Jest/Nest builds were not repeated for this documentation task.
+
+Cleanup commands: node cloud-alpine-browser.cjs cleanup; image-cleanup;
+verify-cleanup. Temporary job, service account, exact test image/version and
+Cloud Build source object deletion requests completed successfully. Production
+service snapshot was identical before/after (generation 463, revision
+taxmys16elf-prod-ram2gi-20261204, same image/resources/traffic). Cloud build and
+execution logs are retained as evidence. No production deployment, main merge
+or push was performed. Only this task's findings are committed to the same branch.
+
+Deletion was independently verified: account absent from project list; job, image
+and uploaded source returned not-found. Documentation-only gates: appended diff
+reviewed, git diff --check passed; root instruction discovery confirmed AGENTS.md.
+No new Markdown links were added. Existing repository Markdown checker discovery
+is recorded above; application tests/builds were not run for this prose-only diff.
