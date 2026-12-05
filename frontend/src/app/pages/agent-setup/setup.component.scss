@@ -342,3 +342,6 @@ p {
 @media(max-width:600px){.setup-banner{top:64px;right:12px;width:calc(100vw - 24px)}.setup-reminder{align-items:flex-start;flex-direction:column;gap:10px}}
 
 textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:border-box}
+
+.setup-reminder { position: relative; padding-inline-end: 52px; }
+.reminder-close { position: absolute; top: 4px; inset-inline-end: 4px; }

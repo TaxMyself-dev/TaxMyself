@@ -119,6 +119,13 @@ describe("owner setup actual modal composition", () => {
     }
     component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
+    component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
+    expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();
+    closeReminder.click();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.setup-reminder')).toBeNull();
+    expect(component.state()!.missing.length).toBeGreaterThan(0);
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
     http.verify();
   });
 });

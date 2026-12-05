@@ -80,6 +80,7 @@ const empty = (): Answers => ({
   employeesOther: "",
 });
 const RETURN_KEY = "keepintax.setup.return";
+const REMINDER_DISMISSED_KEY = 'keepintax.setup.reminder.dismissed:';
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
 export function connectionReturnMessage(url: string): string {
   const params = new URLSearchParams((url.split("?")[1] || "").split("#")[0]);
@@ -139,7 +140,13 @@ export class SetupComponent implements OnDestroy {
   readonly bankConsentChecked = signal(false);
   requestBank() { this.bankConsentChecked.set(false); this.bankConsentVisible.set(true); }
   confirmBank() { if (!this.bankConsentChecked()) return; this.bankConsentVisible.set(false); void this.bank(); }
-  showReminder() { return !!this.owner && this.allowed() && !!this.state() && !this.visible() && this.incomplete(); }
+  readonly reminderDismissed = signal(false);
+  dismissReminder() {
+    if (!this.owner) return;
+    this.reminderDismissed.set(true);
+    try { sessionStorage.setItem(REMINDER_DISMISSED_KEY + this.owner, '1'); } catch { /* Keep dismissal in memory if storage is unavailable. */ }
+  }
+  showReminder() { return !this.reminderDismissed() && !!this.owner && this.allowed() && !!this.state() && !this.visible() && this.incomplete(); }
   readonly collectionFailed = (job:{state:string}) => job.state === 'failed' || job.state === 'partial';
   showCollection() { return !!this.owner && this.allowed() && !this.visible() && !!this.collection.jobs().length; }
   openSetup() { void this.router.navigateByUrl('/agent/setup'); }
@@ -280,6 +287,7 @@ export class SetupComponent implements OnDestroy {
     this.clearUnderstanding();this.understandingBusy.set(false);
     if (this.owner) this.clearReturn();
     this.owner = owner;
+    try { this.reminderDismissed.set(!!owner && sessionStorage.getItem(REMINDER_DISMISSED_KEY + owner) === '1'); } catch { this.reminderDismissed.set(false); }
     ++this.generation;
     this.prompted = false;
     this.busy.set(false);

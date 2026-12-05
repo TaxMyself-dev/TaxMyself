@@ -119,3 +119,7 @@ The existing canonical text fields store the exact trimmed custom text with an O
 ## AI-only onboarding host — 2026-12-05
 
 The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.
+
+## Dismissible incomplete-setup reminder — 2026-12-05
+
+The small completion reminder has an accessible shared icon-only X button. Dismissal is owner-scoped in sessionStorage for the current browser tab, with in-memory fallback if storage is unavailable. It survives normal navigation/status refresh/reload in that tab and does not carry to another owner. It does not complete onboarding, alter readiness/consent, hide collection progress or remove manual setup access. Closing the main dialog and initial-login prompting retain their existing behavior.

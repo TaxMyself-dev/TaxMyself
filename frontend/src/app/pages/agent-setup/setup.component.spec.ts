@@ -43,6 +43,8 @@ describe("owner setup state and tenant boundaries", () => {
   });
   beforeEach(() => {
     sessionStorage.removeItem("keepintax.setup.return");
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:other');
     owner = signal<string | null>("owner");
     consent = jasmine.createSpy().and.resolveTo({});
     TestBed.configureTestingModule({
@@ -86,6 +88,8 @@ describe("owner setup state and tenant boundaries", () => {
   afterEach(() => {
     http.verify();
     sessionStorage.removeItem("keepintax.setup.return");
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:other');
   });
   async function load() {
     http.expectOne(base).flush(data());
@@ -144,6 +148,16 @@ describe("owner setup state and tenant boundaries", () => {
     component.requestBank();expect(component.bankConsentVisible()).toBeTrue();
     component.confirmBank();expect(bank).not.toHaveBeenCalled();
     component.bankConsentChecked.set(true);component.confirmBank();expect(bank).toHaveBeenCalled();
+  });
+  it('dismisses the small reminder for this tab without completing setup or saving anything',async()=>{
+    await load();component.dismiss();expect(component.showReminder()).toBeTrue();
+    component.dismissReminder();expect(component.showReminder()).toBeFalse();expect(component.state()!.missing.length).toBeGreaterThan(0);expect(component.canEnable()).toBeFalse();expect(consent).not.toHaveBeenCalled();http.expectNone(r=>r.method==='POST');
+    const refresh=(component as any).load();http.expectOne(base).flush(data());await refresh;expect(component.showReminder()).toBeFalse();
+  });
+  it('scopes reminder dismissal to its owner and restores it on returning to that owner',async()=>{
+    await load();component.dismiss();component.dismissReminder();
+    owner.set('other');fixture.detectChanges();await load();component.dismiss();expect(component.showReminder()).toBeTrue();
+    owner.set('owner');fixture.detectChanges();await load();component.dismiss();expect(component.showReminder()).toBeFalse();
   });
   it("keeps a persistent completion reminder after the modal is dismissed",async()=>{
     await load();component.dismiss();expect(component.showReminder()).toBeTrue();
