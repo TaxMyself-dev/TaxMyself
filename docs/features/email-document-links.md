@@ -184,3 +184,34 @@ Unspecified Cloud Run configuration can select either generation. No execution
 environment, production service, user document or historical result was changed.
 Never use --no-sandbox as a workaround. If the hosting environment still cannot
 support the browser, use a sandbox-capable runtime as described above.
+
+## Alpine Chromium software renderer (2026-12-05)
+
+Development and production images install Chromium and chromium-swiftshader from
+one matching package version, selected by the Docker build argument
+CHROMIUM_VERSION (default 158.0.8127.107-r0). The final image build checks that
+libvk_swiftshader.so and vk_swiftshader_icd.json exist. A changed package version
+requires a fresh image build and isolated browser verification; unavailable pinned
+packages fail the build rather than silently selecting a different version.
+
+The isolated Alpine experiment passed all 12 synthetic cases with the existing
+downloader and sandbox enabled. Hiding only the SwiftShader files on the same
+new browser version reproduced the GPU-process SIGABRT. Thus switching the entire
+backend to Debian is not required to address that reproduced failure. The separate
+empty-response robustness candidate was not injected into these successful runs.
+
+Runtime user separation, fresh profiles, public-only proxy and sandbox flags stay
+unchanged. No GPU device or additional container capability is needed by this
+configuration. Compatibility experiments do not establish production capacity or
+real-supplier success; keep bounded resource measurements and exact-image smoke
+results in the [task evidence](../tasks/active/email-link-download-failures.md).
+
+The full branch image was rebuilt and validated in an isolated Google job using
+1CPU/2Gi. Fifteen functional cases (including three generated Hebrew supplier
+fixtures) and twelve sequential browser-only downloads passed with actual sandbox
+reports and exact generated-PDF checks. Native Sharp and embedded-font PDFKit
+smokes passed as well. Cgroup100ms samples showed peaks of680.3MiB/677.7MiB and
+average0.611/0.546vCPU respectively. These are bounded fixture measurements, not
+capacity estimates for real suppliers or concurrent Nest/AI traffic. Real supplier
+URLs were unavailable; generated fixtures must not be reported as real integrations.
+No existing service configuration, traffic, production data or historical jobs changed.

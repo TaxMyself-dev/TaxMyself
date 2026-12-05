@@ -325,3 +325,110 @@ and uploaded source returned not-found. Documentation-only gates: appended diff
 reviewed, git diff --check passed; root instruction discovery confirmed AGENTS.md.
 No new Markdown links were added. Existing repository Markdown checker discovery
 is recorded above; application tests/builds were not run for this prose-only diff.
+
+## Full Alpine application image and bounded validation — 2026-12-05
+
+User authorized the actual packaging change, a full application build and bounded
+runtime/resource checks without touching production. User had no real supplier
+test links and requested generated examples. Supplier testing below uses fictional
+Hebrew fixtures, not real Adobe/Bezeq/Stripe endpoints or customer documents.
+
+Implementation: backend/Dockerfile declares CHROMIUM_VERSION=158.0.8127.107-r0
+as a build argument and installs exact matching chromium/chromium-swiftshader in
+development and production stages. Production build verifies libvk_swiftshader.so
+and vk_swiftshader_icd.json exist. Existing Alpine/Node base, application runtime
+user, UID-dropping wrapper and sandbox settings are unchanged. No runtime env,
+schema, accounting/API, frontend or document-processing source change. Pin
+updates are explicit; unavailable packages fail closed rather than drifting.
+
+Build context: 1540 tracked, filtered backend files / 13,518,476 bytes; env,
+credentials/keys, local data, dependencies and outputs excluded. Source base
+ff18e9a0 plus the reviewed Dockerfile patch. Executable content was copied from
+the worktree and rebuilt, not borrowed from the existing production image.
+The accidental duplicate generated worktree context was compared file-by-file
+by SHA-256 with the retained diagnostic copy and removed (1540 identical files).
+
+Full Cloud Build 94ea9ff8-8a07-4930-a790-c8a0f254b828 succeeded, including clean
+npm installs, Nest compilation, agent i18n/bundle build, production dependencies,
+all backend/font/assets and AGENT_IMAGE_LOAD_OK from the actual shared loader.
+Validated image: me-west1-docker.pkg.dev/taxmyself-prod/keepintax-pdf/kt-alpine-full
+sha256:ab3cc28b25483bb05d6e427d46c52e1c0e28c5a216ef02389e10fd0fc72e5832.
+Node22.22.3, Alpine3.24.1 and chromium/angle/common/swiftshader158.0.8127.107-r0
+were confirmed from the running image. Builds were slow mainly because of clean
+npm installs. Slow SDK status/log reads were replaced by bounded direct REST reads
+using a cached authorization token only in memory, never printed or persisted.
+
+Focused checks on the Dockerfile change:
+- node --test backend/scripts/check-agent-image.test.cjs:10/10 passed.
+- From backend: node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/links/link-browser-failure.spec.ts src/email-intake/links/link-policy.spec.ts src/email-intake/links/link-intake.spec.ts --json --outputFile=.test-tmp/full-image-link-checks.json
+  3 suites/67 tests passed in 73.408 seconds.
+- Full Docker build ran npm run build for backend and agent; both passed.
+No repeated routing/AI broad suite or frontend build: those sources are unchanged.
+
+Runtime: exact image digest in kt-alpine-full-20261205 job, me-west1;1CPU/2Gi,
+tasks/parallelism1,retries0,timeout180s. Dedicated account has no project roles;
+no configured secrets/env, SQL/VPC connectors or Nest startup. Synthetic HTTPS
+fixture-only resolution rejects all other browser destinations. No paid AI,
+real supplier/customer link, DB, Drive or Gmail operation. No sandbox-disabling
+flags or additional container capabilities.
+
+Probe creates a PDFKit test document (explicitly not a tax invoice) with shipped
+Simpler-Regular.ttf, validates actual Sharp PNG encode/decode, and downloads the
+exact generated 4847-byte PDF through production LinkDownloader/PdfInspection.
+Expected outcome, size/format/parser and SHA-256 checks are unchanged. Synthetic
+selector handles ambiguous case, never a paid provider. Three added supplier
+fixtures cover Hebrew direct link, JS POST/blob download and two-step navigation.
+The downloaded PDF is not an AI extraction/accounting acceptance test.
+
+Functional execution qfgp6:15/15 passed;Cloud Run success33.35s. Sandbox reports
+6/6 adequate with namespaces/Seccomp-BPF;Sharp and embedded-font PDFKit checks
+passed;zero destructive requests or FATALs. No empty-capture patch injected.
+Container counters covered the measured 27.874s application probe:17.032739 CPU
+seconds,average0.611062vCPU,peak680.28125MiB,final443.792969MiB,254 samples.
+Counters were cgroup v1 memory.usage_in_bytes/cpuacct.usage;memory limit confirmed
+2147483648 bytes. Samples every100ms include all Node/Chromium processes and
+native PDF/image smoke in this isolated container, not a running Nest/AI workload.
+
+Controller/evidence: cloud-full-alpine.cjs, direct-build-status.cjs,
+direct-full-job-status.cjs and output/full-alpine-image in diagnostic workspace.
+Commands: build;direct-build-status;prepare --all-cases --supplier-fixtures;
+node --check output/full-alpine-image/probe.cjs;create;execute;
+logs-direct kt-alpine-full-20261205-qfgp6. A first log fetch needed pagination;
+the reader was fixed and the same successful execution was fetched again without
+repeating tests. Functional logs/report/execution preserved under functional-*.
+
+Bounded-load command: prepare --all-cases --supplier-fixtures --bounded-load;
+syntax check;update;execute --async. This uses four rounds of vendor-js,
+vendor-two-step and blob,12 sequential browser downloads (one service browser
+slot). It does not establish multi-user production capacity or full-app headroom.
+
+Bounded execution 4rshz:12/12 passed,Cloud Run success47.69s,12/12 adequate
+sandbox reports,Sharp/PDFKit smoke passed,zero destructive requests/FATALs.
+Measured interval41.412s:22.598429 CPU seconds,average0.545698vCPU,
+peak677.738281MiB,final451.921875MiB,389 samples at100ms target interval.
+All12 successful downloads matched the generated PDF exactly. Memory limit was
+again2147483648 bytes. Neither run exhibited an OOM or browser crash. This is a
+bounded sequential sample, not a soak test, concurrency capacity guarantee or
+evidence of headroom with a full Nest server and AI workers running alongside.
+Resource ratios are averages over the measured interval, not peak CPU percentages.
+The CPU1/2Gi configuration sufficed for these exact tests; no CPU/RAM change made.
+
+Functional and load reports/structured logs are retained separately. Both exact
+execution outcomes were independently read from the Cloud Run v2 execution API.
+
+Remaining acceptance limits: real supplier/session/expired signed-link behavior
+and concurrent full Nest/AI workloads are untested. Keep these distinct from
+synthetic compatibility success. No main integration, push or deployment allowed
+by this task. The exact validated full candidate image is retained privately for
+review; delete the non-running temporary job/account/source upload after checks.
+
+Cleanup completed and was independently verified: temporary job/account/source
+upload absent; existing production generation463/revision taxmys16elf-prod-ram2gi-
+20261204,image/resources/traffic snapshots identical. The candidate image above
+is deliberately retained privately and its registry digest was verified, to allow
+review/deployment of the exact tested artifact without another clean rebuild.
+It is not serving traffic. No source reset or historical retry was performed.
+
+Built Dockerfile SHA-256 E7AAE970916CC248BA872F0A0BD35E69266AC9EF013C19EC187BC146CF3E0221
+matched the worktree Dockerfile before delivery. Only documentation changed after
+the build; the final executable tree matches the tested source context. Final checks passed: git diff --check, full diff review, git show --check and two changed-document local Markdown links. Root AGENTS.md discovery was verified.
