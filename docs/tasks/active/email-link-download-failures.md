@@ -604,3 +604,19 @@ changes. No Nest server, database, Gmail/Drive/AI, production deployment, main
 integration or push. Local observation data/URLs are not committed. This narrow
 filter covers 6/340 historical sources; it is not a fix for the main import delay
 and does not establish that every historical failed URL lacked a document.
+
+
+## Empty browser capture fallback — 2026-12-06
+
+Acceptance: an empty CDP response buffer must not hide a real browser download;
+nonempty bytes retain all existing PDF/page/size validation. Changed only the
+captured-buffer guard to require positive length. No timeout, network, sandbox,
+file-validation, paid-replay or supplier-auth protections relaxed.
+
+Verification: from backend, node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/links/link-empty-capture.spec.ts src/email-intake/links/link-browser-failure.spec.ts src/email-intake/links/link-retained-limit.spec.ts --silent
+3 suites / 15 tests passed in 38.405s. New tests run the actual browserDownload
+path with mocked browser/network and real private temporary files: empty initial
+and click-triggered response both recover the exact fixture bytes, zero selector
+calls; nonempty invalid capture still rejects. Existing cleanup/limits pass.
+No production connection, real supplier URLs, AI calls or app startup. Full final
+Nest build/combined regression evidence is recorded at the final checkpoint below.

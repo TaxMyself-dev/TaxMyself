@@ -1,0 +1,31 @@
+jest.mock('puppeteer-core',()=>({launch:jest.fn()}));
+jest.mock('../../ai-quota/openai-fetch',()=>({createQuotaFetch:()=>global.fetch}));
+import * as puppeteer from 'puppeteer-core';
+import {writeFile} from 'fs/promises';
+import {join} from 'path';
+import {LinkDownloader} from './link-downloader.service';
+
+describe('empty browser response capture',()=>{
+ it.each(['initial','click'])('falls back to the actual download file after an empty capture (%s)',async phase=>{
+  const expected=Buffer.from('%PDF-fixture');
+  const handlers:any={};let directory:string;
+  const page:any={setBypassServiceWorker:jest.fn(),setRequestInterception:jest.fn(),on:(event:string,fn:any)=>handlers[event]=fn,
+   goto:async()=>{handlers.response({headers:()=>({'content-type':'application/pdf'}),buffer:async()=>Buffer.alloc(0)});if(phase==='initial')await writeFile(join(directory,'download-id'),expected);},
+   evaluate:async()=>({text:'Invoice',candidates:[{id:'c0',text:'Download invoice',tag:'BUTTON'}]}),$:async()=>null,
+   url:()=> 'https://docs.example.org/view',$eval:async()=>{await writeFile(join(directory,'download-id'),expected);}};
+  (puppeteer.launch as jest.Mock).mockResolvedValue({createBrowserContext:async(o:any)=>{directory=o.downloadBehavior.downloadPath;return {newPage:async()=>page};},close:jest.fn(),process:()=>({kill:jest.fn()})});
+  const network:any={get:async()=>({url:'https://docs.example.org/view',status:200,type:'text/html',bytes:Buffer.from('Invoice')}),proxy:async()=>({url:'http://127.0.0.1:1',close:async()=>{}})};
+  const inspect=jest.fn(async()=>({kind:'readable'}));const selector:any={choose:jest.fn()};
+  const service=new LinkDownloader(network,selector,{inspect} as any);(service as any).executable=()=>'/fixture/chromium';
+  const reserveModel=jest.fn();const result=await service.download('https://docs.example.org/view',{assertAllowed:async()=>{},reserveModel});
+  expect(result.bytes).toEqual(expected);expect(inspect).toHaveBeenCalledWith(expected);expect(reserveModel).not.toHaveBeenCalled();expect(selector.choose).not.toHaveBeenCalled();expect((service as any).active).toBe(0);
+ });
+ it('does not bypass PDF validation for a nonempty invalid capture',async()=>{
+  let response:any;
+  const page:any={setBypassServiceWorker:jest.fn(),setRequestInterception:jest.fn(),on:(event:string,fn:any)=>{if(event==='response')response=fn;},goto:async()=>response({headers:()=>({'content-type':'application/pdf'}),buffer:async()=>Buffer.from('invalid')})};
+  (puppeteer.launch as jest.Mock).mockResolvedValue({createBrowserContext:async()=>({newPage:async()=>page}),close:jest.fn(),process:()=>({kill:jest.fn()})});
+  const service=new LinkDownloader({get:async()=>({url:'https://docs.example.org/view',status:200,type:'text/html',bytes:Buffer.from('Invoice')}),proxy:async()=>({url:'http://127.0.0.1:1',close:async()=>{}})} as any,{} as any,{inspect:async()=>({kind:'invalid'})} as any);
+  (service as any).executable=()=>'/fixture/chromium';
+  await expect(service.download('https://docs.example.org/view',{assertAllowed:async()=>{},reserveModel:async()=>{}})).rejects.toMatchObject({code:'LINK_INVALID_FILE'});
+ });
+});

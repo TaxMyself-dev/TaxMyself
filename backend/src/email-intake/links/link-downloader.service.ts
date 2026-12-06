@@ -318,7 +318,7 @@ export class LinkDownloader {
       };
       await navigate(url);
       const downloaded = async () => {
-        if (captured) return this.checked(captured);
+        if (captured?.length) return this.checked(captured);
         for (const file of await readdir(directory)) {
           const path = join(directory, file);
           const info = await stat(path).catch((error) => {
