@@ -9,12 +9,6 @@ import { DataSource } from 'typeorm';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
-import { assertDemoIdentity } from '../demo-data/onboarding/connection.domain';
-import {
-  ONBOARDING_IDENTITIES,
-  OnboardingDemoKey,
-  waitingOnboardingFixture,
-} from '../demo-data/onboarding/registration.fixture';
 import { PurposePreviewModel } from './preview.model';
 import {
   previewHash,
@@ -51,7 +45,6 @@ export interface PreviewRow {
 export interface PreviewSnapshot {
   businessNumber: string;
   businessName: string;
-  fixtureKey: OnboardingDemoKey;
   profileVersion: number;
   profile: PreviewSource[];
   missingProfile: string[];
@@ -72,15 +65,14 @@ export class ClassificationPreviewService {
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
     if (
-      process.env.DB_DATABASE !== 'keepintax-dev' ||
-      process.env.ONBOARDING_DEMO_ENABLED !== 'true'
+      process.env.DB_DATABASE !== 'keepintax-dev'
     )
-      throw new NotFoundException('ניסוי הדמו אינו פעיל בסביבה הזאת');
+      throw new NotFoundException('ניסוי הסיווג אינו פעיל בסביבה הזאת');
     if (
       businessNumber !== undefined &&
       (typeof businessNumber !== 'string' || !/^\d{9}$/.test(businessNumber))
     )
-      throw new BadRequestException('יש לבחור עסק דמו');
+      throw new BadRequestException('יש לבחור עסק');
     await this.domain.assertAiAccess(user);
     const directory = await this.domain.ownerBusinesses(user);
     businessNumber =
@@ -91,44 +83,8 @@ export class ClassificationPreviewService {
     const [{ database }] = await this.db.query(
       'SELECT DATABASE() AS `database`',
     );
-    const [authority] = await this.db.query(
-      'SELECT d.owner_uid,d.fixture_key,d.business_number,d.generation,d.payload,u.email,u.id,u.role FROM demo_connection_attempt d JOIN user u ON u.firebaseId=d.owner_uid WHERE d.id=? AND d.owner_uid=? AND d.record_kind=?',
-      [`owner:${user.firebaseId}`, user.firebaseId, 'owner'],
-    );
-    if (!authority) throw new NotFoundException('משתמש דמו לא נמצא');
-    const key = authority.fixture_key as OnboardingDemoKey;
-    assertDemoIdentity(
-      {
-        enabled: process.env.ONBOARDING_DEMO_ENABLED,
-        database: process.env.DB_DATABASE,
-        actualDatabase: database,
-      },
-      {
-        uid: user.firebaseId,
-        actorUid: user.actorFirebaseId,
-        delegated: user.isDelegatedAccess,
-        impersonated: user.isAdminImpersonation,
-      },
-      {
-        uid: authority.owner_uid,
-        email: authority.email,
-        identityNumber: authority.id,
-        role: Array.isArray(authority.role)
-          ? authority.role
-          : typeof authority.role === 'string'
-          ? authority.role.split(',')
-          : [],
-        key,
-      },
-    );
-    const capability = decode(authority.payload);
-    if (
-      authority.business_number !== businessNumber ||
-      ONBOARDING_IDENTITIES[key].id !== businessNumber ||
-      capability?.fixtureVersion !== 1 ||
-      capability?.syntheticOpenBanking !== true
-    )
-      throw new NotFoundException('אין הרשאת ניסוי לדמו הזה');
+    if (database !== 'keepintax-dev')
+      throw new NotFoundException('ניסוי הסיווג אינו פעיל במסד הזה');
     // Do not call OnboardingService.readMemory: it can initialize profile rows on read.
     const [stored] = await this.db.query(
       'SELECT id,version,activity,workplace,vehicle,materials,employees,registration,field_states FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?',
@@ -157,12 +113,9 @@ export class ClassificationPreviewService {
       throw new BadRequestException(
         'הפרופיל ארוך מדי לניסוי; יש למקד את המידע',
       );
-    const ids = waitingOnboardingFixture(key).payments.map((p) => p.fixtureId);
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND c.externalTransactionId IN (${ids
-        .map(() => '?')
-        .join(',')}) ORDER BY c.transactionDate,c.id LIMIT 20`,
-      [user.firebaseId, ...ids],
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ORDER BY c.transactionDate DESC,c.id DESC LIMIT 20`,
+      [user.firebaseId, businessNumber],
     );
     const mapped = rows.map((r: any): PreviewRow => {
       const row = {
@@ -193,7 +146,6 @@ export class ClassificationPreviewService {
         snapshotId: previewHash({
           owner: user.firebaseId,
           businessNumber,
-          generation: authority.generation,
           profile,
           version: stored?.version || 0,
           row,
@@ -204,7 +156,6 @@ export class ClassificationPreviewService {
     return {
       businessNumber,
       businessName: business.businessName || businessNumber,
-      fixtureKey: key,
       profileVersion: stored?.version || 0,
       profile,
       missingProfile: PROFILE_KEYS.filter(
@@ -247,7 +198,7 @@ export class ClassificationPreviewService {
     try {
       const snapshot = await this.read(user, body.businessNumber),
         row = snapshot.rows.find((r) => r.id === body.transactionId);
-      if (!row) throw new NotFoundException('התנועה אינה שייכת לדמו הזה');
+      if (!row) throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
       if (row.snapshotId !== body.snapshotId)
         throw new ConflictException(
           'הפרופיל או התנועה השתנו. יש לרענן את הניסוי',

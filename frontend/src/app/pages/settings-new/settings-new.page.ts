@@ -69,7 +69,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   private readonly previewRouter = inject(Router);
   canPreviewClassification(business: Business | undefined): boolean {
     return !!environment.agentDevPage && this.agentAccess.canAccessAi() &&
-      ['999410012', '999410020'].includes(business?.businessNumber ?? '') &&
+      !!business?.businessNumber &&
       business?.firebaseId === this.agentAccess.context();
   }
   openClassificationPreview(business: Business | undefined): void {

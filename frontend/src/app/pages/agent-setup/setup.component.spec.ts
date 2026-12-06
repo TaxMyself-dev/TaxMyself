@@ -79,7 +79,7 @@ describe("owner setup state and tenant boundaries", () => {
         },
         { provide: StartupService, useValue: { ready: signal(true) } },
       ],
-    }).overrideComponent(SetupComponent, { set: { template: "" } });
+    });
     fixture = TestBed.createComponent(SetupComponent);
     component = fixture.componentInstance;
     http = TestBed.inject(HttpTestingController);
@@ -107,6 +107,15 @@ describe("owner setup state and tenant boundaries", () => {
     Object.defineProperty(router,'url',{value:'/agent/classification-preview',configurable:true});
     (component as any).prompted=false;component.visible.set(false);await component.maybeOpen();
     http.expectNone(base);expect(component.visible()).toBeFalse();
+  });
+  it('opens the experiment for a saved non-demo business when the server enables preview',async()=>{
+    await load();
+    component.state.update(state=>({...state!,syntheticConnections:false,classificationPreviewEnabled:true}));
+    const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('פתיחת ניסוי הסיווג');
+    component.openClassificationPreview();
+    expect(navigate).toHaveBeenCalledWith(['/agent/classification-preview'],{queryParams:{businessNumber:'biz'}});
   });
   it('requires custom details before analysis, and ignores inactive vehicle-use drafts', async () => {
     await load();

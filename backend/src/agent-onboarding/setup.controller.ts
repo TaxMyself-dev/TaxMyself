@@ -134,6 +134,7 @@ export class SetupController {
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
+      classificationPreviewEnabled: process.env.DB_DATABASE === 'keepintax-dev',
       syntheticConnections: process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
         process.env.DB_DATABASE === 'keepintax-dev' &&
         Object.values(ONBOARDING_IDENTITIES).some((identity) => identity.email === owner?.email),

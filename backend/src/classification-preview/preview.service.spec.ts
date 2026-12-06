@@ -106,7 +106,7 @@ describe('demo purpose preview isolation', () => {
       delete process.env.ONBOARDING_DEMO_ENABLED;
     else process.env.ONBOARDING_DEMO_ENABLED = env.ONBOARDING_DEMO_ENABLED;
   });
-  it('reads only owned fixed demo rows and passes saved story, never existing categories, to the model', async () => {
+  it('reads owned rows and passes saved story, never existing categories, to the model', async () => {
     const f = fixture(),
       snapshot = await f.service.read(user, '999410012');
     const result = await f.service.decide(user, request(snapshot));
@@ -137,18 +137,30 @@ describe('demo purpose preview isolation', () => {
     );
     expect(f.model.decide).not.toHaveBeenCalled();
   });
-  it('rejects a persisted admin/multi-role fixture rather than bypassing the demo fence', async () => {
-    const f = fixture(),
-      original = f.db.query.getMockImplementation();
+  it('supports non-demo owners without a demo flag or fixture query and scopes rows to the selected business', async () => {
+    delete process.env.ONBOARDING_DEMO_ENABLED;
+    const f = fixture();
+    const ordinary = {...user, firebaseId:'ordinary-owner', actorFirebaseId:'ordinary-owner'};
     f.db.query.mockImplementation(async (sql, args) => {
-      const rows = await original(sql, args);
-      if (sql.includes('FROM demo_connection_attempt'))
-        rows[0].role = 'REGULAR,ADMIN';
-      return rows;
+      if (sql.includes('demo_connection_attempt')) throw Error('DEMO_QUERY_FORBIDDEN');
+      if (sql.startsWith('SELECT DATABASE')) return [{database:'keepintax-dev'}];
+      if (sql.includes('FROM agent_onboarding_profiles')) return [f.profile];
+      if (sql.includes('FROM agent_onboarding_facts')) return [];
+      if (sql.includes('FROM full_transactions_cache')) {
+        expect(args).toEqual(['ordinary-owner','999410012']);
+        expect(sql).toContain('(b.businessNumber=? OR b.businessNumber IS NULL)');
+        expect(sql).toContain('ORDER BY c.transactionDate DESC,c.id DESC LIMIT 20');
+        expect(sql).not.toContain('externalTransactionId IN');
+        return [f.row];
+      }
+      throw Error('UNEXPECTED_QUERY');
     });
-    await expect(f.service.read(user)).rejects.toBeInstanceOf(
-      ForbiddenException,
-    );
+    expect((await f.service.read(ordinary)).rows).toHaveLength(1);
+  });
+  it('rejects an actual non-DEV database even if configuration says DEV', async () => {
+    const f = fixture(), original=f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql,args) => sql.startsWith('SELECT DATABASE') ? [{database:'other'}] : original(sql,args));
+    await expect(f.service.read(user)).rejects.toThrow('מסד');
     expect(f.model.decide).not.toHaveBeenCalled();
   });
   it('refuses stale fingerprints and arbitrary transaction ids', async () => {

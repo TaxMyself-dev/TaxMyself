@@ -13,7 +13,7 @@
     @switch (step()) {
       @case (0) {
         <h1>נכיר את העסק שלך</h1><p class="lead">חמש שאלות בסיסיות שיעזרו לעוזר להבין מה עסקי ומה פרטי ונדרשות להפעלת הסיווג. לעסק שאינו פטור נדרשת גם תקופת דיווח מע״מ. התיאור החופשי וההקלטה בסוף הם לבחירתך.</p>
-        @if (data.syntheticConnections) {<div class="choices"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || voice.active" (onButtonClicked)="openClassificationPreview()" /></div>}
+        @if (data.classificationPreviewEnabled || data.syntheticConnections) {<div class="choices"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || voice.active" (onButtonClicked)="openClassificationPreview()" /></div>}
         <div class="identity"><div><small>שם העסק</small><strong>{{businessName()}}</strong></div><div><small>סוג העסק</small><strong>{{businessType()}}</strong></div><span>מההרשמה · לקריאה בלבד</span></div>
         <div class="question"><app-input-text [parentForm]="form" controlName="activity" labelText="במה העסק עוסק?" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" /></div>
         <div class="question"><h2>איפה אתה עובד?</h2><div class="choices">@for (option of places; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('workplace')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('workplace',option.value)" />}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
@@ -48,7 +48,7 @@
         <p class="muted">לא נסיק מהשם של החשבון אם הוא עסקי או פרטי. אתה מגדיר את אופי הפעילות. חשבון משולב דורש הבחנה לפי ההקשר של כל הוצאה.</p>
       }
       @case (3) {
-        @if (data.syntheticConnections) {<div class="notice"><strong>ניסוי סיווג לדמו — ללא שמירת סיווגים</strong><p>אפשר לבדוק את התנועות לפי הסיפור והפרופיל, בלי להפעיל את האוטומציה.</p><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="openClassificationPreview()" /></div>}
+        @if (data.classificationPreviewEnabled || data.syntheticConnections) {<div class="notice"><strong>ניסוי סיווג — ללא שמירת סיווגים</strong><p>אפשר לבדוק את התנועות לפי הסיפור והפרופיל, בלי להפעיל את האוטומציה.</p><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="openClassificationPreview()" /></div>}
         <h1>בודקים את הבסיס ומתחילים</h1><div class="notice">בסיום נחיל את ההגדרות ונתחיל למשוך תנועות ומסמכים מהמקורות המחוברים. ההתקדמות והתוצאה יוצגו במערכת; אפשר להמשיך לעבוד בזמן האיסוף.</div>@if (mailStatus(); as mail) {@if (connectedMailboxes().length) {<p class="muted">טווח איסוף המסמכים: {{mail.minFromDate}} — {{mail.maxToDate}}.</p>}}<p class="lead">העוזר יסווג לפי פרופיל העסק ושיוך אמצעי התשלום שלך.</p>
         <div class="summary-row"><strong>פרופיל העסק</strong><span>{{data.missing.length?'נדרשת השלמה':'כל שאלות החובה הושלמו'}}</span></div>
         @for (business of status()?.businesses || []; track business.number) {@if (business.number!==data.businessNumber && business.missing.length) {<div class="notice warning">נשאר להשלים פרטים גם עבור {{business.name}}. אפשר לעבור אליו בבחירת העסק בראש הטופס.</div>}}

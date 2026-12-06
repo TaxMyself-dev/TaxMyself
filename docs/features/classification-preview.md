@@ -1,10 +1,10 @@
-# Read-only demo transaction classification preview
+# Read-only transaction classification preview
 
 ## Experience
 
-`/agent/classification-preview` is an AI-module protected experiment for the two registered onboarding demo owners in keepintax-dev. Open it directly after normal owner login, or from the demo onboarding summary via **פתיחת ניסוי הסיווג**. Admin/delegate view-as is deliberately refused.
+`/agent/classification-preview` is an AI-module protected experiment for business owners with AI access in keepintax-dev. Open it directly after normal owner login, or from business details in onboarding/settings via **פתיחת ניסוי הסיווג**. Admin/delegate view-as is deliberately refused.
 
-The page displays saved business answers and active known business narrative alongside the demo transaction rows and their existing classification. Each outgoing payment can be checked separately. A sequential batch checks only expenses without a result and can stop before subsequent requests; it stops on errors. Incoming transactions are displayed but not treated as expenses. Nothing imports or resets demo data.
+The page displays saved business answers and active known business narrative alongside owned transaction rows and their existing classification. Each outgoing payment can be checked separately. A sequential batch checks only expenses without a result and can stop before subsequent requests; it stops on errors. Incoming transactions are displayed but not treated as expenses. Nothing imports or resets demo data.
 
 Proposals are business, private, mixed, or clarification needed. Each has an explanation and expandable verbatim supporting quotations. A clarification can be answered for that one transaction and explicitly rechecked. The page has no apply/save-classification action. Results and answers live only in page memory, clear on refresh/owner change, and survive unrelated billing/profile refreshes for the same owner. A changed server fingerprint rejects stale results. The onboarding auto-popup does not cover this experiment; explicit profile editing remains available.
 
@@ -13,12 +13,12 @@ The prototype assesses purpose, not accounting categories, statutory recognition
 ## Input and read-only boundary
 
 - Controller: FirebaseAuthGuard and AgentAiGuard; service also enforces current-owner identity and rechecks own AI permission.
-- DEV flag and configured/actual DB must identify keepintax-dev. Persisted demo authority, role, email/identity, capability/version and business binding are checked with the existing pure demo fence.
-- Only the fixed fixture transaction IDs owned by that caller are selected (maximum 20). Source-ID ownership and the actual Source → Bill relation determine account context. Names are never inferred as purpose. Unassigned/unknown-purpose sources return a local clarification without a paid call.
+- Configured and actual database must identify keepintax-dev. Demo identity and ONBOARDING_DEMO_ENABLED are not required for preview. Owner/AI guards remain authoritative.
+- Up to 20 latest rows owned by that caller are selected, ordered by date/id descending. Accounts bound to another business are excluded; selected-business, household and unassigned accounts remain available. Source-ID ownership and the actual Source → Bill relation determine account context. Names are never inferred as purpose. Unassigned/unknown-purpose sources return a local clarification without a paid call.
 - Profile reads are explicit SELECTs: they do not use readMemory/profileState, which can lazily create/seed profiles. Structured fields must be known; business narrative must be active, non-null and answer_state known. No personal tax-planning profile is sent.
 - The model receives the saved profile, selected transaction text, explicit account purpose and optional transaction-specific answer. The uncommitted AI understanding-summary preview is not implicitly trusted or persisted; canonical answers/story are the source. Existing classifications and test expectation labels are never model input.
 - Evidence is checked against exact supplied-source substrings. Business proposals require both profile and purchase evidence; private and mixed proposals require transaction/answer evidence. Uncertainty requires a question; incomplete/refused/invalid/provider-error output is not a label. There are no confidence thresholds or automatic retries.
-- Profile/version, fixture generation, source/account association and transaction content are fingerprinted and revalidated before send and after the provider call. No locks span network calls. One in-flight request per owner per process; shared quota remains the global provider constraint.
+- Profile/version, source/account association and transaction content are fingerprinted and revalidated before send and after the provider call. No locks span network calls. One in-flight request per owner per process; shared quota remains the global provider constraint.
 - Uses the existing configured model, createQuotaFetch interactive lane, store:false, configured output cap (bounded to 2000), and existing optional AiCosts measurement. Only ordinary quota/cost metadata may be written. There are no imports/calls to classification/rule/expense/journal mutation APIs, profile commits or reset/seed helpers.
 
 ## Local operation
@@ -34,7 +34,7 @@ npm start
 
 Use the ports printed by the ignored worktree startup configuration. Log directly into each existing demo owner in turn. Add or edit the optional business story through onboarding, save it explicitly, then return and refresh the trial. At verification time both demos had all six structured sources but no saved optional narrative; narrative forwarding is covered by the service test. Do not claim a live long-story evaluation from those inputs.
 
-No schema change is needed. ONBOARDING_DEMO_ENABLED must be true and DB_DATABASE must be keepintax-dev. Normal model/quota/cost settings are required; no new secret/configuration key was introduced. Existing demo connections/data must already have been collected. No app servers or deployments are started automatically by this task.
+No schema change is needed. DB_DATABASE and the actual database must be keepintax-dev; ONBOARDING_DEMO_ENABLED is needed only for synthetic connectors. Normal model/quota/cost settings are required; no new secret/configuration key was introduced. Transactions must already exist; the experiment does not collect them. No app servers or deployments are started automatically by this task.
 
 ## Bounded diagnostic CLI
 

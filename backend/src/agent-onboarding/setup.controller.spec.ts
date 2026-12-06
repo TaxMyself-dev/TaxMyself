@@ -85,6 +85,18 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('advertises preview for a non-demo DEV owner independently of synthetic connectors', async () => {
+    const prior = process.env.DB_DATABASE;
+    try {
+      process.env.DB_DATABASE = 'keepintax-dev';
+      const result = await fixture().service.read(req, 'biz');
+      expect(result.classificationPreviewEnabled).toBe(true);
+      expect(result.syntheticConnections).toBe(false);
+    } finally {
+      if (prior === undefined) delete process.env.DB_DATABASE;
+      else process.env.DB_DATABASE = prior;
+    }
+  });
   it('requires both authentication and real actor AI entitlement', () =>
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,

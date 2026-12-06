@@ -48,6 +48,7 @@ interface Answers {
 }
 interface SetupState {
   syntheticConnections?: boolean;
+  classificationPreviewEnabled?: boolean;
   businessNumber: string;
   businesses: { number: string; name: string; type: string; vatReportingType?: string | null }[];
   ownerName: string;
@@ -657,7 +658,7 @@ export class SetupComponent implements OnDestroy {
   }
   openClassificationPreview() {
     const state=this.state();
-    if(!state?.syntheticConnections||this.busy()||this.voice.active)return;
+    if(!(state?.classificationPreviewEnabled || state?.syntheticConnections)||this.busy()||this.voice.active)return;
     if(this.dirty){this.error.set('יש לשמור את התשובות לפני מעבר לניסוי.');return;}
     this.clearUnderstanding();this.visible.set(false);this.stopPolling();
     void this.router.navigate(['/agent/classification-preview'],{queryParams:{businessNumber:state.businessNumber}});

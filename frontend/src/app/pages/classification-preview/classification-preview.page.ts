@@ -100,7 +100,7 @@ export class ClassificationPreviewPage implements OnDestroy {
         this.requestedBusiness = business;
         this.reset();
         if (owner) void this.load(owner, business);
-        else this.error.set("הניסוי זמין לבעל חשבון דמו עם הרשאת AI בלבד.");
+        else this.error.set("הניסוי זמין לבעל החשבון עם הרשאת AI בלבד.");
       });
     });
   }
@@ -161,7 +161,7 @@ export class ClassificationPreviewPage implements OnDestroy {
       : e.status === 403
       ? "אין הרשאה לניסוי הזה."
       : e.status === 404
-      ? "הניסוי זמין רק לשני משתמשי דמו האונבורדינג בסביבת DEV."
+      ? "יש לבחור עסק שבבעלותך. הניסוי זמין בסביבת DEV עם הרשאת AI."
       : "הבדיקה לא הושלמה. לא נשמר סיווג. אפשר לרענן ולנסות שוב במפורש.";
   }
   async run(row: TrialRow) {
