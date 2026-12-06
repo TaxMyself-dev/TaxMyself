@@ -620,3 +620,23 @@ and click-triggered response both recover the exact fixture bytes, zero selector
 calls; nonempty invalid capture still rejects. Existing cleanup/limits pass.
 No production connection, real supplier URLs, AI calls or app startup. Full final
 Nest build/combined regression evidence is recorded at the final checkpoint below.
+
+
+## Import retry evidence and durable paid marker — 2026-12-06
+
+Code review confirmed ATTACHMENT_RETRY already waits one minute and blocks after
+five failed attempts. A hard-killed attachment remains DISCOVERED/RETRY for a
+later lease; STAGING uploads already recover by owned upload tag/content hash.
+No evidence from the saved historical sample proves why the two attachments
+failed repeatedly. Therefore no unlimited retry or historical reset was added.
+
+Found/fixed: linkTelemetry replaced linkDownloadMetrics wholesale, so completion
+or failure telemetry could discard a prior paidAttemptReserved flag. It now
+merges into existing metrics with JSON_MERGE_PATCH inside the same fenced run
+transaction. Automatic selection still excludes BLOCKED interrupted links.
+Scanner failure logging now preserves bounded sanitized original causes using
+the existing emailWorkFailure helper; raw SQL, URLs, headers and bodies excluded.
+These changes improve evidence, not retroactive recovery of lost AI outcomes.
+Verification/final build evidence follows in the final checkpoint section.
+
+Focused verification: backend node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/email-retry-diagnostics.spec.ts src/email-intake/email-intake-failure.spec.ts src/email-intake/email-intake.store.spec.ts src/email-intake/email-work-failure.spec.ts --silent: 4 suites / 49 tests passed in 52.860s. No live DB execution; SQL transaction/owner/run guards inspected and covered by offline store tests.

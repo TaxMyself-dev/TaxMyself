@@ -1,3 +1,4 @@
+import { emailWorkFailure } from './email-work-failure';
 import { linkFailure } from './links/link-failure';
 import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
@@ -489,6 +490,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         integrationId: run.integration_id,
         stage,
         category: failure.category,
+        causes: emailWorkFailure({id:run.id,email_run_id:run.id}, stage, error).causes,
         httpStatus: failure.details.httpStatus,
         providerCode: failure.details.providerCode,
       }),

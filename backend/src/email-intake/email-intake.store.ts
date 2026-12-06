@@ -333,7 +333,7 @@ export class EmailIntakeStore implements OnModuleInit {
   async linkTelemetry(run:EmailRun,token:string,item:EmailItem,metrics:unknown){
     await this.transaction(async m=>{
       await this.fencedRun(run,token,m);
-      await this.query("UPDATE email_import_items SET source_metadata_json=JSON_SET(COALESCE(source_metadata_json,JSON_OBJECT()),'$.linkDownloadMetrics',CAST(? AS JSON)) WHERE id=? AND run_id=?",[JSON.stringify(metrics),item.id,run.id],m);
+      await this.query("UPDATE email_import_items SET source_metadata_json=JSON_SET(COALESCE(source_metadata_json,JSON_OBJECT()),'$.linkDownloadMetrics',JSON_MERGE_PATCH(COALESCE(JSON_EXTRACT(source_metadata_json,'$.linkDownloadMetrics'),JSON_OBJECT()),CAST(? AS JSON))) WHERE id=? AND run_id=?",[JSON.stringify(metrics),item.id,run.id],m);
     });
   }
   async retryItem(
