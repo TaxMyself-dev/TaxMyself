@@ -1,3 +1,4 @@
+import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { emailWorkFailure } from './email-work-failure';
 import { linkFailure } from './links/link-failure';
 import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
@@ -232,7 +233,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     }
   }
   async step(run: EmailRun): Promise<boolean> {
-    if (!this.enabled()) return false;
+    if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
     const token = await this.store.leaseRun(run.id);
     if (!token) return false;
     let progressed = false;

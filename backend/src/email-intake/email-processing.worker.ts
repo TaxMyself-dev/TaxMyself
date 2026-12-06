@@ -1,3 +1,4 @@
+import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { writeEmailWorkAudit } from './email-work-audit';
 import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
@@ -28,7 +29,7 @@ export class EmailProcessingWorker {
   }
   @Cron('*/5 * * * * *', { name: 'durableGmailProcessing' })
   async tick() {
-    if (!this.enabled() || this.running) return;
+    if (!this.enabled() || this.running || !hasEmailMemoryHeadroom()) return;
     this.running = true;
     const exclusive = process.env.EMAIL_DEV_EXCLUSIVE_SCANNER === 'true';
     try {
@@ -70,7 +71,7 @@ export class EmailProcessingWorker {
             while (queue.length && Date.now() < deadline) {
               const group = queue.shift();
               for (const work of group) {
-                if (Date.now() >= deadline) break;
+                if (Date.now() >= deadline || !hasEmailMemoryHeadroom()) break;
                 await this.runOne(work).catch((error) =>
                   this.recordFailure(work, undefined, 'worker_cleanup', error),
                 );

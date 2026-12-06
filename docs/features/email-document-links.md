@@ -40,6 +40,14 @@ grant access to private Drive files or supplier accounts and adds no OAuth scope
   as readable, password-required, or over the analysis page limit before storage. Password-required downloads enter
   the existing protected-PDF lifecycle.
 
+## Container memory backpressure
+
+New email source steps and processing items pause while container-available memory
+is below a reserve of 25% of the constraint (at most 512 MiB). Existing operations
+drain normally; a later cron wake can resume admission. Unknown/unconstrained
+metrics preserve prior behavior. This does not reserve memory across app modules
+or guarantee OOM prevention; ongoing AI/browser activity can still consume memory.
+
 ## Manual handling and recovery
 
 Before external work, a fenced source reservation moves the item to `BLOCKED` with

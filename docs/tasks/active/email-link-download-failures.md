@@ -640,3 +640,35 @@ These changes improve evidence, not retroactive recovery of lost AI outcomes.
 Verification/final build evidence follows in the final checkpoint section.
 
 Focused verification: backend node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/email-retry-diagnostics.spec.ts src/email-intake/email-intake-failure.spec.ts src/email-intake/email-intake.store.spec.ts src/email-intake/email-work-failure.spec.ts --silent: 4 suites / 49 tests passed in 52.860s. No live DB execution; SQL transaction/owner/run guards inspected and covered by offline store tests.
+
+
+## Container-memory backpressure for new email work — 2026-12-06
+
+Added hasEmailMemoryHeadroom using Node constrainedMemory/availableMemory
+(Node >=22.22.3 already required by package.json). Admission pauses below 25%
+of the container limit, capped at 512 MiB reserve: 512 MiB on a 2 GiB container.
+When metrics/constraint are unavailable, prior behavior is retained. No new env,
+runtime switch, DB field, CPU/RAM setting, quota or per-provider limit change.
+The source step checks before acquiring its run lease; the processing tick and
+each new processing item check before taking new work. In-flight operations are
+not cancelled and no failures/attempts are charged merely for memory deferral.
+Existing cron wakes resume work once the metric clears the threshold.
+
+Official Node API contract checked against Node 22 documentation:
+https://nodejs.org/download/release/latest-jod/docs/api/process.html
+Local Node v24.13.0 has both APIs; existing typings predate availableMemory, so
+a narrow optional method type preserves compatibility without dependency edits.
+
+Verification: backend node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/email-memory-pressure.spec.ts src/email-intake/email-scanner-burst.spec.ts src/email-intake/email-scanner-ownership.spec.ts src/email-intake/email-processing.spec.ts src/email-intake/email-intake-runs.spec.ts --silent
+5 suites / 59 tests passed in 52.720s. Tests explicitly mock container metrics for
+threshold/recovery and verify no run lease/source reads or processing selection
+under pressure. Existing ownership, batching, lease release and work-state cases
+pass. Backend node node_modules/@nestjs/cli/bin/nest.js build passed (exit 0).
+
+Limits: this is bounded new email admission, not a global memory reservation,
+an AI/Chromium memory cap, guaranteed OOM prevention or task migration. Existing
+in-flight jobs and other app modules can still use RAM. Sustained low available
+memory keeps new email work deferred. No constrained Cloud Run/load test was
+run for this new guard; resource/load calibration remains required before release.
+The previously validated container predates these new source changes and is not
+claimed to contain them. No production reads/writes or deployments this task.
