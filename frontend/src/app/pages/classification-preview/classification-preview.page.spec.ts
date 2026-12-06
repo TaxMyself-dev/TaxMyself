@@ -96,6 +96,28 @@ describe("read-only classification experiment", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  it("scrolls a long transaction list inside the constrained application viewport", async () => {
+    const data = snapshot();
+    data.rows = Array.from({length:20}, (_, index) => ({...row, id:index+1}));
+    await load(data);
+    const host = fixture.nativeElement as HTMLElement;
+    const wasHydrated = document.documentElement.classList.contains('hydrated');
+    document.documentElement.classList.add('hydrated');
+    try {
+    document.body.appendChild(host);
+    host.style.display = 'block';
+    host.style.height = '320px';
+    host.style.flex = '0 0 320px';
+    expect(getComputedStyle(host).overflowY).toBe('auto');
+    expect(host.scrollHeight).toBeGreaterThan(host.clientHeight);
+    host.scrollTop = host.scrollHeight;
+    expect(host.scrollTop).toBeGreaterThan(0);
+    } finally {
+      if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+    }
+    http.expectNone(request => request.method === 'POST');
+  });
+
   it("loads profile and transactions but never starts a model automatically", async () => {
     await load();
     expect(fixture.nativeElement.textContent).toContain("עריכה לשונית");

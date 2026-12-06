@@ -13,6 +13,7 @@
     @switch (step()) {
       @case (0) {
         <h1>נכיר את העסק שלך</h1><p class="lead">חמש שאלות בסיסיות שיעזרו לעוזר להבין מה עסקי ומה פרטי ונדרשות להפעלת הסיווג. לעסק שאינו פטור נדרשת גם תקופת דיווח מע״מ. התיאור החופשי וההקלטה בסוף הם לבחירתך.</p>
+        @if (data.syntheticConnections) {<div class="choices"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || voice.active" (onButtonClicked)="openClassificationPreview()" /></div>}
         <div class="identity"><div><small>שם העסק</small><strong>{{businessName()}}</strong></div><div><small>סוג העסק</small><strong>{{businessType()}}</strong></div><span>מההרשמה · לקריאה בלבד</span></div>
         <div class="question"><app-input-text [parentForm]="form" controlName="activity" labelText="במה העסק עוסק?" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" /></div>
         <div class="question"><h2>איפה אתה עובד?</h2><div class="choices">@for (option of places; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('workplace')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('workplace',option.value)" />}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
