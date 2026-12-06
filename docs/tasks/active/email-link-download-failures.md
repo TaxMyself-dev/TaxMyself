@@ -672,3 +672,33 @@ memory keeps new email work deferred. No constrained Cloud Run/load test was
 run for this new guard; resource/load calibration remains required before release.
 The previously validated container predates these new source changes and is not
 claimed to contain them. No production reads/writes or deployments this task.
+
+
+## Final combined checkpoint — 2026-12-06
+
+Final executable revision: 561def99 (contains 37ae8bc9 and ba4e3a1d; prior
+bd60f11b and earlier fixes preserved). No executable edits after final tests/build.
+
+From backend:
+
+node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/email-intake.store.spec.ts src/email-intake/links/link-non-document.spec.ts src/email-intake/links/link-empty-capture.spec.ts src/email-intake/links/link-intake.spec.ts src/email-intake/email-intake-failure.spec.ts src/email-intake/email-memory-pressure.spec.ts src/email-intake/links/link-policy.spec.ts src/email-intake/email-intake-runs.spec.ts src/email-intake/email-processing.spec.ts src/email-intake/email-retry-diagnostics.spec.ts src/email-intake/email-routing-transfer.spec.ts src/email-intake/email-run-summary.spec.ts src/email-intake/links/link-browser-failure.spec.ts src/email-intake/email-scanner-burst.spec.ts src/document-ai/document-ai.worker.spec.ts src/email-intake/links/link-retained-limit.spec.ts src/document-ai/document-ai.store.spec.ts src/email-intake/email-work-failure.spec.ts --silent --json --outputFile=<local-output>/email-import-final-tests.json
+
+PASS: 18 suites / 277 tests, zero failed/skipped/todo, 75.963s. This is one
+combined run on the final executable tree, not an aggregate of earlier runs.
+Includes narrow link filtering, empty capture/cleanup/limits, source store,
+retry diagnostics/failure transitions, memory admission/recovery, scanner,
+processing, run summary, routing transfer and AI worker/store result persistence.
+node node_modules/@nestjs/cli/bin/nest.js build also passed on that same tree.
+node verify-implemented-link-filter.cjs reused the local saved 340-row snapshot:
+exact six historical filter candidates, zero known successful exclusions;
+eight missing source URLs remain unknown. No new network or DB reads.
+
+Full source/test diffs reviewed. git diff --check / git show --check and local
+Markdown-link targets checked. Only source/tests and documentation committed;
+local raw data, test outputs, node_modules and environment files excluded.
+Repository-wide/Angular suites skipped: no frontend or cross-app infrastructure
+change. Live MySQL/Drive/provider calls and real memory-limited Cloud Run/load
+tests were not performed; no claim that all original failure causes are proven.
+
+See [consolidated report](../../features/email-import-fixes-report.md) for final
+scope, completed changes, limitations and release work still required.
