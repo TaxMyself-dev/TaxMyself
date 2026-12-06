@@ -557,3 +557,50 @@ Existing production/development backend services, traffic, frontend hosting,
 production data and historical jobs were never update/delete targets.
 The previously validated release image is retained privately, not serving traffic.
 No main integration, new push or production deployment occurred.
+
+
+## Narrow non-document URL filtering — 2026-12-06
+
+User authorized implementation on the existing codex/email-import-fixes branch,
+without production access. Base 89ec7db7; acceptance: exact app-detail/profile
+destinations are FILTERED before download work, uncertain/redirect/document URLs
+retain existing eligibility, no starvation of the ten-document discovery limit.
+
+- Added pure nonDocumentLinkReason: specific Google Play/Apple app paths and
+  Facebook/Instagram single-profile paths / LinkedIn company/in paths. Exact
+  host comparison; document suffixes and ambiguous social queries/fragments stay
+  eligible. No broad supplier/tracking-host exclusion or PDF-suffix requirement.
+- MIME discovery propagates LINK_APP_LISTING or LINK_SOCIAL_PROFILE through the
+  existing skip field into EmailIntakeStore.recordParts. Existing store persists
+  FILTERED; the work query selects only DISCOVERED/RETRY, so no download/browser
+  or paid selector work is scheduled for those new sources.
+- Maximum ten eligible links plus ten filtered records per message. Normal source
+  hashing, attachment processing, owner/sender checks and network guards unchanged.
+  Existing historical rows/manual source revalidation are not reset or rewritten.
+
+Final executable tree verification (backend working directory):
+
+- node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/links/link-non-document.spec.ts --silent
+  PASS: 1 suite / 28 tests, 38.774s. Covers positive URLs, spoofed hosts, signed/
+  tracking/redirect/document URLs, HTML/plain text, bounds/source identity,
+  fragment uncertainty and actual reader-to-store FILTERED INSERT arguments.
+- node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/links/link-policy.spec.ts src/email-intake/links/link-intake.spec.ts src/integrations/services/gmail-reader.service.spec.ts src/email-intake/email-intake-runs.spec.ts src/email-intake/email-run-summary.spec.ts --silent
+  PASS: 5 suites / 91 tests, 123.864s. Synthetic provider/failure logs expected.
+  Together 119 distinct tests passed in two runs on unchanged executable sources;
+  not claimed as one combined full-suite run.
+- node node_modules/@nestjs/cli/bin/nest.js build: exit 0, no app startup.
+- node verify-implemented-link-filter.cjs from local diagnostic workspace:
+  compiled application helper applied to saved historical 340-row snapshot;
+  exact same six candidates as observation, all historically BLOCKED, zero known
+  successful exclusions. No network; eight missing source URLs kept unclassified.
+- Initial verification caught an incomplete edit (undefined skip), corrected
+  before the passing final runs above; initial failed run is not passing evidence.
+- Full executable/test/doc diff reviewed; git diff --check and changed-document
+  local Markdown targets checked. Repository-wide Jest/frontend build skipped:
+  only backend discovery and its reader consumer changed, covered above.
+
+No schema, credentials, environment, accounting or external provider contract
+changes. No Nest server, database, Gmail/Drive/AI, production deployment, main
+integration or push. Local observation data/URLs are not committed. This narrow
+filter covers 6/340 historical sources; it is not a fix for the main import delay
+and does not establish that every historical failed URL lacked a document.

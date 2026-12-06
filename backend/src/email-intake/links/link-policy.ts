@@ -68,8 +68,25 @@ const text = (n: any, depth = 0): string =>
     : n.nodeName === '#text'
     ? n.value
     : (n.childNodes || []).map((child) => text(child, depth + 1)).join(' ');
+export type NonDocumentLinkReason = 'LINK_APP_LISTING' | 'LINK_SOCIAL_PROFILE';
+// Exact hosts and narrowly recognized paths only. Uncertain URLs stay eligible.
+export function nonDocumentLinkReason(value: string): NonDocumentLinkReason | undefined {
+  let u: URL;
+  try { u = new URL(value); } catch { return undefined; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return undefined;
+  const h = u.hostname.toLowerCase();
+  if (h === 'play.google.com' && /^\/store\/apps\/details\/?$/.test(u.pathname) && u.searchParams.has('id')) return 'LINK_APP_LISTING';
+  if (h === 'apps.apple.com' && /^\/(?:[a-z]{2}\/)?app\/(?:[^/]+\/)?id\d+\/?$/.test(u.pathname) && !u.search) return 'LINK_APP_LISTING';
+  if (u.search || u.hash || /\.(?:pdf|xml|csv|zip|docx?|xlsx?|png|jpe?g)\/?$/i.test(u.pathname)) return undefined;
+  if (['linkedin.com', 'www.linkedin.com'].includes(h) && /^\/(?:company|in)\/[a-z0-9_.-]+\/?$/i.test(u.pathname)) return 'LINK_SOCIAL_PROFILE';
+  if (['facebook.com', 'www.facebook.com', 'instagram.com', 'www.instagram.com'].includes(h) && /^\/[a-z0-9_.-]+\/?$/i.test(u.pathname) && !/^\/(?:l\.php|share|sharer|redirect|reel|p|stories|download|documents?|files?)\/?$/i.test(u.pathname)) return 'LINK_SOCIAL_PROFILE';
+  return undefined;
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
-  const found = new Map<string, { path: string; url: string; label: string }>();
+  type DiscoveredLink = { path: string; url: string; label: string; skip?: NonDocumentLinkReason };
+  const found = new Map<string, DiscoveredLink>();
+  const filtered = new Map<string, DiscoveredLink>();
   const subject =
     message.payload.headers?.find((h) => h.name?.toLowerCase() === 'subject')
       ?.value || '';
@@ -85,12 +102,15 @@ export function extractDocumentLinks(message: EmailMessage) {
     )
       return;
     try {
+      const skip = nonDocumentLinkReason(value);
       const url = publicLink(value).href;
-      if (!found.has(url) && found.size < 10)
-        found.set(url, {
+      const destination = skip ? filtered : found;
+      if (!destination.has(url) && destination.size < 10)
+        destination.set(url, {
           path: 'link:' + createHash('sha256').update(url).digest('hex'),
           url,
           label: label.slice(0, 160),
+          ...(skip ? { skip } : {}),
         });
     } catch {
       /* Unsupported schemes are never queued or opened. */
@@ -132,7 +152,7 @@ export function extractDocumentLinks(message: EmailMessage) {
     for (const child of part.parts || []) walk(child, depth + 1);
   };
   walk(message.payload, 0);
-  return [...found.values()];
+  return [...found.values(), ...filtered.values()];
 }
 export function chooseDeterministically(
   candidates: LinkCandidate[],

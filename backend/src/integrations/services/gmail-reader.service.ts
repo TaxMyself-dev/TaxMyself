@@ -194,6 +194,7 @@ export class GmailReaderService {
     const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
     for(const link of extractDocumentLinks(message))parts.push({
       path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
+      ...(link.skip ? {skip:link.skip} : {}),
       metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label},
     });
     return parts;

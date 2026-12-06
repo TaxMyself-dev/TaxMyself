@@ -12,7 +12,12 @@ grant access to private Drive files or supplier accounts and adds no OAuth scope
   This increases mailbox metadata reads; Composio/provider costs have not been measured.
 - Parse MIME text/HTML without executing email HTML. Recognize document/download
   links (or generic view links with an accounting-document subject), normalize
-  fragments/entities, and bound discovery to ten candidate links and 256 KiB of body.
+  fragments/entities, and bound discovery to ten eligible candidate links and 256 KiB of body.
+  Exact app-listing URLs and unambiguous social-profile URLs are recorded as FILTERED
+  (LINK_APP_LISTING / LINK_SOCIAL_PROFILE), not download failures. At most ten additional
+  filtered records are retained per message; these do not consume the ten-document limit.
+  Unknown destinations, tracker/redirect URLs and uncertain social URLs stay eligible
+  under the existing document-discovery rules. Existing historical rows are not reset.
   This is deliberately conservative discovery, not a claim to find every possible link.
 - Source identity is owner + mailbox + message + `link:SHA256(normalized URL)`.
   Later runs reuse the original source record rather than replay blocked/paid work.
