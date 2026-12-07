@@ -1,4 +1,8 @@
-import { PurposeInput, validatePurpose } from './preview.domain';
+import {
+  PurposeInput,
+  validatePurpose,
+  structuredPurposeSchema,
+} from './preview.domain';
 const input: PurposeInput = {
   amount: -100,
   currency: 'ILS',
@@ -67,10 +71,9 @@ describe('structured supplier-resource-activity contract', () => {
     expect(() => validatePurpose(legacy, input)).toThrow('INVALID_PREVIEW');
     expect(validatePurpose(legacy, input, false).purpose).toBe('business');
   });
-  it('rejects invented indexes, mismatched resource labels, context IDs and mismatched resource action links', () => {
+  it('rejects invented indexes, context IDs and mismatched resource action links', () => {
     for (const change of [
       { mapResourceIndex: 99 },
-      { resource: 'מוצר שלא במפה' },
       { activityIds: ['c1'] },
       { mapResourceIndex: -1 },
     ]) {
@@ -80,7 +83,72 @@ describe('structured supplier-resource-activity contract', () => {
     }
     const raw = good();
     raw.connection.resourceLinks[0].activityIds = [];
+    expect(
+      validatePurpose(raw, input).connection!.resourceLinks[0].activityIds,
+    ).toEqual(['a1']);
+  });
+  it('resolves the mapped name from a validated index even if the provider paraphrases it or sends null', () => {
+    for (const name of ['תוכנת אבחון מרחוק', null]) {
+      const raw = good();
+      Object.assign(raw.connection.resourceLinks[0], {
+        resource: name,
+        activityIds: [],
+      });
+      const before = JSON.stringify(raw);
+      const result = validatePurpose(raw, input);
+      expect(result.connection!.resourceLinks[0].resource).toBe('כלי מדידה');
+      expect(result.purpose).toBe(raw.purpose);
+      expect(result.reason).toBe(raw.reason);
+      expect(result.evidence).toEqual(raw.evidence);
+      expect(JSON.stringify(raw)).toBe(before);
+    }
+  });
+  it('does not use a matching label to rescue a bad index or wrong resource-to-action reference', () => {
+    const raw = good();
+    raw.connection.resourceLinks[0].mapResourceIndex = 9;
     expect(() => validatePurpose(raw, input)).toThrow('MAP_RESOURCE_REFERENCE');
+    const extended = JSON.parse(JSON.stringify(input));
+    extended.activityMap.activities.push({
+      ...extended.activityMap.activities[0],
+      id: 'a2',
+    });
+    raw.connection.resourceLinks[0].mapResourceIndex = 0;
+    raw.connection.resourceLinks[0].activityIds = ['a2'];
+    expect(() => validatePurpose(raw, extended)).toThrow(
+      'MAP_RESOURCE_REFERENCE',
+    );
+  });
+  it('requires a name for additional support and rejects malformed mapped names', () => {
+    const raw = good();
+    Object.assign(raw.connection.resourceLinks[0], {
+      resource: null,
+      mapResourceIndex: null,
+    });
+    expect(() => validatePurpose(raw, input)).toThrow('RESOURCE_ACTIVITY_LINK');
+    for (const name of ['', 123, 'x'.repeat(161)]) {
+      Object.assign(raw.connection.resourceLinks[0], {
+        resource: name,
+        mapResourceIndex: 0,
+      });
+      expect(() => validatePurpose(raw, input)).toThrow(
+        'RESOURCE_ACTIVITY_LINK',
+      );
+    }
+  });
+  it('constrains provider alternatives to exact map indexes and their linked actions, with named additions separate', () => {
+    const branches = structuredPurposeSchema(input.activityMap!).properties
+      .connection.properties.resourceLinks.items.anyOf;
+    expect(branches[0].properties.mapResourceIndex).toEqual({
+      type: 'integer',
+      enum: [0],
+    });
+    expect(branches[0].properties.resource).toEqual({ type: 'null' });
+    expect(branches[0].properties.activityIds.items).toEqual({
+      type: 'string',
+      enum: ['a1'],
+    });
+    expect(branches[1].properties.mapResourceIndex).toEqual({ type: 'null' });
+    expect(branches[1].properties.resource).toEqual({ type: 'string' });
   });
   it('allows additional ordinary supports without treating the map as a whitelist', () => {
     const raw = good();

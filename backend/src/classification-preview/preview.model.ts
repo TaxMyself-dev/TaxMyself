@@ -16,7 +16,7 @@ import {
   PREVIEW_INSTRUCTIONS,
   MAP_PURPOSE_INSTRUCTIONS,
   PURPOSE_SCHEMA,
-  STRUCTURED_PURPOSE_SCHEMA,
+  structuredPurposeSchema,
   CONNECTION_INSTRUCTIONS,
   validatePurpose,
 } from './preview.domain';
@@ -45,7 +45,9 @@ export class PurposePreviewModel {
         PREVIEW_INSTRUCTIONS +
         (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : '') +
         (structured ? '\n' + CONNECTION_INSTRUCTIONS : ''),
-      schema: structured ? STRUCTURED_PURPOSE_SCHEMA : PURPOSE_SCHEMA,
+      schema: structured
+        ? structuredPurposeSchema(input.activityMap!)
+        : PURPOSE_SCHEMA,
       name: structured
         ? 'transaction_purpose_connection_preview'
         : 'transaction_purpose_preview',

@@ -122,6 +122,65 @@ describe('purpose preview shared model transport', () => {
       'connection',
     );
   });
+  it('requests a nullable mapped name and returns the canonical map label to the existing UI', async () => {
+    const raw = {
+      ...decision(),
+      connection: {
+        supplierKind: 'תוכנה',
+        supplierKnowledge: 'recognized',
+        resourceLinks: [
+          {
+            resource: null,
+            mapResourceIndex: 0,
+            activityIds: ['a1'],
+            activityFit: 'ordinary',
+            explanation: 'תומך בעריכה',
+          },
+        ],
+        accountInfluence: 'עסקי',
+        decisiveInformation: 'תוכנת עבודה',
+      },
+    };
+    const fetch = jest.fn(async (..._args: any[]) => response(raw));
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const map = {
+      summary: 'עריכה',
+      offerings: [],
+      operatingContext: [],
+      unknowns: [],
+      activities: [
+        {
+          id: 'a1',
+          label: 'עריכה',
+          basis: 'stated' as const,
+          offeringIds: ['s1'],
+          explanation: 'עריכה',
+          evidence: [{ sourceId: 'profile:activity', quote: 'עריכה לשונית' }],
+        },
+      ],
+      resources: [
+        {
+          label: 'תוכנות עריכה',
+          activityIds: ['a1'],
+          contextIds: [],
+          conditions: [],
+          explanation: 'תמיכה בעריכה',
+        },
+      ],
+    };
+    const result = await new PurposePreviewModel().decide(
+      { ...input, activityMap: map },
+      async () => {},
+    );
+    expect(result.connection!.resourceLinks[0].resource).toBe('תוכנות עריכה');
+    expect(result.purpose).toBe('business');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(
+      body.text.format.schema.properties.connection.properties.resourceLinks
+        .items.anyOf[0].properties.resource,
+    ).toEqual({ type: 'null' });
+  });
   it('keeps the prior mapped contract as an isolated diagnostic baseline using the same map', async () => {
     const fetch = jest.fn(async (..._args: any[]) => response());
     (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
