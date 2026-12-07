@@ -80,3 +80,10 @@ node scripts/expand-onboarding-demo-payments.cjs --verify
 ```
 
 The helper verifies actual keepintax-dev, both persisted demo identities/capabilities/business ownership and unique existing sources. Both additions occur in one transaction; errors roll back both users. It inserts only missing fixture IDs, refuses unrelated/duplicate existing rows and never deletes or overwrites. It is not imported by the read-only preview. The diagnostic --cases range now supports 1–20, still bounded to 1–3 calls per invocation. Refresh the preview to load the expanded rows.
+
+## Merchant-only fixture revision — 2026-12-07
+The original demo merchant strings disclosed purchase intent (for example family/private/customer wording). They are not a valid realistic initial classification benchmark. Both fixtures now use supplier identities only (e.g. KSP, FOX, Shufersal, Microsoft, cafe names); amounts, dates, IDs and source bindings remain unchanged. Real company names are synthetic transaction labels, not actual purchases.
+
+The separate test-only ONBOARDING_INTENDED_USES records scenario intent only. It is not a ground-truth initial model verdict: supplier-only evidence can legitimately require clarification even for a transaction whose hidden scenario intent is business/private. It is never imported into runtime input. Older diagnostic outcomes above refer to the previous, more explicit data and must not be treated as accuracy evidence for the new supplier-only fixtures.
+
+DEV maintenance: from backend, use node scripts/refresh-onboarding-demo-merchants.cjs --plan / --apply / --verify. The script validates exact demo ownership/capability, actual keepintax-dev DB and 20 fixed row IDs, backs up only changed synthetic metadata privately, updates merchantName and pinned synthetic document supplier/description/content hash atomically, preserves all other row fields and protected application state, and performs no provider/AI/reset/seed calls. No schema change.

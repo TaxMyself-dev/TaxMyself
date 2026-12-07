@@ -1,5 +1,5 @@
-/** Test-only expectations. Never import into runtime seed/import or agent inputs. */
-export const ONBOARDING_EXPECTATIONS = {
+/** Hidden scenario intent, NOT an expected initial model verdict. Merchant-only evidence may require clarification even for an intended business/private purchase. Never import into runtime seed/import or agent inputs. */
+export const ONBOARDING_INTENDED_USES = {
   exempt: [
     'business',
     'business',

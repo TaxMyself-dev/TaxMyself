@@ -5,7 +5,7 @@ import {
   selectedBankFixture,
   waitingOnboardingFixture,
 } from './registration.fixture';
-import { ONBOARDING_EXPECTATIONS } from './expected-outcomes';
+import { ONBOARDING_INTENDED_USES } from './expected-outcomes';
 
 describe('isolated onboarding waiting fixtures', () => {
   const password = 'test-only-not-a-login-password';
@@ -56,7 +56,7 @@ describe('isolated onboarding waiting fixtures', () => {
         expect(
           fixture.payments.filter(
             (p, i) =>
-              p.amount < 0 && ONBOARDING_EXPECTATIONS[key][i] === purpose,
+              p.amount < 0 && ONBOARDING_INTENDED_USES[key][i] === purpose,
           ),
         ).toHaveLength(6);
       }
@@ -78,9 +78,28 @@ describe('isolated onboarding waiting fixtures', () => {
       expect(fixture.documents.length).toBeLessThan(
         fixture.payments.filter((p) => p.amount < 0).length,
       );
-      expect(ONBOARDING_EXPECTATIONS[key]).toHaveLength(
+      expect(ONBOARDING_INTENDED_USES[key]).toHaveLength(
         fixture.payments.length,
       );
+    },
+  );
+  it.each(['exempt', 'licensed'] as const)(
+    '%s uses merchant identities without revealing purchase intent',
+    (key) => {
+      const fixture = waitingOnboardingFixture(key);
+      for (const payment of fixture.payments) {
+        expect(payment.merchantName).not.toMatch(
+          /פרטי|משפח|ילדים|ללקוח|לעסק|למשרד|הבהר|שימוש|כלי עבודה|חלקי חילוף|יום נישואין/,
+        );
+      }
+      for (const document of fixture.documents) {
+        const payment = fixture.payments.find(
+          (p) => p.fixtureId === document.paymentFixtureId,
+        )!;
+        expect(document.description).toBe(
+          `${payment.merchantName} — מסמך סינתטי להדגמה בלבד`,
+        );
+      }
     },
   );
   it('reveals only selected sources; later additions leave an existing selection stable', () => {
