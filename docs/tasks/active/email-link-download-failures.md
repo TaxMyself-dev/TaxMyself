@@ -757,3 +757,34 @@ followed npm ci and took about seven minutes. No further executable edits after
 passing backend tests/build and frontend tests/build. Full diff reviewed;
 git diff --check and changed-document local Markdown targets passed. No schema,
 credentials, quotas, production, main integration, push or historical replay.
+
+
+## Latest immutable image, full DB workflows and bounded load — 2026-12-07
+
+Source d9470a8305b302234623253fb2878ebb67a5436b, clean existing feature branch.
+Cloud Build e5aff65b-24f1-4217-b3b3-67079f96455b SUCCESS; full backend/agent install
+and compile, AGENT_IMAGE_LOAD_OK. Immutable image:
+me-west1-docker.pkg.dev/taxmyself-prod/keepintax-pdf/kt-email-fixes@sha256:dc0122d6c97806d1c73e3dd140b92132660e7a000650bdab472448691c3b0d19
+
+Functional execution wm86c:20/20 checks,15/15 browser scenarios, real scratch DB
+and DEV Firebase HTTP workflows, synthetic mail through real scanner/reader/store
+with actual SQL, bounded load114HTTP/36explicitSQL reads at concurrency1/2/4.
+Focused execution9pv9n on identical image:6/6 (14 prior checks skipped), six
+waves4/8,228HTTP/72explicitSQL reads,12 repeated sandboxed browser downloads.
+No OOM/browser crash/job failure. Standard-workload sampled peak1331.3MiB/2048;
+repeat runtime65.306CPU seconds/94.370s, average0.69vCPU, not peak capacity.
+Actual controlled-memory allocations608/592MiB activated admission deferral and
+resumption; direct snapshot max1544.6MiB, distinct from ordinary workload peak.
+100ms samples can miss short spikes; direct snapshot retained as evidence.
+
+Cleanup independently verified: own job, SQL schema/account, Firebase IDs/object,
+secrets/service account deleted; DEV Secret Manager API restored DISABLED; exact
+build source object deleted and404-verified. Immutable candidate retained privately.
+No application change, prod service/DB access, main integration or GitHub push.
+No real suppliers/live Gmail/Drive/paid AI, frontend browser or production soak.
+New full verification did not replay production data or adjust thresholds.
+
+See [full image validation report](../../features/email-import-image-validation-2026-12-07.md)
+for exact versions, test commands, scopes, counts, metrics and limitations. Existing
+unit/frontend evidence remains applicable: executable tree unchanged after d9470a83.
+This task changes documentation only; no unrelated test/build repetition needed.
