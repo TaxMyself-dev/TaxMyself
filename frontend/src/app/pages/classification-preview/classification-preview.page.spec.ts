@@ -34,7 +34,10 @@ const snapshot = (): TrialSnapshot => ({
   businessName: "דמו עריכה",
   profileVersion: 3,
   profileSnapshotId: "f".repeat(64),
-  profile: [{ id: "profile:activity", text: "עריכה לשונית" }],
+  profile: [
+    { id: "profile:activity", text: "עריכה לשונית" },
+    { id: "profile:workplace", text: "מהבית" },
+  ],
   missingProfile: [],
   rows: [{ ...row }, { ...row, id: 8, amount: 1800 }],
   readOnly: true,
@@ -57,10 +60,29 @@ const mapResult = (fingerprint = "f".repeat(64)) => ({
   modelCalled: true,
   map: {
     summary: "עריכה והגהה של מסמכים",
+    offerings: [
+      {
+        id: "s1",
+        label: "עריכת מסמכים ללקוחות",
+        basis: "stated" as const,
+        explanation: "שירות שנמסר",
+        evidence: [{ sourceId: "profile:activity", quote: "עריכה לשונית" }],
+      },
+    ],
+    operatingContext: [
+      {
+        id: "c1",
+        kind: "workplace",
+        label: "עבודה מהבית",
+        explanation: "סביבת העבודה",
+        evidence: [{ sourceId: "profile:workplace", quote: "מהבית" }],
+      },
+    ],
     activities: [
       {
         id: "a1",
         label: "עריכת מסמכים",
+        offeringIds: ["s1"],
         basis: "stated" as const,
         explanation: "פעילות שנמסרה בפרופיל",
         evidence: [{ sourceId: "profile:activity", quote: "עריכה לשונית" }],
@@ -71,13 +93,15 @@ const mapResult = (fingerprint = "f".repeat(64)) => ({
         label: "ציוד משרדי",
         explanation: "עשוי לתמוך בעבודה עם מסמכים",
         activityIds: ["a1"],
-        conditions: ["אם משמש לעבודה"],
+        contextIds: ["c1"],
+        conditions: ["בעבודה עם מסמכים מודפסים"],
       },
     ],
     unknowns: [
       {
         question: "מהם סוגי המסמכים שנערכים?",
-        reason: "כדי להבין את אופי העבודה",
+        importance: "refinement" as const,
+        limits: "כדי לדייק את אופי העבודה בהמשך",
         sourceIds: ["profile:activity"],
       },
     ],
@@ -149,7 +173,13 @@ describe("read-only classification experiment", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
-    expect(text).toContain("הפעילות שהבנו");
+    expect(text).toContain("פעולות העבודה");
+    expect(text).toContain("מה העסק מספק");
+    expect(text).toContain("הקשר תפעולי שנמסר");
+    expect(text).toContain("דיוק אפשרי בהמשך");
+    expect(
+      fixture.nativeElement.querySelector(".map-activities").textContent
+    ).not.toContain("עבודה מהבית");
     expect(text).toContain("נמסר בפרופיל");
     expect(text).toContain("ציוד משרדי");
     expect(text).toContain("מהם סוגי המסמכים שנערכים?");

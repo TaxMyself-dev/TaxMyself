@@ -51,16 +51,25 @@ export interface TrialSnapshot {
   rows: TrialRow[];
   readOnly: true;
 }
+interface TrialMapNode {
+  id: string;
+  label: string;
+  basis: "stated" | "inferred";
+  explanation: string;
+  evidence: { sourceId: string; quote: string }[];
+}
 interface TrialMapResult {
   profileSnapshotId: string;
   readOnly: true;
   modelCalled: boolean;
   map: {
     summary: string;
-    activities: {
+    offerings: TrialMapNode[];
+    activities: (TrialMapNode & { offeringIds: string[] })[];
+    operatingContext: {
       id: string;
       label: string;
-      basis: "stated" | "inferred";
+      kind: string;
       explanation: string;
       evidence: { sourceId: string; quote: string }[];
     }[];
@@ -68,9 +77,15 @@ interface TrialMapResult {
       label: string;
       explanation: string;
       activityIds: string[];
+      contextIds: string[];
       conditions: string[];
     }[];
-    unknowns: { question: string; reason: string; sourceIds: string[] }[];
+    unknowns: {
+      question: string;
+      importance: "essential" | "refinement";
+      limits: string;
+      sourceIds: string[];
+    }[];
   };
 }
 interface TrialResult {
@@ -230,6 +245,17 @@ export class ClassificationPreviewPage implements OnDestroy {
     } finally {
       if (this.current(owner, generation)) this.mapBusy.set(false);
     }
+  }
+  mapOfferingLabel(id: string) {
+    return (
+      this.activityMap()?.map.offerings.find((s) => s.id === id)?.label || id
+    );
+  }
+  mapContextLabel(id: string) {
+    return (
+      this.activityMap()?.map.operatingContext.find((c) => c.id === id)
+        ?.label || id
+    );
   }
   mapActivityLabel(id: string) {
     return (

@@ -198,12 +198,15 @@ describe('demo purpose preview isolation', () => {
       snapshot = await f.service.read(user);
     f.model.activityMap = jest.fn(async () => ({
       summary: 'עריכה לשונית',
+      offerings: [],
+      operatingContext: [],
       activities: [],
       resources: [],
       unknowns: [
         {
           question: 'מה תהליך העבודה?',
-          reason: 'להבנת הפעילות',
+          importance: 'essential',
+          limits: 'להבנת הפעילות',
           sourceIds: [],
         },
       ],

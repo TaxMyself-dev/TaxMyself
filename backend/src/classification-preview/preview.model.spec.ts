@@ -1,4 +1,5 @@
 import { PREVIEW_INSTRUCTIONS } from './preview.domain';
+import { ACTIVITY_MAP_INSTRUCTIONS } from './activity-map.domain';
 import { PurposePreviewModel } from './preview.model';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
 jest.mock('../ai-quota/openai-fetch', () => ({ createQuotaFetch: jest.fn() }));
@@ -72,10 +73,21 @@ describe('purpose preview shared model transport', () => {
   it('uses a separate strict profile-only map request and never a classification schema', async () => {
     const map = {
       summary: 'עריכה לשונית',
+      offerings: [
+        {
+          id: 's1',
+          label: 'עריכה לשונית',
+          basis: 'stated',
+          explanation: 'שירות שנמסר',
+          evidence: [{ sourceId: 'profile:activity', quote: 'עריכה לשונית' }],
+        },
+      ],
+      operatingContext: [],
       activities: [
         {
           id: 'a1',
           label: 'עריכת טקסטים',
+          offeringIds: ['s1'],
           basis: 'stated',
           explanation: 'פעילות שנמסרה',
           evidence: [{ sourceId: 'profile:activity', quote: 'עריכה לשונית' }],
@@ -96,6 +108,10 @@ describe('purpose preview shared model transport', () => {
     expect(result.activities[0].basis).toBe('stated');
     const body = JSON.parse(fetch.mock.calls[0][1].body);
     expect(body.text.format.name).toBe('business_activity_map');
+    expect(body.input[0]).toEqual({
+      role: 'system',
+      content: ACTIVITY_MAP_INSTRUCTIONS,
+    });
     expect(body.store).toBe(false);
     expect(JSON.parse(body.input[1].content)).toEqual({
       sources,

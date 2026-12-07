@@ -206,12 +206,15 @@ export class ClassificationPreviewService {
       if (!snapshot.profile.length)
         map = {
           summary: 'עדיין לא נשמר מידע שמאפשר להבין את פעילות העסק.',
+          offerings: [],
+          operatingContext: [],
           activities: [],
           resources: [],
           unknowns: [
             {
               question: 'במה העסק עוסק ומה עושים במסגרת העבודה?',
-              reason: 'נדרש תיאור פעילות כדי לקשור פעולות ומשאבים לעסק.',
+              importance: 'essential',
+              limits: 'נדרש תיאור פעילות כדי לקשור פעולות ומשאבים לעסק.',
               sourceIds: [],
             },
           ],

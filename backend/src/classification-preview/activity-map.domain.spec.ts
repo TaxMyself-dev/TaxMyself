@@ -5,86 +5,108 @@ const sources = [
 ];
 const map = (): ActivityMap => ({
   summary: 'ייעוץ בטיחות ובדיקות באתרי בנייה.',
+  offerings: [
+    {
+      id: 's1',
+      label: 'ייעוץ בטיחות',
+      basis: 'stated',
+      explanation: 'השירות שנמסר',
+      evidence: [{ sourceId: 'profile:activity', quote: 'ייעוץ בטיחות' }],
+    },
+  ],
   activities: [
     {
       id: 'a1',
-      label: 'ייעוץ בטיחות',
-      basis: 'stated',
-      explanation: 'המשתמש ציין פעילות ייעוץ בטיחות.',
-      evidence: [{ sourceId: 'profile:activity', quote: 'ייעוץ בטיחות' }],
-    },
-    {
-      id: 'a2',
-      label: 'תיעוד ממצאים',
+      label: 'בדיקת בטיחות באתר',
       basis: 'inferred',
-      explanation: 'תיעוד עשוי לתמוך בייעוץ ובבדיקות.',
+      offeringIds: ['s1'],
+      explanation: 'בדיקה עשויה לתמוך בייעוץ באתרי בנייה.',
       evidence: [
         { sourceId: 'profile:activity', quote: 'ייעוץ בטיחות באתרי בנייה' },
       ],
     },
   ],
+  operatingContext: [
+    {
+      id: 'c1',
+      kind: 'workplace',
+      label: 'עבודה מהבית ובשטח',
+      explanation: 'מקומות עבודה שנמסרו',
+      evidence: [{ sourceId: 'profile:workplace', quote: 'מהבית ובשטח' }],
+    },
+  ],
   resources: [
     {
-      label: 'מחשוב ותיעוד',
-      explanation: 'עשוי לתמוך בתיעוד העבודה.',
-      activityIds: ['a2'],
-      conditions: ['בהתאם לאופן הכנת הדוחות'],
+      label: 'ציוד מדידה',
+      explanation: 'תומך בבדיקות בשטח.',
+      activityIds: ['a1'],
+      contextIds: ['c1'],
+      conditions: ['בהתאם לסוג הבדיקות'],
     },
   ],
   unknowns: [],
 });
-describe('grounded business activity maps', () => {
-  it('separates stated activity, inference and possible resources without inventing purchases', () =>
+describe('layered grounded business activity maps', () => {
+  it('links an offering to work actions to resources, with context separate', () =>
     expect(
-      validateActivityMap(map(), sources).resources[0].activityIds,
-    ).toEqual(['a2']));
-  it('rejects fabricated quotations and cross-profile source references', () => {
+      validateActivityMap(map(), sources).activities[0].offeringIds,
+    ).toEqual(['s1']));
+  it('rejects resources linked only to context, even with valid context evidence', () => {
     const m = map();
-    m.activities[0].evidence[0].quote = 'יש משרד שכור';
+    m.resources[0].activityIds = ['c1'];
+    expect(() => validateActivityMap(m, sources)).toThrow(
+      'UNLINKED_MAP_RESOURCE',
+    );
+  });
+  it('rejects work actions linked to context instead of a service/product', () => {
+    const m = map();
+    m.activities[0].offeringIds = ['c1'];
+    expect(() => validateActivityMap(m, sources)).toThrow(
+      'UNLINKED_MAP_ACTIVITY',
+    );
+  });
+  it('rejects invented quotes, cross-profile sources and duplicate node IDs', () => {
+    const m = map();
+    m.operatingContext[0].evidence[0].quote = 'יש משרד שכור';
     expect(() => validateActivityMap(m, sources)).toThrow('UNGROUNDED');
-    m.activities[0].evidence = [
-      { sourceId: 'other-owner', quote: 'ייעוץ בטיחות' },
+    m.operatingContext[0].evidence = [
+      { sourceId: 'other-owner', quote: 'מהבית ובשטח' },
     ];
     expect(() => validateActivityMap(m, sources)).toThrow('UNGROUNDED');
+    const good = map();
+    good.activities.push({ ...good.activities[0] });
+    expect(() => validateActivityMap(good, sources)).toThrow(
+      'INVALID_MAP_NODE',
+    );
   });
-  it('rejects resources detached from actual returned activities and duplicate activity IDs', () => {
-    const m = map();
-    m.resources[0].activityIds = ['a6'];
-    expect(() => validateActivityMap(m, sources)).toThrow('UNLINKED');
-    m.resources = [];
-    m.activities[1].id = 'a1';
-    expect(() => validateActivityMap(m, sources)).toThrow('ACTIVITY');
-  });
-  it('allows a focused missing-activity question without fabricating an activity', () => {
-    expect(
-      validateActivityMap(
+  it('distinguishes essential missing activity from optional refinement and requires its impact', () => {
+    const m: ActivityMap = {
+      summary: 'חסר תחום הפעילות',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [
         {
-          summary: 'חסר תחום הפעילות',
-          activities: [],
-          resources: [],
-          unknowns: [
-            {
-              question: 'באיזה תחום הייעוץ?',
-              reason: 'כדי להבין את העבודה ולא לבחור תחום שלא נמסר.',
-              sourceIds: [],
-            },
-          ],
+          question: 'באיזה תחום הייעוץ?',
+          importance: 'essential',
+          limits: 'תחום השירות אינו מובן ולכן לא ניתן לפרט את פעולות העבודה.',
+          sourceIds: [],
         },
-        [],
-      ).activities,
-    ).toEqual([]);
+      ],
+    };
+    expect(validateActivityMap(m, []).unknowns[0].importance).toBe('essential');
+    m.unknowns[0].limits = '';
+    expect(() => validateActivityMap(m, [])).toThrow('INVALID_MAP_UNKNOWN');
   });
-  it('rejects classifications, unknown source IDs and oversized output instead of truncating', () => {
+  it('rejects classifications, legacy unlayered output and excessive explanations', () => {
     expect(() =>
       validateActivityMap({ ...map(), category: 'business' }, sources),
     ).toThrow('INVALID');
+    const { offerings, ...legacy } = map();
+    expect(() => validateActivityMap(legacy, sources)).toThrow('INVALID');
     const m = map();
-    m.unknowns = [
-      { question: 'מה חסר?', reason: 'בירור', sourceIds: ['not-in-profile'] },
-    ];
-    expect(() => validateActivityMap(m, sources)).toThrow('UNKNOWN');
-    m.unknowns = [];
-    m.summary = 'x'.repeat(1001);
-    expect(() => validateActivityMap(m, sources)).toThrow('INVALID');
+    m.activities[0].explanation = 'x'.repeat(301);
+    expect(() => validateActivityMap(m, sources)).toThrow('INVALID_MAP_NODE');
   });
 });
