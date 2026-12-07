@@ -1,3 +1,4 @@
+import { ActivityMap } from './activity-map.domain';
 import {
   BadRequestException,
   ConflictException,
@@ -46,6 +47,7 @@ export interface PreviewSnapshot {
   businessNumber: string;
   businessName: string;
   profileVersion: number;
+  profileSnapshotId: string;
   profile: PreviewSource[];
   missingProfile: string[];
   rows: PreviewRow[];
@@ -64,9 +66,7 @@ export class ClassificationPreviewService {
     businessNumber?: string,
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
-    if (
-      process.env.DB_DATABASE !== 'keepintax-dev'
-    )
+    if (process.env.DB_DATABASE !== 'keepintax-dev')
       throw new NotFoundException('ניסוי הסיווג אינו פעיל בסביבה הזאת');
     if (
       businessNumber !== undefined &&
@@ -157,6 +157,12 @@ export class ClassificationPreviewService {
       businessNumber,
       businessName: business.businessName || businessNumber,
       profileVersion: stored?.version || 0,
+      profileSnapshotId: previewHash({
+        owner: user.firebaseId,
+        businessNumber,
+        version: stored?.version || 0,
+        profile,
+      }),
       profile,
       missingProfile: PROFILE_KEYS.filter(
         (k) => !profile.some((s) => s.id === 'profile:' + k),
@@ -164,6 +170,85 @@ export class ClassificationPreviewService {
       rows: mapped,
       readOnly: true,
     };
+  }
+  async buildMap(user: AgentHarnessUser, raw: unknown) {
+    const body = raw as { businessNumber: string; profileSnapshotId: string };
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).sort().join(',') !==
+        'businessNumber,profileSnapshotId' ||
+      typeof body.businessNumber !== 'string' ||
+      !/^\d{9}$/.test(body.businessNumber) ||
+      typeof body.profileSnapshotId !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(body.profileSnapshotId)
+    )
+      throw new BadRequestException('בקשת מפת פעילות לא תקינה');
+    assertSelf(user);
+    if (this.active.has(user.firebaseId))
+      throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
+    this.active.add(user.firebaseId);
+    try {
+      const snapshot = await this.read(user, body.businessNumber);
+      if (snapshot.profileSnapshotId !== body.profileSnapshotId)
+        throw new ConflictException(
+          'פרופיל העסק השתנה. יש לרענן לפני בניית המפה',
+        );
+      const live = async () => {
+        const current = await this.read(user, body.businessNumber);
+        if (current.profileSnapshotId !== body.profileSnapshotId)
+          throw new ConflictException(
+            'פרופיל העסק השתנה בזמן בניית המפה. יש לרענן',
+          );
+      };
+      let map: ActivityMap;
+      if (!snapshot.profile.length)
+        map = {
+          summary: 'עדיין לא נשמר מידע שמאפשר להבין את פעילות העסק.',
+          activities: [],
+          resources: [],
+          unknowns: [
+            {
+              question: 'במה העסק עוסק ומה עושים במסגרת העבודה?',
+              reason: 'נדרש תיאור פעילות כדי לקשור פעולות ומשאבים לעסק.',
+              sourceIds: [],
+            },
+          ],
+        };
+      else
+        try {
+          map = await this.model.activityMap(
+            snapshot.profile,
+            snapshot.missingProfile,
+            live,
+            {
+              owner: user.firebaseId,
+              actor: user.actorFirebaseId,
+              business: body.businessNumber,
+            },
+          );
+        } catch (error) {
+          if (
+            error instanceof ConflictException ||
+            error?.status === 403 ||
+            error?.status === 404
+          )
+            throw error;
+          throw new ServiceUnavailableException(
+            'מפת הפעילות לא נבנתה. אפשר לנסות שוב במפורש; לא נשמרו שינויים.',
+          );
+        }
+      await live();
+      return {
+        map,
+        profileSnapshotId: body.profileSnapshotId,
+        readOnly: true as const,
+        modelCalled: !!snapshot.profile.length,
+      };
+    } finally {
+      this.active.delete(user.firebaseId);
+    }
   }
   async decide(user: AgentHarnessUser, raw: unknown) {
     const body = raw as {
@@ -198,7 +283,8 @@ export class ClassificationPreviewService {
     try {
       const snapshot = await this.read(user, body.businessNumber),
         row = snapshot.rows.find((r) => r.id === body.transactionId);
-      if (!row) throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
+      if (!row)
+        throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
       if (row.snapshotId !== body.snapshotId)
         throw new ConflictException(
           'הפרופיל או התנועה השתנו. יש לרענן את הניסוי',

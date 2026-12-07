@@ -45,10 +45,33 @@ export interface TrialSnapshot {
   businessNumber: string;
   businessName: string;
   profileVersion: number;
+  profileSnapshotId: string;
   profile: { id: string; text: string }[];
   missingProfile: string[];
   rows: TrialRow[];
   readOnly: true;
+}
+interface TrialMapResult {
+  profileSnapshotId: string;
+  readOnly: true;
+  modelCalled: boolean;
+  map: {
+    summary: string;
+    activities: {
+      id: string;
+      label: string;
+      basis: "stated" | "inferred";
+      explanation: string;
+      evidence: { sourceId: string; quote: string }[];
+    }[];
+    resources: {
+      label: string;
+      explanation: string;
+      activityIds: string[];
+      conditions: string[];
+    }[];
+    unknowns: { question: string; reason: string; sourceIds: string[] }[];
+  };
 }
 interface TrialResult {
   decision: TrialDecision;
@@ -80,6 +103,9 @@ export class ClassificationPreviewPage implements OnDestroy {
   private requestedBusiness: string | undefined;
   readonly data = signal<TrialSnapshot | null>(null);
   readonly loading = signal(false);
+  readonly activityMap = signal<TrialMapResult | null>(null);
+  readonly mapBusy = signal(false);
+  readonly mapError = signal("");
   readonly error = signal("");
   readonly results = signal<Record<number, TrialResult>>({});
   readonly errors = signal<Record<number, string>>({});
@@ -108,6 +134,9 @@ export class ClassificationPreviewPage implements OnDestroy {
     ++this.generation;
     this.stopRequested.set(true);
     this.data.set(null);
+    this.activityMap.set(null);
+    this.mapBusy.set(false);
+    this.mapError.set("");
     this.results.set({});
     this.errors.set({});
     this.running.set(null);
@@ -164,6 +193,49 @@ export class ClassificationPreviewPage implements OnDestroy {
       ? "יש לבחור עסק שבבעלותך. הניסוי זמין בסביבת DEV עם הרשאת AI."
       : "הבדיקה לא הושלמה. לא נשמר סיווג. אפשר לרענן ולנסות שוב במפורש.";
   }
+  async buildMap() {
+    const owner = this.agent.context(),
+      data = this.data(),
+      generation = this.generation;
+    if (
+      !owner ||
+      !data?.profileSnapshotId ||
+      this.mapBusy() ||
+      this.running() !== null ||
+      this.batchRunning()
+    )
+      return;
+    this.mapBusy.set(true);
+    this.activityMap.set(null);
+    this.mapError.set("");
+    try {
+      const result = await firstValueFrom(
+        this.http.post<TrialMapResult>(this.base + "/activity-map", {
+          businessNumber: data.businessNumber,
+          profileSnapshotId: data.profileSnapshotId,
+        })
+      );
+      if (!this.current(owner, generation)) return;
+      if (
+        !result.readOnly ||
+        result.profileSnapshotId !== data.profileSnapshotId
+      ) {
+        this.mapError.set("פרופיל העסק השתנה. יש לרענן את המסך.");
+        return;
+      }
+      this.activityMap.set(result);
+    } catch (error) {
+      if (this.current(owner, generation))
+        this.mapError.set(this.message(error));
+    } finally {
+      if (this.current(owner, generation)) this.mapBusy.set(false);
+    }
+  }
+  mapActivityLabel(id: string) {
+    return (
+      this.activityMap()?.map.activities.find((a) => a.id === id)?.label || id
+    );
+  }
   async run(row: TrialRow) {
     const owner = this.agent.context(),
       data = this.data(),
@@ -172,6 +244,7 @@ export class ClassificationPreviewPage implements OnDestroy {
       !owner ||
       !data ||
       this.running() !== null ||
+      this.mapBusy() ||
       row.amount >= 0 ||
       data.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId
     )
@@ -227,7 +300,13 @@ export class ClassificationPreviewPage implements OnDestroy {
     }
   }
   async runAll() {
-    if (this.batchRunning() || this.running() !== null || !this.data()) return;
+    if (
+      this.mapBusy() ||
+      this.batchRunning() ||
+      this.running() !== null ||
+      !this.data()
+    )
+      return;
     const generation = this.generation;
     this.batchRunning.set(true);
     this.stopRequested.set(false);

@@ -23,24 +23,32 @@ const {
 const { closeQuotaPool } = require('../src/ai-quota/quota-mysql');
 const mysql = require('mysql2/promise');
 const args = process.argv.slice(2);
-const run = args[0] === '--run',
+const mapMode = args[0] === '--map';
+const run = args[0] === '--run' || mapMode,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
+  (mapMode && args.length !== 3) ||
   (prepare && args.length !== 1) ||
   (run &&
     (![3, 5].includes(args.length) ||
       args[1] !== '--cases' ||
       (args.length === 5 && args[3] !== '--answer-file')))
 )
-  throw Error('Use --prepare or --run --cases exempt:2,licensed:3 (1-3 cases)');
+  throw Error(
+    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed',
+  );
 const cases = run ? args[2].split(',') : [];
 if (
   run &&
   (!cases.length ||
     cases.length > 3 ||
     new Set(cases).size !== cases.length ||
-    cases.some((x) => !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x)))
+    cases.some((x) =>
+      mapMode
+        ? !/^(exempt|licensed)$/.test(x)
+        : !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x),
+    ))
 )
   throw Error('BOUNDED_DEMO_CASES_REQUIRED');
 if (
@@ -76,7 +84,11 @@ const hash = (v) =>
   });
   const report = {
     startedAt: new Date().toISOString(),
-    mode: run ? 'bounded-model-diagnostic' : 'prepare',
+    mode: mapMode
+      ? 'bounded-activity-map-diagnostic'
+      : run
+      ? 'bounded-model-diagnostic'
+      : 'prepare',
     results: [],
     usage: [],
   };
@@ -203,6 +215,29 @@ const hash = (v) =>
     if (run)
       for (const selected of cases) {
         const [key, index] = selected.split(':');
+        if (mapMode) {
+          report.phase = 'activity-map:' + key;
+          const result = await service.buildMap(users[key], {
+            businessNumber: snapshots[key].businessNumber,
+            profileSnapshotId: snapshots[key].profileSnapshotId,
+          });
+          report.results.push({ case: selected, ...result });
+          console.log(
+            JSON.stringify({
+              case: selected,
+              modelCalled: result.modelCalled,
+              summary: result.map.summary,
+              activities: result.map.activities.map((a) => ({
+                label: a.label,
+                basis: a.basis,
+              })),
+              resources: result.map.resources.map((r) => r.label),
+              unknowns: result.map.unknowns.map((u) => u.question),
+            }),
+          );
+          continue;
+        }
+
         const payment = waitingOnboardingFixture(key).payments[+index - 1];
         if (!payment) throw Error('UNKNOWN_CASE');
         const row = snapshots[key].rows.find(

@@ -69,6 +69,41 @@ describe('purpose preview shared model transport', () => {
     expect(body.text.format.strict).toBe(true);
     expect(live).toHaveBeenCalledTimes(2);
   });
+  it('uses a separate strict profile-only map request and never a classification schema', async () => {
+    const map = {
+      summary: 'עריכה לשונית',
+      activities: [
+        {
+          id: 'a1',
+          label: 'עריכת טקסטים',
+          basis: 'stated',
+          explanation: 'פעילות שנמסרה',
+          evidence: [{ sourceId: 'profile:activity', quote: 'עריכה לשונית' }],
+        },
+      ],
+      resources: [],
+      unknowns: [],
+    };
+    const fetch = jest.fn(async (..._args: any[]) => response(map));
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const sources = [input.sources[0]],
+      live = jest.fn(async () => {});
+    const result = await new PurposePreviewModel().activityMap(
+      sources,
+      ['workplace'],
+      live,
+    );
+    expect(result.activities[0].basis).toBe('stated');
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.text.format.name).toBe('business_activity_map');
+    expect(body.store).toBe(false);
+    expect(JSON.parse(body.input[1].content)).toEqual({
+      sources,
+      missingProfile: ['workplace'],
+    });
+    expect(body.input[1].content).not.toContain('transaction');
+    expect(body.max_output_tokens).toBe(1800);
+  });
   it('does not retry a failed provider request or accept invented supporting quotes', async () => {
     const fetch = jest.fn(async () => ({ ok: false }));
     (createQuotaFetch as jest.Mock).mockReturnValue(fetch);

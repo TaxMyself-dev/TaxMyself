@@ -193,6 +193,122 @@ describe('demo purpose preview isolation', () => {
       ).toBe(true);
     }
   });
+  it('builds a profile-only map without passing merchants, accounts or existing classifications', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.activityMap = jest.fn(async () => ({
+      summary: 'עריכה לשונית',
+      activities: [],
+      resources: [],
+      unknowns: [
+        {
+          question: 'מה תהליך העבודה?',
+          reason: 'להבנת הפעילות',
+          sourceIds: [],
+        },
+      ],
+    }));
+    const result = await f.service.buildMap(user, {
+      businessNumber: snapshot.businessNumber,
+      profileSnapshotId: snapshot.profileSnapshotId,
+    });
+    expect(result.readOnly).toBe(true);
+    expect(f.model.activityMap.mock.calls[0][0]).toEqual(snapshot.profile);
+    expect(JSON.stringify(f.model.activityMap.mock.calls[0][0])).not.toContain(
+      'מנוי תוכנת עריכה',
+    );
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(
+      f.db.query.mock.calls.every(([sql]) => sql.startsWith('SELECT ')),
+    ).toBe(true);
+  });
+  it('rejects forged profile content and stale profiles before map calls', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.activityMap = jest.fn();
+    await expect(
+      f.service.buildMap(user, {
+        businessNumber: snapshot.businessNumber,
+        profileSnapshotId: snapshot.profileSnapshotId,
+        profile: [],
+      }),
+    ).rejects.toThrow('לא תקינה');
+    f.profile.activity = 'פעילות אחרת';
+    await expect(
+      f.service.buildMap(user, {
+        businessNumber: snapshot.businessNumber,
+        profileSnapshotId: snapshot.profileSnapshotId,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+  });
+  it('discards a map if the profile changes during model generation', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.activityMap = jest.fn(async (_sources, _missing, live) => {
+      f.profile.activity = 'פעילות חדשה';
+      await live();
+    });
+    await expect(
+      f.service.buildMap(user, {
+        businessNumber: snapshot.businessNumber,
+        profileSnapshotId: snapshot.profileSnapshotId,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+  it('rejects revoked AI access after generation and does not return a map', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.activityMap = jest.fn(async () => {
+      f.domain.assertAiAccess.mockRejectedValueOnce(new ForbiddenException());
+      return {};
+    });
+    await expect(
+      f.service.buildMap(user, {
+        businessNumber: snapshot.businessNumber,
+        profileSnapshotId: snapshot.profileSnapshotId,
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+  it('reports missing activity without a model call when the saved profile is empty', async () => {
+    const f = fixture(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) =>
+      sql.includes('FROM agent_onboarding_profiles') ? [] : original(sql, args),
+    );
+    f.model.activityMap = jest.fn();
+    const snapshot = await f.service.read(user);
+    const result = await f.service.buildMap(user, {
+      businessNumber: snapshot.businessNumber,
+      profileSnapshotId: snapshot.profileSnapshotId,
+    });
+    expect(result.modelCalled).toBe(false);
+    expect(result.map.activities).toEqual([]);
+    expect(result.map.unknowns).toHaveLength(1);
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+  });
+  it('shares the owner lock with classification and releases it after map failure', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    f.model.activityMap = jest.fn(async () => {
+      await gate;
+      throw Error('PROVIDER_FAILED');
+    });
+    const pending = f.service.buildMap(user, {
+      businessNumber: snapshot.businessNumber,
+      profileSnapshotId: snapshot.profileSnapshotId,
+    });
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).rejects.toBeInstanceOf(ConflictException);
+    release();
+    await expect(pending).rejects.toThrow('מפת הפעילות לא נבנתה');
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).resolves.toHaveProperty('readOnly', true);
+  });
   it('refuses stale fingerprints and arbitrary transaction ids', async () => {
     const f = fixture(),
       snapshot = await f.service.read(user);

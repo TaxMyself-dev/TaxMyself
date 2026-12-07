@@ -1,3 +1,10 @@
+import {
+  ActivityMap,
+  ACTIVITY_MAP_INSTRUCTIONS,
+  ACTIVITY_MAP_SCHEMA,
+  validateActivityMap,
+} from './activity-map.domain';
+import { PreviewSource } from './preview.domain';
 import { Injectable, Optional } from '@nestjs/common';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
 import { positive } from '../ai-quota/ai-config';
@@ -13,11 +20,44 @@ import {
 @Injectable()
 export class PurposePreviewModel {
   constructor(@Optional() private readonly costs?: AiCostsService) {}
-  async decide(
-    input: PurposeInput,
+  decide(input: PurposeInput, live: () => Promise<void>, owner?: CostOwner) {
+    return this.structured(input, live, owner, {
+      instructions: PREVIEW_INSTRUCTIONS,
+      schema: PURPOSE_SCHEMA,
+      name: 'transaction_purpose_preview',
+      operation: 'purpose_preview',
+      cap: 2000,
+      validate: (raw) => validatePurpose(raw, input),
+    });
+  }
+  activityMap(
+    sources: PreviewSource[],
+    missingProfile: string[],
     live: () => Promise<void>,
     owner?: CostOwner,
-  ) {
+  ): Promise<ActivityMap> {
+    return this.structured({ sources, missingProfile }, live, owner, {
+      instructions: ACTIVITY_MAP_INSTRUCTIONS,
+      schema: ACTIVITY_MAP_SCHEMA,
+      name: 'business_activity_map',
+      operation: 'activity_map',
+      cap: 4000,
+      validate: (raw) => validateActivityMap(raw, sources),
+    });
+  }
+  private async structured<T>(
+    input: unknown,
+    live: () => Promise<void>,
+    owner: CostOwner | undefined,
+    settings: {
+      instructions: string;
+      schema: unknown;
+      name: string;
+      operation: string;
+      cap: number;
+      validate: (raw: unknown) => T;
+    },
+  ): Promise<T> {
     if (JSON.stringify(input).length > 18000)
       throw Error('PREVIEW_INPUT_TOO_LARGE');
     const model = getAgentModelId();
@@ -37,20 +77,20 @@ export class PurposePreviewModel {
           model,
           store: false,
           max_output_tokens: Math.min(
-            2000,
+            settings.cap,
             positive('AGENT_MAX_OUTPUT_TOKENS'),
           ),
           reasoning: { effort: 'low' },
           input: [
-            { role: 'system', content: PREVIEW_INSTRUCTIONS },
+            { role: 'system', content: settings.instructions },
             { role: 'user', content: JSON.stringify(input) },
           ],
           text: {
             format: {
               type: 'json_schema',
-              name: 'transaction_purpose_preview',
+              name: settings.name,
               strict: true,
-              schema: PURPOSE_SCHEMA,
+              schema: settings.schema,
             },
           },
         }),
@@ -82,7 +122,7 @@ export class PurposePreviewModel {
         .filter((c: any) => c.type === 'output_text')
         .map((c: any) => c.text || '')
         .join('');
-      return validatePurpose(JSON.parse(text), input);
+      return settings.validate(JSON.parse(text));
     };
     return this.costs && owner
       ? this.costs.measure(
@@ -90,7 +130,7 @@ export class PurposePreviewModel {
           {
             feature: 'classification_preview',
             service: 'language_model',
-            operation: 'purpose_preview',
+            operation: settings.operation,
             provider: 'openai',
             model,
           },

@@ -30,6 +30,12 @@ export class ClassificationPreviewController {
   ) {
     return this.preview.read(actor(req), business);
   }
+  @Post('activity-map') map(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    return this.preview.buildMap(actor(req), body);
+  }
   @Post() decide(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.preview.decide(actor(req), body);
   }

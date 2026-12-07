@@ -33,6 +33,7 @@ const snapshot = (): TrialSnapshot => ({
   businessNumber: "999410012",
   businessName: "דמו עריכה",
   profileVersion: 3,
+  profileSnapshotId: "f".repeat(64),
   profile: [{ id: "profile:activity", text: "עריכה לשונית" }],
   missingProfile: [],
   rows: [{ ...row }, { ...row, id: 8, amount: 1800 }],
@@ -49,6 +50,38 @@ const answer = (purpose = "business") => ({
   snapshotId: row.snapshotId,
   readOnly: true,
   modelCalled: true,
+});
+const mapResult = (fingerprint = "f".repeat(64)) => ({
+  profileSnapshotId: fingerprint,
+  readOnly: true as const,
+  modelCalled: true,
+  map: {
+    summary: "עריכה והגהה של מסמכים",
+    activities: [
+      {
+        id: "a1",
+        label: "עריכת מסמכים",
+        basis: "stated" as const,
+        explanation: "פעילות שנמסרה בפרופיל",
+        evidence: [{ sourceId: "profile:activity", quote: "עריכה לשונית" }],
+      },
+    ],
+    resources: [
+      {
+        label: "ציוד משרדי",
+        explanation: "עשוי לתמוך בעבודה עם מסמכים",
+        activityIds: ["a1"],
+        conditions: ["אם משמש לעבודה"],
+      },
+    ],
+    unknowns: [
+      {
+        question: "מהם סוגי המסמכים שנערכים?",
+        reason: "כדי להבין את אופי העבודה",
+        sourceIds: ["profile:activity"],
+      },
+    ],
+  },
 });
 describe("read-only classification experiment", () => {
   let fixture: ComponentFixture<ClassificationPreviewPage>,
@@ -96,26 +129,119 @@ describe("read-only classification experiment", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  it("builds the map only on explicit click and renders activities, possible resources and gaps", async () => {
+    await load();
+    http.expectNone((r) => r.method === "POST");
+    const button = Array.from(
+      fixture.nativeElement.querySelectorAll(
+        "button"
+      ) as NodeListOf<HTMLButtonElement>
+    ).find((b) => b.textContent?.includes("בניית מפת הפעילות"))!;
+    expect(button).toBeDefined();
+    button.click();
+    const request = http.expectOne((r) => r.url.endsWith("/activity-map"));
+    expect(request.request.body).toEqual({
+      businessNumber: "999410012",
+      profileSnapshotId: "f".repeat(64),
+    });
+    expect(page.mapBusy()).toBeTrue();
+    request.flush(mapResult());
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain("הפעילות שהבנו");
+    expect(text).toContain("נמסר בפרופיל");
+    expect(text).toContain("ציוד משרדי");
+    expect(text).toContain("מהם סוגי המסמכים שנערכים?");
+    expect(page.results()).toEqual({});
+    expect(page.mapBusy()).toBeFalse();
+  });
+  it("clears the map on refresh and requests a new profile fingerprint", async () => {
+    await load();
+    const pending = page.buildMap();
+    http.expectOne((r) => r.url.endsWith("/activity-map")).flush(mapResult());
+    await pending;
+    const refresh = page.refresh();
+    expect(page.activityMap()).toBeNull();
+    const data = snapshot();
+    data.profileSnapshotId = "b".repeat(64);
+    http.expectOne((r) => r.method === "GET").flush(data);
+    await refresh;
+    const next = page.buildMap();
+    const req = http.expectOne((r) => r.url.endsWith("/activity-map"));
+    expect(req.request.body.profileSnapshotId).toBe(data.profileSnapshotId);
+    req.flush(mapResult(data.profileSnapshotId));
+    await next;
+    expect(page.activityMap()?.profileSnapshotId).toBe(data.profileSnapshotId);
+  });
+  it("discards late map responses after an owner change", async () => {
+    await load();
+    const pending = page.buildMap(),
+      old = http.expectOne((r) => r.url.endsWith("/activity-map"));
+    owner.set("other-owner");
+    fixture.detectChanges();
+    old.flush(mapResult());
+    http.expectOne((r) => r.method === "GET").flush(snapshot());
+    await pending;
+    await fixture.whenStable();
+    expect(page.activityMap()).toBeNull();
+    expect(page.mapBusy()).toBeFalse();
+  });
+  it("does not accept a map for a different profile or retry map failures automatically", async () => {
+    await load();
+    let pending = page.buildMap();
+    http
+      .expectOne((r) => r.url.endsWith("/activity-map"))
+      .flush(mapResult("b".repeat(64)));
+    await pending;
+    expect(page.activityMap()).toBeNull();
+    expect(page.mapError()).toContain("יש לרענן");
+    pending = page.buildMap();
+    http
+      .expectOne((r) => r.url.endsWith("/activity-map"))
+      .flush(
+        { message: "לא נבנתה מפה" },
+        { status: 503, statusText: "Unavailable" }
+      );
+    await pending;
+    expect(page.activityMap()).toBeNull();
+    expect(page.mapError()).toContain("לא נבנתה");
+    http.expectNone((r) => r.method === "POST");
+  });
+  it("does not start classification or a second map while map generation is in flight", async () => {
+    await load();
+    const pending = page.buildMap(),
+      req = http.expectOne((r) => r.url.endsWith("/activity-map"));
+    await page.buildMap();
+    await page.run(page.data()!.rows[0]);
+    await page.runAll();
+    http.expectNone((r) => r.method === "POST");
+    req.flush(mapResult());
+    await pending;
+  });
   it("scrolls a long transaction list inside the constrained application viewport", async () => {
     const data = snapshot();
-    data.rows = Array.from({length:20}, (_, index) => ({...row, id:index+1}));
+    data.rows = Array.from({ length: 20 }, (_, index) => ({
+      ...row,
+      id: index + 1,
+    }));
     await load(data);
     const host = fixture.nativeElement as HTMLElement;
-    const wasHydrated = document.documentElement.classList.contains('hydrated');
-    document.documentElement.classList.add('hydrated');
+    const wasHydrated = document.documentElement.classList.contains("hydrated");
+    document.documentElement.classList.add("hydrated");
     try {
-    document.body.appendChild(host);
-    host.style.display = 'block';
-    host.style.height = '320px';
-    host.style.flex = '0 0 320px';
-    expect(getComputedStyle(host).overflowY).toBe('auto');
-    expect(host.scrollHeight).toBeGreaterThan(host.clientHeight);
-    host.scrollTop = host.scrollHeight;
-    expect(host.scrollTop).toBeGreaterThan(0);
+      document.body.appendChild(host);
+      host.style.display = "block";
+      host.style.height = "320px";
+      host.style.flex = "0 0 320px";
+      expect(getComputedStyle(host).overflowY).toBe("auto");
+      expect(host.scrollHeight).toBeGreaterThan(host.clientHeight);
+      host.scrollTop = host.scrollHeight;
+      expect(host.scrollTop).toBeGreaterThan(0);
     } finally {
-      if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+      if (!wasHydrated) document.documentElement.classList.remove("hydrated");
     }
-    http.expectNone(request => request.method === 'POST');
+    http.expectNone((request) => request.method === "POST");
   });
 
   it("loads profile and transactions but never starts a model automatically", async () => {

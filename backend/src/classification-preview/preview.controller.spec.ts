@@ -7,6 +7,26 @@ describe('classification preview controller boundary', () => {
     expect(
       Reflect.getMetadata(GUARDS_METADATA, ClassificationPreviewController),
     ).toEqual([FirebaseAuthGuard, AgentAiGuard]));
+  it('uses verified request actor for map generation too', async () => {
+    const service: any = {
+      buildMap: jest.fn(async () => ({ readOnly: true })),
+    };
+    const body = {
+      businessNumber: '999410012',
+      profileSnapshotId: 'a'.repeat(64),
+    };
+    await new ClassificationPreviewController(service).map(
+      { user: { firebaseId: 'owner' } } as any,
+      body,
+    );
+    expect(service.buildMap).toHaveBeenCalledWith(
+      expect.objectContaining({
+        firebaseId: 'owner',
+        actorFirebaseId: 'owner',
+      }),
+      body,
+    );
+  });
   it('takes actor/scope only from verified request context, not the body', async () => {
     const service: any = { decide: jest.fn(async () => ({ readOnly: true })) };
     const controller = new ClassificationPreviewController(service);
