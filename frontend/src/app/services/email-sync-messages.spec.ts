@@ -42,3 +42,5 @@ describe('distinct pull and analysis progress',()=>{
   expect(emailRunProgressMessage(run())).toBe('');
  });
 });
+
+ it('shows distinct permanent attachment reasons instead of a retry message',()=>{const lines=emailRunIssueLines(run({issues:[{scope:'attachment',state:'BLOCKED',code:'ATTACHMENT_EMPTY',count:1},{scope:'attachment',state:'BLOCKED',code:'ATTACHMENT_TOO_LARGE',count:2},{scope:'attachment',state:'BLOCKED',code:'ATTACHMENT_UNSUPPORTED_TYPE',count:3}]}));expect(lines.length).toBe(3);expect(lines[0].label).toContain('ללא תוכן');expect(lines[1].label).toContain('10MB');expect(lines[2].label).toContain('פורמט');expect(lines.map(x=>x.count)).toEqual([1,2,3]);expect(lines.some(x=>x.label.includes('אוטומטי'))).toBe(false);});

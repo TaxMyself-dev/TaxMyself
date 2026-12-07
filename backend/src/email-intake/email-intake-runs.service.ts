@@ -1,3 +1,4 @@
+import { AttachmentRejectedError } from './attachment-rejected.error';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { emailWorkFailure } from './email-work-failure';
 import { linkFailure } from './links/link-failure';
@@ -5,7 +6,7 @@ import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
 import { Cron } from '@nestjs/schedule';
 import { QueryRunner } from 'typeorm';
-import { EmailIntakeStore, EmailRun } from './email-intake.store';
+import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
 import { EmailIntakeStorage } from './email-intake.storage';
 import {
   GmailReaderService,
@@ -270,7 +271,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             ['AUTH', 'ACCESS', 'CONFIG'].includes(error.category)
           )
             throw error;
-          this.logFailure(run, stage, error);
+          this.logFailure(run, stage, error, item);
           await this.store.retryItem(run, token, item, 'MESSAGE_RETRY');
         }
       }
@@ -313,22 +314,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             });
           }
           progressed = true;
+          let itemStage = 'download_attachment';
           try {
-            const result = await this.storage.accept(
-              run,
-              item,
-              await this.reader.durableDownload(
-                integration,
-                item.message_id,
-                item.part_path,
-              ),
+            const bytes = await this.reader.durableDownload(
+              integration, item.message_id, item.part_path,
             );
+            itemStage = 'store_attachment';
+            const result = await this.storage.accept(run, item, bytes);
+            itemStage = 'finish_attachment';
             await this.store.finishItem(
-              run,
-              token,
-              item,
-              result.duplicate ? 'DUPLICATE' : 'IMPORTED',
-              result.id,
+              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id,
             );
           } catch (error) {
             if (error instanceof EmailRuleBlockedError) {
@@ -342,7 +337,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               partFailures.push(error);
               return;
             }
-            this.logFailure(run, stage, error);
+            this.logFailure(run, itemStage, error, item);
+            if (error instanceof AttachmentRejectedError) {
+              await this.store.finishItem(run, token, item, 'BLOCKED', undefined, error.code);
+              return;
+            }
             await this.store.retryItem(
               run,
               token,
@@ -479,7 +478,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       );
     }
   }
-  private logFailure(run: EmailRun, stage: string, error: unknown): void {
+  private logFailure(run: EmailRun, stage: string, error: unknown, item?: EmailItem): void {
     const failure =
       error instanceof EmailProviderError
         ? error
@@ -490,7 +489,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         runId: run.id,
         integrationId: run.integration_id,
         stage,
-        category: failure.category,
+        itemId: item?.id,
+        attempt: item ? (item.attempts || 0) + 1 : undefined,
+        category: error instanceof AttachmentRejectedError ? 'PERMANENT' : failure.category,
         causes: emailWorkFailure({id:run.id,email_run_id:run.id}, stage, error).causes,
         httpStatus: failure.details.httpStatus,
         providerCode: failure.details.providerCode,

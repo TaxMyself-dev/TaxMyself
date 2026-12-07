@@ -48,6 +48,16 @@ drain normally; a later cron wake can resume admission. Unknown/unconstrained
 metrics preserve prior behavior. This does not reserve memory across app modules
 or guarantee OOM prevention; ongoing AI/browser activity can still consume memory.
 
+## Permanent attachment validation failures
+
+Returned attachment content that is empty, larger than 10 MiB, or of an unsupported
+MIME type is marked BLOCKED with ATTACHMENT_EMPTY / ATTACHMENT_TOO_LARGE /
+ATTACHMENT_UNSUPPORTED_TYPE, without repeating the same intake validation five times.
+Run issue details explain the reason. Transient source, storage and linkage failures
+retain bounded retries. Logs include the internal source item ID and whether the
+failure occurred during provider download, storage/validation or final linkage.
+This does not reset historical blocked rows or identify their past failure cause.
+
 ## Manual handling and recovery
 
 Before external work, a fenced source reservation moves the item to `BLOCKED` with

@@ -1,3 +1,4 @@
+import { AttachmentRejectedError } from './attachment-rejected.error';
 import { Injectable, Optional } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -39,14 +40,11 @@ export class EmailIntakeStorage {
       business.businessNumber !== run.business_number
     )
       throw new Error('Business folders unavailable');
-    if (
-      !['application/pdf', 'image/jpeg', 'image/png'].includes(
-        item.mime_type,
-      ) ||
-      !bytes.length ||
-      bytes.length > 10 * 1024 * 1024
-    )
-      throw new Error('Attachment requires manual handling');
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(item.mime_type))
+      throw new AttachmentRejectedError('ATTACHMENT_UNSUPPORTED_TYPE');
+    if (!bytes.length) throw new AttachmentRejectedError('ATTACHMENT_EMPTY');
+    if (bytes.length > 10 * 1024 * 1024)
+      throw new AttachmentRejectedError('ATTACHMENT_TOO_LARGE');
     const hash = createHash('sha256').update(bytes).digest('hex');
     const existing = await this.imports.findOneBy({
       firebaseId: run.firebase_id,

@@ -702,3 +702,58 @@ tests were not performed; no claim that all original failure causes are proven.
 
 See [consolidated report](../../features/email-import-fixes-report.md) for final
 scope, completed changes, limitations and release work still required.
+
+
+## Permanent attachment failures versus transient retries — 2026-12-07
+
+User authorized the diagnosed correction on the same branch, without production.
+Acceptance: empty/over-10MiB/unsupported returned attachment content terminates
+as a specific BLOCKED source, not five ATTACHMENT_RETRY attempts. Provider/network,
+Drive/storage and linkage failures preserve their existing bounded retries;
+owner/routing checks, leases, content dedup and paid-link replay rules unchanged.
+
+AttachmentRejectedError carries ATTACHMENT_EMPTY / ATTACHMENT_TOO_LARGE /
+ATTACHMENT_UNSUPPORTED_TYPE. EmailIntakeStorage rejects these before creating an
+import/upload. Normal attachment intake catches only this typed error and uses
+existing fenced finishItem; no new SQL or schema. Per-item local stages distinguish
+download_attachment, store_attachment and finish_attachment even when two items
+run concurrently. Safe scanner logs include internal itemId and attempt, never
+Gmail message IDs, filenames, bytes, signed URLs or raw SQL. Run-level errors retain
+their prior auth/access behavior. Summary messages now explain permanent reasons
+in Hebrew rather than implying an automatic retry.
+
+Backend verification (from backend):
+node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/email-intake/attachment-rejected.spec.ts src/email-intake/email-intake-runs.spec.ts src/email-intake/email-intake.store.spec.ts src/email-intake/email-intake-failure.spec.ts src/email-intake/email-retry-diagnostics.spec.ts src/email-intake/email-run-summary.spec.ts --silent
+PASS: 6 suites / 65 tests, 142.917s. Tests cover one-attempt terminal handling,
+all three transient stages resuming successfully, no raw secret logging, actual
+storage empty/size/type validation before uploads, and exact 10MiB dedup boundary.
+node node_modules/@nestjs/cli/bin/nest.js build: exit 0, no app bootstrap.
+
+Initial local investigation used only saved metadata/logs. Both original files
+postdate the last saved OOM by about 16 minutes; ten generic warnings match the
+five-attempt totals but lack item IDs and causes. Synthetic reproductions proved
+the code path, not those historical files' original cause. No historical source
+rows reset or reprocessed; no production connection or real provider/AI call.
+Frontend validation and final delivery evidence follow below.
+
+Frontend focused verification (from frontend):
+node node_modules/@angular/cli/bin/ng.js test --watch=false --browsers=ChromeHeadless --ts-config=.attachment-rejection.spec.json --include=src/app/services/email-sync-messages.spec.ts --karma-config=karma.email-document-links.conf.js --progress=false
+PASS: 9 tests in ChromeHeadless 158, exit 0. Launcher reported slow teardown
+(SIGKILL warning) after all tests passed; runner exited successfully. The temporary
+tsconfig extends ./tsconfig.json, types jasmine/node, skipLibCheck=true, files
+src/test.ts + src/polyfills.ts + src/app/services/email-sync-messages.spec.ts,
+include src/**/*.d.ts; it is backed up in the local diagnostic workspace and
+removed after verification. No unrelated frontend specs compiled/executed.
+The worktree initially had no frontend node_modules. Initial Angular commands
+failed MODULE_NOT_FOUND before execution. npm.cmd ci --no-audit --no-fund then
+installed 1492 locked packages in 3m; no package or lockfile change. These initial
+failures are not passing checks; final focused verification above succeeded.
+
+Final frontend build (from frontend):
+node node_modules/@angular/cli/bin/ng.js build --configuration=production --progress=false
+PASS: exit 0. Existing build warnings include CSS/initial bundle size budgets,
+CommonJS dependencies and unused imports; no thresholds relaxed. This cold build
+followed npm ci and took about seven minutes. No further executable edits after
+passing backend tests/build and frontend tests/build. Full diff reviewed;
+git diff --check and changed-document local Markdown targets passed. No schema,
+credentials, quotas, production, main integration, push or historical replay.
