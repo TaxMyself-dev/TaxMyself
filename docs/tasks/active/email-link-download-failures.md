@@ -788,3 +788,16 @@ See [full image validation report](../../features/email-import-image-validation-
 for exact versions, test commands, scopes, counts, metrics and limitations. Existing
 unit/frontend evidence remains applicable: executable tree unchanged after d9470a83.
 This task changes documentation only; no unrelated test/build repetition needed.
+
+
+## Controlled old/new pull-stage timing — 2026-12-07
+
+Four complete ABBA trials on identical synthetic871messages/824attachments/340links,
+real compiled scanner/storage/PDF/Chromium and scratch MySQL,1CPU/2GiB each.
+Old mean 747476ms,new 439599.5ms,saved 307876.5ms (41.19%).
+Both matched-source comparisons lost0previous successes,gained6. Every execution
+completed successfully; fixture/content/tick hashes match; real retry waits kept.
+Pull stage only,not original replay or real-provider/AI timing. Own temporary
+resources deleted and independently verified; DEV API restored. No executable
+change,production access,main integration or push. Documentation-only verification.
+[Full protocol,commands,individual runs and caveats](../../features/email-import-ab-timing-2026-12-07.md).
