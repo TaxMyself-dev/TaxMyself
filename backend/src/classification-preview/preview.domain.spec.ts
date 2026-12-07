@@ -22,6 +22,33 @@ const good = () => ({
 describe('read-only purpose evidence contract', () => {
   it('accepts a grounded business connection without accounting decisions', () =>
     expect(validatePurpose(good(), input).purpose).toBe('business'));
+  it('accepts a contextual private inference without invented personal-purpose evidence', () => {
+    const contextual = {
+      amount: -180,
+      currency: 'ILS',
+      sources: [
+        { id: 'profile:activity', text: 'עריכה לשונית' },
+        { id: 'transaction', text: 'קאנטרי גבעתיים' },
+        { id: 'account', text: 'אופי פעילות שהמשתמש בחר: business' },
+      ],
+    };
+    expect(
+      validatePurpose(
+        {
+          purpose: 'private',
+          reason:
+            'הערכה פרטית: החיוב לקאנטרי אינו תואם את פעילות העריכה, למרות החשבון העסקי.',
+          question: null,
+          missingInformation: [],
+          evidence: [
+            { sourceId: 'profile:activity', quote: 'עריכה לשונית' },
+            { sourceId: 'transaction', quote: 'קאנטרי גבעתיים' },
+          ],
+        },
+        contextual,
+      ).purpose,
+    ).toBe('private');
+  });
   it('rejects invented evidence, unknown source and category fields', () => {
     expect(() =>
       validatePurpose(

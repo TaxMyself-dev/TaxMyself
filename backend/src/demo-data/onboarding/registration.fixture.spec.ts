@@ -49,7 +49,7 @@ describe('isolated onboarding waiting fixtures', () => {
     (key) => {
       const fixture = waitingOnboardingFixture(key);
       expect(fixture).toEqual(waitingOnboardingFixture(key));
-      expect(fixture.sources).toHaveLength(key === 'exempt' ? 2 : 5);
+      expect(fixture.sources).toHaveLength(key === 'exempt' ? 3 : 5);
       expect(fixture.payments).toHaveLength(20);
       expect(fixture.payments.filter((p) => p.amount >= 0)).toHaveLength(2);
       for (const purpose of ['business', 'private', 'clarify']) {
@@ -102,6 +102,25 @@ describe('isolated onboarding waiting fixtures', () => {
       }
     },
   );
+  it('keeps context-versus-account counterexamples without exposing intent in merchant names', () => {
+    const exempt = waitingOnboardingFixture('exempt');
+    expect(
+      exempt.payments.find((p) => p.merchantName === 'Adobe')!
+        .paymentIdentifier,
+    ).toBe('9412');
+    expect(
+      exempt.payments.find((p) => p.merchantName === 'קאנטרי גבעתיים')!
+        .paymentIdentifier,
+    ).toBe('9411');
+    expect(exempt.payments.some((p) => p.paymentIdentifier === '9412')).toBe(
+      true,
+    );
+    const licensed = waitingOnboardingFixture('licensed');
+    expect(
+      licensed.payments.find((p) => p.merchantName === 'AnyDesk')!
+        .paymentIdentifier,
+    ).toBe('9422');
+  });
   it('reveals only selected sources; later additions leave an existing selection stable', () => {
     const initial = selectedBankFixture('licensed', ['9421']);
     expect(initial.sources).toHaveLength(1);

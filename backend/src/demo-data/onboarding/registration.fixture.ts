@@ -36,7 +36,7 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'דמו אונבורדינג — עסק ובית' : 'דמו אונבורדינג — עסק בלבד',
+    label: licensed ? 'דמו אונבורדינג — עסק ובית' : 'דמו אונבורדינג — עסק ובית (תמר)',
     description:
       'זהות סינתטית חדשה; חיבורים, פרופיל עסק ושיוכים מתחילים ריקים.',
     email: identity.email,
@@ -145,7 +145,13 @@ export function waitingOnboardingFixture(
             isDirect: false,
           },
         ]
-      : []),
+      : [
+          {
+            sourceName: '9412',
+            sourceType: SourceType.CREDIT_CARD,
+            isDirect: false,
+          },
+        ]),
   ];
   const rows: [number, string, number][] = licensed
     ? [
@@ -163,7 +169,7 @@ export function waitingOnboardingFixture(
         [0, 'בנק לאומי', -29],
         [1, 'KSP', -472],
         [0, 'Jetserver', -189],
-        [4, 'AnyDesk', -236],
+        [3, 'AnyDesk', -236],
         [1, 'אייבורי', -318],
         [1, 'FOX', -264],
         [0, 'מרכז קהילתי אופק', -780],
@@ -172,25 +178,25 @@ export function waitingOnboardingFixture(
       ]
     : [
         [0, 'אורן מדיה בע״מ', 1800],
-        [1, 'Adobe', -118],
+        [2, 'Adobe', -118],
         [0, 'ריג׳ס ישראל', -650],
         [1, 'דפוס אור', -84],
         [1, 'קרביץ', -94],
         [0, 'דנה כהן', 4200],
         [1, 'מכללת בית ברל', -490],
         [0, 'בנק לאומי', -19],
-        [1, 'שופרסל', -286.5],
-        [0, 'גן רימון', -1450],
-        [1, 'FOX', -219],
-        [1, 'סופר-פארם', -68],
-        [0, 'פתאל', -1680],
+        [2, 'שופרסל', -286.5],
+        [2, 'גן רימון', -1450],
+        [2, 'FOX', -219],
+        [2, 'סופר-פארם', -68],
+        [2, 'פתאל', -1680],
         [1, 'קאנטרי גבעתיים', -180],
-        [1, 'KSP', -249],
+        [2, 'KSP', -249],
         [1, 'קפה לנדוור', -74],
         [0, 'בזק', -129],
-        [1, 'איקאה', -399],
+        [2, 'איקאה', -399],
         [1, 'סטימצקי', -142],
-        [0, 'הראל ביטוח', -96],
+        [2, 'הראל ביטוח', -96],
       ];
   const payments = rows.map(
     ([source, merchantName, amount], i): WaitingPayment => ({

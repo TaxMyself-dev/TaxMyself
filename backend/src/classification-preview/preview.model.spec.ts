@@ -1,3 +1,4 @@
+import { PREVIEW_INSTRUCTIONS } from './preview.domain';
 import { PurposePreviewModel } from './preview.model';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
 jest.mock('../ai-quota/openai-fetch', () => ({ createQuotaFetch: jest.fn() }));
@@ -59,6 +60,10 @@ describe('purpose preview shared model transport', () => {
       beforeSend: live,
     });
     const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.input[0]).toEqual({
+      role: 'system',
+      content: PREVIEW_INSTRUCTIONS,
+    });
     expect(body.store).toBe(false);
     expect(body.max_output_tokens).toBe(1800);
     expect(body.text.format.strict).toBe(true);
