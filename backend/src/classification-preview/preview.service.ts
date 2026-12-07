@@ -1,4 +1,4 @@
-import { ActivityMap } from './activity-map.domain';
+import { ActivityMap, validateActivityMap } from './activity-map.domain';
 import {
   BadRequestException,
   ConflictException,
@@ -56,6 +56,17 @@ export interface PreviewSnapshot {
 @Injectable()
 export class ClassificationPreviewService {
   private readonly active = new Set<string>();
+  private readonly maps = new Map<
+    string,
+    { map: ActivityMap; expires: number }
+  >();
+  private rememberMap(key: string, map: ActivityMap) {
+    for (const [id, entry] of this.maps)
+      if (entry.expires <= Date.now()) this.maps.delete(id);
+    this.maps.delete(key);
+    if (this.maps.size >= 100) this.maps.delete(this.maps.keys().next().value!);
+    this.maps.set(key, { map, expires: Date.now() + 15 * 60 * 1000 });
+  }
   constructor(
     private readonly db: DataSource,
     private readonly domain: AgentDomainService,
@@ -243,6 +254,8 @@ export class ClassificationPreviewService {
           );
         }
       await live();
+      map = validateActivityMap(map, snapshot.profile);
+      this.rememberMap(snapshot.profileSnapshotId, map);
       return {
         map,
         profileSnapshotId: body.profileSnapshotId,
@@ -349,7 +362,30 @@ export class ClassificationPreviewService {
           );
       };
       let decision: PreviewDecision;
+      let activityMap: ActivityMap | undefined;
       try {
+        const cached = this.maps.get(snapshot.profileSnapshotId);
+        if (snapshot.profile.length) {
+          activityMap =
+            cached && cached.expires > Date.now()
+              ? cached.map
+              : validateActivityMap(
+                  await this.model.activityMap(
+                    snapshot.profile,
+                    snapshot.missingProfile,
+                    live,
+                    {
+                      owner: user.firebaseId,
+                      actor: user.actorFirebaseId,
+                      business: body.businessNumber,
+                    },
+                  ),
+                  snapshot.profile,
+                );
+          await live();
+          this.rememberMap(snapshot.profileSnapshotId, activityMap);
+          input.activityMap = activityMap;
+        }
         decision = await this.model.decide(input, live, {
           owner: user.firebaseId,
           actor: user.actorFirebaseId,
@@ -369,6 +405,8 @@ export class ClassificationPreviewService {
       await live();
       return {
         decision,
+        activityMap,
+        profileSnapshotId: snapshot.profileSnapshotId,
         snapshotId: row.snapshotId,
         readOnly: true,
         modelCalled: true,

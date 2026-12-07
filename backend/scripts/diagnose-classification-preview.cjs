@@ -24,7 +24,11 @@ const { closeQuotaPool } = require('../src/ai-quota/quota-mysql');
 const mysql = require('mysql2/promise');
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
-const run = args[0] === '--run' || mapMode,
+const compareMode = args[0] === '--compare';
+const repeat = compareMode && args[3] === '--repeat' ? Number(args[4]) : 1;
+if (!Number.isInteger(repeat) || repeat < 1 || repeat > 3)
+  throw Error('BOUNDED_REPETITIONS_REQUIRED');
+const run = args[0] === '--run' || mapMode || compareMode,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
@@ -33,16 +37,18 @@ if (
   (run &&
     (![3, 5].includes(args.length) ||
       args[1] !== '--cases' ||
-      (args.length === 5 && args[3] !== '--answer-file')))
+      (args.length === 5 &&
+        args[3] !== '--answer-file' &&
+        !(compareMode && args[3] === '--repeat'))))
 )
   throw Error(
-    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed',
+    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed or --compare --cases exempt:5,licensed:13',
   );
 const cases = run ? args[2].split(',') : [];
 if (
   run &&
   (!cases.length ||
-    cases.length > 3 ||
+    cases.length > (compareMode ? 12 : 3) ||
     new Set(cases).size !== cases.length ||
     cases.some((x) =>
       mapMode
@@ -57,7 +63,7 @@ if (
 )
   throw Error('DEV_DEMO_ONLY');
 let reply;
-if (args.length === 5) {
+if (args.length === 5 && args[3] === '--answer-file') {
   if (cases.length !== 1) throw Error('ONE_REPLY_CASE_REQUIRED');
   const file = path.resolve(args[4]),
     root = path.resolve(__dirname, '../../.test-tmp') + path.sep;
@@ -92,6 +98,7 @@ const hash = (v) =>
     results: [],
     usage: [],
   };
+  let fingerprint;
   try {
     const query = async (sql, params = []) => {
       if (!/^SELECT\b/i.test(sql)) throw Error('APPLICATION_WRITE_FORBIDDEN');
@@ -147,11 +154,49 @@ const hash = (v) =>
           }),
         ),
     };
-    const service = new ClassificationPreviewService(
-      { query },
-      domain,
-      new PurposePreviewModel(measured),
-    );
+    const model = new PurposePreviewModel(measured);
+    if (compareMode) {
+      const decide = model.decide.bind(model);
+      model.decide = async (input, live, owner) => {
+        const { activityMap, ...baselineInput } = input;
+        let baseline, mapped;
+        try {
+          report.modelStage = 'baseline';
+          baseline = await decide(baselineInput, live, owner);
+          report.modelStage = 'mapped';
+          mapped = await decide(input, live, owner);
+        } catch (error) {
+          report.modelError = error.message;
+          report.failedPair = {
+            baseline,
+            transaction: input.sources.find((s) => s.id === 'transaction'),
+          };
+          throw error;
+        }
+        report.comparisons ||= [];
+        report.comparisons.push({
+          transaction: input.sources.find((s) => s.id === 'transaction'),
+          account: input.sources.find((s) => s.id === 'account'),
+          baseline,
+          mapped,
+        });
+        console.log(
+          JSON.stringify({
+            comparison: report.comparisons.length,
+            merchant: input.sources.find((s) => s.id === 'transaction').text,
+            baseline: baseline.purpose,
+            mapped: mapped.purpose,
+          }),
+        );
+        const checkpoint = path.join(
+          __dirname,
+          `../../.test-tmp/activity-map-comparison-checkpoint-${process.pid}.json`,
+        );
+        fs.writeFileSync(checkpoint, JSON.stringify(report, null, 2));
+        return mapped;
+      };
+    }
+    const service = new ClassificationPreviewService({ query }, domain, model);
     const users = Object.fromEntries(
       Object.keys(ONBOARDING_IDENTITIES).map((key) => [
         key,
@@ -165,7 +210,7 @@ const hash = (v) =>
         },
       ]),
     );
-    const fingerprint = async () => {
+    fingerprint = async () => {
       const data = {};
       for (const [key, user] of Object.entries(users)) {
         data[key] = {};
@@ -213,7 +258,7 @@ const hash = (v) =>
     }
     report.snapshots = snapshots;
     if (run)
-      for (const selected of cases) {
+      for (const selected of cases.flatMap((c) => Array(repeat).fill(c))) {
         const [key, index] = selected.split(':');
         if (mapMode) {
           report.phase = 'activity-map:' + key;
@@ -244,6 +289,14 @@ const hash = (v) =>
           (r) => r.externalId === payment.fixtureId,
         );
         if (!row) throw Error('DEMO_TRANSACTION_NOT_COLLECTED');
+        if (compareMode && row.amount >= 0) {
+          report.results.push({
+            case: selected,
+            merchant: row.merchant,
+            skipped: 'incoming-not-an-expense',
+          });
+          continue;
+        }
         report.phase = 'model:' + selected;
         const result = await service.decide(users[key], {
           businessNumber: snapshots[key].businessNumber,
@@ -276,6 +329,16 @@ const hash = (v) =>
     process.exitCode = 1;
     console.error('DIAGNOSTIC_FAILED:' + error.message);
   } finally {
+    if (report.before && !report.after && fingerprint) {
+      try {
+        report.after = await fingerprint();
+        report.applicationStateUnchanged = report.before === report.after;
+        if (!report.applicationStateUnchanged) process.exitCode = 1;
+      } catch (error) {
+        report.fingerprintError = error.message;
+        process.exitCode = 1;
+      }
+    }
     report.completedAt = new Date().toISOString();
     const dir = path.join(__dirname, '../../.test-tmp');
     fs.mkdirSync(dir, { recursive: true });

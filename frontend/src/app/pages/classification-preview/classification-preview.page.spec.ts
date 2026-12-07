@@ -186,6 +186,38 @@ describe("read-only classification experiment", () => {
     expect(page.results()).toEqual({});
     expect(page.mapBusy()).toBeFalse();
   });
+  it("displays the server map used for classification and clears old proposals on an explicit map rebuild", async () => {
+    await load();
+    const pending = page.run(page.data()!.rows[0]);
+    http
+      .expectOne((q) => q.method === "POST")
+      .flush({
+        ...answer(),
+        activityMap: mapResult().map,
+        profileSnapshotId: mapResult().profileSnapshotId,
+      });
+    await pending;
+    expect(page.activityMap()?.map.summary).toBe(mapResult().map.summary);
+    expect(page.results()[7]).toBeDefined();
+    const rebuild = page.buildMap();
+    http.expectOne((q) => q.url.endsWith("/activity-map")).flush(mapResult());
+    await rebuild;
+    expect(page.results()[7]).toBeUndefined();
+  });
+  it("rejects a classification response containing a map for a different profile", async () => {
+    await load();
+    const pending = page.run(page.data()!.rows[0]);
+    http
+      .expectOne((q) => q.method === "POST")
+      .flush({
+        ...answer(),
+        activityMap: mapResult().map,
+        profileSnapshotId: "b".repeat(64),
+      });
+    await pending;
+    expect(page.results()[7]).toBeUndefined();
+    expect(page.activityMap()).toBeNull();
+  });
   it("clears the map on refresh and requests a new profile fingerprint", async () => {
     await load();
     const pending = page.buildMap();

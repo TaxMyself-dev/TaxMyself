@@ -73,6 +73,21 @@ function fixture() {
     ]),
   };
   const model: any = {
+    activityMap: jest.fn(async () => ({
+      summary: 'עריכה',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [
+        {
+          question: 'מה תהליך העבודה?',
+          importance: 'refinement',
+          limits: 'דיוק תהליך העבודה',
+          sourceIds: [],
+        },
+      ],
+    })),
     decide: jest.fn(async (_input, live) => {
       await live();
       return {
@@ -113,6 +128,7 @@ describe('demo purpose preview isolation', () => {
     expect(result.readOnly).toBe(true);
     const input = f.model.decide.mock.calls[0][0];
     expect(JSON.stringify(input)).toContain('אני עורכת ספרים');
+    expect(input.activityMap.summary).toBe('עריכה');
     expect(f.db.query).toHaveBeenCalledWith(
       expect.stringContaining('answer_state=?'),
       ['profile', 'business', 'active', 'known'],
@@ -308,9 +324,48 @@ describe('demo purpose preview isolation', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     release();
     await expect(pending).rejects.toThrow('מפת הפעילות לא נבנתה');
+    f.model.activityMap.mockResolvedValue({
+      summary: 'עריכה',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [
+        {
+          question: 'מה תהליך העבודה?',
+          importance: 'refinement',
+          limits: 'דיוק תהליך העבודה',
+          sourceIds: [],
+        },
+      ],
+    });
     await expect(
       f.service.decide(user, request(snapshot)),
     ).resolves.toHaveProperty('readOnly', true);
+  });
+  it('reuses a server-generated map only for the same profile and rebuilds on change', async () => {
+    const f = fixture();
+    let snapshot = await f.service.read(user);
+    await f.service.decide(user, request(snapshot));
+    await f.service.decide(user, request(snapshot));
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    f.profile.activity = 'תיקון מחשבים';
+    snapshot = await f.service.read(user);
+    await f.service.decide(user, request(snapshot));
+    expect(f.model.activityMap).toHaveBeenCalledTimes(2);
+    expect(f.model.decide.mock.calls[2][0].activityMap).toBeDefined();
+    await expect(
+      f.service.decide(user, { ...request(snapshot), activityMap: {} }),
+    ).rejects.toThrow('לא תקינה');
+  });
+  it('fails closed when map construction fails instead of silently reverting to profile-only', async () => {
+    const f = fixture(),
+      snapshot = await f.service.read(user);
+    f.model.activityMap.mockRejectedValueOnce(Error('MAP_FAILURE'));
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
+      'הבדיקה לא הושלמה',
+    );
+    expect(f.model.decide).not.toHaveBeenCalled();
   });
   it('refuses stale fingerprints and arbitrary transaction ids', async () => {
     const f = fixture(),
@@ -366,6 +421,21 @@ describe('demo purpose preview isolation', () => {
       'הבדיקה לא הושלמה',
     );
     expect(f.model.decide).toHaveBeenCalledTimes(1);
+    f.model.activityMap.mockResolvedValue({
+      summary: 'עריכה',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [
+        {
+          question: 'מה תהליך העבודה?',
+          importance: 'refinement',
+          limits: 'דיוק תהליך העבודה',
+          sourceIds: [],
+        },
+      ],
+    });
     await expect(
       f.service.decide(user, request(snapshot)),
     ).resolves.toHaveProperty('readOnly', true);

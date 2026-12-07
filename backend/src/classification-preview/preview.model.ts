@@ -14,6 +14,7 @@ import { openAiUnits } from '../ai-costs/ai-costs.units';
 import {
   PurposeInput,
   PREVIEW_INSTRUCTIONS,
+  MAP_PURPOSE_INSTRUCTIONS,
   PURPOSE_SCHEMA,
   validatePurpose,
 } from './preview.domain';
@@ -22,7 +23,9 @@ export class PurposePreviewModel {
   constructor(@Optional() private readonly costs?: AiCostsService) {}
   decide(input: PurposeInput, live: () => Promise<void>, owner?: CostOwner) {
     return this.structured(input, live, owner, {
-      instructions: PREVIEW_INSTRUCTIONS,
+      instructions:
+        PREVIEW_INSTRUCTIONS +
+        (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : ''),
       schema: PURPOSE_SCHEMA,
       name: 'transaction_purpose_preview',
       operation: 'purpose_preview',

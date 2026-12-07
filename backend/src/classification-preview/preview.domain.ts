@@ -1,3 +1,4 @@
+import type { ActivityMap } from './activity-map.domain';
 import { createHash } from 'node:crypto';
 export type Purpose = 'business' | 'private' | 'mixed' | 'clarify';
 export interface PreviewEvidence {
@@ -16,6 +17,7 @@ export interface PreviewSource {
   text: string;
 }
 export interface PurposeInput {
+  activityMap?: ActivityMap;
   sources: PreviewSource[];
   amount: number;
   currency: string;
@@ -122,3 +124,7 @@ Decision policy, in priority order:
 Mixed means evidence of actual dual use of THIS purchase, not uncertainty or a mixed account. Non-expense transfers need clarification.
 Explain your assessment briefly, distinguishing inference from stated facts. Never invent personal intent, relatives, subscriptions, purchases, meetings or travel. Return business/private without a question when one interpretation dominates. For clarify supply a question and missingInformation describing the materially competing interpretations, not generic missing transaction details.
 Cite exact supplied-source quotes anchoring your reasoning. Business needs profile plus transaction/answer quotes. Private needs transaction/answer and the profile/account context used. These citations ground facts; they need not literally state the inferred purpose. No invented quotations, confidence percentages, tax claims, automatic retries or future rules. An answer applies only to this transaction.`;
+
+export const MAP_PURPOSE_INSTRUCTIONS = `The activityMap is a NON-EXHAUSTIVE profile-derived aid, never a purchase record, expense whitelist or additional proof requirement. Use its offerings/actions/resources to recognize ordinary work support; do not narrow the business to the listed resources. General business operations (communication, documents, workspace, office supplies, reference material, computing) can support delivering the service even when omitted from the map or when raw materials are absent. Stated/inferred labels ground the map, NOT the purpose of a purchase. Optional unknowns and conditional resource descriptions are not transaction questions.
+Apply the decision policy above unchanged. An ordinary professional link plus a business account favors BUSINESS unless there is a concrete counter-signal. Merely imagining private use, not knowing the exact item, or not finding it on the map does NOT constitute supported competing evidence. Do not turn a baseline business inference into clarify just because the map is more specific. Conversely a leisure/household supplier with no ordinary work link still favors PRIVATE even on a business account; never invent an unusual professional exception. Broad merchants on home accounts favor PRIVATE absent meaningful professional support. Education or a generic transfer is not inherently a work expense. Ask only when supplied context genuinely supports competing purposes or leaves an essential gap.
+Explicit profile/transaction/answer facts override inferred map possibilities. Cite only original supplied-source quotes, not map prose. Explain the ordinary activity/resource connection briefly; do not claim what was bought, actual usage, tax recognition or confirmed ownership.`;

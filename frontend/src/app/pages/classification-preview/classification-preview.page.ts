@@ -89,6 +89,8 @@ interface TrialMapResult {
   };
 }
 interface TrialResult {
+  activityMap?: TrialMapResult["map"];
+  profileSnapshotId?: string;
   decision: TrialDecision;
   snapshotId: string;
   readOnly: true;
@@ -238,6 +240,7 @@ export class ClassificationPreviewPage implements OnDestroy {
         this.mapError.set("פרופיל העסק השתנה. יש לרענן את המסך.");
         return;
       }
+      this.results.set({});
       this.activityMap.set(result);
     } catch (error) {
       if (this.current(owner, generation))
@@ -297,8 +300,23 @@ export class ClassificationPreviewPage implements OnDestroy {
         })
       );
       if (!this.current(owner, generation)) return false;
-      if (result.snapshotId !== row.snapshotId || result.readOnly !== true)
+      if (
+        result.snapshotId !== row.snapshotId ||
+        result.readOnly !== true ||
+        (result.activityMap &&
+          result.profileSnapshotId !== data.profileSnapshotId)
+      )
         throw Error("STALE_RESULT");
+      if (
+        result.activityMap &&
+        result.profileSnapshotId === data.profileSnapshotId
+      )
+        this.activityMap.set({
+          map: result.activityMap,
+          profileSnapshotId: result.profileSnapshotId,
+          readOnly: true,
+          modelCalled: true,
+        });
       this.results.update((r) => ({ ...r, [row.id]: result }));
       return true;
     } catch (e) {

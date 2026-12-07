@@ -1,4 +1,7 @@
-import { PREVIEW_INSTRUCTIONS } from './preview.domain';
+import {
+  PREVIEW_INSTRUCTIONS,
+  MAP_PURPOSE_INSTRUCTIONS,
+} from './preview.domain';
 import { ACTIVITY_MAP_INSTRUCTIONS } from './activity-map.domain';
 import { PurposePreviewModel } from './preview.model';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
@@ -69,6 +72,27 @@ describe('purpose preview shared model transport', () => {
     expect(body.max_output_tokens).toBe(1800);
     expect(body.text.format.strict).toBe(true);
     expect(live).toHaveBeenCalledTimes(2);
+  });
+  it('passes the activity map as data while preserving original citation validation', async () => {
+    const fetch = jest.fn(async (..._args: any[]) => response());
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const map = {
+      summary: 'עריכה',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [],
+    };
+    await new PurposePreviewModel().decide(
+      { ...input, activityMap: map },
+      async () => {},
+    );
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.input[0].content).toBe(
+      PREVIEW_INSTRUCTIONS + '\n' + MAP_PURPOSE_INSTRUCTIONS,
+    );
+    expect(JSON.parse(body.input[1].content).activityMap).toEqual(map);
   });
   it('uses a separate strict profile-only map request and never a classification schema', async () => {
     const map = {
