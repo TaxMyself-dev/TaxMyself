@@ -24,15 +24,16 @@ const { closeQuotaPool } = require('../src/ai-quota/quota-mysql');
 const mysql = require('mysql2/promise');
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
+const controlledMode = args[0] === '--controlled';
 const compareMode = args[0] === '--compare';
 const repeat = compareMode && args[3] === '--repeat' ? Number(args[4]) : 1;
 if (!Number.isInteger(repeat) || repeat < 1 || repeat > 3)
   throw Error('BOUNDED_REPETITIONS_REQUIRED');
-const run = args[0] === '--run' || mapMode || compareMode,
+const run = args[0] === '--run' || mapMode || compareMode || controlledMode,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
-  (mapMode && args.length !== 3) ||
+  ((mapMode || controlledMode) && args.length !== 3) ||
   (prepare && args.length !== 1) ||
   (run &&
     (![3, 5].includes(args.length) ||
@@ -42,7 +43,7 @@ if (
         !(compareMode && args[3] === '--repeat'))))
 )
   throw Error(
-    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed or --compare --cases exempt:5,licensed:13',
+    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed or --compare --cases exempt:5,licensed:13 or --controlled --cases exempt,licensed',
   );
 const cases = run ? args[2].split(',') : [];
 if (
@@ -51,7 +52,7 @@ if (
     cases.length > (compareMode ? 12 : 3) ||
     new Set(cases).size !== cases.length ||
     cases.some((x) =>
-      mapMode
+      mapMode || controlledMode
         ? !/^(exempt|licensed)$/.test(x)
         : !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x),
     ))
@@ -93,7 +94,9 @@ const hash = (v) =>
     comparison: compareMode
       ? 'legacy-mapped-vs-structured-same-map'
       : undefined,
-    mode: mapMode
+    mode: controlledMode
+      ? 'controlled-one-change-diagnostic'
+      : mapMode
       ? 'bounded-activity-map-diagnostic'
       : run
       ? 'bounded-model-diagnostic'
@@ -261,7 +264,23 @@ const hash = (v) =>
       );
     }
     report.snapshots = snapshots;
-    if (run)
+    if (controlledMode) {
+      const dir = path.join(__dirname, '../../.test-tmp');
+      fs.mkdirSync(dir, { recursive: true });
+      await require('./lib/purpose-controlled.cjs').runControlled({
+        keys: cases,
+        snapshots,
+        users,
+        service,
+        model,
+        report,
+        checkpoint: () =>
+          fs.writeFileSync(
+            path.join(dir, `controlled-preview-checkpoint-${process.pid}.json`),
+            JSON.stringify(report, null, 2),
+          ),
+      });
+    } else if (run)
       for (const selected of cases.flatMap((c) => Array(repeat).fill(c))) {
         const [key, index] = selected.split(':');
         if (mapMode) {
@@ -330,6 +349,7 @@ const hash = (v) =>
       throw Error('APPLICATION_STATE_CHANGED');
   } catch (error) {
     report.error = error.message;
+    report.invalidOutput = error.previewOutput;
     process.exitCode = 1;
     console.error('DIAGNOSTIC_FAILED:' + error.message);
   } finally {
