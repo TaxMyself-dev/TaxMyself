@@ -90,6 +90,9 @@ const hash = (v) =>
   });
   const report = {
     startedAt: new Date().toISOString(),
+    comparison: compareMode
+      ? 'legacy-mapped-vs-structured-same-map'
+      : undefined,
     mode: mapMode
       ? 'bounded-activity-map-diagnostic'
       : run
@@ -158,15 +161,16 @@ const hash = (v) =>
     if (compareMode) {
       const decide = model.decide.bind(model);
       model.decide = async (input, live, owner) => {
-        const { activityMap, ...baselineInput } = input;
+        // Same map and original sources; compare prior mapped output to structured connection.
         let baseline, mapped;
         try {
-          report.modelStage = 'baseline';
-          baseline = await decide(baselineInput, live, owner);
-          report.modelStage = 'mapped';
+          report.modelStage = 'legacy-mapped';
+          baseline = await model.decideLegacy(input, live, owner);
+          report.modelStage = 'structured-mapped';
           mapped = await decide(input, live, owner);
         } catch (error) {
           report.modelError = error.message;
+          report.invalidOutput = error.previewOutput;
           report.failedPair = {
             baseline,
             transaction: input.sources.find((s) => s.id === 'transaction'),

@@ -218,6 +218,43 @@ describe("read-only classification experiment", () => {
     expect(page.results()[7]).toBeUndefined();
     expect(page.activityMap()).toBeNull();
   });
+  it("renders supplier/resource/action and account influence from the exact map used for that row", async () => {
+    await load();
+    const pending = page.run(page.data()!.rows[0]);
+    const result = {
+      ...answer(),
+      activityMap: mapResult().map,
+      profileSnapshotId: mapResult().profileSnapshotId,
+    };
+    Object.assign(result.decision, {
+      connection: {
+        supplierKind: "ציוד משרדי",
+        supplierKnowledge: "inferred",
+        resourceLinks: [
+          {
+            resource: "ציוד משרדי",
+            mapResourceIndex: 0,
+            activityIds: ["a1"],
+            activityFit: "ordinary",
+            explanation: "תמיכה במסמכים",
+          },
+        ],
+        accountInfluence: "חשבון עסקי תומך",
+        decisiveInformation: "התאמה לפעילות",
+      },
+    });
+    http.expectOne((q) => q.method === "POST").flush(result);
+    await pending;
+    fixture.detectChanges();
+    const text = fixture.nativeElement.querySelector(
+      ".purpose-connection"
+    ).textContent;
+    expect(text).toContain("ציוד משרדי");
+    expect(text).toContain("עריכת מסמכים");
+    expect(text).toContain("חשבון עסקי תומך");
+    expect(text).toContain("התאמה לפעילות");
+    expect(text).not.toContain("a1");
+  });
   it("clears the map on refresh and requests a new profile fingerprint", async () => {
     await load();
     const pending = page.buildMap();

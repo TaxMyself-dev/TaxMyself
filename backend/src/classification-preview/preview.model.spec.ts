@@ -1,6 +1,7 @@
 import {
   PREVIEW_INSTRUCTIONS,
   MAP_PURPOSE_INSTRUCTIONS,
+  CONNECTION_INSTRUCTIONS,
 } from './preview.domain';
 import { ACTIVITY_MAP_INSTRUCTIONS } from './activity-map.domain';
 import { PurposePreviewModel } from './preview.model';
@@ -74,7 +75,26 @@ describe('purpose preview shared model transport', () => {
     expect(live).toHaveBeenCalledTimes(2);
   });
   it('passes the activity map as data while preserving original citation validation', async () => {
-    const fetch = jest.fn(async (..._args: any[]) => response());
+    const fetch = jest.fn(async (..._args: any[]) =>
+      response({
+        ...decision(),
+        connection: {
+          supplierKind: 'תוכנה',
+          supplierKnowledge: 'recognized',
+          resourceLinks: [
+            {
+              resource: 'תוכנת עבודה',
+              mapResourceIndex: null,
+              activityIds: [],
+              activityFit: 'ordinary',
+              explanation: 'תמיכה בעבודה',
+            },
+          ],
+          accountInfluence: 'לא נמסר אופי חשבון',
+          decisiveInformation: 'תוכנה לפעילות העריכה',
+        },
+      }),
+    );
     (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
     const map = {
       summary: 'עריכה',
@@ -90,9 +110,40 @@ describe('purpose preview shared model transport', () => {
     );
     const body = JSON.parse(fetch.mock.calls[0][1].body);
     expect(body.input[0].content).toBe(
+      PREVIEW_INSTRUCTIONS +
+        '\n' +
+        MAP_PURPOSE_INSTRUCTIONS +
+        '\n' +
+        CONNECTION_INSTRUCTIONS,
+    );
+    expect(JSON.parse(body.input[1].content).activityMap).toEqual(map);
+    expect(body.text.format.schema.required).toContain('connection');
+    expect(Object.keys(body.text.format.schema.properties)[0]).toBe(
+      'connection',
+    );
+  });
+  it('keeps the prior mapped contract as an isolated diagnostic baseline using the same map', async () => {
+    const fetch = jest.fn(async (..._args: any[]) => response());
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const map = {
+      summary: 'בדיקה',
+      offerings: [],
+      activities: [],
+      operatingContext: [],
+      resources: [],
+      unknowns: [],
+    };
+    await new PurposePreviewModel().decideLegacy(
+      { ...input, activityMap: map },
+      async () => {},
+    );
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.input[0].content).toBe(
       PREVIEW_INSTRUCTIONS + '\n' + MAP_PURPOSE_INSTRUCTIONS,
     );
     expect(JSON.parse(body.input[1].content).activityMap).toEqual(map);
+    expect(body.text.format.schema.required).not.toContain('connection');
+    expect(fetch).toHaveBeenCalledTimes(1);
   });
   it('uses a separate strict profile-only map request and never a classification schema', async () => {
     const map = {

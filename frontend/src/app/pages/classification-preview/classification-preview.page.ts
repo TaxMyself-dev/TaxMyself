@@ -23,6 +23,19 @@ import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { InputTextComponent } from "../../components/input-text/input-text.component";
 export interface TrialDecision {
+  connection?: {
+    supplierKind: string;
+    supplierKnowledge: "recognized" | "inferred" | "unknown";
+    resourceLinks: {
+      resource: string;
+      mapResourceIndex: number | null;
+      activityIds: string[];
+      activityFit: "ordinary" | "conditional";
+      explanation: string;
+    }[];
+    accountInfluence: string;
+    decisiveInformation: string;
+  };
   purpose: "business" | "private" | "mixed" | "clarify";
   reason: string;
   question: string | null;
@@ -259,6 +272,9 @@ export class ClassificationPreviewPage implements OnDestroy {
       this.activityMap()?.map.operatingContext.find((c) => c.id === id)
         ?.label || id
     );
+  }
+  connectionActivityLabel(result: TrialResult, id: string) {
+    return result.activityMap?.activities.find((a) => a.id === id)?.label || id;
   }
   mapActivityLabel(id: string) {
     return (

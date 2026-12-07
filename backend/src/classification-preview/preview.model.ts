@@ -16,21 +16,42 @@ import {
   PREVIEW_INSTRUCTIONS,
   MAP_PURPOSE_INSTRUCTIONS,
   PURPOSE_SCHEMA,
+  STRUCTURED_PURPOSE_SCHEMA,
+  CONNECTION_INSTRUCTIONS,
   validatePurpose,
 } from './preview.domain';
 @Injectable()
 export class PurposePreviewModel {
   constructor(@Optional() private readonly costs?: AiCostsService) {}
   decide(input: PurposeInput, live: () => Promise<void>, owner?: CostOwner) {
+    return this.decideVariant(input, live, owner, !!input.activityMap);
+  }
+  // Diagnostic baseline only. No HTTP/request mode can select this path.
+  decideLegacy(
+    input: PurposeInput,
+    live: () => Promise<void>,
+    owner?: CostOwner,
+  ) {
+    return this.decideVariant(input, live, owner, false);
+  }
+  private decideVariant(
+    input: PurposeInput,
+    live: () => Promise<void>,
+    owner: CostOwner | undefined,
+    structured: boolean,
+  ) {
     return this.structured(input, live, owner, {
       instructions:
         PREVIEW_INSTRUCTIONS +
-        (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : ''),
-      schema: PURPOSE_SCHEMA,
-      name: 'transaction_purpose_preview',
-      operation: 'purpose_preview',
+        (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : '') +
+        (structured ? '\n' + CONNECTION_INSTRUCTIONS : ''),
+      schema: structured ? STRUCTURED_PURPOSE_SCHEMA : PURPOSE_SCHEMA,
+      name: structured
+        ? 'transaction_purpose_connection_preview'
+        : 'transaction_purpose_preview',
+      operation: structured ? 'purpose_connection_preview' : 'purpose_preview',
       cap: 2000,
-      validate: (raw) => validatePurpose(raw, input),
+      validate: (raw) => validatePurpose(raw, input, structured),
     });
   }
   activityMap(
@@ -125,7 +146,15 @@ export class PurposePreviewModel {
         .filter((c: any) => c.type === 'output_text')
         .map((c: any) => c.text || '')
         .join('');
-      return settings.validate(JSON.parse(text));
+      const raw = JSON.parse(text);
+      try {
+        return settings.validate(raw);
+      } catch (error) {
+        // Only guarded local diagnostics inspect this; HTTP service masks provider errors.
+        if (error instanceof Error)
+          Object.assign(error, { previewOutput: raw });
+        throw error;
+      }
     };
     return this.costs && owner
       ? this.costs.measure(
