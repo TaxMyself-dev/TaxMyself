@@ -89,3 +89,12 @@ The scanner renews its own unexpired run lease every 30 seconds while admitted
 work is active. Renewal never revives a lost/expired token. Failure stops new
 admission; existing operations drain, then the run retains recovery state. The
 heartbeat is cleared and any outstanding renewal settles before lease release.
+
+## Optional extended-memory profile
+
+The 2GiB measurement remains an independent result. A configured cap of 9–12 and
+two browsers are allowed only when Node reports a container memory limit of at
+least 3GiB. Lower/unknown limits cap intake at 8 and browsers at 1. Defaults stay
+4/1. Browser sandboxing, per-attempt directories and cleanup are unchanged.
+EMAIL_LINK_BROWSER_CONCURRENCY accepts 1–2; invalid values fall back to 1.
+The metadata producer also retains a waiting sibling across page boundaries.

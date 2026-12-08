@@ -23,3 +23,12 @@ it('bounds per-step admission and exits empty lanes without polling forever',asy
  const r=await drainEmailLanes([{name:'attachment',slots:8,next:async seen=>queue.find(x=>!seen.has(x.id)),process:async x=>{done.push(x.id);}}],()=>true,100);expect(r.admitted).toBe(100);expect(done).toHaveLength(100);
  const empty=await drainEmailLanes([{name:'metadata',slots:1,producer:true,next:async()=>undefined,process:async()=>{}},{name:'link',slots:1,next:async()=>undefined,process:async()=>{}}],()=>true);expect(empty.admitted).toBe(0);
 });
+
+it('keeps a sibling metadata producer available across the page boundary',async()=>{
+ const queue=[{id:'a'}];let first:any,active=0,peakAfterFirst=0;
+ const work=drainEmailLanes([{name:'metadata',slots:2,producer:true,next:async seen=>queue.find(x=>!seen.has(x.id)),process:async item=>{
+  if(item.id==='a'){await new Promise(resolve=>first=resolve);queue.push({id:'b'},{id:'c'});}
+  else{active++;peakAfterFirst=Math.max(peakAfterFirst,active);await new Promise(resolve=>setImmediate(resolve));active--;}
+ }}],()=>true);
+ for(let i=0;i<100&&!first;i++)await Promise.resolve();await Promise.resolve();first();const result=await work;expect(result.admitted).toBe(3);expect(peakAfterFirst).toBe(2);
+});

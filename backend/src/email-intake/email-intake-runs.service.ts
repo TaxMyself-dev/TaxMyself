@@ -1,3 +1,4 @@
+import { emailBrowserConcurrency } from './email-pull-capacity';
 import { drainEmailLanes } from './email-pull-lanes';
 import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
 import { AttachmentRejectedError } from './attachment-rejected.error';
@@ -375,7 +376,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         const hasFiles = needsMetadata || initialFiles.some(item => !item.part_path.startsWith('link:'));
         const hasLinks = needsMetadata || initialLinks.some(item => item.part_path.startsWith('link:'));
         const metadataSlots = needsMetadata ? (concurrency >= 5 ? 2 : 1) : 0;
-        const linkSlots = hasLinks ? (hasFiles ? 1 : Math.min(2, concurrency - metadataSlots)) : 0;
+        const linkSlots = hasLinks ? (hasFiles ? Math.min(emailBrowserConcurrency(),concurrency-metadataSlots-1) : Math.min(2, concurrency-metadataSlots)) : 0;
         const fileSlots = hasFiles ? concurrency - metadataSlots - linkSlots : 0;
         let pageInFlight: Promise<void> | undefined;
         const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {

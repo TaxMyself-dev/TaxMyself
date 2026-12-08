@@ -11,11 +11,7 @@ export class EmailPullMetrics {
   snapshot() { return { wallMs: Date.now()-this.started, phaseSumsOverlap: true, phases: this.phases }; }
 }
 
-/** One scanner owns the process-wide slot; separate bounded metadata/download waves. */
-export function emailScanConcurrency(): number {
-  const value = Number(process.env.EMAIL_SCAN_CONCURRENCY ?? 4);
-  return Number.isInteger(value) && value >= 1 && value <= 8 ? value : 4;
-}
+export { emailScanConcurrency } from './email-pull-capacity';
 
 /** Keep free slots busy without retaining an unbounded mailbox/file queue.
  * Stop admission on an unexpected failure, but settle all already-started work.

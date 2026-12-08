@@ -210,3 +210,21 @@ describe('browser startup isolation and cleanup', () => {
     expect(JSON.stringify(result)).not.toMatch(/private|secret|token/);
   });
 });
+
+describe('bounded extended-memory browser slots',()=>{
+ it.each([1,2])('keeps at most %i isolated launches and releases every slot after failure',async slots=>{
+  const before=process.env.EMAIL_LINK_BROWSER_CONCURRENCY;process.env.EMAIL_LINK_BROWSER_CONCURRENCY=String(slots);
+  const memory=jest.spyOn(process,'constrainedMemory').mockReturnValue(3*1024**3);
+  const t=fixture(),release:Array<()=>void>=[];let active=0,peak=0;
+  launch.mockImplementation(()=>new Promise((_resolve,reject)=>{active++;peak=Math.max(peak,active);release.push(()=>{active--;reject(Error('transient fixture launch failure'));});}));
+  const waitFor=async(test:()=>boolean)=>{for(let i=0;i<400&&!test();i++)await new Promise(resolve=>setTimeout(resolve,10));expect(test()).toBe(true);};
+  try{
+   const work=Promise.allSettled([0,1,2].map(i=>t.service.download('https://docs.example.org/view'+i,t.context)));
+   await waitFor(()=>release.length===slots);expect(peak).toBe(slots);
+   for(let i=0;i<3;i++){await waitFor(()=>!!release[i]);release[i]();}
+   const result=await work;expect(result.every(x=>x.status==='rejected')).toBe(true);expect((t.service as any).active).toBe(0);expect(peak).toBeLessThanOrEqual(slots);expect(t.close).toHaveBeenCalledTimes(3);
+   for(const [options]of launch.mock.calls)expect(options.args.join(' ')).not.toMatch(/--no-sandbox|--disable-setuid-sandbox/);
+   expect(t.context.reserveModel).not.toHaveBeenCalled();
+  }finally{memory.mockRestore();if(before===undefined)delete process.env.EMAIL_LINK_BROWSER_CONCURRENCY;else process.env.EMAIL_LINK_BROWSER_CONCURRENCY=before;}
+ },20000);
+});

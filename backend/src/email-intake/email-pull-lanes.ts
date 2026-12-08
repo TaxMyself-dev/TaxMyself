@@ -32,7 +32,7 @@ export async function drainEmailLanes<T extends { id: string }>(
         if (!ready()) break;
         if (item && started.has(item.id)) continue;
         if (!item) {
-          if (lane.producer || (!producers && !(active.get(lane.name) || 0))) break;
+          if (lane.producer ? !(active.get(lane.name) || 0) : (!producers && !(active.get(lane.name) || 0))) break;
           await wait(before); continue;
         }
         started.add(item.id); counts[lane.name] = (counts[lane.name] || 0) + 1;

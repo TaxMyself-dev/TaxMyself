@@ -1,3 +1,4 @@
+import { emailBrowserConcurrency } from '../email-pull-capacity';
 import { linkFailure, unsupportedBrowserSandbox } from './link-failure';
 import { Injectable } from '@nestjs/common';
 import { parse } from 'parse5';
@@ -197,7 +198,7 @@ export class LinkDownloader {
     metrics: LinkMetrics,
     signal: AbortSignal,
   ) {
-    while (this.active >= 1 && !signal.aborted)
+    while (this.active >= emailBrowserConcurrency() && !signal.aborted)
       await new Promise((r) => setTimeout(r, 100));
     if (signal.aborted)
       throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
