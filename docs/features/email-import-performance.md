@@ -211,3 +211,11 @@ Both overlay the compiled backend on the verified Alpine/Chromium base
 sha256:dc0122d6c97806d1c73e3dd140b92132660e7a000650bdab472448691c3b0d19.
 No package/dependency/OS/entrypoint change. Immutable source manifests and private
 trial/budget/checksum evidence remain in the local diagnostic workspace.
+
+
+## Combined intake and actual document analysis — follow-up
+
+A matched39-message sample ran on1CPU/2GiB with analysis cap4 and6. Cap4 was
+right-censored at20minutes; cap6 ended14:30 with an UNKNOWN job and two additional
+PDF limit blocks whose hashes had completed under4. Timing alone does not justify
+raising production concurrency. [Protocol, metrics, failures and cleanup](email-import-ai-concurrency-2026-12-08.md).
