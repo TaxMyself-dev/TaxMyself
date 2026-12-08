@@ -8,7 +8,8 @@
   copied without changing main. Preserved separately as a local snapshot;
   it is input work, not a claim of reviewed/integrated/deployed functionality.
   Unrelated OCR edits, removed Cursor rules, output artifacts and environment
-  files are excluded. No database migration is executed by this task.
+  files are excluded. Initial implementation made no schema change; the
+  explicitly authorized follow-up below removes obsolete URL persistence.
 
 ## Approved outcome (2026-12-08)
 
@@ -61,12 +62,12 @@ superseded by the newly approved policy and must not be shipped independently.
 - Parallel builds caused local memory pressure; canceled the initial dev build
   and limited the final production build to one worker. No other app processes
   were stopped.
-- No schema, accounting or tax behavior changed. Provider contract: fresh page
+- Initial implementation changed no schema, accounting or tax behavior. Provider contract: fresh page
   creation per explicit request; callback amount/owner/attempt verification and
   capture completion retained. A real second payment is retained for review;
   old links are not remotely canceled and no refund is initiated automatically.
-- Legacy hostedPaymentUrl remains as a nullable schema-compatibility column;
-  no checkout writes or reuses a URL. LowProfile correlation remains for verified
+- Follow-up authorized 2026-12-08: remove the obsolete hostedPaymentUrl entity
+  mapping and SQL column; no checkout writes or reuses a URL. LowProfile correlation remains for verified
   payment callbacks/audit, not page admission or reuse.
 - No live CardCom/production test or deployment was performed. Final local
   test results do not establish that production has received the change.
@@ -76,4 +77,31 @@ superseded by the newly approved policy and must not be shipped independently.
   locking/tenant/reservation cases use repository mocks; no live database
   concurrency or real provider payment was exercised. Deploy matching frontend
   and backend together and refresh existing browser clients for the new return
-  statuses. Main integration still needs its explicit approval and port check.
+  statuses.
+
+## Authorized schema cleanup and delivery follow-up (2026-12-08)
+
+- User explicitly authorized main integration/push and deletion of obsolete
+  columns, then their own local testing and deployment. No deployment or
+  production database action is performed here.
+- Only billing_attempt.hosted_payment_url is obsolete for this change. Removed
+  entity mapping, assignments and fixtures; retained LowProfile correlation.
+  Updated the old dev reliability helper so it cannot recreate the column.
+- Explicit idempotent SQL: backend/scripts/migrations/2026-12-08_drop-hosted-payment-url.sql,
+  mirrored as the final section of docs/redesign/cutover.sql. Back up first and
+  stop old backend versions before dropping. New code supports either schema.
+- Read-only keepintax-dev inspection confirmed hosted_payment_url varchar(2048)
+  and subscription.billing_catalog enum(PUBLIC, REFERRAL) exist. No DDL applied.
+- Cleanup verification: four Jest suites, 86 tests passed; Nest build exit 0.
+  Metadata regression checks that TypeORM no longer requires the removed column.
+  Frontend code is unchanged since the earlier 40 passing tests/production build.
+- Main port check: backend start-watch --print-config => 3000, synchronize false;
+  frontend start-local --print-config => 4200 and http://localhost:3000/.
+  No local port override file or shell PORT override; angular serve has no
+  alternative port. Running listeners confirmed 4200 and 3000; inspected
+  matching Node process arguments did not contain an overriding port flag.
+- Main contains unresolved input work: all 42 billing/catalog/QA files match
+  snapshot 315a50c33 exactly; OCR edits, removed Cursor rules and output artifacts
+  are separate. Awaiting the user's requested scope choice before modifying
+  main. Workflow phase A.3 prohibits integration over unresolved dirty changes.
+  Main remains at ac9e0eb952ec0047386777498958cd6bdbea58f4; nothing pushed.

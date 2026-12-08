@@ -16,7 +16,7 @@ describe('fresh hosted page reservations and late payments', () => {
     const row: any = { id: 21, obligationId: 11, status, operation: 'CHARGE',
       trigger: BillingAttemptTrigger.CHECKOUT, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
       createdAt: new Date('2026-12-01'), capturedAt: null, cardcomTransactionId: null,
-      leaseExpiresAt: null, hostedPaymentUrl: 'https://secure.cardcom.solutions/old', stateVersion: 0 };
+      leaseExpiresAt: null, stateVersion: 0 };
     const rows = [row];
     const manager: any = { find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(async (entity, opts) => entity === Subscription ? sub : entity === BillingObligation ? debt : rows.find(a => a.id === opts.where.id)),
@@ -31,7 +31,7 @@ describe('fresh hosted page reservations and late payments', () => {
     const f = fixture(status);
     await (f.service as any).releaseUnpaidHostedPages(f.manager, f.sub, [f.debt]);
     expect(f.debt.activeAttemptId).toBeNull();
-    expect(f.row).toMatchObject({ status: Status.CANCELED, failureCategory: HOSTED_PAGE_REPLACED, hostedPaymentUrl: null });
+    expect(f.row).toMatchObject({ status: Status.CANCELED, failureCategory: HOSTED_PAGE_REPLACED });
   });
   it.each(['capture', 'transaction', 'token'])('preserves a %s reservation', async evidence => {
     const f = fixture();

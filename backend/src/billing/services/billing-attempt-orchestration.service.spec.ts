@@ -1026,11 +1026,11 @@ describe('BillingAttemptOrchestrationService', () => {
 
     it('retains correlation without storing the hosted URL', async () => {
       const row = attempt({ status: BillingAttemptStatus.CREATED,
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: null, hostedPaymentUrl: null });
+        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: null });
       serveByEntity(row, obligation({ activeAttemptId: row.id }));
       await expect(service.recordHostedLowProfileId(row.id, 'lp-1', 'owner-1')).resolves.toEqual({ recorded: true });
       expect(row.status).toBe(BillingAttemptStatus.AWAITING_CUSTOMER);
-      expect(row.hostedPaymentUrl).toBeNull();
+      expect(row.cardcomLowProfileId).toBe('lp-1');
     });
 
     it('a live lease blocks a concurrent run even when it carries the SAME owner label', async () => {

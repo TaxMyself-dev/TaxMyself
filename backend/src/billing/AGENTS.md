@@ -50,8 +50,10 @@ A live lease or freshly CREATED request briefly serializes concurrent creation.
 Actual capture/transaction evidence and token-charge reservations stay protected.
 The previous same-page-recovery policy is superseded.
 
-Hosted URLs are no longer persisted or reused. The legacy nullable column stays
-for schema compatibility. The LowProfile ID and immutable attempt/obligation
+Hosted URLs are no longer persisted or reused. The obsolete hosted_payment_url
+column is removed by the explicit 2026-12-08 SQL cleanup after old backend
+versions stop; the new code supports both schemas. The older dev reliability
+script no longer recreates it. The LowProfile ID and immutable attempt/obligation
 snapshot remain solely for verified payment correlation, audit and card recovery.
 The old checkout/continue endpoint is a compatibility alias for fresh recovery;
 the current client always submits the regular checkout endpoint.
@@ -849,33 +851,24 @@ LowProfile identifier, scopes it to the owner's subscription and canonical
 inspection. It never reserves an obligation, creates a LowProfile page or
 submits a charge. A verified capture is passed to the existing idempotent
 `BillingHostedCompletionService`; only `COMPLETED` is reported as completed.
-Provider-proven decline/cancel/expiry is retryable, while unknown, transport
-failure, concurrent processing, missing provider identity and manual review
-remain blocking.
+The fresh-page policy above supersedes the original KT-113/114 admission gate.
+An unpaid response (including 5118/5119) is UNPAID; unavailable or unverifiable
+provider responses are UNAVAILABLE. Neither creates an unpaid-page global lock.
+Confirmed capture, concurrent charge processing and real financial uncertainty
+retain their dedicated protections.
 
 `GET /billing/me` exposes `pendingCheckout` for the direct owner when the
-canonical obligation still points to an unresolved hosted attempt. This durable
+canonical obligation still points to a CAPTURED hosted attempt. This durable
 projection is the re-entry source after refresh, browser close or a later login;
 browser storage is never authoritative. Delegated and admin-impersonated reads
 do not expose this owner checkout projection. No schema, amount, VAT, receipt,
 accounting, credential or CardCom URL change is part of this gate.
 
-KT-114 narrows the terminal non-success case using CardCom's documented
-`GetLpResult` contract. A non-zero top-level `ResponseCode` may release the
-hosted attempt only when the response echoes the exact LowProfile id, terminal
-and JSON ReturnValue for that owner/subscription/plan/attempt, contains no
-transaction id and contains no successful nested transaction. Credential,
-transport, malformed, foreign and conflicting results remain `UNKNOWN` or
-`MANUAL_REVIEW`; they never authorize another checkout. Unknown results persist
-the bounded, sanitized provider response code and description when supplied.
-Reconciliation logs one request and one normalized outcome using the existing
-token-free provider envelope (attempt/subscription/obligation identifiers,
-trigger/mode, opaque provider keys, amount/currency, response code and failure
-category); no card, token or payer data is logged. A correlated terminal
-non-success follows the existing atomic `DECLINED` transition, which releases
-the active obligation and lets the status page return the owner to the matching
-plans/recovery flow. This adds no provider write, schema, amount, VAT, receipt or
-accounting change.
+Successful provider verification still checks exact LowProfile, owner,
+subscription, plan, attempt, amount and transaction evidence before capture.
+A subsequent explicit checkout replaces an unpaid reservation locally without
+requiring an expiry/decline response. Automatic reconciliation excludes unpaid
+hosted pages; explicit administrative checks retain sanitized diagnostic logs.
 
 ## Shared task wire transport
 

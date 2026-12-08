@@ -422,7 +422,6 @@ export class BillingAttemptOrchestrationService {
       // recorded by recordVerifiedHostedCapture, even for this older page.
       attempt!.status = BillingAttemptStatus.CANCELED;
       attempt!.failureCategory = HOSTED_PAGE_REPLACED;
-      attempt!.hostedPaymentUrl = null;
       attempt!.nextActionAt = null;
       attempt!.completedAt = now;
       attempt!.stateVersion += 1;
@@ -496,7 +495,6 @@ export class BillingAttemptOrchestrationService {
             }
             active!.status = BillingAttemptStatus.CANCELED;
             active!.failureCategory = HOSTED_PAGE_REPLACED;
-            active!.hostedPaymentUrl = null;
             active!.nextActionAt = null;
             active!.leaseOwner = null;
             active!.leaseExpiresAt = null;
