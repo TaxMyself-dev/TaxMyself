@@ -4,7 +4,7 @@
 על נתוני המקור התקבלו 24:35 דקות על 2GiB ו־21:05 על 3GiB, עם CPU יחיד.
 יעד 10–15 דקות לכל המשיכה עדיין לא הושג. המצורפים הרגילים נשמרו בהצלחה
 ללא אובדן הצלחות; תוצאות כמה קישורים השתנו בין הריצות ודורשות המשך בירור.
-שירות הפרוד, main ו־GitHub לא עודכנו. ניקוי משאבי הענן ממתין לחיבור מחדש לגוגל.
+שירות הפרוד, main ו־GitHub לא עודכנו. ניקוי כל משאבי הבדיקה הפעילים אומת. עותקי שחזור באחסון ממתינים למחיקה האוטומטית של גוגל.
 
 ## Scope and delivery
 
@@ -138,24 +138,35 @@ both full profiles, below the additional approved1USD cap; prior reservation6540
 microUSD remains separate. This is a reserve/upper estimate, not a bill. Recorded
 decisions contain prompt hashes/choice/latency, no raw DOM or document analysis.
 
-## Cleanup status
+## Cleanup status — verified after reauthentication
 
-Verified complete:636 final-run Drive files plus3 child folders and their marked
-QA root deleted (640 objects), all404-verified. Earlier121 pilot and636 first-full
-files deleted/404-verified between runs. Temporary Drive credential secret deleted
-and404-verified. The scratch MySQL database and its dedicated SQL user were removed
-after terminal-job, exported-budget and Drive-cleanup guards; independently verified
-absent. Five own CloudBuild source objects deleted with generation-specific404
-checks. Candidate images and private local evidence retained.
+All active temporary resources are absent. Own CloudRun job and dedicated service
+account independently404-verified; scratch MySQL schema and its SQL user verified
+absent; private fixture bucket and active contents absent. DB, selector and Drive
+temporary secrets were deleted and404-verified before restoring the DEV
+SecretManager API to its original DISABLED state. No production service/config/data,
+local main or remote branch was changed.
 
-Incomplete: Google user reauthentication expired before remaining cloud cleanup.
-The completed QA job, dedicated service account, temporary DB/selector secrets,
-private fixture bucket/objects and restoration of the originally disabled DEV
-SecretManager API still require authenticated cleanup/verification. No task is
-running; no further selector calls are scheduled. User was asked to run
-gcloud auth login. Do not describe this delivery as fully cleaned until resumed.
-The separate step/cron-gap log audit was interrupted by pagination/authentication;
-no quantitative claim of avoidable cadence time is made.
+Drive:636 final-run files plus3 child folders and marked QA root deleted (640
+objects), all404-verified. Earlier121 pilot and636 first-full files were deleted
+and404-verified between profiles. Five CloudBuild source objects are absent at
+their exact generations. Candidate container images and private local evidence
+are retained as delivery artifacts, not running test resources.
+
+Storage deletion is not yet irreversible: an additional API audit found Google's
+7-day soft-delete policy. The deleted fixture bucket is retained until
+2026-12-15T11:19:34.367Z (15December2026,13:19:34 Asia/Jerusalem). Five deleted build
+source archives are retained until15December12:15–12:48 Asia/Jerusalem. These are
+recoverable storage copies, not active buckets/objects/jobs. Their permanent
+deletion is scheduled by Google; no earlier forced purge is supported during
+the retention period. No bucket was restored and no shared storage policy changed.
+[Google's soft-deleted bucket behavior](https://docs.cloud.google.com/storage/docs/use-soft-deleted-buckets).
+
+Private final-cleanup-audit.json joins the independent API/SQL/Drive and soft-delete
+evidence. Therefore active cleanup is complete; permanent storage erasure remains
+pending the provider retention deadlines above. The separate step/cron-gap audit
+was interrupted by pagination/authentication before cleanup; no quantitative claim
+of avoidable cadence time is made.
 
 ## Interpretation
 
