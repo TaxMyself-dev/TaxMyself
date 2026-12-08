@@ -49,6 +49,9 @@ export class AutoClassificationController {
   ) {
     return this.service.onboardingResult(identity(r), business);
   }
+  @Post('onboarding/reset-demo') resetDemo(@Req() r: AuthenticatedRequest, @Body() body: {businessNumber: string}) {
+    return this.service.resetOnboardingDemo(identity(r), body.businessNumber);
+  }
   @Post('consent') consent(
     @Req() r: AuthenticatedRequest,
     @Body() body: ConsentDto,

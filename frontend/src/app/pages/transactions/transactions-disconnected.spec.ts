@@ -25,7 +25,7 @@ describe('transactions disconnected banking state', () => {
     ownerUpdates = new BehaviorSubject(profile); selected = new BehaviorSubject<string | null>(null);
     router = { navigate: jasmine.createSpy() }; gate = { handleFeatureAccess: jasmine.createSpy().and.returnValue({ allowed: true }) };
     sync = { getSyncStageStream: jasmine.createSpy().and.returnValue(of({ stageState: { processStatus: 'running' } })), triggerSync: jasmine.createSpy() };
-    transactions = { cashflowPreferencesChanged$: new Subject<void>(), filterData: signal<any>({ oldFilter: true }), getAllBills: jasmine.createSpy(), accountsList: signal([]),
+    transactions = { classificationsChanged$: new Subject<string>(), cashflowPreferencesChanged$: new Subject<void>(), filterData: signal<any>({ oldFilter: true }), getAllBills: jasmine.createSpy(), accountsList: signal([]),
       getIncomeTransactionsData: jasmine.createSpy().and.returnValue(of([])), getExpenseTransactionsData: jasmine.createSpy().and.returnValue(of([])) };
     await TestBed.configureTestingModule({ declarations: [TransactionsPage], imports: [CommonModule], schemas: [NO_ERRORS_SCHEMA], providers: [FormBuilder,
       { provide: Router, useValue: router }, { provide: ModalController, useValue: {} },
@@ -152,4 +152,10 @@ describe('transactions disconnected banking state', () => {
     expect(page.syncProcessStatus()).toBeNull(); expect(page.filteredExpensesData()).toEqual([]);
     expect(page.filteredIncomesData()).toEqual([]); expect(page.tableEmptyText()).toBe('אין נתונים כי אין חיבור לבנקאות פתוחה');
   });
+  it('refreshes classification rows only in the matching owner context',()=>{
+    const refresh=spyOn(page,'getTransactions');transactions.classificationsChanged$.next('other');expect(refresh).not.toHaveBeenCalled();
+    transactions.classificationsChanged$.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
+    selected.next('client');transactions.classificationsChanged$.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
 });

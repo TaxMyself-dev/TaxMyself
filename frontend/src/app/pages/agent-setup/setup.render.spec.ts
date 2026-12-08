@@ -122,6 +122,9 @@ describe("owner setup actual modal composition", () => {
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('החשבונות במערכת');expect(modal.textContent).not.toContain('תיבות מייל');
     component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');
+    expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
+    expect(modal.textContent).not.toContain('אפשר להתחיל עם:');
+    expect(fixture.nativeElement.querySelector('.collection-progress')).toBeNull();
     component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
     expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');

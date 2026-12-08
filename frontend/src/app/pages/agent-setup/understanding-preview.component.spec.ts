@@ -130,4 +130,13 @@ describe("business understanding presentation", () => {
       f.nativeElement.querySelector('[aria-label="פרטים נתמכים"]').textContent
     ).toContain("חימר");
   });
+  it('cancels correction locally without deferring or altering the approved story', () => {
+    const f=TestBed.createComponent(UnderstandingPreviewComponent),c=f.componentInstance;
+    const p={...data(),status:'ready' as const,question:null,issues:[]};
+    c.profile=p;c.reviewMode=true;c.correcting=true;c.reply.setValue('draft');
+    const deferred=spyOn(c.defer,'emit'),answer=spyOn(c.answer,'emit');f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('ביטול');c.cancelCorrection();f.detectChanges();
+    expect(c.correcting).toBeFalse();expect(c.profile).toBe(p);expect(c.reply.value).toBe('');expect(deferred).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();expect(f.nativeElement.textContent).toContain('מעולה, הבנתם אותי בדיוק');
+  });
+
 });
