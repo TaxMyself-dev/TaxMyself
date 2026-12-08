@@ -47,3 +47,13 @@ email.pull.step records wall time and phase counts/failures/sums/maxima, without
 mail content or URLs. email.provider.timing aggregates tool and ownership lookup
 timings every 100 operations; timingSnapshot exposes the final in-memory tail to
 isolated diagnostics. These are overlapping/nested sums, not additive wall time.
+
+## Continuous bounded slots
+
+The first actual-content sample showed head-of-line waiting within fixed waves.
+The scanner now selects up to 16 metadata / 20 ordinary items and drains them
+through a pool of the configured size. A free slot admits the next item instead
+of waiting for the slowest sibling. A step stops new admission after 30 seconds
+or memory pressure; already-started work settles before releasing the lease.
+Unexpected failures stop further admission. Selected but unstarted items remain
+durable and untouched. Link waves remain at most 2, with one active browser.

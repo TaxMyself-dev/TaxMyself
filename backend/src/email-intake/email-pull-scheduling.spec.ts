@@ -1,7 +1,7 @@
 import { EmailIntakeRunsService } from './email-intake-runs.service';
 import { EmailIntakeStore } from './email-intake.store';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
-import { emailScanConcurrency, EmailPullMetrics } from './email-pull-metrics';
+import { emailScanConcurrency, EmailPullMetrics, settleEmailPool } from './email-pull-metrics';
 describe('ordinary-first bounded email pull',()=>{
   const saved=process.env.EMAIL_SCAN_CONCURRENCY;
   afterEach(()=>{jest.restoreAllMocks();if(saved===undefined)delete process.env.EMAIL_SCAN_CONCURRENCY;else process.env.EMAIL_SCAN_CONCURRENCY=saved;});
@@ -36,8 +36,8 @@ describe('ordinary-first bounded email pull',()=>{
     await t.worker.step(t.run);expect(t.links.download).toHaveBeenCalledTimes(1);
   });
   it.each([2,4,8])('bounds concurrent downloads to %i and leaves excess items durable',async limit=>{
-    process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<12;i++)t.rows.push(part(String(i),'root.'+i));
-    await t.worker.step(t.run);expect(t.peak()).toBe(limit);expect(t.rows.filter(r=>r.state==='DISCOVERED')).toHaveLength(12-limit);
+    process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<36;i++)t.rows.push(part(String(i),'root.'+i));
+    await t.worker.step(t.run);expect(t.peak()).toBe(limit);expect(t.rows.filter(r=>r.state==='DISCOVERED')).toHaveLength(16);
   });
   it('waits for sibling MIME reads before releasing the lease after an auth failure',async()=>{
     const t=setup();t.rows.push(part('a','@message'),{...part('b','@message'),message_id:'n'});
@@ -50,11 +50,20 @@ describe('ordinary-first bounded email pull',()=>{
     for(let i=0;i<4;i++)t.rows.push(part('limited'+i,'root.'+i));
     t.reader.durableDownload.mockRejectedValue(new EmailProviderError('RATE_LIMIT'));
     await t.worker.step(t.run);expect(t.rows.every(r=>r.state==='RETRY')).toBe(true);
-    t.reader.durableDownload.mockResolvedValue(Buffer.from('pdf'));
+    let active=0,peak=0;t.reader.durableDownload.mockImplementation(async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setImmediate(resolve));active--;return Buffer.from('pdf');});
     for(let i=0;i<4;i++)t.rows.push(part('next'+i,'root.'+(i+4)));
-    await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(5);
-    now=61000;await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(8);
+    await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(8);expect(peak).toBe(1);peak=0;
+    now=61000;for(let i=0;i<4;i++)t.rows.push(part('recovered'+i,'root.'+(i+8)));await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(12);expect(peak).toBe(4);
     expect(t.rows.filter(r=>r.state==='RETRY')).toHaveLength(4);
+  });
+  it('fills a free slot while another item is slow, then drains before returning',async()=>{
+    let slow:any;const starts:number[]=[];const ends:number[]=[];
+    const work=settleEmailPool([0,1,2,3],2,async item=>{starts.push(item);if(item===0)await new Promise(resolve=>slow=resolve);ends.push(item);});
+    for(let i=0;i<20&&!ends.includes(3);i++)await Promise.resolve();expect(starts).toEqual([0,1,2,3]);expect(ends).toEqual([1,2,3]);slow();await work;expect(ends).toEqual([1,2,3,0]);
+  });
+  it('stops admission after failure or deadline and preserves unstarted durable work',async()=>{
+    const starts:number[]=[];const results=await settleEmailPool([0,1,2,3],2,async i=>{starts.push(i);if(i===0)throw Error('fatal');});expect(starts).toEqual([0,1]);expect(results.some(x=>x.status==='rejected')).toBe(true);
+    let allowed=true;const admitted:number[]=[];await settleEmailPool([0,1,2],1,async i=>{admitted.push(i);allowed=false;},()=>allowed);expect(admitted).toEqual([0]);
   });
   it('keeps SQL lane filters, due times and exact run scope together',async()=>{
     const query=jest.fn(async(_sql:string,_params?:any[])=>[]);const store=new EmailIntakeStore({query} as any);

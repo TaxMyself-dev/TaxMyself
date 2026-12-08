@@ -172,7 +172,7 @@ describe('durable Gmail scan continuation (no providers/DB)', () => {
     let steps = 0;
     while (t.run.pull_state !== 'COMPLETE' && steps < 400) {
       await worker.step(t.run);
-      if (++steps === 60) worker = t.create();
+      if (++steps === 6) worker = t.create();
     }
     expect(t.run.pull_state).toBe('COMPLETE');
     expect(t.rows.filter((r) => r.part_path !== '@message')).toHaveLength(300);

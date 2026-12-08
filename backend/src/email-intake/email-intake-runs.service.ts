@@ -1,4 +1,4 @@
-import { EmailPullMetrics, emailScanConcurrency } from './email-pull-metrics';
+import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
 import { AttachmentRejectedError } from './attachment-rejected.error';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { emailWorkFailure } from './email-work-failure';
@@ -242,6 +242,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     let progressed = false;
     let stage = 'load_integration';
     const metrics = new EmailPullMetrics();
+    const admissionDeadline = Date.now() + 30_000;
     const concurrency = Date.now() < this.providerLimitedUntil ? 1 : emailScanConcurrency();
     try {
       const integration = await this.integrations.findOwnedByIdOrThrow(
@@ -257,8 +258,8 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       // Bounded waves: MIME discovery first, then ordinary attachments. Slow
       // links run only after discovery is done and no ordinary item is due.
       stage = 'load_message';
-      const messageBatch = await this.store.items(run.id, 'message', concurrency);
-      const messageResults = await Promise.allSettled(messageBatch.map(async item => {
+      const messageBatch = await this.store.items(run.id, 'message', 16);
+      const messageResults = await settleEmailPool(messageBatch, concurrency, async item => {
         if (!hasEmailMemoryHeadroom()) return;
         progressed = true;
         try {
@@ -278,17 +279,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           this.logFailure(run, stage, error, item);
           await this.store.retryItem(run, token, item, 'MESSAGE_RETRY');
         }
-      }));
+      }, () => Date.now() < admissionDeadline && hasEmailMemoryHeadroom());
       // Wait for all sibling operations before releasing the shared run lease.
       const messageFailure = messageResults.find(result => result.status === 'rejected');
       if (messageFailure?.status === 'rejected') throw messageFailure.reason;
       stage = 'download_attachment';
-      const partFailures: unknown[] = [];
-      const ordinary = (await this.store.items(run.id, 'part', concurrency, 'attachment'))
+            const ordinary = (await this.store.items(run.id, 'part', 20, 'attachment'))
         .filter(item => !item.part_path.startsWith('link:'));
       const selected = ordinary.length ? ordinary : messageBatch.length === 0 && run.scan_state === 'DONE'
         ? await this.store.items(run.id, 'part', 2, 'link') : [];
-      const partResults = await Promise.allSettled(selected.map(async (item) => {
+      const partResults = await settleEmailPool(selected, concurrency, async (item) => {
           if (!hasEmailMemoryHeadroom()) return;
           if(item.part_path.startsWith('link:')){
             return this.store.withLinkLock(item.id,async()=>{
@@ -343,8 +343,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               error instanceof EmailProviderError &&
               ['AUTH', 'ACCESS', 'CONFIG'].includes(error.category)
             ) {
-              partFailures.push(error);
-              return;
+              throw error;
             }
             if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
             this.logFailure(run, itemStage, error, item);
@@ -360,10 +359,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               error?.intakeWorkId,
             );
           }
-        }));
+        }, () => Date.now() < admissionDeadline && hasEmailMemoryHeadroom());
       const partFailure = partResults.find(result => result.status === 'rejected');
       if (partFailure?.status === 'rejected') throw partFailure.reason;
-      if (partFailures.length) throw partFailures[0];
       const summary = await metrics.measure('summarize_sources', () => this.store.summary(run));
       const current = (
         await this.store.query(
