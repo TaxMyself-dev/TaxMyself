@@ -41,6 +41,18 @@ export function objectValue(value: unknown): Record<string, any> {
 @Injectable()
 export class ComposioClientService {
   private sdk?: ComposioSdk;
+  private operations = 0;
+  private readonly timings: Record<string, { calls: number; failures: number; sumMs: number; maxMs: number }> = {};
+  timingSnapshot() { return structuredClone(this.timings); }
+  private async measured<T>(operation: string, action: () => Promise<T>): Promise<T> {
+    const timing = this.timings[operation] ||= { calls: 0, failures: 0, sumMs: 0, maxMs: 0 };
+    timing.calls++; const start = Date.now();
+    try { return await action(); } catch (error) { timing.failures++; throw error; }
+    finally {
+      const ms = Date.now() - start; timing.sumMs += ms; timing.maxMs = Math.max(timing.maxMs, ms);
+      if (++this.operations % 100 === 0) this.logger.log(JSON.stringify({ event: 'email.provider.timing', phaseSumsOverlap: true, operations: this.timingSnapshot() }));
+    }
+  }
   private readonly logger = new Logger(ComposioClientService.name);
 
   environment(): string {
@@ -86,6 +98,9 @@ export class ComposioClientService {
   }
 
   async assertAccount(account: EmailAccountContext, requireActive = true): Promise<boolean> {
+    return this.measured('account_lookup', () => this.lookupAccount(account, requireActive));
+  }
+  private async lookupAccount(account: EmailAccountContext, requireActive: boolean): Promise<boolean> {
     if (account.environment !== this.environment() || !account.connectedAccountId) throw new EmailProviderError('ACCESS');
     try {
       const toolkit = account.toolkit || 'gmail';
@@ -110,6 +125,9 @@ export class ComposioClientService {
   }
 
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
+    return this.measured(tool, () => this.executeRead(account, tool, args));
+  }
+  private async executeRead(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     const toolkit = account.toolkit || 'gmail';
     const allowed: readonly string[] = toolkit === 'outlook' ? OUTLOOK_READ_TOOLS : GMAIL_READ_TOOLS;
     if (!allowed.includes(tool)) throw new EmailProviderError('ACCESS');
