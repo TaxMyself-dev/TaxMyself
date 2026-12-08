@@ -1,3 +1,4 @@
+import { DataSource } from 'typeorm';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
 import { getAgentModelId } from '../agent-harness/agent-model.config';
@@ -8,17 +9,29 @@ import {
   ConflictException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  createHmac,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { OnboardingService } from './onboarding.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
-import { setupMissing, setupValues, validateSetup } from './setup.domain';
+import {
+  APPROVED_BUSINESS_PREFIX,
+  approvedBusinessFact,
+  setupMissing,
+  setupValues,
+  validateSetup,
+} from './setup.domain';
 import {
   BusinessUnderstandingModel,
   UnderstandingInput,
+  UnderstandingOutput,
   UnderstandingBinding,
   understandingHash,
   understandingSupportedFacts,
@@ -33,6 +46,8 @@ export interface PreviewRequest {
   reply?: string;
 }
 interface Continuation {
+  output?: UnderstandingOutput;
+  operationId?: string;
   owner: string;
   business: string;
   version: PreviewRequest['version'];
@@ -48,6 +63,7 @@ export class UnderstandingPreviewService {
     private readonly profiles: OnboardingService,
     private readonly domain: AgentDomainService,
     @Optional() private readonly costs?: AiCostsService,
+    @Optional() private readonly db?: DataSource,
   ) {}
   protected analyzer(
     reportUsage?: (data: {
@@ -171,11 +187,15 @@ export class UnderstandingPreviewService {
           prior.owner !== scope.owner ||
           prior.business !== scope.business ||
           prior.version.person !== body.version.person ||
-          prior.version.business !== body.version.business ||
-          prior.input.clarificationBudgetRemaining < 1
+          prior.version.business !== body.version.business
         )
           throw new BadRequestException('הבדיקה אינה שייכת לפרופיל הנוכחי.');
-        const count = prior.input.askedQuestions.length + 1;
+        const count =
+          prior.input.sources.filter((s) => s.kind === 'clarification').length +
+          1;
+        const restart =
+          prior.input.clarificationBudgetRemaining < 1 ||
+          prior.output?.status === 'ready';
         input = {
           ...prior.input,
           sources: [
@@ -186,9 +206,12 @@ export class UnderstandingPreviewService {
               text: body.reply.trim(),
             },
           ],
-          askedQuestions: [...prior.input.askedQuestions, prior.question],
-          clarificationBudgetRemaining:
-            prior.input.clarificationBudgetRemaining - 1,
+          askedQuestions: restart
+            ? [prior.question]
+            : [...prior.input.askedQuestions, prior.question],
+          clarificationBudgetRemaining: restart
+            ? 1
+            : prior.input.clarificationBudgetRemaining - 1,
         };
       } else {
         if (body.reply !== undefined)
@@ -244,17 +267,16 @@ export class UnderstandingPreviewService {
       return {
         output: result.output,
         supportedFacts: understandingSupportedFacts(result.output),
-        continuation:
-          result.output.question && input.clarificationBudgetRemaining > 0
-            ? this.sign({
-                owner: scope.owner,
-                business: scope.business,
-                version: body.version,
-                input,
-                question: result.output.question.text,
-                expires: Date.now() + 15 * 60 * 1000,
-              })
-            : null,
+        continuation: this.sign({
+          owner: scope.owner,
+          business: scope.business,
+          version: body.version,
+          input,
+          output: result.output,
+          operationId: randomUUID(),
+          question: result.output.question?.text || 'מה נתקן בתיאור העסק?',
+          expires: Date.now() + 15 * 60 * 1000,
+        }),
       };
     } catch (error) {
       if (
@@ -269,5 +291,87 @@ export class UnderstandingPreviewService {
     } finally {
       this.active.delete(user.firebaseId);
     }
+  }
+  async accept(
+    user: AgentHarnessUser,
+    body: { businessNumber: string; continuation: string },
+  ) {
+    assertSelf(user);
+    if (
+      !body ||
+      Object.keys(body).sort().join(',') !== 'businessNumber,continuation'
+    )
+      throw new BadRequestException();
+    const prior = this.decode(body.continuation),
+      scope = await this.profiles.scope(user, body.businessNumber);
+    await this.domain.assertAiAccess(user);
+    if (
+      prior.owner !== scope.owner ||
+      prior.business !== scope.business ||
+      !prior.operationId ||
+      prior.output?.status !== 'ready' ||
+      prior.output.question ||
+      prior.output.issues.length ||
+      prior.output.facts.some((f) => f.state === 'disputed')
+    )
+      throw new BadRequestException('יש להשלים את בירור העסק לפני אישור');
+    const snapshot = await this.profiles.readMemory(user, scope.business);
+    if (snapshot.facts.some((f) => f.operation_id === prior.operationId)) {
+      await this.requeue(scope.owner, scope.business, prior.operationId);
+      return { accepted: true };
+    }
+    if (
+      snapshot.version.person !== prior.version.person ||
+      snapshot.version.business !== prior.version.business
+    )
+      throw new ConflictException('הפרופיל השתנה. יש לבדוק מחדש.');
+    const text = [
+      prior.output.summary,
+      ...prior.output.facts
+        .filter((f) => f.state === 'supported')
+        .map((f) => f.value),
+    ].join('\n');
+    if (text.length > 2900)
+      throw new BadRequestException('יש למקד את תיאור העסק לפני שמירה');
+    const old = approvedBusinessFact(snapshot.facts),
+      statement = APPROVED_BUSINESS_PREFIX + text;
+    await this.profiles.prepareChanges(
+      user,
+      {
+        businessNumber: scope.business,
+        version: prior.version,
+        operationId: prior.operationId,
+        message: statement,
+        extraction: {
+          intent: 'share',
+          clarification: null,
+          facts: [
+            {
+              field: null,
+              scope: 'business',
+              statement,
+              value: text,
+              state: 'known',
+              replaces: old?.id ?? null,
+              change: old ? 'correction' : 'add',
+              effectiveDate: null,
+              precision: 'unknown',
+              evidence: statement,
+            },
+          ],
+        },
+      },
+      snapshot,
+    );
+    await this.profiles.commit(user, scope.business, prior.operationId, true);
+    await this.requeue(scope.owner, scope.business, prior.operationId);
+    return { accepted: true };
+  }
+  private async requeue(owner: string, business: string, operation: string) {
+    if (!this.db) return;
+    await this.db.query(
+      "UPDATE agent_auto_items i JOIN agent_onboarding_profiles p ON p.owner_uid=i.owner_uid AND p.scope_key=i.business_number JOIN agent_onboarding_facts f ON f.profile_id=p.id AND f.status='active' JOIN agent_onboarding_changes ch ON ch.id=f.change_id AND ch.proposal_id=? SET i.state='pending',i.retry_at=NULL,i.question=NULL,i.read_at=NULL,i.updated_at=NOW(3) WHERE i.owner_uid=? AND i.business_number=? AND i.state IN ('waiting','failed','blocked') AND i.updated_at<f.recorded_at AND NOT EXISTS(SELECT 1 FROM slim_transactions s WHERE s.userId=i.owner_uid AND s.externalTransactionId=i.external_id)",
+      [operation, owner, business],
+    );
   }
 }

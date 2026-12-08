@@ -78,9 +78,20 @@ function fixture(costs?: any) {
 }
 describe('owner-bound understanding preview', () => {
   it('passes custom answers verbatim to the analyzer without inventing a workplace', async () => {
-    const f=fixture();
-    await f.service.preview(owner(), {...body(),answers:{...body().answers,workplace:'other',workplaceOther:'מהבית ובשטח, אין משרד שכור'}});
-    expect(f.analyze.mock.calls[0][0].sources).toContainEqual({id:'workplace',kind:'fixed_answer',text:'אחר: מהבית ובשטח, אין משרד שכור'});
+    const f = fixture();
+    await f.service.preview(owner(), {
+      ...body(),
+      answers: {
+        ...body().answers,
+        workplace: 'other',
+        workplaceOther: 'מהבית ובשטח, אין משרד שכור',
+      },
+    });
+    expect(f.analyze.mock.calls[0][0].sources).toContainEqual({
+      id: 'workplace',
+      kind: 'fixed_answer',
+      text: 'אחר: מהבית ובשטח, אין משרד שכור',
+    });
     expect(f.profiles.commit).not.toHaveBeenCalled();
   });
   it('does not write canonical facts and maps structured answers plus narrative', async () => {
@@ -131,7 +142,7 @@ describe('owner-bound understanding preview', () => {
       ForbiddenException,
     );
   });
-  it('signs continuation and bounds clarification to two answered rounds', async () => {
+  it('signs continuation, bounds each clarification cycle and allows explicit further correction', async () => {
     const f = fixture();
     const first = await f.service.preview(owner(), body());
     const next = {
@@ -149,7 +160,7 @@ describe('owner-bound understanding preview', () => {
       reply: 'תשובה שנייה',
     });
     expect(third.output.status).toBe('unresolved');
-    expect(third.continuation).toBeNull();
+    expect(third.continuation).toEqual(expect.any(String));
     expect(f.analyze.mock.calls[2][0].clarificationBudgetRemaining).toBe(0);
   });
   it('rejects tampered continuation, foreign owner, foreign business and extra control fields', async () => {
@@ -268,5 +279,76 @@ describe('owner-bound understanding preview', () => {
     await expect(f.service.preview(owner(), body())).rejects.toBeInstanceOf(
       ConflictException,
     );
+  });
+  it('persists only a signed ready understanding after explicit owner confirmation; supports correction without automatic writes', async () => {
+    const f = fixture();
+    Object.assign(f.snapshot, { facts: [] });
+    f.analyze.mockImplementation(async (input, _binding, current) => {
+      await current();
+      return {
+        output: {
+          status: 'ready',
+          summary: 'עריכה והגהה מהבית',
+          facts: [
+            {
+              id: 'activity',
+              dimension: 'activity',
+              value: 'עריכה לשונית',
+              state: 'supported',
+              origin: 'explicit',
+              evidence: [
+                { sourceId: 'activity', quote: input.sources[0].text },
+              ],
+            },
+          ],
+          issues: [],
+          unknowns: [],
+          question: null,
+        },
+      };
+    });
+    const first = await f.service.preview(owner(), body());
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+    const corrected = await f.service.preview(owner(), {
+      businessNumber: 'biz',
+      version: body().version,
+      continuation: first.continuation,
+      reply: 'אני גם מגיהה ספרים',
+    });
+    expect(
+      f.analyze.mock.calls[1][0].sources.some(
+        (s) => s.text === 'אני גם מגיהה ספרים',
+      ),
+    ).toBe(true);
+    await f.service.accept(owner(), {
+      businessNumber: 'biz',
+      continuation: corrected.continuation,
+    });
+    expect(f.profiles.prepareChanges).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        message: expect.stringContaining('פרופיל עסקי מאושר:'),
+      }),
+      expect.anything(),
+    );
+    expect(f.profiles.commit).toHaveBeenCalledTimes(1);
+  });
+  it('does not accept an unresolved, foreign, stale or forged understanding', async () => {
+    const f = fixture();
+    Object.assign(f.snapshot, { facts: [] });
+    const first = await f.service.preview(owner(), body());
+    await expect(
+      f.service.accept(owner(), {
+        businessNumber: 'biz',
+        continuation: first.continuation,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      f.service.accept(owner(), {
+        businessNumber: 'biz',
+        continuation: first.continuation + 'tamper',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.profiles.commit).not.toHaveBeenCalled();
   });
 });

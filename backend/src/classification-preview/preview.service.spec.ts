@@ -823,3 +823,23 @@ describe('provider bulk preview', () => {
     expect(f.model.decideMany).toHaveBeenCalledTimes(1);
   });
 });
+
+it('keeps the HTTP preview DEV-only while the internal automation read is owner/AI checked and selects remaining work', async () => {
+  const before = process.env.DB_DATABASE;
+  process.env.DB_DATABASE = 'keepintax-prod';
+  try {
+    const f = fixture();
+    await expect(f.service.read(user, '999410012')).rejects.toThrow();
+    await f.service.readForAutomation(user, '999410012');
+    expect(f.domain.assertAiAccess).toHaveBeenCalledWith(user);
+    const sql = f.db.query.mock.calls.find((c) =>
+      c[0].includes('FROM full_transactions_cache'),
+    )[0];
+    expect(sql).toContain(
+      'NOT EXISTS (SELECT 1 FROM slim_transactions finished',
+    );
+    expect(sql).toContain("item.state NOT IN ('pending','retry')");
+  } finally {
+    process.env.DB_DATABASE = before;
+  }
+});

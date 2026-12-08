@@ -38,13 +38,15 @@ describe("owner setup state and tenant boundaries", () => {
     },
     missing: [{ key: "activity", label: "פעילות העסק" }],
     bills: [{ id: 2, name: "בית", businessNumber: "biz", usageType: "home" }],
-    sources: [{ id: 7, name: "כרטיס 1234", type: "card", active: true, billId: null }],
+    sources: [
+      { id: 7, name: "כרטיס 1234", type: "card", active: true, billId: null },
+    ],
     unassigned: [7],
   });
   beforeEach(() => {
     sessionStorage.removeItem("keepintax.setup.return");
-    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
-    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:other');
+    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
+    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
     owner = signal<string | null>("owner");
     consent = jasmine.createSpy().and.resolveTo({});
     TestBed.configureTestingModule({
@@ -88,49 +90,145 @@ describe("owner setup state and tenant boundaries", () => {
   afterEach(() => {
     http.verify();
     sessionStorage.removeItem("keepintax.setup.return");
-    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
-    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:other');
+    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
+    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
   });
   async function load() {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
   }
-  function completeAnswers(){component.form.patchValue({activity:'יועץ משכנתאות',workplace:'home',vehicle:'no',materials:'no',employees:'no'});}
-  const profile=()=>({status:'ready' as const,summary:'ייעוץ משכנתאות',facts:[],issues:[],question:null});
-  it('does not auto-open over the classification experiment and routes only saved demo state to it',async()=>{
-    await load();
-    const router=TestBed.inject(Router),navigate=spyOn(router,'navigate').and.resolveTo(true);
-    component.openClassificationPreview();expect(navigate).not.toHaveBeenCalled();
-    component.state.update(s=>({...s!,syntheticConnections:true}));component.openClassificationPreview();
-    expect(navigate).toHaveBeenCalledWith(['/agent/classification-preview'],{queryParams:{businessNumber:'biz'}});
-    Object.defineProperty(router,'url',{value:'/agent/classification-preview',configurable:true});
-    (component as any).prompted=false;component.visible.set(false);await component.maybeOpen();
-    http.expectNone(base);expect(component.visible()).toBeFalse();
+  function completeAnswers() {
+    component.form.patchValue({
+      activity: "יועץ משכנתאות",
+      workplace: "home",
+      vehicle: "no",
+      materials: "no",
+      employees: "no",
+    });
+  }
+  const profile = () => ({
+    status: "ready" as const,
+    summary: "ייעוץ משכנתאות",
+    facts: [],
+    issues: [],
+    question: null,
   });
-  it('opens the experiment for a saved non-demo business when the server enables preview',async()=>{
+  it("does not auto-open over the classification experiment and routes only saved demo state to it", async () => {
     await load();
-    component.state.update(state=>({...state!,syntheticConnections:false,classificationPreviewEnabled:true}));
-    const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('פתיחת ניסוי הסיווג');
+    const router = TestBed.inject(Router),
+      navigate = spyOn(router, "navigate").and.resolveTo(true);
     component.openClassificationPreview();
-    expect(navigate).toHaveBeenCalledWith(['/agent/classification-preview'],{queryParams:{businessNumber:'biz'}});
+    expect(navigate).not.toHaveBeenCalled();
+    component.state.update((s) => ({ ...s!, syntheticConnections: true }));
+    component.openClassificationPreview();
+    expect(navigate).toHaveBeenCalledWith(["/agent/classification-preview"], {
+      queryParams: { businessNumber: "biz" },
+    });
+    Object.defineProperty(router, "url", {
+      value: "/agent/classification-preview",
+      configurable: true,
+    });
+    (component as any).prompted = false;
+    component.visible.set(false);
+    await component.maybeOpen();
+    http.expectNone(base);
+    expect(component.visible()).toBeFalse();
   });
-  it('requires custom details before analysis, and ignores inactive vehicle-use drafts', async () => {
+  it("opens the experiment for a saved non-demo business when the server enables preview", async () => {
     await load();
-    component.form.patchValue({activity:'ייעוץ בטיחות',workplace:'other',workplaceOther:'',vehicle:'no',materials:'no',employees:'no'});
+    component.state.update((state) => ({
+      ...state!,
+      syntheticConnections: false,
+      classificationPreviewEnabled: true,
+    }));
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(
+      true
+    );
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("פתיחת ניסוי הסיווג");
+    component.openClassificationPreview();
+    expect(navigate).toHaveBeenCalledWith(["/agent/classification-preview"], {
+      queryParams: { businessNumber: "biz" },
+    });
+  });
+  it("requires custom details before analysis, and ignores inactive vehicle-use drafts", async () => {
+    await load();
+    component.form.patchValue({
+      activity: "ייעוץ בטיחות",
+      workplace: "other",
+      workplaceOther: "",
+      vehicle: "no",
+      materials: "no",
+      employees: "no",
+    });
     expect(component.canUnderstand()).toBeFalse();
-    component.form.patchValue({workplaceOther:'בבית ובשטח',vehicleUse:'other',vehicleUseOther:''});
+    component.form.patchValue({
+      workplaceOther: "בבית ובשטח",
+      vehicleUse: "other",
+      vehicleUseOther: "",
+    });
     expect(component.canUnderstand()).toBeTrue();
-    component.choose('vehicle','yes');expect(component.canUnderstand()).toBeFalse();
-    component.form.controls['vehicleUseOther'].setValue('בין אתרי לקוחות');
+    component.choose("vehicle", "yes");
+    expect(component.canUnderstand()).toBeFalse();
+    component.form.controls["vehicleUseOther"].setValue("בין אתרי לקוחות");
     expect(component.canUnderstand()).toBeTrue();
   });
-  it('analyzes only on explicit action and never saves derived profile facts',async()=>{await load();completeAnswers();http.expectNone(base+'/understanding');const task=component.understand();const req=http.expectOne(base+'/understanding');expect(req.request.body.businessNumber).toBe('biz');expect(req.request.body.answers.activity).toBe('יועץ משכנתאות');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()?.output.summary).toBe('ייעוץ משכנתאות');http.expectNone(base+'/profile');expect(consent).not.toHaveBeenCalled();});
-  it('discards a late analysis when the answers are edited',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');component.form.controls['activity'].setValue('תשובה חדשה');req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingBusy()).toBeFalse();});
-  it('clears preview and ignores pending results after an owner switch',async()=>{await load();completeAnswers();const task=component.understand(),req=http.expectOne(base+'/understanding');owner.set(null);fixture.detectChanges();req.flush({output:profile(),continuation:null});await task;expect(component.understanding()).toBeNull();expect(component.understandingError()).toBe('');});
-  it('uses the signed continuation for an explicit reply',async()=>{await load();completeAnswers();component.understanding.set({output:{...profile(),status:'clarification_needed',question:{text:'איזה שירות?',issueIds:['i']}},continuation:'signed-token'});const task=component.understand('ייעוץ משכנתאות'),req=http.expectOne(base+'/understanding');expect(req.request.body.continuation).toBe('signed-token');expect(req.request.body.answers).toBeUndefined();req.flush({output:profile(),continuation:null});await task;});
+  it("analyzes only on explicit action and never saves derived profile facts", async () => {
+    await load();
+    completeAnswers();
+    http.expectNone(base + "/understanding");
+    const task = component.understand();
+    const req = http.expectOne(base + "/understanding");
+    expect(req.request.body.businessNumber).toBe("biz");
+    expect(req.request.body.answers.activity).toBe("יועץ משכנתאות");
+    req.flush({ output: profile(), continuation: null });
+    await task;
+    expect(component.understanding()?.output.summary).toBe("ייעוץ משכנתאות");
+    http.expectNone(base + "/profile");
+    expect(consent).not.toHaveBeenCalled();
+  });
+  it("discards a late analysis when the answers are edited", async () => {
+    await load();
+    completeAnswers();
+    const task = component.understand(),
+      req = http.expectOne(base + "/understanding");
+    component.form.controls["activity"].setValue("תשובה חדשה");
+    req.flush({ output: profile(), continuation: null });
+    await task;
+    expect(component.understanding()).toBeNull();
+    expect(component.understandingBusy()).toBeFalse();
+  });
+  it("clears preview and ignores pending results after an owner switch", async () => {
+    await load();
+    completeAnswers();
+    const task = component.understand(),
+      req = http.expectOne(base + "/understanding");
+    owner.set(null);
+    fixture.detectChanges();
+    req.flush({ output: profile(), continuation: null });
+    await task;
+    expect(component.understanding()).toBeNull();
+    expect(component.understandingError()).toBe("");
+  });
+  it("uses the signed continuation for an explicit reply", async () => {
+    await load();
+    completeAnswers();
+    component.understanding.set({
+      output: {
+        ...profile(),
+        status: "clarification_needed",
+        question: { text: "איזה שירות?", issueIds: ["i"] },
+      },
+      continuation: "signed-token",
+    });
+    const task = component.understand("ייעוץ משכנתאות"),
+      req = http.expectOne(base + "/understanding");
+    expect(req.request.body.continuation).toBe("signed-token");
+    expect(req.request.body.answers).toBeUndefined();
+    req.flush({ output: profile(), continuation: null });
+    await task;
+  });
   it("opens for an incomplete owner and keeps registration identity outside the form", async () => {
     await load();
     expect(component.visible()).toBeTrue();
@@ -147,61 +245,172 @@ describe("owner setup state and tenant boundaries", () => {
     expect(req.request.body.version).toEqual({ person: 1, business: 1 });
     expect(req.request.body.operationId).toMatch(/^[0-9a-f-]{36}$/i);
     req.flush(data());
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne(base + "/accounts/defaults").flush(data());
     await moving;
     expect(component.step()).toBe(1);
   });
-  it("shows reporting cadence only for non-exempt businesses",async()=>{await load();expect(component.needsReporting()).toBeTrue();for(const type of ['EXEMPT','EXEMPT_PARTNERSHIP']){component.state.update(s=>({...s!,businesses:[{number:'biz',name:'עסק',type}]}));expect(component.needsReporting()).toBeFalse();}});
-  it("appends voice transcription to the draft without auto-saving",async()=>{await load();component.form.controls['businessStory'].setValue('טקסט כתוב');const start=spyOn(component.voice,'start').and.callFake(async options=>{options.send('טקסט מוקלט');});await component.startVoice();expect(start).toHaveBeenCalled();expect(component.value('businessStory')).toBe('טקסט כתוב\nטקסט מוקלט');http.expectNone(r=>r.method==='POST');});
+  it("shows reporting cadence only for non-exempt businesses", async () => {
+    await load();
+    expect(component.needsReporting()).toBeTrue();
+    for (const type of ["EXEMPT", "EXEMPT_PARTNERSHIP"]) {
+      component.state.update((s) => ({
+        ...s!,
+        businesses: [{ number: "biz", name: "עסק", type }],
+      }));
+      expect(component.needsReporting()).toBeFalse();
+    }
+  });
+  it("appends voice transcription to the draft without auto-saving", async () => {
+    await load();
+    component.form.controls["businessStory"].setValue("טקסט כתוב");
+    const start = spyOn(component.voice, "start").and.callFake(
+      async (options) => {
+        options.send("טקסט מוקלט");
+      }
+    );
+    await component.startVoice();
+    expect(start).toHaveBeenCalled();
+    expect(component.value("businessStory")).toBe("טקסט כתוב\nטקסט מוקלט");
+    http.expectNone((r) => r.method === "POST");
+  });
   it("requires explicit banking consent before leaving setup", async () => {
-    await load();const bank=spyOn(component,'bank').and.resolveTo();
-    component.requestBank();expect(component.bankConsentVisible()).toBeTrue();
-    component.confirmBank();expect(bank).not.toHaveBeenCalled();
-    component.bankConsentChecked.set(true);component.confirmBank();expect(bank).toHaveBeenCalled();
+    await load();
+    const bank = spyOn(component, "bank").and.resolveTo();
+    component.requestBank();
+    expect(component.bankConsentVisible()).toBeTrue();
+    component.confirmBank();
+    expect(bank).not.toHaveBeenCalled();
+    component.bankConsentChecked.set(true);
+    component.confirmBank();
+    expect(bank).toHaveBeenCalled();
   });
-  it('dismisses the small reminder for this tab without completing setup or saving anything',async()=>{
-    await load();component.dismiss();expect(component.showReminder()).toBeTrue();
-    component.dismissReminder();expect(component.showReminder()).toBeFalse();expect(component.state()!.missing.length).toBeGreaterThan(0);expect(component.canEnable()).toBeFalse();expect(consent).not.toHaveBeenCalled();http.expectNone(r=>r.method==='POST');
-    const refresh=(component as any).load();http.expectOne(base).flush(data());await refresh;expect(component.showReminder()).toBeFalse();
+  it("dismisses the small reminder for this tab without completing setup or saving anything", async () => {
+    await load();
+    component.dismiss();
+    expect(component.showReminder()).toBeTrue();
+    component.dismissReminder();
+    expect(component.showReminder()).toBeFalse();
+    expect(component.state()!.missing.length).toBeGreaterThan(0);
+    expect(component.canEnable()).toBeFalse();
+    expect(consent).not.toHaveBeenCalled();
+    http.expectNone((r) => r.method === "POST");
+    const refresh = (component as any).load();
+    http.expectOne(base).flush(data());
+    await refresh;
+    expect(component.showReminder()).toBeFalse();
   });
-  it('scopes reminder dismissal to its owner and restores it on returning to that owner',async()=>{
-    await load();component.dismiss();component.dismissReminder();
-    owner.set('other');fixture.detectChanges();await load();component.dismiss();expect(component.showReminder()).toBeTrue();
-    owner.set('owner');fixture.detectChanges();await load();component.dismiss();expect(component.showReminder()).toBeFalse();
+  it("scopes reminder dismissal to its owner and restores it on returning to that owner", async () => {
+    await load();
+    component.dismiss();
+    component.dismissReminder();
+    owner.set("other");
+    fixture.detectChanges();
+    await load();
+    component.dismiss();
+    expect(component.showReminder()).toBeTrue();
+    owner.set("owner");
+    fixture.detectChanges();
+    await load();
+    component.dismiss();
+    expect(component.showReminder()).toBeFalse();
   });
-  it("keeps a persistent completion reminder after the modal is dismissed",async()=>{
-    await load();component.dismiss();expect(component.showReminder()).toBeTrue();
+  it("keeps a persistent completion reminder after the modal is dismissed", async () => {
+    await load();
+    component.dismiss();
+    expect(component.showReminder()).toBeTrue();
   });
   it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
     await load();
-    component.state.update((state) => ({ ...state!, syntheticConnections: true }));
-    const begin = spyOn(TestBed.inject(OnboardingDemoConnector), 'begin').and.resolveTo({id:'owned-attempt', returnTarget:'onboarding-connections'});
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    component.state.update((state) => ({
+      ...state!,
+      syntheticConnections: true,
+    }));
+    const begin = spyOn(
+      TestBed.inject(OnboardingDemoConnector),
+      "begin"
+    ).and.resolveTo({
+      id: "owned-attempt",
+      returnTarget: "onboarding-connections",
+    });
+    const navigate = spyOn(
+      TestBed.inject(Router),
+      "navigateByUrl"
+    ).and.resolveTo(true);
     await component.bank();
-    expect(begin).toHaveBeenCalledWith('bank', 'onboarding', 'biz');
-    expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/owned-attempt');
-    expect(JSON.parse(sessionStorage.getItem('keepintax.setup.return')!)).toEqual(jasmine.objectContaining({owner:'owner', business:'biz'}));
+    expect(begin).toHaveBeenCalledWith("bank", "onboarding", "biz");
+    expect(navigate).toHaveBeenCalledWith(
+      "/agent/demo-connection/owned-attempt"
+    );
+    expect(
+      JSON.parse(sessionStorage.getItem("keepintax.setup.return")!)
+    ).toEqual(jasmine.objectContaining({ owner: "owner", business: "biz" }));
   });
   it("routes demo mail through simulation instead of requesting a live OAuth URL", async () => {
     await load();
-    component.state.update((state) => ({ ...state!, syntheticConnections: true }));
-    const begin = spyOn(TestBed.inject(OnboardingDemoConnector), 'begin').and.resolveTo({id:'mail-attempt', returnTarget:'onboarding-connections'});
-    const navigate = spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
-    await component.connectMail('MICROSOFT');
-    expect(begin).toHaveBeenCalledWith('outlook', 'onboarding', 'biz');
-    expect(navigate).toHaveBeenCalledWith('/agent/demo-connection/mail-attempt');
+    component.state.update((state) => ({
+      ...state!,
+      syntheticConnections: true,
+    }));
+    const begin = spyOn(
+      TestBed.inject(OnboardingDemoConnector),
+      "begin"
+    ).and.resolveTo({
+      id: "mail-attempt",
+      returnTarget: "onboarding-connections",
+    });
+    const navigate = spyOn(
+      TestBed.inject(Router),
+      "navigateByUrl"
+    ).and.resolveTo(true);
+    await component.connectMail("MICROSOFT");
+    expect(begin).toHaveBeenCalledWith("outlook", "onboarding", "biz");
+    expect(navigate).toHaveBeenCalledWith(
+      "/agent/demo-connection/mail-attempt"
+    );
   });
   it("labels source type and number without connection owner", async () => {
     await load();
     const card = { id: 7, name: "1234", type: "CREDIT_CARD", billId: null };
-    const primary = component.sourceLabel({ ...card, connectionRole: "primary" });
+    const primary = component.sourceLabel({
+      ...card,
+      connectionRole: "primary",
+    });
     const spouse = component.sourceLabel({ ...card, connectionRole: "spouse" });
-    const bank = component.sourceLabel({ ...card, type: "BANK_ACCOUNT", connectionRole: "primary" });
+    const bank = component.sourceLabel({
+      ...card,
+      type: "BANK_ACCOUNT",
+      connectionRole: "primary",
+    });
     expect(primary).toContain("כרטיס 1234");
     expect(primary).toBe(spouse);
     expect(new Set([primary, bank]).size).toBe(2);
     expect(component.sourceLabel(card)).not.toContain("חיבור");
   });
-  it("offers only active sources for assignment",async()=>{await load();component.state.update(s=>({...s!,sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:null},{id:8,name:'5678',type:'CREDIT_CARD',active:false,billId:null}]}));expect(component.activeSources().map(s=>s.id)).toEqual([7]);});
+  it("offers only active sources for assignment", async () => {
+    await load();
+    component.state.update((s) => ({
+      ...s!,
+      sources: [
+        {
+          id: 7,
+          name: "1234",
+          type: "CREDIT_CARD",
+          active: true,
+          billId: null,
+        },
+        {
+          id: 8,
+          name: "5678",
+          type: "CREDIT_CARD",
+          active: false,
+          billId: null,
+        },
+      ],
+    }));
+    expect(component.activeSources().map((s) => s.id)).toEqual([7]);
+  });
   it("preserves edited answers when saving fails", async () => {
     await load();
     component.choose("activity", "עיצוב");
@@ -278,7 +487,12 @@ describe("owner setup state and tenant boundaries", () => {
     const marker = JSON.parse(
       sessionStorage.getItem("keepintax.setup.return")!
     );
-    expect(marker).toEqual({ owner: "owner", business: "biz", path: "/" });
+    expect(marker).toEqual({
+      owner: "owner",
+      business: "biz",
+      path: "/",
+      step: 0,
+    });
     expect(navigate).toHaveBeenCalledWith("/billing/open-banking");
   });
   it("does not navigate to a malformed saved return path", async () => {
@@ -322,5 +536,45 @@ describe("owner setup state and tenant boundaries", () => {
     ).toContain("לפי האימות בשרת");
     expect(connectionReturnMessage("/ai")).toBe("");
     expect(component.status()?.connected).toBeTrue();
+  });
+  it("runs understanding on Continue and requires explicit confirmation before opening bank step", async () => {
+    await load();
+    completeAnswers();
+    const save = spyOn(component as any, "saveProfile").and.resolveTo();
+    const task = component.next();
+    await Promise.resolve();
+    const request = http.expectOne(base + "/understanding");
+    expect(save).toHaveBeenCalled();
+    expect(component.understandingDialog()).toBeTrue();
+    request.flush({ output: profile(), continuation: "signed-ready" });
+    await task;
+    expect(component.step()).toBe(0);
+    const accepting = component.acceptUnderstanding();
+    http.expectOne(base + "/understanding/accept").flush({});
+    await Promise.resolve();
+    await Promise.resolve();
+    http
+      .expectOne(
+        (r) => r.url === base && r.params.get("businessNumber") === "biz"
+      )
+      .flush({ ...data(), businessUnderstood: true });
+    await fixture.whenStable();
+    http
+      .expectOne(base + "/accounts/defaults")
+      .flush({ ...data(), businessUnderstood: true });
+    await accepting;
+    expect(component.step()).toBe(1);
+    expect(component.understandingDialog()).toBeFalse();
+  });
+  it("still allows development navigation with incomplete answers without enabling automation", async () => {
+    await load();
+    const moving = component.move(1);
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne(base + "/accounts/defaults").flush(data());
+    await moving;
+    expect(component.step()).toBe(1);
+    expect(component.canEnable()).toBeFalse();
+    expect(consent).not.toHaveBeenCalled();
   });
 });

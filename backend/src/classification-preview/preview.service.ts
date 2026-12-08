@@ -1,3 +1,4 @@
+import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
 import { PreviewCatalog } from './preview-catalog';
 import { CategoryOption } from './category-preview.domain';
 import { ActivityMap, validateActivityMap } from './activity-map.domain';
@@ -77,12 +78,19 @@ export class ClassificationPreviewService {
     private readonly model: PurposePreviewModel,
     private readonly catalogs: PreviewCatalog,
   ) {}
-  async read(
+  read(user: AgentHarnessUser, businessNumber?: string) {
+    return this.readContext(user, businessNumber, false);
+  }
+  readForAutomation(user: AgentHarnessUser, businessNumber: string) {
+    return this.readContext(user, businessNumber, true);
+  }
+  private async readContext(
     user: AgentHarnessUser,
     businessNumber?: string,
+    automation = false,
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
-    if (process.env.DB_DATABASE !== 'keepintax-dev')
+    if (!automation && process.env.DB_DATABASE !== 'keepintax-dev')
       throw new NotFoundException('ניסוי הסיווג אינו פעיל בסביבה הזאת');
     if (
       businessNumber !== undefined &&
@@ -99,7 +107,7 @@ export class ClassificationPreviewService {
     const [{ database }] = await this.db.query(
       'SELECT DATABASE() AS `database`',
     );
-    if (database !== 'keepintax-dev')
+    if (!automation && database !== 'keepintax-dev')
       throw new NotFoundException('ניסוי הסיווג אינו פעיל במסד הזה');
     // Do not call OnboardingService.readMemory: it can initialize profile rows on read.
     const [stored] = await this.db.query(
@@ -119,7 +127,16 @@ export class ClassificationPreviewService {
           [stored.id, 'business', 'active', 'known'],
         )
       : [];
-    for (const fact of narratives)
+    const approved = narratives.find((f) =>
+      f.statement.startsWith(APPROVED_BUSINESS_PREFIX),
+    );
+    if (approved)
+      profile.splice(
+        0,
+        profile.length,
+        ...profile.filter((s) => s.id === 'profile:registration'),
+      );
+    for (const fact of approved ? [approved] : narratives)
       profile.push({ id: 'profile:fact:' + fact.id, text: fact.statement });
     if (
       profile.length > 24 ||
@@ -135,7 +152,11 @@ export class ClassificationPreviewService {
         'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
       );
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+        automation
+          ? `AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          : ''
+      } ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
       [user.firebaseId, businessNumber],
     );
     const mapped = rows.map((r: any): PreviewRow => {
@@ -187,9 +208,11 @@ export class ClassificationPreviewService {
         profile,
       }),
       profile,
-      missingProfile: PROFILE_KEYS.filter(
-        (k) => !profile.some((s) => s.id === 'profile:' + k),
-      ),
+      missingProfile: approved
+        ? []
+        : PROFILE_KEYS.filter(
+            (k) => !profile.some((s) => s.id === 'profile:' + k),
+          ),
       rows: mapped,
       readOnly: true,
     };
@@ -575,11 +598,16 @@ export class ClassificationPreviewService {
           : 'המידע או ההרשאה השתנו. יש לרענן.',
     };
   }
-  async bulk(user: AgentHarnessUser, raw: unknown) {
+  bulkForAutomation(user: AgentHarnessUser, raw: unknown) {
+    return this.bulk(user, raw, true);
+  }
+  async bulk(user: AgentHarnessUser, raw: unknown, automation = false) {
     assertSelf(user);
     const { body, requests } = this.batchRequest(raw, 54);
     return this.exclusive(user, async () => {
-      const snapshot = await this.read(user, body.businessNumber);
+      const snapshot = await (automation
+        ? this.readForAutomation(user, body.businessNumber)
+        : this.read(user, body.businessNumber));
       let pending: Promise<PreviewSnapshot> | undefined;
       const fresh = () =>
         pending ??

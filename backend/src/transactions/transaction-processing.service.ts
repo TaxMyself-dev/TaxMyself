@@ -611,9 +611,9 @@ export class TransactionProcessingService {
     externalTransactionId: string,
     preflight: (cache: FullTransactionCache, slim: SlimTransaction | null, manager: EntityManager) => Promise<{ result: T; dto?: ClassifyManuallyDto }>,
     isSingleUpdate = true,
-    automatic?: { existingRuleId?: number },
+    automatic?: { existingRuleId?: number; oneTime?: boolean },
   ): Promise<T> {
-    if(automatic && isSingleUpdate)throw new BadRequestException('Automatic classification only creates permanent rules');
+    if(automatic && isSingleUpdate && !automatic.oneTime)throw new BadRequestException('Automatic classification only creates permanent rules');
     return this.dataSource.transaction(async (manager) => {
       await manager.getRepository(User).findOne({ where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' } });
       const cache = await manager.getRepository(FullTransactionCache).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } });
@@ -633,7 +633,10 @@ export class TransactionProcessingService {
           manager.getRepository(Expense), this.userSyncStateService, this.sharedService,
           this.fxRateService, this.dataSource, this.expensesService,
         );
-        if (isSingleUpdate) await scoped.classifyManually(userId, dto, true);
+        if (isSingleUpdate) {
+          if(automatic?.oneTime)await scoped.classifyManually(userId,dto,true,'SYSTEM');
+          else await scoped.classifyManually(userId,dto,true);
+        }
         else {
           const applied = automatic
             ? await scoped.classifyWithRule(userId,{...dto,confirmOverride:false},true,cache.businessNumber,automatic)
@@ -664,6 +667,7 @@ export class TransactionProcessingService {
     userId: string,
     dto: ClassifyManuallyDto,
     classificationOnly = false,
+    origin: 'USER' | 'SYSTEM' = 'USER',
   ): Promise<void> {
     // 1. Locate in cache.
     const cacheRow = await this.cacheRepo.findOne({
@@ -728,7 +732,7 @@ export class TransactionProcessingService {
         billId: cacheRow.billId,
         classificationType: ClassificationType.ONE_TIME,
         classificationRuleId: null,
-        classificationSource: 'USER',
+        classificationSource: origin,
         category: dto.category,
         subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId ?? null,
@@ -764,7 +768,7 @@ export class TransactionProcessingService {
         isRecognized: dto.isRecognized,
         reportScope: dto.reportScope ?? ExpenseReportScope.PNL,
         classificationType: ClassificationType.ONE_TIME,
-        classificationSource: 'USER',
+        classificationSource: origin,
         vatReportingDate: periodLabel,
         // Only override the bill's default attribution when the caller
         // explicitly sent a businessNumber. Undefined leaves the column alone.

@@ -405,4 +405,11 @@ describe('standing-consent classifier', () => {
     expect(f.write).toHaveBeenCalled();
     expect(f.billing.hasModuleAccess).toHaveBeenCalledWith('owner','AI',false,false);
   });
+  it('requires an approved profile before onboarding consent can be recorded',async()=>{
+    const f=setup();
+    // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
+    f.db.query.mockImplementation(async()=>[]);
+    await expect(f.service.authorizeOnboarding(autoIdentity('owner'),'biz')).rejects.toBeInstanceOf(ConflictException);
+  });
+
 });

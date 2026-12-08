@@ -119,6 +119,8 @@ describe("owner setup actual modal composition", () => {
     }
     component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
+    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('החשבונות במערכת');expect(modal.textContent).not.toContain('תיבות מייל');
+    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
     expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();
