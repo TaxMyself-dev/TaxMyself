@@ -801,3 +801,17 @@ Pull stage only,not original replay or real-provider/AI timing. Own temporary
 resources deleted and independently verified; DEV API restored. No executable
 change,production access,main integration or push. Documentation-only verification.
 [Full protocol,commands,individual runs and caveats](../../features/email-import-ab-timing-2026-12-07.md).
+
+
+## Original-content controlled timing — 2026-12-08
+
+Read-only original 871 messages/873 binary MIME parts, exact 824 attachments/340 links.
+Final valid pair old/full/2 3797636ms, new/full/1 3742066ms;
+saved 55570ms (1.46%). Lost 0 retained sources; gained 5.
+One worker, 1CPU/2GiB, recorded provider latency, shared HTTP capture/replay, actual
+protected-PDF/store/reader/browser, isolated test Drive. No document AI or historical
+OOM reconstruction. Early cancelled old/full/1 excluded after test protected-handler
+gap corrected. All temporary resources removed and independently verified, including
+both secret 404 checks before DEV API restore. Approved global selector estimate cap USD 1
+respected; no application source/main integration/push/production writes.
+[Full protocol, commands, results and limitations](../../features/email-import-real-data-timing-2026-12-08.md).
