@@ -545,7 +545,9 @@ export class BillingAttemptOrchestrationService {
           'Billing mutation subject does not own the subscription',
         );
       }
-      await assertPricingFingerprint(manager, subscription, input.planId, input.pricingFingerprint ?? input.planChangeSnapshot?.pricingFingerprint);
+      await assertPricingFingerprint(manager, subscription, input.planId,
+        input.pricingFingerprint ?? input.planChangeSnapshot?.pricingFingerprint,
+        input.enforceInitialPurchase || input.enforceUpgrade);
       if (input.enforceRenewalSchedule) {
         this.assertRenewalDue(subscription, input.periodStart, new Date());
       }

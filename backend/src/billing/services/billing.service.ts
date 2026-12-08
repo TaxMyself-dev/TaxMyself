@@ -36,6 +36,7 @@ import { OpenBankingEnrollmentService } from './open-banking-enrollment.service'
 import { CancelSubscriptionDto } from '../dtos/cancel-subscription.dto';
 import { PlanChangeSnapshot } from '../domain/billing-plan-change';
 import { isPlanInCatalog } from '../domain/plan-catalog';
+import { assertCardcomQaCustomer, isBillingQaDevelopment } from '../domain/cardcom-qa-sandbox';
 import {
   BillingAttemptStatus,
   BillingChargeMode,
@@ -133,17 +134,11 @@ export class BillingService {
       this.subscriptionRepo.findOne({ where: { firebaseId } }),
     ]);
 
-    const storedPlan = subscription?.planId
-      ? await this.planRepo.findOne({
-          where: { id: subscription.planId },
-        })
-      : null;
-
     const catalog = await this.planRepo.find({
-      where: { isActive: true, isPublic: storedPlan?.isPublic !== false },
+      where: { isActive: true, isPublic: subscription?.billingCatalog !== 'REFERRAL' },
       order: { displayOrder: 'ASC' },
     });
-    const plans = catalog.filter(plan => isPlanInCatalog(storedPlan, plan));
+    const plans = catalog.filter(plan => isPlanInCatalog(subscription?.billingCatalog, plan));
 
     return plans.map((p) => ({
       id: p.id,
@@ -487,6 +482,10 @@ export class BillingService {
   ): Promise<{ paymentUrl?: string; lowProfileId?: string; finalAmountAgorot?: number; currency?: string; status?: string; effectiveAt?: string }> {
     assertBillingOwnerMutation(actor);
     const firebaseId = actor.subjectFirebaseId;
+    if (isBillingQaDevelopment()) {
+      const owner = await this.userRepo.findOne({ where: { firebaseId }, select: ['email'] });
+      assertCardcomQaCustomer(owner?.email);
+    }
     const subscription = await this.subscriptionRepo.findOne({
       where: { firebaseId },
     });
@@ -554,10 +553,7 @@ export class BillingService {
 
     const plan = requestedPlan;
     if (!isDebtRecovery) {
-      const currentPlan = subscription.planId
-        ? await this.planRepo.findOne({ where: { id: subscription.planId } })
-        : null;
-      if (!isPlanInCatalog(currentPlan, plan)) {
+      if (!isPlanInCatalog(subscription.billingCatalog, plan)) {
         throw new ForbiddenException('התוכנית אינה זמינה במסלול שלך.');
       }
     }
@@ -1161,6 +1157,8 @@ export class BillingService {
     const user = await this.userRepo
       .findOne({ where: { firebaseId } })
       .catch(() => null);
+
+    assertCardcomQaCustomer(user?.email);
 
     let cardcomResult: {
       lowProfileId: string;

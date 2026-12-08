@@ -82,6 +82,26 @@
     }
   </ng-template>
 
+  <ng-template #lastBillingTpl let-row>
+    <div class="billing-charge-cell">
+      <span>{{ formatDate(row['lastBillingDate']) }}</span>
+      @if (row['lastBillingDate']) {
+        <small>{{ formatAmount(row['lastBillingAmountAgorot']) }} לפני מע״מ</small>
+        <small>({{ formatAmount(row['lastBillingAmountIncludingVatAgorot']) }} כולל מע״מ)</small>
+      }
+    </div>
+  </ng-template>
+
+  <ng-template #nextBillingTpl let-row>
+    <div class="billing-charge-cell">
+      <span>{{ formatDate(row['nextBillingDate']) }}</span>
+      @if (row['nextBillingAmountAgorot'] != null) {
+        <small>{{ formatAmount(row['nextBillingAmountAgorot']) }} לפני מע״מ</small>
+        <small>({{ formatAmount(row['nextBillingAmountIncludingVatAgorot']) }} כולל מע״מ)</small>
+      }
+    </div>
+  </ng-template>
+
   <app-generic-table
     [title]="''"
     [columnsTitle]="columnsTitle()"
@@ -315,7 +335,31 @@
       }
     </section>
 
-    <!-- Edit: plan / trial end / discount -->
+    <section class="detail-section">
+      <h3 class="section-title">שיוך ותוכנית לחיוב הבא</h3>
+      <div [formGroup]="catalogForm" class="discount-form">
+        <app-input-select [parentForm]="catalogForm" controlName="catalog" [items]="catalogOptions"
+          labelText="שיוך למסלולי רו״ח" [showClear]="false" [filter]="false" />
+        @if (sub.billingAccessMode === 'STANDARD') {
+          <app-input-select [parentForm]="catalogForm" controlName="planId" [items]="catalogPlanOptions()"
+            labelText="תוכנית חדשה או תוכנית לעדכון מחיר" placeholder="ללא שינוי תוכנית" [showClear]="true" />
+          @if (catalogForm.controls.planId.value != null) {
+            <app-input-text [parentForm]="catalogForm" controlName="fixedAmount" type="number" [min]="0" [max]="1000000"
+              [step]="0.01" labelText="מחיר חודשי קבוע (₪, אופציונלי)" />
+            <app-input-select [parentForm]="catalogForm" controlName="vatBasis" [items]="vatBasisOptions"
+              labelText="מע״מ" [showClear]="false" />
+          }
+        }
+        <p>השיוך לקבוצת התוכניות מתעדכן מיד. במנוי משלם, שינוי תוכנית או מחיר יחול בחידוש הבא.</p>
+        @if (pricing()?.scheduledPlanName; as scheduledPlanName) {
+          <p>התוכנית המתוזמנת לחידוש הבא היא {{ scheduledPlanName }}.</p>
+        }
+        <app-p-button buttonText="שמירת שיוך ותנאי חיוב" [disabled]="savingCatalog() || savingEdit() || catalogForm.invalid"
+          (onButtonClicked)="saveCatalog()" />
+      </div>
+    </section>
+
+    <!-- Edit: trial end / discount -->
     <section class="detail-section">
       <h3 class="section-title">עריכת מנוי</h3>
       <form [formGroup]="editForm" class="discount-form">
@@ -331,16 +375,6 @@
         </app-input-select>
 
         @if (editForm.get('billingAccessMode')?.value === 'STANDARD') {
-        <app-input-select
-          [parentForm]="editForm"
-          controlName="planId"
-          labelText="תוכנית"
-          placeholder="בחר תוכנית"
-          [items]="planOptions()"
-          [showClear]="true"
-          [filter]="false">
-        </app-input-select>
-
         <app-input-date
           [parentForm]="editForm"
           controlName="trialEnd"

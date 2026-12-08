@@ -17,6 +17,7 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
   beforeEach(() => {
     jest.useFakeTimers().setSystemTime(new Date('2026-09-22T09:00:00Z'));
     sub = { id: 7, firebaseId: 'owner', status: 'ACTIVE', billingAccessMode: 'STANDARD', planId: 1,
+      billingCatalog: catalog === 'referral' ? 'REFERRAL' : 'PUBLIC',
       currentPeriodStart: new Date('2026-09-07T09:00:00Z'), currentPeriodEnd: new Date('2026-10-07T09:00:00Z'),
       nextBillingDate: new Date('2026-10-07T09:00:00Z'), renewalAttempts: 0 };
     paid = { amountBeforeVatAgorot: 5000, satisfiedAttemptId: 20 };
@@ -58,6 +59,7 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
   afterEach(() => jest.useRealTimers());
 
   it.each([[2, 'UPGRADE'], [3, 'DOWNGRADE']])('allows referral plan %s as %s', async (targetId, action) => {
+    sub.billingCatalog = 'REFERRAL';
     const original = manager.findOne.getMockImplementation();
     manager.findOne.mockImplementation(async (entity, opts) => {
       if (entity === SubscriptionPlan) return { id: opts.where.id, slug: `referral-${opts.where.id}`,
@@ -69,6 +71,7 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
   });
 
   it.each([[true, false], [false, true]])('rejects cross-catalog preview public=%s to public=%s', async (sourcePublic, targetPublic) => {
+    sub.billingCatalog = sourcePublic ? 'PUBLIC' : 'REFERRAL';
     const original = manager.findOne.getMockImplementation();
     manager.findOne.mockImplementation(async (entity, opts) => {
       if (entity === SubscriptionPlan) return { id: opts.where.id, slug: opts.where.id === 1 ? 'consumer-basic' : 'referral-open-banking',
@@ -167,6 +170,23 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
     jest.setSystemTime(sub.currentPeriodEnd);
     await service.applyDue(7);
     expect(sub.planId).toBe(1);
+  });
+  it('applies only the scheduled plan price at renewal and preserves other plan prices', async () => {
+    const current = { planId: 1, amountAgorot: 1500, vatBasis: 'INCLUSIVE', startDate: null, endDate: null };
+    const fixedPrice = { ...current, planId: 3, amountAgorot: 1200 };
+    sub.customPlanPrices = [current];
+    const snapshot = snapshotOf(await service.preview(owner, 3));
+    events.push({ id: 1, eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+      metadata: { command: 'SCHEDULE', snapshot: { ...snapshot, action: 'RENEWAL',
+        adminChange: { actorFirebaseId: 'admin', fixedPrice } } } });
+    await expect(service.cancel(owner, 1)).rejects.toThrow('administrator');
+    await service.applyDue(7);
+    expect(sub.customPlanPrices).toEqual([current]);
+    expect(sub.planId).toBe(1);
+    jest.setSystemTime(sub.currentPeriodEnd);
+    await service.applyDue(7);
+    expect(sub.customPlanPrices).toEqual([current, fixedPrice]);
+    expect(sub.planId).toBe(3);
   });
   it('blocks schedule/renewal switch while a capture remains unresolved', async () => {
     const preview = await service.preview(owner, 3);

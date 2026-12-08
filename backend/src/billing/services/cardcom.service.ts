@@ -1,4 +1,5 @@
 import { assertCardcomNetworkAllowed, isDevCompletionOnly } from '../domain/dev-completion-mode';
+import { assertCardcomQaCustomer } from '../domain/cardcom-qa-sandbox';
 import { HttpService } from '@nestjs/axios';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { firstValueFrom } from 'rxjs';
@@ -197,6 +198,7 @@ export class CardcomService implements OnModuleInit {
     input: CardcomLowProfileInput,
   ): Promise<CardcomLowProfileResult> {
     assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.customerEmail);
     // CardCom expects amount in NIS (decimal shekels). We store in integer agorot.
     const amountNis = input.amountAgorot / 100;
 
@@ -389,6 +391,7 @@ export class CardcomService implements OnModuleInit {
    */
   async chargeByToken(input: CardcomChargeByTokenInput): Promise<CardcomTransactionInfo> {
     assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.payer?.email);
     const amountNis = input.amountAgorot / 100;
     const terminalNumberInt = parseInt(this.terminalNumber, 10);
 

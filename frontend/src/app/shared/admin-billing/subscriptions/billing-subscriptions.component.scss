@@ -3,6 +3,13 @@
   flex-direction: column;
 }
 
+.billing-charge-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .one-off-charge-form {
   display: grid;
   gap: 14px;

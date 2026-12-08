@@ -28,10 +28,15 @@
     }
     @if (pendingChange(); as pending) {
       <section class="plan-change-panel" aria-live="polite">
+        @if (pending.managedByAdmin) {
+          <h2>עדכון מנוי בחידוש הבא</h2>
+          <p>התוכנית לחידוש הבא היא {{ pending.planName }}. לפניות לגבי השינוי ניתן לפנות לתמיכה.</p>
+        } @else {
         <h2>שנמוך מתוזמן ל{{ pending.planName }}</h2>
         <p>המסלול הנוכחי נשאר עד החידוש הבא. את הבקשה אפשר לבטל בלשונית המנוי שלי או כאן.</p>
         <button type="button" class="pricing-card__cta" [disabled]="cancelingChange() || confirmingChange()"
           (click)="cancelPendingChange()">ביטול בקשת השנמוך</button>
+        }
       </section>
     }
 

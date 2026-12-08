@@ -742,12 +742,22 @@ response includes the resulting `status` so clients can refresh accurately.
 
 ## Referral catalog selection
 
-GET billing/plans returns all active private referral-* plans for an owner assigned
-to that catalog, regardless of User.hasOpenBanking. An inactive assigned plan
-still identifies the catalog. Public owners see only active public plans; other
-private assignments expose only their assigned plan. Checkout honors the chosen
-plan without resolving/replacing it from banking connection state. Checkout,
-paid-change previews and banking enrollment enforce the same catalog boundary.
+Catalog eligibility now comes from `subscription.billing_catalog`, independently
+of plan selection, access mode and trial status. Apply
+`backend/scripts/subscription-billing-catalog.sql` before startup in environments
+with synchronization disabled. The schema change defaults existing rows to
+PUBLIC; there is no referral backfill. Verified signup referrals set REFERRAL.
+
+The admin catalog mutation saves the catalog and any renewal command atomically.
+Paid terms stay in effect for the current period. At the next renewal the
+scheduled plan and optional permanent per-plan price are applied together before
+pricing the new period. Existing obligations and captured attempts are not
+repriced. Owner checkout cannot supersede an admin-scheduled renewal.
+
+GET billing/plans returns active private referral-* plans for REFERRAL owners
+and active public plans for PUBLIC owners, regardless of banking connection
+state. Checkout, paid-change previews and banking enrollment enforce the same
+catalog boundary. Renewal and debt recovery use their existing agreed terms.
 Existing debt recovery, trial enrollment terms, proration and downgrade timing remain intact.
 Public and referral paid owners use the same BillingPlanChangeService preview,
 quote confirmation, canonical upgrade payment and scheduled downgrade flow.

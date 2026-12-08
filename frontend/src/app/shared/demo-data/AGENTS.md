@@ -36,6 +36,10 @@ See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
 
 ## Billing QA profile (KT-105)
 
+The card separates CardCom checkout preparation (catalog + scenario + persistent
+instructions) from provider-free renewal/debt fixtures. The ordinary backend
+returns an unavailability reason when its CardCom test configuration is invalid.
+
 The billing QA demo card exposes provider-free buttons for active-overdue,
 past-due debt, and a declined attempt. The success toast reports the synthetic
 subscription/attempt IDs and confirms no CardCom request occurred. The card

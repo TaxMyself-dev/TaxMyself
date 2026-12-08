@@ -90,6 +90,13 @@ See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
 
 ## Billing QA profile (KT-105)
 
+The regular development backend supports public/referral trial preparation
+when the CardCom test terminal and dev callbacks are configured. Success and abandonment use normal catalog prices, clearing previous demo overrides.
+Decline alone sets a VAT-inclusive demo-only personal price of 5,001 ILS for the
+identified active plan (the provider documents failure strictly above 5,000 ILS).
+No plan catalog price is changed. Starting an incident scenario does not call
+CardCom. See `docs/operations/cardcom-qa.md` for setup and test procedure.
+
 `profiles/billing-qa.profile.ts` defines the local synthetic user
 `demo+billing-qa@taxmyself.local`. Initial seed creates an ACTIVE paid
 subscription whose due date is four days old, a complete payer profile, and an

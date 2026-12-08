@@ -264,29 +264,29 @@ describe('BillingService.getPlans — exclusivity for non-public assigned plans'
     subscriptionRepo.findOne.mockResolvedValue({ planId: 1 }); // consumer-basic, already public
     const result = await service.getPlans('client-1');
     expect(result.map(p => p.slug)).toEqual(['consumer-basic', 'consumer-plus']);
-    expect(planRepo.findOne).toHaveBeenCalledWith({ where: { id: 1 } });
+    expect(planRepo.findOne).not.toHaveBeenCalled();
     expect(userRepo.findOne).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('shows both referral plans with hasOpenBanking=%s', async hasOpenBanking => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: null, billingCatalog: 'REFERRAL' });
     userRepo.findOne.mockResolvedValue({ hasOpenBanking });
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
     expect(userRepo.findOne).not.toHaveBeenCalled();
     expect(planRepo.find).toHaveBeenCalledWith({ where: { isActive: true, isPublic: false }, order: { displayOrder: 'ASC' } });
   });
   it('offers basic to banking subscribers for downgrade', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 100 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 100, billingCatalog: 'REFERRAL' });
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
   });
   it('keeps the referral catalog when the assigned plan is inactive', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 99, billingCatalog: 'REFERRAL' });
     planRepo.findOne.mockResolvedValue({ ...REFERRAL_BASIC, isActive: false });
     planRepo.find.mockResolvedValue([REFERRAL_OPEN_BANKING]);
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-open-banking']);
   });
   it('excludes unrelated private plans', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 99, billingCatalog: 'REFERRAL' });
     planRepo.find.mockResolvedValue([REFERRAL_BASIC, REFERRAL_OPEN_BANKING, { id: 200, slug: 'custom-private', isPublic: false }]);
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
   });
@@ -306,6 +306,7 @@ describe('BillingService.createCheckout — catalog selection', () => {
     id: 500,
     firebaseId: 'client-1',
     planId: 99,
+    billingCatalog: 'REFERRAL',
     billingAccessMode: BillingAccessMode.STANDARD,
   };
   const OWNER_ACTOR = { actorFirebaseId: 'client-1', subjectFirebaseId: 'client-1' };
@@ -367,12 +368,12 @@ describe('BillingService.createCheckout — catalog selection', () => {
     expect(value.planId).toBe(planId);
   });
   it('allows public checkout for a public subscriber', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 1 });
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 1, billingCatalog: 'PUBLIC' });
     await service.createCheckout(OWNER_ACTOR, { planId: 1 } as any);
     expect(pricingService.calculateCheckoutPrice).toHaveBeenCalledWith('client-1', 1);
   });
   it.each([[1, 99], [99, 1]])('rejects switching catalogs from %s to %s', async (currentId, targetId) => {
-    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: currentId });
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: currentId, billingCatalog: currentId === 99 ? 'REFERRAL' : 'PUBLIC' });
     await expect(service.createCheckout(OWNER_ACTOR, { planId: targetId } as any)).rejects.toThrow('התוכנית אינה זמינה במסלול שלך.');
     expect(pricingService.calculateCheckoutPrice).not.toHaveBeenCalled();
     expect(cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
@@ -499,7 +500,8 @@ describe('BillingService — owner-mutation authorization', () => {
     it.each([true, false])('uses the same paid upgrade and downgrade paths for public=%s', async isPublic => {
       const f = makeService();
       const prefix = isPublic ? 'consumer' : 'referral';
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'ACTIVE', planId: 2 });
+      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'ACTIVE', planId: 2,
+        billingCatalog: isPublic ? 'PUBLIC' : 'REFERRAL' });
       f.planRepo.findOne.mockImplementation(async ({ where }) => ({ id: where.id,
         slug: `${prefix}-${where.id}`, name: 'Plan', isPublic, isActive: true }));
       f.cardcomService.createLowProfileCheckout.mockResolvedValue({ lowProfileId: 'lp-upgrade', paymentUrl: 'https://example.test/pay' });

@@ -197,6 +197,26 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     expect(api.getSubscriptions).toHaveBeenCalledWith(true);
   });
 
+  it('renders saved net/gross charges, including a free next period and missing history', async () => {
+    await render([
+      subscription(1, {
+        lastBillingDate: '2026-12-01T09:00:00Z', lastBillingAmountAgorot: 2000,
+        lastBillingAmountIncludingVatAgorot: 2340,
+        nextBillingDate: '2027-01-01T09:00:00Z', nextBillingAmountAgorot: 0,
+        nextBillingAmountIncludingVatAgorot: 0,
+      }),
+      subscription(2),
+    ]);
+    const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.stub-row'));
+    const cells = rows[0].querySelectorAll('.billing-charge-cell');
+    expect(cells[0].textContent).toContain('01/12/2026');
+    expect(cells[0].textContent).toContain('₪20.00 לפני מע״מ');
+    expect(cells[0].textContent).toContain('(₪23.40 כולל מע״מ)');
+    expect(cells[1].textContent).toContain('01/01/2027');
+    expect(cells[1].textContent).toContain('(₪0.00 כולל מע״מ)');
+    expect(rows[1].querySelectorAll('.billing-charge-cell small').length).toBe(0);
+  });
+
   it('keeps manual charge actions hidden for ordinary demo profiles', async () => {
     await render([]);
     const charge = component.rowActions.find(action => action.name === 'chargeNow')!;
@@ -427,19 +447,21 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
   });
 
-  it('saves pricing only after plan, trial and discount writes finish', async () => {
+  it('saves pricing only after trial and discount writes finish, without changing the plan', async () => {
     await render([subscription(7)]);
     component.openEdit(7);
-    component.editForm.patchValue({ planId: 3 });
     component.planPriceRows.push(component.newPlanPriceRow(3, 100.03));
-    const planSaved = new Subject<any>();
-    api.updateSubscriptionPlan.and.returnValue(planSaved);
-    api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
-    api.updateSubscriptionDiscount.and.returnValue(of({} as any));
+    const trialSaved = new Subject<any>();
+    const discountSaved = new Subject<any>();
+    api.updateSubscriptionTrialEnd.and.returnValue(trialSaved);
+    api.updateSubscriptionDiscount.and.returnValue(discountSaved);
     api.updateSubscriptionPricing.and.returnValue(of(pricingContext()));
     component.saveEdit();
     expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
-    planSaved.next({}); planSaved.complete();
+    trialSaved.next({}); trialSaved.complete();
+    expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
+    discountSaved.next({}); discountSaved.complete();
+    expect(api.updateSubscriptionPlan).not.toHaveBeenCalled();
     expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, {
       pricePolicy: 'LIVE', customPlanPrices: [{ planId: 3, amountAgorot: 10003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }],
     });

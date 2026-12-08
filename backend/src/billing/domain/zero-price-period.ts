@@ -38,7 +38,7 @@ export async function applyZeroPricePeriod(manager: EntityManager, input: { subs
     }
   } else {
     if (!input.fingerprint) throw new ConflictException('חסרה הצעת מחיר מאומתת לתקופה ללא חיוב');
-    await assertPricingFingerprint(manager, sub, input.planId, input.fingerprint);
+    await assertPricingFingerprint(manager, sub, input.planId, input.fingerprint, input.initial);
   }
   const debt = await manager.findOne(BillingObligation, { where: { subscriptionId: sub.id, status: BillingObligationStatus.OPEN } });
   const pending = await manager.findOne(BillingAttempt, { where: { obligation: { subscriptionId: sub.id },
