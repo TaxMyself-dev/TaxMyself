@@ -1,21 +1,17 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
 import {
   BillingAttemptStatus,
-  BillingChargeMode,
 } from '../enums/billing.enums';
 import { BillingAttemptOrchestrationService } from './billing-attempt-orchestration.service';
-import { BillingHostedCompletionService } from './billing-hosted-completion.service';
 import { BillingProviderRuntimeService } from './billing-provider-runtime.service';
 
 /** At most this many attempts of each kind are handled per sweep, serially. */
 export const RECONCILIATION_SWEEP_BATCH = 20;
-export const HOSTED_CHECKOUT_TIMEOUT_MS = 60 * 60_000;
 
 export interface ReconciliationSweepSummary {
   /** Expired PROCESSING leases moved to UNKNOWN by this sweep. */
   expired: number;
-  staleHosted: number;
   /** UNKNOWN attempts that were due for a lookup. */
   due: number;
   captured: number;
@@ -39,8 +35,8 @@ export interface ReconciliationSweepSummary {
  *   first lookup waits for the existing 1-minute backoff, so the next sweep
  *   picks it up rather than racing a request that may still be in flight.
  * - A token renewal captured here is finalized by the normal renewal flow
- *   (which detects a CAPTURED attempt and never charges again); a hosted
- *   capture is resumed through the hosted completion path.
+ *   (which detects a CAPTURED attempt and never charges again). Hosted pages
+ *   are excluded; verified captures use the separate completion queue.
  * - Bounded, serial, and it never throws: a failure of one attempt (or of the
  *   whole sweep) must not affect the caller.
  */
@@ -51,8 +47,6 @@ export class BillingReconciliationService {
   constructor(
     private readonly orchestration: BillingAttemptOrchestrationService,
     private readonly provider: BillingProviderRuntimeService,
-    @Optional()
-    private readonly hostedCompletion?: BillingHostedCompletionService,
   ) {}
 
   async reconcileDueAttempts(
@@ -61,7 +55,6 @@ export class BillingReconciliationService {
   ): Promise<ReconciliationSweepSummary> {
     const summary: ReconciliationSweepSummary = {
       expired: 0,
-      staleHosted: 0,
       due: 0,
       captured: 0,
       declined: 0,
@@ -72,24 +65,6 @@ export class BillingReconciliationService {
     };
 
     try {
-      const cutoff = new Date(now.getTime() - HOSTED_CHECKOUT_TIMEOUT_MS);
-      const staleHosted = await this.orchestration.findStaleHostedCheckouts(
-        cutoff,
-        limit,
-      );
-      for (const candidate of staleHosted) {
-        try {
-          await this.orchestration.markStaleHostedCheckoutUnknown(
-            candidate.attemptId,
-            cutoff,
-            now,
-          );
-          summary.staleHosted += 1;
-        } catch (error) {
-          this.recordError(summary, candidate.attemptId, error);
-        }
-      }
-
       const expired = await this.orchestration.findExpiredProcessingAttempts(
         now,
         limit,
@@ -127,7 +102,6 @@ export class BillingReconciliationService {
           const status = (result.attempt as BillingAttempt).status;
           if (result.outcome.kind === 'CAPTURED') {
             summary.captured += 1;
-            await this.resumeHostedCapture(candidate);
           } else if (result.outcome.kind === 'DECLINED') {
             summary.declined += 1;
           } else if (status === BillingAttemptStatus.MANUAL_REVIEW) {
@@ -146,39 +120,6 @@ export class BillingReconciliationService {
       this.recordError(summary, null, error);
     }
     return summary;
-  }
-
-  /**
-   * A reconciled hosted capture goes through the same idempotent completion path
-   * as a webhook or the Task 3B sweep. It may defer (recovery grace period);
-   * the 3B sweep then finishes it. Token renewals are completed by the renewal
-   * flow itself and need nothing here.
-   */
-  private async resumeHostedCapture(candidate: {
-    attemptId: number;
-    subscriptionId: number;
-    firebaseId: string;
-    chargeMode: BillingChargeMode;
-  }): Promise<void> {
-    if (
-      candidate.chargeMode !== BillingChargeMode.LOW_PROFILE_HOSTED ||
-      !this.hostedCompletion
-    ) {
-      return;
-    }
-    try {
-      await this.hostedCompletion.completeCapturedHostedAttempt({
-        firebaseId: candidate.firebaseId,
-        subscriptionId: candidate.subscriptionId,
-        billingAttemptId: candidate.attemptId,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Hosted completion after reconciliation skipped for attempt #${
-          candidate.attemptId
-        }: ${(error as Error)?.message ?? 'unknown error'}`,
-      );
-    }
   }
 
   private recordError(

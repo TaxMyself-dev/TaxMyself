@@ -163,7 +163,7 @@ export interface ChangePaymentMethodStatus {
 }
 
 export interface CheckoutResolutionStatus {
-  status: 'NONE' | 'PENDING' | 'COMPLETED' | 'DECLINED' | 'REVIEW';
+  status: 'NONE' | 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW';
   flow: 'PLANS' | 'RECOVERY';
   lowProfileId: string | null;
 }

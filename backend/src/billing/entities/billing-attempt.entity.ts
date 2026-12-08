@@ -148,6 +148,7 @@ export class BillingAttempt {
     nullable: true,
     default: null,
   })
+  /** Legacy schema column; fresh checkout never stores or reuses a URL. */
   hostedPaymentUrl: string | null;
 
   /** Provider terminal context; pairs with transaction id during reconciliation. */

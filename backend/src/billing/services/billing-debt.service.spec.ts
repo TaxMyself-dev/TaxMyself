@@ -97,7 +97,7 @@ describe('debt accrual without app usage', () => {
     debts[0].activeAttemptId = 21;
     await expect(service.preview({ actorFirebaseId: 'owner', subjectFirebaseId: 'owner' }, 7))
       .rejects.toMatchObject({ response: expect.objectContaining({
-        code: 'BILLING_PAYMENT_PENDING', canResume: true,
+        code: 'BILLING_PAYMENT_PENDING',
       }) });
   });
 });

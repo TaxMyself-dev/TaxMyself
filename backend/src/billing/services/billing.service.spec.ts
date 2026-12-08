@@ -452,9 +452,6 @@ describe('BillingService — owner-mutation authorization', () => {
       recordHostedLowProfileId: jest.fn().mockResolvedValue({
         recorded: true,
       }),
-      recordHostedCheckout: jest.fn().mockResolvedValue({
-        recorded: true,
-      }),
       inspectHostedCheckout: jest.fn(),
       recordHostedCreationFailure: jest.fn().mockResolvedValue(undefined),
     };
@@ -717,76 +714,34 @@ describe('BillingService — owner-mutation authorization', () => {
       expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
     });
 
-    it('returns the same hosted page after an abandoned initial checkout remains unknown', async () => {
-      const f = makeService();
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL' });
-      f.planRepo.findOne.mockResolvedValue({ id: 1, isPublic: true });
-      f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
-        amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
-      const active = { id: 81, status: BillingAttemptStatus.UNKNOWN, cardcomLowProfileId: 'lp-existing',
-        hostedPaymentUrl: 'https://secure.cardcom.solutions/EA/pay/existing' };
-      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false, attempt: active });
-      f.billingLifecycleService.inspectHostedCheckout.mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'UNKNOWN' }, attempt: active });
-
-      await expect(f.service.createCheckout(OWNER, { planId: 1 })).resolves.toEqual(expect.objectContaining({
-        status: 'REDIRECT', paymentUrl: active.hostedPaymentUrl, lowProfileId: 'lp-existing',
-      }));
-      expect(f.billingLifecycleService.inspectHostedCheckout).toHaveBeenCalledWith(OWNER, 81, 1);
-      expect(f.billingLifecycleService.openInitialPurchase).toHaveBeenCalledTimes(1);
-      expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
-    });
-
-    it('opens one replacement page only after CardCom proves the previous initial checkout declined', async () => {
+    it('creates a fresh page for each admitted initial purchase without inspecting an old page', async () => {
       const f = makeService();
       f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL_EXPIRED' });
       f.planRepo.findOne.mockResolvedValue({ id: 1, name: 'Basic', isPublic: true });
       f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
         amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
-      const active = { id: 81, status: BillingAttemptStatus.UNKNOWN, cardcomLowProfileId: 'lp-old',
-        hostedPaymentUrl: 'https://secure.cardcom.solutions/EA/pay/old' };
       f.billingLifecycleService.openInitialPurchase
-        .mockResolvedValueOnce({ created: false, attempt: active })
-        .mockResolvedValueOnce({ created: true, attempt: { id: 82, status: BillingAttemptStatus.CREATED } });
-      f.billingLifecycleService.inspectHostedCheckout.mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'DECLINED' },
-        attempt: { ...active, status: BillingAttemptStatus.DECLINED } });
-      f.cardcomService.createLowProfileCheckout.mockResolvedValue({ lowProfileId: 'lp-new', paymentUrl: 'https://secure.cardcom.solutions/EA/pay/new' });
-
-      await expect(f.service.createCheckout(OWNER, { planId: 1 })).resolves.toEqual(expect.objectContaining({
-        paymentUrl: 'https://secure.cardcom.solutions/EA/pay/new', lowProfileId: 'lp-new',
-      }));
-      expect(f.billingLifecycleService.openInitialPurchase).toHaveBeenCalledTimes(2);
-      expect(f.cardcomService.createLowProfileCheckout).toHaveBeenCalledTimes(1);
-      expect(JSON.parse(f.cardcomService.createLowProfileCheckout.mock.calls[0][0].returnValue).billingAttemptId).toBe(82);
+        .mockResolvedValueOnce({ created: true, attempt: { id: 81 } })
+        .mockResolvedValueOnce({ created: true, attempt: { id: 82 } });
+      f.cardcomService.createLowProfileCheckout
+        .mockResolvedValueOnce({ lowProfileId: 'lp-81', paymentUrl: 'https://secure.cardcom.solutions/pay/81' })
+        .mockResolvedValueOnce({ lowProfileId: 'lp-82', paymentUrl: 'https://secure.cardcom.solutions/pay/82' });
+      expect((await f.service.createCheckout(OWNER, { planId: 1 })).lowProfileId).toBe('lp-81');
+      expect((await f.service.createCheckout(OWNER, { planId: 1 })).lowProfileId).toBe('lp-82');
+      expect(f.billingLifecycleService.inspectHostedCheckout).not.toHaveBeenCalled();
+      expect(f.cardcomService.createLowProfileCheckout).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(f.cardcomService.createLowProfileCheckout.mock.calls[1][0].returnValue).billingAttemptId).toBe(82);
     });
 
-    it('never opens another page when the existing initial checkout was captured', async () => {
+    it('does not create a page while a captured purchase is being completed', async () => {
       const f = makeService();
       f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL_EXPIRED' });
       f.planRepo.findOne.mockResolvedValue({ id: 1, isPublic: true });
       f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
         amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
-      const active = { id: 81, status: BillingAttemptStatus.UNKNOWN, cardcomLowProfileId: 'lp-captured',
-        hostedPaymentUrl: 'https://secure.cardcom.solutions/EA/pay/captured' };
-      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false, attempt: active });
-      f.billingLifecycleService.inspectHostedCheckout.mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'CAPTURED' },
-        attempt: { ...active, status: BillingAttemptStatus.CAPTURED } });
-
-      await expect(f.service.createCheckout(OWNER, { planId: 1 })).resolves.toEqual(expect.objectContaining({ status: 'PROCESSING' }));
-      expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
-    });
-
-    it('fails closed when an existing initial checkout lacks a safe durable page', async () => {
-      const f = makeService();
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL' });
-      f.planRepo.findOne.mockResolvedValue({ id: 1, isPublic: true });
-      f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
-        amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
-      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false, attempt: {
-        id: 81, status: BillingAttemptStatus.UNKNOWN, cardcomLowProfileId: 'lp-unsafe', hostedPaymentUrl: 'http://example.test/pay',
-      } });
-
-      await expect(f.service.createCheckout(OWNER, { planId: 1 })).rejects.toThrow('לא ניתן להמשיך כרגע');
-      expect(f.billingLifecycleService.inspectHostedCheckout).not.toHaveBeenCalled();
+      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false,
+        attempt: { id: 81, status: BillingAttemptStatus.CAPTURED, cardcomTransactionId: '123' } });
+      await expect(f.service.createCheckout(OWNER, { planId: 1 })).rejects.toThrow();
       expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
     });
 
@@ -852,8 +807,8 @@ describe('BillingService — owner-mutation authorization', () => {
         expect.anything(),
       );
       expect(
-        billingLifecycleService.recordHostedCheckout,
-      ).toHaveBeenCalledWith(OWNER, 7, 'lp-1', 'https://secure.cardcom.solutions/pay');
+        billingLifecycleService.recordHostedLowProfileId,
+      ).toHaveBeenCalledWith(OWNER, 7, 'lp-1');
     });
 
     // KT-038 Task 3: money was already taken for this period; a second hosted
@@ -936,50 +891,14 @@ describe('BillingService — owner-mutation authorization', () => {
     });
   });
 
-  describe('continueRecoveryCheckout', () => {
-    const url = 'https://secure.cardcom.solutions/EA/pay/lp-7';
-    const active = { id: 7, status: BillingAttemptStatus.AWAITING_CUSTOMER,
-      cardcomLowProfileId: 'lp-7', hostedPaymentUrl: url };
-
-    it('returns the same durable page while CardCom has no final outcome', async () => {
-      const debtService = { findPendingRecoveryAttempt: jest.fn().mockResolvedValue(active) };
-      const lifecycle = { inspectPeriod: jest.fn(), recordHostedCheckout: jest.fn(),
-        inspectHostedCheckout: jest.fn().mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'UNKNOWN' },
-          attempt: { ...active, status: BillingAttemptStatus.UNKNOWN } }) };
-      const f = makeService({ debtService, billingLifecycleService: lifecycle });
+  describe('legacy recovery continuation', () => {
+    it('uses the current debt quote and opens a fresh page', async () => {
+      const debtService = { preview: jest.fn().mockResolvedValue({ planId: 3, recoveryQuote: 'q'.repeat(64) }) };
+      const f = makeService({ debtService });
       f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: SubscriptionStatus.PAST_DUE });
-
-      await expect(f.service.continueRecoveryCheckout(OWNER)).resolves.toEqual({ status: 'REDIRECT', paymentUrl: url });
-      expect(lifecycle.inspectHostedCheckout).toHaveBeenCalledWith(OWNER, 7, 1);
-    });
-
-    it('creates a new page only after CardCom proves a definitive decline', async () => {
-      const debtService = { findPendingRecoveryAttempt: jest.fn().mockResolvedValue(active),
-        preview: jest.fn().mockResolvedValue({ planId: 3, recoveryQuote: 'q'.repeat(64) }) };
-      const lifecycle = { inspectPeriod: jest.fn(), recordHostedCheckout: jest.fn(),
-        inspectHostedCheckout: jest.fn().mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'DECLINED' },
-          attempt: { ...active, status: BillingAttemptStatus.DECLINED } }) };
-      const f = makeService({ debtService, billingLifecycleService: lifecycle });
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: SubscriptionStatus.PAST_DUE });
-      jest.spyOn(f.service, 'createCheckout').mockResolvedValue({ paymentUrl: 'https://secure.cardcom.solutions/EA/pay/new' });
-
-      await expect(f.service.continueRecoveryCheckout(OWNER)).resolves.toEqual({
-        status: 'REDIRECT', paymentUrl: 'https://secure.cardcom.solutions/EA/pay/new',
-      });
-      expect(f.service.createCheckout).toHaveBeenCalledWith(OWNER, expect.objectContaining({ recoveryOnly: true }));
-    });
-
-    it('never redirects or creates another page after a verified capture', async () => {
-      const debtService = { findPendingRecoveryAttempt: jest.fn().mockResolvedValue(active) };
-      const lifecycle = { inspectPeriod: jest.fn(), recordHostedCheckout: jest.fn(),
-        inspectHostedCheckout: jest.fn().mockResolvedValue({ kind: 'APPLIED', outcome: { kind: 'CAPTURED' },
-          attempt: { ...active, status: BillingAttemptStatus.CAPTURED } }) };
-      const f = makeService({ debtService, billingLifecycleService: lifecycle });
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: SubscriptionStatus.PAST_DUE });
-      const create = jest.spyOn(f.service, 'createCheckout');
-
-      await expect(f.service.continueRecoveryCheckout(OWNER)).resolves.toEqual({ status: 'PROCESSING' });
-      expect(create).not.toHaveBeenCalled();
+      jest.spyOn(f.service, 'createCheckout').mockResolvedValue({ paymentUrl: 'https://secure.cardcom.solutions/pay/new' });
+      await expect(f.service.continueRecoveryCheckout(OWNER)).resolves.toEqual({ status: 'REDIRECT', paymentUrl: 'https://secure.cardcom.solutions/pay/new' });
+      expect(f.service.createCheckout).toHaveBeenCalledWith(OWNER, expect.objectContaining({ recoveryOnly: true, recoveryQuote: 'q'.repeat(64) }));
     });
   });
 

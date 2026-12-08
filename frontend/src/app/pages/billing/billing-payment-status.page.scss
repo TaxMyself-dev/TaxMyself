@@ -6,9 +6,7 @@
   border-radius: 16px; background: #fff4d6; color: #946200; font-size: 28px; font-weight: 700; }
 h1 { margin: 0; font-size: clamp(28px, 5vw, 38px); color: #101828; }
 p { margin: 16px auto 0; max-width: 500px; color: #667085; font-size: 17px; line-height: 1.65; }
-button { min-width: 210px; margin-top: 28px; padding: 12px 24px; border: 0; border-radius: 12px;
-  background: #111; color: #fff; font-size: 16px; font-weight: 700; cursor: pointer; }
-button:disabled { opacity: .55; cursor: wait; }
+app-p-button { display: inline-block; margin: 28px 6px 0; }
 .spinner { width: 30px; height: 30px; margin: 28px auto 0; border: 3px solid #dce3ec; border-top-color: #4273df;
   border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
