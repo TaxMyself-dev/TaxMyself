@@ -20,3 +20,30 @@ Acceptance target: 10–15 minutes for the ordinary pull path on the original
 871-message / 1,164-source dataset. This is a target, not a measured result.
 Link exceptions and downstream analysis must be reported separately; full pull
 completion continues to include all pending sources.
+
+## Pull scheduling and metrics
+
+Metadata and ordinary attachments run in separate waves. Optional
+EMAIL_SCAN_CONCURRENCY accepts 1–8 (default 4; invalid values fall back to 4).
+There is one distributed scanner slot, so a user's wave cannot multiply across
+instances. Waves and existing downstream AI capacity are independent; there is
+no new AI parallelism. Memory pressure prevents admission of new items.
+
+Due ordinary attachments are selected separately from links. Pagination advances
+once discovered messages have been inspected, even if links/retries remain.
+Links are admitted only once pagination is DONE and no metadata was selected or
+ordinary attachment is due. Link waves remain bounded to 2, browser to 1.
+This is durable priority scheduling in the existing scanner, not an independent
+browser service. An already-running link wave can still delay another run.
+Future retries retain their due time; no work is dropped or falsely completed.
+The status summary adds pendingSources.links / pendingSources.attachments.
+
+RATE_LIMIT reduces subsequent waves on that scanner to 1 for 60 seconds;
+existing provider backoff and persisted retries stay intact. All siblings settle
+before the run lease is released, including fatal provider/persistence failures.
+The existing 100-step/30-second burst and 10-second idle wake-up remain unchanged.
+
+email.pull.step records wall time and phase counts/failures/sums/maxima, without
+mail content or URLs. email.provider.timing aggregates tool and ownership lookup
+timings every 100 operations; timingSnapshot exposes the final in-memory tail to
+isolated diagnostics. These are overlapping/nested sums, not additive wall time.

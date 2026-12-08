@@ -235,11 +235,12 @@ export class EmailIntakeStore implements OnModuleInit {
     runId: string,
     kind: 'message' | 'part',
     limit = 2,
+    lane?: 'attachment' | 'link',
   ): Promise<EmailItem[]> {
     return this.query(
       `SELECT * FROM email_import_items WHERE run_id=? AND part_path${
         kind === 'message' ? '=' : '<>'
-      }'@message' AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY created_at,id LIMIT ?`,
+      }'@message' ${kind === 'part' && lane ? (lane === 'link' ? "AND part_path LIKE 'link:%' " : "AND part_path NOT LIKE 'link:%' ") : ''}AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY created_at,id LIMIT ?`,
       [runId, Math.min(20, Math.max(1, limit))],
     );
   }
@@ -606,6 +607,8 @@ export class EmailIntakeStore implements OnModuleInit {
         .map(row => ({scope:row.scope, state:row.state, code:row.error_code || null, count:Number(row.count)})),
       sourceCounts: { links: parts.filter(row=>row.scope==='link').reduce((sum,row)=>sum+Number(row.count),0),
         attachments: parts.filter(row=>row.scope==='attachment').reduce((sum,row)=>sum+Number(row.count),0) },
+      pendingSources: { links: parts.filter(row => row.scope === 'link' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0),
+        attachments: parts.filter(row => row.scope === 'attachment' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0) },
       messages: totals(messages),
       attachments: totals(parts),
       documents: Object.fromEntries(

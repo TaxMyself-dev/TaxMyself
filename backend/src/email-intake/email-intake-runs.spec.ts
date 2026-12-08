@@ -179,7 +179,7 @@ describe('durable Gmail scan continuation (no providers/DB)', () => {
     expect(t.hashes.size).toBe(250);
     expect(t.rows.filter((r) => r.state === 'DUPLICATE')).toHaveLength(50);
     expect(t.reader.durablePage).toHaveBeenCalledTimes(3);
-    expect(t.max()).toBeLessThanOrEqual(2);
+    expect(t.max()).toBeLessThanOrEqual(4);
     expect(t.integrations.markSyncSuccess).toHaveBeenCalledTimes(1);
   });
   it('retries a failed file from a persisted item instead of silently losing it', async () => {
@@ -284,7 +284,7 @@ it('drains 35 messages and their attachments in one scanner wake-up without time
   expect(t.run.pull_state).toBe('COMPLETE');
   expect(t.rows.filter(r=>r.part_path==='@message'&&r.state==='SCANNED')).toHaveLength(35);
   expect(t.storage.accept).toHaveBeenCalledTimes(70);expect(t.hashes.size).toBe(70);
-  expect(t.max()).toBeLessThanOrEqual(2);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
+  expect(t.max()).toBeLessThanOrEqual(4);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
   expect(t.integrations.markSyncSuccess).toHaveBeenCalledTimes(1);
  }finally{if(saved===undefined)delete process.env.EMAIL_DEV_EXCLUSIVE_SCANNER;else process.env.EMAIL_DEV_EXCLUSIVE_SCANNER=saved;}
 });
