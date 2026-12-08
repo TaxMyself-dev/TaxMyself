@@ -1,3 +1,4 @@
+import { obligationProration } from '../domain/deferred-plan-proration';
 import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
 import { DataSource, In } from 'typeorm';
@@ -28,6 +29,7 @@ export class BillingDebtService {
         order: { periodStart: 'ASC' }, lock: { mode: 'pessimistic_write' },
       });
       const first = existing.find(debt => debt.status === BillingObligationStatus.OPEN);
+      const firstBase = first ? (await obligationProration(manager, first.id))?.base : undefined;
       const due = renewalPeriodStart(sub) ?? sub.currentPeriodEnd;
       if (!due && !existing.length && sub.status === SubscriptionStatus.CANCELED) return [];
       if (!due) throw new ConflictException('Missing original billing period; review required');
@@ -55,8 +57,8 @@ export class BillingDebtService {
             obligationKey: `subscription:${subscriptionId}:period:${cursor}`,
             kind: BillingObligationKind.RECURRING_PERIOD, status: BillingObligationStatus.OPEN,
             planId: first.planId, periodStart: cursor, periodEnd: end,
-            amountAgorot: first.amountAgorot, amountBeforeVatAgorot: first.amountBeforeVatAgorot,
-            vatAmountAgorot: first.vatAmountAgorot, currency: first.currency,
+            amountAgorot: firstBase?.amountIncludingVatAgorot ?? first.amountAgorot, amountBeforeVatAgorot: firstBase?.amountBeforeVatAgorot ?? first.amountBeforeVatAgorot,
+            vatAmountAgorot: firstBase?.vatAmountAgorot ?? first.vatAmountAgorot, currency: first.currency,
             activeAttemptId: null, satisfiedAttemptId: null, satisfiedAt: null, version: 0,
           });
           await manager.save(BillingObligation, debt);

@@ -30,6 +30,14 @@ See `docs/tasks/active/settings-personal-redesign.md` for validation and limits.
 
 ## Subscription and connection presentation
 
+- Payment-history amount cells show the paid plan underneath. Saved upgrade or
+  deferred-price evidence exposes a small shared "פירוט" button and a matching
+  mobile row-menu action. The responsive dialog shows the original period,
+  credits/costs or saved upgrade rates, applied difference and payment net/VAT/
+  gross totals. It never recalculates old prices or uses the pending next charge.
+  X/Escape clears selection through visibleChange; the selected record is derived
+  from the current history list. Existing receipt/document actions remain.
+
 - `SettingsNewSubscriptionComponent` inherits the existing subscription handlers.
   Preserve cancellation confirmation, pending-change event IDs, owner/complimentary
   restrictions and provider-verified card replacement. No new billing calculations.

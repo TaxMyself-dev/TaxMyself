@@ -1,4 +1,5 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
 
 export interface ProtectedRoot {
@@ -56,6 +57,7 @@ export interface ReplacementOperation {
  */
 @Injectable()
 export class ProtectedPdfStore {
+  private readonly logger = new Logger(ProtectedPdfStore.name);
   constructor(readonly dataSource: DataSource) {}
   async query(
     sql: string,
@@ -64,7 +66,23 @@ export class ProtectedPdfStore {
   ): Promise<any> {
     try {
       return await (manager || this.dataSource).query(sql, values);
-    } catch {
+    } catch (error) {
+      // Keep the public response generic, but retain safe diagnostic identifiers.
+      // Driver messages, SQL, parameters and stacks can contain document/user data.
+      const wrapped = error as { driverError?: unknown } | null;
+      const failure = (wrapped?.driverError ?? error) as {
+        code?: unknown; errno?: unknown; sqlState?: unknown;
+      } | null;
+      this.logger.error({
+        event: 'protected_store_query_failed',
+        queryId: createHash('sha256').update(sql).digest('hex').slice(0, 12),
+        driverCode: typeof failure?.code === 'string' && /^[A-Z0-9_]{1,64}$/.test(failure.code)
+          ? failure.code : 'UNKNOWN',
+        errno: typeof failure?.errno === 'number' && Number.isSafeInteger(failure.errno)
+          ? failure.errno : undefined,
+        sqlState: typeof failure?.sqlState === 'string' && /^[A-Z0-9]{5}$/.test(failure.sqlState)
+          ? failure.sqlState : undefined,
+      });
       throw new ServiceUnavailableException({
         code: 'PROTECTED_STORE_UNAVAILABLE',
         message: 'Protected document storage is unavailable',

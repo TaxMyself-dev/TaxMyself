@@ -1,3 +1,4 @@
+import { deferredProrationQuote, DEFERRED_PRORATION_POLICY } from '../domain/deferred-plan-proration';
 import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
@@ -379,6 +380,53 @@ describe('BillingAttemptOrchestrationService', () => {
       .rejects.toThrow('Billing renewal deferred');
     expect(manager.save).not.toHaveBeenCalled();
   });
+  it('reserves deferred proration once with the debt and reuses it after a decline', async () => {
+    const sub = { ...subscription(), status: SubscriptionStatus.ACTIVE, planId: 3,
+      currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01') };
+    const events: any[] = [{ id: 1, metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE',
+      change: { deltaNetAgorot: 2500 } } }];
+    const quote = deferredProrationQuote(events, { amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800,
+      amountIncludingVatAgorot: 11800, vatRate: 18 })!;
+    let debt: any = null, previous: any = null;
+    manager.find.mockImplementation(async entity => entity === BillingEvent ? events : []);
+    manager.findOne.mockImplementation(async entity => entity === Subscription ? sub :
+      entity === BillingObligation ? debt : entity === BillingAttempt ? previous : entity === PaymentMethod ? paymentMethod() : null);
+    manager.save.mockImplementation(async (entity, row) => {
+      if (entity === BillingObligation) { row.id = 11; debt = row; }
+      if (entity === BillingAttempt) { row.id = previous ? 22 : 21; previous = row; }
+      if (entity === BillingEvent) { row.id = events.length + 1; events.push(row); }
+      return row;
+    });
+    const input = { ...openInput(), enforceRenewalSchedule: true, deferredProration: quote,
+      amountAgorot: 14750, amountBeforeVatAgorot: 12500, vatAmountAgorot: 2250 };
+    const first = await service.createOrGetAttempt(input);
+    expect(first.obligation.amountAgorot).toBe(14750);
+    expect(events.filter(e => e.metadata.command === 'ALLOCATE')).toHaveLength(1);
+    previous.status = BillingAttemptStatus.DECLINED;
+    await service.createOrGetAttempt({ ...input, deferredProration: undefined });
+    expect(events.filter(e => e.metadata.command === 'ALLOCATE')).toHaveLength(1);
+    expect(queryRunner.commitTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('rolls back the reserved debt when the deferred allocation cannot be saved', async () => {
+    const sub = { ...subscription(), status: SubscriptionStatus.ACTIVE, planId: 3,
+      currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01') };
+    const events: any[] = [{ id: 1, metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE', change: { deltaNetAgorot: 2500 } } }];
+    const quote = deferredProrationQuote(events, { amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800,
+      amountIncludingVatAgorot: 11800, vatRate: 18 })!;
+    manager.find.mockResolvedValue(events);
+    manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : entity === PaymentMethod ? paymentMethod() : null);
+    manager.save.mockImplementation(async (entity, row) => {
+      if (entity === BillingEvent) throw new Error('allocation write failed');
+      row.id = 11; return row;
+    });
+    await expect(service.createOrGetAttempt({ ...openInput(), enforceRenewalSchedule: true, deferredProration: quote,
+      amountAgorot: 14750, amountBeforeVatAgorot: 12500, vatAmountAgorot: 2250 })).rejects.toThrow('allocation write failed');
+    expect(queryRunner.rollbackTransaction).toHaveBeenCalledTimes(1);
+    expect(queryRunner.commitTransaction).not.toHaveBeenCalled();
+    expect(manager.save.mock.calls.some(call => call[0] === BillingAttempt)).toBe(false);
+  });
+
   it('blocks a stale renewal read under lock when cancellation was requested', async () => {
     manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.ACTIVE,
       currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01'), canceledAt: new Date('2026-09-01') });

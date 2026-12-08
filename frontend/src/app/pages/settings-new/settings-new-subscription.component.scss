@@ -39,6 +39,10 @@ p { line-height:1.6; margin:12px 0; }
 .payer-profile-grid input[type=email],.payer-profile-grid input[type=tel] { direction:ltr; text-align:right; }
 .history-jump { border:1px solid var(--new-stroke,#ebebeb); border-radius:30px; padding:9px 20px; font:inherit; color:inherit; background:white; cursor:pointer; display:inline-flex; align-items:center; gap:8px; }
 .history-jump:hover { background:#f1f1f1; }
+.history-payment-amount { display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+.history-payment-details { display:grid; gap:12px; }
+.history-payment-details p { margin:4px 0; }
+.history-price-change { margin-block:12px; }
 .history-jump:focus-visible { outline:2px solid #267d78; outline-offset:3px; }
 :host ::ng-deep app-p-button .p-button { border-radius:30px; min-height:39px; font:inherit; }
 :host ::ng-deep .history-card app-generic-table .table-container { border-radius:0; box-shadow:none; margin-bottom:0; }
