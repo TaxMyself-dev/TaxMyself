@@ -229,3 +229,21 @@ test('load stops future waves after a provider failure without retrying in-fligh
   assert.equal(report.load.jobs.length, 3);
   assert.equal(report.load.owners[0].incomplete, true);
 });
+
+test('category-aware bulk schema includes only the supplied catalog IDs', () => {
+  const schema = schemaFor(
+    { resources: [], activities: [] },
+    [1],
+    [{ subCategoryId: 40 }],
+  );
+  assert.ok(
+    schema.properties.results.items.properties.decision.required.includes(
+      'classification',
+    ),
+  );
+  assert.deepEqual(
+    schema.properties.results.items.properties.decision.properties
+      .classification.properties.subCategoryId.anyOf[0].enum,
+    [40],
+  );
+});

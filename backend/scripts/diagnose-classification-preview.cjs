@@ -22,6 +22,20 @@ const {
 } = require('../src/demo-data/onboarding/registration.fixture');
 const { closeQuotaPool } = require('../src/ai-quota/quota-mysql');
 const mysql = require('mysql2/promise');
+const { DataSource } = require('typeorm');
+const {
+  PreviewCatalog,
+} = require('../src/classification-preview/preview-catalog');
+const { CatalogService } = require('../src/bookkeeping/catalog.service');
+const {
+  CatalogContextService,
+} = require('../src/bookkeeping/catalog-context.service');
+const { Category } = require('../src/bookkeeping/category.entity');
+const { SubCategory } = require('../src/bookkeeping/sub-category.entity');
+const { BookingAccount } = require('../src/bookkeeping/account.entity');
+const {
+  AccountingSection,
+} = require('../src/bookkeeping/accounting-section.entity');
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
 const controlledMode = args[0] === '--controlled';
@@ -143,7 +157,7 @@ const hash = (v) =>
     results: [],
     usage: [],
   };
-  let fingerprint;
+  let fingerprint, catalogDb;
   try {
     const query = async (sql, params = []) => {
       if (!/^SELECT\b/i.test(sql)) throw Error('APPLICATION_WRITE_FORBIDDEN');
@@ -244,7 +258,73 @@ const hash = (v) =>
         return mapped;
       };
     }
-    const service = new ClassificationPreviewService({ query }, domain, model);
+    // Repository metadata only: no Nest bootstrap, seed, synchronization or migrations.
+    catalogDb = new DataSource({
+      type: 'mysql',
+      host: process.env.DB_HOST,
+      port: +process.env.DB_PORT,
+      username: process.env.DB_USERNAME,
+      password: process.env.DB_PASSWORD,
+      database: process.env.DB_DATABASE,
+      entities: [Category, SubCategory, BookingAccount, AccountingSection],
+      synchronize: false,
+      migrationsRun: false,
+      timezone: 'Z',
+      extra: { connectionLimit: 2 },
+      logging: ['query'],
+      logger: {
+        logQuery(sql) {
+          if (!/^SELECT\b/i.test(sql.trim()))
+            throw Error('CATALOG_WRITE_FORBIDDEN');
+        },
+        logQueryError() {},
+        logQuerySlow() {},
+        logSchemaBuild() {
+          throw Error('SCHEMA_WRITE_FORBIDDEN');
+        },
+        logMigration() {
+          throw Error('MIGRATION_FORBIDDEN');
+        },
+        log() {},
+      },
+    });
+    await catalogDb.initialize();
+    const catalogService = new CatalogService(
+      catalogDb.getRepository(Category),
+      catalogDb.getRepository(SubCategory),
+      catalogDb.getRepository(BookingAccount),
+      catalogDb.getRepository(AccountingSection),
+      undefined,
+      catalogDb,
+      undefined,
+      undefined,
+      undefined,
+    );
+    const contexts = new CatalogContextService(
+      {
+        find: ({ where }) =>
+          query(
+            'SELECT agentId FROM delegation WHERE userId=? AND status=? ORDER BY id',
+            [where.userId, where.status],
+          ),
+      },
+      {},
+      {
+        findOne: async ({ where }) =>
+          (
+            await query(
+              'SELECT businessNumber,businessField FROM business WHERE firebaseId=? AND businessNumber=?',
+              [where.firebaseId, where.businessNumber],
+            )
+          )[0],
+      },
+    );
+    const service = new ClassificationPreviewService(
+      { query },
+      domain,
+      model,
+      new PreviewCatalog(catalogService, contexts),
+    );
     const users = Object.fromEntries(
       Object.keys(ONBOARDING_IDENTITIES).map((key) => [
         key,
@@ -282,6 +362,16 @@ const hash = (v) =>
           [user.firebaseId],
         );
       }
+      data.catalog = {};
+      for (const table of [
+        'category',
+        'sub_category',
+        'booking_account',
+        'accounting_section',
+      ])
+        data.catalog[table] = await query(
+          'SELECT * FROM ' + table + ' ORDER BY id',
+        );
       return hash(data);
     };
     report.phase = 'fingerprint-before';
@@ -457,6 +547,7 @@ const hash = (v) =>
         usageEvents: report.usage.length,
       }),
     );
+    if (catalogDb?.isInitialized) await catalogDb.destroy();
     await pool.end();
     await closeQuotaPool();
   }

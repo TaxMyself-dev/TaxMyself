@@ -102,8 +102,9 @@ function fixture() {
       };
     }),
   };
-  const service = new ClassificationPreviewService(db, domain, model);
-  return { db, domain, model, service, profile, row };
+  const catalogs: any = { read: jest.fn(async () => [] as any[]) };
+  const service = new ClassificationPreviewService(db, domain, model, catalogs);
+  return { db, domain, model, service, profile, row, catalogs };
 }
 const request = (snapshot: any) => ({
   businessNumber: snapshot.businessNumber,
@@ -600,6 +601,49 @@ describe('bounded preview batch', () => {
     await expect(f.service.read(user)).resolves.toHaveProperty(
       'readOnly',
       true,
+    );
+  });
+});
+
+describe('catalog snapshot isolation', () => {
+  const old = process.env.DB_DATABASE;
+  beforeEach(() => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+  });
+  afterEach(() => {
+    process.env.DB_DATABASE = old;
+  });
+  it('passes current catalog into inference and keeps mapping-only changes stale', async () => {
+    const f = fixture(),
+      option = {
+        subCategoryId: 11,
+        categoryId: 2,
+        categoryName: 'עסק',
+        subCategoryName: 'ציוד',
+        isPrivate: false,
+        mappingStatus: 'ready',
+        reportScope: 'pnl',
+      };
+    f.catalogs.read.mockResolvedValue([option]);
+    const snapshot = await f.service.read(user);
+    await f.service.decide(user, request(snapshot));
+    expect(f.model.decide.mock.calls[0][0].catalog).toEqual([option]);
+    f.catalogs.read.mockResolvedValue([
+      { ...option, mappingStatus: 'missing_mapping' },
+    ]);
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
+      ConflictException,
+    );
+  });
+  it('refuses catalog changes during provider work and never publishes stale pair', async () => {
+    const f = fixture();
+    const snapshot = await f.service.read(user);
+    f.model.decide.mockImplementationOnce(async (_input, live) => {
+      f.catalogs.read.mockResolvedValue([{ subCategoryId: 11 }]);
+      await live();
+    });
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
+      ConflictException,
     );
   });
 });

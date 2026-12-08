@@ -23,6 +23,18 @@ import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { InputTextComponent } from "../../components/input-text/input-text.component";
 export interface TrialDecision {
+  classification?: {
+    status: "selected" | "clarify" | "unavailable";
+    subCategoryId: number | null;
+    categoryId?: number;
+    categoryName?: string;
+    subCategoryName?: string;
+    mappingStatus?: "ready" | "private" | "missing_mapping";
+    reportScope?: string | null;
+    reason: string;
+    question: string | null;
+    missingInformation: string[];
+  };
   connection?: {
     supplierKind: string;
     supplierKnowledge: "recognized" | "inferred" | "unknown";
@@ -456,6 +468,17 @@ export class ClassificationPreviewPage implements OnDestroy {
         this.batchRunning.set(false);
       }
     }
+  }
+  question(decision: TrialDecision) {
+    return decision.question || decision.classification?.question || null;
+  }
+  missing(decision: TrialDecision) {
+    return [
+      ...new Set([
+        ...decision.missingInformation,
+        ...(decision.classification?.missingInformation || []),
+      ]),
+    ];
   }
   purpose(value: string) {
     return (

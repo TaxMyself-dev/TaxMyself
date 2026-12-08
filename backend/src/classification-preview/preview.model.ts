@@ -1,3 +1,7 @@
+import {
+  CATEGORY_INSTRUCTIONS,
+  categorySchema,
+} from './category-preview.domain';
 import { timed } from '../shared/performance-probe';
 import {
   ActivityMap,
@@ -41,21 +45,55 @@ export class PurposePreviewModel {
     owner: CostOwner | undefined,
     structured: boolean,
   ) {
-    return this.structured(input, live, owner, {
-      instructions:
-        PREVIEW_INSTRUCTIONS +
-        (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : '') +
-        (structured ? '\n' + CONNECTION_INSTRUCTIONS : ''),
-      schema: structured
-        ? structuredPurposeSchema(input.activityMap!)
-        : PURPOSE_SCHEMA,
-      name: structured
-        ? 'transaction_purpose_connection_preview'
-        : 'transaction_purpose_preview',
-      operation: structured ? 'purpose_connection_preview' : 'purpose_preview',
-      cap: 2000,
-      validate: (raw) => validatePurpose(raw, input, structured),
-    });
+    const baseSchema = structured
+      ? structuredPurposeSchema(input.activityMap!)
+      : PURPOSE_SCHEMA;
+    const schema = input.catalog
+      ? {
+          ...baseSchema,
+          required: [...baseSchema.required, 'classification'],
+          properties: {
+            ...baseSchema.properties,
+            classification: categorySchema(input.catalog),
+          },
+        }
+      : baseSchema;
+    return this.structured(
+      input.catalog
+        ? {
+            ...input,
+            catalog: input.catalog.map((o) => ({
+              subCategoryId: o.subCategoryId,
+              label: o.categoryName + '/' + o.subCategoryName,
+              isPrivate: o.isPrivate,
+              reportScope: o.reportScope,
+            })),
+          }
+        : input,
+      live,
+      owner,
+      {
+        instructions:
+          (input.catalog
+            ? PREVIEW_INSTRUCTIONS.replace(
+                'not a determination of accounting category, legal deductibility or VAT',
+                'a purpose and catalog-category proposal, not a determination of legal deductibility or VAT',
+              )
+            : PREVIEW_INSTRUCTIONS) +
+          (input.activityMap ? '\n' + MAP_PURPOSE_INSTRUCTIONS : '') +
+          (structured ? '\n' + CONNECTION_INSTRUCTIONS : '') +
+          (input.catalog ? '\n' + CATEGORY_INSTRUCTIONS : ''),
+        schema,
+        name: structured
+          ? 'transaction_purpose_connection_preview'
+          : 'transaction_purpose_preview',
+        operation: structured
+          ? 'purpose_connection_preview'
+          : 'purpose_preview',
+        cap: input.catalog ? 2600 : 2000,
+        validate: (raw) => validatePurpose(raw, input, structured),
+      },
+    );
   }
   activityMap(
     sources: PreviewSource[],

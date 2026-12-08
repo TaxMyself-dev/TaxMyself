@@ -9,8 +9,23 @@ const {
   structuredPurposeSchema,
   validatePurpose,
 } = require('../../src/classification-preview/preview.domain');
+const {
+  categorySchema,
+  CATEGORY_INSTRUCTIONS,
+} = require('../../src/classification-preview/category-preview.domain');
 const { hash } = require('./purpose-controlled.cjs');
-function schemaFor(map, ids) {
+function schemaFor(map, ids, catalog) {
+  const base = structuredPurposeSchema(map);
+  const decisionSchema = catalog
+    ? {
+        ...base,
+        required: [...base.required, 'classification'],
+        properties: {
+          ...base.properties,
+          classification: categorySchema(catalog),
+        },
+      }
+    : base;
   return {
     type: 'object',
     additionalProperties: false,
@@ -26,7 +41,7 @@ function schemaFor(map, ids) {
           required: ['id', 'decision'],
           properties: {
             id: { type: 'integer', enum: ids },
-            decision: structuredPurposeSchema(map),
+            decision: decisionSchema,
           },
         },
       },
@@ -55,6 +70,16 @@ async function executeBatch(model, snapshot, selected, live) {
     {
       activityMap: selected[0].input.activityMap,
       profile: snapshot.profile,
+      ...(snapshot.catalog
+        ? {
+            catalog: snapshot.catalog.map((o) => ({
+              subCategoryId: o.subCategoryId,
+              label: o.categoryName + '/' + o.subCategoryName,
+              isPrivate: o.isPrivate,
+              reportScope: o.reportScope,
+            })),
+          }
+        : {}),
       transactions: selected.map((e) => ({
         id: e.id,
         amount: e.input.amount,
@@ -73,10 +98,12 @@ async function executeBatch(model, snapshot, selected, live) {
         MAP_PURPOSE_INSTRUCTIONS +
         '\n' +
         CONNECTION_INSTRUCTIONS +
+        (snapshot.catalog ? '\n' + CATEGORY_INSTRUCTIONS : '') +
         '\nClassify each transaction independently using the shared profile and map. Sources belong only to their own transaction. Return exactly one result per id; never borrow account or transaction evidence from another row. Keep explanations concise; retain necessary clarification questions.',
       schema: schemaFor(
         selected[0].input.activityMap,
         selected.map((e) => e.id),
+        snapshot.catalog,
       ),
       name: 'diagnostic_purpose_batch',
       operation: 'purpose_batch_diagnostic',

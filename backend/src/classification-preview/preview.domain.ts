@@ -1,3 +1,8 @@
+import {
+  CategoryOption,
+  CategoryProposal,
+  validateCategory,
+} from './category-preview.domain';
 import type { ActivityMap } from './activity-map.domain';
 import { createHash } from 'node:crypto';
 export type Purpose = 'business' | 'private' | 'mixed' | 'clarify';
@@ -19,6 +24,7 @@ export interface PurposeConnection {
   decisiveInformation: string;
 }
 export interface PreviewDecision {
+  classification?: CategoryProposal;
   connection?: PurposeConnection;
   purpose: Purpose;
   reason: string;
@@ -31,6 +37,7 @@ export interface PreviewSource {
   text: string;
 }
 export interface PurposeInput {
+  catalog?: CategoryOption[];
   activityMap?: ActivityMap;
   sources: PreviewSource[];
   amount: number;
@@ -167,9 +174,10 @@ export function validatePurpose(
     typeof v !== 'object' ||
     Array.isArray(v) ||
     Object.keys(v).sort().join(',') !==
-      (requireConnection
-        ? 'connection,evidence,missingInformation,purpose,question,reason'
-        : 'evidence,missingInformation,purpose,question,reason') ||
+      (input.catalog ? 'classification,' : '') +
+        (requireConnection
+          ? 'connection,evidence,missingInformation,purpose,question,reason'
+          : 'evidence,missingInformation,purpose,question,reason') ||
     !['business', 'private', 'mixed', 'clarify'].includes(v.purpose) ||
     !text(v.reason, 1500) ||
     !Array.isArray(v.missingInformation) ||
@@ -221,12 +229,16 @@ export function validatePurpose(
     )
   )
     throw Error('PRIVATE_PURCHASE_EVIDENCE_REQUIRED');
+  const classification = input.catalog
+    ? validateCategory(v.classification, input.catalog, v.purpose)
+    : undefined;
   if (requireConnection)
     return {
       ...v,
+      ...(classification ? { classification } : {}),
       connection: validateConnection(v.connection, input.activityMap!),
     };
-  return v;
+  return classification ? { ...v, classification } : v;
 }
 function validateConnection(
   c: PurposeConnection | undefined,

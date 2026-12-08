@@ -280,4 +280,77 @@ describe('purpose preview shared model transport', () => {
       new PurposePreviewModel().decide(input, async () => {}),
     ).rejects.toThrow('INCOMPLETE');
   });
+  it('requests a strict catalog ID and resolves canonical category names without a second model call', async () => {
+    const catalog = [
+      {
+        subCategoryId: 11,
+        categoryId: 2,
+        categoryName: 'עסק',
+        subCategoryName: 'תוכנות',
+        isPrivate: false,
+        mappingStatus: 'ready' as const,
+        reportScope: 'pnl',
+      },
+    ];
+    const classification = {
+      status: 'selected',
+      subCategoryId: 11,
+      reason: 'תוכנה לעבודה',
+      question: null,
+      missingInformation: [],
+    };
+    const fetch = jest.fn(async (..._args: any[]) =>
+      response({ ...decision(), classification }),
+    );
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const result = await new PurposePreviewModel().decide(
+      { ...input, catalog },
+      async () => {},
+    );
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(result.classification?.categoryName).toBe('עסק');
+    expect(result.classification?.subCategoryId).toBe(11);
+    const body = JSON.parse(fetch.mock.calls[0][1].body);
+    expect(body.text.format.schema.required).toContain('classification');
+    expect(
+      body.text.format.schema.properties.classification.properties.subCategoryId
+        .anyOf[0].enum,
+    ).toEqual([11]);
+    expect(JSON.parse(body.input[1].content).catalog).toEqual([
+      {
+        subCategoryId: 11,
+        label: 'עסק/תוכנות',
+        isPrivate: false,
+        reportScope: 'pnl',
+      },
+    ]);
+  });
+  it('does not turn an unavailable or forged catalog ID into a fallback category', async () => {
+    const catalog = [
+      {
+        subCategoryId: 11,
+        categoryId: 2,
+        categoryName: 'עסק',
+        subCategoryName: 'תוכנות',
+        isPrivate: false,
+        mappingStatus: 'ready' as const,
+        reportScope: 'pnl',
+      },
+    ];
+    (createQuotaFetch as jest.Mock).mockReturnValue(async () =>
+      response({
+        ...decision(),
+        classification: {
+          status: 'selected',
+          subCategoryId: 999,
+          reason: 'תוכנה',
+          question: null,
+          missingInformation: [],
+        },
+      }),
+    );
+    await expect(
+      new PurposePreviewModel().decide({ ...input, catalog }, async () => {}),
+    ).rejects.toThrow('CATEGORY_PURPOSE_MISMATCH');
+  });
 });

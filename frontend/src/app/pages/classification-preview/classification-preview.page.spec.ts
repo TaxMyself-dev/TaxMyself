@@ -524,4 +524,57 @@ describe("read-only classification experiment", () => {
     expect(page.results()[7]).toBeUndefined();
     expect(page.errors()[7]).toBeTruthy();
   });
+  it("renders the canonical category proposal without changing the existing row classification", async () => {
+    await load();
+    const pending = page.run(page.data()!.rows[0]);
+    const result = answer();
+    Object.assign(result.decision, {
+      classification: {
+        status: "selected",
+        subCategoryId: 11,
+        categoryId: 2,
+        categoryName: "עסק",
+        subCategoryName: "תוכנות",
+        mappingStatus: "missing_mapping",
+        reportScope: "pnl",
+        reason: "תוכנה לעבודה",
+        question: null,
+        missingInformation: [],
+      },
+    });
+    http.expectOne((q) => q.method === "POST").flush(result);
+    await pending;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("עסק / תוכנות");
+    expect(fixture.nativeElement.textContent).toContain("חסר מיפוי חשבונאי");
+    expect(page.data()!.rows[0].currentCategory).toBeNull();
+  });
+  it("allows a category clarification while business purpose remains known and scopes the answer to this row", async () => {
+    await load();
+    const pending = page.run(page.data()!.rows[0]);
+    const result = answer();
+    Object.assign(result.decision, {
+      classification: {
+        status: "clarify",
+        subCategoryId: null,
+        reason: "סוג הרכישה חסר",
+        question: "מחשב או חלק לתיקון לקוח?",
+        missingInformation: ["סוג המוצר"],
+      },
+    });
+    http.expectOne((q) => q.method === "POST").flush(result);
+    await pending;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain(
+      "מחשב או חלק לתיקון לקוח?"
+    );
+    expect(page.results()[7].decision.purpose).toBe("business");
+    page.answers.controls["answer-7"].setValue("חלק לתיקון לקוח");
+    const retry = page.run(page.data()!.rows[0]);
+    const request = http.expectOne((q) => q.method === "POST");
+    expect(request.request.body.answer).toBe("חלק לתיקון לקוח");
+    expect(request.request.body.transactionId).toBe(7);
+    request.flush(answer());
+    await retry;
+  });
 });

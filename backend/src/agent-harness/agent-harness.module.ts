@@ -1,3 +1,4 @@
+import { PreviewCatalog } from '../classification-preview/preview-catalog';
 import { ClassificationPreviewController } from '../classification-preview/preview.controller';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { PurposePreviewModel } from '../classification-preview/preview.model';
@@ -54,7 +55,7 @@ import { AgentHarnessService } from './agent-harness.service';
     ProtectedPdfModule,
   ],
   controllers: [ClassificationPreviewController, AgentHarnessController, OnboardingController, AutoClassificationController, SetupController],
-  providers: [ClassificationPreviewService, PurposePreviewModel, AutoClassificationService, AutoClassificationModel,
+  providers: [PreviewCatalog, ClassificationPreviewService, PurposePreviewModel, AutoClassificationService, AutoClassificationModel,
     OnboardingService,
     UnderstandingPreviewService,
     OnboardingAiGuard,

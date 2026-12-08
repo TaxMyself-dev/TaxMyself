@@ -1,3 +1,5 @@
+import { PreviewCatalog } from './preview-catalog';
+import { CategoryOption } from './category-preview.domain';
 import { ActivityMap, validateActivityMap } from './activity-map.domain';
 import {
   BadRequestException,
@@ -51,6 +53,7 @@ export interface PreviewSnapshot {
   profile: PreviewSource[];
   missingProfile: string[];
   rows: PreviewRow[];
+  catalog: CategoryOption[];
   readOnly: true;
 }
 @Injectable()
@@ -72,6 +75,7 @@ export class ClassificationPreviewService {
     private readonly db: DataSource,
     private readonly domain: AgentDomainService,
     private readonly model: PurposePreviewModel,
+    private readonly catalogs: PreviewCatalog,
   ) {}
   async read(
     user: AgentHarnessUser,
@@ -125,6 +129,11 @@ export class ClassificationPreviewService {
       throw new BadRequestException(
         'הפרופיל ארוך מדי לניסוי; יש למקד את המידע',
       );
+    const catalog = await this.catalogs.read(user.firebaseId, businessNumber);
+    if (catalog.length > 250 || JSON.stringify(catalog).length > 35000)
+      throw new BadRequestException(
+        'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
+      );
     const rows = await this.db.query(
       `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ORDER BY c.transactionDate DESC,c.id DESC LIMIT 20`,
       [user.firebaseId, businessNumber],
@@ -158,6 +167,7 @@ export class ClassificationPreviewService {
         snapshotId: previewHash({
           owner: user.firebaseId,
           businessNumber,
+          catalog,
           profile,
           version: stored?.version || 0,
           row,
@@ -168,6 +178,7 @@ export class ClassificationPreviewService {
     return {
       businessNumber,
       businessName: business.businessName || businessNumber,
+      catalog,
       profileVersion: stored?.version || 0,
       profileSnapshotId: previewHash({
         owner: user.firebaseId,
@@ -461,6 +472,7 @@ export class ClassificationPreviewService {
     ];
     if (body.answer) sources.push({ id: 'answer', text: body.answer.trim() });
     const input: PurposeInput = {
+      catalog: snapshot.catalog,
       sources,
       amount: row.amount,
       currency: row.currency,
@@ -469,7 +481,7 @@ export class ClassificationPreviewService {
       const now = await fresh();
       if (now.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId)
         throw new ConflictException(
-          'הפרופיל, השיוך או התנועה השתנו בזמן הבדיקה. יש לרענן',
+          'הפרופיל, הקטלוג, השיוך או התנועה השתנו בזמן הבדיקה. יש לרענן',
         );
     };
     let decision: PreviewDecision;
