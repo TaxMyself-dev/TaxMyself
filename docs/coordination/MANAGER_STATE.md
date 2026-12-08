@@ -802,3 +802,7 @@ hash-verified backup; an empty root folder remains locked by Windows, with no
 forced deletion/process termination. Branch/commits retained. Task record:
 docs/tasks/active/document-email-cloud-tasks.md.
 Personal current-main verification and explicit push approval remain required.
+
+## Onboarding live progress and demo reset — local integration 2026-12-08
+Explicit local-only approval: main78a67d06 merged feature7866e69d as83ab1302 without conflicts. Integrated source passed15 backend suites/185 tests and Nest build,67 onboarding UI tests,17 dashboard/cashflow consumer tests and Angular production build (310411ms). Existing style/CommonJS/3.33MB initial warnings remain. Main effective local defaults4200/3000/API localhost:3000 verified before merge. Task details and exact commands: docs/tasks/active/onboarding-live-progress-reset.md.
+No push/deploy/DB/model/schema operations. Feature worktree C:/Users/user/Keepintax/TaxMyself-onboarding-setup is clean and fully merged but retained because its Nest watch/backend and frontend development servers remain active; no forced cleanup/process termination. Branch/commits preserved. Personal current-main test and explicit push approval still required before any main push.
