@@ -1,5 +1,9 @@
 ## Purpose
 
+Automatic inbox scans count missing-owner NotFoundException failures in
+businessErrors without repeating the exact "User not found for firebaseId"
+warning every minute. All other business errors retain their warning logs.
+
 The shared document worker can also select provider `openai`, implemented by
 `OpenAiDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
 providers use existing scoped preparation and purpose-specific completion.
