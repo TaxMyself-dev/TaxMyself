@@ -13,6 +13,17 @@ import { DocumentImportSource } from '../document-import/enums/document-import.e
 import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
 @Injectable()
 export class EmailIntakeStorage {
+  // Only active operations; the existing SQL lease remains authoritative across instances.
+  private readonly contentIntakes = new Map<string, Promise<void>>();
+  private async serializeContent<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.contentIntakes.get(key);
+    let release: () => void;
+    const current = new Promise<void>(resolve => { release = resolve; });
+    this.contentIntakes.set(key, current);
+    if (previous) await previous;
+    try { return await operation(); }
+    finally { release!(); if (this.contentIntakes.get(key) === current) this.contentIntakes.delete(key); }
+  }
   constructor(
     readonly store: EmailIntakeStore,
     @InjectRepository(Business) readonly businesses: Repository<Business>,
@@ -46,6 +57,7 @@ export class EmailIntakeStorage {
     if (bytes.length > 10 * 1024 * 1024)
       throw new AttachmentRejectedError('ATTACHMENT_TOO_LARGE');
     const hash = createHash('sha256').update(bytes).digest('hex');
+    return this.serializeContent(JSON.stringify([run.firebase_id, run.business_number, hash]), async () => {
     const existing = await this.imports.findOneBy({
       firebaseId: run.firebase_id,
       businessNumber: run.business_number,
@@ -187,5 +199,6 @@ export class EmailIntakeStorage {
       if (error && typeof error === 'object') error.intakeWorkId = work.id;
       throw error;
     }
+    });
   }
 }

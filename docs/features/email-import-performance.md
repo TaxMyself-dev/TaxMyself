@@ -57,3 +57,11 @@ of waiting for the slowest sibling. A step stops new admission after 30 seconds
 or memory pressure; already-started work settles before releasing the lease.
 Unexpected failures stop further admission. Selected but unstarted items remain
 durable and untouched. Link waves remain at most 2, with one active browser.
+
+## Identical content under parallel downloads
+
+The 8-slot diagnostic exposed a transient storage claim collision for identical
+content. Active intake is now serialized per owner/final-business/content hash
+inside the process. A sibling reuses the completed import instead of downloading
+again after a one-minute retry. Entries are released on success/failure; the
+existing database lease/recovery remains authoritative across processes.
