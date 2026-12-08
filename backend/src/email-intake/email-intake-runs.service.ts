@@ -269,7 +269,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         await this.integrations.markSyncRunning(integration.id);
       const canAdmit = () => !leaseError && Date.now() < admissionDeadline && hasEmailMemoryHeadroom()
         && (concurrency === 1 || Date.now() >= this.providerLimitedUntil);
+      let metadataFailureStage = 'load_message';
       const processMessage = async (item: EmailItem) => {
+        metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
         progressed = true;
         try {
@@ -386,6 +388,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
             if (!current) throw new Error('Run lease changed');
             if (current.scan_state === 'DONE') return;
+            metadataFailureStage = 'list_messages';
             const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration,run.query_text,current.page_token || undefined));
             if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
             await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
@@ -404,7 +407,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           {name:'attachment',slots:fileSlots,next:started=>nextPart('attachment',started),process:processPart},
           {name:'link',slots:linkSlots,next:started=>nextPart('link',started),process:processPart},
         ],canAdmit);
-        if (laneStats.errors.length) { stage = 'lane_' + laneStats.errors[0].lane; throw laneStats.errors[0].error; }
+        if (laneStats.errors.length) { stage = laneStats.errors[0].lane === 'metadata' ? metadataFailureStage : 'lane_' + laneStats.errors[0].lane; throw laneStats.errors[0].error; }
       } else {
         // A low configured cap or provider backoff retains the serial fallback.
         const messageBatch = await this.store.items(run.id,'message',16);
