@@ -1,3 +1,4 @@
+import { drainEmailLanes } from './email-pull-lanes';
 import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
 import { AttachmentRejectedError } from './attachment-rejected.error';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
@@ -239,9 +240,20 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
     const token = await this.store.leaseRun(run.id);
     if (!token) return false;
+    let leaseError: unknown;
+    let renewal: Promise<void> | undefined;
+    const heartbeat = setInterval(() => {
+      if (renewal || leaseError) return;
+      renewal = this.store.query('UPDATE email_import_runs SET lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)',[run.id,token])
+        .then(result => { if (result?.affectedRows !== 1) throw new Error('Run lease renewal lost'); })
+        .catch(error => { leaseError = error; })
+        .finally(() => { renewal = undefined; });
+    },30_000);
+    heartbeat.unref();
     let progressed = false;
     let stage = 'load_integration';
     const metrics = new EmailPullMetrics();
+    let laneStats: Awaited<ReturnType<typeof drainEmailLanes>> | undefined;
     const admissionDeadline = Date.now() + 30_000;
     const concurrency = Date.now() < this.providerLimitedUntil ? 1 : emailScanConcurrency();
     try {
@@ -255,11 +267,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         });
       if (integration.lastSyncStatus === 'ERROR')
         await this.integrations.markSyncRunning(integration.id);
-      // Bounded waves: MIME discovery first, then ordinary attachments. Slow
-      // links run only after discovery is done and no ordinary item is due.
-      stage = 'load_message';
-      const messageBatch = await this.store.items(run.id, 'message', 16);
-      const messageResults = await settleEmailPool(messageBatch, concurrency, async item => {
+      const canAdmit = () => !leaseError && Date.now() < admissionDeadline && hasEmailMemoryHeadroom()
+        && (concurrency === 1 || Date.now() >= this.providerLimitedUntil);
+      const processMessage = async (item: EmailItem) => {
         if (!hasEmailMemoryHeadroom()) return;
         progressed = true;
         try {
@@ -276,19 +286,12 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           )
             throw error;
           if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
-          this.logFailure(run, stage, error, item);
+          this.logFailure(run, 'load_message', error, item);
           await this.store.retryItem(run, token, item, 'MESSAGE_RETRY');
         }
-      }, () => Date.now() < admissionDeadline && hasEmailMemoryHeadroom());
-      // Wait for all sibling operations before releasing the shared run lease.
-      const messageFailure = messageResults.find(result => result.status === 'rejected');
-      if (messageFailure?.status === 'rejected') throw messageFailure.reason;
-      stage = 'download_attachment';
-            const ordinary = (await this.store.items(run.id, 'part', 20, 'attachment'))
-        .filter(item => !item.part_path.startsWith('link:'));
-      const selected = ordinary.length ? ordinary : messageBatch.length === 0 && run.scan_state === 'DONE'
-        ? await this.store.items(run.id, 'part', 2, 'link') : [];
-      const partResults = await settleEmailPool(selected, concurrency, async (item) => {
+
+      };
+      const processPart = async (item: EmailItem) => {
           if (!hasEmailMemoryHeadroom()) return;
           if(item.part_path.startsWith('link:')){
             return this.store.withLinkLock(item.id,async()=>{
@@ -359,9 +362,63 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               error?.intakeWorkId,
             );
           }
-        }, () => Date.now() < admissionDeadline && hasEmailMemoryHeadroom());
-      const partFailure = partResults.find(result => result.status === 'rejected');
-      if (partFailure?.status === 'rejected') throw partFailure.reason;
+
+      };
+      if (concurrency >= 3) {
+        stage = 'scan_lanes';
+        const initialMessages = await this.store.items(run.id, 'message', 1);
+        const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
+        const initialFiles = await this.store.items(run.id, 'part', 1, 'attachment');
+        const initialLinks = await this.store.items(run.id, 'part', 1, 'link');
+        const hasFiles = needsMetadata || initialFiles.some(item => !item.part_path.startsWith('link:'));
+        const hasLinks = needsMetadata || initialLinks.some(item => item.part_path.startsWith('link:'));
+        const metadataSlots = needsMetadata ? (concurrency >= 5 ? 2 : 1) : 0;
+        const linkSlots = hasLinks ? (hasFiles ? 1 : Math.min(2, concurrency - metadataSlots)) : 0;
+        const fileSlots = hasFiles ? concurrency - metadataSlots - linkSlots : 0;
+        let pageInFlight: Promise<void> | undefined;
+        const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
+          while (canAdmit()) {
+            const items = await this.store.items(run.id, 'message', 20);
+            const item = items.find(item => !started.has(item.id));
+            if (item) return item;
+            if (items.length) return;
+            if (!pageInFlight) { const pendingPage = (async () => {
+            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (!current) throw new Error('Run lease changed');
+            if (current.scan_state === 'DONE') return;
+            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration,run.query_text,current.page_token || undefined));
+            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
+            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
+            })(); pageInFlight = pendingPage;
+              try { await pendingPage; } finally { if (pageInFlight === pendingPage) pageInFlight = undefined; }
+            } else await pageInFlight;
+            const [fresh] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (fresh?.scan_state === 'DONE' && !(await this.store.items(run.id,'message',1)).length) return;
+          }
+        };
+        const nextPart = async (lane: 'attachment' | 'link', started: ReadonlySet<string>) =>
+          (await this.store.items(run.id,'part',20,lane)).find(item =>
+            !started.has(item.id) && item.part_path.startsWith('link:') === (lane === 'link'));
+        laneStats = await drainEmailLanes([
+          {name:'metadata',slots:metadataSlots,producer:true,next:nextMessage,process:processMessage},
+          {name:'attachment',slots:fileSlots,next:started=>nextPart('attachment',started),process:processPart},
+          {name:'link',slots:linkSlots,next:started=>nextPart('link',started),process:processPart},
+        ],canAdmit);
+        if (laneStats.errors.length) { stage = 'lane_' + laneStats.errors[0].lane; throw laneStats.errors[0].error; }
+      } else {
+        // A low configured cap or provider backoff retains the serial fallback.
+        const messageBatch = await this.store.items(run.id,'message',16);
+        const messages = await settleEmailPool(messageBatch,concurrency,processMessage,canAdmit);
+        const messageFailure = messages.find(result=>result.status==='rejected');
+        if (messageFailure?.status==='rejected') throw messageFailure.reason;
+        const ordinary = (await this.store.items(run.id,'part',20,'attachment')).filter(item=>!item.part_path.startsWith('link:'));
+        const selected = ordinary.length ? ordinary : messageBatch.length===0 && run.scan_state==='DONE'
+          ? await this.store.items(run.id,'part',2,'link') : [];
+        const parts = await settleEmailPool(selected,concurrency,processPart,canAdmit);
+        const partFailure = parts.find(result=>result.status==='rejected');
+        if (partFailure?.status==='rejected') throw partFailure.reason;
+      }
+      if (leaseError) throw leaseError;
       const summary = await metrics.measure('summarize_sources', () => this.store.summary(run));
       const current = (
         await this.store.query(
@@ -370,7 +427,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         )
       )[0];
       if (!current) throw new Error('Run lease changed');
-      if (!(summary.messages.DISCOVERED || 0) && current.scan_state !== 'DONE') {
+      if (concurrency < 3 && canAdmit() && !(summary.messages.DISCOVERED || 0) && current.scan_state !== 'DONE') {
         stage = 'list_messages';
         const page = await metrics.measure('list_messages', () => this.reader.durablePage(
           integration,
@@ -383,7 +440,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         progressed = true;
       }
       stage = 'refresh_run';
-      const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run));
+      const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run, token));
       stage = 'finalize_sync';
       if (status.pull === 'COMPLETE' && run.sync_type !== 'MANUAL') {
         let cursor = new Date(run.started_at);
@@ -477,7 +534,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       }
       return false;
     } finally {
-      this.logger.log(JSON.stringify({ event: 'email.pull.step', runId: run.id, concurrency, progressed, ...metrics.snapshot() }));
+      clearInterval(heartbeat);
+      if (renewal) await renewal;
+      this.logger.log(JSON.stringify({ event: 'email.pull.step', runId: run.id, concurrency, progressed, lanes: laneStats && { admitted: laneStats.admitted, counts: laneStats.counts, peakActive: laneStats.peakActive }, ...metrics.snapshot() }));
       await this.store.query(
         'UPDATE email_import_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?',
         [run.id, token],

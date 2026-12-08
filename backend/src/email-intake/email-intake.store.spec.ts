@@ -286,7 +286,7 @@ describe('published archive remains stable during retry',()=>{
   const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:{affectedRows:1});const store=new EmailIntakeStore({query} as any);
   jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:36},attachments:{BLOCKED:7},documents:{READY:1,WORK_BLOCKED:3}} as any);await store.refreshRun({id:'run'} as any);
   const [sql,p]=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
-  expect(p.slice(1)).toEqual(['COMPLETE','RUNNING','COMPLETE','COMPLETE','RUNNING','run']);expect(sql).toContain('COALESCE(processing_finished_at');expect(sql).toContain(',processing_finished_at) WHERE');
+  expect(p.slice(1,7)).toEqual(['COMPLETE','RUNNING','COMPLETE','COMPLETE','RUNNING','run']);expect(sql).toContain('COALESCE(processing_finished_at');expect(sql).toContain(',processing_finished_at) WHERE');
  });
 });
 

@@ -65,3 +65,27 @@ content. Active intake is now serialized per owner/final-business/content hash
 inside the process. A sibling reuses the completed import instead of downloading
 again after a one-minute retry. Entries are released on success/failure; the
 existing database lease/recovery remains authoritative across processes.
+
+## Concurrent durable lanes
+
+At a cap of 3 or more, one metadata producer, ordinary attachment consumers and
+one linked-document consumer share the same run lease and bounded admission
+window. Total slots never exceed EMAIL_SCAN_CONCURRENCY. While metadata may
+produce more work, idle consumers wait for notifications; no task is detached.
+Source IDs admitted in a step are tracked to reject stale SELECT snapshots.
+A step admits at most 100 sources and stops new work after 30 seconds, memory
+pressure or a failure. Already-started operations settle before lease release.
+When no metadata/attachments remain, up to 2 links run, still one active browser.
+Caps 1–2 and provider backoff retain a serial fallback. Final completion still
+requires all sources, including links; no publication/completion rule changes.
+
+Scanner completion is atomically fenced against live unowned scanner leases and
+remaining durable sources. Status/downstream refreshes cannot publish a stale
+COMPLETE or stamp terminal timestamps while a reserved link attempt is active.
+The drained scanner supplies its own token; the committed pull state is returned.
+No schema or paid-replay policy change is required.
+
+The scanner renews its own unexpired run lease every 30 seconds while admitted
+work is active. Renewal never revives a lost/expired token. Failure stops new
+admission; existing operations drain, then the run retains recovery state. The
+heartbeat is cleared and any outstanding renewal settles before lease release.

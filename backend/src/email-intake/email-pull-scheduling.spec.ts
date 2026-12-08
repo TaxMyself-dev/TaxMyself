@@ -25,36 +25,38 @@ describe('ordinary-first bounded email pull',()=>{
     return {run,rows,events,store,reader,links,worker,peak:()=>peak};
   }
   function part(id:string,path:string){return {id,message_id:'m',part_path:path,state:'DISCOVERED'};}
-  it('retains a slow link until ordinary attachments finish, without falsely completing',async()=>{
-    const t=setup();t.rows.push(part('l','link:abc'),part('a','root.0'));
-    await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(1);expect(t.links.download).not.toHaveBeenCalled();expect(t.rows[0].state).toBe('DISCOVERED');
-    await t.worker.step(t.run);expect(t.links.download).toHaveBeenCalledTimes(1);expect(t.rows.every(r=>r.state==='IMPORTED')).toBe(true);
+  it('ordinary files progress while a link is slow, and the lease waits for both',async()=>{
+    const t=setup();t.rows.push(part('l','link:abc'),part('a','root.0'));let finish:any;
+    t.links.download.mockImplementation(()=>new Promise(resolve=>finish=()=>resolve({bytes:Buffer.from('pdf'),metrics:{},ms:0})));
+    const work=t.worker.step(t.run);for(let i=0;i<100&&!t.reader.durableDownload.mock.calls.length;i++)await Promise.resolve();
+    await new Promise(resolve=>setImmediate(resolve));expect(t.rows.find(r=>r.id==='a').state).toBe('IMPORTED');expect(finish).toBeDefined();expect(t.events).not.toContain('release');
+    finish();await work;expect(t.rows.every(r=>r.state==='IMPORTED')).toBe(true);
   });
-  it('continues discovery across pages even when links remain pending',async()=>{
+  it('continues discovery across pages while links remain pending',async()=>{
     const t=setup();t.run.scan_state='PAGING';t.rows.push(part('l','link:abc'));
-    await t.worker.step(t.run);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);expect(t.links.download).not.toHaveBeenCalled();
-    await t.worker.step(t.run);expect(t.links.download).toHaveBeenCalledTimes(1);
+    await t.worker.step(t.run);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);expect(t.links.download).toHaveBeenCalledTimes(1);
   });
-  it.each([2,4,8])('bounds concurrent downloads to %i and leaves excess items durable',async limit=>{
-    process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<36;i++)t.rows.push(part(String(i),'root.'+i));
-    await t.worker.step(t.run);expect(t.peak()).toBe(limit);expect(t.rows.filter(r=>r.state==='DISCOVERED')).toHaveLength(16);
+  it.each([[2,20],[4,100],[8,100]])('bounds concurrent downloads to %i and preserves admission overflow',async(limit,budget)=>{
+    process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<136;i++)t.rows.push(part(String(i),'root.'+i));
+    await t.worker.step(t.run);expect(t.peak()).toBe(limit);expect(t.rows.filter(r=>r.state==='DISCOVERED')).toHaveLength(136-budget);
   });
-  it('waits for sibling MIME reads before releasing the lease after an auth failure',async()=>{
-    const t=setup();t.rows.push(part('a','@message'),{...part('b','@message'),message_id:'n'});
-    let finish:any;t.reader.durableParts.mockImplementation((_i,id)=>id==='m'?Promise.reject(new EmailProviderError('AUTH')):new Promise(resolve=>finish=()=>{t.events.push('sibling-finished');resolve([]);}));
-    const work=t.worker.step(t.run);for(let i=0;i<20&&!finish;i++)await Promise.resolve();expect(finish).toBeDefined();expect(t.events).not.toContain('release');
-    finish();await work;expect(t.events.indexOf('release')).toBeGreaterThan(t.events.indexOf('sibling-finished'));
+  it('waits for an active file before releasing the lease after a metadata auth failure',async()=>{
+    const t=setup();t.rows.push(part('m','@message'),part('a','root.0'));let fail:any,finish:any;
+    t.reader.durableParts.mockImplementation(()=>new Promise((_r,reject)=>fail=reject));
+    t.reader.durableDownload.mockImplementation(()=>new Promise(resolve=>finish=()=>{t.events.push('sibling-finished');resolve(Buffer.from('pdf'));}));
+    const work=t.worker.step(t.run);for(let i=0;i<100&&(!fail||!finish);i++)await Promise.resolve();expect(fail).toBeDefined();expect(finish).toBeDefined();
+    fail(new EmailProviderError('AUTH'));await Promise.resolve();expect(t.events).not.toContain('release');finish();await work;expect(t.events.indexOf('release')).toBeGreaterThan(t.events.indexOf('sibling-finished'));
   });
   it('temporarily reduces admission after rate limiting and recovers without resetting items',async()=>{
     const t=setup();let now=0;jest.spyOn(Date,'now').mockImplementation(()=>now);
     for(let i=0;i<4;i++)t.rows.push(part('limited'+i,'root.'+i));
     t.reader.durableDownload.mockRejectedValue(new EmailProviderError('RATE_LIMIT'));
-    await t.worker.step(t.run);expect(t.rows.every(r=>r.state==='RETRY')).toBe(true);
+    await t.worker.step(t.run);const retries=t.rows.filter(r=>r.state==='RETRY').length;expect(retries).toBeGreaterThan(0);expect(t.rows.every(r=>['RETRY','DISCOVERED'].includes(r.state))).toBe(true);
     let active=0,peak=0;t.reader.durableDownload.mockImplementation(async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setImmediate(resolve));active--;return Buffer.from('pdf');});
     for(let i=0;i<4;i++)t.rows.push(part('next'+i,'root.'+(i+4)));
     await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(8);expect(peak).toBe(1);peak=0;
     now=61000;for(let i=0;i<4;i++)t.rows.push(part('recovered'+i,'root.'+(i+8)));await t.worker.step(t.run);expect(t.reader.durableDownload).toHaveBeenCalledTimes(12);expect(peak).toBe(4);
-    expect(t.rows.filter(r=>r.state==='RETRY')).toHaveLength(4);
+    expect(t.rows.filter(r=>r.state==='RETRY')).toHaveLength(retries);
   });
   it('fills a free slot while another item is slow, then drains before returning',async()=>{
     let slow:any;const starts:number[]=[];const ends:number[]=[];

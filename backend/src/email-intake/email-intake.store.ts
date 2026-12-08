@@ -616,7 +616,7 @@ export class EmailIntakeStore implements OnModuleInit {
       ),
     };
   }
-  async refreshRun(run: EmailRun) {
+  async refreshRun(run: EmailRun, scannerToken?: string) {
     const summary = await this.summary(run);
     const pending =
       (summary.messages.DISCOVERED || 0) +
@@ -661,9 +661,12 @@ export class EmailIntakeStore implements OnModuleInit {
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=?",
-      [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id],
+      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY'))))",
+      [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id,pull,pull,pull,scannerToken || null,run.id],
     );
-    return { pull, summary };
+    // Polling/downstream refreshes cannot finalize a live scanner lease. Return
+    // the committed state, rather than a possibly stale multi-query summary.
+    const saved = await this.query('SELECT pull_state FROM email_import_runs WHERE id=?',[run.id]);
+    return { pull: saved?.[0]?.pull_state || pull, summary };
   }
 }

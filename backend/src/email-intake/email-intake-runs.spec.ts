@@ -302,3 +302,13 @@ it('reports no progress without a run lease and performs no source reads',async(
  const t=simulation();t.store.leaseRun=async()=>null;
  expect(await t.create().step(t.run)).toBe(false);expect(t.reader.durablePage).not.toHaveBeenCalled();expect(t.storage.accept).not.toHaveBeenCalled();
 });
+
+it('serializes pagination with two metadata slots and retains each source once at cap eight',async()=>{
+ const previous=process.env.EMAIL_SCAN_CONCURRENCY;process.env.EMAIL_SCAN_CONCURRENCY='8';
+ try{const t=simulation(),original=t.reader.durablePage.getMockImplementation();let listing=0,maxListing=0,metadata=0,maxMetadata=0;
+ t.reader.durablePage.mockImplementation(async(...args)=>{listing++;maxListing=Math.max(maxListing,listing);await new Promise(resolve=>setImmediate(resolve));try{return await original(...args);}finally{listing--;}});
+ const parts=t.reader.durableParts;t.reader.durableParts=async(...args)=>{metadata++;maxMetadata=Math.max(maxMetadata,metadata);await new Promise(resolve=>setImmediate(resolve));try{return await parts(...args);}finally{metadata--;}};
+ const worker=t.create();for(let i=0;i<100&&t.run.pull_state!=='COMPLETE';i++)await worker.step(t.run);
+ expect(t.run.pull_state).toBe('COMPLETE');expect(t.reader.durablePage).toHaveBeenCalledTimes(3);expect(maxListing).toBe(1);expect(maxMetadata).toBe(2);expect(t.rows.filter(r=>r.part_path!=='@message')).toHaveLength(300);expect(t.hashes.size).toBe(250);
+ }finally{if(previous===undefined)delete process.env.EMAIL_SCAN_CONCURRENCY;else process.env.EMAIL_SCAN_CONCURRENCY=previous;}
+});
