@@ -1,6 +1,6 @@
 # Fresh hosted checkout on each explicit payment request
 
-- Status: INTEGRATION
+- Status: READY_TO_PUSH
 - Owner: Codex, single-agent task
 - Branch/worktree: `codex/clean-hosted-checkout`, `.test-tmp/clean-hosted-checkout`
 - Git base: `ac9e0eb952ec0047386777498958cd6bdbea58f4`
@@ -136,3 +136,21 @@ superseded by the newly approved policy and must not be shipped independently.
   Existing referral accounts are not silently backfilled; the operator must
   explicitly assign REFERRAL where appropriate before customer verification.
   See docs/operations/cardcom-qa.md for release order and local manual checks.
+- Final integrated Nest build passed (exit 0). Main was fast-forwarded to
+  d16b0084c after confirming ports again; source/schema cleanup is present in
+  the user's checkout. User reiterated: apply schema only in dev, provide
+  production SQL for their own execution, and push all reviewed local code.
+- Development schema applied to keepintax-dev only: backed up all non-null URL
+  values (0 rows) under ignored .test-tmp/billing-hosted-url-backups, then dropped
+  billing_attempt.hosted_payment_url. Post-DDL information_schema count is 0.
+  Correlation column was checked and retained; billing_catalog already existed
+  with PUBLIC/REFERRAL values. No production connection or mutation occurred.
+- The existing main dev watcher had emitted new files but kept its old server
+  process. Verified its exact main backend process tree, stopped only that tree
+  and restarted the ordinary start-watch script with hidden local logs before
+  schema cleanup. New startup has synchronize disabled and uses port 3000.
+- Production operator SQL is in backend/scripts/subscription-billing-catalog.sql
+  (before starting the new backend) and
+  backend/scripts/migrations/2026-12-08_drop-hosted-payment-url.sql (after old
+  backend versions stop, following backup). Both are guarded/idempotent and
+  mirrored in cutover.sql; do not replay the full historical cutover.
