@@ -42,6 +42,16 @@
         @if (!activeSources().length) {<div class="notice">אמצעי התשלום יופיעו כאן אחרי אימות החיבור, לפני משיכת התנועות. אפשר ליצור חשבונות כבר עכשיו.</div>}
         <p class="muted">לא נסיק מהשם של החשבון אם הוא עסקי או פרטי. אתה מגדיר את אופי הפעילות. חשבון משולב דורש הבחנה לפי ההקשר של כל הוצאה.</p>
         <div class="choices"><app-p-button buttonText="איסוף וסיווג התנועות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || processing() || !canEnable() || !data.businessUnderstood" (onButtonClicked)="collectAndClassify()"/></div>
+        @if (classificationRequested() || processing()) {
+          <div class="notice classification-status" role="status" aria-live="polite">
+            @if (processing() || collection.active() || !results() || results()?.pending) {
+              <p>האיסוף והסיווג בתהליך. זה עשוי לקחת כדקה–שתיים; אפשר להמשיך לחיבור המייל בינתיים.</p>
+            } @else {
+              <p>בדיקת התנועות הסתיימה. נמצאו {{results().rows.length}} הוצאות עסקיות להצגה. שאלות או תקלות שנותרו מופיעות באזור הסוכן בהגדרות.</p>
+            }
+            <app-p-button buttonText="הצגת ההוצאות שנמצאו" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="move(3)"/>
+          </div>
+        }
         <p class="muted">לאחר חיבור מאומת, היכרות מאושרת ושיוך האמצעים, נאסוף ונסווג את התנועות. מקרים לא ברורים יופיעו באזור הסוכן בהגדרות.</p>
       }
       @case (2) {

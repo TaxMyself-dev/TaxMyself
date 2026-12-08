@@ -120,6 +120,11 @@ describe("owner setup actual modal composition", () => {
     component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('החשבונות במערכת');expect(modal.textContent).not.toContain('תיבות מייל');
+    component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');
+    component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
     component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;

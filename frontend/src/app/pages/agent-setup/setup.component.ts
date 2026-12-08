@@ -285,6 +285,7 @@ export class SetupComponent implements OnDestroy {
   readonly understandingBusy = signal(false);
   readonly understandingDialog = signal(false);
   readonly results = signal<any>(null);
+  readonly classificationRequested = signal(false);
   readonly processing = signal(false);
   private bankCollectionStarted = false;
   private awaitingBankReturn = false;
@@ -478,6 +479,7 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
+      this.classificationRequested.set(true);
       if (!this.bankCollectionStarted) {
         this.bankCollectionStarted = true;
         await this.collection.start(owner, !!s.syntheticConnections, true);
@@ -633,6 +635,7 @@ export class SetupComponent implements OnDestroy {
     if (this.owner) this.clearReturn();
     this.owner = owner;
     this.results.set(null);
+    this.classificationRequested.set(false);
     this.processing.set(false);
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
