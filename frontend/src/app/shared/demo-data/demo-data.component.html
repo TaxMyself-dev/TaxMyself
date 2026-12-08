@@ -104,10 +104,57 @@
               />
             }
 
-            @if (profile.supportsBillingQaScenario) {
+          </div>
+          @if (profile.supportsBillingQaScenario) {
+            <section class="billing-qa">
               <p class="billing-qa-note">
                 לבדיקת חסימת חיוב יש להיכנס ישירות עם פרטי הדמו, ולא דרך התחזות מנהל.
               </p>
+              @if (profile.canResetBillingQaTrial) {
+                <div class="billing-qa-row">
+                  <app-p-button buttonText="חזרה לניסיון פעיל" [buttonColor]="buttonColor.WHITE_BORDER"
+                    [buttonSize]="buttonSize.SMALL" [disabled]="!profile.exists || isBusy(profile.id)"
+                    (onButtonClicked)="onApplyBillingScenario(profile, 'RESET_TRIAL')" />
+                </div>
+              }
+              <div class="billing-qa-group">
+                <h4>בדיקה מול CardCom</h4>
+                <div class="billing-qa-row">
+                  <app-input-select [parentForm]="checkoutForm" controlName="catalog" labelText="סוג לקוח"
+                    [items]="catalogOptions" [filter]="false" [showClear]="false" />
+                  <app-input-select [parentForm]="checkoutForm" controlName="outcome" labelText="תרחיש לבדיקה"
+                    [items]="outcomeOptions" [filter]="false" [showClear]="false" />
+                  <app-p-button buttonText="הכן בדיקה" [buttonSize]="buttonSize.SMALL"
+                    [disabled]="isBusy(profile.id) || profile.cardcomQaUnavailableReason !== null"
+                    (onButtonClicked)="prepareCheckout(profile)" />
+                </div>
+                @if (profile.cardcomQaUnavailableReason !== null) {
+                  <p class="billing-qa-note" role="status">{{ profile.cardcomQaUnavailableReason || 'יש לעדכן ולהפעיל מחדש את הבקאנד כדי לטעון את הגדרות הבדיקה.' }}</p>
+                }
+                @if (preparedCheckout(); as prepared) {
+                  @if (prepared.checkoutPlan; as plan) {
+                    <div class="billing-qa-result" role="status">
+                      @if (plan.amountAgorot != null) {
+                        <strong>הבדיקה הוכנה · {{ plan.name }} · {{ plan.amountAgorot / 100 | currency:'ILS' }} כולל מע״מ</strong>
+                      } @else {
+                        <strong>הבדיקה הוכנה · מחירי התוכניות הרגילים</strong>
+                      }
+                      <p>היכנסו ישירות כמשתמש הדמו. בדף הבית תופיע ההודעה „תקופת הניסיון הסתיימה”. לחצו על „בחירת תוכנית”.
+                        @if (plan.amountAgorot != null) { בחרו {{ plan.name }}. }
+                        @else { בחרו תוכנית מהקטלוג; התשלום יהיה לפי המחיר המוצג שלה. }
+                      </p>
+                      @if (prepared.state.endsWith('_ABANDON')) {
+                        <p>פתחו את עמוד CardCom וסגרו אותו לפני השליחה. חזרו לאפליקציה ובדקו את מצב הניסיון.</p>
+                      } @else {
+                        <p>השלימו את העסקה בעמוד CardCom באמצעות כרטיס הבדיקה של הספק.</p>
+                      }
+                    </div>
+                  }
+                }
+              </div>
+              <div class="billing-qa-group">
+                <h4>הדמיית חידוש וחוב</h4>
+                <div class="billing-qa-row">
               <app-p-button
                 [buttonText]="'מצב פעיל באיחור'"
                 [buttonColor]="buttonColor.WHITE_BORDER"
@@ -125,15 +172,17 @@
                 (onButtonClicked)="onApplyBillingScenario(profile, 'PAST_DUE')"
               />
               <app-p-button
-                [buttonText]="'מצב חיוב שנדחה'"
+                [buttonText]="'חידוש שנדחה'"
                 [buttonColor]="buttonColor.BLACK"
                 [buttonSize]="buttonSize.SMALL"
                 [disabled]="isBusy(profile.id)"
                 [isLoading]="isBusy(profile.id)"
                 (onButtonClicked)="onApplyBillingScenario(profile, 'DECLINED')"
               />
-            }
-          </div>
+                </div>
+              </div>
+            </section>
+          }
         </li>
       }
     </ul>

@@ -36,6 +36,7 @@ import { OpenBankingEnrollmentService } from './open-banking-enrollment.service'
 import { CancelSubscriptionDto } from '../dtos/cancel-subscription.dto';
 import { PlanChangeSnapshot } from '../domain/billing-plan-change';
 import { isPlanInCatalog } from '../domain/plan-catalog';
+import { assertCardcomQaCustomer, isBillingQaDevelopment } from '../domain/cardcom-qa-sandbox';
 import {
   BillingAttemptStatus,
   BillingChargeMode,
@@ -48,6 +49,7 @@ import { renewalPeriodStart } from '../domain/billing-renewal-policy';
 import { BillingPayerProfileService } from './billing-payer-profile.service';
 import { applyZeroPricePeriod } from '../domain/zero-price-period';
 import { billingDate, nextBillingInstant, nextBillingPeriod } from '../domain/billing-debt-periods';
+import { validateHostedTransactionResult } from '../utils/billing-hosted-card-result.util';
 import { BillingHostedCompletionService } from './billing-hosted-completion.service';
 
 /** One row of the user-facing payment history (GET /billing/payments). */
@@ -133,17 +135,11 @@ export class BillingService {
       this.subscriptionRepo.findOne({ where: { firebaseId } }),
     ]);
 
-    const storedPlan = subscription?.planId
-      ? await this.planRepo.findOne({
-          where: { id: subscription.planId },
-        })
-      : null;
-
     const catalog = await this.planRepo.find({
-      where: { isActive: true, isPublic: storedPlan?.isPublic !== false },
+      where: { isActive: true, isPublic: subscription?.billingCatalog !== 'REFERRAL' },
       order: { displayOrder: 'ASC' },
     });
-    const plans = catalog.filter(plan => isPlanInCatalog(storedPlan, plan));
+    const plans = catalog.filter(plan => isPlanInCatalog(subscription?.billingCatalog, plan));
 
     return plans.map((p) => ({
       id: p.id,
@@ -487,6 +483,10 @@ export class BillingService {
   ): Promise<{ paymentUrl?: string; lowProfileId?: string; finalAmountAgorot?: number; currency?: string; status?: string; effectiveAt?: string }> {
     assertBillingOwnerMutation(actor);
     const firebaseId = actor.subjectFirebaseId;
+    if (isBillingQaDevelopment()) {
+      const owner = await this.userRepo.findOne({ where: { firebaseId }, select: ['email'] });
+      assertCardcomQaCustomer(owner?.email);
+    }
     const subscription = await this.subscriptionRepo.findOne({
       where: { firebaseId },
     });
@@ -554,10 +554,7 @@ export class BillingService {
 
     const plan = requestedPlan;
     if (!isDebtRecovery) {
-      const currentPlan = subscription.planId
-        ? await this.planRepo.findOne({ where: { id: subscription.planId } })
-        : null;
-      if (!isPlanInCatalog(currentPlan, plan)) {
+      if (!isPlanInCatalog(subscription.billingCatalog, plan)) {
         throw new ForbiddenException('התוכנית אינה זמינה במסלול שלך.');
       }
     }
@@ -646,22 +643,9 @@ export class BillingService {
         amountBeforeVatAgorot: pricing.amountBeforeVatAgorot,
         vatAmountAgorot: pricing.vatAmountAgorot, currency: pricing.currency,
       };
-      let purchase = isUpgrade
+      const purchase = isUpgrade
         ? await this.billingLifecycleService.openUpgrade({ ...purchaseInput, planChangeSnapshot: changeSnapshot })
         : await this.billingLifecycleService.openInitialPurchase(purchaseInput);
-      if (!purchase.created && isInitialPurchase) {
-        const existing = await this.resumeInitialHostedCheckout(
-          actor,
-          subscription.id,
-          purchase.attempt,
-        );
-        if (existing) return existing;
-
-        // A read-only CardCom lookup proved a final decline and atomically
-        // released the old attempt. Reserve exactly one replacement before
-        // any new provider page is created.
-        purchase = await this.billingLifecycleService.openInitialPurchase(purchaseInput);
-      }
       if (!purchase.created) throw new ConflictException('קיים תהליך תשלום קודם שטרם הסתיים. אין לבצע תשלום נוסף.');
       recoveryAttemptId = purchase.attempt.id;
     }
@@ -771,15 +755,12 @@ export class BillingService {
       );
     }
 
-    // Persist the exact hosted identity before exposing its URL to the browser.
-    // If this write cannot be proven, the reserved attempt stays blocking: a
-    // second LowProfile page must never be opened for the same debt.
+    // Retain payment correlation only. Hosted URLs are never stored or reused.
     if (recoveryAttemptId != null && this.billingLifecycleService) {
-      const stored = await this.billingLifecycleService.recordHostedCheckout(
+      const stored = await this.billingLifecycleService.recordHostedLowProfileId(
         actor,
         recoveryAttemptId,
         cardcomResult.lowProfileId,
-        cardcomResult.paymentUrl,
       );
       if (!stored.recorded && stored.reason !== 'ALREADY_SET') {
         this.logger.error(`Hosted checkout persistence failed for attempt #${recoveryAttemptId}: ${stored.reason}`);
@@ -819,154 +800,53 @@ export class BillingService {
   }
 
   /**
-   * Reuses the canonical initial-purchase checkout after a customer leaves
-   * CardCom. The provider lookup is read-only: uncertain/pending state returns
-   * the same durable URL, capture never opens another page, and only a
-   * provider-proven final decline permits the caller to reserve a replacement.
-   */
-  private async resumeInitialHostedCheckout(
-    actor: BillingMutationActorContext,
-    subscriptionId: number,
-    active: BillingAttempt,
-  ): Promise<{
-    paymentUrl?: string;
-    lowProfileId?: string;
-    finalAmountAgorot: number;
-    currency: string;
-    status: 'REDIRECT' | 'PROCESSING' | 'COMPLETED';
-  } | null> {
-    const finalAmountAgorot = active.amountAgorot;
-    const currency = active.currency;
-    if (!this.billingLifecycleService) {
-      throw new ConflictException('Canonical billing purchase is not configured');
-    }
-    if (active.status === BillingAttemptStatus.COMPLETED) {
-      return { status: 'COMPLETED', finalAmountAgorot, currency };
-    }
-    if (active.status === BillingAttemptStatus.CAPTURED) {
-      return { status: 'PROCESSING', finalAmountAgorot, currency };
-    }
-    if (!active.cardcomLowProfileId || !this.isSafeHostedPaymentUrl(active.hostedPaymentUrl)) {
-      throw new ConflictException({
-        code: 'BILLING_CHECKOUT_REQUIRES_REVIEW',
-        message: 'לא ניתן להמשיך כרגע את עמוד התשלום הקיים. יש לפנות לתמיכה.',
-      });
-    }
-
-    const inspected = await this.billingLifecycleService.inspectHostedCheckout(
-      actor,
-      active.id,
-      subscriptionId,
-    );
-    const current = inspected.attempt as BillingAttempt;
-    if (current.status === BillingAttemptStatus.COMPLETED) {
-      return { status: 'COMPLETED', finalAmountAgorot, currency };
-    }
-    if (current.status === BillingAttemptStatus.CAPTURED ||
-      (inspected.kind === 'APPLIED' && inspected.outcome.kind === 'CAPTURED')) {
-      return { status: 'PROCESSING', finalAmountAgorot, currency };
-    }
-    if ([BillingAttemptStatus.DECLINED, BillingAttemptStatus.CANCELED].includes(current.status) ||
-      (inspected.kind === 'APPLIED' && inspected.outcome.kind === 'DECLINED')) {
-      return null;
-    }
-    if (!current.cardcomLowProfileId || !this.isSafeHostedPaymentUrl(current.hostedPaymentUrl)) {
-      throw new ConflictException({
-        code: 'BILLING_CHECKOUT_REQUIRES_REVIEW',
-        message: 'לא ניתן להמשיך כרגע את עמוד התשלום הקיים. יש לפנות לתמיכה.',
-      });
-    }
-    return {
-      status: 'REDIRECT',
-      paymentUrl: current.hostedPaymentUrl!,
-      lowProfileId: current.cardcomLowProfileId,
-      finalAmountAgorot,
-      currency,
-    };
-  }
-
-  /**
    * Resolves one server-owned hosted checkout after the browser returns from
    * CardCom. Provider inspection is read-only and completion is the existing
    * idempotent hosted path; this method never creates a checkout or submits a
    * charge. When no LowProfile id is supplied (refresh/new login), the active
    * canonical attempt is recovered from the obligation pointer.
    */
-  async getCheckoutResolution(
-    actor: BillingMutationActorContext,
-    lowProfileId?: string,
-  ): Promise<{
-    status: 'NONE' | 'PENDING' | 'COMPLETED' | 'DECLINED' | 'REVIEW';
-    flow: 'PLANS' | 'RECOVERY';
-    lowProfileId: string | null;
+  async getCheckoutResolution(actor: BillingMutationActorContext, lowProfileId?: string): Promise<{
+    status: 'NONE' | 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW';
+    flow: 'PLANS' | 'RECOVERY'; lowProfileId: string | null;
   }> {
     assertBillingOwnerMutation(actor);
-    if (!this.billingLifecycleService || !this.hostedCompletion) {
-      throw new ConflictException('Checkout resolution is not configured');
-    }
-    const subscription = await this.subscriptionRepo.findOne({
-      where: { firebaseId: actor.subjectFirebaseId },
-    });
-    if (!subscription) throw new NotFoundException('Subscription not found');
-
-    const matches = await this.findHostedCheckoutAttempts(
-      subscription.id,
-      actor.subjectFirebaseId,
-      lowProfileId,
-    );
-    if (matches.length === 0) {
-      return { status: 'NONE', flow: 'PLANS', lowProfileId: null };
-    }
-    if (matches.length !== 1) {
-      return { status: 'REVIEW', flow: 'PLANS', lowProfileId: null };
-    }
-
+    if (!this.billingLifecycleService || !this.hostedCompletion) throw new ConflictException('Checkout resolution is not configured');
+    const sub = await this.subscriptionRepo.findOne({ where: { firebaseId: actor.subjectFirebaseId } });
+    if (!sub) throw new NotFoundException('Subscription not found');
+    const matches = await this.findHostedCheckoutAttempts(sub.id, actor.subjectFirebaseId, lowProfileId);
+    if (!matches.length) return { status: 'NONE', flow: 'PLANS', lowProfileId: null };
+    if (matches.length !== 1) return { status: 'REVIEW', flow: 'PLANS', lowProfileId: null };
     let current = matches[0];
-    const flow = current.trigger === BillingAttemptTrigger.RECOVERY ? 'RECOVERY' : 'PLANS';
-    const inspectable = [
-      BillingAttemptStatus.CREATED,
-      BillingAttemptStatus.AWAITING_CUSTOMER,
-      BillingAttemptStatus.PROCESSING,
-      BillingAttemptStatus.UNKNOWN,
-      BillingAttemptStatus.MANUAL_REVIEW,
-    ].includes(current.status);
-
-    if (inspectable && current.cardcomLowProfileId) {
-      const inspected = await this.billingLifecycleService.inspectHostedCheckout(
-        actor,
-        current.id,
-        subscription.id,
-      );
-      current = inspected.attempt as BillingAttempt;
+    const flow = current.trigger === BillingAttemptTrigger.RECOVERY ? 'RECOVERY' as const : 'PLANS' as const;
+    const result = (status: 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW') =>
+      ({ status, flow, lowProfileId: current.cardcomLowProfileId });
+    if (current.status === BillingAttemptStatus.COMPLETED) return result('COMPLETED');
+    if (current.status === BillingAttemptStatus.MANUAL_REVIEW && current.capturedAt) return result('REVIEW');
+    // Only an explicit return from this page asks the provider to verify payment.
+    // Page validity is never an admission check for a new checkout.
+    if (!current.capturedAt && !current.cardcomTransactionId && current.cardcomLowProfileId) {
+      let verified: Record<string, any>;
+      try { verified = await this.cardcomService.getLowProfileResult(current.cardcomLowProfileId); }
+      catch { return result('UNAVAILABLE'); }
+      const capture = validateHostedTransactionResult(verified, {
+        lowProfileId: current.cardcomLowProfileId, amountAgorot: current.amountAgorot,
+        firebaseId: actor.subjectFirebaseId, subscriptionId: sub.id, planId: current.planId,
+        billingAttemptId: current.id, terminalNumber: Number(this.cardcomService.getApiCredentials().terminalNumber),
+      });
+      if ('reason' in capture) return result([5118, 5119].includes(Number(verified.ResponseCode)) ? 'UNPAID' : 'UNAVAILABLE');
+      current = await this.billingLifecycleService.applyHostedWebhookOutcome(actor, current.id,
+        { kind: 'CAPTURED', cardcomTransactionId: capture.transactionId }, 'checkout-return');
     }
-
+    if (current.status === BillingAttemptStatus.MANUAL_REVIEW && current.capturedAt) return result('REVIEW');
     if (current.status === BillingAttemptStatus.CAPTURED) {
-      try {
-        await this.hostedCompletion.completeCapturedHostedAttempt({
-          firebaseId: actor.subjectFirebaseId,
-          subscriptionId: subscription.id,
-          billingAttemptId: current.id,
-        });
-      } catch (error) {
-        this.logger.warn(
-          `Checkout resolution completion remains pending for attempt #${current.id}: ${(error as Error)?.message ?? error}`,
-        );
-      }
-      current = (await this.subscriptionRepo.manager.findOne(BillingAttempt, {
-        where: { id: current.id },
-      })) ?? current;
+      try { await this.hostedCompletion.completeCapturedHostedAttempt({
+        firebaseId: actor.subjectFirebaseId, subscriptionId: sub.id, billingAttemptId: current.id,
+      }); } catch { this.logger.warn('Hosted payment completion remains pending'); }
+      current = await this.subscriptionRepo.manager.findOne(BillingAttempt, { where: { id: current.id } }) ?? current;
     }
-
-    if (current.status === BillingAttemptStatus.COMPLETED) {
-      return { status: 'COMPLETED', flow, lowProfileId: current.cardcomLowProfileId };
-    }
-    if ([BillingAttemptStatus.DECLINED, BillingAttemptStatus.CANCELED, BillingAttemptStatus.EXPIRED].includes(current.status)) {
-      return { status: 'DECLINED', flow, lowProfileId: current.cardcomLowProfileId };
-    }
-    if (current.status === BillingAttemptStatus.MANUAL_REVIEW || !current.cardcomLowProfileId) {
-      return { status: 'REVIEW', flow, lowProfileId: current.cardcomLowProfileId };
-    }
-    return { status: 'PENDING', flow, lowProfileId: current.cardcomLowProfileId };
+    return result(current.status === BillingAttemptStatus.COMPLETED ? 'COMPLETED'
+      : current.capturedAt || current.cardcomTransactionId ? 'PENDING' : 'UNPAID');
   }
 
   private async findHostedCheckoutAttempts(
@@ -994,12 +874,7 @@ export class BillingService {
         .andWhere('obligation.active_attempt_id = attempt.id')
         .andWhere('attempt.status IN (:...statuses)', {
           statuses: [
-            BillingAttemptStatus.CREATED,
-            BillingAttemptStatus.AWAITING_CUSTOMER,
-            BillingAttemptStatus.PROCESSING,
-            BillingAttemptStatus.UNKNOWN,
             BillingAttemptStatus.CAPTURED,
-            BillingAttemptStatus.MANUAL_REVIEW,
           ],
         });
     }
@@ -1017,47 +892,10 @@ export class BillingService {
     };
   }
 
-  async continueRecoveryCheckout(actor: BillingMutationActorContext): Promise<{
-    status: 'REDIRECT' | 'PROCESSING' | 'COMPLETED';
-    paymentUrl?: string;
-  }> {
+  /** Compatibility for previously loaded clients; always creates a fresh page. */
+  async continueRecoveryCheckout(actor: BillingMutationActorContext) {
     assertBillingOwnerMutation(actor);
-    if (!this.debtService || !this.billingLifecycleService) {
-      throw new ConflictException('Billing recovery is not configured');
-    }
-    const subscription = await this.subscriptionRepo.findOne({
-      where: { firebaseId: actor.subjectFirebaseId },
-    });
-    if (!subscription || ![SubscriptionStatus.PAST_DUE, SubscriptionStatus.CANCELED].includes(subscription.status)) {
-      throw new ConflictException('No outstanding recovery payment');
-    }
-    const active = await this.debtService.findPendingRecoveryAttempt(actor, subscription.id);
-    if (!active) return this.openFreshRecoveryCheckout(actor);
-    if (active.status === BillingAttemptStatus.COMPLETED) return { status: 'COMPLETED' };
-    if (active.status === BillingAttemptStatus.CAPTURED) return { status: 'PROCESSING' };
-    if (!active.cardcomLowProfileId || !this.isSafeHostedPaymentUrl(active.hostedPaymentUrl)) {
-      throw new ConflictException('The existing payment page requires support review');
-    }
-
-    const inspected = await this.billingLifecycleService.inspectHostedCheckout(
-      actor,
-      active.id,
-      subscription.id,
-    );
-    const current = inspected.attempt as BillingAttempt;
-    if (current.status === BillingAttemptStatus.COMPLETED) return { status: 'COMPLETED' };
-    if (current.status === BillingAttemptStatus.CAPTURED ||
-      (inspected.kind === 'APPLIED' && inspected.outcome.kind === 'CAPTURED')) {
-      return { status: 'PROCESSING' };
-    }
-    if ([BillingAttemptStatus.DECLINED, BillingAttemptStatus.CANCELED].includes(current.status) ||
-      (inspected.kind === 'APPLIED' && inspected.outcome.kind === 'DECLINED')) {
-      return this.openFreshRecoveryCheckout(actor);
-    }
-    if (!this.isSafeHostedPaymentUrl(current.hostedPaymentUrl)) {
-      throw new ConflictException('The existing payment page requires support review');
-    }
-    return { status: 'REDIRECT', paymentUrl: current.hostedPaymentUrl! };
+    return this.openFreshRecoveryCheckout(actor);
   }
 
   private async openFreshRecoveryCheckout(actor: BillingMutationActorContext): Promise<{
@@ -1161,6 +999,8 @@ export class BillingService {
     const user = await this.userRepo
       .findOne({ where: { firebaseId } })
       .catch(() => null);
+
+    assertCardcomQaCustomer(user?.email);
 
     let cardcomResult: {
       lowProfileId: string;

@@ -102,6 +102,8 @@ export class UsersService {
     const trialEnd = new Date();
     trialEnd.setDate(trialEnd.getDate() + UsersService.REFERRAL_TRIAL_DAYS);
 
+    await manager.getRepository(Subscription).update({ firebaseId: clientFirebaseId }, { billingCatalog: 'REFERRAL' });
+
     const referralPlan = await manager
       .getRepository(SubscriptionPlan)
       .findOne({ where: { slug: 'referral-basic', isActive: true }, lock: { mode: 'pessimistic_read' } });

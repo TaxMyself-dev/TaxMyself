@@ -61,6 +61,7 @@ describe('BillingPaymentStatusPage', () => {
     (page as any).startedAt = Date.now() - 91_000;
     await page.checkNow();
     expect(page.delayed()).toBeTrue();
+    expect((page as any).timer).toBeNull();
     expect(router.navigate).not.toHaveBeenCalled();
     (page as any).stopped = true;
   });
@@ -71,5 +72,28 @@ describe('BillingPaymentStatusPage', () => {
     expect(billing.getCheckoutResolution).toHaveBeenCalledWith(null);
     expect(router.navigate).not.toHaveBeenCalled();
     (page as any).stopped = true;
+  });
+
+  it('lets an unpaid page return to a fresh payment without polling or old storage', async () => {
+    const page = create();
+    sessionStorage.setItem('tm.checkoutLowProfileId', 'old');
+    billing.getCheckoutResolution.and.resolveTo({ status: 'UNPAID', flow: 'RECOVERY', lowProfileId: 'old' });
+    await page.checkNow();
+    expect(page.terminal()).toBe('UNPAID');
+    expect((page as any).timer).toBeNull();
+    page.continueToPayment();
+    expect(sessionStorage.getItem('tm.checkoutLowProfileId')).toBeNull();
+    expect(router.navigate).toHaveBeenCalledWith(['/billing/recovery'], { replaceUrl: true });
+  });
+
+  it('stops on lookup failure and can recover through a manual check', async () => {
+    const page = create();
+    billing.getCheckoutResolution.and.rejectWith(new Error('network'));
+    await page.checkNow();
+    expect(page.terminal()).toBe('UNAVAILABLE');
+    expect((page as any).timer).toBeNull();
+    billing.getCheckoutResolution.and.resolveTo({ status: 'COMPLETED', flow: 'PLANS', lowProfileId: 'lp-1' });
+    await page.checkNow();
+    expect(router.navigate).toHaveBeenCalledWith(['/my-account'], { replaceUrl: true });
   });
 });

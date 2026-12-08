@@ -88,8 +88,25 @@ import {
   SubscriptionStatus,
 } from 'src/billing/enums/billing.enums';
 import { encryptCardcomToken } from 'src/billing/utils/billing-token-encryption.util';
+import { cardcomQaUnavailableReason, isBillingQaDevelopment } from 'src/billing/domain/cardcom-qa-sandbox';
+import { isPlanInCatalog } from 'src/billing/domain/plan-catalog';
+
+const BILLING_QA_TRIALS = {
+  PUBLIC_TRIAL_SUCCESS: { catalog: 'PUBLIC', amountAgorot: null },
+  PUBLIC_TRIAL_DECLINE: { catalog: 'PUBLIC', amountAgorot: 500100 },
+  PUBLIC_TRIAL_ABANDON: { catalog: 'PUBLIC', amountAgorot: null },
+  REFERRAL_TRIAL_SUCCESS: { catalog: 'REFERRAL', amountAgorot: null },
+  REFERRAL_TRIAL_DECLINE: { catalog: 'REFERRAL', amountAgorot: 500100 },
+  REFERRAL_TRIAL_ABANDON: { catalog: 'REFERRAL', amountAgorot: null },
+} as const;
+
+function isBillingQaTrial(state: string): state is keyof typeof BILLING_QA_TRIALS {
+  return Object.prototype.hasOwnProperty.call(BILLING_QA_TRIALS, state);
+}
 
 export type BillingQaScenarioState =
+  | keyof typeof BILLING_QA_TRIALS
+  | 'RESET_TRIAL'
   | 'ACTIVE_OVERDUE'
   | 'PAST_DUE'
   | 'DECLINED';
@@ -121,6 +138,8 @@ export interface DemoProfileListItem {
   supportsDirectCardScenario: boolean;
   /** True only for the dedicated local billing QA profile. */
   supportsBillingQaScenario: boolean;
+  cardcomQaUnavailableReason?: string | null;
+  canResetBillingQaTrial?: boolean;
 }
 
 export interface DemoSeedResult {
@@ -162,6 +181,7 @@ export interface DemoScenarioResult {
 
 export interface DemoBillingQaScenarioResult {
   state: BillingQaScenarioState;
+  checkoutPlan?: { name: string; amountAgorot: number | null };
   firebaseId: string;
   seededUser: boolean;
   subscriptionId: number;
@@ -247,6 +267,10 @@ export class DemoDataService {
         clients,
         supportsDirectCardScenario: !!p.legacyDuplicateScenario,
         supportsBillingQaScenario: p.billingQaScenario === true,
+        ...(p.billingQaScenario === true ? {
+          cardcomQaUnavailableReason: cardcomQaUnavailableReason(),
+          canResetBillingQaTrial: isBillingQaDevelopment(),
+        } : {}),
       });
     }
     return out;
@@ -1112,6 +1136,44 @@ export class DemoDataService {
       });
       if (!subscription) throw new Error('Billing QA subscription was not created');
 
+      const checkout = isBillingQaTrial(state) ? BILLING_QA_TRIALS[state] : null;
+      if (checkout || state === 'RESET_TRIAL') {
+        const catalog = checkout?.catalog ?? subscription.billingCatalog ?? 'PUBLIC';
+        let trialPlan: SubscriptionPlan | undefined;
+        if (checkout) {
+          const plans = await m.find(SubscriptionPlan, {
+            where: { isActive: true, isPublic: catalog === 'PUBLIC', currency: 'ILS' },
+            order: { displayOrder: 'ASC', id: 'ASC' },
+          });
+          trialPlan = plans.find(candidate => isPlanInCatalog(catalog, candidate));
+          if (!trialPlan) throw new ConflictException('אין תוכנית בדיקה פעילה בקטלוג שנבחר');
+        }
+        await this.clearBillingQaFixture(m, firebaseId, subscription.id);
+        const now = new Date();
+        const trialEnd = new Date(now);
+        trialEnd.setUTCDate(trialEnd.getUTCDate() + (checkout ? -1 : 14));
+        const trialStart = new Date(now);
+        if (checkout) trialStart.setUTCDate(trialStart.getUTCDate() - 15);
+        await m.update(Subscription, subscription.id, {
+          billingCatalog: catalog, billingAccessMode: BillingAccessMode.STANDARD,
+          status: checkout ? SubscriptionStatus.TRIAL_EXPIRED : SubscriptionStatus.TRIAL, trialStart, trialEnd,
+          planId: null, paymentMethodId: null, activePaymentMethodUpdateAttemptId: null,
+          currentPeriodStart: null, currentPeriodEnd: null, nextBillingDate: null,
+          billingAnchorDay: null, gracePeriodEndsAt: null, renewalAttempts: 0,
+          canceledAt: null, endedAt: null, pricePolicy: 'LIVE', frozenPlanId: null,
+          frozenMonthlyPriceAgorot: null, discountPercent: null, discountAmountAgorot: null,
+          discountStartDate: null, discountEndDate: null,
+          customPlanPrices: checkout?.amountAgorot != null && trialPlan ? [
+            { planId: trialPlan.id, amountAgorot: checkout.amountAgorot, vatBasis: 'INCLUSIVE', startDate: null, endDate: null },
+          ] : null,
+        });
+        await this.saveBillingQaPayer(m, profile, subscription.id);
+        return { state, firebaseId, subscriptionId: subscription.id, obligationId: null, attemptId: null,
+          providerCalled: false,
+          ...(checkout && trialPlan ? { checkoutPlan: { name: trialPlan.name, amountAgorot: checkout.amountAgorot } } : {}),
+        };
+      }
+
       const plan = await m.findOne(SubscriptionPlan, {
         where: { isActive: true, isPublic: true },
         order: { displayOrder: 'ASC', id: 'ASC' },
@@ -1164,6 +1226,10 @@ export class DemoDataService {
       );
 
       subscription.planId = plan.id;
+      if (isBillingQaDevelopment()) {
+        subscription.billingCatalog = 'PUBLIC';
+        subscription.customPlanPrices = null;
+      }
       subscription.paymentMethodId = paymentMethod.id;
       subscription.activePaymentMethodUpdateAttemptId = null;
       subscription.status =
@@ -1270,6 +1336,14 @@ export class DemoDataService {
         providerCalled: false as const,
       };
     });
+  }
+
+  private async saveBillingQaPayer(m: EntityManager, profile: DemoProfile, subscriptionId: number) {
+    const payer = {
+      fullName: `${profile.user.fName} ${profile.user.lName}`, identityNumber: profile.user.id,
+      email: profile.email, phone: profile.user.phone, businessNumber: profile.businesses[0]?.businessNumber ?? null,
+    };
+    await m.save(m.create(BillingPayerProfile, { ...payer, subscriptionId, version: 1, verifiedAt: new Date() }));
   }
 
   private async clearBillingQaFixture(
@@ -1606,8 +1680,20 @@ export class DemoDataService {
         `Demo profile "${profileId}" does not declare a billingQaScenario`,
       );
     }
-    if (!['ACTIVE_OVERDUE', 'PAST_DUE', 'DECLINED'].includes(state)) {
+    if (isBillingQaTrial(state)) {
+      const reason = cardcomQaUnavailableReason();
+      if (reason) throw new ForbiddenException(reason);
+    }
+    if (state === 'RESET_TRIAL' && !isBillingQaDevelopment()) {
+      throw new ForbiddenException('איפוס ניסיון דמו זמין רק בסביבת הפיתוח');
+    }
+    if (!isBillingQaTrial(state) && !['RESET_TRIAL', 'ACTIVE_OVERDUE', 'PAST_DUE', 'DECLINED'].includes(state)) {
       throw new ConflictException(`Unsupported billing QA state: ${state}`);
+    }
+    if (state === 'RESET_TRIAL') {
+      const demo = await this.dataSource.getRepository(User).findOne({ where: { email: profile.email } });
+      if (!demo) throw new NotFoundException('יש ליצור את משתמש הדמו לפני שמאפסים את החיוב');
+      return { ...await this.applyBillingQaScenarioForUser(demo.firebaseId, profile, state), seededUser: false };
     }
     const { firebaseId, seededUser } = await this.ensureProfileUser(profile);
     const result = await this.applyBillingQaScenarioForUser(

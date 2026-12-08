@@ -94,7 +94,7 @@ describe('admin price management', () => {
   });
   it('returns the saved obligation quote instead of repricing an existing debt', async () => {
     sub.nextBillingDate = new Date('2026-11-06');
-    manager.find.mockImplementation(async entity => entity === BillingObligation ? [{ kind: 'RENEWAL', amountBeforeVatAgorot: 8000, amountAgorot: 9440, vatAmountAgorot: 1440 }] : []);
+    manager.find.mockImplementation(async entity => entity === BillingObligation ? [{ kind: 'RECURRING_PERIOD', amountBeforeVatAgorot: 8000, amountAgorot: 9440, vatAmountAgorot: 1440 }] : []);
     expect((await service.getSubscriptionPricing(1)).next).toMatchObject({ source: 'DEBT', amountIncludingVatAgorot: 9440 });
   });
   it('blocks deleting a plan with personal prices for users on other plans', async () => {

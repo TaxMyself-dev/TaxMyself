@@ -3372,3 +3372,49 @@ CREATE TABLE IF NOT EXISTS agent_document_operation (
  id varchar(64) NOT NULL PRIMARY KEY,
  result json NOT NULL
 ) ENGINE=InnoDB;
+
+-- 2026-12-08: remove obsolete hosted-checkout URL persistence.
+-- Explicit operator action only; no application startup migration.
+-- Back up billing_attempt first. Stop old backend versions before DROP;
+-- the new backend supports both schemas and never selects this column.
+-- Do not replay the entire cumulative cutover on an existing deployment.
+-- LowProfile IDs, payment attempts and transaction evidence are retained.
+SET @hosted_url_cleanup_sql = IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'billing_attempt'
+      AND COLUMN_NAME = 'hosted_payment_url'
+  ),
+  'ALTER TABLE billing_attempt DROP COLUMN hosted_payment_url',
+  'SELECT ''hosted_payment_url already absent'' AS cleanup_result'
+);
+PREPARE hosted_url_cleanup_statement FROM @hosted_url_cleanup_sql;
+EXECUTE hosted_url_cleanup_statement;
+DEALLOCATE PREPARE hosted_url_cleanup_statement;
+-- Expected: 0.
+SELECT COUNT(*) AS obsolete_hosted_url_columns
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME = 'billing_attempt'
+  AND COLUMN_NAME = 'hosted_payment_url';
+
+-- 2026-12-08: explicit plan catalog, required BEFORE starting the new backend.
+-- Existing rows default to PUBLIC. Assign REFERRAL explicitly through admin;
+-- no data backfill or change to existing paid prices is performed here.
+SET @billing_catalog_sql = IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription'
+      AND COLUMN_NAME = 'billing_catalog'
+  ),
+  'SELECT ''billing_catalog already present'' AS catalog_result',
+  'ALTER TABLE subscription ADD COLUMN billing_catalog ENUM(''PUBLIC'', ''REFERRAL'') NOT NULL DEFAULT ''PUBLIC'''
+);
+PREPARE billing_catalog_statement FROM @billing_catalog_sql;
+EXECUTE billing_catalog_statement;
+DEALLOCATE PREPARE billing_catalog_statement;
+SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription'
+  AND COLUMN_NAME = 'billing_catalog';

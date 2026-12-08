@@ -39,27 +39,40 @@ CardCom UI values update the profile; owner settings edits affect future
 attempts only. Provider logs distinguish prepared, HTTP dispatch, response,
 definite not-sent and ambiguous outcomes without token/card/payer data.
 
-Hosted debt recovery persists the exact CardCom LowProfile URL on the canonical
-attempt before returning it to the browser. `POST /billing/checkout/continue`
-first performs a read-only `GetLpResult` lookup: verified capture continues
-completion, a provider-proven final decline releases the old attempt and may
-open one fresh page, and an unknown/pending result returns the same saved URL.
-Time, a missing transaction, a transport error, or an unavailable provider is
-never treated as proof that a new charge is safe. Only HTTPS URLs on
-`secure.cardcom.solutions` are stored or returned.
+### Fresh hosted checkout policy (2026-12-08)
 
-Initial TRIAL/TRIAL_EXPIRED purchases apply the same safety rule directly on a
-repeated `POST /billing/checkout`. If an earlier canonical CHECKOUT has a saved
-LowProfile and safe hosted URL, the backend performs the existing read-only
-CardCom inspection. UNKNOWN/pending state returns that same page, verified
-capture returns processing/completed without another page, and only a
-provider-proven final decline releases the attempt and permits one replacement.
-Missing or unsafe durable checkout identity fails closed for support review.
-The subscription-wide reservation scan must return that exact blocking hosted
-CHECKOUT to the caller before deriving a new date, plan or obligation key; it
-must not throw the generic duplicate-payment conflict first. Other obligation
-kinds, malformed attempt ownership and multiple blocking initial checkouts stay
-fail-closed.
+Every explicit owner checkout request creates a fresh CardCom LowProfile page.
+Initial purchase, upgrades and debt recovery never inspect/reuse a previous
+page or require proof of its expiry. Under the subscription lock, an unpaid
+hosted reservation is locally CANCELED with HOSTED_PAGE_REPLACED and released.
+This is not provider cancellation and does not assert that the old URL expired.
+A live lease or freshly CREATED request briefly serializes concurrent creation.
+Actual capture/transaction evidence and token-charge reservations stay protected.
+The previous same-page-recovery policy is superseded.
+
+Hosted URLs are no longer persisted or reused. The obsolete hosted_payment_url
+column is removed by the explicit 2026-12-08 SQL cleanup after old backend
+versions stop; the new code supports both schemas. The older dev reliability
+script no longer recreates it. The LowProfile ID and immutable attempt/obligation
+snapshot remain solely for verified payment correlation, audit and card recovery.
+The old checkout/continue endpoint is a compatibility alias for fresh recovery;
+the current client always submits the regular checkout endpoint.
+
+Owner return verification uses the existing exact owner/amount/plan/attempt/
+LowProfile validation. 5118/5119 return UNPAID without changing the attempt or
+consuming a reconciliation retry; malformed/unavailable results return
+UNAVAILABLE. Neither is a checkout-admission gate. A verified capture is applied
+under the subscription lock, including a late callback from a replaced page.
+First valid payment can reclaim its open debt; another genuine payment against
+an already paid debt is retained as ADDITIONAL_HOSTED_PAYMENT/MANUAL_REVIEW,
+without another activation or an automatic refund. Replayed captures are
+idempotent and existing completion tasks/receipts remain in use.
+
+The automatic unknown-charge sweep excludes hosted pages; there is no abandoned
+page timeout-to-UNKNOWN or automatic manual-review escalation. Token charge
+reconciliation and captured-payment completion retries remain separate.
+Global pendingCheckout navigation is emitted only for an active CAPTURED attempt,
+so historical unpaid/UNKNOWN/MANUAL_REVIEW pages no longer trap the customer.
 
 Admin manual money actions are separate. Debt settlement is PAST_DUE-only,
 shows all frozen unpaid periods and their VAT-inclusive total, tries the saved
@@ -219,7 +232,7 @@ KT-051. No new schema, refunds, Feezback deletion, credential or provider calls.
 
 TRIAL/TRIAL_EXPIRED checkout now creates a CHECKOUT obligation and linked
 hosted attempt before provider I/O. The subscription lock rechecks eligibility
-and excludes any pending initial checkout across dates/plans/prices. The
+and replaces abandoned hosted reservations across dates/plans/prices. The
 obligation key has a checkout namespace; CHECKOUT rows are excluded from
 recurring debt accrual. Their dates are provisional until verified capture.
 Unpaid trial time never becomes recurring debt.
@@ -278,10 +291,10 @@ ACTIVE checkout reserves a CHECKOUT obligation and hosted attempt under the
 subscription lock, through openUpgrade. It preserves the full target price
 without proration and resets service at capture with the existing billing
 anchor. Same-plan, complimentary, due/retrying renewal and missing paid-period
-states cannot open an upgrade. Any unresolved active attempt blocks checkout;
+states cannot open an upgrade. Verified captures and token-charge uncertainty block checkout;
 an unresolved CHECKOUT also defers scheduled renewal before provider I/O.
-An abandoned hosted upgrade therefore requires existing reconciliation/admin
-resolution before renewal can proceed; it is never assumed unpaid.
+An explicit new hosted checkout replaces an abandoned upgrade locally. This
+does not prove that the old provider page is expired.
 
 The existing obligation_key freezes the source plan and start/end instants
 in an upgrade namespace (billing-upgrade.ts), alongside target and amount.
@@ -329,14 +342,10 @@ Each accrual transaction has a 120-period history limit.
 Owner-only preview returns period lines, totals and a recoveryQuote hash.
 Checkout rechecks IDs, amounts and quote under subscription/sorted-debt locks,
 then commits one attempt and all membership/reservation links before provider
-I/O. Unresolved reservations block another checkout. One ChargeAndCreateToken
+I/O. Unpaid hosted reservations are replaced on the next explicit checkout;
+captured or token-charge reservations remain protected. One ChargeAndCreateToken
 collects the total; verified card storage follows existing best-effort behavior
-and protects a newer card. A definite decline releases all reservations but
-keeps membership history; UNKNOWN never permits a replay.
-When a hosted reservation is already active, the typed pending response may
-include its LowProfile id. The customer UI uses it only to match a tab-local
-URL previously returned by CardCom and resume that exact page; it never derives
-a provider URL or opens another attempt from the identifier.
+and protects a newer card. Membership history is retained for late callbacks.
 
 Captured completion issues one existing invoice/receipt with one line per
 frozen period and atomically satisfies all members after document completion.
@@ -603,7 +612,8 @@ sweep (`BillingReconciliationService`, run FIRST inside
 admin trigger — bounded to 20 attempts, serial, never able to fail the batch)
 only looks up: a token attempt via CardCom `GetTransactionByExternalUniqTran`
 (request: TerminalNumber, ApiName, ExternalUniqTranId) with its persisted key,
-a hosted attempt via `getLowProfileResult` with its persisted LowProfile id.
+hosted pages are excluded from the automatic sweep. Explicit admin provider
+checks and owner return verification can still look up a specific hosted payment.
 `chargeByToken`, checkout, refund and void are never reachable from it.
 - Claim: `claimForReconciliation` (state-version CAS + lease) — of two workers
   one wins. Outcomes go through `applyNormalizedOutcome` only.
@@ -742,12 +752,22 @@ response includes the resulting `status` so clients can refresh accurately.
 
 ## Referral catalog selection
 
-GET billing/plans returns all active private referral-* plans for an owner assigned
-to that catalog, regardless of User.hasOpenBanking. An inactive assigned plan
-still identifies the catalog. Public owners see only active public plans; other
-private assignments expose only their assigned plan. Checkout honors the chosen
-plan without resolving/replacing it from banking connection state. Checkout,
-paid-change previews and banking enrollment enforce the same catalog boundary.
+Catalog eligibility now comes from `subscription.billing_catalog`, independently
+of plan selection, access mode and trial status. Apply
+`backend/scripts/subscription-billing-catalog.sql` before startup in environments
+with synchronization disabled. The schema change defaults existing rows to
+PUBLIC; there is no referral backfill. Verified signup referrals set REFERRAL.
+
+The admin catalog mutation saves the catalog and any renewal command atomically.
+Paid terms stay in effect for the current period. At the next renewal the
+scheduled plan and optional permanent per-plan price are applied together before
+pricing the new period. Existing obligations and captured attempts are not
+repriced. Owner checkout cannot supersede an admin-scheduled renewal.
+
+GET billing/plans returns active private referral-* plans for REFERRAL owners
+and active public plans for PUBLIC owners, regardless of banking connection
+state. Checkout, paid-change previews and banking enrollment enforce the same
+catalog boundary. Renewal and debt recovery use their existing agreed terms.
 Existing debt recovery, trial enrollment terms, proration and downgrade timing remain intact.
 Public and referral paid owners use the same BillingPlanChangeService preview,
 quote confirmation, canonical upgrade payment and scheduled downgrade flow.
@@ -831,33 +851,24 @@ LowProfile identifier, scopes it to the owner's subscription and canonical
 inspection. It never reserves an obligation, creates a LowProfile page or
 submits a charge. A verified capture is passed to the existing idempotent
 `BillingHostedCompletionService`; only `COMPLETED` is reported as completed.
-Provider-proven decline/cancel/expiry is retryable, while unknown, transport
-failure, concurrent processing, missing provider identity and manual review
-remain blocking.
+The fresh-page policy above supersedes the original KT-113/114 admission gate.
+An unpaid response (including 5118/5119) is UNPAID; unavailable or unverifiable
+provider responses are UNAVAILABLE. Neither creates an unpaid-page global lock.
+Confirmed capture, concurrent charge processing and real financial uncertainty
+retain their dedicated protections.
 
 `GET /billing/me` exposes `pendingCheckout` for the direct owner when the
-canonical obligation still points to an unresolved hosted attempt. This durable
+canonical obligation still points to a CAPTURED hosted attempt. This durable
 projection is the re-entry source after refresh, browser close or a later login;
 browser storage is never authoritative. Delegated and admin-impersonated reads
 do not expose this owner checkout projection. No schema, amount, VAT, receipt,
 accounting, credential or CardCom URL change is part of this gate.
 
-KT-114 narrows the terminal non-success case using CardCom's documented
-`GetLpResult` contract. A non-zero top-level `ResponseCode` may release the
-hosted attempt only when the response echoes the exact LowProfile id, terminal
-and JSON ReturnValue for that owner/subscription/plan/attempt, contains no
-transaction id and contains no successful nested transaction. Credential,
-transport, malformed, foreign and conflicting results remain `UNKNOWN` or
-`MANUAL_REVIEW`; they never authorize another checkout. Unknown results persist
-the bounded, sanitized provider response code and description when supplied.
-Reconciliation logs one request and one normalized outcome using the existing
-token-free provider envelope (attempt/subscription/obligation identifiers,
-trigger/mode, opaque provider keys, amount/currency, response code and failure
-category); no card, token or payer data is logged. A correlated terminal
-non-success follows the existing atomic `DECLINED` transition, which releases
-the active obligation and lets the status page return the owner to the matching
-plans/recovery flow. This adds no provider write, schema, amount, VAT, receipt or
-accounting change.
+Successful provider verification still checks exact LowProfile, owner,
+subscription, plan, attempt, amount and transaction evidence before capture.
+A subsequent explicit checkout replaces an unpaid reservation locally without
+requiring an expiry/decline response. Automatic reconciliation excludes unpaid
+hosted pages; explicit administrative checks retain sanitized diagnostic logs.
 
 ## Shared task wire transport
 

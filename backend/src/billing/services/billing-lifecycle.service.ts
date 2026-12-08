@@ -221,6 +221,11 @@ export class BillingLifecycleService {
     leaseOwner: string,
   ) {
     this.orchestration.assertOwnerMutation(input);
+    if (outcome.kind === 'CAPTURED') {
+      return this.orchestration.recordVerifiedHostedCapture(
+        attemptId, input.subjectFirebaseId, outcome.cardcomTransactionId,
+      );
+    }
     const opened = await this.orchestration.claimForHostedOutcome(
       attemptId,
       leaseOwner,
@@ -251,34 +256,6 @@ export class BillingLifecycleService {
       lowProfileId,
       actor.subjectFirebaseId,
     );
-  }
-
-  recordHostedCheckout(
-    actor: CanonicalBillingPeriodInput['actor'],
-    attemptId: number,
-    lowProfileId: string,
-    paymentUrl: string,
-  ) {
-    this.orchestration.assertOwnerMutation(actor);
-    return this.orchestration.recordHostedCheckout(
-      attemptId,
-      lowProfileId,
-      paymentUrl,
-      actor.subjectFirebaseId,
-    );
-  }
-
-  inspectHostedCheckout(
-    actor: CanonicalBillingPeriodInput['actor'],
-    attemptId: number,
-    subscriptionId: number,
-  ) {
-    return this.provider.inspectHostedCheckout({
-      actor,
-      attemptId,
-      subscriptionId,
-      leaseOwner: `customer-hosted-check-${attemptId}`,
-    });
   }
 
   finalizeAfterReceipt(attemptId: number, receiptDocId: number) {

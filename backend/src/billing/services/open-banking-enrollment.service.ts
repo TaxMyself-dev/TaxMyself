@@ -49,11 +49,9 @@ export class OpenBankingEnrollmentService {
   async options(firebaseId: string) {
     const sub = await this.db.manager.findOne(Subscription, { where: { firebaseId } });
     if (!sub) throw new InternalServerErrorException('לא נמצא מנוי.');
-    const current = sub.planId
-      ? await this.db.manager.findOne(SubscriptionPlan, { where: { id: sub.planId } }) : null;
     const plans = (await this.db.manager.find(SubscriptionPlan, {
       where: { isActive: true }, order: { displayOrder: 'ASC' },
-    })).filter(plan => isPlanInCatalog(current, plan));
+    })).filter(plan => isPlanInCatalog(sub.billingCatalog, plan));
     const eligible = plans.filter(plan => plan.modules?.includes(ModuleName.OPEN_BANKING));
     const priced = await Promise.all(eligible.map(async plan => ({ id: plan.id, name: plan.name, modules: plan.modules, features: plan.features,
       badge: plan.badge, recommended: plan.recommended, isPublic: plan.isPublic, notes: plan.notes,
@@ -91,6 +89,7 @@ export class OpenBankingEnrollmentService {
       const options = await this.options(sub.firebaseId);
       if (!options.plans.some(plan => plan.id === planId)) throw new ConflictException('יש לבחור תוכנית הכוללת בנקאות פתוחה.');
       const plan = await manager.findOneOrFail(SubscriptionPlan, { where: { id: planId, isActive: true }, lock: { mode: 'pessimistic_read' } });
+      if (!isPlanInCatalog(sub.billingCatalog, plan)) throw new ConflictException('Plan is outside the subscription catalog');
       const snapshot = await this.quote(sub, plan);
       if (snapshot.quote !== quote) throw new ConflictException('פרטי התוכנית השתנו. יש לרענן ולאשר מחדש.');
       const previous = await this.latest(sub.id, manager);

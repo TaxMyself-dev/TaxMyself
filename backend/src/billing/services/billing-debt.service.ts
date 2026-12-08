@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
 import { DataSource, In } from 'typeorm';
 import { billingBoundary, billingDate, nextBillingPeriod } from '../domain/billing-debt-periods';
 import { renewalPeriodStart } from '../domain/billing-renewal-policy';
@@ -6,7 +7,7 @@ import { billingDebtQuote } from '../domain/billing-debt-quote';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
 import { Subscription } from '../entities/subscription.entity';
-import { BillingAccessMode, BillingChargeMode, BillingObligationKind, BillingObligationStatus, SubscriptionStatus } from '../enums/billing.enums';
+import { BillingAccessMode, BillingObligationKind, BillingObligationStatus, SubscriptionStatus } from '../enums/billing.enums';
 import { assertBillingOwnerMutation, BillingMutationActorContext } from './billing-attempt-orchestration.service';
 
 @Injectable()
@@ -79,13 +80,12 @@ export class BillingDebtService {
       throw new ConflictException('Debt currency requires support review');
     }
     const activeAttemptIds = [...new Set(debts.flatMap(debt => debt.activeAttemptId == null ? [] : [debt.activeAttemptId]))];
-    if (activeAttemptIds.length) {
-      const activeAttempt = activeAttemptIds.length === 1
-        ? await this.dataSource.manager.findOne(BillingAttempt, { where: { id: activeAttemptIds[0] } })
-        : null;
-      throw new ConflictException({ code: 'BILLING_PAYMENT_PENDING',
-        message: 'כבר נפתח עבורך עמוד תשלום. אפשר להמשיך בו מבלי ליצור ניסיון חיוב נוסף.',
-        canResume: Boolean(activeAttempt?.cardcomLowProfileId && activeAttempt?.hostedPaymentUrl) });
+    for (const id of activeAttemptIds) {
+      const activeAttempt = await this.dataSource.manager.findOne(BillingAttempt, { where: { id } });
+      if (!isUnpaidHostedPage(activeAttempt)) {
+        throw new ConflictException({ code: 'BILLING_PAYMENT_PENDING',
+          message: 'תשלום קודם נמצא בתהליך השלמה. יש להמתין לסיום הטיפול.' });
+      }
     }
     const quote = billingDebtQuote(debts);
     return {
@@ -97,24 +97,6 @@ export class BillingDebtService {
       periods: [...debts].sort((a,b) => a.periodStart.localeCompare(b.periodStart))
         .map(debt => ({ periodStart: debt.periodStart, periodEnd: debt.periodEnd, amountAgorot: debt.amountAgorot })),
     };
-  }
-
-  async findPendingRecoveryAttempt(
-    actor: BillingMutationActorContext,
-    subscriptionId: number,
-  ): Promise<BillingAttempt | null> {
-    assertBillingOwnerMutation(actor);
-    const sub = await this.dataSource.manager.findOne(Subscription, { where: { id: subscriptionId } });
-    if (!sub || sub.firebaseId !== actor.subjectFirebaseId) throw new ForbiddenException('Subscription owner mismatch');
-    const debts = await this.accrue(subscriptionId);
-    const activeAttemptIds = [...new Set(debts.flatMap(debt => debt.activeAttemptId == null ? [] : [debt.activeAttemptId]))];
-    if (!activeAttemptIds.length) return null;
-    if (activeAttemptIds.length !== 1) throw new ConflictException('Multiple active debt attempts require review');
-    const attempt = await this.dataSource.manager.findOne(BillingAttempt, { where: { id: activeAttemptIds[0] } });
-    if (!attempt || attempt.chargeMode !== BillingChargeMode.LOW_PROFILE_HOSTED) {
-      throw new ConflictException('Active debt attempt requires review');
-    }
-    return attempt;
   }
 
   async accruePastDue(now = new Date()): Promise<void> {

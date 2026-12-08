@@ -29,6 +29,8 @@ import { BillingCancellationService } from './billing-cancellation.service';
 import { OpenBankingEnrollmentService } from './open-banking-enrollment.service';
 import { billingDate, nextBillingInstant } from '../domain/billing-debt-periods';
 import { applyZeroPricePeriod } from '../domain/zero-price-period';
+import { BILLING_QA_EMAIL, isBillingQaDevelopment } from '../domain/cardcom-qa-sandbox';
+import { User } from 'src/users/user.entity';
 import { BillingHostedCompletionService } from './billing-hosted-completion.service';
 import { BillingReconciliationService } from './billing-reconciliation.service';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
@@ -260,8 +262,17 @@ export class SubscriptionRenewalService {
    */
   async processSubscriptionById(
     subscriptionId: number,
+    allowManualQa = false,
   ): Promise<RenewalResult> {
     try {
+      if (!allowManualQa && isBillingQaDevelopment()) {
+        const demo = await this.dataSource.manager.findOne(User, {
+          where: { email: BILLING_QA_EMAIL }, select: ['firebaseId'],
+        });
+        if (demo && await this.subscriptionRepo.existsBy({ id: subscriptionId, firebaseId: demo.firebaseId })) {
+          return { subscriptionId, outcome: 'skipped', message: 'Billing QA renewals require an explicit single-subscription admin run' };
+        }
+      }
       await this.openBankingEnrollment?.activateDue(subscriptionId);
       return await this.chargeSubscription(subscriptionId);
     } catch (err) {

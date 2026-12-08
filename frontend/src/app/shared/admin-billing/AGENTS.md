@@ -1,4 +1,13 @@
 ## Purpose
+The subscriptions table groups previous and next charges into date/net/gross
+cells. Previous payment amounts come from saved successful billing events,
+preserving historical VAT. Next amounts share the drawer pricing context,
+including scheduled plan/personal-price changes and frozen recurring debt.
+Missing values remain missing; zero-price renewals display zero.
+The subscription drawer has a dedicated catalog form for changing accountant
+eligibility together with an optional target plan and fixed price for that plan.
+Paid terms take effect at the next renewal, while catalog eligibility changes
+on save. Current-period charges are not submitted from this form.
 Subscription plans can include `AI` alongside the other module values. This
 grants AI screens to entitled regular users without granting admin privileges.
 Plan edits affect every subscriber; see docs/features/ai-module.md.

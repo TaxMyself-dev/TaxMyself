@@ -134,6 +134,8 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   // Angular 19: signal-based view query — no @ViewChild, no ngAfterViewInit
   private readonly statusTpl = viewChild<TemplateRef<any>>('statusTpl');
+  private readonly lastBillingTpl = viewChild<TemplateRef<any>>('lastBillingTpl');
+  private readonly nextBillingTpl = viewChild<TemplateRef<any>>('nextBillingTpl');
 
   subscriptions = signal<AdminSubscription[]>([]);
   readonly showDemoUsers = signal(false);
@@ -205,6 +207,45 @@ export class BillingSubscriptionsComponent implements OnInit {
   addPlanPrice(): void { this.planPriceRows.push(this.newPlanPriceRow()); }
 
   planOptions = signal<ISelectItem[]>([]);
+  private readonly catalogPlans = signal<{ name: string; value: number; catalog: 'PUBLIC' | 'REFERRAL' }[]>([]);
+  readonly catalogOptions = [{ name: 'ציבורי', value: 'PUBLIC' }, { name: 'מסלולי רו״ח', value: 'REFERRAL' }];
+  readonly catalogForm = this.fb.group({
+    catalog: this.fb.nonNullable.control<'PUBLIC' | 'REFERRAL'>('PUBLIC'),
+    planId: this.fb.control<number | null>(null),
+    fixedAmount: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(1000000)]),
+    vatBasis: this.fb.nonNullable.control<'INCLUSIVE' | 'EXCLUSIVE'>('INCLUSIVE'),
+  });
+  readonly savingCatalog = signal(false);
+
+  catalogPlanOptions(): ISelectItem[] {
+    return this.catalogPlans().filter(plan => plan.catalog === this.catalogForm.controls.catalog.value);
+  }
+
+  saveCatalog(): void {
+    const sub = this.selectedSub();
+    if (!sub || this.savingCatalog() || this.catalogForm.invalid) return;
+    const { catalog, planId, fixedAmount, vatBasis } = this.catalogForm.getRawValue();
+    const amount = fixedAmount == null || String(fixedAmount).trim() === '' ? null : Number(fixedAmount);
+    if ((planId != null && !this.catalogPlanOptions().some(plan => plan.value === planId)) ||
+      (amount != null && (!Number.isFinite(amount) || planId == null))) {
+      this.messageService.add({ key: 'br', severity: 'error', summary: 'יש לבחור תוכנית מתאימה למחיר האישי' });
+      return;
+    }
+    this.savingCatalog.set(true);
+    this.adminBillingService.updateSubscriptionCatalog(sub.subscriptionId, {
+      catalog, ...(planId == null ? {} : { planId }),
+      ...(amount == null ? {} : { fixedPrice: { amountAgorot: Math.round(amount * 100), vatBasis } }),
+    }).pipe(finalize(() => this.savingCatalog.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.messageService.add({ key: 'br', severity: 'success', summary: 'השיוך נשמר',
+          detail: result.effectiveAt ? `התוכנית והמחיר יעודכנו בחידוש ב־${this.formatDate(result.effectiveAt)}` : 'העדכון נכנס לתוקף' });
+        this.onDrawerHide();
+        this.loadSubscriptions();
+      },
+      error: err => this.messageService.add({ key: 'br', severity: 'error', summary: 'העדכון לא נשמר',
+        detail: err?.error?.message }),
+    });
+  }
   /** subscriptionId currently being charged, or null. Mirrors the isClearingCache
    *  pattern used elsewhere — disables the "charge now" action across all rows
    *  while any one charge is in flight. */
@@ -230,6 +271,12 @@ export class BillingSubscriptionsComponent implements OnInit {
   });
 
   constructor() {
+    this.catalogForm.controls.catalog.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.catalogForm.controls.planId.reset();
+    });
+    this.catalogForm.controls.planId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.catalogForm.controls.fixedAmount.reset();
+    });
     this.editForm.get('discountKind')?.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((kind: DiscountKind | null) => {
@@ -252,8 +299,8 @@ export class BillingSubscriptionsComponent implements OnInit {
     { name: 'planName',           value: 'תוכנית',          type: FormTypes.TEXT },
     { name: 'createdAt',          value: 'תאריך רישום',     type: FormTypes.DATE },
     { name: 'trialEnd',           value: 'תאריך סיום ניסיון', type: FormTypes.DATE },
-    { name: 'nextBillingDate',    value: 'תאריך חיוב הבא',  type: FormTypes.DATE },
-    { name: 'nextBillingAmount',  value: 'אומדן לתקופה חדשה לפני מע״מ',   type: FormTypes.TEXT },
+    { name: 'lastBillingDate',    value: 'חיוב קודם', cellTemplate: this.lastBillingTpl() },
+    { name: 'nextBillingDate',    value: 'חיוב הבא', cellTemplate: this.nextBillingTpl() },
     { name: 'discountPercentDisplay', value: 'אחוז הנחה',   type: FormTypes.TEXT },
     { name: 'discountAmountDisplay',  value: 'סכום הנחה',   type: FormTypes.TEXT },
     { name: 'currentPeriodEnd',   value: 'תום תקופה',       type: FormTypes.DATE },
@@ -320,8 +367,12 @@ export class BillingSubscriptionsComponent implements OnInit {
         ? 'ללא תוכנית — פטור מחיוב'
         : adminPlanDisplayName({ name: s.planName, slug: s.planSlug }) ?? 'ללא תוכנית',
       trialEnd:                s.trialEnd,
-      nextBillingDate:         s.nextBillingDate,
-      nextBillingAmount:       this.formatAmount(s.nextBillingAmountAgorot),
+      nextBillingDate:         s.nextBillingAmountAgorot != null ? s.nextBillingDate : null,
+      nextBillingAmountAgorot: s.nextBillingAmountAgorot,
+      nextBillingAmountIncludingVatAgorot: s.nextBillingAmountIncludingVatAgorot,
+      lastBillingDate:         s.lastBillingDate,
+      lastBillingAmountAgorot: s.lastBillingAmountAgorot,
+      lastBillingAmountIncludingVatAgorot: s.lastBillingAmountIncludingVatAgorot,
       discountPercentDisplay:  s.discountPercent != null ? `${s.discountPercent}%` : '—',
       discountAmountDisplay:   this.formatAmount(s.discountAmountAgorot),
       currentPeriodEnd:        s.currentPeriodEnd,
@@ -366,10 +417,14 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.adminBillingService.getPlans()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: plans => this.planOptions.set(plans.map(p => ({
+        next: plans => {
+          this.planOptions.set(plans.map(p => ({
           name: adminPlanDisplayName(p) ?? p.name,
           value: p.id,
-        }))),
+          })));
+          this.catalogPlans.set(plans.filter(p => p.isActive && (p.isPublic || p.slug.startsWith('referral-')))
+            .map(p => ({ name: adminPlanDisplayName(p) ?? p.name, value: p.id, catalog: p.isPublic ? 'PUBLIC' : 'REFERRAL' })));
+        },
         error: () => {},
       });
   }
@@ -478,6 +533,7 @@ export class BillingSubscriptionsComponent implements OnInit {
   // ─── Edit dialog (plan / trial end / discount) ──────────────────────────────
 
   private resetEditForm(sub: AdminSubscription): void {
+    this.catalogForm.reset({ catalog: sub.billingCatalog ?? 'PUBLIC', planId: null, fixedAmount: null, vatBasis: 'INCLUSIVE' });
     const discountKind: DiscountKind =
       sub.discountPercent != null ? 'PERCENT' :
       sub.discountAmountAgorot != null ? 'AMOUNT' : 'NONE';
@@ -536,7 +592,6 @@ export class BillingSubscriptionsComponent implements OnInit {
     const amountShekels = toNumber(raw.discountAmountShekels);
 
     const requests: Observable<unknown>[] = [
-      this.adminBillingService.updateSubscriptionPlan(sub.subscriptionId, { planId: raw.planId ?? null }),
       this.adminBillingService.updateSubscriptionTrialEnd(sub.subscriptionId, { trialEnd: toLocalDateString(raw.trialEnd) }),
       this.adminBillingService.updateSubscriptionDiscount(sub.subscriptionId, {
         discountPercent: raw.discountKind === 'PERCENT' ? percent : null,
