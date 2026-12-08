@@ -11,6 +11,11 @@ this delivery. Existing demo correction and diagnostics are documented in their
 task records. Final verification and delivery status are recorded in
 docs/tasks/active/billing-dec09-main-delivery.md.
 
+PUSHED: 22f73d096 was fast-forwarded to main and pushed atomically with
+codex/integration. Combined verification passed: 248 focused backend tests,
+32 focused UI tests, Nest build and Angular production build. Local ports
+remain 4200/3000, API http://localhost:3000/. No production deployment.
+
 ## Chat customers and document drafts — local integration 2026-12-08
 
 Elazar explicitly authorized local main integration. Clean main 071a8d2c was

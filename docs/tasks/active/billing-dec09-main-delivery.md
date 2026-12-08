@@ -1,6 +1,6 @@
 # Billing updates: main delivery, 2026-12-09
 
-Status: VERIFIED. User explicitly requested committing and pushing all accumulated
+Status: PUSHED. User explicitly requested committing and pushing all accumulated
 local work to main, superseding the earlier no-commit instruction. No deployment.
 
 Local base: b81230cf7ddd5cfe7fa384c8b04d0f04f255b66e.
@@ -60,3 +60,9 @@ upstream dependency boundary. Unrelated suites were intentionally excluded.
 Ignored evidence logs: .test-tmp/delivery-{backend,frontend}-{tests,build}.log
 in the integration worktree. No additional SQL/schema change is required by
 these billing changes; incoming main's existing migrations remain untouched.
+
+Delivery completed: merge commit 22f73d09627c27af908ab2177e1d43d42264c64a
+was fast-forwarded into local main and pushed atomically to origin/main and
+origin/codex/integration. All three local refs matched the delivered commit.
+No deployment occurred. This documentation-only follow-up records the result;
+application checks are not repeated for the status update.
