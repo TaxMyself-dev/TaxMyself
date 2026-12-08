@@ -1,6 +1,6 @@
 # Fresh hosted checkout on each explicit payment request
 
-- Status: READY_TO_PUSH
+- Status: PUSHED
 - Owner: Codex, single-agent task
 - Branch/worktree: `codex/clean-hosted-checkout`, `.test-tmp/clean-hosted-checkout`
 - Git base: `ac9e0eb952ec0047386777498958cd6bdbea58f4`
@@ -154,3 +154,14 @@ superseded by the newly approved policy and must not be shipped independently.
   backend/scripts/migrations/2026-12-08_drop-hosted-payment-url.sql (after old
   backend versions stop, following backup). Both are guarded/idempotent and
   mirrored in cutover.sql; do not replay the full historical cutover.
+- Delivery verified: normal atomic push advanced both main and codex/integration
+  to 8795b5625; direct git ls-remote confirmed both remote refs. This closing
+  documentation commit follows on both branches without changing application code.
+- Main dev restart completed with 0 compilation errors and server PID 47016
+  listening on port 3000. Bootstrap explicitly reports keepintax-dev and
+  synchronize=false. Frontend remains on 4200; API points to localhost:3000.
+- Replayed both exact production SQL files against the already-updated dev
+  schema as guarded no-ops: passed. Final metadata confirms hosted_payment_url
+  absent, cardcom_low_profile_id varchar(255) retained, and billing_catalog
+  enum(PUBLIC, REFERRAL) present. No production access, deployment or live
+  CardCom payment test was performed.
