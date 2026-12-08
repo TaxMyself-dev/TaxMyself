@@ -1,3 +1,4 @@
+import { EmailMessageCache } from './email-message-cache';
 import { Injectable } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { UserIntegrationsService } from '../services/user-integrations.service';
@@ -10,6 +11,7 @@ import { applySenderExclusions, EmailRuleBlockedError, EmailRulesChangedError, e
 
 @Injectable()
 export class ComposioGmailProvider extends EmailProvider {
+  private readonly messages = new EmailMessageCache();
   constructor(private readonly composio: ComposioClientService, private readonly integrations: UserIntegrationsService, private readonly downloads: EmailAttachmentDownloadService) { super(); }
 
   private async assertLocalAccount(account: EmailAccountContext, requireSender=false) {
@@ -61,7 +63,29 @@ export class ComposioGmailProvider extends EmailProvider {
     return { ids, nextPageToken: data.nextPageToken || undefined };
   }
 
-  async getMessage(account: EmailAccountContext, messageId: string): Promise<EmailMessage> {
+  async getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage> {
+    await this.assertLocalAccount(account);
+    let loaded = false;
+    const key = JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId, messageId]);
+    const message = await this.messages.get(key, async () => {
+      loaded = true;
+      return this.fetchMessage(account, messageId);
+    }, options?.fresh);
+    // Reuse MIME, never reuse authorization. Coalesced callers also prove membership.
+    if (!loaded) {
+      try { await this.composio.assertAccount(account); }
+      catch (error) {
+        if (error instanceof EmailProviderError && error.category === 'AUTH')
+          await this.integrations.expireConnectedAccount(account.connectedAccountId, account.firebaseId);
+        throw error;
+      }
+    }
+    const from = message.payload.headers?.find(header => header.name?.toLowerCase() === 'from')?.value;
+    await this.assertLocalAccount({ ...account, senderEmail: from }, true);
+    return message;
+  }
+
+  private async fetchMessage(account: EmailAccountContext, messageId: string): Promise<EmailMessage> {
     const data = await this.read(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', { message_id: messageId, format: 'full' });
     if (data.messageId !== messageId) throw new EmailProviderError('CONTRACT');
     const payload = objectValue(data.payload) as EmailPart;

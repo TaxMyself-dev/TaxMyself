@@ -28,6 +28,6 @@ export interface EmailAccountContext {
 export abstract class EmailProvider {
   abstract listMessages(account: EmailAccountContext, query: string, limit: number, cursor?: string):
     Promise<{ ids: string[]; nextPageToken?: string }>;
-  abstract getMessage(account: EmailAccountContext, messageId: string): Promise<EmailMessage>;
+  abstract getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage>;
   abstract downloadAttachment(account: EmailAccountContext, messageId: string, attachmentId: string, filename: string): Promise<Buffer>;
 }

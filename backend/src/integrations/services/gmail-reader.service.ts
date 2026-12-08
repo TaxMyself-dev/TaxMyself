@@ -209,14 +209,24 @@ export class GmailReaderService {
   async durableDownload(integration: UserIntegration, messageId: string, path: string): Promise<Buffer> {
     this.assertUsableIntegration(integration);
     const account=this.accountContext(integration);
-    const message=await this.emailProvider.getMessage(account,messageId);
-    account.senderEmail=message.payload.headers?.find(header=>header.name?.toLowerCase()==='from')?.value || null;
-    if(!/^root(?:\.\d+)*$/.test(path))throw new EmailProviderError('CONTRACT');
-    let part=message.payload;
-    for(const index of path.split('.').slice(1)) { if(!/^\d+$/.test(index)||!part.parts?.[Number(index)])throw new EmailProviderError('CONTRACT'); part=part.parts[Number(index)]; }
-    part={...part,filename:part.filename||('attachment-'+path)};
-    const content=await this.downloadPartContent(account,messageId,part);
-    if(!content)throw new EmailProviderError('CONTRACT'); return content;
+    let message=await this.emailProvider.getMessage(account,messageId);
+    const download = async () => {
+      account.senderEmail=message.payload.headers?.find(header=>header.name?.toLowerCase()==='from')?.value || null;
+      if(!/^root(?:\.\d+)*$/.test(path))throw new EmailProviderError('CONTRACT');
+      let part=message.payload;
+      for(const index of path.split('.').slice(1)) { if(!/^\d+$/.test(index)||!part.parts?.[Number(index)])throw new EmailProviderError('CONTRACT'); part=part.parts[Number(index)]; }
+      part={...part,filename:part.filename||('attachment-'+path)};
+      const content=await this.downloadPartContent(account,messageId,part);
+      if(!content)throw new EmailProviderError('CONTRACT'); return content;
+    };
+    try { return await download(); }
+    catch (error) {
+      // Gmail attachment IDs can rotate. Refresh MIME once, never replay auth/rate-limit failures.
+      if (!(error instanceof EmailProviderError) || error.category !== 'NOT_FOUND') throw error;
+      message = await this.emailProvider.getMessage(account,messageId,{fresh:true});
+      return download();
+    }
+
   }
   async *scanMessages(
     integration: UserIntegration,
