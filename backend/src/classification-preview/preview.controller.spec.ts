@@ -61,3 +61,16 @@ it('forwards batch actor only from the authenticated request context', async () 
     body,
   );
 });
+
+it('passes verified actor to the bulk endpoint', async () => {
+  const service: any = { bulk: jest.fn(async () => ({ readOnly: true })) },
+    body = { businessNumber: '999410012', requests: [] };
+  await new ClassificationPreviewController(service).bulk(
+    { user: { firebaseId: 'owner', actorFirebaseId: 'actor' } } as any,
+    body,
+  );
+  expect(service.bulk).toHaveBeenCalledWith(
+    expect.objectContaining({ firebaseId: 'owner', actorFirebaseId: 'actor' }),
+    body,
+  );
+});

@@ -1,4 +1,12 @@
 import {
+  BulkEntry,
+  assertBulkEntries,
+  profileOf,
+  bulkSchema,
+  validateMany,
+  bulkInstructions,
+} from './bulk-preview.domain';
+import {
   CATEGORY_INSTRUCTIONS,
   categorySchema,
 } from './category-preview.domain';
@@ -92,6 +100,50 @@ export class PurposePreviewModel {
           : 'purpose_preview',
         cap: input.catalog ? 2600 : 2000,
         validate: (raw) => validatePurpose(raw, input, structured),
+      },
+    );
+  }
+  decideMany(
+    entries: BulkEntry[],
+    live: () => Promise<void>,
+    owner?: CostOwner,
+  ) {
+    assertBulkEntries(entries);
+    const shared = entries[0].input;
+    const profile = profileOf(shared);
+    return this.structured(
+      {
+        activityMap: shared.activityMap,
+        profile,
+        ...(shared.catalog
+          ? {
+              catalog: shared.catalog.map((o) => ({
+                subCategoryId: o.subCategoryId,
+                label: o.categoryName + '/' + o.subCategoryName,
+                isPrivate: o.isPrivate,
+                reportScope: o.reportScope,
+              })),
+            }
+          : {}),
+        transactions: entries.map((e) => ({
+          id: e.id,
+          amount: e.input.amount,
+          currency: e.input.currency,
+          sources: e.input.sources.filter((s) => !s.id.startsWith('profile:')),
+        })),
+      },
+      live,
+      owner,
+      {
+        instructions: bulkInstructions(shared),
+        schema: bulkSchema(
+          shared,
+          entries.map((e) => e.id),
+        ),
+        name: 'transaction_bulk_preview',
+        operation: 'purpose_category_bulk_preview',
+        cap: 8192,
+        validate: (raw) => validateMany(raw, entries),
       },
     );
   }

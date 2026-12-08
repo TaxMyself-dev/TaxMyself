@@ -395,9 +395,9 @@ export class ClassificationPreviewPage implements OnDestroy {
       (r) => r.amount < 0 && !this.results()[r.id]
     );
     try {
-      for (let offset = 0; offset < pending.length; offset += 3) {
+      for (let offset = 0; offset < pending.length; offset += 54) {
         if (!this.current(owner, generation) || this.stopRequested()) break;
-        const rows = pending.slice(offset, offset + 3);
+        const rows = pending.slice(offset, offset + 54);
         const requests = rows.map((row) => {
           const answer =
             this.answers.controls["answer-" + row.id]?.value.trim() || "";
@@ -418,7 +418,7 @@ export class ClassificationPreviewPage implements OnDestroy {
               message?: string;
               result?: TrialResult;
             }[];
-          }>(this.base + "/batch", {
+          }>(this.base + "/bulk", {
             businessNumber: data.businessNumber,
             requests,
           })

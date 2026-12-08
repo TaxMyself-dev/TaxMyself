@@ -175,7 +175,7 @@ describe('demo purpose preview isolation', () => {
           '(b.businessNumber=? OR b.businessNumber IS NULL)',
         );
         expect(sql).toContain(
-          'ORDER BY c.transactionDate DESC,c.id DESC LIMIT 20',
+          'ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300',
         );
         expect(sql).not.toContain('externalTransactionId IN');
         return [f.row];
@@ -645,5 +645,181 @@ describe('catalog snapshot isolation', () => {
     await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
       ConflictException,
     );
+  });
+});
+
+describe('provider bulk preview', () => {
+  beforeEach(() => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+  });
+  afterEach(() => {
+    process.env.DB_DATABASE = env.DB_DATABASE;
+  });
+  const setup = (count = 54) => {
+    const f = fixture(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) =>
+      sql.includes('FROM full_transactions_cache')
+        ? Array.from({ length: count }, (_, i) => ({
+            ...f.row,
+            id: 7 + i,
+            externalTransactionId: 'bulk-' + i,
+          }))
+        : original(sql, args),
+    );
+    f.model.decideMany = jest.fn(async (entries, live) => {
+      await live();
+      return entries.map((e) => ({
+        id: e.id,
+        decision: {
+          purpose: 'business',
+          reason: 'עריכה',
+          question: null,
+          missingInformation: [],
+          evidence: [],
+        },
+      }));
+    });
+    return f;
+  };
+  const body = (s: any) => ({
+    businessNumber: s.businessNumber,
+    requests: s.rows.map((r) => ({
+      transactionId: r.id,
+      snapshotId: r.snapshotId,
+    })),
+  });
+  it('makes three 18-row model calls, builds one map, holds owner lock and scopes row answers', async () => {
+    const f = setup(),
+      snapshot = await f.service.read(user),
+      payload: any = body(snapshot);
+    payload.requests[1].answer = 'לתנועה הזאת בלבד';
+    let active = 0,
+      peak = 0,
+      release!: () => void;
+    const gate = new Promise<void>((r) => (release = r)),
+      original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      active++;
+      peak = Math.max(active, peak);
+      await gate;
+      try {
+        return await original(...args);
+      } finally {
+        active--;
+      }
+    });
+    const pending = f.service.bulk(user, payload);
+    await new Promise(setImmediate);
+    expect(peak).toBe(3);
+    await expect(f.service.decide(user, request(snapshot))).rejects.toThrow(
+      ConflictException,
+    );
+    release();
+    const result = await pending;
+    expect(result.results).toHaveLength(54);
+    expect(result.results.every((r) => r.status === 200)).toBe(true);
+    expect(f.model.decideMany.mock.calls.map((c) => c[0].length)).toEqual([
+      18, 18, 18,
+    ]);
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    const inputs = f.model.decideMany.mock.calls.flatMap((c) => c[0]);
+    expect(
+      inputs
+        .filter((e) => e.input.sources.some((s) => s.id === 'answer'))
+        .map((e) => e.id),
+    ).toEqual([8]);
+  });
+  it('rejects >54, duplicate and forged requests before provider work', async () => {
+    const f = setup(55),
+      s = await f.service.read(user),
+      payload = body(s);
+    await expect(f.service.bulk(user, payload)).rejects.toThrow();
+    await expect(
+      f.service.bulk(user, {
+        ...payload,
+        requests: [payload.requests[0], payload.requests[0]],
+      }),
+    ).rejects.toThrow();
+    await expect(
+      f.service.bulk(user, {
+        ...payload,
+        requests: [payload.requests[0]],
+        actor: 'forged',
+      }),
+    ).rejects.toThrow();
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+  });
+  it('retains other successful groups after a failed group and sanitizes without retries', async () => {
+    const f = setup(),
+      s = await f.service.read(user);
+    f.model.decideMany.mockRejectedValueOnce(Error('RAW_PROVIDER_SECRET'));
+    const result = await f.service.bulk(user, body(s));
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(36);
+    expect(result.results.filter((r) => r.status === 503)).toHaveLength(18);
+    expect(JSON.stringify(result)).not.toContain('RAW_PROVIDER_SECRET');
+    expect(f.model.decideMany).toHaveBeenCalledTimes(3);
+  });
+  it('publishes no stale output after profile/catalog data changes', async () => {
+    const f = setup(18),
+      s = await f.service.read(user);
+    f.model.decideMany.mockImplementationOnce(async (_entries, live) => {
+      f.profile.activity = 'פרופיל חדש';
+      await live();
+      return [];
+    });
+    const result = await f.service.bulk(user, body(s));
+    expect(result.results.every((r) => r.status === 409)).toBe(true);
+  });
+  it('rechecks AI permission at publication, waits for workers and releases lock', async () => {
+    const f = setup(18),
+      s = await f.service.read(user);
+    f.model.decideMany.mockImplementationOnce(async () => {
+      f.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+      return [];
+    });
+    await expect(f.service.bulk(user, body(s))).rejects.toThrow(
+      ForbiddenException,
+    );
+    f.domain.assertAiAccess.mockResolvedValue(undefined);
+    await expect(f.service.read(user)).resolves.toBeDefined();
+  });
+  it('does not send incoming, unknown or unassigned rows to the provider', async () => {
+    const f = setup(1);
+    f.row.accountId = null;
+    let s = await f.service.read(user);
+    let result = await f.service.bulk(user, body(s));
+    expect(result.results[0].result.modelCalled).toBe(false);
+    f.row.amount = 10;
+    s = await f.service.read(user);
+    result = await f.service.bulk(user, body(s));
+    expect(result.results[0].status).toBe(400);
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+  });
+  it('does not fall back to single calls when map building fails', async () => {
+    const f = setup(18),
+      s = await f.service.read(user);
+    f.model.activityMap.mockRejectedValue(Error('map failed'));
+    const result = await f.service.bulk(user, body(s));
+    expect(result.results.every((r) => r.status === 503)).toBe(true);
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('keeps validated rows from the same group while marking an invalid row as failed, without a retry', async () => {
+    const f = setup(18),
+      s = await f.service.read(user),
+      original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      result[0] = { id: result[0].id, error: 'BUSINESS_CONTEXT_REQUIRED' };
+      return result;
+    });
+    const result = await f.service.bulk(user, body(s));
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(17);
+    expect(result.results[0].status).toBe(503);
+    expect(result.results[0].result).toBeUndefined();
+    expect(f.model.decideMany).toHaveBeenCalledTimes(1);
   });
 });

@@ -435,13 +435,15 @@ describe("read-only classification experiment", () => {
   });
   it("uses bounded batches, skips incomes, and stops only future groups", async () => {
     const data = snapshot();
-    data.rows = Array.from({ length: 7 }, (_, i) => ({ ...row, id: 7 + i }));
+    data.rows = Array.from({ length: 57 }, (_, i) => ({ ...row, id: 7 + i }));
     data.rows.push({ ...row, id: 99, amount: 100 });
     await load(data);
     const task = page.runAll();
-    const first = http.expectOne((q) => q.url.endsWith("/batch"));
-    expect(first.request.body.requests.length).toBe(3);
-    expect(page.batchRows()).toEqual([7, 8, 9]);
+    const first = http.expectOne((q) => q.url.endsWith("/bulk"));
+    expect(first.request.body.requests.length).toBe(54);
+    expect(page.batchRows()).toEqual(
+      Array.from({ length: 54 }, (_, i) => 7 + i)
+    );
     expect(
       first.request.body.requests.some((r) => r.transactionId === 99)
     ).toBeFalse();
@@ -456,16 +458,16 @@ describe("read-only classification experiment", () => {
     });
     await task;
     http.expectNone((q) => q.method === "POST");
-    expect(page.resultCount()).toBe(3);
+    expect(page.resultCount()).toBe(54);
     expect(page.batchRows()).toEqual([]);
     expect(page.batchRunning()).toBeFalse();
   });
   it("keeps successful workers and stops the queue after a partial failure without retrying", async () => {
     const data = snapshot();
-    data.rows = Array.from({ length: 5 }, (_, i) => ({ ...row, id: 7 + i }));
+    data.rows = Array.from({ length: 57 }, (_, i) => ({ ...row, id: 7 + i }));
     await load(data);
     const pending = page.runAll(),
-      req = http.expectOne((q) => q.url.endsWith("/batch"));
+      req = http.expectOne((q) => q.url.endsWith("/bulk"));
     req.flush({
       readOnly: true,
       results: req.request.body.requests.map((r, i) =>
@@ -479,14 +481,14 @@ describe("read-only classification experiment", () => {
       ),
     });
     await pending;
-    expect(page.resultCount()).toBe(2);
+    expect(page.resultCount()).toBe(53);
     expect(page.errors()[7]).toBe("לא הושלם");
     http.expectNone((q) => q.method === "POST");
   });
   it("discards a late batch after owner loss and never starts another request", async () => {
     await load();
     const pending = page.runAll(),
-      req = http.expectOne((q) => q.url.endsWith("/batch"));
+      req = http.expectOne((q) => q.url.endsWith("/bulk"));
     owner.set(null);
     fixture.detectChanges();
     req.flush({
@@ -505,7 +507,7 @@ describe("read-only classification experiment", () => {
   it("rejects unexpected batch row ids instead of displaying another row's proposal", async () => {
     await load();
     const pending = page.runAll(),
-      req = http.expectOne((q) => q.url.endsWith("/batch"));
+      req = http.expectOne((q) => q.url.endsWith("/bulk"));
     req.flush({
       readOnly: true,
       results: [{ transactionId: 123, status: 200, result: answer() }],

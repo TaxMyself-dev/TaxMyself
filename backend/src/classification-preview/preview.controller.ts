@@ -42,6 +42,9 @@ export class ClassificationPreviewController {
   ) {
     return this.preview.batch(actor(req), body);
   }
+  @Post('bulk') bulk(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
+    return this.preview.bulk(actor(req), body);
+  }
   @Post() decide(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.preview.decide(actor(req), body);
   }

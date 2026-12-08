@@ -39,6 +39,7 @@ const {
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
 const controlledMode = args[0] === '--controlled';
+const bulkUi = args[0] === '--bulk-ui';
 const bulkLoad = args[0] === '--bulk-load';
 const bulkMode = args[0] === '--bulk' || bulkLoad;
 const performanceAfter = args[0] === '--performance-after';
@@ -54,11 +55,15 @@ const run =
     compareMode ||
     controlledMode ||
     performanceMode ||
-    bulkMode,
+    bulkMode ||
+    bulkUi,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
-  ((mapMode || controlledMode || (performanceMode && !performanceAfter)) &&
+  ((bulkUi ||
+    mapMode ||
+    controlledMode ||
+    (performanceMode && !performanceAfter)) &&
     args.length !== 3) ||
   ((performanceAfter || bulkMode) &&
     (args.length !== 5 || args[3] !== '--baseline-file')) ||
@@ -81,7 +86,7 @@ if (
     cases.length > (compareMode ? 12 : 3) ||
     new Set(cases).size !== cases.length ||
     cases.some((x) =>
-      bulkMode || mapMode || controlledMode || performanceMode
+      bulkUi || bulkMode || mapMode || controlledMode || performanceMode
         ? !/^(exempt|licensed)$/.test(x)
         : !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x),
     ))
@@ -395,7 +400,104 @@ const hash = (v) =>
       );
     }
     report.snapshots = snapshots;
-    if (bulkMode) {
+    if (bulkUi) {
+      const {
+        withPerformanceProbe,
+      } = require('../src/shared/performance-probe');
+      const { performance } = require('node:perf_hooks');
+      report.bulkUi = { jobs: [] };
+      const decideMany = model.decideMany.bind(model);
+      model.decideMany = async (...params) => {
+        try {
+          const result = await decideMany(...params);
+          for (const row of result)
+            if (row.error)
+              (report.bulkUi.rowErrors ||= []).push({
+                id: row.id,
+                error: row.error,
+              });
+          return result;
+        } catch (error) {
+          (report.bulkUi.modelErrors ||= []).push({
+            message: error.message,
+            raw: error.previewOutput,
+          });
+          throw error;
+        }
+      };
+      for (const key of cases) {
+        const snapshot = snapshots[key];
+        if (
+          snapshot.rows.length !== 20 ||
+          snapshot.rows.some(
+            (r) => !r.externalId.startsWith('onboarding-' + key + '-payment-'),
+          )
+        )
+          throw Error('BOUNDED_DEMO_DATA_REQUIRED');
+        const stages = [
+          [
+            'map',
+            () =>
+              service.buildMap(users[key], {
+                businessNumber: snapshot.businessNumber,
+                profileSnapshotId: snapshot.profileSnapshotId,
+              }),
+          ],
+          [
+            'bulk',
+            () =>
+              service.bulk(users[key], {
+                businessNumber: snapshot.businessNumber,
+                requests: snapshot.rows
+                  .filter((r) => r.amount < 0)
+                  .map((r) => ({
+                    transactionId: r.id,
+                    snapshotId: r.snapshotId,
+                  })),
+              }),
+          ],
+        ];
+        for (const [stage, work] of stages) {
+          const samples = [],
+            start = performance.now();
+          let result, error;
+          try {
+            result = await withPerformanceProbe((s) => samples.push(s), work);
+          } catch (e) {
+            error = e.message;
+          }
+          const job = {
+            demo: key,
+            stage,
+            wallMs: performance.now() - start,
+            samples,
+            result,
+            error,
+          };
+          report.bulkUi.jobs.push(job);
+          console.log(
+            JSON.stringify({
+              demo: key,
+              stage,
+              ms: Math.round(job.wallMs),
+              statuses: result?.results?.map((r) => r.status),
+              error,
+            }),
+          );
+          fs.mkdirSync(path.join(__dirname, '../../.test-tmp'), {
+            recursive: true,
+          });
+          fs.writeFileSync(
+            path.join(
+              __dirname,
+              '../../.test-tmp/bulk-ui-checkpoint-' + process.pid + '.json',
+            ),
+            JSON.stringify(report, null, 2),
+          );
+          if (error) break;
+        }
+      }
+    } else if (bulkMode) {
       fs.mkdirSync(path.join(__dirname, '../../.test-tmp'), {
         recursive: true,
       });

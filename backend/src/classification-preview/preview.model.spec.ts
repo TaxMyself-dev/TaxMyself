@@ -353,4 +353,80 @@ describe('purpose preview shared model transport', () => {
       new PurposePreviewModel().decide({ ...input, catalog }, async () => {}),
     ).rejects.toThrow('CATEGORY_PURPOSE_MISMATCH');
   });
+  it('sends an entire group in one metered provider call with one shared profile and exact row validation', async () => {
+    const entries = [
+      { id: 1, input },
+      {
+        id: 2,
+        input: {
+          ...input,
+          sources: [input.sources[0], { id: 'transaction', text: 'ספק שני' }],
+        },
+      },
+    ];
+    const fetch = jest.fn(async (..._args: any[]) =>
+      response({
+        results: [
+          { id: 1, decision: decision() },
+          {
+            id: 2,
+            decision: {
+              ...decision(),
+              evidence: [
+                { sourceId: 'profile:activity', quote: 'עריכה לשונית' },
+                { sourceId: 'transaction', quote: 'ספק שני' },
+              ],
+            },
+          },
+        ],
+      }),
+    );
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const live = jest.fn(async () => {});
+    const result = await new PurposePreviewModel().decideMany(entries, live);
+    expect(result).toHaveLength(2);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetch.mock.calls[0][1].body),
+      sent = JSON.parse(body.input[1].content);
+    expect(sent.profile).toEqual([input.sources[0]]);
+    expect(sent.transactions).toHaveLength(2);
+    expect(
+      sent.transactions.every((t) =>
+        t.sources.every((s) => !s.id.startsWith('profile:')),
+      ),
+    ).toBe(true);
+    expect(body.store).toBe(false);
+    expect(body.text.format.schema.properties.results.maxItems).toBe(2);
+    expect(body.max_output_tokens).toBe(1800);
+    expect(live).toHaveBeenCalledTimes(2);
+  });
+  it('retains validated rows and flags borrowed evidence without accepting the invalid row or retrying', async () => {
+    const entries = [
+      { id: 1, input },
+      {
+        id: 2,
+        input: {
+          ...input,
+          sources: [input.sources[0], { id: 'transaction', text: 'ספק שני' }],
+        },
+      },
+    ];
+    const fetch = jest.fn(async () =>
+      response({
+        results: [
+          { id: 1, decision: decision() },
+          { id: 2, decision: decision() },
+        ],
+      }),
+    );
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const result = await new PurposePreviewModel().decideMany(
+      entries,
+      async () => {},
+    );
+    expect(result[0].decision?.purpose).toBe('business');
+    expect(result[1].error).toBe('UNGROUNDED_PREVIEW_EVIDENCE');
+    expect(result[1].decision).toBeUndefined();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
