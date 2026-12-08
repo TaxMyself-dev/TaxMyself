@@ -3366,6 +3366,13 @@ ALTER TABLE subscription
     (custom_monthly_price_including_vat_agorot BETWEEN 0 AND 100000000 AND custom_monthly_price_agorot IS NULL)
   );
 
+-- Chat document/customer tool replay ledger (2026-11-26).
+-- Apply manually before enabling the chat document tools. No automatic migration.
+CREATE TABLE IF NOT EXISTS agent_document_operation (
+ id varchar(64) NOT NULL PRIMARY KEY,
+ result json NOT NULL
+) ENGINE=InnoDB;
+
 -- 2026-12-08: remove obsolete hosted-checkout URL persistence.
 -- Explicit operator action only; no application startup migration.
 -- Back up billing_attempt first. Stop old backend versions before DROP;

@@ -1,0 +1,5 @@
+{
+ "extends":"./tsconfig.setup-spec.json",
+ "include":["src/app/pages/agent-setup/setup.render.spec.ts","src/app/pages/my-account/my-account-profile-refresh.spec.ts","src/app/pages/transactions/transactions-disconnected.spec.ts","src/polyfills.ts"],
+ "files":["src/test.ts"]
+}

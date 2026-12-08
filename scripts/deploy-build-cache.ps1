@@ -7,11 +7,11 @@ function Get-BuildTextHash([string]$Text) {
 }
 
 function Get-BuildInputKey([string]$Scope = 'all') {
-  $commit = (Invoke-NativeCapture $script:GitCommand @('rev-parse', 'HEAD')).Trim()
+  $commit = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'rev-parse', 'HEAD')).Trim()
   if ($Scope -ne 'all') {
     if ($Scope -notin @('backend', 'frontend')) { throw 'Invalid build cache scope' }
-    $tree = (Invoke-NativeCapture $script:GitCommand @('rev-parse', "HEAD:$Scope")).Trim()
-    $shared = (Invoke-NativeCapture $script:GitCommand @('ls-tree', 'HEAD')) -split "`n" | Where-Object { $_ -match '^100[0-9]+ blob ' -or $_ -match '\sscripts$' }
+    $tree = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'rev-parse', "HEAD:$Scope")).Trim()
+    $shared = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'ls-tree', 'HEAD')) -split "`n" | Where-Object { $_ -match '^100[0-9]+ blob ' -or $_ -match '\sscripts$' }
     $commit = @($tree, ($shared -join "`n")) -join "`n"
   }
   $nodeVersion = (Invoke-NativeCapture (Get-CommandName 'node') @('--version')).Trim()
@@ -90,7 +90,7 @@ function Save-CompletedBuild([string]$Kind, [string]$Directory) {
 }
 
 function Assert-BuildInputsUnchanged {
-  $dirty = Invoke-NativeCapture $script:GitCommand @('status', '--porcelain')
+  $dirty = Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'status', '--porcelain')
   if ($dirty.Trim() -or (Get-BuildInputKey) -ne $script:BuildCacheKey) {
     throw 'Build inputs changed during verification; refusing to deploy'
   }

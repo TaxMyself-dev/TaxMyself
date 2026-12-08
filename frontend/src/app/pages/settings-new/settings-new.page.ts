@@ -1,7 +1,10 @@
 import { transferFields, transferBankOptions } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { MyAgentComponent } from '../../components/my-agent/my-agent.component';
-import { ActivatedRoute } from '@angular/router';
+import { ButtonComponent } from '../../components/button/button.component';
+import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
+import { environment } from 'src/environments/environment';
+import { ActivatedRoute, Router } from '@angular/router';
 import { SettingsNavigationSessionService } from './settings-navigation-session.service';
 import { SettingsNewCategoriesComponent } from './settings-new-categories.component';
 import { CommonModule } from '@angular/common';
@@ -32,7 +35,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent],
+  imports: [ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
@@ -61,6 +64,20 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   private scrollDestination: number | null = null;
   private scrollingToTarget = false;
   readonly agentAccess=inject(MyAgentService);
+  readonly previewButtonColor = ButtonColor.WHITE_BORDER;
+  readonly previewButtonSize = ButtonSize.AUTO;
+  private readonly previewRouter = inject(Router);
+  canPreviewClassification(business: Business | undefined): boolean {
+    return 'agentDevPage' in environment && !!environment.agentDevPage && this.agentAccess.canAccessAi() &&
+      !!business?.businessNumber &&
+      business?.firebaseId === this.agentAccess.context();
+  }
+  openClassificationPreview(business: Business | undefined): void {
+    if (!this.canPreviewClassification(business)) return;
+    void this.previewRouter.navigate(['/agent/classification-preview'], {
+      queryParams: { businessNumber: business!.businessNumber },
+    });
+  }
   get personalLinks(){return PERSONAL_SETTINGS_LINKS.filter(link=>link.key!=='agent' || this.agentAccess.canAccessAi());}
   readonly subscriptionLinks = SUBSCRIPTION_SETTINGS_LINKS;
   readonly subscriptionExpanded = signal(true);

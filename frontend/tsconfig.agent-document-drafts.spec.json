@@ -1,0 +1,14 @@
+{
+ "extends":"./tsconfig.spec.json",
+ "compilerOptions":{"skipLibCheck":true,"types":["jasmine","node"]},
+ "files":["src/test.ts","src/polyfills.ts"],
+ "include":[
+  "src/app/pages/doc-create/document-workspace.spec.ts",
+  "src/app/pages/doc-create/doc-create-request.spec.ts",
+  "src/app/pages/dev-agent/dev-agent-chat.spec.ts",
+  "src/app/pages/dev-agent/dev-agent-startup.spec.ts",
+  "src/app/pages/book-keeping/clients/clients-owner-scope.spec.ts",
+  "src/app/components/add-client/add-client.component.spec.ts",
+  "src/**/*.d.ts"
+ ]
+}

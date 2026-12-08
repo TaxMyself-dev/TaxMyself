@@ -1,5 +1,13 @@
 # KeepInTax agent: guide
 
+## Structured owner setup
+
+The `/agent/setup` form writes through existing canonical profile memory rather
+than invoking another assistant. The profile tool field enum now includes
+`materials`; its reviewed tool snapshot matches. Read ../../docs/features/owner-onboarding-setup.md
+for the setup contract and schema activation gate. Conversational history and
+existing profile tools remain available.
+
 ## Automatic document analysis tool
 
 `analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `OpenAiDocumentProvider` (provider id `openai`). It uses the frozen OCR model from the OpenAI provider profile, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.
@@ -327,3 +335,10 @@ Deferred cleanup is bounded by the original database claim timestamp, so an olde
 The model-facing allowlist is profile-model-context.ts. Fresh profile context is transient, never appended to persisted data-userContext. Historical profile snapshots/tool results are compacted before short-term history folding. UI/audit reads remain separate from canonical readMemory. readUserProfile defaults to current facts; includeHistory=true retrieves dated history explicitly. Writes return receipts instead of repeating the profile. Only preference entries from legacy agent_memories enter automatic context; legacy business facts stay stored.
 
 Onboarding uses a concise interface policy with the same agent/model/runtime, not an additional classifier. Questions alone do not create profile facts; mixed messages retain volunteered information. Approved summary documents have a new additive migration; see ../src/agent-onboarding/README.md and the profile-memory task for deployment, preservation, performance evidence and verification limits.
+
+## Chat customers and document drafts
+
+Customers are owner-wide, independent of issuing business. listClients returns business=null and stable clientRowId where available. It bypasses conversation business filling. The deferred documents namespace supports approval-only createClient and draft preparation/read/save; schema and prompt snapshots cover these additions. Actual mutations go through request-bound Nest AgentDocumentsService, fresh access checks, existing customer/draft services and a private transactional replay ledger. The editor opens only a saved draft and performs final issuance/email manually. See ../../docs/features/agent-document-drafts.md.
+
+### Customer contact updates
+updateClient is an intentional KeepInTax extension in the documents namespace, registered alongside createClient. Approval is required; changed fields and expected prior values are bound to the original tool call. The owner-scoped Nest action checks permissions, locks the contact, verifies expected values and commits the partial update with its durable replay receipt. Tool descriptions guide permanent-vs-document-only intent without a conversation state machine.

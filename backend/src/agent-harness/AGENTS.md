@@ -107,3 +107,6 @@ does not grant AI. AgentHarnessService repeats the boundary. Profile and
 automation retain their independent owner checks. Automation checks AI before
 reads/model work and rechecks it in the final write transaction. Saved consent
 alone cannot authorize a revoked subscription. See docs/features/ai-module.md.
+
+## Chat customer and draft actions
+AgentDocumentsService exposes customer creation and draft prepare/read/save, with fresh AI/INVOICES and delegation checks. Writes use DOCUMENTS_WRITE; no issuance/send path exists. AgentDocumentOperation is a private durable replay ledger registered with root TypeORM, not the generic agent gateway. Apply the additive SQL manually before enabling writes. See docs/features/agent-document-drafts.md.

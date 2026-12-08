@@ -48,6 +48,33 @@ try {
   $frontOutput=Join-Path $frontendDirectory 'dist'; New-Item -ItemType Directory $frontOutput | Out-Null
   Set-Content (Join-Path $frontOutput 'index.html') 'verified frontend'
   Save-CompletedBuild 'frontend' $frontOutput
+  # Match actual deployment: save inside each package, read from repository/scripts.
+  $rootBackendKey=Get-BuildInputKey 'backend'
+  $rootFrontendKey=Get-BuildInputKey 'frontend'
+  foreach ($directory in @($backendDirectory,$frontendDirectory,(Join-Path $tempRoot 'scripts'),[IO.Path]::GetTempPath())) {
+    Push-Location $directory
+    try {
+      Check ((Get-BuildInputKey 'backend') -eq $rootBackendKey) 'Backend cache key changes with working directory'
+      Check ((Get-BuildInputKey 'frontend') -eq $rootFrontendKey) 'Frontend cache key changes with working directory'
+    } finally { Pop-Location }
+  }
+  Push-Location $frontendDirectory
+  try { Save-CompletedBuild 'frontend' $frontOutput } finally { Pop-Location }
+  Check (Test-CachedBuild 'frontend' $frontOutput) 'Frontend saved inside package must be reusable from root'
+  $backOutput=Join-Path $backendDirectory 'dist'; New-Item -ItemType Directory $backOutput|Out-Null
+  Set-Content (Join-Path $backOutput 'main.js') 'verified backend'
+  Push-Location $backendDirectory
+  try {
+    Save-CompletedBuild 'backend' $backOutput
+    Write-BuildCache 'image' @{image=('fixture@sha256:'+('a'*64))}
+  } finally { Pop-Location }
+  Push-Location (Join-Path $tempRoot 'scripts')
+  try {
+    Check (Test-CachedBuild 'backend' $backOutput) 'Backend saved inside package must be reusable from scripts'
+    Check ($null -ne (Read-BuildCache 'image')) 'Image saved inside backend must match the same root key'
+    Assert-BuildInputsUnchanged
+    Check (Test-CachedBuild 'frontend' $frontOutput) 'Frontend saved inside package must be reusable from scripts'
+  } finally { Pop-Location }
   $backendKey=Get-CacheKindKey 'image'
   Set-Content (Join-Path $backendDirectory 'main.ts') 'backend-v2'; Commit-Fixture
   $script:BuildCacheKey = Get-BuildInputKey

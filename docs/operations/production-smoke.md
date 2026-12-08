@@ -263,3 +263,15 @@ The demo explicitly labels its statuses and timing history as simulated. This
 change applies to scripts/deploy (production); scripts/deploy-test is unchanged.
 
 After all live smoke checks pass, backend releases enable 100% automatic latest-revision traffic. Before and after switching, latest-created and latest-ready must match the tested candidate. The script then verifies the effective revision and latest policy. A mismatch fails the release and triggers exact-revision rollback. Frontend-only releases do not change backend traffic. Later console environment edits can take effect without a separate traffic change.
+
+Cache fingerprints are independent of the shell's current directory: all Git
+input queries are anchored to the repository root. Records saved during a build
+inside backend/frontend are therefore comparable with retry checks from the
+repository/scripts directory. The first deployment after changing release scripts
+or the lockfile still rebuilds normally; existing unrecorded artifacts are not
+adopted and an active deployment is never modified to use new cache logic.
+
+If npm ls reports ELSPROBLEMS, inspect the dependency constraints before retrying.
+A reinstall of an incompatible committed lockfile cannot fix it. The compatible
+backend shared google-auth-library lock entry is 9.15.1; no cache check bypass or
+forced npm audit/update is part of that repair.

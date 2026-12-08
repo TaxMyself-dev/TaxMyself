@@ -1,12 +1,18 @@
 # Automatic classification
 
+Owner setup readiness now uses the five structured business answers and their
+conditional details, not future personal tax-planning fields. Unassigned sources
+block activation. Explicit account purpose is context, never a tax-recognition
+decision inferred from an account name. Preserve under-lock source/purpose
+revalidation. See ../../../docs/features/owner-onboarding-setup.md.
+
 See ../../../docs/features/assistant-auto-classification.md for the approved
 behavior, schema gates, API/UI and load limits.
 
 - Owner-only, user-wide consent. Never infer it from chat, a delegate scope or
   the banking return URL. Unknown/skipped onboarding fields block the business.
 - Reuse TransactionProcessingService's accounting and rule matching. Background
-  calls pass permanent mode only, no override and no unbounded backfill.
+  legacy rule calls pass permanent mode only, no override and no unbounded backfill. Approved-onboarding batches use the explicit oneTime automatic option below.
 - Do not hold DB locks across model calls. Revalidate state under the existing
   owner/cache/slim transaction boundary; an outcome must roll back with writes.
 - The MySQL advisory lock uses a dedicated connection until release. Never
@@ -22,3 +28,13 @@ behavior, schema gates, API/UI and load limits.
 - Merchant/date evidence for classification history comes from an owner-scoped
   join to full_transactions_cache. Slim stores classification and review decisions,
   not financial display snapshots; rejected transactions are excluded from history.
+
+## Confirmed onboarding batch flow (2026-12-08)
+A signed ready understanding, explicitly confirmed by the owner, is stored in existing profile facts with APPROVED_BUSINESS_PREFIX. Form edits replace that approval with an unknown marker; never infer approval from navigation or raw answers. Standing onboarding consent is explicit and may precede banking connection; worker still checks AI/OPEN_BANKING, actual verified source, field/reporting readiness and approval before inference/writes. No schema/env changes. Existing legacy users keep the old rule worker; owners with an approval marker use the shared batch model, including questions from existing agent_auto_items.
+The existing dedicated-connection MySQL advisory lock and scheduler remain the production execution boundary. processApprovedBatch is an internal worker seam; diagnostic callers must hold that same advisory lock. Each tick reads a bounded pending window (up to300, excluding protected/classified/waiting rows) and sends at most54 eligible rows in three max18 calls. Later ticks reach older remaining work; no monolithic unbounded backfill or rule creation. Existing matching rules keep the old guarded path. The internal automation read is owner/AI scoped and independent of DEV-only preview HTTP routes.
+Valid selected IDs are re-resolved through AgentClassificationService.prepare and TransactionProcessingService.classifyPendingForAgent, under the established owner/cache/slim transaction boundary. Recheck consent/version, modules, banking/source/account purpose, full cache fingerprint, profile version, catalog and rules before write. Reject manual/confirmed/locked/reported state changes; failures roll back item outcome and classification atomically. New model decisions are ONE_TIME/SYSTEM, never broad merchant rules; classification and accounting law still come from the real catalog. Per-row provider validation failures get no label, ambiguous purpose/category goes to existing waiting inbox, unavailable catalog options are blocked. Retry only on explicit answer or new approved profile (old unresolved items before that approval, no classified rows).
+GET onboarding/result returns current SYSTEM-classified, non-rejected, nonprivate, approved mapped RECOGNIZED PNL rows only; annual/technical/nonrecognized/private items and questions are omitted. It reports pending work, not inferred VAT totals. Actual VAT needs document evidence; never promise legal approval from a bank label. POST onboarding/authorize validates current owner/business/approved profile and records standing consent idempotently, no callback-only auto consent. Model usage, rows and errors stay owner-scoped. No actual demo resets or write-bypass HTTP modes.
+
+POST onboarding/reset-demo is explicit, owner+AI guarded, restricted to keepintax-dev + ONBOARDING_DEMO_ENABLED and the exact two registered synthetic identity/email/role/business matches. It uses the worker advisory lock and one transaction, refuses protected rows or permanent rules, pauses standing consent, clears only those demo classifications/cache mirrors/items, preserving profile/connections/accounts. No production/general-owner reset.
+
+Readiness additionally loads the five supplemental onboarding facts by owner/business, with FOR UPDATE under a write boundary, and incorporates them into the profile fingerprint. Missing/cleared/invalid answers block activation and ongoing batches even if an older profile was approved; no default no inference for legacy users.

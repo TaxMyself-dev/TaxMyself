@@ -324,7 +324,6 @@ describe('AgentBooksService access', () => {
     ).resolves.toMatchObject({ total: 0 });
     expect(current.clientsService.getClients).toHaveBeenCalledWith(
       'client-1',
-      '111111111',
     );
   });
 
@@ -830,7 +829,7 @@ describe('AgentBooksService.listCategories and listClients', () => {
     expect(fuel.subCategoryCount).toBe(1);
   });
 
-  it("lists the business's own clients, by search", async () => {
+  it("lists all owner customers across businesses, by search", async () => {
     const { service, clientsService } = setup();
     clientsService.getClients.mockResolvedValue([
       {
@@ -860,7 +859,9 @@ describe('AgentBooksService.listCategories and listClients', () => {
     ]);
 
     const all = await service.forUser(owner).listClients({});
-    expect(all.total).toBe(2);
+    expect(all.total).toBe(3);
+    expect(all.business).toBeNull();
+    expect(clientsService.getClients).toHaveBeenCalledWith(owner.firebaseId);
     const one = await service
       .forUser(owner)
       .listClients({ search: '515151515' });

@@ -173,3 +173,13 @@ Do not use a remembered run from another release or guess a user by email alone.
   failures must not replace a deployment failure or change rollback decisions.
 - The offline progress tests and terminal demo use only fixtures/child processes.
   No real deployment, credential prompt or cloud write is permitted in them.
+
+Cache Git queries use git -C with the repository root: reading/writing a build
+record from backend, frontend, scripts or another current directory must produce
+the same key. scripts/tests/deploy-build-cache-real.Tests.ps1 verifies real Git
+keys plus package-directory writes/root-and-scripts reads for builds and image
+records. This is a regression requirement; mocked Git alone cannot prove it.
+
+The backend google-auth-library 9.15.1 lock resolution satisfies both its existing
+9.x Google SDK consumers and Composio's OpenAI optional peer minimum. A clean
+npm ci must pass npm ls --all; never suppress ELSPROBLEMS to permit cache reuse.

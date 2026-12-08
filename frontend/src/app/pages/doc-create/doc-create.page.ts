@@ -1,3 +1,4 @@
+import { draftLineReady, draftPaymentReady } from './document-draft-readiness';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentWorkspaceStore, DocumentWorkspaceState } from './document-workspace-state';
@@ -413,8 +414,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       (!this.supportsTransferDetails() || this.transferDetailsValid()) &&
       this.generalFormIsValidSignal() &&
       this.userFormIsValidSignal() &&
-      this.lineItemsDraft().length > 0 &&
-      (!this.isDocWithPayments() || this.paymentsDraft().length > 0) &&
+      this.lineItemsDraft().length > 0 && this.lineItemsDraft().every(draftLineReady) &&
+      (!this.isDocWithPayments() || this.paymentsDraft().length > 0 && this.paymentsDraft().every(draftPaymentReady)) &&
       (!this.isDocWithPayments() || this.chargesPaymentsDifference() === 0) &&
       !(this.sendEmailToRecipient() && !this.canSendEmail())
     );
@@ -513,6 +514,14 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       this.restoreWorkspace(localState);
     }
     this.workspaceReady = true;
+    const requestedQuery = this.router.parseUrl?.(this.router.url)?.queryParams ?? {};
+    const requestedId = Number(requestedQuery['draftId']);
+    const requestedBusiness = requestedQuery['businessNumber'];
+    if (Number.isSafeInteger(requestedId) && requestedId > 0 && requestedBusiness
+      && allBusinesses.some(b => b.businessNumber === requestedBusiness)) {
+      this.draftBusinessNumber = requestedBusiness;
+      this.openDocumentDraft({id: requestedId});
+    }
     this.oauthRestoreTimer = setTimeout(() => {
       if (sessionStorage.getItem('draft_businessNumber') && !localState && !prefilled) this.restoreDraftFromDatabase();
     }, 500); // Wait a bit for forms to be initialized
@@ -658,6 +667,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     }
     const docData = {...state.forms.general, ...state.forms.user,
       issuerBusinessNumber: state.businessNumber, docType: state.docType,
+      sendEmailToRecipient: this.sendEmailToRecipient(),
       transferDetails: state.forms.transfer, withholdingTaxAmount: this.withholdingTaxAmount(),
       parentDocType: this.parentDocType, parentDocNumber: this.parentDocNumber, docSubtitle: this.docSubtitle, totalAmount: this.totalAmount()};
     const body = {businessNumber: state.businessNumber, docType: state.docType,
@@ -820,7 +830,11 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           state.forms.withholding = {withholdingTaxAmount: payload.docData.withholdingTaxAmount ?? 0};
           state.lines = payload.linesData ?? [];
           state.payments = payload.paymentData ?? [];
-          state.ui = {...state.ui, parentDocType: payload.docData.parentDocType,
+          state.ui = {...state.ui,
+            isGeneralExpanded: state.ui.isGeneralExpanded || payload.docData.currency !== undefined,
+            isUserExpanded: state.ui.isUserExpanded || !!payload.docData.recipientAddress,
+            isWithholdingTaxExpanded: state.ui.isWithholdingTaxExpanded || Number(payload.docData.withholdingTaxAmount ?? 0) > 0,
+            sendEmailToRecipient: payload.docData.sendEmailToRecipient ?? state.ui.sendEmailToRecipient ?? false, parentDocType: payload.docData.parentDocType,
             parentDocNumber: payload.docData.parentDocNumber, docSubtitle: payload.docData.docSubtitle};
           this.resetDocFormsAndDrafts();
           if (this.restoreWorkspace(state)) {this.draftsVisible = false; this.persistWorkspace();}
@@ -844,7 +858,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
   loadClients(): void {
-    this.docCreateService.getClients(this.selectedBusinessNumber)
+    this.docCreateService.getClients()
       .pipe(
         catchError((err) => {
           console.error('Error loading clients:', err);

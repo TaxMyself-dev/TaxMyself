@@ -37,6 +37,21 @@ export class AutoClassificationController {
   @Get() status(@Req() r: AuthenticatedRequest) {
     return this.service.status(identity(r));
   }
+  @Post('onboarding/authorize') authorizeOnboarding(
+    @Req() r: AuthenticatedRequest,
+    @Body() body: { businessNumber: string },
+  ) {
+    return this.service.authorizeOnboarding(identity(r), body.businessNumber);
+  }
+  @Get('onboarding/result') onboardingResult(
+    @Req() r: AuthenticatedRequest,
+    @Query('businessNumber') business: string,
+  ) {
+    return this.service.onboardingResult(identity(r), business);
+  }
+  @Post('onboarding/reset-demo') resetDemo(@Req() r: AuthenticatedRequest, @Body() body: {businessNumber: string}) {
+    return this.service.resetOnboardingDemo(identity(r), body.businessNumber);
+  }
   @Post('consent') consent(
     @Req() r: AuthenticatedRequest,
     @Body() body: ConsentDto,

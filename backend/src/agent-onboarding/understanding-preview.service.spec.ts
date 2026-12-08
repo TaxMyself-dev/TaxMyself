@@ -1,0 +1,360 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { UnderstandingPreviewService } from './understanding-preview.service';
+import { emptySetup } from './setup.domain';
+const owner = () => ({ firebaseId: 'owner', actorFirebaseId: 'owner' } as any);
+const body = () => ({
+  businessNumber: 'biz',
+  version: { person: 1, business: 2 },
+  answers: {
+    ...emptySetup(),
+    paidPremises:'no',businessTravelAbroad:'no',subcontractors:'no',imports:'no',deductedExpenses:'no',
+    activity: 'יועץ',
+    workplace: 'home',
+    vehicle: 'no',
+    materials: 'no',
+    employees: 'no',
+    businessStory: 'תיאור קצר',
+  },
+});
+function fixture(costs?: any) {
+  const snapshot = { version: { person: 1, business: 2 } };
+  const profiles: any = {
+    scope: jest.fn(async (user, business) => ({
+      owner: user.firebaseId,
+      business,
+    })),
+    readMemory: jest.fn(async () => snapshot),
+    commit: jest.fn(),
+    prepareChanges: jest.fn(),
+  };
+  const domain: any = { assertAiAccess: jest.fn(async () => {}) };
+  const service = new UnderstandingPreviewService(profiles, domain, costs);
+  const analyze = jest.fn(async (input, _binding, current) => {
+    await current();
+    const more = input.clarificationBudgetRemaining > 0;
+    return {
+      output: {
+        status: more ? 'clarification_needed' : 'unresolved',
+        summary: 'נדרשת הבהרה',
+        facts: [
+          {
+            id: 'activity',
+            dimension: 'activity',
+            value: input.sources[0].text,
+            state: 'supported',
+            origin: 'explicit',
+            evidence: [
+              { sourceId: input.sources[0].id, quote: input.sources[0].text },
+            ],
+          },
+        ],
+        unknowns: [],
+        issues: [
+          {
+            id: 'i',
+            kind: 'ambiguity',
+            factIds: [],
+            description: 'תחום חסר',
+            whyItMatters: 'יש פעילויות שונות',
+            evidence: [
+              { sourceId: input.sources[0].id, quote: input.sources[0].text },
+            ],
+          },
+        ],
+        question: more
+          ? {
+              text: 'מה השירות? ' + input.askedQuestions.length,
+              issueIds: ['i'],
+            }
+          : null,
+      },
+    };
+  });
+  jest.spyOn(service as any, 'analyzer').mockReturnValue({ analyze });
+  return { service, profiles, domain, analyze, snapshot };
+}
+describe('owner-bound understanding preview', () => {
+  it('passes custom answers verbatim to the analyzer without inventing a workplace', async () => {
+    const f = fixture();
+    await f.service.preview(owner(), {
+      ...body(),
+      answers: {
+        ...body().answers,
+        workplace: 'other',
+        workplaceOther: 'מהבית ובשטח, אין משרד שכור',
+      },
+    });
+    expect(f.analyze.mock.calls[0][0].sources).toContainEqual({
+      id: 'workplace',
+      kind: 'fixed_answer',
+      text: 'אחר: מהבית ובשטח, אין משרד שכור',
+    });
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+  });
+  it('does not write canonical facts and maps structured answers plus narrative', async () => {
+    const f = fixture();
+    const result = await f.service.preview(owner(), body());
+    const input = f.analyze.mock.calls[0][0];
+    expect(input.sources.find((s) => s.id === 'narrative').text).toBe(
+      'תיאור קצר',
+    );
+    expect(input.sources.find((s) => s.id === 'vehicle').text).toContain(
+      'אין רכב',
+    );
+    expect(input.clarificationBudgetRemaining).toBe(2);
+    expect(result.continuation).toBeTruthy();
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+    expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+  });
+  it.each([
+    { firebaseId: 'owner', actorFirebaseId: 'delegate' },
+    { firebaseId: 'owner', actorFirebaseId: 'owner', isDelegatedAccess: true },
+    {
+      firebaseId: 'owner',
+      actorFirebaseId: 'owner',
+      isAdminImpersonation: true,
+    },
+  ])('rejects non-owner context before model work', async (user) => {
+    const f = fixture();
+    await expect(f.service.preview(user as any, body())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(f.analyze).not.toHaveBeenCalled();
+  });
+  it('rejects stale versions before any provider work', async () => {
+    const f = fixture();
+    f.snapshot.version.business = 3;
+    await expect(f.service.preview(owner(), body())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(f.analyze).not.toHaveBeenCalled();
+  });
+  it('does not release an answer after entitlement is revoked', async () => {
+    const f = fixture();
+    f.analyze.mockImplementationOnce(async () => {
+      f.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+      return { output: {} as any };
+    });
+    await expect(f.service.preview(owner(), body())).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+  });
+  it('signs continuation, bounds each clarification cycle and allows explicit further correction', async () => {
+    const f = fixture();
+    const first = await f.service.preview(owner(), body());
+    const next = {
+      businessNumber: 'biz',
+      version: body().version,
+      continuation: first.continuation!,
+      reply: 'תשובה אחת',
+    };
+    const second = await f.service.preview(owner(), next);
+    expect(f.analyze.mock.calls[1][0].clarificationBudgetRemaining).toBe(1);
+    expect(f.analyze.mock.calls[1][0].askedQuestions).toHaveLength(1);
+    const third = await f.service.preview(owner(), {
+      ...next,
+      continuation: second.continuation!,
+      reply: 'תשובה שנייה',
+    });
+    expect(third.output.status).toBe('unresolved');
+    expect(third.continuation).toEqual(expect.any(String));
+    expect(f.analyze.mock.calls[2][0].clarificationBudgetRemaining).toBe(0);
+  });
+  it('rejects tampered continuation, foreign owner, foreign business and extra control fields', async () => {
+    const f = fixture();
+    const first = await f.service.preview(owner(), body());
+    const next = {
+      businessNumber: 'biz',
+      version: body().version,
+      continuation: first.continuation!,
+      reply: 'תשובה',
+    };
+    const tampered = next.continuation.replace(
+      /^./,
+      next.continuation[0] === 'A' ? 'B' : 'A',
+    );
+    await expect(
+      f.service.preview(owner(), { ...next, continuation: tampered }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      f.service.preview(
+        { firebaseId: 'other', actorFirebaseId: 'other' } as any,
+        next,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      f.service.preview(owner(), { ...next, businessNumber: 'other-biz' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      f.service.preview(owner(), { ...body(), askedQuestions: [] } as any),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.analyze).toHaveBeenCalledTimes(1);
+  });
+  it('expires continuation without a model call', async () => {
+    const f = fixture();
+    const first = await f.service.preview(owner(), body());
+    const clock = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() + 16 * 60 * 1000);
+    try {
+      await expect(
+        f.service.preview(owner(), {
+          businessNumber: 'biz',
+          version: body().version,
+          continuation: first.continuation!,
+          reply: 'תשובה',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    } finally {
+      clock.mockRestore();
+    }
+    expect(f.analyze).toHaveBeenCalledTimes(1);
+  });
+  it('requires complete fixed answers before analysis', async () => {
+    const f = fixture();
+    await expect(
+      f.service.preview(owner(), { ...body(), answers: emptySetup() }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.analyze).not.toHaveBeenCalled();
+  });
+  it('records trusted owner, actor and business in the existing cost pipeline', async () => {
+    const previous = process.env.AGENT_MODEL;
+    process.env.AGENT_MODEL = 'test-model';
+    try {
+      const costs = {
+        measure: jest.fn(async (_owner, _metadata, work) => work(jest.fn())),
+      };
+      const f = fixture(costs);
+      await f.service.preview(owner(), body());
+      expect(costs.measure).toHaveBeenCalledWith(
+        { owner: 'owner', actor: 'owner', business: 'biz' },
+        expect.objectContaining({
+          feature: 'business_understanding',
+          provider: 'openai',
+          model: 'test-model',
+        }),
+        expect.any(Function),
+      );
+    } finally {
+      if (previous === undefined) delete process.env.AGENT_MODEL;
+      else process.env.AGENT_MODEL = previous;
+    }
+  });
+  it('blocks a second concurrent request for the same owner', async () => {
+    const f = fixture();
+    let release!: (value: any) => void;
+    let began!: () => void;
+    const started = new Promise<void>((resolve) => (began = resolve)),
+      pending = new Promise<any>((resolve) => (release = resolve));
+    f.analyze.mockImplementationOnce(async () => {
+      began();
+      return pending;
+    });
+    const first = f.service.preview(owner(), body());
+    await started;
+    await expect(f.service.preview(owner(), body())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    release({
+      output: {
+        status: 'ready',
+        summary: 'תיאור',
+        facts: [],
+        issues: [],
+        unknowns: [],
+        question: null,
+      },
+    });
+    await first;
+  });
+  it('rejects a version change while analysis is running', async () => {
+    const f = fixture();
+    f.analyze.mockImplementationOnce(async () => {
+      f.snapshot.version.business++;
+      return { output: {} as any };
+    });
+    await expect(f.service.preview(owner(), body())).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+  it('persists only a signed ready understanding after explicit owner confirmation; supports correction without automatic writes', async () => {
+    const f = fixture();
+    Object.assign(f.snapshot, { facts: [] });
+    f.analyze.mockImplementation(async (input, _binding, current) => {
+      await current();
+      return {
+        output: {
+          status: 'ready',
+          summary: 'עריכה והגהה מהבית',
+          facts: [
+            {
+              id: 'activity',
+              dimension: 'activity',
+              value: 'עריכה לשונית',
+              state: 'supported',
+              origin: 'explicit',
+              evidence: [
+                { sourceId: 'activity', quote: input.sources[0].text },
+              ],
+            },
+          ],
+          issues: [],
+          unknowns: [],
+          question: null,
+        },
+      };
+    });
+    const first = await f.service.preview(owner(), body());
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+    const corrected = await f.service.preview(owner(), {
+      businessNumber: 'biz',
+      version: body().version,
+      continuation: first.continuation,
+      reply: 'אני גם מגיהה ספרים',
+    });
+    expect(
+      f.analyze.mock.calls[1][0].sources.some(
+        (s) => s.text === 'אני גם מגיהה ספרים',
+      ),
+    ).toBe(true);
+    await f.service.accept(owner(), {
+      businessNumber: 'biz',
+      continuation: corrected.continuation,
+    });
+    expect(f.profiles.prepareChanges).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        message: expect.stringContaining('פרופיל עסקי מאושר:'),
+      }),
+      expect.anything(),
+    );
+    expect(f.profiles.commit).toHaveBeenCalledTimes(1);
+  });
+  it('does not accept an unresolved, foreign, stale or forged understanding', async () => {
+    const f = fixture();
+    Object.assign(f.snapshot, { facts: [] });
+    const first = await f.service.preview(owner(), body());
+    await expect(
+      f.service.accept(owner(), {
+        businessNumber: 'biz',
+        continuation: first.continuation,
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      f.service.accept(owner(), {
+        businessNumber: 'biz',
+        continuation: first.continuation + 'tamper',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+  });
+});
+
+describe('supplemental mandatory understanding inputs',()=>{
+ it('does not call the model when a new required question is unanswered',async()=>{const f=fixture(),request=body();request.answers.imports='';await expect(f.service.preview(owner(),request)).rejects.toThrow('יש להשלים');expect(f.analyze).not.toHaveBeenCalled();});
+ it('sends explicit yes/no answers with the full question context',async()=>{const f=fixture(),request=body();request.answers.subcontractors='yes';await f.service.preview(owner(),request);const input=f.analyze.mock.calls[0][0];expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('פרילנסרים');expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('כן');expect(input.sources.find(s=>s.id==='imports').text).toContain('לא');});
+});

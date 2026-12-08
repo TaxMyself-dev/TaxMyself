@@ -249,3 +249,6 @@ IAM/OIDC, queue rates, recovery, rolling cutover/rollback and test limitations.
 Retry/recovery enqueue keeps a separate 3-second budget, outside issuance.
 
 Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.
+
+## Chat draft adapter
+DocumentDraftsService create/update accept an optional EntityManager to participate atomically in an agent operation receipt transaction. Source AGENT is trusted server metadata. All existing ownership/version/issuance-consumption guards remain. The adapter cannot issue or send. See docs/features/agent-document-drafts.md.

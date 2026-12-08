@@ -1,6 +1,6 @@
 # Billing updates: main delivery, 2026-12-09
 
-Status: APPROVED. User explicitly requested committing and pushing all accumulated
+Status: VERIFIED. User explicitly requested committing and pushing all accumulated
 local work to main, superseding the earlier no-commit instruction. No deployment.
 
 Local base: b81230cf7ddd5cfe7fa384c8b04d0f04f255b66e.
@@ -25,3 +25,38 @@ with only affected billing/protected-store tests, the two changed UI components,
 and Nest/Angular builds. No unrelated onboarding/OCR/accounting test suites.
 Effective main ports must remain frontend 4200, backend 3000 and API
 http://localhost:3000/, synchronize=false. Local environments remain ignored.
+
+Source commit: d0b9e1b59. Integration worktree aligned only after checking all
+51 committed paths matched its previously tested files. The source commit is
+retained on local main while the origin/main merge is verified in isolation.
+The merge completed without conflicts. The single local temporary test config
+is excluded from staging. npm ci is used for the merged backend lockfile after
+the sandbox's npm-registry EACCES was diagnosed; dependency directories are not
+shared with the user's checkout. Frontend dependency manifests are unchanged.
+
+Combined verification on the merged candidate (all exit 0):
+- Backend: 248 tests passed across 14 explicitly selected billing/domain/service
+  and protected-PDF suites, using Jest --runInBand --silent --runTestsByPath.
+  This covers saved terms, deferred proration, history, zero-price periods,
+  admin billing/current price/pricing, orchestration, debt, fresh hosted checkout,
+  payment logging, plan changes, renewal recovery and protected-store diagnostics.
+  Expected simulated failure logs and incomplete admin-list mock warnings did
+  not fail tests. No live provider or production operation ran.
+- Frontend: 32 tests passed, restricted to billing-subscriptions.component.spec.ts
+  and settings-new-subscription.history.spec.ts; ChromeHeadless port 9881,
+  karma.admin-subscription-pricing.cjs and ignored .test-tmp/delivery.spec.json.
+  Actual dialog X/Escape interactions are covered.
+- Backend npm run build passed. Angular production build passed, hash
+  188f5e5431d64c9b; existing initial-bundle/style/CommonJS warnings remain.
+- Exact merged backend lockfile installed with npm ci --no-audit --no-fund
+  --fetch-retries=0 --fetch-timeout=30000. No dependency directories shared.
+- Main launch-script print-config confirms frontend 4200, backend 3000,
+  API http://localhost:3000/ and synchronize=false. No local overrides staged.
+- CRLF-aware diff check passed; no conflicts, generated output or credentials
+  included. Source topic documentation is retained; upstream docs are preserved.
+
+Risk tiers: backend service/domain, frontend state/component behavior, and the
+upstream dependency boundary. Unrelated suites were intentionally excluded.
+Ignored evidence logs: .test-tmp/delivery-{backend,frontend}-{tests,build}.log
+in the integration worktree. No additional SQL/schema change is required by
+these billing changes; incoming main's existing migrations remain untouched.

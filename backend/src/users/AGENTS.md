@@ -1,5 +1,11 @@
 ## Purpose
 
+The two pinned onboarding DEV fixtures skip real Drive provisioning only when
+both Firebase UID and fixture email match in keepintax-dev. Their synthetic
+documents have no Drive folders. Preserve ordinary signin timestamp bookkeeping
+and normal provisioning/locks for all other identities; a demo-looking email alone
+does not grant this exception. See users.onboarding-demo-drive.spec.ts.
+
 Direct-card notice: directCardNoticeDismissed defaults false and is written only
 by the owner-only transactions/direct-card-notice endpoint. Generic profile updates
 strip this field and the cashflow preference. The existing lastLoginAt supplies
