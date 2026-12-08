@@ -1,6 +1,6 @@
 # Chat customers and document drafts
 
-Status: READY FOR LOCAL MAIN — integration explicitly authorized 2026-12-08; no push authorized
+Status: LOCALLY INTEGRATED — main e4b0258a; no push authorized
 Base: cbaad237afeccd70757904fab3a95253b1eb5de4 (clean local main; origin refreshed, local main includes 18 authorized local commits).
 Branch: codex/agent-document-drafts
 Worktree: C:/Users/user/Keepintax/TaxMyself-agent-document-drafts
@@ -128,3 +128,7 @@ An attempted broad `npm test -- --maxWorkers=2` was stopped after unrelated cost
 Main `node frontend/scripts/start-local.js --print-config` resolves frontend=4200, backend=3000, API=http://localhost:3000/; backend/.env PORT=3000. Feature overrides remain ignored at 4226/3026. Port 3000 currently belongs to the separate onboarding-setup worktree; it was not stopped or presented as a main runtime. No new browser/model E2E was performed. The previously applied development operation-ledger migration and historical live evidence remain documented above. Existing user main manual-test and explicit push approval gates remain pending.
 
 Frontend production build: NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false passed, exit 0; initial bundle 3.31 MB with existing-style budget and CommonJS warnings. Warnings were not asserted as baseline failures. All required focused integration checks passed as detailed above; broad agent baseline failures remain documented.
+
+Local main fast-forward completed to e4b0258a after all selected checks. Main was clean at 071a8d2c and source inputs are exactly the tested tree. Only subsequent delivery documentation changes are intended. Branch codex/agent-document-drafts is retained. Private environment/config/logs and journey-timings.local were backed up with SHA256 verification (12 files) under C:/Users/user/Keepintax/.private-backups/agent-document-drafts-20261208. Git worktree remove without force removed the worktree registration but failed on Windows long paths; cleanup of the exact verified remaining directory is performed separately after backup reverification. No active feature server remains.
+
+Cleanup complete: the feature worktree registration and directory were removed; no force Git removal was used. Windows long-path cleanup required a verified literal-path cleanup of the unregistered leftovers, then removal of a briefly locked empty directory. All 12 backup manifest entries were reverified. Observed C: free space rose from 8,209,711,104 to 16,179,806,208 bytes during cleanup (about 7.42 GiB, subject to unrelated volume activity). Branch and commits remain. Source code is unchanged from tested e4b0258a.

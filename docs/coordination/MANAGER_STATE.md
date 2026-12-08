@@ -1,4 +1,25 @@
 # Primary manager state
+## Chat customers and document drafts — local integration 2026-12-08
+
+Elazar explicitly authorized local main integration. Clean main 071a8d2c was
+fast-forwarded to tested integration e4b0258a after merging current main into
+codex/agent-document-drafts and resolving additive ports/services, onboarding,
+catalog entity registration and appended regression tests. Owner-wide customers,
+approved createClient/updateClient, seven draft types, editor handoff and default
+recipient email policy are included. Existing manual issuance boundaries remain.
+Verification: 117 backend tests and 101 frontend tests passed; 43 focused agent
+tests passed with explicit AGENT_MODEL; Nest/agent/Angular production builds and
+JavaScript TypeScript noEmit passed. Native typecheck executable was unavailable.
+A nonexistent backend test selector contributed an explicit ENOENT failure and
+was not counted. Broader cost/stream/question tests reproduced 10 failures on
+unchanged main; broad agent suite is not green. Full evidence and commands:
+docs/tasks/active/agent-document-drafts.md. Main launch config is 4200/3000 with
+API http://localhost:3000/. Current port-3000 process belongs to onboarding-setup,
+not main; no other task's server was stopped. No fresh live model E2E, SQL
+execution, push or deployment. Main personal testing/push approval remain pending.
+Private backup verified under C:/Users/user/Keepintax/.private-backups/agent-document-drafts-20261208;
+feature branch/commits are retained. Git removed worktree registration; Windows
+long-path leftovers were removed after verifying the exact path and all 12 backup hashes. The directory is absent; about 7.42 GiB volume free-space gain was observed.
 
 ## Personal prices per plan — local integration 2026-12-03
 
