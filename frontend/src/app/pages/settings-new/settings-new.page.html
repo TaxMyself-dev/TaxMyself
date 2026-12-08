@@ -143,6 +143,7 @@
                   <button type="button" aria-label="מחיקת העסק" (click)="requestDeleteBusiness(biz)"><i class="pi pi-trash" aria-hidden="true"></i></button>
                 </div>
               </header>
+              @if (canPreviewClassification(biz)) {<div class="actions"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="previewButtonColor" [buttonSize]="previewButtonSize" (onButtonClicked)="openClassificationPreview(biz)" /></div>}
               <fieldset [disabled]="savingBusinessId() === biz?.id">
                 <div class="business-fields">
                   @for (field of fieldsForBusiness(group, false, editing); track field.key) {

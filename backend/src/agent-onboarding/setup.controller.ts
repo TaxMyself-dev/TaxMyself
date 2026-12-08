@@ -1,7 +1,15 @@
-import {UnderstandingPreviewService,PreviewRequest} from './understanding-preview.service';
+import {
+  UnderstandingPreviewService,
+  PreviewRequest,
+} from './understanding-preview.service';
 import { BusinessService } from '../business/business.service';
 import { isExemptBusinessType, VATReportingType } from '../enum';
-import { setupStory, setupReportingMissing } from './setup.domain';
+import {
+  APPROVED_BUSINESS_PREFIX,
+  approvedBusinessFact,
+  setupStory,
+  setupReportingMissing,
+} from './setup.domain';
 import { ACTIVE_SETUP_SOURCE_SQL } from './source-activity';
 import {
   Body,
@@ -54,7 +62,9 @@ class VersionDto {
   @IsInt() business: number;
 }
 class FormDto {
-  @IsOptional() @IsIn([VATReportingType.MONTHLY_REPORT, VATReportingType.DUAL_MONTH_REPORT]) vatReportingType?: VATReportingType;
+  @IsOptional()
+  @IsIn([VATReportingType.MONTHLY_REPORT, VATReportingType.DUAL_MONTH_REPORT])
+  vatReportingType?: VATReportingType;
   @IsString() @MaxLength(32) businessNumber: string;
   @ValidateNested() @Type(() => VersionDto) version: VersionDto;
   @IsUUID() operationId: string;
@@ -90,8 +100,60 @@ export class SetupController {
     private readonly understanding?: UnderstandingPreviewService,
   ) {}
 
-  @Post('understanding') preview(@Req() req: AuthenticatedRequest,@Body() body: PreviewRequest){return this.understanding.preview(identity(req),body);}
+  @Post('understanding') preview(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: PreviewRequest,
+  ) {
+    return this.understanding.preview(identity(req), body);
+  }
 
+  @Post('understanding/accept') async acceptUnderstanding(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { businessNumber: string; continuation: string },
+  ) {
+    await this.understanding.accept(identity(req), body);
+    return this.read(req, body.businessNumber);
+  }
+  @Post('accounts/defaults') async defaults(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { businessNumber: string },
+  ) {
+    const user = identity(req);
+    assertSelf(user);
+    const scope = await this.profiles.scope(user, body.businessNumber);
+    await this.domain.assertAiAccess(user);
+    await this.db.transaction(async (manager) => {
+      const owner = await manager
+          .getRepository(User)
+          .findOne({
+            where: { firebaseId: scope.owner },
+            lock: { mode: 'pessimistic_write' },
+          }),
+        repo = manager.getRepository(Bill);
+      for (const [usageType, prefix] of [
+        ['business', 'העסק של '],
+        ['home', 'הבית של '],
+      ] as const) {
+        const existing = await repo.findOne({
+          where: {
+            userId: scope.owner,
+            businessNumber: scope.business,
+            usageType,
+          },
+        });
+        if (!existing)
+          await repo.save(
+            repo.create({
+              userId: scope.owner,
+              businessNumber: scope.business,
+              usageType,
+              billName: prefix + (owner?.fName || 'שלי'),
+            }),
+          );
+      }
+    });
+    return this.read(req, scope.business);
+  }
   @Get() async read(
     @Req() req: AuthenticatedRequest,
     @Query('businessNumber') requested?: string,
@@ -117,15 +179,19 @@ export class SetupController {
       order: { id: 'ASC' },
     });
     const activeRows = await this.db.query(
-      'SELECT s.id FROM source s WHERE s.userId=? AND ' + ACTIVE_SETUP_SOURCE_SQL,
+      'SELECT s.id FROM source s WHERE s.userId=? AND ' +
+        ACTIVE_SETUP_SOURCE_SQL,
       [scope.owner],
     );
-    const activeIds = new Set(activeRows.map((row: {id:number}) => Number(row.id)));
+    const activeIds = new Set(
+      activeRows.map((row: { id: number }) => Number(row.id)),
+    );
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
     const answers = setupFromFields(snapshot.fields);
     return {
       businessNumber: scope.business,
+      businessUnderstood: !!approvedBusinessFact(snapshot.facts),
       businesses: scope.directory.map((b) => ({
         number: b.businessNumber,
         name: b.businessName || b.businessNumber,
@@ -134,12 +200,24 @@ export class SetupController {
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',
-      syntheticConnections: process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
+      classificationPreviewEnabled: process.env.DB_DATABASE === 'keepintax-dev',
+      syntheticConnections:
+        process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
         process.env.DB_DATABASE === 'keepintax-dev' &&
-        Object.values(ONBOARDING_IDENTITIES).some((identity) => identity.email === owner?.email),
+        Object.values(ONBOARDING_IDENTITIES).some(
+          (identity) => identity.email === owner?.email,
+        ),
       version: snapshot.version,
-      answers: {...answers,businessStory:setupStory(snapshot.facts)},
-      missing: [...setupMissing(answers),...setupReportingMissing(scope.directory.find(b=>b.businessNumber===scope.business)?.businessType,scope.directory.find(b=>b.businessNumber===scope.business)?.vatReportingType)],
+      answers: { ...answers, businessStory: setupStory(snapshot.facts) },
+      missing: [
+        ...setupMissing(answers),
+        ...setupReportingMissing(
+          scope.directory.find((b) => b.businessNumber === scope.business)
+            ?.businessType,
+          scope.directory.find((b) => b.businessNumber === scope.business)
+            ?.vatReportingType,
+        ),
+      ],
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,
@@ -154,7 +232,9 @@ export class SetupController {
         billId: src.bill?.id ?? null,
         active: activeIds.has(src.id),
       })),
-      unassigned: sources.filter((src) => activeIds.has(src.id) && !src.bill).map((src) => src.id),
+      unassigned: sources
+        .filter((src) => activeIds.has(src.id) && !src.bill)
+        .map((src) => src.id),
     };
   }
 
@@ -177,11 +257,34 @@ export class SetupController {
     )
       throw new ConflictException('הפרופיל השתנה. יש לרענן לפני שמירה.');
     if (body.vatReportingType !== undefined) {
-      const business=scope.directory.find(b=>b.businessNumber===scope.business);
-      if (!business?.businessType || isExemptBusinessType(business.businessType)) throw new BadRequestException('תקופת דיווח מע״מ אינה נדרשת לעוסק פטור');
-      await this.businesses.updateBusiness(scope.owner,{businessNumber:scope.business,vatReportingType:body.vatReportingType});
+      const business = scope.directory.find(
+        (b) => b.businessNumber === scope.business,
+      );
+      if (
+        !business?.businessType ||
+        isExemptBusinessType(business.businessType)
+      )
+        throw new BadRequestException('תקופת דיווח מע״מ אינה נדרשת לעוסק פטור');
+      await this.businesses.updateBusiness(scope.owner, {
+        businessNumber: scope.business,
+        vatReportingType: body.vatReportingType,
+      });
     }
     const facts = setupFacts(answers, snapshot.fields, snapshot.facts);
+    const approved = approvedBusinessFact(snapshot.facts);
+    if (facts.length && approved)
+      facts.push({
+        field: null,
+        scope: 'business',
+        statement: APPROVED_BUSINESS_PREFIX + 'נדרש אישור מחודש לאחר עריכה',
+        value: null,
+        state: 'unknown',
+        replaces: approved.id,
+        change: 'correction',
+        effectiveDate: null,
+        precision: 'unknown',
+        evidence: APPROVED_BUSINESS_PREFIX + 'נדרש אישור מחודש לאחר עריכה',
+      });
     if (facts.length) {
       // Structured form text is the exact submitted answer projection; no model extraction.
       const message = facts.map((f) => f.statement).join('\n');

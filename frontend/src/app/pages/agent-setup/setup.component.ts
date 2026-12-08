@@ -1,5 +1,15 @@
-import {UnderstandingPreviewComponent,UnderstandingPreview} from './understanding-preview.component';
-import { Component, effect, inject, NgZone, OnDestroy, signal } from "@angular/core";
+import {
+  UnderstandingPreviewComponent,
+  UnderstandingPreview,
+} from "./understanding-preview.component";
+import {
+  Component,
+  effect,
+  inject,
+  NgZone,
+  OnDestroy,
+  signal,
+} from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import {
   FormControl,
@@ -10,10 +20,10 @@ import {
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
 import { firstValueFrom, Subscription, filter } from "rxjs";
-import { TextareaModule } from 'primeng/textarea';
-import { AgentVoice } from '../dev-agent/agent-voice';
-import { CheckboxModule } from 'primeng/checkbox';
-import { SetupCollectionService } from './setup-collection.service';
+import { TextareaModule } from "primeng/textarea";
+import { AgentVoice } from "../dev-agent/agent-voice";
+import { CheckboxModule } from "primeng/checkbox";
+import { SetupCollectionService } from "./setup-collection.service";
 import { DialogModule } from "primeng/dialog";
 import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
@@ -47,9 +57,16 @@ interface Answers {
   employees: string;
 }
 interface SetupState {
+  businessUnderstood?: boolean;
   syntheticConnections?: boolean;
+  classificationPreviewEnabled?: boolean;
   businessNumber: string;
-  businesses: { number: string; name: string; type: string; vatReportingType?: string | null }[];
+  businesses: {
+    number: string;
+    name: string;
+    type: string;
+    vatReportingType?: string | null;
+  }[];
   ownerName: string;
   spouseName: string;
   version: { person: number; business: number };
@@ -61,7 +78,14 @@ interface SetupState {
     businessNumber: string;
     usageType: string;
   }[];
-  sources: { id: number; name: string; type: string; connectionRole?: string | null; active?: boolean; billId: number | null }[];
+  sources: {
+    id: number;
+    name: string;
+    type: string;
+    connectionRole?: string | null;
+    active?: boolean;
+    billId: number | null;
+  }[];
   unassigned: number[];
 }
 const empty = (): Answers => ({
@@ -80,6 +104,7 @@ const empty = (): Answers => ({
   employeesOther: "",
 });
 const RETURN_KEY = "keepintax.setup.return";
+const REMINDER_DISMISSED_KEY = "keepintax.setup.reminder.dismissed:";
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
 export function connectionReturnMessage(url: string): string {
   const params = new URLSearchParams((url.split("?")[1] || "").split("#")[0]);
@@ -119,36 +144,131 @@ export class SetupComponent implements OnDestroy {
   private integrations = inject(IntegrationsService);
   private demo = inject(OnboardingDemoConnector);
   readonly voice = new AgentVoice();
-  readonly reportingForm = new FormGroup({period:new FormControl('',{nonNullable:true})});
-  readonly reportingOptions=[{name:'חודשי',value:'MONTHLY_REPORT'},{name:'דו־חודשי',value:'DUAL_MONTH_REPORT'}];
-  needsReporting(){const type=this.state()?.businesses.find(b=>b.number===this.state()?.businessNumber)?.type;return !!type&&!['EXEMPT','EXEMPT_PARTNERSHIP'].includes(type);}
-  async startVoice(){
-    const owner=this.owner,generation=this.generation,business=this.state()?.businessNumber;
-    if(!owner||this.busy()||this.voice.active)return;
-    await this.voice.start({locale:'he',current:()=>this.valid(owner,generation)&&this.visible()&&this.state()?.businessNumber===business,
-      key:async()=>{
-        const session=await firstValueFrom(this.http.get<{userId:string}>(environment.apiUrl+'api/agent/fn/readAgentSession'));
-        if(!this.valid(owner,generation))throw Error('Identity changed');
-        return firstValueFrom(this.http.post<string>(environment.apiUrl+'api/agent/fn/createAgentChatDictationKey',{userId:session.userId}));
+  readonly reportingForm = new FormGroup({
+    period: new FormControl("", { nonNullable: true }),
+  });
+  readonly reportingOptions = [
+    { name: "חודשי", value: "MONTHLY_REPORT" },
+    { name: "דו־חודשי", value: "DUAL_MONTH_REPORT" },
+  ];
+  needsReporting() {
+    const type = this.state()?.businesses.find(
+      (b) => b.number === this.state()?.businessNumber
+    )?.type;
+    return !!type && !["EXEMPT", "EXEMPT_PARTNERSHIP"].includes(type);
+  }
+  async startVoice() {
+    const owner = this.owner,
+      generation = this.generation,
+      business = this.state()?.businessNumber;
+    if (!owner || this.busy() || this.voice.active) return;
+    await this.voice.start({
+      locale: "he",
+      current: () =>
+        this.valid(owner, generation) &&
+        this.visible() &&
+        this.state()?.businessNumber === business,
+      key: async () => {
+        const session = await firstValueFrom(
+          this.http.get<{ userId: string }>(
+            environment.apiUrl + "api/agent/fn/readAgentSession"
+          )
+        );
+        if (!this.valid(owner, generation)) throw Error("Identity changed");
+        return firstValueFrom(
+          this.http.post<string>(
+            environment.apiUrl + "api/agent/fn/createAgentChatDictationKey",
+            { userId: session.userId }
+          )
+        );
       },
-      send:text=>{if(this.valid(owner,generation)){const previous=this.value('businessStory');this.form.controls['businessStory'].setValue(previous?previous+'\n'+text:text);}}
+      send: (text) => {
+        if (this.valid(owner, generation)) {
+          const previous = this.value("businessStory");
+          this.form.controls["businessStory"].setValue(
+            previous ? previous + "\n" + text : text
+          );
+        }
+      },
     });
   }
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
-  requestBank() { this.bankConsentChecked.set(false); this.bankConsentVisible.set(true); }
-  confirmBank() { if (!this.bankConsentChecked()) return; this.bankConsentVisible.set(false); void this.bank(); }
-  showReminder() { return !!this.owner && this.allowed() && !!this.state() && !this.visible() && this.incomplete(); }
-  readonly collectionFailed = (job:{state:string}) => job.state === 'failed' || job.state === 'partial';
-  showCollection() { return !!this.owner && this.allowed() && !this.visible() && !!this.collection.jobs().length; }
-  openSetup() { void this.router.navigateByUrl('/agent/setup'); }
-  retryCollection() { if (this.owner && this.canEnable()) void this.collection.start(this.owner, !!this.state()?.syntheticConnections); }
-  connectedMailboxes() {
-    if (!this.state()?.syntheticConnections) return this.mailStatus()?.accounts || [];
-    return (this.demoConnections()?.mailboxes || []).map((m:any) => ({id:m.id,provider:m.provider==='gmail'?'GOOGLE':'MICROSOFT',accountEmail:(m.provider==='gmail'?'Gmail':'Outlook')+' · '+(m.mailboxKey==='primary'?'תיבה ראשית':'תיבה נוספת'),connected:m.authorization==='verified'}));
+  requestBank() {
+    this.bankConsentChecked.set(false);
+    this.bankConsentVisible.set(true);
   }
-  hasMailbox(provider:'GOOGLE'|'MICROSOFT') { return this.connectedMailboxes().some((m:any)=>m.provider===provider&&m.connected); }
+  async confirmBank() {
+    if (!this.bankConsentChecked()) return;
+    try {
+      if (this.state()?.businessUnderstood) await this.authorizeAutomation();
+      this.bankConsentVisible.set(false);
+      await this.bank();
+    } catch {
+      this.error.set(
+        "יש לאשר תחילה את הבנת העסק לפני הפעלת הסיווג. אפשר להמשיך לנווט בין השלבים."
+      );
+    }
+  }
+  readonly reminderDismissed = signal(false);
+  dismissReminder() {
+    if (!this.owner) return;
+    this.reminderDismissed.set(true);
+    try {
+      sessionStorage.setItem(REMINDER_DISMISSED_KEY + this.owner, "1");
+    } catch {
+      /* Keep dismissal in memory if storage is unavailable. */
+    }
+  }
+  showReminder() {
+    return (
+      !this.reminderDismissed() &&
+      !!this.owner &&
+      this.allowed() &&
+      !!this.state() &&
+      !this.visible() &&
+      this.incomplete()
+    );
+  }
+  readonly collectionFailed = (job: { state: string }) =>
+    job.state === "failed" || job.state === "partial";
+  showCollection() {
+    return (
+      !!this.owner &&
+      this.allowed() &&
+      !this.visible() &&
+      !!this.collection.jobs().length
+    );
+  }
+  openSetup() {
+    void this.router.navigateByUrl("/agent/setup");
+  }
+  retryCollection() {
+    if (this.owner && this.canEnable())
+      void this.collection.start(
+        this.owner,
+        !!this.state()?.syntheticConnections
+      );
+  }
+  connectedMailboxes() {
+    if (!this.state()?.syntheticConnections)
+      return this.mailStatus()?.accounts || [];
+    return (this.demoConnections()?.mailboxes || []).map((m: any) => ({
+      id: m.id,
+      provider: m.provider === "gmail" ? "GOOGLE" : "MICROSOFT",
+      accountEmail:
+        (m.provider === "gmail" ? "Gmail" : "Outlook") +
+        " · " +
+        (m.mailboxKey === "primary" ? "תיבה ראשית" : "תיבה נוספת"),
+      connected: m.authorization === "verified",
+    }));
+  }
+  hasMailbox(provider: "GOOGLE" | "MICROSOFT") {
+    return this.connectedMailboxes().some(
+      (m: any) => m.provider === provider && m.connected
+    );
+  }
   readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
   readonly managementScope = signal<"business" | "both">("both");
@@ -158,22 +278,240 @@ export class SetupComponent implements OnDestroy {
   readonly busy = signal(false);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
-  readonly understanding=signal<{output:UnderstandingPreview;continuation:string|null}|null>(null);
-  readonly understandingBusy=signal(false);
-  readonly understandingError=signal('');
-  private understandingSerial=0;
-  clearUnderstanding(){++this.understandingSerial;this.understanding.set(null);this.understandingError.set('');}
-  otherAnswersComplete(){return ['workplace','vehicle','vehicleUse','materials','employees'].every(key => (key === 'vehicleUse' && this.value('vehicle') !== 'yes') || this.value(key) !== 'other' || !!this.value(key+'Other').trim());}
-  canUnderstand(){return this.otherAnswersComplete()&&!!this.state()&&!!this.value('activity').trim()&&!!this.value('workplace')&&!!this.value('vehicle')&&(this.value('vehicle')!=='yes'||!!this.value('vehicleUse'))&&!!this.value('materials')&&(this.value('materials')!=='yes'||!!this.value('materialDetails').trim())&&!!this.value('employees')&&!this.voice.active;}
-  async understand(reply?:string){
-    const owner=this.owner,generation=this.generation,snapshot=this.state(),continuation=reply?this.understanding()?.continuation:undefined;
-    if(!owner||!snapshot||this.busy()||this.understandingBusy()||!this.canUnderstand()||(reply&&!continuation))return;
-    const serial=++this.understandingSerial,answers=this.form.getRawValue(),fingerprint=JSON.stringify(answers);
-    this.understandingBusy.set(true);this.understandingError.set('');
-    const current=()=>this.valid(owner,generation)&&serial===this.understandingSerial&&this.visible()&&this.state()?.businessNumber===snapshot.businessNumber&&JSON.stringify(this.state()?.version)===JSON.stringify(snapshot.version)&&JSON.stringify(this.form.getRawValue())===fingerprint;
-    try{const result=await firstValueFrom(this.http.post<{output:UnderstandingPreview;continuation:string|null}>(this.base+'/understanding',{businessNumber:snapshot.businessNumber,version:snapshot.version,...(reply?{continuation,reply}:{answers})}));if(current())this.understanding.set(result);}
-    catch{if(current())this.understandingError.set('לא הצלחנו לבדוק את התיאור כעת. הפרטים נשארו בטופס; אפשר לנסות שוב.');}
-    finally{if(this.valid(owner,generation))this.understandingBusy.set(false);}
+  readonly understanding = signal<{
+    output: UnderstandingPreview;
+    continuation: string | null;
+  } | null>(null);
+  readonly understandingBusy = signal(false);
+  readonly understandingDialog = signal(false);
+  readonly results = signal<any>(null);
+  readonly classificationRequested = signal(false);
+  readonly processing = signal(false);
+  private bankCollectionStarted = false;
+  private awaitingBankReturn = false;
+  private mailCollectionStarted = false;
+  readonly understandingError = signal("");
+  private understandingSerial = 0;
+  clearUnderstanding() {
+    ++this.understandingSerial;
+    this.understanding.set(null);
+    this.understandingError.set("");
+    this.understandingDialog.set(false);
+  }
+  otherAnswersComplete() {
+    return [
+      "workplace",
+      "vehicle",
+      "vehicleUse",
+      "materials",
+      "employees",
+    ].every(
+      (key) =>
+        (key === "vehicleUse" && this.value("vehicle") !== "yes") ||
+        this.value(key) !== "other" ||
+        !!this.value(key + "Other").trim()
+    );
+  }
+  canUnderstand() {
+    return (
+      this.otherAnswersComplete() &&
+      !!this.state() &&
+      !!this.value("activity").trim() &&
+      !!this.value("workplace") &&
+      !!this.value("vehicle") &&
+      (this.value("vehicle") !== "yes" || !!this.value("vehicleUse")) &&
+      !!this.value("materials") &&
+      (this.value("materials") !== "yes" ||
+        !!this.value("materialDetails").trim()) &&
+      !!this.value("employees") &&
+      !this.voice.active
+    );
+  }
+  async understand(reply?: string) {
+    const owner = this.owner,
+      generation = this.generation,
+      snapshot = this.state(),
+      continuation = reply ? this.understanding()?.continuation : undefined;
+    if (
+      !owner ||
+      !snapshot ||
+      this.busy() ||
+      this.understandingBusy() ||
+      !this.canUnderstand() ||
+      (reply && !continuation)
+    )
+      return;
+    const serial = ++this.understandingSerial,
+      answers = this.form.getRawValue(),
+      fingerprint = JSON.stringify(answers);
+    this.understandingBusy.set(true);
+    this.understandingError.set("");
+    const current = () =>
+      this.valid(owner, generation) &&
+      serial === this.understandingSerial &&
+      this.visible() &&
+      this.state()?.businessNumber === snapshot.businessNumber &&
+      JSON.stringify(this.state()?.version) ===
+        JSON.stringify(snapshot.version) &&
+      JSON.stringify(this.form.getRawValue()) === fingerprint;
+    try {
+      const result = await firstValueFrom(
+        this.http.post<{
+          output: UnderstandingPreview;
+          continuation: string | null;
+        }>(this.base + "/understanding", {
+          businessNumber: snapshot.businessNumber,
+          version: snapshot.version,
+          ...(reply ? { continuation, reply } : { answers }),
+        })
+      );
+      if (current()) this.understanding.set(result);
+    } catch {
+      if (current())
+        this.understandingError.set(
+          "לא הצלחנו לבדוק את התיאור כעת. הפרטים נשארו בטופס; אפשר לנסות שוב."
+        );
+    } finally {
+      if (this.valid(owner, generation)) this.understandingBusy.set(false);
+    }
+  }
+  async next() {
+    if (this.step() === 2) {
+      await this.finish();
+      return;
+    }
+    if (this.step() !== 0) {
+      await this.move(this.step() + 1);
+      return;
+    }
+    if (!this.canUnderstand()) {
+      await this.move(1);
+      return;
+    } // Development navigation remains open; automation readiness is enforced server-side.
+    const owner = this.owner,
+      generation = this.generation;
+    this.busy.set(true);
+    try {
+      await this.saveProfile();
+    } catch {
+      this.error.set("לא הצלחנו לשמור את הפרטים");
+      return;
+    } finally {
+      this.busy.set(false);
+    }
+    if (!owner || !this.valid(owner, generation)) return;
+    this.understandingDialog.set(true);
+    await this.understand();
+  }
+  async acceptUnderstanding() {
+    const owner = this.owner,
+      generation = this.generation,
+      state = this.state(),
+      continuation = this.understanding()?.continuation;
+    if (
+      !owner ||
+      !state ||
+      !continuation ||
+      this.understanding()?.output.status !== "ready" ||
+      this.busy()
+    )
+      return;
+    this.busy.set(true);
+    this.error.set("");
+    try {
+      await firstValueFrom(
+        this.http.post(this.base + "/understanding/accept", {
+          businessNumber: state.businessNumber,
+          continuation,
+        })
+      );
+      if (!this.valid(owner, generation)) return;
+      this.dirty = false;
+      await this.load(state.businessNumber, owner, generation);
+      await this.ensureAccounts();
+      if (this.valid(owner, generation)) {
+        this.understandingDialog.set(false);
+        this.step.set(1);
+      }
+    } catch {
+      if (this.valid(owner, generation))
+        this.understandingError.set("האישור לא נשמר. יש לבדוק שוב או לרענן.");
+    } finally {
+      if (this.valid(owner, generation)) this.busy.set(false);
+    }
+  }
+  async ensureAccounts() {
+    const state = this.state(),
+      owner = this.owner,
+      generation = this.generation;
+    if (!state || !owner) return;
+    const updated = await firstValueFrom(
+      this.http.post<SetupState>(this.base + "/accounts/defaults", {
+        businessNumber: state.businessNumber,
+      })
+    );
+    if (this.valid(owner, generation)) this.state.set(updated);
+  }
+  async authorizeAutomation() {
+    const s = this.state();
+    if (!s?.businessUnderstood) throw Error("BUSINESS_UNDERSTANDING_REQUIRED");
+    await firstValueFrom(
+      this.http.post(
+        environment.apiUrl + "api/agent-automation/onboarding/authorize",
+        { businessNumber: s.businessNumber }
+      )
+    );
+  }
+  async collectAndClassify() {
+    const owner = this.owner,
+      generation = this.generation,
+      s = this.state();
+    if (
+      !owner ||
+      !s ||
+      !s.businessUnderstood ||
+      !this.canEnable() ||
+      this.processing()
+    )
+      return;
+    this.processing.set(true);
+    this.error.set("");
+    try {
+      await this.authorizeAutomation();
+      if (!this.valid(owner, generation)) return;
+      this.classificationRequested.set(true);
+      if (!this.bankCollectionStarted) {
+        this.bankCollectionStarted = true;
+        await this.collection.start(owner, !!s.syntheticConnections, true);
+      }
+      if (this.valid(owner, generation)) {
+        await this.agent.start();
+        await this.readResults();
+      }
+    } catch {
+      if (this.valid(owner, generation))
+        this.error.set("האיסוף או הפעלת הסיווג לא הושלמו. אפשר לנסות שוב.");
+    } finally {
+      if (this.valid(owner, generation)) this.processing.set(false);
+    }
+  }
+  async readResults() {
+    const s = this.state(),
+      owner = this.owner,
+      generation = this.generation;
+    if (!s || !owner) return;
+    try {
+      const result = await firstValueFrom(
+        this.http.get<any>(
+          environment.apiUrl + "api/agent-automation/onboarding/result",
+          { params: { businessNumber: s.businessNumber } }
+        )
+      );
+      if (this.valid(owner, generation)) this.results.set(result);
+    } catch {
+      if (this.valid(owner, generation))
+        this.error.set("לא הצלחנו לעדכן את התוצאות כרגע");
+    }
   }
   readonly state = signal<SetupState | null>(null);
   readonly status = signal<AgentStatus | null>(null);
@@ -182,9 +520,9 @@ export class SetupComponent implements OnDestroy {
   readonly warning = signal(false);
   readonly steps = [
     "העסק שלך",
-    "חיבור מקורות",
-    "חשבונות ואמצעים",
-    "סיכום והפעלה",
+    "בנקאות פתוחה וחשבונות",
+    "חיבור מיילים",
+    "הוצאות שמצאנו",
   ];
   readonly yesNo = [
     { value: "yes", text: "כן" },
@@ -248,11 +586,26 @@ export class SetupComponent implements OnDestroy {
   private readSerial = 0;
   private dirty = false;
   constructor() {
-    this.subscriptions.add(this.reportingForm.valueChanges.subscribe(()=>{this.dirty=true;}));
-    this.reminderPoll = this.zone.runOutsideAngular(() => setInterval(() => {
-      if (this.owner && this.allowed() && this.state() && !this.visible() && !this.busy() && !this.dirty)
-        void this.zone.run(() => this.load(this.state()?.businessNumber)).catch(() => {});
-    }, 30000));
+    this.subscriptions.add(
+      this.reportingForm.valueChanges.subscribe(() => {
+        this.dirty = true;
+      })
+    );
+    this.reminderPoll = this.zone.runOutsideAngular(() =>
+      setInterval(() => {
+        if (
+          this.owner &&
+          this.allowed() &&
+          this.state() &&
+          !this.visible() &&
+          !this.busy() &&
+          !this.dirty
+        )
+          void this.zone
+            .run(() => this.load(this.state()?.businessNumber))
+            .catch(() => {});
+      }, 30000)
+    );
     this.subscriptions.add(
       this.form.valueChanges.subscribe(() => {
         this.clearUnderstanding();
@@ -277,16 +630,31 @@ export class SetupComponent implements OnDestroy {
     });
   }
   private changeOwner(owner: string | null) {
-    this.clearUnderstanding();this.understandingBusy.set(false);
+    this.clearUnderstanding();
+    this.understandingBusy.set(false);
     if (this.owner) this.clearReturn();
     this.owner = owner;
+    this.results.set(null);
+    this.classificationRequested.set(false);
+    this.processing.set(false);
+    this.bankCollectionStarted = false;
+    this.awaitingBankReturn = false;
+    this.mailCollectionStarted = false;
+    try {
+      this.reminderDismissed.set(
+        !!owner &&
+          sessionStorage.getItem(REMINDER_DISMISSED_KEY + owner) === "1"
+      );
+    } catch {
+      this.reminderDismissed.set(false);
+    }
     ++this.generation;
     this.prompted = false;
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
     this.voice.cancel();
-    this.reportingForm.reset({period:''},{emitEvent:false});
+    this.reportingForm.reset({ period: "" }, { emitEvent: false });
     this.warning.set(false);
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
@@ -327,7 +695,7 @@ export class SetupComponent implements OnDestroy {
   private allowed() {
     return (
       this.startup.ready() &&
-      !/^\/(login|register|billing|referral-consent|agent\/onboarding|agent\/demo-connection)(\/|\?|$)/.test(
+      !/^\/(login|register|billing|referral-consent|agent\/onboarding|agent\/classification-preview|agent\/demo-connection)(\/|\?|$)/.test(
         this.router.url
       )
     );
@@ -366,14 +734,23 @@ export class SetupComponent implements OnDestroy {
       if (!manual && !marker && !this.incomplete()) return;
       this.step.set(
         marker
-          ? 1
-          : this.state()!.missing.length
+          ? marker.step ?? 1
+          : this.state()!.businessUnderstood === false ||
+            this.state()!.missing.length
           ? 0
           : this.state()!.unassigned.length
-          ? 2
+          ? 1
           : 3
       );
       this.openWhenClear();
+      this.awaitingBankReturn = !!marker && (marker.step ?? 1) === 1;
+      if (
+        this.awaitingBankReturn &&
+        this.state()?.businessUnderstood &&
+        this.status()?.enabled &&
+        this.canEnable()
+      )
+        void this.collectAndClassify();
     } catch {
       if (this.valid(owner, generation) && manual) {
         this.error.set("לא הצלחנו לטעון את ההגדרה. נסה שוב.");
@@ -429,13 +806,19 @@ export class SetupComponent implements OnDestroy {
   ) {
     if (!owner) return;
     const serial = ++this.readSerial;
-    const state = await firstValueFrom(this.http.get<SetupState>(this.base, {
-      params: business ? { businessNumber: business } : {},
-    }));
+    const state = await firstValueFrom(
+      this.http.get<SetupState>(this.base, {
+        params: business ? { businessNumber: business } : {},
+      })
+    );
     if (!this.valid(owner, generation)) return;
     const [status, mail, demoState] = await Promise.all([
       this.agent.status(),
-      state.syntheticConnections ? Promise.resolve(null) : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null),
+      state.syntheticConnections
+        ? Promise.resolve(null)
+        : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(
+            () => null
+          ),
       state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
     ]);
     if (!this.valid(owner, generation)) return;
@@ -444,11 +827,24 @@ export class SetupComponent implements OnDestroy {
     this.status.set(status);
     this.mailStatus.set(mail);
     if (this.dirty) return;
-    if(this.state()?.businessNumber!==state.businessNumber||JSON.stringify(this.state()?.version)!==JSON.stringify(state.version))this.clearUnderstanding();
+    if (
+      this.state()?.businessNumber !== state.businessNumber ||
+      JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
+    )
+      this.clearUnderstanding();
     this.state.set(state);
-    const period=state.businesses.find(b=>b.number===state.businessNumber)?.vatReportingType||'';
-    this.reportingForm.reset({period:['MONTHLY_REPORT','DUAL_MONTH_REPORT'].includes(period)?period:''},{emitEvent:false});
-    this.form.reset({...empty(),...state.answers}, { emitEvent: false });
+    const period =
+      state.businesses.find((b) => b.number === state.businessNumber)
+        ?.vatReportingType || "";
+    this.reportingForm.reset(
+      {
+        period: ["MONTHLY_REPORT", "DUAL_MONTH_REPORT"].includes(period)
+          ? period
+          : "",
+      },
+      { emitEvent: false }
+    );
+    this.form.reset({ ...empty(), ...state.answers }, { emitEvent: false });
     this.businessForm.setValue(
       { number: state.businessNumber },
       { emitEvent: false }
@@ -502,6 +898,7 @@ export class SetupComponent implements OnDestroy {
   }
   incomplete() {
     return (
+      this.state()?.businessUnderstood === false ||
       !!this.state()?.missing.length ||
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
       !!this.state()?.unassigned.length ||
@@ -511,6 +908,7 @@ export class SetupComponent implements OnDestroy {
   }
   canEnable() {
     return (
+      this.state()?.businessUnderstood !== false &&
       !!this.status()?.connected &&
       !!this.state() &&
       !this.state()!.missing.length &&
@@ -525,10 +923,19 @@ export class SetupComponent implements OnDestroy {
     }));
   }
   sourceLabel(source: SetupState["sources"][number]) {
-    const type = source.type === "CREDIT_CARD" ? "כרטיס" : source.type === "BANK_ACCOUNT" ? "חשבון בנק" : "אמצעי תשלום";
+    const type =
+      source.type === "CREDIT_CARD"
+        ? "כרטיס"
+        : source.type === "BANK_ACCOUNT"
+        ? "חשבון בנק"
+        : "אמצעי תשלום";
     return `${type} ${source.name}`;
   }
-  activeSources() { return (this.state()?.sources || []).filter(source => source.active === true); }
+  activeSources() {
+    return (this.state()?.sources || []).filter(
+      (source) => source.active === true
+    );
+  }
   businessOptions() {
     return (this.state()?.businesses || []).map((b) => ({
       name: b.name,
@@ -568,8 +975,10 @@ export class SetupComponent implements OnDestroy {
     );
   }
   async saveProfile() {
-    if(this.voice.active) throw new Error('יש לסיים או לבטל את ההקלטה לפני המעבר');
-    if(this.value('businessStory').length>2000) throw new Error('תיאור העסק מוגבל ל־2000 תווים');
+    if (this.voice.active)
+      throw new Error("יש לסיים או לבטל את ההקלטה לפני המעבר");
+    if (this.value("businessStory").length > 2000)
+      throw new Error("תיאור העסק מוגבל ל־2000 תווים");
     if (!this.dirty || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
@@ -580,7 +989,9 @@ export class SetupComponent implements OnDestroy {
         version: snapshot.version,
         operationId: crypto.randomUUID(),
         answers: this.form.getRawValue(),
-        ...(this.needsReporting() && this.reportingForm.controls.period.value ? {vatReportingType:this.reportingForm.controls.period.value} : {}),
+        ...(this.needsReporting() && this.reportingForm.controls.period.value
+          ? { vatReportingType: this.reportingForm.controls.period.value }
+          : {}),
       })
     );
     if (owner && this.valid(owner, generation)) {
@@ -610,7 +1021,12 @@ export class SetupComponent implements OnDestroy {
     this.error.set("");
     try {
       await this.saveProfile();
-      if (this.valid(owner, generation)) this.step.set(next);
+      if (this.valid(owner, generation)) {
+        this.step.set(next);
+        if (next === 1) await this.ensureAccounts();
+        if (next === 3 && this.state()?.businessUnderstood === true)
+          void this.readResults();
+      }
     } catch {
       if (this.valid(owner, generation))
         this.error.set(
@@ -647,10 +1063,33 @@ export class SetupComponent implements OnDestroy {
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
   }
+  openClassificationPreview() {
+    const state = this.state();
+    if (
+      !(state?.classificationPreviewEnabled || state?.syntheticConnections) ||
+      this.busy() ||
+      this.voice.active
+    )
+      return;
+    if (this.dirty) {
+      this.error.set("יש לשמור את התשובות לפני מעבר לניסוי.");
+      return;
+    }
+    this.clearUnderstanding();
+    this.visible.set(false);
+    this.stopPolling();
+    void this.router.navigate(["/agent/classification-preview"], {
+      queryParams: { businessNumber: state.businessNumber },
+    });
+  }
   async finish() {
     const owner = this.owner,
       generation = this.generation;
     if (!owner) return;
+    if (this.mailCollectionStarted) {
+      this.dismiss();
+      return;
+    }
     await this.move(3);
     if (!this.valid(owner, generation) || this.error()) return;
     if (!this.canEnable()) {
@@ -659,13 +1098,15 @@ export class SetupComponent implements OnDestroy {
     }
     this.busy.set(true);
     try {
-      await this.agent.consent(true);
+      await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       const status = await this.agent.status();
       if (this.valid(owner, generation)) {
         this.status.set(status);
+        this.mailCollectionStarted = true;
         void this.collection.start(owner, !!this.state()?.syntheticConnections);
-        this.dismiss();
+        this.step.set(3);
+        await this.readResults();
       }
     } catch {
       if (this.valid(owner, generation))
@@ -738,7 +1179,9 @@ export class SetupComponent implements OnDestroy {
     }
   }
   async assign(id: number, selectedValue?: string | boolean) {
-    const billId = Number(selectedValue ?? this.assignmentForm.controls[String(id)]?.value),
+    const billId = Number(
+        selectedValue ?? this.assignmentForm.controls[String(id)]?.value
+      ),
       owner = this.owner,
       generation = this.generation,
       selected = this.state()?.businessNumber,
@@ -761,7 +1204,10 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation))
         this.error.set("השיוך לא נשמר. נסה שוב.");
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.busy.set(false);
+        if (this.status()?.enabled) void this.collectAndClassify();
+      }
     }
   }
   rememberReturn() {
@@ -773,6 +1219,7 @@ export class SetupComponent implements OnDestroy {
           owner: this.owner,
           business: this.state()!.businessNumber,
           path: this.router.url,
+          step: this.step(),
         })
       );
     } catch {
@@ -783,10 +1230,12 @@ export class SetupComponent implements OnDestroy {
     owner: string;
     business: string;
     path: string;
+    step?: number;
   } | null {
     try {
       const marker = JSON.parse(sessionStorage.getItem(RETURN_KEY) || "null");
       return marker?.owner === this.owner &&
+        (marker.step === undefined || [0, 1, 2, 3].includes(marker.step)) &&
         typeof marker.business === "string" &&
         typeof marker.path === "string" &&
         /^\/(?!\/)/.test(marker.path) &&
@@ -815,10 +1264,16 @@ export class SetupComponent implements OnDestroy {
       this.rememberReturn();
       if (this.error()) return;
       if (this.state()?.syntheticConnections) {
-        const attempt = await this.demo.begin('bank', 'onboarding', this.state()!.businessNumber);
+        const attempt = await this.demo.begin(
+          "bank",
+          "onboarding",
+          this.state()!.businessNumber
+        );
         if (!this.valid(owner, generation)) return;
         this.visible.set(false);
-        await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(attempt.id));
+        await this.router.navigateByUrl(
+          "/agent/demo-connection/" + encodeURIComponent(attempt.id)
+        );
         return;
       }
       this.visible.set(false);
@@ -831,9 +1286,17 @@ export class SetupComponent implements OnDestroy {
     }
   }
   async resumeDemo(id: string) {
-    const owner = this.owner, generation = this.generation;
-    if (!owner || this.busy() || !this.state()?.syntheticConnections ||
-      !this.demoConnections()?.attempts?.some((attempt: any) => attempt.id === id)) return;
+    const owner = this.owner,
+      generation = this.generation;
+    if (
+      !owner ||
+      this.busy() ||
+      !this.state()?.syntheticConnections ||
+      !this.demoConnections()?.attempts?.some(
+        (attempt: any) => attempt.id === id
+      )
+    )
+      return;
     this.busy.set(true);
     try {
       await this.saveProfile();
@@ -841,10 +1304,15 @@ export class SetupComponent implements OnDestroy {
       this.rememberReturn();
       if (this.error()) return;
       this.visible.set(false);
-      await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(id));
+      await this.router.navigateByUrl(
+        "/agent/demo-connection/" + encodeURIComponent(id)
+      );
     } catch {
-      if (this.valid(owner, generation)) this.error.set('לא ניתן לפתוח את חיבור הדמו. נסה שוב.');
-    } finally { if (this.valid(owner, generation)) this.busy.set(false); }
+      if (this.valid(owner, generation))
+        this.error.set("לא ניתן לפתוח את חיבור הדמו. נסה שוב.");
+    } finally {
+      if (this.valid(owner, generation)) this.busy.set(false);
+    }
   }
   async connectMail(provider: "GOOGLE" | "MICROSOFT") {
     if (this.busy() || !this.owner || !this.state()) return;
@@ -859,10 +1327,16 @@ export class SetupComponent implements OnDestroy {
       if (this.state()?.syntheticConnections) {
         this.rememberReturn();
         if (this.error()) return;
-        const attempt = await this.demo.begin(provider === 'GOOGLE' ? 'gmail' : 'outlook', 'onboarding', business);
+        const attempt = await this.demo.begin(
+          provider === "GOOGLE" ? "gmail" : "outlook",
+          "onboarding",
+          business
+        );
         if (!this.valid(owner, generation)) return;
         this.visible.set(false);
-        await this.router.navigateByUrl('/agent/demo-connection/' + encodeURIComponent(attempt.id));
+        await this.router.navigateByUrl(
+          "/agent/demo-connection/" + encodeURIComponent(attempt.id)
+        );
         return;
       }
       const result = await firstValueFrom(
@@ -886,12 +1360,25 @@ export class SetupComponent implements OnDestroy {
     this.stopPolling();
     let attempts = 0;
     this.poll = setInterval(() => {
-      if (++attempts > 30 || !this.visible() || !this.owner) {
+      if (++attempts > 120 || !this.visible() || !this.owner) {
         this.stopPolling();
         return;
       }
       if (!this.busy() && !this.dirty)
-        void this.load(this.state()?.businessNumber).catch(() => {});
+        void this.load(this.state()?.businessNumber)
+          .then(() => {
+            if (this.bankCollectionStarted || this.step() === 3)
+              void this.readResults();
+            if (
+              this.status()?.enabled &&
+              this.awaitingBankReturn &&
+              !this.bankCollectionStarted &&
+              this.state()?.businessUnderstood &&
+              this.canEnable()
+            )
+              void this.collectAndClassify();
+          })
+          .catch(() => {});
     }, 4000);
   }
   private stopPolling() {

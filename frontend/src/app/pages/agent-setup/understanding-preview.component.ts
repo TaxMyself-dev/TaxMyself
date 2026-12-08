@@ -54,9 +54,12 @@ export interface UnderstandingPreview {
         }
       </ul>
     </div>
-    } @if(current.status==='clarification_needed' && current.question){
+    } @if((current.status==='clarification_needed' && current.question) ||
+    (reviewMode && correcting)){
     <div class="question">
-      <label for="understanding-reply">{{ current.question.text }}</label
+      <label for="understanding-reply">{{
+        current.question?.text || "מה פספסנו או מה צריך לתקן?"
+      }}</label
       ><textarea
         pTextarea
         id="understanding-reply"
@@ -87,7 +90,29 @@ export interface UnderstandingPreview {
     <p class="muted" role="status">
       יש פרטים שעדיין צריך לברר. אפשר להשלים אותם בהמשך.
     </p>
-    }
+    } @if(reviewMode && current.status==='ready' && !correcting){
+    <div class="actions">
+      <app-p-button
+        buttonText="מעולה, הבנתם אותי בדיוק — אפשר להמשיך"
+        [buttonColor]="C.YELLOW"
+        [buttonSize]="S.AUTO"
+        [disabled]="busy"
+        (onButtonClicked)="confirm.emit()"
+      /><app-p-button
+        buttonText="פספסתם משהו קטן — אני רוצה לתקן"
+        [buttonColor]="C.WHITE_BORDER"
+        [buttonSize]="S.AUTO"
+        [disabled]="busy"
+        (onButtonClicked)="correcting = true"
+      />
+    </div>
+    } @if(reviewMode && current.status==='unresolved' &&
+    !correcting){<app-p-button
+      buttonText="אוסיף פרטים כדי לדייק"
+      [buttonColor]="C.WHITE_BORDER"
+      [buttonSize]="S.AUTO"
+      (onButtonClicked)="correcting = true"
+    />}
     <p class="muted">תיאור לבדיקה. מסקנות הסוכן אינן נשמרות כאן אוטומטית.</p>
     }@else if(!busy){
     <p class="muted">
@@ -164,6 +189,9 @@ export interface UnderstandingPreview {
 export class UnderstandingPreviewComponent implements OnChanges {
   @Input() profile: UnderstandingPreview | null = null;
   @Input() busy = false;
+  @Input() reviewMode = false;
+  @Output() confirm = new EventEmitter<void>();
+  correcting = false;
   @Input() error = "";
   @Output() answer = new EventEmitter<string>();
   @Output() defer = new EventEmitter<void>();
@@ -171,7 +199,10 @@ export class UnderstandingPreviewComponent implements OnChanges {
   readonly C = ButtonColor;
   readonly S = ButtonSize;
   ngOnChanges(changes: SimpleChanges) {
-    if (changes["profile"]) this.reply.reset("");
+    if (changes["profile"]) {
+      this.reply.reset("");
+      this.correcting = false;
+    }
   }
   disputed() {
     const ids = new Set(
@@ -196,8 +227,9 @@ export class UnderstandingPreviewComponent implements OnChanges {
       this.busy ||
       !text ||
       text.length > 1500 ||
-      this.profile?.status !== "clarification_needed" ||
-      !this.profile.question
+      (!this.reviewMode &&
+        (this.profile?.status !== "clarification_needed" ||
+          !this.profile.question))
     )
       return;
     this.answer.emit(text);

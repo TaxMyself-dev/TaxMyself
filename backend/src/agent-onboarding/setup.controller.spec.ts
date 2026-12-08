@@ -70,8 +70,14 @@ describe('owner setup API', () => {
     const transactions: any = {
       addSourceToBill: jest.fn(async () => ({ id: 7 })),
     };
-    const businesses={updateBusiness:jest.fn()};
-    const service = new SetupController(profiles, domain, db, transactions, businesses as any);
+    const businesses = { updateBusiness: jest.fn() };
+    const service = new SetupController(
+      profiles,
+      domain,
+      db,
+      transactions,
+      businesses as any,
+    );
     return {
       service,
       scope,
@@ -85,6 +91,18 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('advertises preview for a non-demo DEV owner independently of synthetic connectors', async () => {
+    const prior = process.env.DB_DATABASE;
+    try {
+      process.env.DB_DATABASE = 'keepintax-dev';
+      const result = await fixture().service.read(req, 'biz');
+      expect(result.classificationPreviewEnabled).toBe(true);
+      expect(result.syntheticConnections).toBe(false);
+    } finally {
+      if (prior === undefined) delete process.env.DB_DATABASE;
+      else process.env.DB_DATABASE = prior;
+    }
+  });
   it('requires both authentication and real actor AI entitlement', () =>
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,
@@ -108,7 +126,7 @@ describe('owner setup API', () => {
         bill: null,
       },
     ]);
-    f.db.query.mockResolvedValue([{id:7}]);
+    f.db.query.mockResolvedValue([{ id: 7 }]);
     const result = await f.service.read(req, 'biz');
     expect(result.unassigned).toEqual([7]);
     expect(result.sources).toEqual([
@@ -159,11 +177,24 @@ describe('owner setup API', () => {
     );
     expect(f.profiles.commit).toHaveBeenCalled();
   });
-  it('saves reporting cadence through the owned business service and rejects exempt reporting',async()=>{
-    const f=fixture();const body:any={businessNumber:'biz',version:{person:1,business:1},operationId:'c9116442-f74c-44c9-98a4-359c4eb3c243',answers:emptySetup(),vatReportingType:VATReportingType.MONTHLY_REPORT};
-    await f.service.save(req,body);expect(f.businesses.updateBusiness).toHaveBeenCalledWith('owner',{businessNumber:'biz',vatReportingType:VATReportingType.MONTHLY_REPORT});
-    f.businesses.updateBusiness.mockClear();f.scope.directory[0].businessType='EXEMPT';
-    await expect(f.service.save(req,body)).rejects.toThrow();expect(f.businesses.updateBusiness).not.toHaveBeenCalled();
+  it('saves reporting cadence through the owned business service and rejects exempt reporting', async () => {
+    const f = fixture();
+    const body: any = {
+      businessNumber: 'biz',
+      version: { person: 1, business: 1 },
+      operationId: 'c9116442-f74c-44c9-98a4-359c4eb3c243',
+      answers: emptySetup(),
+      vatReportingType: VATReportingType.MONTHLY_REPORT,
+    };
+    await f.service.save(req, body);
+    expect(f.businesses.updateBusiness).toHaveBeenCalledWith('owner', {
+      businessNumber: 'biz',
+      vatReportingType: VATReportingType.MONTHLY_REPORT,
+    });
+    f.businesses.updateBusiness.mockClear();
+    f.scope.directory[0].businessType = 'EXEMPT';
+    await expect(f.service.save(req, body)).rejects.toThrow();
+    expect(f.businesses.updateBusiness).not.toHaveBeenCalled();
   });
   it('rejects stale form versions without writing facts', async () => {
     const f = fixture();
@@ -264,5 +295,27 @@ describe('owner setup API', () => {
       f.service.assign(req, '7', { businessNumber: 'biz', billId: 999 }),
     ).rejects.toThrow();
     expect(f.transactions.addSourceToBill).not.toHaveBeenCalled();
+  });
+  it('creates owner-scoped business/home defaults idempotently under the owner lock', async () => {
+    const f = fixture(),
+      saved: any[] = [];
+    f.repo.findOne.mockImplementation(
+      async (options) =>
+        saved.find((b) =>
+          Object.entries(options.where).every(([k, v]) => b[k] === v),
+        ) || null,
+    );
+    f.repo.save.mockImplementation(async (row) => {
+      const value = { ...row, id: 100 + saved.length };
+      saved.push(value);
+      return value;
+    });
+    await f.service.defaults(req, { businessNumber: 'biz' });
+    await f.service.defaults(req, { businessNumber: 'biz' });
+    expect(saved).toHaveLength(2);
+    expect(saved.map((s) => s.usageType)).toEqual(['business', 'home']);
+    expect(
+      saved.every((s) => s.userId === 'owner' && s.businessNumber === 'biz'),
+    ).toBe(true);
   });
 });

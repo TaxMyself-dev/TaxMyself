@@ -40,9 +40,22 @@ const vehicleUses = {
   mixed: 'עסקי ופרטי',
 };
 const OTHER_PREFIX = 'אחר: ';
-const otherFields = ['workplace', 'vehicle', 'vehicleUse', 'materials', 'employees'] as const;
-const otherLabels = { workplace: 'מקום העבודה — פירוט אחר', vehicle: 'רכב — פירוט אחר', vehicleUse: 'השימוש ברכב — פירוט אחר', materials: 'רכישת מוצרים או חומרי גלם — פירוט אחר', employees: 'עובדים נוספים — פירוט אחר' };
-const otherValue = (text?: string): string | null => text?.trim() ? OTHER_PREFIX + text.trim() : null;
+const otherFields = [
+  'workplace',
+  'vehicle',
+  'vehicleUse',
+  'materials',
+  'employees',
+] as const;
+const otherLabels = {
+  workplace: 'מקום העבודה — פירוט אחר',
+  vehicle: 'רכב — פירוט אחר',
+  vehicleUse: 'השימוש ברכב — פירוט אחר',
+  materials: 'רכישת מוצרים או חומרי גלם — פירוט אחר',
+  employees: 'עובדים נוספים — פירוט אחר',
+};
+const otherValue = (text?: string): string | null =>
+  text?.trim() ? OTHER_PREFIX + text.trim() : null;
 export function validateSetup(value: unknown): SetupAnswers {
   const v = value as SetupAnswers;
   if (!v || typeof v !== 'object' || Array.isArray(v))
@@ -70,10 +83,21 @@ export function validateSetup(value: unknown): SetupAnswers {
     if (text !== undefined && (typeof text !== 'string' || text.length > 1500))
       throw new BadRequestException('פירוט אחר אינו תקין או ארוך מדי');
   }
-  if (v.businessStory !== undefined && (typeof v.businessStory !== 'string' || v.businessStory.length > 2000)) throw new BadRequestException('תיאור העסק ארוך מדי או אינו תקין');
+  if (
+    v.businessStory !== undefined &&
+    (typeof v.businessStory !== 'string' || v.businessStory.length > 2000)
+  )
+    throw new BadRequestException('תיאור העסק ארוך מדי או אינו תקין');
   return {
     ...v,
-    ...Object.fromEntries(otherFields.map(key => [`${key}Other`, v[key] === 'other' && (key !== 'vehicleUse' || v.vehicle === 'yes') ? (v[`${key}Other`] || '').trim() : ''])),
+    ...Object.fromEntries(
+      otherFields.map((key) => [
+        `${key}Other`,
+        v[key] === 'other' && (key !== 'vehicleUse' || v.vehicle === 'yes')
+          ? (v[`${key}Other`] || '').trim()
+          : '',
+      ]),
+    ),
     businessStory: v.businessStory?.trim(),
     activity: v.activity.trim(),
     vehicleUse: v.vehicle === 'yes' ? v.vehicleUse : '',
@@ -94,15 +118,22 @@ export function setupMissing(v: SetupAnswers) {
     missing.push({ key: 'materialDetails', label: 'פירוט מוצרים וחומרי גלם' });
   if (!v.employees) missing.push({ key: 'employees', label: 'עובדים נוספים' });
   for (const key of otherFields) {
-    if (v[key] === 'other' && (key !== 'vehicleUse' || v.vehicle === 'yes') && !v[`${key}Other`]?.trim())
-      missing.push({key: `${key}Other`, label: otherLabels[key]});
+    if (
+      v[key] === 'other' &&
+      (key !== 'vehicleUse' || v.vehicle === 'yes') &&
+      !v[`${key}Other`]?.trim()
+    )
+      missing.push({ key: `${key}Other`, label: otherLabels[key] });
   }
   return missing;
 }
 export function setupValues(v: SetupAnswers): Record<string, string | null> {
   return {
     activity: v.activity.trim() || null,
-    workplace: v.workplace === 'other' ? otherValue(v.workplaceOther) : workplaces[v.workplace] || null,
+    workplace:
+      v.workplace === 'other'
+        ? otherValue(v.workplaceOther)
+        : workplaces[v.workplace] || null,
     vehicle:
       v.vehicle === 'other'
         ? otherValue(v.vehicleOther)
@@ -110,7 +141,11 @@ export function setupValues(v: SetupAnswers): Record<string, string | null> {
         ? 'אין רכב'
         : v.vehicle === 'yes'
         ? v.vehicleUse
-          ? v.vehicleUse === 'other' ? (otherValue(v.vehicleUseOther) ? `יש רכב; שימוש עיקרי: ${otherValue(v.vehicleUseOther)}` : 'יש רכב') : `יש רכב; שימוש עיקרי: ${vehicleUses[v.vehicleUse]}`
+          ? v.vehicleUse === 'other'
+            ? otherValue(v.vehicleUseOther)
+              ? `יש רכב; שימוש עיקרי: ${otherValue(v.vehicleUseOther)}`
+              : 'יש רכב'
+            : `יש רכב; שימוש עיקרי: ${vehicleUses[v.vehicleUse]}`
           : 'יש רכב'
         : null,
     materials:
@@ -190,7 +225,10 @@ export function setupFromFields(
     }
   }
   const vehiclePrefix = `יש רכב; שימוש עיקרי: ${OTHER_PREFIX}`;
-  if (typeof values.vehicle === 'string' && values.vehicle.startsWith(vehiclePrefix)) {
+  if (
+    typeof values.vehicle === 'string' &&
+    values.vehicle.startsWith(vehiclePrefix)
+  ) {
     v.vehicleUse = 'other';
     v.vehicleUseOther = values.vehicle.slice(vehiclePrefix.length);
   }
@@ -209,7 +247,9 @@ export function setupFacts(
   }[],
 ): FactInput[] {
   const previousValues = setupValues(setupFromFields(fields));
-  const structured: FactInput[] = Object.entries(setupValues(answers)).flatMap<FactInput>(([field, value]) => {
+  const structured: FactInput[] = Object.entries(
+    setupValues(answers),
+  ).flatMap<FactInput>(([field, value]) => {
     const previous = fields.find((f) => f.key === field);
     // An unprojectable legacy fact must survive saving unrelated form answers.
     // Equivalent legacy labels also remain truthful history, not synthetic corrections.
@@ -240,18 +280,88 @@ export function setupFacts(
     ];
   });
   if (answers.businessStory === undefined) return structured;
-  const old = facts.find(f=>f.scope_kind==='business' && f.field_key===null && f.status==='active' && f.statement?.startsWith(SETUP_STORY_PREFIX));
-  const text=answers.businessStory.trim();
-  if ((old?.value_text===null?'':old?.statement?.slice(SETUP_STORY_PREFIX.length)||'')===text) return structured;
-  return [...structured,{field:null,scope:'business',statement:SETUP_STORY_PREFIX+(text||'לא נמסר תיאור נוסף'),value:text||null,state:text?'known':'unknown',replaces:old?.id??null,change:old?'correction':'add',effectiveDate:null,precision:'unknown',evidence:SETUP_STORY_PREFIX+(text||'לא נמסר תיאור נוסף')}];
+  const old = facts.find(
+    (f) =>
+      f.scope_kind === 'business' &&
+      f.field_key === null &&
+      f.status === 'active' &&
+      f.statement?.startsWith(SETUP_STORY_PREFIX),
+  );
+  const text = answers.businessStory.trim();
+  if (
+    (old?.value_text === null
+      ? ''
+      : old?.statement?.slice(SETUP_STORY_PREFIX.length) || '') === text
+  )
+    return structured;
+  return [
+    ...structured,
+    {
+      field: null,
+      scope: 'business',
+      statement: SETUP_STORY_PREFIX + (text || 'לא נמסר תיאור נוסף'),
+      value: text || null,
+      state: text ? 'known' : 'unknown',
+      replaces: old?.id ?? null,
+      change: old ? 'correction' : 'add',
+      effectiveDate: null,
+      precision: 'unknown',
+      evidence: SETUP_STORY_PREFIX + (text || 'לא נמסר תיאור נוסף'),
+    },
+  ];
 }
-export const SETUP_STORY_PREFIX='תיאור העסק (אונבורדינג): ';
-export function setupStory(facts:readonly {scope_kind:string;field_key:string|null;status:string;statement:string;value_text?:string|null}[]){
- const fact=facts.find(f=>f.scope_kind==='business'&&f.field_key===null&&f.status==='active'&&f.statement?.startsWith(SETUP_STORY_PREFIX));
- return fact?.value_text===null?'':fact?.statement.slice(SETUP_STORY_PREFIX.length)||'';
+export const SETUP_STORY_PREFIX = 'תיאור העסק (אונבורדינג): ';
+export function setupStory(
+  facts: readonly {
+    scope_kind: string;
+    field_key: string | null;
+    status: string;
+    statement: string;
+    value_text?: string | null;
+  }[],
+) {
+  const fact = facts.find(
+    (f) =>
+      f.scope_kind === 'business' &&
+      f.field_key === null &&
+      f.status === 'active' &&
+      f.statement?.startsWith(SETUP_STORY_PREFIX),
+  );
+  return fact?.value_text === null
+    ? ''
+    : fact?.statement.slice(SETUP_STORY_PREFIX.length) || '';
 }
 
-export function setupReportingMissing(type: string | null | undefined, period: string | null | undefined) {
-  return isExemptBusinessType(type) || [VATReportingType.MONTHLY_REPORT,VATReportingType.DUAL_MONTH_REPORT].includes(period as VATReportingType)
-    ? [] : [{key:'vatReportingType',label:'תקופת דיווח מע״מ'}];
+export function setupReportingMissing(
+  type: string | null | undefined,
+  period: string | null | undefined,
+) {
+  return isExemptBusinessType(type) ||
+    [
+      VATReportingType.MONTHLY_REPORT,
+      VATReportingType.DUAL_MONTH_REPORT,
+    ].includes(period as VATReportingType)
+    ? []
+    : [{ key: 'vatReportingType', label: 'תקופת דיווח מע״מ' }];
+}
+
+export const APPROVED_BUSINESS_PREFIX = 'פרופיל עסקי מאושר: ';
+export function approvedBusinessFact(
+  facts: readonly {
+    id?: string;
+    scope_kind: string;
+    field_key: string | null;
+    status: string;
+    statement: string;
+    value_text?: string | null;
+  }[],
+) {
+  return facts.find(
+    (f) =>
+      f.scope_kind === 'business' &&
+      f.field_key === null &&
+      f.status === 'active' &&
+      f.value_text != null &&
+      f.statement.startsWith(APPROVED_BUSINESS_PREFIX),
+  );
 }

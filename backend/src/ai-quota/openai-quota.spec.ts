@@ -361,3 +361,19 @@ describe('waiter leases and independent quota dimensions', () => {
     ).toBe(false);
   });
 });
+
+describe('admitted waiter cleanup', () => {
+  it('does not start another quota transaction after the admission already removed its waiter', async () => {
+    const db = memory(),
+      update = jest.spyOn(db.store, 'update');
+    await new OpenAiQuotaCoordinator(db.store).acquire(
+      profile,
+      100,
+      0,
+      'interactive',
+    );
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(db.rows.get('openai-v1:pool').waiters).toEqual([]);
+    expect(db.rows.get('openai-v1:pool').tokens).toBe(59900);
+  });
+});

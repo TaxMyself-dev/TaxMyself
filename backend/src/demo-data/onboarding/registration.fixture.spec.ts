@@ -5,7 +5,7 @@ import {
   selectedBankFixture,
   waitingOnboardingFixture,
 } from './registration.fixture';
-import { ONBOARDING_EXPECTATIONS } from './expected-outcomes';
+import { ONBOARDING_INTENDED_USES } from './expected-outcomes';
 
 describe('isolated onboarding waiting fixtures', () => {
   const password = 'test-only-not-a-login-password';
@@ -49,8 +49,18 @@ describe('isolated onboarding waiting fixtures', () => {
     (key) => {
       const fixture = waitingOnboardingFixture(key);
       expect(fixture).toEqual(waitingOnboardingFixture(key));
-      expect(fixture.sources).toHaveLength(key === 'exempt' ? 2 : 5);
-      expect(fixture.payments).toHaveLength(key === 'exempt' ? 8 : 12);
+      expect(fixture.sources).toHaveLength(key === 'exempt' ? 3 : 5);
+      expect(fixture.payments).toHaveLength(20);
+      expect(fixture.payments.filter((p) => p.amount >= 0)).toHaveLength(2);
+      for (const purpose of ['business', 'private', 'clarify']) {
+        expect(
+          fixture.payments.filter(
+            (p, i) =>
+              p.amount < 0 && ONBOARDING_INTENDED_USES[key][i] === purpose,
+          ),
+        ).toHaveLength(6);
+      }
+      expect(fixture.documents).toHaveLength(key === 'exempt' ? 3 : 6);
       expect(new Set(fixture.payments.map((p) => p.fixtureId)).size).toBe(
         fixture.payments.length,
       );
@@ -68,11 +78,49 @@ describe('isolated onboarding waiting fixtures', () => {
       expect(fixture.documents.length).toBeLessThan(
         fixture.payments.filter((p) => p.amount < 0).length,
       );
-      expect(ONBOARDING_EXPECTATIONS[key]).toHaveLength(
+      expect(ONBOARDING_INTENDED_USES[key]).toHaveLength(
         fixture.payments.length,
       );
     },
   );
+  it.each(['exempt', 'licensed'] as const)(
+    '%s uses merchant identities without revealing purchase intent',
+    (key) => {
+      const fixture = waitingOnboardingFixture(key);
+      for (const payment of fixture.payments) {
+        expect(payment.merchantName).not.toMatch(
+          /פרטי|משפח|ילדים|ללקוח|לעסק|למשרד|הבהר|שימוש|כלי עבודה|חלקי חילוף|יום נישואין/,
+        );
+      }
+      for (const document of fixture.documents) {
+        const payment = fixture.payments.find(
+          (p) => p.fixtureId === document.paymentFixtureId,
+        )!;
+        expect(document.description).toBe(
+          `${payment.merchantName} — מסמך סינתטי להדגמה בלבד`,
+        );
+      }
+    },
+  );
+  it('keeps context-versus-account counterexamples without exposing intent in merchant names', () => {
+    const exempt = waitingOnboardingFixture('exempt');
+    expect(
+      exempt.payments.find((p) => p.merchantName === 'Adobe')!
+        .paymentIdentifier,
+    ).toBe('9412');
+    expect(
+      exempt.payments.find((p) => p.merchantName === 'קאנטרי גבעתיים')!
+        .paymentIdentifier,
+    ).toBe('9411');
+    expect(exempt.payments.some((p) => p.paymentIdentifier === '9412')).toBe(
+      true,
+    );
+    const licensed = waitingOnboardingFixture('licensed');
+    expect(
+      licensed.payments.find((p) => p.merchantName === 'AnyDesk')!
+        .paymentIdentifier,
+    ).toBe('9422');
+  });
   it('reveals only selected sources; later additions leave an existing selection stable', () => {
     const initial = selectedBankFixture('licensed', ['9421']);
     expect(initial.sources).toHaveLength(1);

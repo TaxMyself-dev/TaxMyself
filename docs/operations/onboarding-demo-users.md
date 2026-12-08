@@ -1,5 +1,7 @@
 # Onboarding demos: DEV-only synthetic connections
 
+Current continuation (2026-12-07): use codex/onboarding-setup / C:\Users\user\Keepintax\TaxMyself-onboarding-setup. Both current DEV users have business/home account scenarios; see the latest scenario section below. The original implementation/status report below is historical, not the current integration or runtime-port state.
+
 ## Status and isolation
 
 Implemented: two registration-only demo identities, waiting fixtures, owner-bound
@@ -36,8 +38,8 @@ use this feature revision when testing their application behavior.
 
 | Key | Owner / registration | Waiting sources | Payments | Documents |
 | --- | --- | --- | --- | --- |
-| exempt | Tamar; exempt language-editing business; single | 1 bank + 1 card | 8 | 3 |
-| licensed | Amit; licensed computer maintenance; spouse Michal is an employee; one PRIMARY business | 2 banks + 3 cards | 12 | 6 |
+| exempt | Tamar; exempt language-editing business; single | 1 bank + 2 cards | 20 | 3 |
+| licensed | Amit; licensed computer maintenance; spouse Michal is an employee; one PRIMARY business | 2 banks + 3 cards | 20 | 6 |
 
 Both are REGULAR, with no delegation/admin role or self-reset. Trial subscriptions
 were created through the existing BillingService helper (45 configured trial days),
@@ -291,3 +293,12 @@ inventory also found only backend/.env, confirming no nested agent .env was miss
 The CLI typecheck was also repeated after enrollment hardening and exited 0.
 Frontend AppModule's existing AuthInterceptor attaches the ordinary Firebase Bearer
 for these HttpClient requests; no alternate authentication path was added.
+
+The 2026-12-05 classification-preview expansion adds transactions only: 18 expenses and 2 original incoming payments per demo, preserving the original documents and saved user state. See docs/features/classification-preview.md for its additive DEV-only CLI.
+
+
+## Current account-context scenario (2026-12-07)
+
+Tamar: business bank 99410001/card 9411; home card 9412. Amit: business bank 99420001/card 9421; home bank 99420002/card 9422; mixed card 9423. Existing business accounts reused; Tamar home and Amit mixed accounts added, existing Amit household usage explicitly set to home. Stable 20-row transaction IDs, amounts, dates, documents and classifications preserved; source/account bindings adjusted. Counterexamples intentionally include business-card country club, home-card Adobe and home-card AnyDesk, with no purpose clues in merchant names.
+
+Use backend/scripts/configure-onboarding-demo-accounts.cjs --plan / --apply / --verify explicitly in DEV after collection. The source account map is test-scenario owner context, never a model answer key. Fresh registration remains empty; normal owner onboarding still controls account choices. Reset/seed is not part of this update.
