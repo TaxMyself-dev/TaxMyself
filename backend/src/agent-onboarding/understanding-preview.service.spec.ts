@@ -11,6 +11,7 @@ const body = () => ({
   version: { person: 1, business: 2 },
   answers: {
     ...emptySetup(),
+    paidPremises:'no',businessTravelAbroad:'no',subcontractors:'no',imports:'no',deductedExpenses:'no',
     activity: 'יועץ',
     workplace: 'home',
     vehicle: 'no',
@@ -351,4 +352,9 @@ describe('owner-bound understanding preview', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(f.profiles.commit).not.toHaveBeenCalled();
   });
+});
+
+describe('supplemental mandatory understanding inputs',()=>{
+ it('does not call the model when a new required question is unanswered',async()=>{const f=fixture(),request=body();request.answers.imports='';await expect(f.service.preview(owner(),request)).rejects.toThrow('יש להשלים');expect(f.analyze).not.toHaveBeenCalled();});
+ it('sends explicit yes/no answers with the full question context',async()=>{const f=fixture(),request=body();request.answers.subcontractors='yes';await f.service.preview(owner(),request);const input=f.analyze.mock.calls[0][0];expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('פרילנסרים');expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('כן');expect(input.sources.find(s=>s.id==='imports').text).toContain('לא');});
 });

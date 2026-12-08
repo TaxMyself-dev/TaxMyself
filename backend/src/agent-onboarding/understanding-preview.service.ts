@@ -1,3 +1,4 @@
+import { setupAdditionalValues, setupAdditionalMissing } from './setup.domain';
 import { DataSource } from 'typeorm';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
@@ -217,12 +218,12 @@ export class UnderstandingPreviewService {
         if (body.reply !== undefined)
           throw new BadRequestException('יש להתחיל בדיקה לפני תשובת המשך.');
         const answers = validateSetup(body.answers);
-        if (setupMissing(answers).length)
+        if (setupMissing(answers).length || setupAdditionalMissing(answers).length)
           throw new BadRequestException(
             'יש להשלים את השאלות הקבועות לפני בדיקת התיאור.',
           );
         input = {
-          sources: Object.entries(setupValues(answers))
+          sources: Object.entries({...setupValues(answers),...setupAdditionalValues(answers)})
             .filter(([, value]) => !!value)
             .map(([id, text]) => ({
               id,

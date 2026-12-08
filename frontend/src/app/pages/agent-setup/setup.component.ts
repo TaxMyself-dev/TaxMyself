@@ -43,7 +43,19 @@ import {
 import { StartupService } from "../../services/startup.service";
 import { environment } from "src/environments/environment";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
+const additionalQuestions = [
+  {key:'paidPremises',text:'יש לך משרד, סטודיו, חנות או מקום עסק נוסף שאתה משלם עליו?'},
+  {key:'businessTravelAbroad',text:'נסיעות לחו״ל במסגרת העסק?'},
+  {key:'subcontractors',text:'עובד עם פרילנסרים או ספקי משנה?'},
+  {key:'imports',text:'מייבא סחורה או ציוד מחו״ל?'},
+  {key:'deductedExpenses',text:'האם יש עמלות או הוצאות שמקוזזות ישירות מהתשלומים שאתה מקבל?'}
+] as const;
 interface Answers {
+  paidPremises?: string; paidPremisesOther?:string;
+  businessTravelAbroad?:string; businessTravelAbroadOther?:string;
+  subcontractors?:string; subcontractorsOther?:string;
+  imports?:string; importsOther?:string;
+  deductedExpenses?:string; deductedExpensesOther?:string;
   workplaceOther?: string;
   vehicleOther?: string;
   vehicleUseOther?: string;
@@ -92,6 +104,7 @@ interface SetupState {
   unassigned: number[];
 }
 const empty = (): Answers => ({
+  ...Object.fromEntries(additionalQuestions.flatMap(({key})=>[[key,""],[key+"Other",""]])),
   businessStory: "",
   activity: "",
   workplace: "",
@@ -316,6 +329,7 @@ export class SetupComponent implements OnDestroy {
   }
   canUnderstand() {
     return (
+      this.additionalQuestions.every(({key})=>!!this.value(key) && (this.value(key)!=="other" || !!this.value(key+"Other").trim())) &&
       this.otherAnswersComplete() &&
       !!this.state() &&
       !!this.value("activity").trim() &&
@@ -549,6 +563,7 @@ export class SetupComponent implements OnDestroy {
     "חיבור מיילים",
     "הוצאות שמצאנו",
   ];
+  readonly additionalQuestions = additionalQuestions;
   readonly yesNo = [
     { value: "yes", text: "כן" },
     { value: "no", text: "לא" },

@@ -1,3 +1,4 @@
+import { setupAdditionalFromFacts, setupAdditionalMissing } from '../agent-onboarding/setup.domain';
 import { demoResetIdentity, resetDemoClassifications } from './demo-classification-reset';
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
@@ -100,15 +101,18 @@ export class AutoClassificationService {
         (lock ? ' FOR UPDATE' : ''),
       [owner, business],
     );
+    const supplementalFacts = work ? await manager.query("SELECT f.id,f.scope_kind,f.field_key,f.status,f.statement,f.value_text FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.field_key IS NULL"+(lock?' FOR UPDATE':''),[owner,business]) : [];
     return {
       missing: [
         ...automationMissing(person, work),
+        ...setupAdditionalMissing(setupAdditionalFromFacts(supplementalFacts)),
         ...setupReportingMissing(
           registration?.businessType,
           registration?.vatReportingType,
         ),
       ],
       version: fingerprint([
+        supplementalFacts.map((f: any)=>[f.id,f.statement,f.value_text]),
         rows.map((r) => [r.scope_key, r.version, r.field_states]),
         registration?.businessType,
         registration?.vatReportingType,

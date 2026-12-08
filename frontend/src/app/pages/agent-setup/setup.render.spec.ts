@@ -96,7 +96,7 @@ describe("owner setup actual modal composition", () => {
       .toBeTruthy();
     expect(modal.textContent).toContain("עסק בדיקה");
     expect(modal.textContent).toContain("עוסק פטור");
-    expect(modal.querySelectorAll(".question").length).toBe(6);
+    expect(modal.querySelectorAll(".question").length).toBe(11);
     expect(modal.querySelector('#setup-business-story')).not.toBeNull();
     expect(modal.textContent).not.toContain('מהי תקופת דיווח המע״מ');
     expect(modal.querySelectorAll("nav .step").length).toBe(4);
