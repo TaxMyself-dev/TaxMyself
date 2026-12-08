@@ -25,6 +25,8 @@ const mysql = require('mysql2/promise');
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
 const controlledMode = args[0] === '--controlled';
+const bulkLoad = args[0] === '--bulk-load';
+const bulkMode = args[0] === '--bulk' || bulkLoad;
 const performanceAfter = args[0] === '--performance-after';
 const performanceMode = args[0] === '--performance' || performanceAfter;
 const { timed } = require('../src/shared/performance-probe');
@@ -37,24 +39,26 @@ const run =
     mapMode ||
     compareMode ||
     controlledMode ||
-    performanceMode,
+    performanceMode ||
+    bulkMode,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
   ((mapMode || controlledMode || (performanceMode && !performanceAfter)) &&
     args.length !== 3) ||
-  (performanceAfter && (args.length !== 5 || args[3] !== '--baseline-file')) ||
+  ((performanceAfter || bulkMode) &&
+    (args.length !== 5 || args[3] !== '--baseline-file')) ||
   (prepare && args.length !== 1) ||
   (run &&
     (![3, 5].includes(args.length) ||
       args[1] !== '--cases' ||
       (args.length === 5 &&
         args[3] !== '--answer-file' &&
-        !(performanceAfter && args[3] === '--baseline-file') &&
+        !((performanceAfter || bulkMode) && args[3] === '--baseline-file') &&
         !(compareMode && args[3] === '--repeat'))))
 )
   throw Error(
-    'Use --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed or --compare --cases exempt:5,licensed:13 or --controlled --cases exempt,licensed',
+    'Use --bulk/--bulk-load --cases exempt,licensed --baseline-file ../.test-tmp/report.json; --prepare, --run --cases exempt:2,licensed:3 or --map --cases exempt,licensed or --compare --cases exempt:5,licensed:13 or --controlled --cases exempt,licensed',
   );
 const cases = run ? args[2].split(',') : [];
 if (
@@ -63,7 +67,7 @@ if (
     cases.length > (compareMode ? 12 : 3) ||
     new Set(cases).size !== cases.length ||
     cases.some((x) =>
-      mapMode || controlledMode || performanceMode
+      bulkMode || mapMode || controlledMode || performanceMode
         ? !/^(exempt|licensed)$/.test(x)
         : !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x),
     ))
@@ -75,7 +79,7 @@ if (
 )
   throw Error('DEV_DEMO_ONLY');
 let performanceBaseline;
-if (performanceAfter) {
+if (performanceAfter || bulkMode) {
   const file = path.resolve(args[4]),
     root = path.resolve(__dirname, '../../.test-tmp') + path.sep;
   if (
@@ -86,7 +90,7 @@ if (performanceAfter) {
     throw Error('PRIVATE_BASELINE_REQUIRED');
   performanceBaseline = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (
-    performanceBaseline.mode !== 'purpose-performance-serial' ||
+    (!bulkMode && performanceBaseline.mode !== 'purpose-performance-serial') ||
     !performanceBaseline.applicationStateUnchanged ||
     performanceBaseline.error
   )
@@ -123,7 +127,9 @@ const hash = (v) =>
     comparison: compareMode
       ? 'legacy-mapped-vs-structured-same-map'
       : undefined,
-    mode: performanceMode
+    mode: bulkMode
+      ? 'bulk-diagnostic'
+      : performanceMode
       ? performanceAfter
         ? 'purpose-performance-optimized'
         : 'purpose-performance-serial'
@@ -299,7 +305,30 @@ const hash = (v) =>
       );
     }
     report.snapshots = snapshots;
-    if (performanceMode) {
+    if (bulkMode) {
+      fs.mkdirSync(path.join(__dirname, '../../.test-tmp'), {
+        recursive: true,
+      });
+      await require('./lib/purpose-bulk.cjs')[bulkLoad ? 'runLoad' : 'runBulk'](
+        {
+          baseline: performanceBaseline,
+          keys: cases,
+          snapshots,
+          users,
+          service,
+          model,
+          report,
+          checkpoint: () =>
+            fs.writeFileSync(
+              path.join(
+                __dirname,
+                '../../.test-tmp/bulk-checkpoint-' + process.pid + '.json',
+              ),
+              JSON.stringify(report, null, 2),
+            ),
+        },
+      );
+    } else if (performanceMode) {
       const dir = path.join(__dirname, '../../.test-tmp');
       fs.mkdirSync(dir, { recursive: true });
       await require('./lib/purpose-performance.cjs').runPerformance({
