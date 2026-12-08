@@ -1,3 +1,4 @@
+import { setupAdditionalFromFacts, setupAdditionalMissing } from './setup.domain';
 import {
   UnderstandingPreviewService,
   PreviewRequest,
@@ -188,7 +189,7 @@ export class SetupController {
     );
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
-    const answers = setupFromFields(snapshot.fields);
+    const answers = {...setupFromFields(snapshot.fields),...setupAdditionalFromFacts(snapshot.facts)};
     return {
       businessNumber: scope.business,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
@@ -211,6 +212,7 @@ export class SetupController {
       answers: { ...answers, businessStory: setupStory(snapshot.facts) },
       missing: [
         ...setupMissing(answers),
+        ...setupAdditionalMissing(answers),
         ...setupReportingMissing(
           scope.directory.find((b) => b.businessNumber === scope.business)
             ?.businessType,

@@ -100,6 +100,7 @@ describe("owner setup state and tenant boundaries", () => {
   }
   function completeAnswers() {
     component.form.patchValue({
+      paidPremises:"no",businessTravelAbroad:"no",subcontractors:"no",imports:"no",deductedExpenses:"no",
       activity: "יועץ משכנתאות",
       workplace: "home",
       vehicle: "no",
@@ -153,7 +154,7 @@ describe("owner setup state and tenant boundaries", () => {
     });
   });
   it("requires custom details before analysis, and ignores inactive vehicle-use drafts", async () => {
-    await load();
+    await load(); completeAnswers();
     component.form.patchValue({
       activity: "ייעוץ בטיחות",
       workplace: "other",
@@ -607,6 +608,11 @@ describe("owner setup state and tenant boundaries", () => {
     let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
     (component as any).startPolling();callback();await fixture.whenStable();
     expect(loadSpy).not.toHaveBeenCalled();expect(resultsSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires all five new answers and retains free-form other details',async()=>{
+    await load();completeAnswers();expect(component.canUnderstand()).toBeTrue();
+    for(const q of component.additionalQuestions){component.choose(q.key,'');expect(component.canUnderstand()).toBeFalse();component.choose(q.key,'other');expect(component.canUnderstand()).toBeFalse();component.choose(q.key+'Other','פירוט עסקי');expect(component.canUnderstand()).toBeTrue();}
   });
 
 });

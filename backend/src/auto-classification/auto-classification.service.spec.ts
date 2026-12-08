@@ -50,6 +50,7 @@ describe('standing-consent classifier', () => {
     const db: any = {
       query: jest.fn(async (sql: string) => {
         if (sql.startsWith('SELECT businessType,vatReportingType')) return [{businessType:'LICENSED',vatReportingType:'MONTHLY_REPORT'}];
+        if (sql.startsWith('SELECT f.id,f.scope_kind')) return ['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses'].map(key=>({scope_kind:'business',field_key:null,status:'active',statement:'שאלת היכרות נוספת: '+key+': תשובה',value_text:JSON.stringify({choice:'no',detail:''})}));
         if (sql.includes('agent_onboarding_profiles')) return profiles;
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
@@ -410,6 +411,13 @@ describe('standing-consent classifier', () => {
     // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
     f.db.query.mockImplementation(async()=>[]);
     await expect(f.service.authorizeOnboarding(autoIdentity('owner'),'biz')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('blocks automation until all supplemental required answers exist for the business',async()=>{
+    const f=setup(),original=f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async(sql:string,...args:any[])=>sql.startsWith('SELECT f.id,f.scope_kind')?[]:original(sql,...args));
+    const profile=await f.service.profile('owner','biz');expect(profile.missing.map(f=>f.key)).toEqual(['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses']);
+    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('יש להשלים');expect(f.model.decide).not.toHaveBeenCalled();
   });
 
 });

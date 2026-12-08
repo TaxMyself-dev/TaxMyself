@@ -1,3 +1,4 @@
+import { ADDITIONAL_SETUP_QUESTIONS, setupAdditionalValues, setupAdditionalFromFacts, setupAdditionalMissing } from './setup.domain';
 import {
   emptySetup,
   setupReportingMissing,
@@ -203,4 +204,12 @@ describe('owner setup contract', () => {
       replaces: 'fact',
     });
   });
+});
+
+describe('additional onboarding questions without schema columns',()=>{
+ const answers=()=>validateSetup({...emptySetup(),paidPremises:'yes',businessTravelAbroad:'no',subcontractors:'yes',imports:'no',deductedExpenses:'other',deductedExpensesOther:'עמלת זירת מכירה'});
+ it('requires all five questions and a nonblank other detail',()=>{expect(setupAdditionalMissing(emptySetup())).toHaveLength(5);expect(setupAdditionalMissing(answers())).toEqual([]);expect(setupAdditionalMissing({...answers(),deductedExpensesOther:''})).toEqual([expect.objectContaining({key:'deductedExpensesOther'})]);});
+ it('round trips separate auditable business facts and does not confuse office with home',()=>{const a=answers(),facts=setupFacts(a,[],[]).map((f,i)=>({id:String(i),scope_kind:f.scope,field_key:f.field,status:'active',statement:f.statement,value_text:f.value}));const restored=setupAdditionalFromFacts(facts);expect(restored.paidPremises).toBe('yes');expect(restored.subcontractors).toBe('yes');expect(restored.imports).toBe('no');expect(restored.deductedExpensesOther).toBe('עמלת זירת מכירה');expect(setupFacts({...emptySetup(),...restored},[],facts)).toEqual([]);expect(setupAdditionalValues(a).businessTravelAbroad).toContain('לא');});
+ it('replaces a changed answer, records clearing as unknown, and preserves omitted old-client answers',()=>{const facts=setupFacts(answers(),[],[]).map((f,i)=>({id:String(i),scope_kind:f.scope,field_key:f.field,status:'active',statement:f.statement,value_text:f.value}));const changed=setupFacts({...answers(),imports:'yes'},[],facts);expect(changed).toHaveLength(1);expect(changed[0].replaces).toBeTruthy();expect(setupFacts({...answers(),imports:''},[],facts)).toEqual([expect.objectContaining({value:null,state:'unknown'})]);const old:any={...emptySetup()};for(const {key}of ADDITIONAL_SETUP_QUESTIONS){delete old[key];delete old[key+'Other'];}expect(setupFacts(old,[],facts)).toEqual([]);});
+ it('rejects malformed choices and oversized other text',()=>{expect(()=>validateSetup({...answers(),imports:'sometimes'})).toThrow();expect(()=>validateSetup({...answers(),importsOther:'x'.repeat(1501)})).toThrow();});
 });

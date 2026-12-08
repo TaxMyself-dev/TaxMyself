@@ -2,7 +2,20 @@ import { isExemptBusinessType, VATReportingType } from '../enum';
 import { BadRequestException } from '@nestjs/common';
 import { FactInput } from './onboarding.domain';
 
+export const ADDITIONAL_SETUP_QUESTIONS = [
+  {key:'paidPremises',label:'יש לך משרד, סטודיו, חנות או מקום עסק נוסף שאתה משלם עליו?'},
+  {key:'businessTravelAbroad',label:'נסיעות לחו״ל במסגרת העסק?'},
+  {key:'subcontractors',label:'עובד עם פרילנסרים או ספקי משנה?'},
+  {key:'imports',label:'מייבא סחורה או ציוד מחו״ל?'},
+  {key:'deductedExpenses',label:'האם יש עמלות או הוצאות שמקוזזות ישירות מהתשלומים שאתה מקבל?'}
+] as const;
+type SetupChoice = '' | 'yes' | 'no' | 'other';
 export interface SetupAnswers {
+  paidPremises?: SetupChoice; paidPremisesOther?: string;
+  businessTravelAbroad?: SetupChoice; businessTravelAbroadOther?: string;
+  subcontractors?: SetupChoice; subcontractorsOther?: string;
+  imports?: SetupChoice; importsOther?: string;
+  deductedExpenses?: SetupChoice; deductedExpensesOther?: string;
   businessStory?: string;
   workplaceOther?: string;
   vehicleOther?: string;
@@ -19,6 +32,7 @@ export interface SetupAnswers {
   employees: '' | 'other' | 'yes' | 'no';
 }
 export const emptySetup = (): SetupAnswers => ({
+  ...Object.fromEntries(ADDITIONAL_SETUP_QUESTIONS.flatMap(({key})=>[[key,''],[key+'Other','']])),
   businessStory: '',
   activity: '',
   workplace: '',
@@ -88,8 +102,14 @@ export function validateSetup(value: unknown): SetupAnswers {
     (typeof v.businessStory !== 'string' || v.businessStory.length > 2000)
   )
     throw new BadRequestException('תיאור העסק ארוך מדי או אינו תקין');
+  for (const {key} of ADDITIONAL_SETUP_QUESTIONS) {
+    if (v[key] !== undefined && !['','yes','no','other'].includes(v[key]!)) throw new BadRequestException('בחירה לא תקינה');
+    const detail=v[`${key}Other`];
+    if (detail !== undefined && (typeof detail !== 'string' || detail.length>1500)) throw new BadRequestException('פירוט אחר אינו תקין או ארוך מדי');
+  }
   return {
     ...v,
+    ...Object.fromEntries(ADDITIONAL_SETUP_QUESTIONS.map(({key})=>[key+'Other',v[key]==='other'?(v[`${key}Other`]||'').trim():''])),
     ...Object.fromEntries(
       otherFields.map((key) => [
         `${key}Other`,
@@ -279,6 +299,7 @@ export function setupFacts(
       },
     ];
   });
+  structured.push(...setupAdditionalFacts(answers, facts));
   if (answers.businessStory === undefined) return structured;
   const old = facts.find(
     (f) =>
@@ -364,4 +385,33 @@ export function approvedBusinessFact(
       f.value_text != null &&
       f.statement.startsWith(APPROVED_BUSINESS_PREFIX),
   );
+}
+
+const ADDITIONAL_PREFIX='שאלת היכרות נוספת: ';
+type AdditionalFact = {id?:string;scope_kind:string;field_key:string|null;status:string;statement?:string;value_text?:string|null};
+export function setupAdditionalValues(answers: SetupAnswers): Record<string,string|null> {
+ return Object.fromEntries(ADDITIONAL_SETUP_QUESTIONS.map(({key,label})=>[key,answers[key] ? `${label} ${answers[key]==='yes'?'כן':answers[key]==='no'?'לא':'אחר: '+(answers[`${key}Other`]||'').trim()}`:null]));
+}
+export function setupAdditionalFromFacts(facts: readonly AdditionalFact[]): Partial<SetupAnswers> {
+ const result:Partial<SetupAnswers>={};
+ for(const {key} of ADDITIONAL_SETUP_QUESTIONS){
+  const fact=facts.find(f=>f.scope_kind==='business'&&f.field_key===null&&f.status==='active'&&f.statement?.startsWith(ADDITIONAL_PREFIX+key+': '));
+  if(!fact?.value_text)continue;
+  try{const value=JSON.parse(fact.value_text);if(!['yes','no','other'].includes(value.choice)||typeof value.detail!=='string'||value.detail.length>1500)continue;result[key]=value.choice;result[`${key}Other`]=value.choice==='other'?value.detail:'';}catch{}
+ }
+ return result;
+}
+export function setupAdditionalMissing(answers: Partial<SetupAnswers>){
+ return ADDITIONAL_SETUP_QUESTIONS.flatMap(({key,label})=>!answers[key]?[{key,label}]:answers[key]==='other'&&!answers[`${key}Other`]?.trim()?[{key:key+'Other',label:label+' — פירוט אחר'}]:[]);
+}
+function setupAdditionalFacts(answers: SetupAnswers,facts:readonly AdditionalFact[]):FactInput[]{
+ const previous=setupAdditionalFromFacts(facts),values=setupAdditionalValues(answers);
+ return ADDITIONAL_SETUP_QUESTIONS.flatMap<FactInput>(({key})=>{
+  if(answers[key]===undefined)return [];
+  const choice=answers[key]||'', detail=choice==='other'?(answers[`${key}Other`]||'').trim():'';
+  if((previous[key]||'')===choice&&(previous[`${key}Other`]||'')===detail)return [];
+  const old=facts.find(f=>f.scope_kind==='business'&&f.field_key===null&&f.status==='active'&&f.statement?.startsWith(ADDITIONAL_PREFIX+key+': '));
+  const statement=ADDITIONAL_PREFIX+key+': '+(values[key]||'טרם נמסרה תשובה');
+  return [{field:null,scope:'business',statement,value:choice?JSON.stringify({choice,detail}):null,state:choice?'known':'unknown',replaces:old?.id??null,change:old?'correction':'add',effectiveDate:null,precision:'unknown',evidence:statement}];
+ });
 }
