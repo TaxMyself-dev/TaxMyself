@@ -1,6 +1,6 @@
 # Fresh hosted checkout on each explicit payment request
 
-- Status: MANAGER_REVIEW
+- Status: INTEGRATION
 - Owner: Codex, single-agent task
 - Branch/worktree: `codex/clean-hosted-checkout`, `.test-tmp/clean-hosted-checkout`
 - Git base: `ac9e0eb952ec0047386777498958cd6bdbea58f4`
@@ -104,4 +104,35 @@ superseded by the newly approved policy and must not be shipped independently.
   snapshot 315a50c33 exactly; OCR edits, removed Cursor rules and output artifacts
   are separate. Awaiting the user's requested scope choice before modifying
   main. Workflow phase A.3 prohibits integration over unresolved dirty changes.
-  Main remains at ac9e0eb952ec0047386777498958cd6bdbea58f4; nothing pushed.
+  Main remained at ac9e0eb952ec0047386777498958cd6bdbea58f4 at this checkpoint.
+
+## All local changes approved for delivery
+
+- User confirmed all local source changes should ship and requested an explanation
+  of each group: catalog/renewal pricing, admin charge display, sandbox QA, orphan
+  inbox warnings, Cursor rule removal, and fresh checkout/schema cleanup.
+- Original local work is preserved at 0f1b072e4 on
+  codex/local-work-preserved-20261208. The generated payment-flow PDF is retained
+  locally with a file-specific Git exclude; no environment/artifact is staged.
+- Old codex/integration contained unrelated, unmerged CI commit bf682e709.
+  Preserved it as codex/preserved-integration-before-billing-20261208, then
+  recreated integration from current main and fast-forwarded the reviewed
+  checkout commits. The remote integration tip is an ancestor of main, so
+  delivery needs no force push or shared-history rewrite.
+- Combined backend verification: 52 suites / 727 tests passed (exit 0), covering
+  all billing, demo billing QA, inbox OCR and directly affected signup/users.
+  Provider-failure log messages are deliberate mock scenarios, not live calls.
+- Frontend tree hash 1aed1570d8802ca1dc675adc8d3f3b6fec643985 exactly matches the
+  previously successful production build (54fe518943c56bb7). No frontend source,
+  dependency or build configuration changed since that build; its existing
+  CommonJS and 3.20 MB initial-bundle warnings remain. Additional combined
+  admin/settings/checkout browser tests are run for the expanded delivery.
+- Combined ChromeHeadless run passed all 63 selected admin subscription,
+  settings, checkout/status/recovery, state and guard tests (exit 0). The first
+  attempt could not resolve Jasmine/Node types from the ignored test config
+  outside frontend; setting its explicit frontend typeRoots fixed the harness.
+  No application code changed for that correction.
+- Catalog SQL is now idempotent and included in cumulative cutover.sql.
+  Existing referral accounts are not silently backfilled; the operator must
+  explicitly assign REFERRAL where appropriate before customer verification.
+  See docs/operations/cardcom-qa.md for release order and local manual checks.

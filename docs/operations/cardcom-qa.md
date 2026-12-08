@@ -47,3 +47,31 @@ Close old test checkout pages before resetting. Compare a captured result with
 the attempt, obligation and receipt before resetting. Webhook delays, timeout
 after submission and induced completion failures need a separate controlled
 fault-injection harness. These scenarios do not inject provider responses.
+
+## Fresh-checkout release checks (2026-12-08)
+
+The release also includes explicit PUBLIC/REFERRAL catalog assignment, scheduled
+administrator plan/personal-price changes, previous/next payment amounts in the
+admin table, and the missing-owner inbox-warning cleanup.
+
+- Before starting the new backend in an environment, check/apply
+  `backend/scripts/subscription-billing-catalog.sql`. The script is idempotent.
+  Existing rows default to PUBLIC; existing accountant customers require explicit
+  REFERRAL assignment in admin. This does not change their saved paid plan/price.
+- Run the matching frontend/backend versions. In dev, use frontend 4200,
+  backend 3000 and API `http://localhost:3000/`. Refresh existing browser tabs.
+- For both public and referral demo catalogs, abandon a payment and request
+  payment again: verify a different LowProfile ID, no "payment under review"
+  lock, and no reuse of the previous URL.
+- Complete one test-terminal payment: verify ACTIVE subscription, the captured
+  amount, one receipt and no second activation/receipt after refreshing the return.
+- In admin, verify catalog selection, scheduled plan/personal-price changes at
+  next renewal, and previous/next payment dates and net/gross amounts.
+- After old backend versions have stopped, back up billing_attempt and execute
+  only `backend/scripts/migrations/2026-12-08_drop-hosted-payment-url.sql`.
+  New code works while that column still exists; dropping before retiring old
+  versions breaks their TypeORM reads. LowProfile/transaction IDs are retained.
+  Do not replay the entire historical cutover.sql on an existing environment.
+
+Automated tests use mocks; a passing build is not proof of a completed CardCom
+payment. Production schema execution and deployment remain operator actions.
