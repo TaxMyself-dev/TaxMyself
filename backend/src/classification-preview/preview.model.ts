@@ -1,3 +1,4 @@
+import { timed } from '../shared/performance-probe';
 import {
   ActivityMap,
   ACTIVITY_MAP_INSTRUCTIONS,
@@ -122,7 +123,7 @@ export class PurposePreviewModel {
         }),
       });
       if (!response.ok) throw Error('PREVIEW_MODEL_UNAVAILABLE');
-      const body = (await response.json()) as any;
+      const body = (await timed('provider.body', () => response.json())) as any;
       if (report)
         await report({
           units: openAiUnits(body.usage, false, model),

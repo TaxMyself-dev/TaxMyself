@@ -433,18 +433,86 @@ describe("read-only classification experiment", () => {
     expect(page.errors()[7]).toBeTruthy();
     http.expectNone((q) => q.method === "POST");
   });
-  it("runs sequentially, skips incomes, and can stop queued expenses", async () => {
+  it("uses bounded batches, skips incomes, and stops only future groups", async () => {
     const data = snapshot();
-    data.rows.push({ ...row, id: 9 });
+    data.rows = Array.from({ length: 7 }, (_, i) => ({ ...row, id: 7 + i }));
+    data.rows.push({ ...row, id: 99, amount: 100 });
     await load(data);
     const task = page.runAll();
-    const first = http.expectOne((q) => q.method === "POST");
+    const first = http.expectOne((q) => q.url.endsWith("/batch"));
+    expect(first.request.body.requests.length).toBe(3);
+    expect(page.batchRows()).toEqual([7, 8, 9]);
+    expect(
+      first.request.body.requests.some((r) => r.transactionId === 99)
+    ).toBeFalse();
     page.stopRequested.set(true);
-    first.flush(answer());
+    first.flush({
+      readOnly: true,
+      results: first.request.body.requests.map((r) => ({
+        transactionId: r.transactionId,
+        status: 200,
+        result: { ...answer(), snapshotId: r.snapshotId },
+      })),
+    });
     await task;
     http.expectNone((q) => q.method === "POST");
-    expect(page.resultCount()).toBe(1);
+    expect(page.resultCount()).toBe(3);
+    expect(page.batchRows()).toEqual([]);
     expect(page.batchRunning()).toBeFalse();
+  });
+  it("keeps successful workers and stops the queue after a partial failure without retrying", async () => {
+    const data = snapshot();
+    data.rows = Array.from({ length: 5 }, (_, i) => ({ ...row, id: 7 + i }));
+    await load(data);
+    const pending = page.runAll(),
+      req = http.expectOne((q) => q.url.endsWith("/batch"));
+    req.flush({
+      readOnly: true,
+      results: req.request.body.requests.map((r, i) =>
+        i
+          ? {
+              transactionId: r.transactionId,
+              status: 200,
+              result: { ...answer(), snapshotId: r.snapshotId },
+            }
+          : { transactionId: r.transactionId, status: 503, message: "לא הושלם" }
+      ),
+    });
+    await pending;
+    expect(page.resultCount()).toBe(2);
+    expect(page.errors()[7]).toBe("לא הושלם");
+    http.expectNone((q) => q.method === "POST");
+  });
+  it("discards a late batch after owner loss and never starts another request", async () => {
+    await load();
+    const pending = page.runAll(),
+      req = http.expectOne((q) => q.url.endsWith("/batch"));
+    owner.set(null);
+    fixture.detectChanges();
+    req.flush({
+      readOnly: true,
+      results: req.request.body.requests.map((r) => ({
+        transactionId: r.transactionId,
+        status: 200,
+        result: answer(),
+      })),
+    });
+    await pending;
+    expect(page.results()).toEqual({});
+    expect(page.batchRows()).toEqual([]);
+    http.expectNone((q) => q.method === "POST");
+  });
+  it("rejects unexpected batch row ids instead of displaying another row's proposal", async () => {
+    await load();
+    const pending = page.runAll(),
+      req = http.expectOne((q) => q.url.endsWith("/batch"));
+    req.flush({
+      readOnly: true,
+      results: [{ transactionId: 123, status: 200, result: answer() }],
+    });
+    await pending;
+    expect(page.resultCount()).toBe(0);
+    expect(page.error()).toBeTruthy();
   });
   it("rejects mismatched response fingerprints without showing the proposal", async () => {
     await load();

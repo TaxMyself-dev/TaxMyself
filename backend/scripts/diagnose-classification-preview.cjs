@@ -25,21 +25,32 @@ const mysql = require('mysql2/promise');
 const args = process.argv.slice(2);
 const mapMode = args[0] === '--map';
 const controlledMode = args[0] === '--controlled';
+const performanceAfter = args[0] === '--performance-after';
+const performanceMode = args[0] === '--performance' || performanceAfter;
+const { timed } = require('../src/shared/performance-probe');
 const compareMode = args[0] === '--compare';
 const repeat = compareMode && args[3] === '--repeat' ? Number(args[4]) : 1;
 if (!Number.isInteger(repeat) || repeat < 1 || repeat > 3)
   throw Error('BOUNDED_REPETITIONS_REQUIRED');
-const run = args[0] === '--run' || mapMode || compareMode || controlledMode,
+const run =
+    args[0] === '--run' ||
+    mapMode ||
+    compareMode ||
+    controlledMode ||
+    performanceMode,
   prepare = args[0] === '--prepare';
 if (
   (!run && !prepare) ||
-  ((mapMode || controlledMode) && args.length !== 3) ||
+  ((mapMode || controlledMode || (performanceMode && !performanceAfter)) &&
+    args.length !== 3) ||
+  (performanceAfter && (args.length !== 5 || args[3] !== '--baseline-file')) ||
   (prepare && args.length !== 1) ||
   (run &&
     (![3, 5].includes(args.length) ||
       args[1] !== '--cases' ||
       (args.length === 5 &&
         args[3] !== '--answer-file' &&
+        !(performanceAfter && args[3] === '--baseline-file') &&
         !(compareMode && args[3] === '--repeat'))))
 )
   throw Error(
@@ -52,7 +63,7 @@ if (
     cases.length > (compareMode ? 12 : 3) ||
     new Set(cases).size !== cases.length ||
     cases.some((x) =>
-      mapMode || controlledMode
+      mapMode || controlledMode || performanceMode
         ? !/^(exempt|licensed)$/.test(x)
         : !/^(exempt|licensed):([1-9]|1[0-9]|20)$/.test(x),
     ))
@@ -63,6 +74,24 @@ if (
   process.env.ONBOARDING_DEMO_ENABLED !== 'true'
 )
   throw Error('DEV_DEMO_ONLY');
+let performanceBaseline;
+if (performanceAfter) {
+  const file = path.resolve(args[4]),
+    root = path.resolve(__dirname, '../../.test-tmp') + path.sep;
+  if (
+    !file.startsWith(root) ||
+    path.extname(file) !== '.json' ||
+    fs.lstatSync(file).isSymbolicLink()
+  )
+    throw Error('PRIVATE_BASELINE_REQUIRED');
+  performanceBaseline = JSON.parse(fs.readFileSync(file, 'utf8'));
+  if (
+    performanceBaseline.mode !== 'purpose-performance-serial' ||
+    !performanceBaseline.applicationStateUnchanged ||
+    performanceBaseline.error
+  )
+    throw Error('VALID_BASELINE_REQUIRED');
+}
 let reply;
 if (args.length === 5 && args[3] === '--answer-file') {
   if (cases.length !== 1) throw Error('ONE_REPLY_CASE_REQUIRED');
@@ -94,7 +123,11 @@ const hash = (v) =>
     comparison: compareMode
       ? 'legacy-mapped-vs-structured-same-map'
       : undefined,
-    mode: controlledMode
+    mode: performanceMode
+      ? performanceAfter
+        ? 'purpose-performance-optimized'
+        : 'purpose-performance-serial'
+      : controlledMode
       ? 'controlled-one-change-diagnostic'
       : mapMode
       ? 'bounded-activity-map-diagnostic'
@@ -108,7 +141,9 @@ const hash = (v) =>
   try {
     const query = async (sql, params = []) => {
       if (!/^SELECT\b/i.test(sql)) throw Error('APPLICATION_WRITE_FORBIDDEN');
-      const [rows] = await pool.query(sql, params);
+      const [rows] = await timed('db.application', () =>
+        pool.query(sql, params),
+      );
       return rows;
     };
     if ((await query('SELECT DATABASE() db'))[0].db !== 'keepintax-dev')
@@ -147,7 +182,7 @@ const hash = (v) =>
           )
         )
           throw Error('COST_METADATA_ONLY');
-        const [rows] = await pool.query(sql, params);
+        const [rows] = await timed('db.cost', () => pool.query(sql, params));
         return rows;
       },
     });
@@ -264,7 +299,24 @@ const hash = (v) =>
       );
     }
     report.snapshots = snapshots;
-    if (controlledMode) {
+    if (performanceMode) {
+      const dir = path.join(__dirname, '../../.test-tmp');
+      fs.mkdirSync(dir, { recursive: true });
+      await require('./lib/purpose-performance.cjs').runPerformance({
+        baseline: performanceBaseline,
+        keys: cases,
+        snapshots,
+        users,
+        service,
+        model,
+        report,
+        checkpoint: () =>
+          fs.writeFileSync(
+            path.join(dir, `performance-checkpoint-${process.pid}.json`),
+            JSON.stringify(report, null, 2),
+          ),
+      });
+    } else if (controlledMode) {
       const dir = path.join(__dirname, '../../.test-tmp');
       fs.mkdirSync(dir, { recursive: true });
       await require('./lib/purpose-controlled.cjs').runControlled({

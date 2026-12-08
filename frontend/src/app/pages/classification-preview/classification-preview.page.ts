@@ -141,6 +141,7 @@ export class ClassificationPreviewPage implements OnDestroy {
   readonly errors = signal<Record<number, string>>({});
   readonly running = signal<number | null>(null);
   readonly batchRunning = signal(false);
+  readonly batchRows = signal<number[]>([]);
   readonly stopRequested = signal(false);
   readonly answers = new FormGroup<Record<string, FormControl<string>>>({});
   readonly C = ButtonColor;
@@ -171,6 +172,7 @@ export class ClassificationPreviewPage implements OnDestroy {
     this.errors.set({});
     this.running.set(null);
     this.batchRunning.set(false);
+    this.batchRows.set([]);
     this.loading.set(false);
     this.error.set("");
     for (const key of Object.keys(this.answers.controls))
@@ -290,6 +292,7 @@ export class ClassificationPreviewPage implements OnDestroy {
       !data ||
       this.running() !== null ||
       this.mapBusy() ||
+      this.batchRunning() ||
       row.amount >= 0 ||
       data.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId
     )
@@ -316,24 +319,7 @@ export class ClassificationPreviewPage implements OnDestroy {
         })
       );
       if (!this.current(owner, generation)) return false;
-      if (
-        result.snapshotId !== row.snapshotId ||
-        result.readOnly !== true ||
-        (result.activityMap &&
-          result.profileSnapshotId !== data.profileSnapshotId)
-      )
-        throw Error("STALE_RESULT");
-      if (
-        result.activityMap &&
-        result.profileSnapshotId === data.profileSnapshotId
-      )
-        this.activityMap.set({
-          map: result.activityMap,
-          profileSnapshotId: result.profileSnapshotId,
-          readOnly: true,
-          modelCalled: true,
-        });
-      this.results.update((r) => ({ ...r, [row.id]: result }));
+      this.accept(row, result, data);
       return true;
     } catch (e) {
       if (
@@ -359,25 +345,116 @@ export class ClassificationPreviewPage implements OnDestroy {
       }
     }
   }
-  async runAll() {
+  private accept(row: TrialRow, result: TrialResult, data: TrialSnapshot) {
     if (
+      result.snapshotId !== row.snapshotId ||
+      result.readOnly !== true ||
+      (result.activityMap &&
+        result.profileSnapshotId !== data.profileSnapshotId)
+    )
+      throw Error("STALE_RESULT");
+    if (
+      result.activityMap &&
+      result.profileSnapshotId === data.profileSnapshotId
+    )
+      this.activityMap.set({
+        map: result.activityMap,
+        profileSnapshotId: result.profileSnapshotId,
+        readOnly: true,
+        modelCalled: true,
+      });
+    this.results.update((r) => ({ ...r, [row.id]: result }));
+  }
+  async runAll() {
+    const owner = this.agent.context(),
+      data = this.data(),
+      generation = this.generation;
+    if (
+      !owner ||
+      !data ||
       this.mapBusy() ||
       this.batchRunning() ||
-      this.running() !== null ||
-      !this.data()
+      this.running() !== null
     )
       return;
-    const generation = this.generation;
     this.batchRunning.set(true);
     this.stopRequested.set(false);
+    const pending = data.rows.filter(
+      (r) => r.amount < 0 && !this.results()[r.id]
+    );
     try {
-      for (const row of this.data()!.rows) {
-        if (this.generation !== generation || this.stopRequested()) break;
-        if (row.amount < 0 && !this.results()[row.id] && !(await this.run(row)))
-          break;
+      for (let offset = 0; offset < pending.length; offset += 3) {
+        if (!this.current(owner, generation) || this.stopRequested()) break;
+        const rows = pending.slice(offset, offset + 3);
+        const requests = rows.map((row) => {
+          const answer =
+            this.answers.controls["answer-" + row.id]?.value.trim() || "";
+          if (answer.length > 1500) throw Error("ANSWER_TOO_LONG");
+          return {
+            transactionId: row.id,
+            snapshotId: row.snapshotId,
+            ...(answer ? { answer } : {}),
+          };
+        });
+        this.batchRows.set(rows.map((r) => r.id));
+        const response = await firstValueFrom(
+          this.http.post<{
+            readOnly: true;
+            results: {
+              transactionId: number;
+              status: number;
+              message?: string;
+              result?: TrialResult;
+            }[];
+          }>(this.base + "/batch", {
+            businessNumber: data.businessNumber,
+            requests,
+          })
+        );
+        if (!this.current(owner, generation)) return;
+        if (
+          !response.readOnly ||
+          !Array.isArray(response.results) ||
+          response.results.length !== rows.length ||
+          new Set(response.results.map((r) => r.transactionId)).size !==
+            rows.length ||
+          response.results.some(
+            (r) => !rows.some((row) => row.id === r.transactionId)
+          )
+        )
+          throw Error("INVALID_BATCH_RESULT");
+        let failed = false;
+        for (const item of response.results) {
+          const row = rows.find((r) => r.id === item.transactionId)!;
+          if (item.status === 200 && item.result) {
+            try {
+              this.accept(row, item.result, data);
+              this.errors.update((e) => ({ ...e, [row.id]: "" }));
+            } catch {
+              failed = true;
+              this.errors.update((e) => ({
+                ...e,
+                [row.id]: "תוצאת הבדיקה אינה עדכנית. יש לרענן.",
+              }));
+            }
+          } else {
+            failed = true;
+            this.errors.update((e) => ({
+              ...e,
+              [row.id]: item.message || "הבדיקה לא הושלמה. לא נשמר סיווג.",
+            }));
+          }
+        }
+        this.batchRows.set([]);
+        if (failed) break;
       }
+    } catch (error) {
+      if (this.current(owner, generation)) this.error.set(this.message(error));
     } finally {
-      if (this.generation === generation) this.batchRunning.set(false);
+      if (this.current(owner, generation)) {
+        this.batchRows.set([]);
+        this.batchRunning.set(false);
+      }
     }
   }
   purpose(value: string) {

@@ -24,3 +24,6 @@ Depends on: documents (`SettingDocuments`), delegation (`Delegation`), and users
 digits only, empty allowed) and the `@IsIsraeliPhone()` decorator. Mirror of
 `frontend/src/app/shared/israeli-phone.ts`; change both together. Add
 `@IsNotEmpty()` for required phone fields.
+
+## Opt-in performance diagnostics
+performance-probe.ts uses AsyncLocalStorage to scope numeric {phase,ms} samples to an explicitly instrumented diagnostic operation. No payloads, credentials, model names, persistence, timers or startup connections. timed preserves work results/errors; observer exceptions cannot affect business work. Concurrent contexts are isolated. Nested or parallel span totals can exceed wall time and must not be reported as exclusive elapsed time.

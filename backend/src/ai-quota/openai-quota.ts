@@ -1,3 +1,4 @@
+import { timed } from '../shared/performance-probe';
 import { randomUUID } from 'node:crypto';
 import type { OpenAiQuotaProfile } from './ai-config';
 
@@ -281,41 +282,54 @@ export class OpenAiQuotaCoordinator {
   ) {
     const id = randomUUID(),
       key = 'openai-v1:' + p.group;
+    let admitted = false;
     try {
       for (;;) {
         signal?.throwIfAborted();
-        const result = await this.store.update(key, (old, now) =>
-          admitOpenAi(p, old, now, {
-            id,
-            lane,
-            tokens,
-            images,
-            expires: now + 5000,
-          }),
+        const result = await timed('quota.store', () =>
+          this.store.update(key, (old, now) =>
+            admitOpenAi(p, old, now, {
+              id,
+              lane,
+              tokens,
+              images,
+              expires: now + 5000,
+            }),
+          ),
         );
-        if (result.admitted) return;
-        await pause(Math.min(result.waitMs, 500), signal);
+        if (result.admitted) {
+          admitted = true;
+          return;
+        }
+        await timed('quota.wait', () =>
+          pause(Math.min(result.waitMs, 500), signal),
+        );
       }
     } finally {
       // A cancelled/crashed waiter must not hold the priority lane. TTL covers crashes.
-      await this.store.update(key, (old, now) => {
-        const state = replenish(p, old, now);
-        state.waiters = state.waiters.filter((w) => w.id !== id);
-        return { state, result: undefined };
-      });
+      if (!admitted)
+        await timed('quota.store', () =>
+          this.store.update(key, (old, now) => {
+            const state = replenish(p, old, now);
+            state.waiters = state.waiters.filter((w) => w.id !== id);
+            return { state, result: undefined };
+          }),
+        );
     }
   }
   async observe(
     p: OpenAiQuotaProfile,
     headers: QuotaHeaders | { get(name: string): string | null },
   ) {
-    await this.store.update('openai-v1:' + p.group, (old, now) => ({
-      state: applyHeaders(
-        replenish(p, old, now),
-        'get' in headers ? readOpenAiHeaders(headers, now) : headers,
-        now,
-      ),
-      result: undefined,
-    }));
+    await timed('quota.observe', () =>
+      this.store.update('openai-v1:' + p.group, (old, now) => ({
+        state: applyHeaders(
+          replenish(p, old, now),
+          'get' in headers ? readOpenAiHeaders(headers, now) : headers,
+          now,
+        ),
+        result: undefined,
+      })),
+    );
   }
 }

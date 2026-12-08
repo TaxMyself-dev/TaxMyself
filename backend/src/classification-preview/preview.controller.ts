@@ -36,6 +36,12 @@ export class ClassificationPreviewController {
   ) {
     return this.preview.buildMap(actor(req), body);
   }
+  @Post('batch') batch(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: unknown,
+  ) {
+    return this.preview.batch(actor(req), body);
+  }
   @Post() decide(@Req() req: AuthenticatedRequest, @Body() body: unknown) {
     return this.preview.decide(actor(req), body);
   }

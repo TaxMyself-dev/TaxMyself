@@ -1,3 +1,4 @@
+import { timed } from '../shared/performance-probe';
 import { openAiProfile, positive } from './ai-config';
 import type { OpenAiQuotaProfile } from './ai-config';
 import type { QuotaLane } from './openai-quota';
@@ -124,10 +125,12 @@ export function createQuotaFetch(
       );
     }
     // From this point a failure may be paid. Do not wrap it as an unpaid admission failure.
-    const response = await (options.fetch ?? globalThis.fetch)(url, {
-      ...init,
-      body: JSON.stringify(body),
-    });
+    const response = await timed('provider.headers', () =>
+      (options.fetch ?? globalThis.fetch)(url, {
+        ...init,
+        body: JSON.stringify(body),
+      }),
+    );
     try {
       await coordinator.observe(profile, response.headers);
     } catch {

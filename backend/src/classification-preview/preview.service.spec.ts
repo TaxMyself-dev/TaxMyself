@@ -456,3 +456,150 @@ describe('demo purpose preview isolation', () => {
     ).rejects.toThrow();
   });
 });
+
+describe('bounded preview batch', () => {
+  beforeEach(() => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+  });
+  afterEach(() => {
+    process.env.DB_DATABASE = env.DB_DATABASE;
+  });
+  function batchFixture() {
+    const f = fixture(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) =>
+      sql.includes('FROM full_transactions_cache')
+        ? Array.from({ length: 3 }, (_, i) => ({
+            ...f.row,
+            id: 7 + i,
+            externalTransactionId: 'row-' + i,
+          }))
+        : original(sql, args),
+    );
+    return f;
+  }
+  const body = (snapshot: any) => ({
+    businessNumber: snapshot.businessNumber,
+    requests: snapshot.rows.map((r) => ({
+      transactionId: r.id,
+      snapshotId: r.snapshotId,
+    })),
+  });
+  it('runs at most three workers, builds one map, retains the owner lock and keeps answers scoped to their row', async () => {
+    const f = batchFixture(),
+      snapshot = await f.service.read(user);
+    let release!: () => void,
+      active = 0,
+      peak = 0;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.decide.getMockImplementation();
+    f.model.decide.mockImplementation(async (input, live) => {
+      active++;
+      peak = Math.max(peak, active);
+      await gate;
+      try {
+        return await original(input, live);
+      } finally {
+        active--;
+      }
+    });
+    const payload: any = body(snapshot);
+    payload.requests[1].answer = 'לתנועה השנייה בלבד';
+    const pending = f.service.batch(user, payload);
+    await new Promise(setImmediate);
+    expect(peak).toBe(3);
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).rejects.toBeInstanceOf(ConflictException);
+    release();
+    const result = await pending;
+    expect(result.results.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(f.model.decide).toHaveBeenCalledTimes(3);
+    const inputs = f.model.decide.mock.calls.map((c) => c[0]);
+    expect(
+      inputs.filter((i) => i.sources.some((s) => s.id === 'answer')),
+    ).toHaveLength(1);
+    expect(inputs[1].sources).toContainEqual({
+      id: 'answer',
+      text: 'לתנועה השנייה בלבד',
+    });
+    expect(
+      f.db.query.mock.calls.every(([sql]) => sql.startsWith('SELECT ')),
+    ).toBe(true);
+  });
+  it('rejects oversized, duplicate and forged batches before any model call', async () => {
+    const f = batchFixture(),
+      snapshot = await f.service.read(user),
+      payload = body(snapshot);
+    await expect(
+      f.service.batch(user, {
+        ...payload,
+        requests: [...payload.requests, payload.requests[0]],
+      }),
+    ).rejects.toThrow('לא תקינה');
+    await expect(
+      f.service.batch(user, {
+        ...payload,
+        requests: [payload.requests[0], payload.requests[0]],
+      }),
+    ).rejects.toThrow('לא תקינה');
+    await expect(
+      f.service.batch(user, { ...payload, owner: 'other' }),
+    ).rejects.toThrow('לא תקינה');
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+  it('keeps valid partial results and sanitizes a failed worker without retrying it', async () => {
+    const f = batchFixture(),
+      snapshot = await f.service.read(user);
+    f.model.decide.mockRejectedValueOnce(
+      Object.assign(Error('SECRET_RAW'), {
+        previewOutput: { secret: 'SECRET_RAW' },
+      }),
+    );
+    const result = await f.service.batch(user, body(snapshot));
+    expect(result.results.map((r) => r.status)).toEqual([503, 200, 200]);
+    expect(f.model.decide).toHaveBeenCalledTimes(3);
+    expect(JSON.stringify(result)).not.toContain('SECRET_RAW');
+  });
+  it('does not publish proposals if a profile changes while workers are in flight', async () => {
+    const f = batchFixture(),
+      snapshot = await f.service.read(user);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.decide.getMockImplementation();
+    f.model.decide.mockImplementation(async (input, live) => {
+      await gate;
+      return original(input, live);
+    });
+    const pending = f.service.batch(user, body(snapshot));
+    await new Promise(setImmediate);
+    f.profile.activity = 'פעילות חדשה';
+    release();
+    const result = await pending;
+    expect(
+      result.results.every((r) => r.status === 409 && !('result' in r)),
+    ).toBe(true);
+  });
+  it('rechecks revoked AI permission before returning batch output and releases the owner lock', async () => {
+    const f = batchFixture(),
+      snapshot = await f.service.read(user);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.decide.getMockImplementation();
+    f.model.decide.mockImplementation(async (input, live) => {
+      await gate;
+      return original(input, live);
+    });
+    const pending = f.service.batch(user, body(snapshot));
+    await new Promise(setImmediate);
+    f.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+    release();
+    await expect(pending).rejects.toBeInstanceOf(ForbiddenException);
+    f.domain.assertAiAccess.mockResolvedValue(undefined);
+    await expect(f.service.read(user)).resolves.toHaveProperty(
+      'readOnly',
+      true,
+    );
+  });
+});

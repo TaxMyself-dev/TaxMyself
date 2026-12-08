@@ -56,6 +56,7 @@ export interface PreviewSnapshot {
 @Injectable()
 export class ClassificationPreviewService {
   private readonly active = new Set<string>();
+  private readonly pendingMaps = new Map<string, Promise<ActivityMap>>();
   private readonly maps = new Map<
     string,
     { map: ActivityMap; expires: number }
@@ -266,7 +267,115 @@ export class ClassificationPreviewService {
       this.active.delete(user.firebaseId);
     }
   }
+  private async exclusive<T>(
+    user: AgentHarnessUser,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    assertSelf(user);
+    if (this.active.has(user.firebaseId))
+      throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
+    this.active.add(user.firebaseId);
+    try {
+      return await work();
+    } finally {
+      this.active.delete(user.firebaseId);
+    }
+  }
   async decide(user: AgentHarnessUser, raw: unknown) {
+    return this.exclusive(user, () => this.decideUnlocked(user, raw));
+  }
+  async batch(user: AgentHarnessUser, raw: unknown) {
+    assertSelf(user);
+    const body = raw as {
+      businessNumber: string;
+      requests: {
+        transactionId: number;
+        snapshotId: string;
+        answer?: string;
+      }[];
+    };
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).sort().join(',') !== 'businessNumber,requests' ||
+      typeof body.businessNumber !== 'string' ||
+      !/^\d{9}$/.test(body.businessNumber) ||
+      !Array.isArray(body.requests) ||
+      !body.requests.length ||
+      body.requests.length > 3 ||
+      body.requests.some(
+        (r) =>
+          !r ||
+          typeof r !== 'object' ||
+          Array.isArray(r) ||
+          Object.keys(r).some(
+            (k) => !['transactionId', 'snapshotId', 'answer'].includes(k),
+          ),
+      ) ||
+      new Set(body.requests.map((r) => r.transactionId)).size !==
+        body.requests.length
+    )
+      throw new BadRequestException('בקשת קבוצת בדיקות לא תקינה');
+    const requests = body.requests.map((r) =>
+      this.request({ ...r, businessNumber: body.businessNumber }),
+    );
+    return this.exclusive(user, async () => {
+      const initial = await this.read(user, body.businessNumber);
+      let pending: Promise<PreviewSnapshot> | undefined;
+      // Share ONLY a currently running read. Never cache permissions across network calls.
+      const fresh = () =>
+        pending ??
+        (pending = this.read(user, body.businessNumber).finally(() => {
+          pending = undefined;
+        }));
+      const results = await Promise.all(
+        requests.map(async (request) => {
+          try {
+            return {
+              transactionId: request.transactionId,
+              status: 200,
+              result: await this.decideUnlocked(user, request, fresh, initial),
+            };
+          } catch (error) {
+            const status = [400, 403, 404, 409, 503].includes(
+              error?.getStatus?.(),
+            )
+              ? error.getStatus()
+              : 503;
+            const response = error?.getResponse?.();
+            return {
+              transactionId: request.transactionId,
+              status,
+              message:
+                typeof response?.message === 'string'
+                  ? response.message
+                  : 'הבדיקה לא הושלמה. לא נשמר סיווג.',
+            };
+          }
+        }),
+      );
+      const current = await fresh();
+      return {
+        readOnly: true,
+        results: results.map((item) => {
+          if (
+            'result' in item &&
+            item.result &&
+            current.rows.find((r) => r.id === item.transactionId)
+              ?.snapshotId !== item.result.snapshotId
+          )
+            return {
+              transactionId: item.transactionId,
+              status: 409,
+              message: 'הפרופיל, השיוך או התנועה השתנו. יש לרענן',
+            };
+          return item;
+        }),
+      };
+    });
+  }
+  private request(raw: unknown) {
     const body = raw as {
       businessNumber: string;
       transactionId: number;
@@ -292,127 +401,128 @@ export class ClassificationPreviewService {
           body.answer.length > 1500))
     )
       throw new BadRequestException('בקשת ניסוי לא תקינה');
-    assertSelf(user);
-    if (this.active.has(user.firebaseId))
-      throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
-    this.active.add(user.firebaseId);
-    try {
-      const snapshot = await this.read(user, body.businessNumber),
-        row = snapshot.rows.find((r) => r.id === body.transactionId);
-      if (!row)
-        throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
-      if (row.snapshotId !== body.snapshotId)
-        throw new ConflictException(
-          'הפרופיל או התנועה השתנו. יש לרענן את הניסוי',
-        );
-      if (row.amount >= 0)
-        throw new BadRequestException(
-          'הניסוי בודק הוצאות בלבד; תנועה נכנסת אינה הוצאה',
-        );
-      if (
-        !row.accountId ||
-        row.accountPurpose === 'unknown' ||
-        (row.accountBusiness !== body.businessNumber &&
-          row.accountPurpose === 'business')
-      ) {
-        const decision: PreviewDecision = {
-          purpose: 'clarify',
-          reason:
-            'אמצעי התשלום אינו משויך לחשבון עם אופי פעילות מתאים. לא הופעל מודל ולא הוצע סיווג.',
-          question:
-            'לאיזה חשבון יש לשייך את אמצעי התשלום — עסקי, פרטי או משולב?',
-          missingInformation: ['שיוך אמצעי התשלום לחשבון ואופי הפעילות שלו'],
-          evidence: [],
-        };
-        return {
-          decision,
-          snapshotId: row.snapshotId,
-          readOnly: true,
-          modelCalled: false,
-        };
-      }
-      const sources: PreviewSource[] = [
-        ...snapshot.profile,
-        {
-          id: 'transaction',
-          text: row.merchant + (row.note ? '\n' + row.note : ''),
-        },
-        {
-          id: 'account',
-          text:
-            'שם החשבון: ' +
-            row.accountName +
-            '; אופי פעילות שהמשתמש בחר: ' +
-            row.accountPurpose,
-        },
-      ];
-      if (body.answer) sources.push({ id: 'answer', text: body.answer.trim() });
-      const input: PurposeInput = {
-        sources,
-        amount: row.amount,
-        currency: row.currency,
+    return body;
+  }
+  private async decideUnlocked(
+    user: AgentHarnessUser,
+    raw: unknown,
+    fresh: () => Promise<PreviewSnapshot> = () =>
+      this.read(user, (raw as any)?.businessNumber),
+    initial?: PreviewSnapshot,
+  ) {
+    const body = this.request(raw);
+    const snapshot = initial ?? (await this.read(user, body.businessNumber)),
+      row = snapshot.rows.find((r) => r.id === body.transactionId);
+    if (!row)
+      throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
+    if (row.snapshotId !== body.snapshotId)
+      throw new ConflictException(
+        'הפרופיל או התנועה השתנו. יש לרענן את הניסוי',
+      );
+    if (row.amount >= 0)
+      throw new BadRequestException(
+        'הניסוי בודק הוצאות בלבד; תנועה נכנסת אינה הוצאה',
+      );
+    if (
+      !row.accountId ||
+      row.accountPurpose === 'unknown' ||
+      (row.accountBusiness !== body.businessNumber &&
+        row.accountPurpose === 'business')
+    ) {
+      const decision: PreviewDecision = {
+        purpose: 'clarify',
+        reason:
+          'אמצעי התשלום אינו משויך לחשבון עם אופי פעילות מתאים. לא הופעל מודל ולא הוצע סיווג.',
+        question: 'לאיזה חשבון יש לשייך את אמצעי התשלום — עסקי, פרטי או משולב?',
+        missingInformation: ['שיוך אמצעי התשלום לחשבון ואופי הפעילות שלו'],
+        evidence: [],
       };
-      const live = async () => {
-        const now = await this.read(user, body.businessNumber);
-        if (
-          now.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId
-        )
-          throw new ConflictException(
-            'הפרופיל, השיוך או התנועה השתנו בזמן הבדיקה. יש לרענן',
-          );
-      };
-      let decision: PreviewDecision;
-      let activityMap: ActivityMap | undefined;
-      try {
-        const cached = this.maps.get(snapshot.profileSnapshotId);
-        if (snapshot.profile.length) {
-          activityMap =
-            cached && cached.expires > Date.now()
-              ? cached.map
-              : validateActivityMap(
-                  await this.model.activityMap(
-                    snapshot.profile,
-                    snapshot.missingProfile,
-                    live,
-                    {
-                      owner: user.firebaseId,
-                      actor: user.actorFirebaseId,
-                      business: body.businessNumber,
-                    },
-                  ),
-                  snapshot.profile,
-                );
-          await live();
-          this.rememberMap(snapshot.profileSnapshotId, activityMap);
-          input.activityMap = activityMap;
-        }
-        decision = await this.model.decide(input, live, {
-          owner: user.firebaseId,
-          actor: user.actorFirebaseId,
-          business: body.businessNumber,
-        });
-      } catch (error) {
-        if (
-          error instanceof ConflictException ||
-          error?.status === 403 ||
-          error?.status === 404
-        )
-          throw error;
-        throw new ServiceUnavailableException(
-          'הבדיקה לא הושלמה. לא נקבע סיווג; אפשר לנסות שוב במפורש',
-        );
-      }
-      await live();
       return {
         decision,
-        activityMap,
-        profileSnapshotId: snapshot.profileSnapshotId,
         snapshotId: row.snapshotId,
         readOnly: true,
-        modelCalled: true,
+        modelCalled: false,
       };
-    } finally {
-      this.active.delete(user.firebaseId);
     }
+    const sources: PreviewSource[] = [
+      ...snapshot.profile,
+      {
+        id: 'transaction',
+        text: row.merchant + (row.note ? '\n' + row.note : ''),
+      },
+      {
+        id: 'account',
+        text:
+          'שם החשבון: ' +
+          row.accountName +
+          '; אופי פעילות שהמשתמש בחר: ' +
+          row.accountPurpose,
+      },
+    ];
+    if (body.answer) sources.push({ id: 'answer', text: body.answer.trim() });
+    const input: PurposeInput = {
+      sources,
+      amount: row.amount,
+      currency: row.currency,
+    };
+    const live = async () => {
+      const now = await fresh();
+      if (now.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId)
+        throw new ConflictException(
+          'הפרופיל, השיוך או התנועה השתנו בזמן הבדיקה. יש לרענן',
+        );
+    };
+    let decision: PreviewDecision;
+    let activityMap: ActivityMap | undefined;
+    try {
+      const cached = this.maps.get(snapshot.profileSnapshotId);
+      if (snapshot.profile.length) {
+        if (cached && cached.expires > Date.now()) activityMap = cached.map;
+        else {
+          let pending = this.pendingMaps.get(snapshot.profileSnapshotId);
+          if (!pending) {
+            pending = this.model
+              .activityMap(snapshot.profile, snapshot.missingProfile, live, {
+                owner: user.firebaseId,
+                actor: user.actorFirebaseId,
+                business: body.businessNumber,
+              })
+              .then((map) => validateActivityMap(map, snapshot.profile))
+              .finally(() =>
+                this.pendingMaps.delete(snapshot.profileSnapshotId),
+              );
+            this.pendingMaps.set(snapshot.profileSnapshotId, pending);
+          }
+          activityMap = await pending;
+        }
+        await live();
+        this.rememberMap(snapshot.profileSnapshotId, activityMap);
+        input.activityMap = activityMap;
+      }
+      decision = await this.model.decide(input, live, {
+        owner: user.firebaseId,
+        actor: user.actorFirebaseId,
+        business: body.businessNumber,
+      });
+    } catch (error) {
+      if (
+        error instanceof ConflictException ||
+        error?.status === 403 ||
+        error?.status === 404
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'הבדיקה לא הושלמה. לא נקבע סיווג; אפשר לנסות שוב במפורש',
+      );
+    }
+    await live();
+    return {
+      decision,
+      activityMap,
+      profileSnapshotId: snapshot.profileSnapshotId,
+      snapshotId: row.snapshotId,
+      readOnly: true,
+      modelCalled: true,
+    };
   }
 }

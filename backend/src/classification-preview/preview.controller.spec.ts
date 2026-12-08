@@ -48,3 +48,16 @@ describe('classification preview controller boundary', () => {
     );
   });
 });
+
+it('forwards batch actor only from the authenticated request context', async () => {
+  const service: any = { batch: jest.fn(async () => ({ readOnly: true })) },
+    body = { businessNumber: '999410012', requests: [] };
+  await new ClassificationPreviewController(service).batch(
+    { user: { firebaseId: 'owner', actorFirebaseId: 'actor' } } as any,
+    body,
+  );
+  expect(service.batch).toHaveBeenCalledWith(
+    expect.objectContaining({ firebaseId: 'owner', actorFirebaseId: 'actor' }),
+    body,
+  );
+});
