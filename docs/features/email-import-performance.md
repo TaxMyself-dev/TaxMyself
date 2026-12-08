@@ -1,100 +1,202 @@
-# Email import throughput
+# Email import performance — 2026-12-08
 
-Status: implementation and isolated verification in progress, no production changes.
+סיכום: הושלם מימוש ההאצה בענף הפיצ׳ר ועברו 747 בדיקות. במדידה המלאה
+על נתוני המקור התקבלו 24:35 דקות על 2GiB ו־21:05 על 3GiB, עם CPU יחיד.
+יעד 10–15 דקות לכל המשיכה עדיין לא הושג. המצורפים הרגילים נשמרו בהצלחה
+ללא אובדן הצלחות; תוצאות כמה קישורים השתנו בין הריצות ודורשות המשך בירור.
+שירות הפרוד, main ו־GitHub לא עודכנו. ניקוי משאבי הענן ממתין לחיבור מחדש לגוגל.
 
-## Bounded Gmail MIME reuse
+## Scope and delivery
 
-Gmail retains MIME responses for 120 seconds, at most 64 entries / 16 MiB per
-process; a message above 1 MiB is not retained. Concurrent reads of an identical
-environment/owner/mailbox/message share the in-flight request. Returned objects
-are cloned. Errors are not cached. This is not a shared/distributed cache.
+All changes remain on codex/email-import-fixes. Production, main and GitHub were
+not updated. This work optimizes intake; downstream document analysis/routing is
+outside the timing experiment. No schema migration is required.
 
-Every cache hit still checks current local connection/sender rules and remote
-Composio ownership/active state. No cached authorization, signed download URLs
-or downloaded attachment buffers. Inline MIME bodies count against the byte cap.
-Attachment NOT_FOUND triggers one fresh MIME read and one new download attempt;
-AUTH/ACCESS/rate-limit/transient errors do not trigger that immediate replay.
-Outlook remains on its existing provider path.
+## Implementation
 
-Acceptance target: 10–15 minutes for the ordinary pull path on the original
-871-message / 1,164-source dataset. This is a target, not a measured result.
-Link exceptions and downstream analysis must be reported separately; full pull
-completion continues to include all pending sources.
+- 6ccf00b1: bounded Gmail MIME reuse (120s, 64 entries, 16MiB, max 1MiB per
+  entry), cloned results, concurrent read coalescing. Every caller still checks
+  current account ownership, local integration state and sender rules. One fresh
+  MIME read only for attachment NOT_FOUND; no authorization-result cache.
+- 78511790: aggregated provider/ownership latency; 53f3f438: bounded concurrency,
+  ordinary-first work and 60s single-slot rate-limit backoff.
+- a2b2d03e: continuously refilled bounded slots. 609ac576: serialize active
+  identical content per owner/final business/hash and reuse completed storage;
+  SQL ownership/recovery remains authoritative across processes.
+- 301400fa: concurrent durable metadata/attachment/link lanes under one scanner
+  lease. Two metadata slots at cap >=5, one otherwise; link slots reserved while
+  ordinary files continue. At most 100 sources admitted per step, 30s admission
+  window, memory/failure stops admission; every admitted operation drains.
+  Metadata paging is serialized, stale source selections cannot start twice.
+  A 30s heartbeat renews only the scanner's own unexpired lease. Lost renewal
+  stops admission. Completion is atomically fenced against another live scanner
+  and pending sources; public status cannot finish while admitted links run.
+- 7e6e7ff1: preserve the precise metadata failure stage.
+- a04c716d: keep an idle metadata sibling available across page boundaries;
+  optional 9–12 intake slots and two isolated browsers only when Node reports
+  a container limit >=3GiB. Sandbox, per-attempt directories and cleanup retained.
 
-## Pull scheduling and metrics
+## Configuration
 
-Metadata and ordinary attachments run in separate waves. Optional
-EMAIL_SCAN_CONCURRENCY accepts 1–8 (default 4; invalid values fall back to 4).
-There is one distributed scanner slot, so a user's wave cannot multiply across
-instances. Waves and existing downstream AI capacity are independent; there is
-no new AI parallelism. Memory pressure prevents admission of new items.
+| Variable | Default | Allowed behavior |
+|---|---:|---|
+| EMAIL_SCAN_CONCURRENCY | 4 | 1–12; requests >8 capped at8 below3GiB or unknown limit; invalid =>4 |
+| EMAIL_LINK_BROWSER_CONCURRENCY | 1 | 2 only at>=3GiB; otherwise1 |
 
-Due ordinary attachments are selected separately from links. Pagination advances
-once discovered messages have been inspected, even if links/retries remain.
-Links are admitted only once pagination is DONE and no metadata was selected or
-ordinary attachment is due. Link waves remain bounded to 2, browser to 1.
-This is durable priority scheduling in the existing scanner, not an independent
-browser service. An already-running link wave can still delay another run.
-Future retries retain their due time; no work is dropped or falsely completed.
-The status summary adds pendingSources.links / pendingSources.attachments.
+At 1–2 intake slots or rate-limit backoff the serial fallback is retained. With
+files present, link work reserves one slot, or two in the optional profile. With
+no metadata/files left, up to two links run; browser launches remain separately
+limited. Application defaults were not raised by this experiment.
 
-RATE_LIMIT reduces subsequent waves on that scanner to 1 for 60 seconds;
-existing provider backoff and persisted retries stay intact. All siblings settle
-before the run lease is released, including fatal provider/persistence failures.
-The existing 100-step/30-second burst and 10-second idle wake-up remain unchanged.
+## Verification
 
-email.pull.step records wall time and phase counts/failures/sums/maxima, without
-mail content or URLs. email.provider.timing aggregates tool and ownership lookup
-timings every 100 operations; timingSnapshot exposes the final in-memory tail to
-isolated diagnostics. These are overlapping/nested sums, not additive wall time.
+Final executable revision a04c716d977da574f298bbc9eefc7a8d86ff211a:
 
-## Continuous bounded slots
+- npm run build: PASS.
+- Focused capacity/lane/run/scheduling/browser tests: 5 suites,43 tests PASS.
+- npx --no-install jest --runInBand 'email-intake|integrations|document-import|protected-pdf'
+  --json --outputFile=.../pull-extended-all-tests.json: 68 suites,747 tests PASS.
+- Prior 7e6e7ff1 broad run: 67 suites,742 tests PASS. This is separate evidence,
+  not the final-revision test count.
 
-The first actual-content sample showed head-of-line waiting within fixed waves.
-The scanner now selects up to 16 metadata / 20 ordinary items and drains them
-through a pool of the configured size. A free slot admits the next item instead
-of waiting for the slowest sibling. A step stops new admission after 30 seconds
-or memory pressure; already-started work settles before releasing the lease.
-Unexpected failures stop further admission. Selected but unstarted items remain
-durable and untouched. Link waves remain at most 2, with one active browser.
+Security/recovery coverage includes fresh authorization on cache reuse,
+NOT_FOUND-only refresh, sibling failure drain, source uniqueness, paging,
+lease renewal/loss, completion fencing, and browser slot cleanup/sandbox flags.
+Private harness tests also verify exact HTTP artifact hashes, cross-platform
+gzip decoding, denied out-of-folder Drive writes and exact-prompt selector replay
+with original latency, bounded novel-prompt fallback and no unknown-outcome replay.
 
-## Identical content under parallel downloads
+## Timing protocol and limits
 
-The 8-slot diagnostic exposed a transient storage claim collision for identical
-content. Active intake is now serialized per owner/final-business/content hash
-inside the process. A sibling reuses the completed import instead of downloading
-again after a one-minute retry. Entries are released on success/failure; the
-existing database lease/recovery remains authoritative across processes.
+Original big pull:871 MIME messages,824 attachment sources and340 link sources;
+all1164 source keys checked at completion. Original archive SHA256
+993c6074624df88d201e7de836287f84d1bac74b5775d6d4fb023f0553af6bf4.
+Dataset hash8f1c123a96713bd66df11ab228668d0cac357149a380152b168e8cd6ad8efb9f.
+Original bytes/hashes and recorded Gmail tool latency were replayed through the
+actual compiled Gmail provider/reader/scanner/store/PDF code in isolated MySQL.
+Account lookup latency was simulated5ms; this is not a live Gmail integration or
+a reconstruction of historical load. One fake business, empty run ledger.
 
-## Concurrent durable lanes
+Full performance runs use actual GoogleDriveService into a uniquely marked child
+of verified KeepInTax-Clients-Dev, with actual original bytes and post-clock
+size/MD5 verification. Files are deleted and404-verified between profiles. First
+HTTP responses share the frozen270-response archive; browser resources remain
+live, so supplier results may vary. No document analysis or full application
+request load. Memory is100ms cgroup sampling across Node/browser/parser/tmp files;
+CPU comes from CloudMonitoring mean distributions, not instantaneous peaks.
 
-At a cap of 3 or more, one metadata producer, ordinary attachment consumers and
-one linked-document consumer share the same run lease and bounded admission
-window. Total slots never exceed EMAIL_SCAN_CONCURRENCY. While metadata may
-produce more work, idle consumers wait for notifications; no task is detached.
-Source IDs admitted in a step are tracked to reject stale SELECT snapshots.
-A step admits at most 100 sources and stops new work after 30 seconds, memory
-pressure or a failure. Already-started operations settle before lease release.
-When no metadata/attachments remain, up to 2 links run, still one active browser.
-Caps 1–2 and provider backoff retain a serial fallback. Final completion still
-requires all sources, including links; no publication/completion rule changes.
+The additional approved selector cap is conservativelyUSD1 across all current
+pilots/full profiles, on top of priorUSD1 authorization. Atomic persistent budget
+is never reset. Repeat resource profiles replay exact prompt decisions and their
+original model latency; unseen prompts may use only the remaining approved cap.
 
-Scanner completion is atomically fenced against live unowned scanner leases and
-remaining durable sources. Status/downstream refreshes cannot publish a stale
-COMPLETE or stamp terminal timestamps while a reserved link attempt is active.
-The drained scanner supplies its own token; the committed pull state is returned.
-No schema or paid-replay policy change is required.
+## Results
 
-The scanner renews its own unexpired run lease every 30 seconds while admitted
-work is active. Renewal never revives a lost/expired token. Failure stops new
-admission; existing operations drain, then the run retains recovery state. The
-heartbeat is cleared and any outstanding renewal settles before lease release.
+Ordinary-only diagnostic sample (39 messages,133 attachments,43 equally deferred
+links, synthetic5ms Drive): baseline351349ms (5:51.349) versus609ac576
+125315ms (2:05.315),64.33% reduction. Outcomes unchanged. This is not the full
+live-Drive/all-links comparison.
 
-## Optional extended-memory profile
+The 7e6e7ff1 live-Drive pilot (176 sources) took266118ms (4:26.118),121 verified
+uploads, peak1516.51MiB and mean CPU48.55% over the whole job. It includes links
+and real Drive, unlike the earlier diagnostic sample.
 
-The 2GiB measurement remains an independent result. A configured cap of 9–12 and
-two browsers are allowed only when Node reports a container memory limit of at
-least 3GiB. Lower/unknown limits cap intake at 8 and browsers at 1. Defaults stay
-4/1. Browser sandboxing, per-attempt directories and cleanup are unchanged.
-EMAIL_LINK_BROWSER_CONCURRENCY accepts 1–2; invalid values fall back to 1.
-The metadata producer also retains a waiting sibling across page boundaries.
+Full 7e6e7ff1 /1CPU/2GiB/8slots/one browser:1475145ms (24:35.145).
+Ordinary attachment completion990165ms (16:30.165). Peak1617.66MiB, measured-window
+CPU mean51.60%, max reported60s distribution mean67.13%.636 actual uploads verified;
+854 sources imported/reused, all1164 source keys present. No lost ordinary success
+versus prior new/full/1. Three prior successful links became MANUAL_REQUIRED and
+two others newly succeeded; this live-browser/selector difference is unresolved,
+so this run is not evidence of identical linked-document yield. Zero global
+selector budget blocks; two sources reached the unchanged per-link model cap.
+Public completion fencing was exercised with two links still active.
+
+Full a04c716d /1CPU/3GiB/12slots/two browsers:1265065ms (21:05.065).
+Ordinary attachment completion864671ms (14:24.671). Peak1994.58MiB, measured-window
+CPU mean56.66%, max reported60s distribution mean70.74%.636 uploads size/MD5-verified;
+855 sources imported/reused, same1164 source keys. No lost ordinary success.
+Compared with the2GiB run,3 linked successes became manual-required and4 other
+links succeeded.69 shared successful linked URL hashes had identical file bytes.
+This does not establish identical linked-document yield or the cause of changes.
+106 selector decisions reused exact prior prompt fingerprints and original model
+latency; only2 unseen prompts called the actual selector. Global budget blocks0,
+recording failures0, document analysis calls0. Completion fencing exercised.
+
+| Full profile | Ordinary attachments | All sources | Peak cgroup memory | Mean CPU |
+|---|---:|---:|---:|---:|
+| 1CPU /2GiB /8slots /1browser /7e6e7ff1 |16:30.165|24:35.145|1617.66MiB|51.60%|
+| 1CPU /3GiB /12slots /2browsers /a04c716d |14:24.671|21:05.065|1994.58MiB|56.66%|
+
+Observed reduction210080ms (3:30.080),14.24%. This comparison changes both the
+resource profile and the metadata-page sibling fix, and live supplier resources
+remain variable. It is not a pure measurement of the effect of an extra1GiB.
+The10–15minute all-source target was not achieved. Ordinary files alone reached
+14:24; links added another6:40 to final completion. No early success was published.
+
+Paid budget evidence:774000microUSD conservatively reserved across this pilot and
+both full profiles, below the additional approved1USD cap; prior reservation654000
+microUSD remains separate. This is a reserve/upper estimate, not a bill. Recorded
+decisions contain prompt hashes/choice/latency, no raw DOM or document analysis.
+
+## Cleanup status
+
+Verified complete:636 final-run Drive files plus3 child folders and their marked
+QA root deleted (640 objects), all404-verified. Earlier121 pilot and636 first-full
+files deleted/404-verified between runs. Temporary Drive credential secret deleted
+and404-verified. The scratch MySQL database and its dedicated SQL user were removed
+after terminal-job, exported-budget and Drive-cleanup guards; independently verified
+absent. Five own CloudBuild source objects deleted with generation-specific404
+checks. Candidate images and private local evidence retained.
+
+Incomplete: Google user reauthentication expired before remaining cloud cleanup.
+The completed QA job, dedicated service account, temporary DB/selector secrets,
+private fixture bucket/objects and restoration of the originally disabled DEV
+SecretManager API still require authenticated cleanup/verification. No task is
+running; no further selector calls are scheduled. User was asked to run
+gcloud auth login. Do not describe this delivery as fully cleaned until resumed.
+The separate step/cron-gap log audit was interrupted by pagination/authentication;
+no quantitative claim of avoidable cadence time is made.
+
+## Interpretation
+
+The current2GiB profile does not meet10–15minutes. No exact speedup against the
+historical two-hour run is claimed: original Drive latency, provider authorization,
+load/OOM state and downstream AI were not reconstructed. Earlier controlled
+63:18 versus62:22 results used different code and synthetic Drive; they must not
+be treated as a matched live-Drive baseline for these runs.
+
+## Remaining work and measurement cautions
+
+Both full profiles completed without an OOM, but increasing memory/slots alone did
+not establish the target. There are still1348 actual provider-message reads for
+871 messages in the3GiB run; the bounded cache evicted1223 entries. The memory
+bound should not be removed indiscriminately. Measure attachment-aware scheduling
+or bounded handoff reuse before changing cache retention.
+
+Links still use at most two whole-path consumers, including provider reads,
+HTTP/browser waits and storage. Only browser launches need the browser memory
+slots. A next bounded experiment could separate these I/O stages and permit more
+link I/O while keeping two browsers, the total intake cap, durable leases and
+completion fencing. It has not been implemented or timed in this delivery.
+
+Do not infer that all parallelism helps equally. Attachment storage phase sums
+rose2688937ms ->3752760ms despite shorter elapsed time; metadata persist sums
+66673ms ->187547ms. These overlapping sums include more than Drive alone, so
+SQL/pool/network/CPU contention is not individually proven. The QA MySQL pool
+was fixed at8 connections in both profiles. Add separate Drive/SQL/pool-wait
+timing and use a production-equivalent bounded pool before selecting higher
+limits. Cron/run-selection overhead was not assumed to be freely removable.
+
+Three setup-only failed trials (missing archive checksum twice; cross-platform
+gzip probe once) are excluded: no sources processed or selector spend. The gzip
+probe now validates exact decoded bytes while the real archive remains SHA-gated.
+All these failures are QA harness setup issues, not application regressions.
+
+## Image provenance
+
+2GiB image:sha256:efef332ad97ec5585d677f3e9828622ae5023b511b80ee6afb015e9750f1d242.
+3GiB image:sha256:b4c8a0a89cc94ecf185af05ea17c4c6b6b6a1460a35427bd66aca927826ce2bc.
+Both overlay the compiled backend on the verified Alpine/Chromium base
+sha256:dc0122d6c97806d1c73e3dd140b92132660e7a000650bdab472448691c3b0d19.
+No package/dependency/OS/entrypoint change. Immutable source manifests and private
+trial/budget/checksum evidence remain in the local diagnostic workspace.

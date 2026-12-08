@@ -815,3 +815,14 @@ gap corrected. All temporary resources removed and independently verified, inclu
 both secret 404 checks before DEV API restore. Approved global selector estimate cap USD 1
 respected; no application source/main integration/push/production writes.
 [Full protocol, commands, results and limitations](../../features/email-import-real-data-timing-2026-12-08.md).
+
+
+## Intake acceleration — 2026-12-08
+
+Concurrent durable lanes isolate linked-download latency from ordinary attachments;
+completion is still fenced until all admitted operations drain. Optional two-browser
+capacity requires a measured >=3GiB container limit; default remains one sandboxed
+browser. Final executable a04c716d: build and68 suites/747 targeted broad tests pass.
+[Full measured results, exact revisions and limitations](../../features/email-import-performance.md).
+Production/main/GitHub unchanged. Three prior successful live supplier links became
+manual-required in the2GiB full run; this yield difference is explicitly unresolved.
