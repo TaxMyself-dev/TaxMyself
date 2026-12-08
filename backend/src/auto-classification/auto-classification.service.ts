@@ -1,3 +1,4 @@
+import { demoResetIdentity, resetDemoClassifications } from './demo-classification-reset';
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
@@ -782,6 +783,11 @@ export class AutoClassificationService {
     });
     return { authorized: true };
   }
+  async resetOnboardingDemo(user: AgentHarnessUser, business: string) {
+    await this.check(user);
+    await this.domain.resolveBusiness(user, business);
+    return resetDemoClassifications(this.db, user.firebaseId, business);
+  }
   async onboardingResult(user: AgentHarnessUser, business: string) {
     await this.check(user);
     if (
@@ -823,6 +829,7 @@ export class AutoClassificationService {
       rows: rows.filter((r) => allowed.has(Number(r.subCategoryId))),
       counts,
       pending: Number(pending.count),
+      canReset: !!demoResetIdentity(user.firebaseId, business),
       scope: 'eligibleImportedTransactions',
       notice:
         'הכרה אפשרית לפי הגדרות הסיווג. קיזוז מע״מ תלוי במסמך ובנתוני המע״מ שלו.',

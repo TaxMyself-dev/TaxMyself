@@ -577,4 +577,36 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.canEnable()).toBeFalse();
     expect(consent).not.toHaveBeenCalled();
   });
+  it('reuses an unchanged approved understanding without another model request', async () => {
+    await load(); completeAnswers();
+    component.state.set({...data(),missing:[],businessUnderstood:true});
+    spyOn(component,'saveProfile').and.resolveTo();
+    const moving=component.next();
+    await Promise.resolve();await Promise.resolve();await Promise.resolve();
+    http.expectNone(base+'/understanding');
+    http.expectOne(base+'/accounts/defaults').flush({...data(),missing:[],businessUnderstood:true});
+    await moving;expect(component.step()).toBe(1);expect(component.understandingDialog()).toBeFalse();
+  });
+  it('keeps the loader for pending work but not clarification-only outcomes', async () => {
+    await load();component.results.set({pending:3,counts:[],rows:[]});expect(component.classificationActive()).toBeFalse();component.classificationRequested.set(true);expect(component.classificationActive()).toBeTrue();
+    component.results.set({pending:0,counts:[{state:'waiting',count:6}],rows:[]});expect(component.classificationActive()).toBeFalse();
+  });
+  it('refreshes results and broadcasts only changed current-owner classifications', async () => {
+    await load();
+    const transactions=(component as any).transactions, cache=(component as any).transactionCache;
+    const changed=spyOn(transactions,'notifyClassificationChanged'),invalidated=spyOn(cache,'invalidate');
+    const result={pending:0,counts:[{state:'classified',count:1}],rows:[{merchantName:'ספק'}]};
+    for(let i=0;i<2;i++){const reading=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush(result);await reading;}
+    expect(changed).toHaveBeenCalledTimes(1);expect(changed).toHaveBeenCalledWith('owner');expect(invalidated).toHaveBeenCalledTimes(1);
+  });
+
+  it('polls results even with unsaved form answers without replacing those answers', async () => {
+    await load();component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
+    (component as any).dirty=true;
+    const loadSpy=spyOn<any>(component,'load').and.resolveTo(),resultsSpy=spyOn(component,'readResults').and.resolveTo();
+    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
+    (component as any).startPolling();callback();await fixture.whenStable();
+    expect(loadSpy).not.toHaveBeenCalled();expect(resultsSpy).toHaveBeenCalledTimes(1);
+  });
+
 });

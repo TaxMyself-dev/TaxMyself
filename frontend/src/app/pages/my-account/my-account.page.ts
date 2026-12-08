@@ -541,6 +541,13 @@ export class MyAccountPage implements OnInit {
     private router: Router,
   ) {
     this.observeOwnerProfile();
+    this.observeClassificationChanges();
+  }
+
+  private observeClassificationChanges(): void {
+    this.transactionService.classificationsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(owner => {
+      if (!this.isDelegatedClientView() && !this.authService.isViewingAsClient() && this.authService.getCurrentAuthUser()?.uid === owner) this.getTransToClassify();
+    });
   }
 
   private observeOwnerProfile(): void {

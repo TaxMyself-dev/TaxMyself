@@ -68,7 +68,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   readonly previewButtonSize = ButtonSize.AUTO;
   private readonly previewRouter = inject(Router);
   canPreviewClassification(business: Business | undefined): boolean {
-    return !!environment.agentDevPage && this.agentAccess.canAccessAi() &&
+    return 'agentDevPage' in environment && !!environment.agentDevPage && this.agentAccess.canAccessAi() &&
       !!business?.businessNumber &&
       business?.firebaseId === this.agentAccess.context();
   }

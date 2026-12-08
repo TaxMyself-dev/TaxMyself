@@ -346,6 +346,9 @@ export class TransactionsPage implements OnInit {
   private messageService = inject(MessageService);
 
   constructor(private router: Router, private formBuilder: FormBuilder, private modalController: ModalController, private dateService: DateService, private transactionService: TransactionsService, private authService: AuthService, private genericService: GenericService) {
+    this.transactionService.classificationsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(owner => {
+      if (!this.isDelegatedClientView() && this.authService.getCurrentAuthUser()?.uid === owner) this.getTransactions(this.filterData());
+    });
     this.transactionService.cashflowPreferencesChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
       if (this.hasOpenBanking() !== false) this.getTransactions(this.filterData());
     });

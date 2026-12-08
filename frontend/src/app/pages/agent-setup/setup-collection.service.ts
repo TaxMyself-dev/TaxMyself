@@ -43,6 +43,11 @@ export class SetupCollectionService {
       untracked(() => this.bind(owner));
     });
   }
+  resetForOwner(owner: string) {
+    if (owner !== this.owner || owner !== this.agent.context()) return;
+    if (this.timer) clearInterval(this.timer);
+    this.jobs.set([]); this.starting.set(false); this.queuedMail=false; this.save();
+  }
   private bind(owner: string | null) {
     if (owner === this.owner) return;
     if (this.timer) clearInterval(this.timer);

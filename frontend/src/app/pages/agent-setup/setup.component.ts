@@ -1,3 +1,6 @@
+import { ProgressSpinnerModule } from 'primeng/progressspinner';
+import { TransactionCacheService } from '../../services/transaction-cache.service';
+import { TransactionsService } from '../transactions/transactions.page.service';
 import {
   UnderstandingPreviewComponent,
   UnderstandingPreview,
@@ -127,6 +130,7 @@ export function connectionReturnMessage(url: string): string {
     CheckboxModule,
     TextareaModule,
     FormsModule,
+    ProgressSpinnerModule,
     ReactiveFormsModule,
     ButtonComponent,
     InputTextComponent,
@@ -233,14 +237,7 @@ export class SetupComponent implements OnDestroy {
   }
   readonly collectionFailed = (job: { state: string }) =>
     job.state === "failed" || job.state === "partial";
-  showCollection() {
-    return (
-      !!this.owner &&
-      this.allowed() &&
-      !this.visible() &&
-      !!this.collection.jobs().length
-    );
-  }
+  showCollection() { return false; }
   openSetup() {
     void this.router.navigateByUrl("/agent/setup");
   }
@@ -284,6 +281,11 @@ export class SetupComponent implements OnDestroy {
   } | null>(null);
   readonly understandingBusy = signal(false);
   readonly understandingDialog = signal(false);
+  private readonly transactionCache = inject(TransactionCacheService);
+  private readonly transactions = inject(TransactionsService);
+  private resultSignature: string | null = null;
+  readonly resetConfirm = signal(false);
+  classificationActive() { return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
   readonly results = signal<any>(null);
   readonly classificationRequested = signal(false);
   readonly processing = signal(false);
@@ -400,6 +402,7 @@ export class SetupComponent implements OnDestroy {
       this.busy.set(false);
     }
     if (!owner || !this.valid(owner, generation)) return;
+    if (this.state()?.businessUnderstood === true) { await this.move(1); return; }
     this.understandingDialog.set(true);
     await this.understand();
   }
@@ -480,6 +483,7 @@ export class SetupComponent implements OnDestroy {
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       this.classificationRequested.set(true);
+      this.startPolling();
       if (!this.bankCollectionStarted) {
         this.bankCollectionStarted = true;
         await this.collection.start(owner, !!s.syntheticConnections, true);
@@ -495,6 +499,19 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.processing.set(false);
     }
   }
+  async resetDemoClassification() {
+    const state = this.state(), owner = this.owner, generation = this.generation;
+    if (!state || !owner || !this.results()?.canReset || !this.resetConfirm() || this.busy() || this.classificationActive()) return;
+    this.busy.set(true); this.error.set('');
+    try {
+      await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-automation/onboarding/reset-demo', {businessNumber:state.businessNumber}));
+      if (!this.valid(owner,generation)) return;
+      this.classificationRequested.set(false); this.bankCollectionStarted=false; this.mailCollectionStarted=false;
+      this.collection.resetForOwner(owner);
+      this.resetConfirm.set(false); await this.load(state.businessNumber); await this.readResults(); this.step.set(1);
+    } catch { if(this.valid(owner,generation)) this.error.set('האיפוס לא בוצע. ייתכן שהסיווג עדיין פעיל או שיש נתונים מוגנים.'); }
+    finally { if(this.valid(owner,generation)) this.busy.set(false); }
+  }
   async readResults() {
     const s = this.state(),
       owner = this.owner,
@@ -507,7 +524,15 @@ export class SetupComponent implements OnDestroy {
           { params: { businessNumber: s.businessNumber } }
         )
       );
-      if (this.valid(owner, generation)) this.results.set(result);
+      if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber) {
+        const signature = JSON.stringify([s.businessNumber,result.counts,result.rows]);
+        this.results.set(result);
+        if (signature !== this.resultSignature) {
+          this.resultSignature = signature;
+          this.transactionCache.invalidate(JSON.stringify([owner,null,s.businessNumber]));
+          this.transactions.notifyClassificationChanged(owner);
+        }
+      }
     } catch {
       if (this.valid(owner, generation))
         this.error.set("לא הצלחנו לעדכן את התוצאות כרגע");
@@ -635,6 +660,8 @@ export class SetupComponent implements OnDestroy {
     if (this.owner) this.clearReturn();
     this.owner = owner;
     this.results.set(null);
+    this.resultSignature = null;
+    this.resetConfirm.set(false);
     this.classificationRequested.set(false);
     this.processing.set(false);
     this.bankCollectionStarted = false;
@@ -794,10 +821,8 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.visible.set(true);
-    if (marker) {
-      this.clearReturn();
-      this.startPolling();
-    }
+    if (marker) this.clearReturn();
+    this.startPolling();
   }
   private async load(
     business?: string,
@@ -832,6 +857,7 @@ export class SetupComponent implements OnDestroy {
       JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
     )
       this.clearUnderstanding();
+    if (this.state()?.businessNumber !== state.businessNumber) { this.results.set(null); this.resultSignature=null; this.resetConfirm.set(false); }
     this.state.set(state);
     const period =
       state.businesses.find((b) => b.number === state.businessNumber)
@@ -1059,7 +1085,7 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
-    this.stopPolling();
+    if (!this.classificationActive()) this.stopPolling();
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
   }
@@ -1358,29 +1384,20 @@ export class SetupComponent implements OnDestroy {
   }
   private startPolling() {
     this.stopPolling();
-    let attempts = 0;
-    this.poll = setInterval(() => {
-      if (++attempts > 120 || !this.visible() || !this.owner) {
-        this.stopPolling();
-        return;
-      }
-      if (!this.busy() && !this.dirty)
-        void this.load(this.state()?.businessNumber)
-          .then(() => {
-            if (this.bankCollectionStarted || this.step() === 3)
-              void this.readResults();
-            if (
-              this.status()?.enabled &&
-              this.awaitingBankReturn &&
-              !this.bankCollectionStarted &&
-              this.state()?.businessUnderstood &&
-              this.canEnable()
-            )
-              void this.collectAndClassify();
-          })
-          .catch(() => {});
-    }, 4000);
+    let reading = false;
+    this.zone.runOutsideAngular(() => { this.poll = setInterval(() => { void this.zone.run(async () => {
+      if (!this.owner || (!this.visible() && !this.classificationActive())) { this.stopPolling(); return; }
+      if (reading) return;
+      reading = true;
+      try {
+        if (!this.busy() && !this.dirty && this.visible()) await this.load(this.state()?.businessNumber);
+        if (this.state()?.businessUnderstood && (this.classificationRequested() || this.step() === 3 || this.status()?.enabled)) await this.readResults();
+        if (this.status()?.enabled && this.awaitingBankReturn && !this.bankCollectionStarted && this.state()?.businessUnderstood && this.canEnable()) void this.collectAndClassify();
+      } catch { /* Retry next tick; preserve the last readable result. */ }
+      finally { reading = false; }
+    }); }, 4000); });
   }
+
   private stopPolling() {
     if (this.poll) clearInterval(this.poll);
     this.poll = undefined;

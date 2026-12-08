@@ -77,12 +77,12 @@ export interface UnderstandingPreview {
           [disabled]="busy || !reply.value.trim() || reply.value.length > 1500"
           (onButtonClicked)="submit()"
         /><app-p-button
-          buttonText="אשלים בהמשך"
+          [buttonText]="reviewMode && correcting ? 'ביטול' : 'אשלים בהמשך'"
           [buttonColor]="C.TRANSPARET"
           [buttonSize]="S.AUTO"
           variant="text"
           [disabled]="busy"
-          (onButtonClicked)="defer.emit()"
+          (onButtonClicked)="cancelCorrection()"
         />
       </div>
     </div>
@@ -220,6 +220,11 @@ export class UnderstandingPreviewComponent implements OnChanges {
     return (this.profile?.facts || []).filter(
       (f) => f.state === "supported" && !ids.has(f.id)
     );
+  }
+  cancelCorrection() {
+    if (this.busy) return;
+    if (this.reviewMode && this.correcting) { this.correcting=false; this.reply.reset(''); }
+    else this.defer.emit();
   }
   submit() {
     const text = this.reply.value.trim();
