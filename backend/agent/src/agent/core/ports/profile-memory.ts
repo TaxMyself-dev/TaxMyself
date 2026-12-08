@@ -31,6 +31,14 @@ export interface UserProfileFact {
 
 /** The shared profile store supplied by the verified request's host. */
 export interface UserProfileMemory {
+  answerChoice?: (input: {
+    businessNumber: string;
+    field: string;
+    choice: string;
+    version: { person: number; business: number };
+    message: string;
+    operationId: string;
+  }) => Promise<UserProfileSnapshot | null>;
   read: (businessNumber: string) => Promise<UserProfileSnapshot>;
   update: (input: {
     businessNumber: string;

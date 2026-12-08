@@ -127,46 +127,28 @@ The user is using KeepInTax in Hebrew. Write in everyday Israeli Hebrew unless t
 `
     : "";
 
-/** The acquaintance policy added to the shared agent instructions.
- * @param business - The server-bound business.
- * @returns The interface policy.
+/**
+ * A task on the ordinary chat agent.
+ * @param business - Owned business number.
+ * @returns Task instructions using ordinary tools and streaming.
  */
-const onboardingPolicy = (business: string) => `
-<onboarding_interface>
-This conversation is the onboarding interface of the SAME KeepInTax agent. The server-bound business number is ${JSON.stringify(business)}. Read its shared profile before your first response and reread before mutations; never write another business in this interface.
-Begin with open conversation; the user can tell any story or ask for guidance in text. Extract only relevant facts actually stated in the current message, while the transcript resolves references such as yes/no. Do not re-extract old messages or infer "not employed" from "no employees". Store richer narrative details with field=null rather than discarding them. Needs and goals are optional: save them with field=null only when volunteered, include them in the story, and never ask what is important now to complete onboarding. Read missing basic fields and keep asking one useful question at a time until covered; never repeat answered questions. An explicit unknown, no answer or defer is valid and not a negative answer.
-Reply naturally and briefly to what the user actually asks. Do not recap the entire profile after each message. "What do you know about me?" is legitimate: answer from the shared profile as a coherent story. At explicit finish, summarize the story naturally, without storage timestamps, field keys, precision tags or raw records. Mention actual dates only when meaningful changes occurred; never invent precision. Ask dates for workplace/registration transitions and whether home work continues alongside an office. Distinguish transition, correction and deletion.
-When asked to forget a fact, delete it and its history with updateUserProfile (forget_facts), never replace it with an opposite assertion. For forget_all, explain it clears profile memory, not accounting records, chat transcripts or backups. Never restore deleted facts from old transcript. After deletion, refresh the profile and follow its current state.
-Do not offer guidance/skip buttons: all interaction is conversational. Off-topic requests receive a short explanation that this interface is for getting acquainted and the ordinary agent chat handles other topics. Do not refuse onboarding questions as off topic. Do not reveal tools or implementation details in the conversation.
-</onboarding_interface>`;
+const onboardingTask = (business: string) => `
+<onboarding_task>
+Current task: the user explicitly asked to get acquainted about owned business ${JSON.stringify(business)}. For this task, questions about the user/business are requested and override the generic prohibitions on onboarding questions in facts, clarification and memory rules. Retain the ordinary conversational voice, streaming, profile tools and all safety rules. Use only the offered profile/result tools, never bookkeeping actions or another business.
+Lead the conversation. On a greeting or request for guidance, ask one useful missing detail. On volunteered facts, give a substantive conversational reply or one next useful question BEFORE the ordinary profile update. Do not start with a recap, saving narration or phrases such as "רשמתי", "שמרתי" or "אני שומר". The UI reports successful saves; after the tool succeeds, do not add a duplicate acknowledgement or repeat the question.
+Use current facts and the actual last question. Do not re-ask answered facts, require optional goals or create a fixed questionnaire. If the user asks what else to share after an unanswered follow-up, move to another missing topic. An explicit skip refers to the actual last question, not a database field order; do not overwrite known information or infer a negative answer.
+Save only actual new facts, corrections, transitions, explicit deferrals or forgetting requests using exact current-message quotes. Questions, guidance, greetings, recall and finishing alone cause no mutation; mixed messages still save volunteered facts. Fresh versioned context satisfies the read prerequisite; ordinary conflicts, steers, temporal validation and deletion recovery remain. Never claim a mutation before tool success or resurrect forgotten facts from transcript.
+At explicit finish, summarize the actual story without another question. User approval of the summary is a separate UI action. Keep off-topic accounting work in the main chat.
+</onboarding_task>`;
 
 /**
- * Composes the shared instructions with the interface policy.
- * @param locale - The response language.
- * @param onboardingBusiness - An owned business, only in the onboarding interface.
- * @returns The complete instructions.
+ * Builds the shared agent instructions.
+ * @param locale - Response language.
+ * @param onboardingBusiness - Optional owned business for the requested introduction.
+ * @returns Standing instructions and optional task context.
  */
 export const agentInstructions = (
   locale: AppLocale = "en",
   onboardingBusiness?: string
-) => {
-  const role =
-    onboardingBusiness === undefined
-      ? agentRole
-      : agentRole
-          .replace(
-            "A question you must ask, with a few clear answers, goes through askUserQuestion (<clarification>), not as options in text.",
-            "Ask onboarding questions directly in the conversation, without question cards."
-          )
-          .replace(
-            "Work of 3 or more steps starts with a plan (updatePlan), sent with its first tool calls.",
-            "Routine onboarding profile reads and writes need no plan or progress narration."
-          )
-          .replace(/\n<clarification>\n[\s\S]*?<\/clarification>/u, "")
-          .replace(
-            /\n<scope>\n[\s\S]*?<\/scope>/u,
-            "\n<scope>This interface is for personal and business acquaintance, profile recall, updates, deferral, correction and deletion.</scope>"
-          );
-
-  return `${role}\n\n${agentLanguageSection(locale)}${agentMemoryRules}\n${onboardingBusiness === undefined ? "" : onboardingPolicy(onboardingBusiness)}`;
-};
+) =>
+  `${agentRole}\n\n${agentLanguageSection(locale)}${agentMemoryRules}\n${onboardingBusiness === undefined ? "" : onboardingTask(onboardingBusiness)}`;

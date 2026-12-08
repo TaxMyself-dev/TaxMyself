@@ -5,6 +5,16 @@ import {
 import { AnthropicDocumentProvider } from './anthropic-document.provider';
 import { DocumentProcessorService } from '../documents/document-processor.service';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
+// Offline provider fixtures: never load a developer's .env or rely on runtime defaults.
+const originalAiEnvironment = { ...process.env };
+beforeEach(() => {
+  Object.assign(process.env, {
+    DOCUMENT_AI_ANTHROPIC_MODEL: 'document-test-model',
+    DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '1234',
+  });
+});
+afterEach(() => { process.env = { ...originalAiEnvironment }; });
+
 describe('request-scoped transport cancellation (offline)', () => {
   it('does not apply a round signal to unrelated calls', async () => {
     const controller = new AbortController();
@@ -54,6 +64,9 @@ describe('request-scoped transport cancellation (offline)', () => {
       false,
       { model: 'claude-frozen', bounded: true, signal: controller.signal },
     );
+    expect(create.mock.calls[0][0]).toMatchObject({
+      model: 'claude-frozen', max_tokens: 1234,
+    });
     expect(create.mock.calls[0][1]).toEqual({
       timeout: 45000,
       maxRetries: 0,

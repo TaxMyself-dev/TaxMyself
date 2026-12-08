@@ -1,7 +1,8 @@
 export interface NormalizedTransaction {
   externalTransactionId: string;
   /**
-   * Stable transaction identifier supplied by the underlying bank/ASPSP.
+   * Original transaction/purchase identifier supplied by the bank/ASPSP.
+   * May repeat across distinct installments; never sufficient for dedup alone.
    * Ingestion-only metadata: it is intentionally not persisted in the cache.
    * Feezback V2 can emit two transactionIds for one ASPSP transaction.
    */
@@ -13,6 +14,9 @@ export interface NormalizedTransaction {
    * Ingestion-only metadata used in duplicate alerts; it is not persisted.
    */
   providerResponseReceivedAt?: string | null;
+  /** Ingestion-only comparison date. Cards require valueDate; null disables
+   * provider dedup. Legacy callers without this field use transactionDate. */
+  providerDedupDate?: Date | null;
   merchantName: string;
   amount: number;
   currency: string | null;

@@ -9,7 +9,7 @@ import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors,
 import { Router } from '@angular/router';
 import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
-import { catchError, defer, EMPTY, finalize, firstValueFrom, of, tap } from 'rxjs';
+import { catchError, defer, EMPTY, finalize, firstValueFrom, from, map, mergeMap, of, Subscription, tap } from 'rxjs';
 import { AddClientComponent } from 'src/app/components/add-client/add-client.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { DocSuccessDialogComponent } from 'src/app/components/create-doc-success-dialog/create-doc-success-dialog.component';
@@ -127,6 +127,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   });
   draftError = '';
   draftConflict = false;
+  readonly savedDraftBusinessNumbers = signal<string[]>([]);
+  readonly hasSavedDrafts = computed(() => this.savedDraftBusinessNumbers().length > 0);
+  private savedDraftPresenceContext = '';
+  private savedDraftPresenceVersion = 0;
+  private savedDraftPresenceDestroyed = false;
+  private savedDraftPresenceRequest?: Subscription;
   private gs = inject(GenericService);
   private documentsService = inject(DocumentsService);
   confirmationService = inject(ConfirmationService);
@@ -442,6 +448,18 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
 
+  private pdfPreloadSubscription?: Subscription;
+  private pdfPreloadBusiness?: string;
+
+  private preloadSelectedPdf(): void {
+    if (!this.selectedBusinessNumber || this.pdfPreloadBusiness === this.selectedBusinessNumber) return;
+    this.pdfPreloadSubscription?.unsubscribe();
+    this.pdfPreloadBusiness = this.selectedBusinessNumber;
+    // Advisory only: never joins the create/preview lock or displays an error toast.
+    this.pdfPreloadSubscription = this.docCreateService.preloadPdf(this.selectedBusinessNumber)
+      .subscribe({ error: () => {} });
+  }
+
   async ngOnInit() {
 
     this.userData = this.authService.getUserDataFromLocalStorage();
@@ -453,6 +471,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
     this.workspaceIdentity = this.currentWorkspaceIdentity();
     this.workspaceKey = this.workspaceIdentity;
+    this.refreshSavedDraftAvailability();
     const prefilled = this.prefillFromOppositeDoc(allBusinesses);
 
     if (!prefilled) {
@@ -510,9 +529,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
   ngOnDestroy() {
+    this.savedDraftPresenceDestroyed = true;
+    this.savedDraftPresenceVersion++;
+    this.savedDraftPresenceRequest?.unsubscribe();
     this.persistWorkspace();
     this.workspaceReady = false;
     if (this.oauthRestoreTimer) clearTimeout(this.oauthRestoreTimer);
+    this.pdfPreloadSubscription?.unsubscribe();
     if (this.dialogRef) {
       this.dialogRef.close();
     }
@@ -524,7 +547,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       this.authService.getUserDataFromLocalStorage()?.firebaseId ?? '');
   }
 
-  ngDoCheck(): void { this.persistWorkspace(); }
+  ngDoCheck(): void {
+    if (!this.savedDraftPresenceDestroyed && this.savedDraftScope().key !== this.savedDraftPresenceContext) {
+      this.refreshSavedDraftAvailability();
+    }
+    this.persistWorkspace();
+  }
 
   @HostListener('window:pagehide')
   persistWorkspace(): void {
@@ -630,13 +658,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     sessionStorage.removeItem('draft_docType');
   }
 
-  clearDocument(): void {
-    if (this.documentRequestBusy()) return;
-    this.confirmationService.confirm({header: 'ניקוי המסמך',
-      message: 'לנקות את כל השדות והבחירות? שינויים שלא נשמרו כטיוטה יימחקו.',
-      acceptLabel: 'נקה', rejectLabel: 'ביטול', accept: () => this.resetDocFormsAndDrafts()});
-  }
-
   saveDocumentDraft(): void {
     if (this.documentRequestBusy()) return;
     const state = this.captureWorkspace();
@@ -659,6 +680,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     request.pipe(finalize(() => this.savingDraft.set(false))).subscribe({
       next: () => {
         if (identity !== this.currentWorkspaceIdentity()) return;
+        this.refreshSavedDraftAvailability();
         if (!this.workspaceReady) {
           const current = this.workspaceStore?.read(this.workspaceKey);
           if (current && JSON.stringify(current) === JSON.stringify(state)) this.workspaceStore.clear(this.workspaceKey);
@@ -703,17 +725,58 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     items.push(
       { type: 'action', id: 'saved-drafts', label: 'טיוטות שמורות', icon: 'pi pi-folder',
         disabled: busy, action: () => this.openDrafts() },
-      { type: 'separator' },
-      { type: 'action', id: 'clear-document', label: 'נקה', icon: 'pi pi-eraser',
-        disabled: busy, action: () => this.clearDocument() },
     );
     return items;
+  }
+
+  private savedDraftScope() {
+    const identity = this.currentWorkspaceIdentity();
+    const businessNumbers = [...new Set(this.gs.businesses().map(business => business.businessNumber).filter(Boolean))].sort();
+    return { identity, businessNumbers, key: JSON.stringify([identity, businessNumbers]) };
+  }
+
+  /** Check every available business, independently of the editor's selected business. */
+  refreshSavedDraftAvailability(): void {
+    if (this.savedDraftPresenceDestroyed) return;
+    const scope = this.savedDraftScope();
+    const version = ++this.savedDraftPresenceVersion;
+    this.savedDraftPresenceRequest?.unsubscribe();
+    if (scope.key !== this.savedDraftPresenceContext) this.savedDraftBusinessNumbers.set([]);
+    this.savedDraftPresenceContext = scope.key;
+    if (!scope.identity || !scope.businessNumbers.length) {
+      this.savedDraftBusinessNumbers.set([]);
+      return;
+    }
+    // Reuse authorized business-scoped routes; bound concurrent requests for multi-business users.
+    this.savedDraftPresenceRequest = from(scope.businessNumbers).pipe(
+      mergeMap(business => defer(() => this.docCreateService.listDocumentDrafts(business)).pipe(
+        map(rows => ({ business, hasDrafts: rows.length > 0 })),
+        catchError(() => of({ business, hasDrafts: null as boolean | null })),
+      ), 4),
+    ).subscribe(result => {
+      if (this.savedDraftPresenceDestroyed || version !== this.savedDraftPresenceVersion
+        || scope.key !== this.savedDraftScope().key || result.hasDrafts === null) return;
+      this.updateSavedDraftAvailability(result.business, result.hasDrafts);
+    });
+  }
+
+  private updateSavedDraftAvailability(business: string, hasDrafts: boolean): void {
+    const scope = this.savedDraftScope();
+    if (scope.key !== this.savedDraftPresenceContext || !scope.businessNumbers.includes(business)) return;
+    this.savedDraftBusinessNumbers.update(numbers => hasDrafts
+      ? [...new Set([...numbers, business])]
+      : numbers.filter(number => number !== business));
   }
 
   openDrafts(): void {
     if (this.documentRequestBusy()) return;
     this.draftsVisible = true;
-    this.draftBusinessNumber = this.selectedBusinessNumber || this.gs.businesses()[0]?.businessNumber || '';
+    const businesses = this.gs.businesses();
+    const saved = this.savedDraftBusinessNumbers();
+    const selected = businesses.find(business => business.businessNumber === this.selectedBusinessNumber)?.businessNumber;
+    this.draftBusinessNumber = (selected && saved.includes(selected) ? selected : undefined)
+      || businesses.find(business => saved.includes(business.businessNumber))?.businessNumber
+      || selected || businesses[0]?.businessNumber || '';
     this.draftFilterForm.controls.businessNumber.setValue(this.draftBusinessNumber);
     this.refreshDrafts();
   }
@@ -731,7 +794,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     const identity = this.workspaceIdentity;
     this.draftsLoading.set(true);
     this.docCreateService.listDocumentDrafts(business).pipe(finalize(() => this.draftsLoading.set(false)))
-      .subscribe({next: rows => { if (identity === this.currentWorkspaceIdentity() && business === this.draftBusinessNumber) this.draftRows = rows; },
+      .subscribe({next: rows => {
+          if (identity === this.currentWorkspaceIdentity() && business === this.draftBusinessNumber) {
+            this.draftRows = rows;
+            this.updateSavedDraftAvailability(business, rows.length > 0);
+          }
+        },
         error: () => this.draftError = 'לא הצלחנו לטעון את הטיוטות. נסה שוב.'});
   }
 
@@ -783,7 +851,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.confirmationService.confirm({header: 'מחיקת טיוטה', message: 'למחוק את הטיוטה השמורה?',
       acceptLabel: 'מחק', rejectLabel: 'ביטול', accept: () => {
         this.docCreateService.removeDocumentDraft(row.id, this.draftBusinessNumber, row.version).subscribe({
-          next: () => {if (this.savedDraftId === row.id) {this.savedDraftId = undefined; this.savedDraftVersion = undefined;} this.refreshDrafts();},
+          next: () => {if (this.savedDraftId === row.id) {this.savedDraftId = undefined; this.savedDraftVersion = undefined;} this.refreshSavedDraftAvailability(); this.refreshDrafts();},
           error: () => this.draftError = 'המחיקה נכשלה. ייתכן שהטיוטה עודכנה; רענן את הרשימה.',
         });
       }});
@@ -891,6 +959,17 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
 
+  get documentHeaderBusiness(): Business | undefined {
+    const businesses = this.gs.businesses();
+    const selected = this.selectedBusinessNumber
+      ? businesses.find(business => business.businessNumber === this.selectedBusinessNumber)
+      : undefined;
+    return selected
+      ?? businesses.find(business => !!this.userData?.businessNumber && business.businessNumber === this.userData.businessNumber)
+      ?? businesses.find(business => business.proprietorRole === 'PRIMARY')
+      ?? businesses[0];
+  }
+
   setSelectedBusiness(business: Business): void {
     if (this.selectedBusinessNumber !== business.businessNumber) this.resetTransferDetails();
     this.selectedBusinessNumber = business.businessNumber;
@@ -899,6 +978,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.selectedBusinessType.set(business.businessType);
     this.selectedBusinessPhone = business.businessPhone;
     this.selectedBusinessEmail = business.businessEmail;
+    this.preloadSelectedPdf();
     this.applyDocTypeFilterForBusiness();
     this.fillBusinessTransferDetails();
     // this.selectedBankBeneficiary = business.bankBeneficiary;
@@ -1245,6 +1325,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         }
 
         this.resetDocFormsAndDrafts();
+        this.refreshSavedDraftAvailability();
       }),
 
       // Handle errors – דיאלוג שגיאה למשתמש
@@ -2791,6 +2872,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         return;
       }
 
+      this.refreshSavedDraftAvailability();
       const issuedBusiness = this.selectedBusinessNumber;
       const issuedType = this.fileSelected();
       this.clearWorkspaceState();

@@ -1,6 +1,6 @@
 # Document workspace preservation and explicit drafts
 
-- Status: `LOCAL_MAIN_INTEGRATED`
+- Status: `READY_FOR_REVIEW`
 - Worktree: `TaxMyself-document-drafts`
 - Branch: `codex/document-drafts`
 - Base commit: `c46490a71dca24ca07250b1ae9233047b72b4a41` (main and origin/main verified equal after fetch)
@@ -9,7 +9,7 @@
 
 - Preserve the complete partial document workspace across navigation and refresh in the same tab, scoped by actor/effective owner.
 - Explicit save creates/updates a durable draft and clears every selection and field only on success; failure retains work.
-- A confirmed Clear action resets all fields and choices without deleting server drafts.
+- No standalone Clear action; successful save/issuance keeps the existing automatic reset behavior.
 - List/open/delete multiple server drafts with business authorization and version checks.
 - Issuance consumes only the selected draft atomically and cannot issue it twice; failed issuance retains the draft.
 - Public draft service/API supports future agent access; no changes to the agent itself.
@@ -126,3 +126,92 @@ Integration checks on f397a043 (all exit 0):
 Cleanup audit: feature worktree is exactly C:/Users/user/Keepintax/TaxMyself-document-drafts, branch codex/document-drafts, HEAD f397a0431032980e9d438571a78bd0d412032506; tracked/staged/untracked-important status clean and commits reachable from local main. Retained rather than removed because its frontend development server is actively listening on 4201 (PID 4304). The backend listened on 3001 during preflight but was not listening at the final cleanup audit. Removing the worktree would disrupt the active frontend and potentially the user's current tab-local work. Primary main checkout and feature branch preserved; ignored backend/.env and local config remain intact in place. No deletion, backup-for-removal or storage recovery performed. Cleanup can proceed once no active task/server needs that worktree.
 
 GitHub push remains prohibited until Elazar personally tests the current local main revision and separately explicitly approves push. No inference from the earlier feature test or merge authorization.
+
+## Draft actions and all-business desktop visibility — 2026-11-26
+
+Elazar requested removing the standalone Clear action completely and moving Saved Drafts to the desktop page header's upper left, visible only if the user has saved drafts across any available business. Continued in the existing codex/document-drafts worktree; fast-forwarded the branch from f397a043 to current local main cbaad237 (documentation-only difference) before editing. Main itself was not modified by this follow-up.
+
+- Removed the desktop Clear button, mobile Clear menu action, unused handler and styles. Existing automatic reset after successful save/issuance remains intact. Mobile keeps the existing compact trigger and Save/Saved Drafts actions; its Saved Drafts item remains accessible even when empty, since the conditional visibility request concerns desktop.
+- Desktop Saved Drafts now uses app-p-button in the upper-left page header and is removed from the footer. Header/avatar/title and other document fields retain their existing controls. When the selected business has no drafts, opening the list defaults to an available business with a confirmed saved draft.
+- Checks every distinct available business through the existing authorized per-business list route, with at most four concurrent requests. Results arrive incrementally; no new backend API, schema, dependency or shared UI component changes. Scope includes actor/effective-owner identity and all business numbers, independent of editor selection. Scope changes cancel stale checks and hide previous identity results. Ordinary change detection does not repeat scans for an unchanged scope; save/delete/issuance refresh availability. Popup refresh updates its business's presence, including the last deletion. Failed requests do not invent presence or clear a previously confirmed same-context result. Destroying the page cancels the scan.
+
+Verification on the final worktree based on cbaad237 (no executable source changed after passing checks):
+
+- `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.document-workspace.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: exit 0, 56/56 tests. Covers another business with drafts, all-empty businesses, delayed business loading, business removal, no per-change-detection network repeat, owner switch/late responses, partial network failure, last deletion, mutation refresh, concurrency limit and destruction, alongside existing workspace/request regressions. The obsolete Clear-only test was removed because the user explicitly removed that action; document reset coverage remains.
+- `npm run build -- --configuration production`: exit 0. Exact build metadata appended below. Existing warning categories: stylesheet/initial-bundle budgets, CommonJS dependencies, unused import. No budget thresholds were changed. Backend and broad unrelated suites skipped: no backend/shared infrastructure changes.
+- Temporary exact-header/footer fixture used actual app-p-button, app-menu-button, AccountImageComponent and the actual availability/menu/open-list methods, with stubbed business API data, the app's Aura theme, animations and icon font. `npm test -- --watch=false --ts-config=tsconfig.saved-drafts-header-visual.spec.json --include=src/app/pages/doc-create/saved-drafts-header.visual.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-mobile-draft-visual.cjs"`: final exit 0, 1/1. `node "C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/capture-saved-drafts-header.cjs"`: exit 0. Verified upper-left placement at 1440/820px, hidden with no drafts, visible for drafts in the unselected business, click opens that business, no footer Saved Drafts/Clear on desktop, no Clear in mobile menu at 390/320px, and unchanged 50px mobile footer without clipped controls. Screenshots inspected. This is an isolated browser integration check, not an authenticated full-page/live-server test.
+- Initial diagnostic runs were reviewed: prototype-only request/popup mocks lacked newly used services/business lists; one selected-business fixture omitted its supposedly selected business. Completed those fixtures without weakening assertions. The temporary visual service mock needed an explicit Observable return type and spy casts; compile-blocked visual runs are not counted as passing. Production logic was not changed to accommodate those mocks. Final behavior and visual runs pass.
+- Final `git diff --check` and local `git show --check` pass. Temporary visual spec/config removed after copying evidence outside the feature worktree to `C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/output/draft-visibility-20261126/` (fixture, metrics, screenshots and logs).
+
+This follow-up remains on the feature branch for review. No local main integration, GitHub push, deployment, database access or worktree cleanup performed. No authorization to push the updated main is inferred from earlier push requests or tests of an older revision.
+
+Final production build metadata: Build at: 2026-11-26T10:32:51.306Z - Hash: 28d92c5387c73991 - Time: 37787ms
+
+## Updated-main verification and approval boundary — 2026-11-26
+
+User requested pushing to main. Current main had advanced to 5216cccf7ee12245dc2ee7e3ccb5253bf614b4f6 with email-intake/retry and uniform-file changes. Combined that main into the existing draft branch without conflicts; verified candidate 91297af883649866d31dd5cfc080e388eeb07498. Delta against main remains only the eight reviewed draft frontend/documentation files; no backend or dependency changes introduced by this follow-up.
+
+- Frontend `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.document-workspace.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: exit 0, 56/56 tests.
+- Frontend `npm run build -- --configuration production`: exit 0; metadata below. Existing warning categories remain. Logs: output/draft-visibility-20261126/main-integration-tests.log and main-integration-build.log in the chat workspace.
+- Prior isolated visual evidence reused because the changed header/footer/shared style inputs remain unchanged. Backend and unrelated email/uniform-file suites not rerun: backend is identical to current main, and the draft delta does not alter those contracts.
+- Main port preflight passed: frontend 4200/backend 3000/API http://localhost:3000/, backend synchronize false. Feature processes and backend listener 3001 remain active; retain the worktree rather than disrupting them.
+- Automatic approval review rejected the local-main fast-forward: the push request did not explicitly satisfy the separate local integration gate. No workaround/retry, local-main mutation or remote push performed. Main remains at 5216cccf. Await explicit local integration approval, then personal verification of the resulting current main plus explicit main-push approval.
+- This delivery-note commit changes documentation only; executable source remains the tested 91297af8 candidate.
+Build at: 2026-11-26T14:58:39.312Z - Hash: 64dbd7049d991b43 - Time: 95294ms
+
+## Explicitly approved local update integration — 2026-11-26
+
+Elazar explicitly approved merging the draft update into local main. Verified both worktrees clean, primary checkout on main 5216cccf, and feature tip 153fd176. Required local ports/API preflight passed again (4200/3000/http://localhost:3000/, synchronize false). Verified frontend/backend/AGENTS/cutover executable inputs are identical to tested integration candidate 91297af883649866d31dd5cfc080e388eeb07498; only task documentation changed afterward. Reused the passing 56/56 frontend tests, production build and unchanged visual evidence rather than rerunning unchanged checks.
+
+Executed `git merge --ff-only 153fd176` in the primary main checkout: exit 0. Main now contains the updated header visibility/all-business check and removed Clear action while preserving newer email/uniform-file main commits. This delivery commit changes task documentation only. `git show --check`, clean status and tested-source equality verified. No remote push/deployment performed; main-push approval still requires Elazar's personal verification of this current code and explicit push authorization.
+
+Cleanup audit: retained C:/Users/user/Keepintax/TaxMyself-document-drafts, branch codex/document-drafts, integrated tip 153fd176, clean Git status. Its backend development server is actively listening on 3001 (PID 5596) with feature-local Node/watch processes still active. Removal would disrupt those processes. No files/environments/branches deleted, no backup-for-removal or storage reclamation performed; primary main checkout preserved.
+
+## Remove the desktop fixed action banner — 2026-11-29
+
+Elazar reported that the desktop screenshot still showed the full-width fixed footer, and clarified the intended behavior: retain the original document actions and add Save as Draft, without that desktop banner. Continued in the existing codex/document-drafts worktree, clean at start; fast-forwarded it to verified current local main a3281a53 before editing. Frontend dependency manifests were unchanged, so existing independent worktree dependencies were reused.
+
+- Cause: fixed positioning, border/shadow and 150px reserved page padding still applied to desktop as well as mobile. Moved the fixed-bar decoration/positioning into the <=768px mobile rule only; desktop actions now occupy normal flow at the end of the form with original bottom spacing, no fixed banner/border/shadow/reserved clearance.
+- Preserved create/preview labels, controls and bindings. Desktop Save and conflict-only separate-save now use existing app-p-button variants instead of native buttons/duplicated styles; the existing handlers and disabled predicates remain unchanged. Header Saved Drafts/all-business detection and mobile action menu are unchanged. No TypeScript, business logic, API, shared component/style, dependency, backend, schema or production changes.
+- Added an explicit desktop-normal-flow/mobile-only-fixed-bar invariant to the feature and nearest topic docs to prevent recurrence.
+
+Verification on final worktree based on a3281a53 (no executable inputs changed after these checks):
+
+- `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.document-workspace.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-draft-footer.cjs"`: exit 0, 60/60 tests (includes the current main's newer document preload regressions). No new implementation-mirroring unit tests added.
+- `npm run build -- --configuration production`: exit 0, build hash bd94e69ef5610ea7, 93.407 seconds. Existing warning categories include size budgets, CommonJS dependencies and unused import; thresholds unchanged. Backend and unrelated suites skipped for this page-local presentation/binding change.
+- Temporary long-form fixture used exact current header/footer/local SCSS and real application buttons/menu/avatar with app theme and icon font. `npm test -- --watch=false --ts-config=tsconfig.desktop-document-flow-visual.spec.json --include=src/app/pages/doc-create/desktop-document-flow.visual.spec.ts --progress=false --karma-config="C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/karma-mobile-draft-visual.cjs"`: exit 0, 1/1. `node "C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/capture-desktop-document-flow.cjs"`: exit 0. At 1902/1280/820px verified static positioning, no desktop shadow/top border/reserved padding, actions below the form (outside initial viewport), reachable on scrolling, and shared Save/separate-save actual pointer output clicks. At 390/320px verified the same 50px mobile fixed footer, stable position while scrolling, no clipped controls, unchanged two-action draft menu and Escape closure. Screenshots inspected. This is an isolated scroll-host check, not an authenticated full-page browser test.
+- Initial visual attempt was reviewed: fixture did not have Ionic's viewport-height scroll host, so its body-fixed test surface could not scroll to the normal-flow footer. Confirmed the actual scroll-container metrics, corrected only the temporary wrapper to simulate that viewport host, and repeated the visual check successfully. No production code was changed to accommodate that fixture.
+- `git diff --check` / final local `git show --check` passed. Visual fixture/config copied to chat evidence then removed from worktree; no generated output, secrets or dependency files committed. Evidence/logs: C:/Users/user/Documents/ChatGPT/Keepintax - הפקת מסמך/output/desktop-banner-20261129/.
+
+Change remains on codex/document-drafts for review. No local main integration, remote push, deployment, database access or worktree cleanup performed in this follow-up.
+
+
+## Move desktop draft save into header — 2026-11-29
+
+Continued codex/document-drafts in its recreated worktree, fast-forwarded from the
+completed previous feature to clean local main cf0a08f7. Copied ignored local
+environment files from main without overwriting existing files or exposing values.
+Desktop Save as Draft and its existing conflict-only separate-save action now
+share a wrapping header group with Saved Drafts. Existing handlers, shared button
+variants and disabled/loading conditions are unchanged. Saving is independent of
+hasSavedDrafts(); only Saved Drafts remains conditional on all-business presence.
+Create/preview remain in normal flow at the form end. Mobile template/menu/CSS
+are unchanged. Updated page/feature placement invariants. No backend, API,
+dependency manifest, main integration or push changes.
+
+Verification: independent frontend npm ci --no-audit --no-fund exited 0 (1492 packages). npm run build -- --configuration production exited 0; existing CommonJS/size-budget warning categories remain. Log: chat workspace/draft-header-build.log. node chat-workspace/verify-draft-header.cjs exited 0: one desktop save action in header independent of saved-draft visibility, unchanged remaining footer bindings and unchanged mobile styles. git diff --check passed. No new unit tests for this reversible placement-only change; prior behavior tests were not rerun. No authenticated browser/visual verification claimed. main remains unchanged at cf0a08f7; this update requires separate integration approval.
+
+
+## Restore desktop save to bottom — 2026-11-29
+
+Continued existing codex/document-drafts from clean main f3eca62f in its recreated
+worktree. Copied ignored environment files from main. Moved the existing shared
+Save/separate-save controls back beside create/preview, preserving all bindings.
+Saved Drafts remains conditional in the header. Desktop-only flex column fills
+the page, with flexible content and bottom actions so empty forms do not pull
+actions upward; long forms retain normal flow. No desktop fixed banner. Mobile
+markup/menu/styles unchanged. Updated placement docs. No main integration/push.
+
+Verification: npm ci --no-audit --no-fund exited 0 (1492 packages, independent frontend dependencies). git diff 1d6ad9fa --exit-code -- frontend/src/app/pages/doc-create/doc-create.page.html exited 0: template exactly matches the previously checked bottom-action version, retaining all predicates/handlers and mobile markup. node chat-workspace/check-draft-bottom-layout.cjs exited 0 in Edge: isolated compiled page-CSS checks at 1902/820/390px with empty and 1400px content; desktop empty actions bottom at viewport edge, long-form actions follow content, mobile remains fixed; screenshot inspected. This fixture uses placeholder controls and is not an authenticated full-page test. Initial Chrome launch closed before opening a page; switching the tool browser to Edge passed without production changes. Evidence: chat-workspace/output/draft-bottom-20261129. No new unit tests for placement-only changes and no backend tests; business logic unchanged.
+
+Final production build: npm run build -- --configuration production exited 0; existing CommonJS/size-budget warnings remain. Log: chat-workspace/draft-bottom-build.log. git diff --check passed. Branch only; no local main integration or remote push.

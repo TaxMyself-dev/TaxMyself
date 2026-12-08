@@ -44,6 +44,7 @@ export class SupplierManagementDialogComponent {
   readonly ButtonSize = ButtonSize;
 
   @Input() visible = false;
+  @Input() showVatFields = true;
   @Input() mode: 'create' | 'edit' = 'create';
   @Input() titleLabel = '';
   @Input() fields: SupplierDraft | null = null;

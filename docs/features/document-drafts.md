@@ -76,8 +76,8 @@ drafts remain available across tabs/devices. Logout clears local recovery data.
 
 Save as Draft requires only an available business and document type. It saves the
 canonical payload plus the editor snapshot, blocks editing while saving, and resets
-all selections/fields only after success. Failure preserves work. Clear asks for
-confirmation and does not delete any saved draft. The list supports business
+all selections/fields only after success. Failure preserves work. There is no
+standalone Clear action. The list supports business
 selection, refresh, opening and deletion. Opening a draft warns before replacing
 current work; a stale update keeps work and offers a separate new draft.
 
@@ -92,3 +92,18 @@ Manual acceptance checks after applying SQL in a development DB: navigate away
 mid-item and return; refresh mid-payment; switch effective users; save an incomplete
 draft and verify the blank page; reopen/edit/delete; simulate save failure and
 version conflict; issue once; retry after PDF failure; resume pending allocation.
+
+Desktop Saved Drafts is in the upper-left page header, visible only after confirming
+at least one active draft in any of the effective user's available businesses.
+The check is independent of the editor's selected business, refreshed after
+save/delete/issuance, and scoped against late responses from previous identities.
+Opening defaults to a business with drafts if the selected business has none.
+Mobile retains its compact draft menu with Save as Draft and Saved Drafts; Clear
+is removed. Successful save/issuance still resets the document as before.
+
+On desktop, Save as Draft and conflict-only separate-save sit beside create/preview
+at the bottom. A desktop-only full-height flex column anchors these actions at the
+bottom when fields are absent; long content pushes them down in normal flow.
+There is no fixed desktop banner, border or shadow. Only Saved Drafts stays in the
+top-left header and depends on all-business draft presence. Save does not depend
+on existing drafts. The mobile action row/menu remains unchanged.

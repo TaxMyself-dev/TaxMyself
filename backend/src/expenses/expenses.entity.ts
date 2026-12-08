@@ -41,6 +41,18 @@ export class Expense {
   @Column('decimal', { precision: 5, scale: 2 })
   vatPercentSnapshot: number;
 
+  /** Actual document amount in ILS, before recognition; null = unknown/legacy. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, default: null })
+  documentVatAmount: number | null;
+
+  /** Actual document amount in ILS, before recognition; null = unknown/legacy. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, default: null })
+  vatTaxableBase: number | null;
+
+  /** Actual document amount in ILS, before recognition; null = unknown/legacy. */
+  @Column({ type: 'decimal', precision: 12, scale: 2, nullable: true, default: null })
+  vatExemptAmount: number | null;
+
   @Column('date')
   date: Date;
 
@@ -60,6 +72,10 @@ export class Expense {
 
   @Column({ nullable: true, default: null })
   file: string;
+
+  /** Evidence declaration frozen when a transaction without a digital file is approved. */
+  @Column({ type: 'boolean', default: false })
+  hasPhysicalDocumentSnapshot: boolean;
 
   /** Renamed in place from `isEquipment` — see taxPercentSnapshot. */
   @Column('boolean')

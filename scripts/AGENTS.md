@@ -46,8 +46,10 @@ and promotion, live compatibility smoke, and frontend rollback.
   readiness, browser smoke, full live signup/login/cleanup smoke, or rollback.
 - Never deploy a dirty tree, a branch other than `main`, or a commit different
   from `origin/main`.
-- Never use `LATEST` for traffic promotion or mutable image tags for smoke
-  jobs; bind both to the exact candidate revision/image.
+- Promote and smoke-test the exact candidate revision/image. After all live smoke
+  checks pass, switch to latest only if latest-created and latest-ready still
+  equal that candidate; verify 100% latest traffic resolves to it. Failures use
+  exact-revision rollback. Never use mutable image tags for smoke jobs.
 - Do not run schema migrations, cutover SQL, or production-data maintenance.
 - Never print or persist production environment values or credentials.
 - Deployment authentication comes only from existing gcloud, Firebase CLI,
@@ -88,6 +90,11 @@ and promotion, live compatibility smoke, and frontend rollback.
 - Detailed command, test, build, and cloud output streams in real time to the
   git-ignored `deployment-logs/` file printed once at startup; routine details
   and dependency warnings do not flood the operator terminal.
+- Every fresh backend build runs `backend/scripts/check-agent-build-context.cjs`
+  after dependency installation, including with `-SkipLocalTests`. It checks
+  relative imports from agent source and transitive shared modules against COPY
+  destinations before bundling in the Dockerfile's agent-build stage. A failure
+  stops the release before cloud upload and prevents a completed build cache.
 - Native CLI stderr is diagnostic output, not failure by itself. Preserve it in
   the detailed log and classify native success/failure only by exit code;
   PowerShell/cmdlet exceptions remain terminating.
@@ -150,3 +157,29 @@ fixed private cleanup job and boolean completion before invoking any job. No
 state or completed cleanup means no extra cleanup operation. Report cleanup
 failure separately and retain the original failed deployment exit status/reason.
 Do not use a remembered run from another release or guess a user by email alone.
+
+## Production progress telemetry
+
+- deploy-progress.ps1 owns display-only timing history, two progress bars and the
+  responsive native-command runner. Stage authorization, success, exit codes,
+  interactive auth, readiness, smoke, exact revisions and rollback stay authoritative.
+- Cloud status is derived only from allowlisted gcloud/Firebase CLI phases; silence
+  means waiting for a report. Percent/ETA are labelled estimates, never cloud facts.
+- Keep native stdout capture separate from stderr, preserve safe SMOKE FATAL errors,
+  and terminate only the runner's own child on cancellation. Never background an
+  untracked deployment or concatenate command arguments into a shell command.
+- History is bounded, ignored and non-secret, scoped by target/test/cache mode.
+  Failed stages are not samples; missing/corrupt history gives unknown ETA. Telemetry
+  failures must not replace a deployment failure or change rollback decisions.
+- The offline progress tests and terminal demo use only fixtures/child processes.
+  No real deployment, credential prompt or cloud write is permitted in them.
+
+Cache Git queries use git -C with the repository root: reading/writing a build
+record from backend, frontend, scripts or another current directory must produce
+the same key. scripts/tests/deploy-build-cache-real.Tests.ps1 verifies real Git
+keys plus package-directory writes/root-and-scripts reads for builds and image
+records. This is a regression requirement; mocked Git alone cannot prove it.
+
+The backend google-auth-library 9.15.1 lock resolution satisfies both its existing
+9.x Google SDK consumers and Composio's OpenAI optional peer minimum. A clean
+npm ci must pass npm ls --all; never suppress ELSPROBLEMS to permit cache reuse.

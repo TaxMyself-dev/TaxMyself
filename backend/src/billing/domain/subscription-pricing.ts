@@ -14,11 +14,12 @@ export function jerusalemDate(at: Date): string {
 export function dateOnly(value: Date | string | null | undefined): string | null {
   return value instanceof Date ? value.toISOString().slice(0, 10) : value ?? null;
 }
-export function resolveSubscriptionBase(planId: number, planBase: number, sub: Partial<Subscription> | null, today: string): { source: PriceSource; baseAmountAgorot: number } {
-  const start = dateOnly(sub?.customPriceStartDate), end = dateOnly(sub?.customPriceEndDate);
-  if (sub?.customMonthlyPriceAgorot != null && (!start || today >= start) && (!end || today <= end)) {
-    return { source: 'CUSTOM', baseAmountAgorot: sub.customMonthlyPriceAgorot };
-  }
+export function resolveSubscriptionBase(planId: number, planBase: number, sub: Partial<Subscription> | null, today: string): { source: PriceSource; baseAmountAgorot: number } | { source: 'CUSTOM'; customTotalAgorot: number } {
+  const price = sub?.customPlanPrices?.find(p => p.planId === planId &&
+    (!p.startDate || today >= p.startDate) && (!p.endDate || today <= p.endDate));
+  if (price) return price.vatBasis === 'INCLUSIVE'
+    ? { source: 'CUSTOM', customTotalAgorot: price.amountAgorot }
+    : { source: 'CUSTOM', baseAmountAgorot: price.amountAgorot };
   if (sub?.pricePolicy === 'FROZEN' && sub.frozenPlanId === planId && sub.frozenMonthlyPriceAgorot != null) {
     return { source: 'FROZEN', baseAmountAgorot: sub.frozenMonthlyPriceAgorot };
   }
@@ -26,8 +27,7 @@ export function resolveSubscriptionBase(planId: number, planBase: number, sub: P
 }
 export function pricingFingerprint(sub: Partial<Subscription> | null, plan: Partial<SubscriptionPlan>, businessType: string, day: string): string {
   return JSON.stringify([sub?.planId ?? null, sub?.pricePolicy ?? 'LIVE', sub?.frozenPlanId ?? null,
-    sub?.frozenMonthlyPriceAgorot ?? null, sub?.customMonthlyPriceAgorot ?? null,
-    dateOnly(sub?.customPriceStartDate), dateOnly(sub?.customPriceEndDate), sub?.discountPercent ?? null,
+    sub?.frozenMonthlyPriceAgorot ?? null, sub?.customPlanPrices ?? [], sub?.discountPercent ?? null,
     sub?.discountAmountAgorot ?? null, dateOnly(sub?.discountStartDate), dateOnly(sub?.discountEndDate),
     plan.id, plan.priceMonthlyAgorot, plan.licensedDealerPriceMonthlyAgorot ?? null, plan.currency,
     plan.isActive !== false, businessType, day]);

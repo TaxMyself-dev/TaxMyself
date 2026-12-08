@@ -2,6 +2,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 . (Join-Path $repo 'scripts/deploy-build-cache.ps1')
+. (Join-Path $repo 'scripts/deploy-progress.ps1')
 function Assert-CacheTest([bool]$Condition, [string]$Message) { if (!$Condition) { throw $Message } }
 function Write-ReleaseLog { param($Record) }
 function Write-ReleaseStatus { param($State, $Message, $Color) }
@@ -20,6 +21,8 @@ $image = "me-west1-docker.pkg.dev/test/cloud-run-source-deploy/backend@$digest"
 function Invoke-NativeCapture {
   param($Command, $Arguments)
   if ($Command -eq 'git-stub') {
+    Assert-CacheTest ($Arguments[0] -eq '-C' -and $Arguments[1] -eq $repositoryRoot) 'Cache Git queries must be anchored to repository root'
+    $Arguments = $Arguments[2..($Arguments.Count-1)]
     if ($Arguments[0] -eq 'rev-parse') {
       if ($Arguments[1] -eq 'HEAD:backend') { return $script:mockBackendTree }
       if ($Arguments[1] -eq 'HEAD:frontend') { return $script:mockFrontendTree }
@@ -96,7 +99,8 @@ try {
   Assert-CacheTest (!(Test-CachedBuild 'backend' $backendOutput)) 'Unrecorded artifacts must not be reused'
   $backendStage = Get-BuildStage 'Backend dependencies, tests, and production build'
   & $backendStage
-  Assert-CacheTest ($script:calls.Count -eq 3) 'First backend attempt must install, test and build'
+  Assert-CacheTest ($script:calls.Count -eq 4) 'First backend attempt must install, check agent context, test and build'
+  Assert-CacheTest ($script:calls[1][0] -eq 'scripts/check-agent-build-context.cjs') 'Agent context must be checked before tests and build'
   $script:calls.Clear()
   & $backendStage
   Assert-CacheTest ($script:calls.Count -eq 0) 'A completed backend stage must not rebuild on retry'
@@ -152,7 +156,7 @@ try {
   & $frontendStage
   Assert-CacheTest ($script:calls.Count -eq 0) 'Backend-only commit must actually skip frontend stage commands'
   & $backendStage
-  Assert-CacheTest ($script:calls.Count -eq 2) 'Backend-only commit must test/build but reuse dependencies'
+  Assert-CacheTest ($script:calls.Count -eq 3) 'Backend-only commit must check context/test/build but reuse dependencies'
   $script:mockBackendTree = 'backend-a'
   $script:mockCommit = 'commit-a'
   $script:BuildCacheKey = Get-BuildInputKey
@@ -220,6 +224,15 @@ try {
   & (Get-BuildStage 'Deploy backend candidate with zero traffic')
   Assert-CacheTest (@($script:calls[0] | Where-Object { $_ -like '--source=*' }).Count -eq 1) 'Unavailable image must use clean source deployment'
   # A failed new build cannot leave a reusable build or image success record.
+  $script:failCommand = 'scripts/check-agent-build-context.cjs'
+  $SkipLocalTests = $true
+  $script:calls.Clear()
+  $failed = $false
+  try { & $backendStage } catch { $failed = $true }
+  Assert-CacheTest $failed 'Missing agent context must abort even with SkipLocalTests'
+  Assert-CacheTest ($null -eq (Read-BuildCache 'backend')) 'Failed context check must not create a completed cache record'
+  Assert-CacheTest (!@($script:calls | Where-Object { $_[0] -eq 'run' }).Count) 'Context failure must stop before build'
+  $SkipLocalTests = $false
   $script:failCommand = 'test'
   Set-Content -LiteralPath (Join-Path $backendOutput 'main.js') 'modified'
   $failed = $false

@@ -200,3 +200,23 @@ describe("agent turn signals", () => {
       })
   );
 });
+
+// Onboarding owns its conversational routing; optional generic hints cannot delay it.
+it("does not ask Jev in the dedicated onboarding interface", async () => {
+  let asked = false;
+  const result = await Effect.runPromise(
+    readAgentTurnSignals("העסק שלי פעיל", true).pipe(
+      Effect.provideService(
+        JevClient,
+        JevClient.of({
+          ask: () => {
+            asked = true;
+            return Effect.die("unexpected classifier");
+          },
+        })
+      )
+    )
+  );
+  assert.deepStrictEqual(result, noAgentTurnSignals);
+  assert.isFalse(asked);
+});

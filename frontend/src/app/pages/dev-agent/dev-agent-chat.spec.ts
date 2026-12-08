@@ -189,3 +189,17 @@ describe('saved document draft handoff',()=>{
   for(const part of [{...saved,state:'input-available'},{...saved,state:'output-error'},{...saved,output:{...saved.output,status:'needs_details'}},{...saved,output:{...saved.output,issued:true}},{...saved,output:{...saved.output,draftId:-1}},{...saved,type:'tool-prepareDocumentDraft'}]) expect(devAgentDocumentDraft(part)).toBeNull();
  });
 });
+
+describe('onboarding standard-message transport',()=>{
+  it('keeps interface binding but never forwards the retired questionnaire metadata',async()=>{
+    const fetch=spyOn(window,'fetch').and.callFake(async(_url,init)=>{
+      const body=JSON.parse(String(init?.body));
+      expect(body.onboardingAnswer).toBeUndefined();
+      expect(body.onboarding).toEqual({businessNumber:'111'});
+      return new Response('data: {"type":"start","messageId":"answer"}\n\ndata: {"type":"finish"}\n\ndata: [DONE]\n\n',{headers:{'content-type':'text/event-stream','x-vercel-ai-ui-message-stream':'v1'}});
+    });
+    const chat=createDevAgentChat({apiUrl:'http://localhost:3091/',conversationId:crypto.randomUUID(),agentUserId:crypto.randomUUID(),locale:'he',onboarding:{businessNumber:'111'},auth:{token:async()=>'fixture',clientId:()=>null}});
+    await chat.sendMessage({text:'מצב העסק: פעיל'},{body:{onboardingAnswer:{field:'business_stage',choice:'פעיל',version:{person:1,business:2}}}});
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});

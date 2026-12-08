@@ -532,24 +532,6 @@ export class CatalogService {
     return this.toResolved(subCategoryRow);
   }
 
-  /**
-   * Legacy-table-free replacement for the OLD merged category-name list
-   * (default_category ∪ user_category by firebaseId) that
-   * TransactionsService's legacy transactions-table filter consumed
-   * (Phase 4.6). Keyed by firebaseId across ALL the user's businesses —
-   * exactly the old read's semantics — plus SYSTEM.
-   */
-  async getCategoryNamesForUser(firebaseId: string): Promise<string[]> {
-    const rows = await this.categoryRepo.find({
-      where: [
-        { chartOwnerKey: SYSTEM_CHART_OWNER_KEY, isActive: true },
-        { userId: firebaseId, isActive: true },
-      ],
-      select: { name: true } as any,
-    });
-    return [...new Set(rows.map((r) => r.name))];
-  }
-
   // ==========================================================================
   // Write side (Phase 2.4) — CRUD backing ExpensesService's ported endpoints.
   // ==========================================================================

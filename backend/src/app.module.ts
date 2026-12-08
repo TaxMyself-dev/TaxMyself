@@ -24,6 +24,7 @@ import { ShaamModule } from './shaam/shaam.module';
 import { AccountantTasksModule } from './accountant-tasks/accountant-tasks.module';
 import { AnnualReportModule } from './annual-report/annual-report.module';
 import { ReportWorkflowModule } from './report-workflow/report-workflow.module';
+import { AiCostsModule } from './ai-costs/ai-costs.module';
 import { AgentHarnessModule } from './agent-harness/agent-harness.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DemoDataModule } from './demo-data/demo-data.module';
@@ -55,12 +56,8 @@ import { BillingPayerProfile } from './billing/entities/billing-payer-profile.en
 import { Expense } from './expenses/expenses.entity';
 import { Income } from './expenses/incomes.entity';
 import { Supplier } from './expenses/suppliers.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: legacy entity still registered in root TypeORM config and global forFeature. Remove from entities array, from forFeature, and delete this import when legacy table is dropped.
-import { Transactions } from './transactions/transactions.entity';
 import { DefaultCategory } from './expenses/default-categories.entity';
-import { DefaultSubCategory } from './expenses/default-sub-categories.entity';
 import { UserCategory } from './expenses/user-categories.entity';
-import { UserSubCategory } from './expenses/user-sub-categories.entity';
 import { User } from './users/user.entity';
 import { Child } from './users/child.entity';
 import { Bill } from './transactions/bill.entity';
@@ -173,6 +170,7 @@ new Logger('Bootstrap').log(
 
 @Module({
   imports: [
+    AiCostsModule,
     TypeOrmModule.forRoot({
       type: 'mysql',
       host: process.env.DB_HOST,
@@ -180,10 +178,10 @@ new Logger('Bootstrap').log(
       username: process.env.DB_USERNAME,
       password: process.env.DB_PASSWORD,
       database: process.env.DB_DATABASE,
-      entities: [User, Child, , Business, Expense, Income, Supplier, Transactions, ClassifiedTransactions,
+      entities: [User, Child, , Business, Expense, Income, Supplier, ClassifiedTransactions,
         SlimTransaction, FullTransactionCache, UserTransactionCacheState, UserSyncState, UserSourceSyncState,
         Bill, Source,
-        DefaultCategory, DefaultSubCategory, UserCategory, UserSubCategory, Delegation, SettingDocuments,
+        DefaultCategory, UserCategory, Delegation, SettingDocuments,
         Clients, Documents, DocumentDraft, AgentDocumentOperation, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
         AccountingSection, AccountCodeMigration, Category, SubCategory,
         FeezbackLifecycle, FeezbackWebhookEvent, UserModuleSubscription, AccountantTask, AnnualReport, AnnualReportFile, ReportWorkflow,
@@ -203,7 +201,6 @@ new Logger('Bootstrap').log(
       User,
       Business,
       Supplier,
-      Transactions,
       ClassifiedTransactions,
       SlimTransaction,
       FullTransactionCache,
@@ -211,10 +208,6 @@ new Logger('Bootstrap').log(
       Bill,
       Source,
       Expense,
-      // (Phase 4.6: the four legacy catalog entities left this forFeature —
-      // no provided service injects their repos anymore. They stay in the
-      // forRoot entities list above only so the frozen tables remain
-      // schema-managed for rollback until the Phase 7 drop.)
       Delegation,
       SettingDocuments,
       Clients,

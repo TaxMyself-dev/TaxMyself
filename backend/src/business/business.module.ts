@@ -8,8 +8,6 @@ import { Business } from './business.entity';
 import { BusinessService } from './business.service';
 import { BusinessResolverService } from './business-resolver.service';
 import { Expense } from 'src/expenses/expenses.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: wiring leftover — Transactions registered to satisfy SharedService injection. Not used by BusinessService directly. Remove when SharedService is cleaned up.
-import { Transactions } from 'src/transactions/transactions.entity';
 import { SettingDocuments } from 'src/documents/settingDocuments.entity';
 import { Documents } from 'src/documents/documents.entity';
 import { Delegation } from 'src/delegation/delegation.entity';
@@ -19,7 +17,7 @@ import { UsersModule } from 'src/users/users.module';
 @Module({
   imports: [
     IdentityImagesModule,
-    TypeOrmModule.forFeature([Business, Transactions, Expense, SettingDocuments, Documents, Delegation, User]),
+    TypeOrmModule.forFeature([Business, Expense, SettingDocuments, Documents, Delegation, User]),
     forwardRef(() => UsersModule),
   ],
   controllers: [BusinessController, BusinessLogoController],

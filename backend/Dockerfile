@@ -68,6 +68,10 @@ COPY agent/messages ./messages
 RUN npm pkg delete scripts.prepare && npm ci
 COPY agent/ ./
 COPY src/agent-harness/agent-model.config.ts /usr/src/app/src/agent-harness/agent-model.config.ts
+COPY src/ai-quota/ /usr/src/app/src/ai-quota/
+COPY src/ai-costs/ai-costs.contract.ts /usr/src/app/src/ai-costs/ai-costs.contract.ts
+COPY src/ai-costs/ai-costs.units.ts /usr/src/app/src/ai-costs/ai-costs.units.ts
+COPY src/documents/gmail-document-policy.ts /usr/src/app/src/documents/gmail-document-policy.ts
 RUN npm run build
 
 FROM agent-base AS agent-runtime-deps
@@ -82,7 +86,9 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 FROM node:22.22.3-alpine As production
 
-RUN apk add --no-cache chromium
+RUN apk add --no-cache chromium su-exec
+COPY scripts/link-browser.sh /usr/local/bin/keepintax-link-browser
+RUN chmod 0755 /usr/local/bin/keepintax-link-browser
 
 WORKDIR /usr/src/app
 

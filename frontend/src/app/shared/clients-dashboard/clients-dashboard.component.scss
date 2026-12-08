@@ -76,3 +76,14 @@
 
 
 
+
+.email-history-form { display: grid; gap: 1rem; padding: 1rem 0; }
+
+.email-history-bulk-actions { display: flex; gap: 4px; flex-wrap: wrap; }
+.email-history-accounts { display: flex; flex-direction: column; gap: 8px; }
+.email-history-account {
+  display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  border: 1px solid #e5e7eb; border-radius: 8px; background: #fff;
+  label { min-width: 0; flex: 1; font-size: .9rem; font-weight: 500; overflow-wrap: anywhere; cursor: pointer; }
+  span { color: #6b7280; }
+}

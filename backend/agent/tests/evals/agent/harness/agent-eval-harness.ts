@@ -82,7 +82,7 @@ const logAgentEvalHyperparameters = () => {
   const harness = agentEvalHarness();
 
   logHyperparameters({
-    model: agentModelId,
+    model: agentModelId(),
     judge: agentEvalJudgeModel,
     instructions: agentEvalVersion(
       harness?.instructions ?? agentInstructions()

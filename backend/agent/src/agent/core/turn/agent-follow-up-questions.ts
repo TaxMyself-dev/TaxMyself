@@ -2,6 +2,8 @@ import { generateText, Output } from "ai";
 import type { Telemetry } from "ai";
 import { Effect, Schema } from "effect";
 
+import { costModel } from "@/agent/core/model/agent-cost-model";
+
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
 import {
   agentCapabilityLines,
@@ -68,6 +70,7 @@ class AgentFollowUpQuestionsError extends Schema.TaggedError<
 interface AgentFollowUpQuestionsInput {
   model: AgentLanguageModel["Service"]["model"];
   userId: string;
+  conversationId?: string;
   userMessage: string;
   answer: string;
   abortSignal?: AbortSignal;
@@ -90,7 +93,7 @@ export const writeAgentFollowUpQuestions = Effect.fn(
     const { output } = yield* Effect.tryPromise({
       try: async (signal) =>
         await generateText({
-          model: input.model,
+          model: costModel(input.model, "follow_ups", input.conversationId),
           maxRetries: 0,
           abortSignal: AbortSignal.any([
             signal,

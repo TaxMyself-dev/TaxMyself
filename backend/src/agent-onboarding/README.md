@@ -1,5 +1,16 @@
 # Shared agent profile and onboarding interface
 
+## Structured owner setup
+
+The owner modal at `/agent/setup` uses `SetupController` and the canonical
+memory/version/history APIs below. It has no separate AI engine. Its five
+required business answers include `materials`; missing conditional details
+block automatic classification. An explicit read-only understanding preview is now available after the fixed questions: it uses the configured model/quota and existing optional cost tracking, signed owner/business/version-bound continuations (15-minute TTL, up to two answered clarification rounds), and structured disputed facts. It never commits model facts or changes classification readiness. Continuations are process-local and require a fresh check after server restart. Existing conversational routes remain for
+stored history. See [owner setup contract](../../../docs/features/owner-onboarding-setup.md)
+for named accounts, source ownership, connection returns and pending schema approval.
+
+## Legacy conversational interface
+
 KeepInTax has one agent system. `/agent/onboarding` is an interface-specific
 policy of `createAppAgent`, not a second assistant, model client or conversation
 engine. The ordinary chat uses the same profile tools without proactively
@@ -32,18 +43,18 @@ personal profile. Ordinary accounting tools retain their existing permissions.
 Users tell their story freely and can request guidance in text. The same model
 interprets short answers from the actual transcript. It asks missing basic fields
 one at a time, accepts unknown/deferral, and answers profile-recall questions.
-There are no guidance/skip buttons or repeated textarea placeholders. Enter sends,
+There are no preset field-answer buttons or separate guided-question controller. A skip control sends ordinary text referring to the actual last question. Enter sends,
 Shift+Enter inserts a newline. Finishing sends an ordinary request in the same
 conversation; its answer becomes the narrative summary. The UI keeps grouped
 basic fields and the existing system buttons/dialogs. It does not recap after
-every message. Historical pre-migration sources remain profile context, while new
+every message. Historical pre-migration sources remain audit data, while new
 chat messages are stored in the template conversation tables.
 
 ## Canonical memory
 
 The Nest service is a deterministic, owner-scoped store exposed through a typed
-`UserProfileMemory` port. `readUserProfile` returns story, facts/history, basic
-fields, missing fields and versions. `updateUserProfile` supplies structured
+`UserProfileMemory` port. `readUserProfile` returns compact current facts, basic
+fields, missing fields and versions; includeHistory=true explicitly retrieves dated history. `updateUserProfile` supplies structured
 focused mutations. Free narrative facts use `field=null`; no new DB column is
 needed. The ten basic fields are preferred name, employment, business
 activity/stage/registration, workplace, vehicle, employees, partners and
@@ -51,10 +62,10 @@ international work. Needs and goals are optional narrative/flexible facts
 (field=null), never a missing basic field or a required onboarding question.
 The retired current_need column and historical tool key remain for compatibility;
 old facts are exposed as flexible memories, and erasure still clears the column.
-No schema or data migration is needed.
+The retired field requires no migration. Approved summaries require the additive migration below.
 
 Personal facts use the owner's empty scope key; business facts use its business
-number. Existing five InnoDB tables are retained:
+number. The original five InnoDB tables are retained, with one new document table:
 
 - `agent_onboarding_profiles`: current basic fields/state, MEDIUMTEXT story, version.
 - `agent_onboarding_facts`: flexible facts, provenance, reporting time, validity,
@@ -62,9 +73,10 @@ number. Existing five InnoDB tables are retained:
 - `agent_onboarding_proposals`: validated mutations, base versions and retry receipt.
 - `agent_onboarding_changes`: source audit and change receipt, not a chat engine.
 - `agent_onboarding_story_versions`: historical projections.
+- `agent_onboarding_summaries`: append-only approved documents and their profile versions.
 
 The migration SQL remains `backend/scripts/migrations/2026-11-19_agent_onboarding.sql`.
-This runtime migration requires no schema change. Existing data is retained.
+Apply `backend/scripts/migrations/2026-12-01_profile_memory_summaries.sql` before deploying this version. It creates the summary table and idempotently backfills old approvals; existing data is retained. The guarded `apply-agent-onboarding-schema.cjs` runner applies both files.
 The initial registration can still be seeded from application data with its own
 provenance; profile edits never change accounting entities or tax reports.
 
@@ -89,7 +101,7 @@ owner's businesses and retains only a content-free receipt. Accounting records,
 template chat transcripts and backups are not deleted by either operation.
 The fresh profile is authoritative over obsolete transcript/context references.
 
-Legacy `agent_memories` remain readable, but new `business_fact` saves/updates there
+Legacy business facts in `agent_memories` remain stored but are excluded from automatic model context; new `business_fact` saves/updates there
 fail with `AGENT_PROFILE_REQUIRED`; business facts use the canonical profile.
 Response preferences still use the template's preference-memory tools. No existing
 legacy memory is silently migrated or deleted.
@@ -98,8 +110,7 @@ legacy memory is silently migrated or deleted.
 
 There is no environment activation switch; owner/Admin checks remain. Existing Firebase,
 OpenAI, MySQL and template Langfuse configuration is reused. No standalone
-`LANGFUSE_ONBOARDING_ENABLED` switch is used. Local application ports remain 4204
-and 3004; this migration does not start servers.
+`LANGFUSE_ONBOARDING_ENABLED` switch is used. Feature ports are assigned independently in ignored local configuration; this migration does not start servers.
 
 - Agent package: `npm run typecheck`, `npm run check`, `npm test`, `npm run build`.
 - Nest: focused onboarding domain/store tests and `npm run build`.
@@ -139,3 +150,46 @@ branch's Admin authorization. Settings links include the owned business number.
 Completion requires known nonempty FIELDS values or explicit not_applicable;
 unknown/skipped remain valid memory but block unattended classification. The
 worker reads current versions and locks them again before classification writes.
+
+## Compact model memory (2026-12-01)
+
+Canonical reads omit transcript/audit/approved-summary queries. The model receives
+one fresh allowlisted profile, independent of persisted settings context. Historical
+profile snapshots and successful tool payloads are compacted before history folding;
+stored transcripts remain intact. Tool writes return compact receipts. Explicit
+history reads preserve dates, corrections and replacement history on demand.
+
+Guidance, recall, greetings and completion requests do not constitute new facts.
+Mixed messages can still save volunteered facts and answer the question. Empty
+share/defer mutations are rejected. Only changed person/business scopes advance
+versions; lock ordering, exact current-message evidence and idempotency remain.
+
+Approved summaries do not mutate canonical facts or versions. Reopening retains
+the last approved text and marks it stale when either source version has changed.
+Forgetting facts removes affected approvals (and legacy approval snapshots) so
+backfilling cannot resurrect forgotten information. Forget-all includes summaries.
+
+Numeric `chat-server-answer` events correlate preparation, each provider attempt,
+first text, tool execution, token usage and final persistence. They contain no
+profile content or user identifiers. The measurement script supports --populated
+with --scenario=guidance|mixed|recall|share, guarded to synthetic keepintax-dev data.
+It measures the authenticated server boundary, not browser/Firebase latency.
+
+## Shared main-chat popup (2026-12-02)
+
+The popup now hosts the actual DevAgentPage component with separate owned-business
+conversation storage. The page shell owns only business selection, explicit finish,
+summary editing/approval and memory management. Messages, composer, voice, stop,
+questions, error recovery and history loading use the ordinary chat component.
+Saved notices require successful versioned profile tool receipts; error payloads
+never count as saved. The old INTRO_STEPS questionnaire and quick-choice metadata
+path are retired. No schema/data migration or user reset is required.
+
+The agent keeps its ordinary instructions, profile tool schema and stream/stop
+loop. A short explicit task permits useful acquaintance questions and preserves
+profile-only permissions. No reply is generated inside a mutation or held for
+a custom saved-reply step. Successful old profile tool wire records are pruned
+only from model input; the stored transcript and canonical history stay intact.
+Comparison uses real HTTP/model/dev-DB requests with isolated synthetic owners
+and the user's reported message sequence, alternating mode order by turn. It
+excludes browser/Firebase latency and does not mutate the real user's profile.

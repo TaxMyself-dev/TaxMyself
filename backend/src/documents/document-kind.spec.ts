@@ -15,7 +15,7 @@
  */
 import { BadRequestException, HttpException } from '@nestjs/common';
 import { DocumentsService } from './documents.service';
-import { deriveDocumentKind } from './document-kind.util';
+import { deriveDocumentKind, getReviewExtractionStatus } from './document-kind.util';
 import { ExtractedDocStatus, ExtractedDocumentType } from './extracted-document.entity';
 import { ArchiveItemStatus, DocumentKind } from '../enum';
 
@@ -34,6 +34,30 @@ describe('deriveDocumentKind (D8)', () => {
     [undefined, DocumentKind.UNIDENTIFIED],
   ])('%s → %s', (input, expected) => {
     expect(deriveDocumentKind(input as any)).toBe(expected);
+  });
+});
+
+describe('getReviewExtractionStatus', () => {
+  const invoice = {
+    status: ExtractedDocStatus.PENDING_REVIEW,
+    documentType: ExtractedDocumentType.INVOICE,
+    supplier: 'ספק',
+    date: '2026-11-25',
+    amount: '17.15',
+  };
+
+  it('identifies a complete extraction from the document itself', () => {
+    expect(getReviewExtractionStatus(invoice)).toBe('complete');
+  });
+
+  it.each([
+    { supplier: ' ' },
+    { date: null },
+    { amount: null },
+    { documentType: ExtractedDocumentType.UNKNOWN },
+    { status: ExtractedDocStatus.ERROR },
+  ])('marks invalid extraction data as an issue (%j)', missing => {
+    expect(getReviewExtractionStatus({ ...invoice, ...missing })).toBe('issue');
   });
 });
 
@@ -89,7 +113,7 @@ describe('DocumentsService.fileDocumentAsAnnual (D8 "תייק")', () => {
     );
     expect(fakeThis.slimTransactionRepo.update).toHaveBeenCalledWith(
       { id: 55 },
-      { matchedDocumentId: null, isRecognized: false },
+      { matchedDocumentId: null, reviewDisposition: 'annual', reviewDispositionDocumentId: 1 },
     );
     expect(fakeThis.extractedDocRepo.update).toHaveBeenCalledWith(
       { id: 9 },

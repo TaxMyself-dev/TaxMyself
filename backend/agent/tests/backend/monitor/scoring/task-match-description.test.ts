@@ -1,12 +1,41 @@
 import { assert, effect as test } from "@effect/vitest";
-import { Effect, Schema } from "effect";
+import { Effect, Layer, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 
+import { OpenAiQuotaCoordinator } from "../../../../../src/ai-quota/openai-quota";
+import type {
+  QuotaState,
+  QuotaStore,
+} from "../../../../../src/ai-quota/openai-quota";
 import type { MonitoredTask } from "../../../../backend/monitor/scan/task-monitor-records";
 import { describeTaskMatches } from "../../../../backend/monitor/scoring/task-match-description";
 import type { TaskScoredPost } from "../../../../backend/monitor/scoring/task-scored-post";
 import { OpenAiResponses } from "../../../../backend/shared/ai/openai-response";
 import { withFakeFetch } from "../../shared/fixtures/fake-fetch-layer";
 import { fakeFetchBodyText } from "../../shared/fixtures/fake-fetch-request";
+
+// Atomic in-memory quota persistence; no module replacement or live DB.
+const quotaRows = new Map<string, QuotaState>();
+
+const quotaStore: QuotaStore = {
+  async update(key, work) {
+    await Promise.resolve();
+    const current = quotaRows.get(key);
+
+    const { state, result } = work(
+      current ? structuredClone(current) : null,
+      Date.now()
+    );
+
+    quotaRows.set(key, structuredClone(state));
+
+    return result;
+  },
+};
+
+const testResponsesLayer = OpenAiResponses.layerWithQuota(
+  new OpenAiQuotaCoordinator(quotaStore)
+).pipe(Layer.provide(FetchHttpClient.layer));
 
 // The LLM writes the intent and reason of each match Jev scored; it no
 // longer scores. OpenAI is stood in by a fake answer.
@@ -42,7 +71,7 @@ interface FakeDescription {
 
 const answerWith = (descriptions: FakeDescription[]) =>
   withFakeFetch(
-    OpenAiResponses.layer,
+    testResponsesLayer,
     async () =>
       await Promise.resolve(
         Response.json({
@@ -88,7 +117,7 @@ test("each match keeps one description; unknown items are dropped", () =>
 test("no matches make no AI request", () =>
   Effect.gen(function* noMatchesMakeNo() {
     const openAi = withFakeFetch(
-      OpenAiResponses.layer,
+      testResponsesLayer,
       () => {
         throw new Error("unexpected request");
       },
@@ -121,7 +150,7 @@ test("a missing description fails the scan instead of an empty opportunity", () 
 test("a missing OpenAI key is named in the task's scan error", () =>
   Effect.gen(function* missingOpenaiKeyReported() {
     const openAiWithoutKey = withFakeFetch(
-      OpenAiResponses.layer,
+      testResponsesLayer,
       () => {
         throw new Error("unexpected request");
       },
@@ -143,7 +172,7 @@ test("descriptions are asked for in the user's app language", () =>
     const instructions: string[] = [];
 
     const openAi = withFakeFetch(
-      OpenAiResponses.layer,
+      testResponsesLayer,
       async (_input, init) => {
         instructions.push(
           Schema.decodeSync(

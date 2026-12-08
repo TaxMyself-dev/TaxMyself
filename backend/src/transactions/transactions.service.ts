@@ -1,17 +1,11 @@
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import { Injectable, BadRequestException, NotFoundException, HttpException, HttpStatus, UnauthorizedException, ConflictException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, In, Between, Not, Brackets, LessThan, MoreThan, FindOptionsWhere, MoreThanOrEqual, LessThanOrEqual } from 'typeorm';
-import * as XLSX from 'xlsx';
-import { Express } from 'express';
+import { Repository, In } from 'typeorm';
 import { SourceType, VATReportingType, BusinessType, ExpenseReportScope, RecordSource, ExpenseApprovalStatus } from 'src/enum';
 
-//Entities
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: import kept while legacy flows (file upload, quickClassify, report reads) still write/read the transactions table.
-import { Transactions } from './transactions.entity';
 import { Bill } from './bill.entity';
 import { Source } from './source.entity';
-import { ClassifiedTransactions } from './classified-transactions.entity';
 import { Expense } from '../expenses/expenses.entity';
 import { FullTransactionCache } from './full-transaction-cache.entity';
 import { SlimTransaction } from './slim-transaction.entity';
@@ -25,9 +19,7 @@ import { CatalogService } from 'src/bookkeeping/catalog.service';
 //DTOs
 import { UpdateTransactionsDto } from './dtos/update-transactions.dto';
 import { CreateBillDto } from './dtos/create-bill.dto';
-import * as fs from 'fs';
 import { Business } from 'src/business/business.entity';
-import { log } from 'console';
 
 
 @Injectable()
@@ -39,19 +31,12 @@ export class TransactionsService {
   constructor(
     private readonly sharedService: SharedService,
     private readonly expenseService: ExpensesService,
-    // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: repo injection required by all remaining legacy flows. Remove together with those methods.
-    @InjectRepository(Transactions)
-    private transactionsRepo: Repository<Transactions>,
-    @InjectRepository(ClassifiedTransactions)
-    private classifiedTransactionsRepo: Repository<ClassifiedTransactions>,
     @InjectRepository(Bill)
     private billRepo: Repository<Bill>,
     @InjectRepository(Source)
     private sourceRepo: Repository<Source>,
     @InjectRepository(Expense)
     private expenseRepo: Repository<Expense>,
-    // Phase 4.6: category names for the legacy transactions-table filter come
-    // from the NEW catalog (the old default_/user_category reads are gone).
     private readonly catalogService: CatalogService,
     @InjectRepository(FullTransactionCache)
     private cacheRepo: Repository<FullTransactionCache>,
@@ -63,152 +48,6 @@ export class TransactionsService {
     private businessRepo: Repository<Business>,
   ) { }
 
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: file-upload ingestion flow that writes parsed Excel rows to the legacy transactions table.
-  // Replace with a flow that writes to full_transactions_cache, then remove this method.
-  async saveTransactions(file: Express.Multer.File, userId: string): Promise<{ message: string }> {
-
-    if (!file) {
-      throw new BadRequestException('No file uploaded.');
-    }
-
-    const workbook = XLSX.read(file.buffer, { type: 'buffer' });
-
-    const sheetName = workbook.SheetNames[0];
-    const worksheet = workbook.Sheets[sheetName];
-
-    const rows: any[][] = XLSX.utils
-      .sheet_to_json(worksheet, { header: 1, raw: false }) as any[][];
-
-    // Filter out rows that are entirely empty
-    const filteredRows = rows.filter(row => row.some(cell => cell !== null && cell !== undefined && cell !== ""));
-
-    // Assuming the first row contains headers
-    const headers = filteredRows.shift();
-
-    const skipConditions = [
-      (row: any[]) => row[headers.findIndex(h => h === 'הערות 1')] === 'חיוב כרטיס בעו"ש'      // Add more conditions here as needed
-    ];
-
-    // Find index of each column based on header row
-    //billDate = תאריך עסקה כלומר היום בו קניתי את המוצר. payDate = תאריך תשלום כלומר היום בו בפועל ירד לי כסף מהחשבון
-    const nameIndex = headers.findIndex(header => header === 'הערות 1'); // שם העסק
-    const paymentIdentifierIndex = headers.findIndex(header => header === 'קוד חשבון הנהח"ש'); // אמצעי זיהוי החשבון
-    const billDateIndex = headers.findIndex(header => header === 'תאריך');
-    //const payDateIndex = headers.findIndex(header => header === 'תאריך התשלום');
-    // Find the index of the sum, חובה, and זכות columns
-    const sumIndex = headers.findIndex(header => header === 'סכום');
-    const debitIndex = headers.findIndex(header => header === 'חובה');
-    const creditIndex = headers.findIndex(header => header === 'זכות');
-
-    const classifiedTransactions = await this.classifiedTransactionsRepo.find({ where: { userId } });
-
-    // Fetch user's bills and create mappings from paymentIdentifier to billName and billId
-    const userBills = await this.billRepo.find({ where: { userId }, relations: ['sources'] });
-    const paymentIdentifierToBillName = new Map<string, string>();
-    const paymentIdentifierToBillId = new Map<string, number>();
-
-    userBills.forEach(bill => {
-      bill.sources.forEach(source => {
-        paymentIdentifierToBillName.set(source.sourceName, bill.billName);
-        paymentIdentifierToBillId.set(source.sourceName, bill.id);
-      });
-    });
-
-    const transactionsToSave: Transactions[] = [];
-    let skippedTransactions = 0;
-
-    for (const row of filteredRows) {
-
-      // Check if any skip condition is met
-      if (skipConditions.some(condition => condition(row))) {
-        skippedTransactions++;
-        continue;
-      }
-
-      const transaction = new Transactions();
-      transaction.name = row[nameIndex];
-      transaction.paymentIdentifier = row[paymentIdentifierIndex];
-
-      try {
-        transaction.billDate = this.sharedService.convertStringToDateObject(row[billDateIndex]);
-      } catch (error) {
-        console.error(`Failed to parse date for row: ${row}, error: ${error.message}`);
-        throw new BadRequestException(`Invalid date format in the file: ${error.message}`);
-      }
-
-      // Determine the sum based on which columns are available, handling commas in numbers
-      if (sumIndex !== -1) {
-        transaction.sum = parseFloat(row[sumIndex].toString().replace(/,/g, ''));
-      } else if (debitIndex !== -1 && creditIndex !== -1) {
-        const debit = parseFloat(row[debitIndex]?.toString().replace(/,/g, '') || '0');
-        const credit = parseFloat(row[creditIndex]?.toString().replace(/,/g, '') || '0');
-        transaction.sum = debit > 0 ? -debit : credit;
-      } else {
-        throw new BadRequestException("The file must contain either 'סכום' or both 'חובה' and 'זכות' columns.");
-      }
-
-      transaction.userId = userId;
-
-      // Check if a transaction with the same name, paymentIdentifier, billDate, sum, and userId already exists
-      const existingTransaction = await this.transactionsRepo.findOne({
-        where: {
-          name: transaction.name,
-          paymentIdentifier: transaction.paymentIdentifier,
-          billDate: transaction.billDate,
-          sum: transaction.sum,
-          userId: transaction.userId,
-        },
-      });
-
-      if (existingTransaction) {
-        // console.log(`Transaction with name ${transaction.name}, paymentIdentifier ${transaction.paymentIdentifier}, billDate ${transaction.billDate}, and sum ${transaction.sum} already exists. Skipping.`);
-        skippedTransactions++;
-        continue;
-      }
-
-      // Set the billName if paymentIdentifier is associated with a bill
-      const billName = paymentIdentifierToBillName.get(transaction.paymentIdentifier);
-      if (billName) {
-        transaction.billName = billName;
-        transaction.businessNumber = await this.getBusinessNumberByBillName(transaction.userId, billName);
-      }
-
-      // Check if there's a matching classified transaction
-      const billId = paymentIdentifierToBillId?.get(transaction.paymentIdentifier);
-      const matchingClassifiedTransaction = classifiedTransactions.find(
-        ct => ct.transactionName === transaction.name && ct.billId === billId && this.ruleMatchesSum(ct, transaction.sum),
-      );
-      // If a match is found, update the transaction fields with the classified values
-      if (matchingClassifiedTransaction) {
-        console.log("matchingClassifiedTransaction is ", matchingClassifiedTransaction);
-
-        transaction.category = matchingClassifiedTransaction.category;
-        transaction.subCategory = matchingClassifiedTransaction.subCategory;
-        transaction.isRecognized = matchingClassifiedTransaction.isRecognized;
-        transaction.vatPercent = matchingClassifiedTransaction.vatPercent;
-        transaction.taxPercent = matchingClassifiedTransaction.taxPercent;
-        transaction.isEquipment = matchingClassifiedTransaction.isEquipment;
-        transaction.reductionPercent = matchingClassifiedTransaction.reductionPercent;
-      }
-      else {
-        console.log("no match: ", transaction.name, transaction.billName, transaction.paymentIdentifier);
-      }
-
-      transactionsToSave.push(transaction);
-
-    }
-
-    await this.transactionsRepo.save(transactionsToSave);
-
-    console.log("Successfully saved = ", transactionsToSave.length - skippedTransactions);
-    console.log("skippedTransactions = ", skippedTransactions);
-    console.log("Loading transaction done");
-
-    return { message: `Successfully saved ${filteredRows.length - skippedTransactions} transactions to the database. Skipped ${skippedTransactions} duplicate transactions.` };
-
-  }
-
-
   async getBusinessNumberByBillId(billId: number, userId: string): Promise<string | null> {
     const bill = await this.billRepo.findOne({
       where: { id: billId, userId },
@@ -216,98 +55,6 @@ export class TransactionsService {
     });
     return bill?.businessNumber ?? null;
   }
-
-  async getBusinessNumberByBillName(userId: string, billName: string): Promise<string | null> {
-    const bill = await this.billRepo.findOne({
-      where: {
-        userId,
-        billName,
-      },
-      select: ['businessNumber'], // Only fetch the businessNumber for optimization
-    });
-    return bill ? bill.businessNumber : null; // Return the businessNumber if found, otherwise null
-  }
-
-
-  async getBillIdByBillName(userId: string, billName: string): Promise<number | null> {
-    if (!billName) return null;
-    const bill = await this.billRepo.findOne({
-      where: { userId, billName },
-      select: ['id'],
-    });
-    return bill ? bill.id : null;
-  }
-
-  async getBillNameByBillId(userId: string, billId: number): Promise<string | null> {
-    if (!billId) return null;
-    const bill = await this.billRepo.findOne({
-      where: { userId, id: billId },
-      select: ['billName'],
-    });
-    return bill ? bill.billName : null;
-  }
-
-  async getBillNameBySourceName(userId: string, sourceName: string): Promise<string | null> {
-    const source = await this.sourceRepo.findOne({
-      where: { sourceName, userId },
-      relations: ['bill'],
-    });
-
-    if (!source || !source.bill || source.bill.userId !== userId) {
-      return null;
-    }
-
-    return source.bill.billName;
-  }
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: reads all legacy transactions for a user. No known active caller; likely dead code. Remove when legacy table is dropped.
-  async getTransactionsByUserID(userId: string) {
-    return await this.transactionsRepo.find({ where: { userId: userId } });
-  }
-
-
-
-
-
-
-
-
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: legacy quickClassify that operates on the transactions table by numeric id.
-  // The new path is TransactionsController → TransactionProcessingService.classifyManually() via externalTransactionId.
-  // This method is no longer called from the controller; remove when legacy table is dropped.
-  /** Returns true when the transaction's absolute sum falls within the rule's defined range (or no range is set). */
-  private ruleMatchesSum(rule: ClassifiedTransactions, sum: number): boolean {
-    const absSum = Math.abs(sum);
-    if (rule.minAbsSum != null && absSum < Number(rule.minAbsSum)) return false;
-    if (rule.maxAbsSum != null && absSum > Number(rule.maxAbsSum)) return false;
-    return true;
-  }
-
-  async quickClassify(transactionId: number, userId: string): Promise<void> {
-
-    const transaction = await this.transactionsRepo.findOne({
-      where: { id: transactionId, userId },
-    });
-
-    if (!transaction) {
-      throw new NotFoundException(`Transaction with ID ${transactionId} not found`);
-    }
-
-    transaction.category = 'שונות';
-    transaction.subCategory = 'שונות';
-    transaction.taxPercent = 0;
-    transaction.vatPercent = 0;
-    transaction.reductionPercent = 0;
-    transaction.isEquipment = false;
-    transaction.isRecognized = false;
-
-    await this.transactionsRepo.save(transaction);
-  }
-
-
 
   async updateTransaction(updateDto: UpdateTransactionsDto, userId: string, startDate: Date, endDate: Date): Promise<void> {
     const {
@@ -467,7 +214,7 @@ export class TransactionsService {
 
     // Backfill: update all full_transactions_cache rows that already carry this
     // sourceRecordId so they become linked to the bill immediately.
-    // Does NOT touch the legacy transactions table or slim_transactions.
+    // Cashflow views read the cache without updating saved classifications.
     await this.cacheRepo.update(
       { userId, sourceRecordId: existing.id },
       {
@@ -570,244 +317,6 @@ export class TransactionsService {
     });
   }
 
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: core read query against the legacy transactions table. Feeds getIncomesTransactions, getExpensesTransactions, and tax-income calculations.
-  // Replace with equivalent queries against full_transactions_cache, then remove this method and all callers below.
-  async getTransactionsByBillAndUserId(
-    userId: string,
-    startDate: Date,
-    endDate: Date,
-    billIds: string[] | null,
-    categories: string[] | null,
-    sourcesFilter: string[] | null
-  ): Promise<Transactions[]> {
-
-    const normalizedSources = Array.isArray(sourcesFilter)
-      ? [...new Set(sourcesFilter.map(s => (s ?? '').trim()).filter(Boolean))]
-      : null;
-
-    // 1) Load all user's bills (with their 'sources' relation) so we can derive identifiers.
-    const allBills = await this.billRepo.find({
-      where: { userId },
-      relations: ['sources'],
-    });
-
-    // 2) Prepare selection flags/collections based on the incoming billIds filter.
-    let includeUnlinked: boolean;
-    let billIdNums: number[] = [];
-    let selectedBills: typeof allBills;
-
-    if (billIds === null) {
-      // If no filter was provided -> include ALL bills AND also include "unlinked".
-      includeUnlinked = true;
-      selectedBills = allBills;
-    } else {
-      // 'notBelong' is a special token meaning "include unlinked transactions".
-      includeUnlinked = billIds.includes('notBelong');
-
-      // Keep only numeric bill ids
-      billIdNums = billIds
-        .filter((id) => id !== 'notBelong')
-        .map((id) => parseInt(id, 10));
-
-      // Narrow the bills we care about to the selected list
-      selectedBills = allBills.filter((bill) => billIdNums.includes(bill.id));
-    }
-
-    // 3) Build the identifiers:
-    //    - 'sources' = identifiers of SELECTED bills
-    //    - 'allIdentifiers' = identifiers of ALL user's bills
-    const sources: string[] = selectedBills.flatMap((bill) =>
-      bill.sources.map((source) => source.sourceName),
-    );
-
-    const allIdentifiers: string[] = allBills.flatMap((bill) =>
-      bill.sources.map((source) => source.sourceName),
-    );
-
-    // 4) Start the query restricted to the current user
-    const queryBuilder = this.transactionsRepo.createQueryBuilder('transaction');
-    queryBuilder.where('transaction.userId = :userId', { userId });
-
-    // 5) Filter by paymentIdentifier (linked vs unlinked)
-    queryBuilder.andWhere(
-      new Brackets((qb) => {
-        const hasSources = sources.length > 0;
-        const hasAllIds = allIdentifiers.length > 0;
-
-        if (hasSources) {
-          // If some bills were selected, include transactions whose paymentIdentifier matches them:
-          qb.where('transaction.paymentIdentifier IN (:...sources)', { sources });
-
-          if (includeUnlinked) {
-            // Also include "unlinked":
-            //  - paymentIdentifier NOT in ANY known identifier
-            //  - OR paymentIdentifier IS NULL
-            if (hasAllIds) {
-              qb.orWhere(
-                'transaction.paymentIdentifier NOT IN (:...allIdentifiers)',
-                { allIdentifiers },
-              );
-            } else {
-              // FIX PATH: when there are NO known identifiers at all,
-              // we must AVOID `NOT IN ()`. Using `1=1` keeps the bracket valid
-              // and effectively means "no linked ids exist, so treat all as unlinked".
-              qb.orWhere('1=1');
-            }
-            qb.orWhere('transaction.paymentIdentifier IS NULL');
-          }
-        } else if (includeUnlinked) {
-          // No specific bills selected, but "unlinked" requested:
-          if (hasAllIds) {
-            qb.where(
-              'transaction.paymentIdentifier NOT IN (:...allIdentifiers)',
-              { allIdentifiers },
-            );
-          } else {
-            // FIX PATH: again, avoid `NOT IN ()` when allIdentifiers is empty
-            // (nothing is recognized as linked, so everything is effectively unlinked)
-            qb.where('1=1');
-          }
-          qb.orWhere('transaction.paymentIdentifier IS NULL');
-        } else {
-          // Neither bills selected nor "unlinked" requested -> return nothing.
-          qb.where('1 = 0');
-        }
-      }),
-    );
-    if (normalizedSources && normalizedSources.length > 0) {
-      queryBuilder.andWhere('transaction.paymentIdentifier IN (:...normalizedSources)', {
-        normalizedSources,
-      });
-    }
-
-    // 6) Category filter — known names come from the NEW catalog (Phase 4.6:
-    // the old default_category ∪ user_category read is gone; same semantics —
-    // SYSTEM names plus every category this user created, across businesses).
-    const allCategoriesName: string[] = await this.catalogService.getCategoryNamesForUser(userId);
-
-    if (categories && categories.length > 0 && allCategoriesName.length > 0) {
-      // Include:
-      //  - categories explicitly selected,
-      //  - OR anything not recognized in our combined category list,
-      //  - OR NULL categories.
-      queryBuilder.andWhere(
-        new Brackets((qb) => {
-          qb.where('transaction.category IN (:...categories)', { categories });
-          qb.orWhere('transaction.category NOT IN (:...allCategoriesName)', {
-            allCategoriesName,
-          });
-          qb.orWhere('transaction.category IS NULL');
-        }),
-      );
-    }
-
-    // 7) Date range filter (inclusive by DATE() casting)
-    queryBuilder.andWhere(
-      'DATE(transaction.billDate) BETWEEN :startDate AND :endDate',
-      { startDate, endDate },
-    );
-
-    // 8) Sort newest-first
-    queryBuilder.orderBy('transaction.billDate', 'DESC');
-
-    // 9) Execute
-    const transactions = await queryBuilder.getMany();
-    return transactions;
-  }
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: reads income/expense rows from the legacy transactions table via getTransactionsByBillAndUserId. Remove once reports are migrated to full_transactions_cache.
-  async getIncomesTransactions(userId: string, startDate: Date, endDate: Date, billId: string[] | null, categories: string[] | null, sources: string[] | null): Promise<Transactions[]> {
-
-    const transactions = await this.getTransactionsByBillAndUserId(userId, startDate, endDate, billId, categories, sources);
-    //console.log("Transactions:\n", transactions)
-    const incomeTransactions = transactions.filter(transaction => transaction.sum > 0);
-    //console.log("incomeTransactions:\n", incomeTransactions)
-    return incomeTransactions;
-
-  }
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: same as getIncomesTransactions — legacy table read. Remove together.
-  async getExpensesTransactions(userId: string, startDate: Date, endDate: Date, billId: string[] | null, categories: string[] | null, sources: string[] | null): Promise<Transactions[]> {
-    console.log("🚀 ~ TransactionsService ~ getExpensesTransactions ~ billId:", billId)
-
-    const transactions = await this.getTransactionsByBillAndUserId(userId, startDate, endDate, billId, categories, sources);
-    //console.log("Transactions:\n", transactions)
-    const expenseTransactions = transactions.filter(transaction => transaction.sum < 0);
-    //console.log("expenseTransactions:\n", expenseTransactions)
-    return expenseTransactions;
-
-  }
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: income-tax and VAT-report calculations that depend on legacy table reads via getIncomesTransactions.
-  // Migrate to full_transactions_cache reads, then remove getTaxableIncomefromTransactions and getTaxableIncomefromTransactionsForVatReport.
-  async getTaxableIncomefromTransactions(userId: string, businessNumber: string, startDate: Date, endDate: Date): Promise<number> {
-
-    const incomeTransactions = await this.getIncomesTransactions(userId, startDate, endDate, null, null, null);
-
-    // Filter incomeTransactions by isRecognized = true and businessNumber = businessNumber
-    const businessIncomeTransactions = incomeTransactions.filter(transaction =>
-      transaction.isRecognized === true && transaction.businessNumber === businessNumber
-    );
-
-    // Calculate the total income
-    let totalIncome = 0;
-    for (const transaction of businessIncomeTransactions) {
-      totalIncome += Number(transaction.sum); // Convert sum to a number
-    }
-
-    return totalIncome;
-  }
-
-
-  async getTaxableIncomefromTransactionsForVatReport(userId: string, businessNumber: string, startDate: Date, endDate: Date): Promise<{ vatableIncome: number; noneVatableIncome: number }> {
-
-    // Get all incomes from all bills
-    const incomeTransactions = await this.getIncomesTransactions(userId, startDate, endDate, null, null, null);
-
-    // Get the VAT rate per year
-    const year = startDate.getFullYear();
-    const vatRate = this.sharedService.getVatPercent(year);
-
-    // Filter transactions classified as "הכנסה מעסק"
-    const businessIncomeTransactions = incomeTransactions.filter(transaction =>
-      transaction.businessNumber === businessNumber
-    );
-
-    // Filter transactions classified as "הכנסה מעסק"
-    const vatableIncomeTransactions = businessIncomeTransactions.filter(transaction =>
-      transaction.category === "הכנסה מעסק" && transaction.subCategory === 'הכנסה חייבת במע"מ'
-    );
-
-    const noneVatableIncomeTransactions = businessIncomeTransactions.filter(transaction =>
-      transaction.category === "הכנסה מעסק" && transaction.subCategory === 'הכנסה פטורה ממע"מ'
-    );
-
-    // Calculate the total vatable income
-    let vatableIncome = 0;
-    for (const transaction of vatableIncomeTransactions) {
-      vatableIncome += Number(transaction.sum);
-    }
-    // Calculate net income (excluding VAT)
-    vatableIncome = Math.round(vatableIncome / (1 + vatRate));
-
-    // Calculate the total non-vatable income
-    let noneVatableIncome = 0;
-    for (const transaction of noneVatableIncomeTransactions) {
-      noneVatableIncome += Number(transaction.sum);
-    }
-
-    console.log("vatableIncome is ", vatableIncome);
-    console.log("noneVatableIncome is ", noneVatableIncome);
-
-
-    return { vatableIncome, noneVatableIncome };
-  }
-
-
-
   async getTransactionToConfirmAndAddToExpenses(
     userId: string,
     businessNumber: string,
@@ -849,6 +358,7 @@ export class TransactionsService {
       // slim.confirmed IS NULL  → no slim row yet → treat as unconfirmed
       // slim.confirmed = false  → explicitly not yet confirmed
       .andWhere('(s.confirmed IS NULL OR s.confirmed = false)')
+      .andWhere('(s.id IS NULL OR (s.isRejected = false AND s.reviewDisposition IS NULL))')
       .andWhere('NOT (' + cashflowExcludedSql('c') + ')');
 
     if (periodLabels.length > 0) {
@@ -912,60 +422,6 @@ export class TransactionsService {
   }
 
 
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: reads unclassified rows from the legacy transactions table. Not used by the current classify flow (which uses TransactionProcessingService.getTransactionsToClassify against full_transactions_cache). Remove when legacy table is dropped.
-  async getTransactionToClassify(
-    userId: string,
-    startDate?: Date,
-    endDate?: Date,
-    businessNumber?: string
-  ): Promise<Transactions[]> {
-
-    const where: FindOptionsWhere<Transactions> = {
-      userId,
-      category: null
-    };
-
-    if (startDate && endDate) {
-      where.billDate = Between(startDate, endDate);
-    } else if (startDate) {
-      where.billDate = MoreThanOrEqual(startDate);
-    } else if (endDate) {
-      where.billDate = LessThanOrEqual(endDate);
-    }
-
-    if (businessNumber) {
-      where.businessNumber = businessNumber;
-    }
-
-    const transactions = await this.transactionsRepo.find({ where });
-
-    return transactions;
-  }
-
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: reads recognised income rows from the legacy transactions table for the confirm-to-expenses report. Replace with a full_transactions_cache read, then remove.
-  async getIncomesToBuildReport(
-    userId: string,
-    startDate: Date,
-    endDate: Date,
-  ): Promise<Transactions[]> {
-
-    const incomes = await this.transactionsRepo.find({
-      where: [
-        {
-          userId,
-          billDate: Between(startDate, endDate),
-          isRecognized: true,
-          sum: MoreThan(0)
-        },
-      ]
-    });
-
-    return incomes;
-
-  }
-
-
   async saveTransactionsToExpenses(
     transactionData: { id: number, file?: string | null }[],
     userId: string,
@@ -1000,6 +456,9 @@ export class TransactionsService {
       ? await this.slimRepo.find({ where: { userId, externalTransactionId: In(externalIds) } })
       : [];
     const slimByExternalId = new Map(slimRows.map((s) => [s.externalTransactionId, s]));
+    if (slimRows.some(s => s.isRejected || s.reviewDisposition)) {
+      throw new BadRequestException('לא ניתן לאשר תנועה שנדחתה או סווגה לטיפול אחר; יש לשנות את מצב הטיפול תחילה');
+    }
 
     // ── Build and save Expense entities ───────────────────────────────────────
     const expenses: Expense[] = [];
@@ -1096,17 +555,6 @@ export class TransactionsService {
       expenses.push(expense);
     }
 
-    if (expenses.length > 0) {
-      const savedExpenses = await this.expenseRepo.save(expenses);
-      // Post a journal entry for each newly-created expense via the SAME shared
-      // path used by manual entry and OCR documents (createExpenseJournalEntry),
-      // so a bank-transaction expense produces an identical journal entry.
-      // Best-effort per expense — the helper swallows its own failures.
-      for (const saved of savedExpenses) {
-        await this.expenseService.createExpenseJournalEntry(saved);
-      }
-    }
-
     // ── Mark confirmed in slim_transactions ───────────────────────────────────
     // Period is already on the slim row (stamped at classification). Confirm
     // only flips `confirmed = true`. Rows without billId are skipped — a
@@ -1137,23 +585,38 @@ export class TransactionsService {
         };
       });
 
-    if (slimUpserts.length > 0) {
-      await this.slimRepo
-        .createQueryBuilder()
-        .insert()
-        .into(SlimTransaction)
-        .values(slimUpserts as SlimTransaction[])
-        .orUpdate(['confirmed'], ['userId', 'externalTransactionId'])
-        .updateEntity(false)
-        .execute();
-    }
+    // Serialize confirmation with rejection; a stale browser must not approve
+    // a transaction after another request rejected it.
+    const savedExpenses = await this.slimRepo.manager.transaction(async manager => {
+      const currentRows = externalIds.length ? await manager.getRepository(SlimTransaction).find({
+        where: { userId, externalTransactionId: In(externalIds) },
+        lock: { mode: 'pessimistic_write' },
+      }) : [];
+      if (currentRows.some(row => row.isRejected || row.reviewDisposition || row.isLocked)) {
+        throw new BadRequestException('לא ניתן לאשר תנועה שנדחתה, סווגה לטיפול אחר או ננעלה');
+      }
+      const saved = expenses.length ? await manager.getRepository(Expense).save(expenses) : [];
+      if (slimUpserts.length > 0) {
+        await manager.getRepository(SlimTransaction)
+          .createQueryBuilder()
+          .insert()
+          .into(SlimTransaction)
+          .values(slimUpserts as SlimTransaction[])
+          .orUpdate(['confirmed'], ['userId', 'externalTransactionId'])
+          .updateEntity(false)
+          .execute();
+      }
 
-    // Mirror `confirmed = true` onto the cache so the תזרים column renderer
-    // can show the green V immediately.
-    await this.cacheRepo.update(
-      { id: In(cacheRows.map((r) => r.id)), userId },
-      { confirmed: true },
-    );
+      // Mirror confirmation onto the financial read model atomically.
+      await manager.getRepository(FullTransactionCache).update(
+        { id: In(cacheRows.map((r) => r.id)), userId },
+        { confirmed: true },
+      );
+      return saved;
+    });
+    for (const saved of savedExpenses) {
+      await this.expenseService.createExpenseJournalEntry(saved);
+    }
 
     const message = `Successfully converted ${expenses.length} transactions to expenses. ${skippedTransactions} transactions were skipped because they already exist as expenses.`;
     return { message };

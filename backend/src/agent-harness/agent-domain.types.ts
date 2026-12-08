@@ -508,6 +508,9 @@ export interface ReportReadinessResult {
 
 /** The domain one agent request may use, bound to its verified user. */
 export interface AgentDomain {
+  estimateOpenAiMedia?: (body: { model?: string; input?: unknown; messages?: unknown }) => Promise<{inputTokens:number;images:number}>;
+  recordAiCost?: (call: import("../ai-costs/ai-costs.contract").AiCostCall) => Promise<void>;
+
   createClient?: (input: any) => Promise<any>;
   updateClient?: (input: any) => Promise<any>;
   prepareDocumentDraft?: (input: any) => Promise<any>;

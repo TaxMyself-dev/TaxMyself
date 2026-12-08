@@ -11,6 +11,10 @@ export class Bill {
   @Column()
   billName: string;
 
+  /** Explicit owner-provided context; names never imply business/private purpose. */
+  @Column({ type: 'varchar', length: 16, default: 'unknown' })
+  usageType: 'business' | 'home' | 'mixed' | 'unknown';
+
   @Column()
   userId: string;
 

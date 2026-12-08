@@ -1,3 +1,4 @@
+import { required, positive, modelId } from '../ai-quota/ai-config';
 import { buildGmailExtractionPrompt } from './gmail-document-policy';
 import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
 import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
@@ -5,7 +6,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { EmailAiDecision, parseEmailAiOutcome } from './email-ai-outcome';
 import { AnalysisUsage } from '../document-ai/document-ai.types';
 
-const MODEL = 'claude-sonnet-4-6';
+
 
 /**
  * The static extraction prompt — combined SYSTEM_PROMPT + extraction template.
@@ -93,8 +94,11 @@ For each invoice extract:
 - allocation_number (string): Israeli tax authority allocation number (מספר הקצאה / Confirmation Number). Required on tax invoices over the threshold; null if not present.
 - amount (number): total amount including VAT — in the document's own currency,
                    NOT pre-converted to ILS
-- vat (number): VAT amount in the same currency as the amount field
-- amount_before_vat (number): amount before VAT, same currency as above
+- vat (number): ACTUAL VAT printed on the document, in the same currency as amount. Never calculate VAT from the full gross: a document can contain taxable and exempt amounts. Return null if unknown; zero only when explicitly VAT-free.
+- amount_before_vat (number): total excluding VAT INCLUDING exempt amounts: amount minus vat, same currency.
+- vat_taxable_base (number): taxable portion BEFORE VAT, in document currency.
+- vat_exempt_amount (number): explicitly VAT-exempt portion, in document currency.
+    Return BOTH breakdown fields only when the document unambiguously supports the split; otherwise both null. Do not treat zero-rated or unidentified amounts as exempt. When both are known, vat_taxable_base + vat_exempt_amount + vat must equal amount. Do not infer the split by dividing vat by a presumed rate.
 - currency (string): ISO-4217 code of the currency the amounts are printed in.
     Look for, in order of priority:
       * Explicit ISO code printed near the amount ("ILS", "USD", "EUR")
@@ -199,6 +203,8 @@ export interface ExtractedFields {
    *  NOT pre-converted to ILS by the model; the approve flow does that. */
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   /** ISO-4217 currency code (uppercase) of `amount` / `vat` / `amount_before_vat`.
    *  Defaults to "ILS" when the model couldn't find any explicit indicator. */
@@ -249,13 +255,17 @@ export class DocumentProcessorService {
     mimeType: string,
     catalog: CatalogEntry[] = [],
     emailIntakeReview = false,
-    options?: {model:string;onUsage?:(usage:AnalysisUsage)=>void;onHeaders?:(headers:{get(name:string):string|null})=>void;bounded?:boolean;signal?:AbortSignal},
+    options?: {model:string;maxOutputTokens?:number;onUsage?:(usage:AnalysisUsage)=>void;onHeaders?:(headers:{get(name:string):string|null})=>void;bounded?:boolean;signal?:AbortSignal},
   ): Promise<ProcessOutcome> {
     if (mimeType === 'application/pdf') {
       if (!this.pdfInspection) throw new Error('PDF validation service unavailable');
       const result = await this.pdfInspection.inspect(fileBuffer);
       if (result.kind !== 'readable') throw new BadRequestException({ code: result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : result.kind === 'limit' ? 'PDF_VALIDATION_LIMIT' : 'INVALID_PDF', message: 'PDF cannot be sent for processing' });
     }
+    const model = modelId(options?.model ?? required('DOCUMENT_AI_ANTHROPIC_MODEL'), 'DOCUMENT_AI_ANTHROPIC_MODEL');
+    const maxOutputTokens = options?.maxOutputTokens ?? positive('DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
+    if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
+      throw new Error('AI_CONFIG_POSITIVE_INTEGER: DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
     const client = this.getClient();
     const base64 = fileBuffer.toString('base64');
     const catalogBlock = buildCatalogBlock(catalog);
@@ -271,14 +281,14 @@ export class DocumentProcessorService {
             source: { type: 'base64' as const, media_type: mimeType as any, data: base64 },
           };
 
-    this.logger.log(`Calling document AI (${options?.model || MODEL}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
+    this.logger.log(`Calling document AI (${model}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
 
     const request = client.messages.create({
-      model: options?.model || MODEL,
+      model: model,
       // Bumped from 1024 — multi-invoice statements (e.g. monthly fuel with
       // 12+ rows) can exceed 1024 tokens of structured JSON and get truncated,
       // which leaves the closing ``` missing and the JSON unparseable.
-      max_tokens: 8192,
+      max_tokens: maxOutputTokens,
       // Two system blocks:
       //   [0] Static extraction prompt — bytes never change. By itself ~700-900
       //       tokens (below Sonnet 4.6's 2048-token cache minimum), so no
@@ -312,7 +322,7 @@ export class DocumentProcessorService {
     if(options?.onUsage&&response.usage&&Number.isFinite(response.usage.input_tokens)&&Number.isFinite(response.usage.output_tokens)&&response.usage.input_tokens>=0&&response.usage.output_tokens>=0){
       const usage:any=response.usage;
       const count=(value:any)=>Number.isSafeInteger(value)&&value>=0?value:0;
-      options.onUsage({input:count(usage.input_tokens),output:count(usage.output_tokens),cacheRead:count(usage.cache_read_input_tokens),cacheWrite:count(usage.cache_creation_input_tokens)});
+      options.onUsage({input:count(usage.input_tokens),output:count(usage.output_tokens),cacheRead:count(usage.cache_read_input_tokens),cacheWrite:count(usage.cache_creation_input_tokens),...(usage.cache_creation?.ephemeral_1h_input_tokens?{cacheWrite1h:count(usage.cache_creation.ephemeral_1h_input_tokens)}:{})});
     }
 
     // Cache telemetry — surfaces whether the rewrite is actually paying off.

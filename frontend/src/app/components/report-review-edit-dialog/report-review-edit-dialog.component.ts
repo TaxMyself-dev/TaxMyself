@@ -1,7 +1,8 @@
-import { Component, EventEmitter, inject, Input, Output } from '@angular/core';
+import { vatBreakdownError } from '../../services/expense-vat-breakdown';
+import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+import { DocumentFilePreviewComponent } from '../document-file-preview/document-file-preview.component';
 import { DialogModule } from 'primeng/dialog';
 
 import { ButtonComponent } from '../button/button.component';
@@ -14,6 +15,9 @@ import { ButtonColor, ButtonSize } from '../button/button.enum';
  * entry points (e.g. components/mannual-expense) later.
  */
 export interface ExpenseEditFieldValues {
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;
   category: string;
   subCategory: string;
   subCategoryId: number | null;
@@ -53,12 +57,11 @@ export interface ExpenseEditCardOption {
 @Component({
   selector: 'app-report-review-edit-dialog',
   standalone: true,
-  imports: [CommonModule, FormsModule, DialogModule, ButtonComponent],
+  imports: [CommonModule, FormsModule, DialogModule, ButtonComponent, DocumentFilePreviewComponent],
   templateUrl: './report-review-edit-dialog.component.html',
   styleUrls: ['./report-review-edit-dialog.component.scss'],
 })
 export class ReportReviewEditDialogComponent {
-  private sanitizer = inject(DomSanitizer);
 
   readonly ButtonColor = ButtonColor;
   readonly ButtonSize = ButtonSize;
@@ -66,28 +69,9 @@ export class ReportReviewEditDialogComponent {
   @Input() visible = false;
   /** Two-column (with document preview) vs single full-width column. */
   @Input() hasDocument = false;
-  private currentDriveFileId: string | null = null;
-  previewUrl: SafeResourceUrl | null = null;
-
-  /**
-   * Cache the trusted URL until the actual Drive file changes. Calling a
-   * sanitizer method directly from the template creates a new SafeValue on
-   * every change-detection pass; Angular then writes iframe.src again and
-   * Google Drive reloads the PDF in a loop.
-   */
-  @Input()
-  set driveFileId(value: string | null) {
-    if (value === this.currentDriveFileId) return;
-    this.currentDriveFileId = value;
-    this.previewUrl = value
-      ? this.sanitizer.bypassSecurityTrustResourceUrl(
-          `https://drive.google.com/file/d/${value}/preview`,
-        )
-      : null;
-  }
-  get driveFileId(): string | null {
-    return this.currentDriveFileId;
-  }
+  @Input() showVatFields = true;
+  @Input() documentId: number | null = null;
+  @Input() businessNumber = '';
   @Input() driveFileName = '';
   @Input() titleLabel = '';
   @Input() routingNote: string | null = null;
@@ -111,10 +95,9 @@ export class ReportReviewEditDialogComponent {
   @Input() currencyEditable = true;
 
   readonly currencyOptions = [
-    { value: 'ILS', label: 'שקל ₪' },
-    { value: 'USD', label: 'דולר $' },
-    { value: 'EUR', label: 'יורו €' },
-    { value: 'GBP', label: 'פאונד £' },
+    { value: 'ILS', label: '₪' },
+    { value: 'USD', label: '$' },
+    { value: 'EUR', label: '€' },
   ];
 
   @Output() visibleChange = new EventEmitter<boolean>();
@@ -128,6 +111,11 @@ export class ReportReviewEditDialogComponent {
    *  (vatPercent, taxPercent, date, amount, supplierId, supplier,
    *  allocationNumber, documentType). */
   @Output() fieldsChange = new EventEmitter<Partial<ExpenseEditFieldValues>>();
+
+  get vatError(): string | null {
+    return this.fields && this.hasDocument && this.showVatFields
+      ? vatBreakdownError(this.fields.amount, this.fields) : null;
+  }
 
   onPeriodPicked(value: string): void {
     const opt = this.periodOptions.find(o => o.value === value);

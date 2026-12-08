@@ -25,6 +25,11 @@ interface PairingCandidate {
   supplierId: string | null;
   invoiceNumber: string | null;
   amount: string | null;
+  vat: string | null;
+  amountBeforeVat: string | null;
+  vatTaxableBase: string | null;
+  vatExemptAmount: string | null;
+  currency: string | null;
   date: string | null;
   status: ExtractedDocStatus;
   pairedWithDocumentId: number | null;
@@ -124,6 +129,11 @@ export class DocumentPairingService {
         { id: receipt.id },
         {
           documentType: ExtractedDocumentType.INVOICE_RECEIPT_PAIR,
+          ...(invoice.vat != null && (invoice.currency ?? 'ILS') === (receipt.currency ?? 'ILS')
+            && invoice.amount != null && receipt.amount != null
+            && Math.abs(Number(invoice.amount) - Number(receipt.amount)) <= 0.01
+            ? { vat: invoice.vat, amountBeforeVat: invoice.amountBeforeVat,
+                vatTaxableBase: invoice.vatTaxableBase, vatExemptAmount: invoice.vatExemptAmount } : {}),
           pairedWithDocumentId: invoice.id,
         },
       );
@@ -206,6 +216,9 @@ export class DocumentPairingService {
         'd.supplierId AS supplierId',
         'd.invoiceNumber AS invoiceNumber',
         'd.amount AS amount',
+        'd.vat AS vat', 'd.amountBeforeVat AS amountBeforeVat',
+        'd.vatTaxableBase AS vatTaxableBase', 'd.vatExemptAmount AS vatExemptAmount',
+        'd.currency AS currency',
         'd.date AS date',
         'd.status AS status',
         'd.pairedWithDocumentId AS pairedWithDocumentId',

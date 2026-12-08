@@ -1,4 +1,25 @@
 ## Purpose
+
+The shared document worker can also select provider `openai`, implemented by
+`OpenAiDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
+providers use existing scoped preparation and purpose-specific completion.
+Prompt editing and activation are documented in backend/agent/GUIDE.md.
+
+Inbound mixed-VAT extraction keeps actual `vat`, plus nullable `vatTaxableBase`
+and `vatExemptAmount` in document currency. `amountBeforeVat` includes exempt
+amounts. Never infer exempt/zero-rated splits from a presumed VAT rate. Invalid
+breakdowns surface as review issues and cannot be approved. Equal-total,
+same-currency invoice/receipt pairing carries the invoice's VAT evidence to the
+composite receipt; existing pairs with missing VAT read it from the linked invoice.
+Review edits and approval preserve the reviewed values; approved expense copies
+are normalized to ILS independently. No change to issued-document VAT logic.
+
+Annual filing and deferred archive classification persist corresponding slim
+`reviewDisposition` and origin document ID before clearing bank/document links.
+They do not change catalog-derived isRecognized. Reclassifying that document
+from the archive updates/releases its payment using the retained origin ID;
+automatic recognition refresh cannot return it to review. Annual filing remains
+an archive classification, without integration into the future annual module.
 System subscription refunds use createBillingSystemCredit: one credit invoice
 per refund attempt via existing UNIQUE documents.billing_attempt_id. It links
 the original company TAX_INVOICE_RECEIPT and freezes its recipient/VAT rate;
@@ -23,7 +44,9 @@ parent early.
 - `pdf/document-pdf-renderer.service.ts` renders escaped, RTL HTML with bundled Simpler TrueType fonts via Chromium. Both local and standalone rendering must use the converted `.ttf` assets and `font/ttf` CSS, including the footer. The original CFF/OTF assets produced Type3 fonts that failed in Mi Reader after FillFaster signing; the converted assets produce embedded Type0/CIDFontType2 fonts. Do not switch PDF rendering back to the frontend OTF assets. Layout follows the approved spacious mockup: logo left, issuer right, recipient/date band, centered title/underline, framed tables and centered footer. Scripts and non-data requests are blocked; concurrency, row count and HTML size are bounded.
 - Local development and the standalone PDF service reuse one Chromium process with a fresh BrowserContext per render; contexts close on success/error. Disconnected browsers relaunch on the next request, without retrying a failed issuance. Service failures/timeouts retire the process; failed local context cleanup also retires it. Browser cleanup is bounded and module destruction/service shutdown closes the cached browser. Recycle after 100 renders (local recycling waits until no other render is active). Existing concurrency limits remain unchanged. HTML waits for load followed by explicit font readiness and image decoding; failed assets prevent printing. The standalone deadline and bounded cleanup still apply.
 - Development-only `pdf/pdf-diagnostics.ts` correlates full create/preview HTTP requests via AsyncLocalStorage and `X-Pdf-Diagnostic-Id`. It records DTO prep, sequential creation stages, original/copy rendering/signing and transport spans, linking HTTP render IDs to service logs. Optional `PDF_DIAGNOSTICS_FILE` captures sanitized JSONL only in development. Parent and nested spans overlap; do not sum both. Never include document/user data or credentials in diagnostic events. Signing failures expose only a development-only HTTP status/allowlisted network code or invalid-envelope category; response bodies and tokens remain hidden. Failed creation timing separates the interrupted stage from rollback/release.
-- Manual `createDoc` prepares one request-scoped PDF model/logo for original and copy. It renders the original, overlaps original signing with copy rendering, then signs the copy (signing calls remain sequential). Both signed PDFs are uploaded concurrently; wait for both upload outcomes and attempt cleanup of successful siblings before propagating failure/rolling back. DB numbering/journal/commit, preview signing policy and existing issued files are unchanged. Pending-allocation finalization and system billing retain their existing orchestration; the local/shared renderer readiness change applies to all render callers.
+- Manual `createDoc` and allocation finalization share one request-scoped PDF model/logo, sequential rendering with original-sign/copy-render overlap, and concurrent signed-PDF uploads. Each upload starts immediately after its own signature, while the other PDF can still render/sign. Both full chains settle and successful siblings are cleaned before failure propagates. Creation reports one PREPARE_RENDER_SIGN_UPLOAD_PAIR wall-clock phase; do not add overlapping nested spans. Following provider confirmation on 2026-11-25, signing overlaps two calls per pair by default, including the same template; `PDF_PARALLEL_SIGNING=false` restores sequential signing. Numeric account/rate limits remain unspecified; no account-wide limit was inferred. In-flight work settles before rollback; no signing retries or unsigned fallback.
+- Recipient email reuses the signed original buffer. `DOCUMENT_EMAIL_QUEUE_ENABLED=true` atomically inserts an outbox row in the creation transaction, then dispatches only after commit; the flag stays off until the prepared SQL is separately applied. No ORM entity/synchronize path creates the table. Background delivery has bounded safe retries and explicit UNKNOWN states for ambiguous sends. Cloud Run supports authenticated tasks mode with an enqueue-only recovery Scheduler, or the existing legacy OIDC-guarded scheduler sender. Pending-allocation creation and system billing email policies remain unchanged. See `../../../docs/features/document-generation-speed.md` for activation, leases, failure handling and unexecuted integration gates.
+- Identity-image downloads cache validated immutable UUID paths (32 MiB/128 entries, ten-minute TTL), deduplicate concurrent downloads and return independent buffers. Current identity lookup still governs replacement/removal; authorization occurs before controller reads. No cross-request issuer/PDF model cache is introduced. PDF preparation selects a separately keyed 640px centered-cover variant (PNG for alpha/efficient artwork; quality-92 4:4:4 JPEG for opaque images when at least 20% smaller) for the existing 38mm circular logo; original downloads/uploads stay unchanged. Both variants share the same cache bounds. See `../../../docs/features/pdf-logo-rendering-2026-11-25.md` for measurements/quality checks.
 - Numeric/date columns and headings remain on one line. Automatic table layout allocates numeric columns their intrinsic width, including grouped digits and cents; descriptions/payment details may wrap. Summary labels and amounts do not wrap or shrink; the summary block can expand rightward. Browser layout checks cover large and negative amounts without changing the strings or accounting calculations.
 - `PDF_SERVICE_URL` routes previews and issuance rendering to the private standalone `pdf-service` over synchronous IAM-authenticated HTTP. Cloud Run fails closed if it is missing; never fall back to launching a browser in the backend after a remote failure. Local development without it retains the installed-browser renderer. The backend Dockerfile/Node 18 environment is unchanged. See `pdf-service/README.md` for setup, verification and future queue boundaries.
 - Previews are unsigned; issuance always calls FillFaster in the backend. Never return an unsigned PDF on signing failure. `FILLFASTER_API_TOKEN` remains backend-only. Signing uses the verified clean template `3IfhJjgmAp`, fixed in code. Signing envelope presence is checked in code; certificate trust is separate.
@@ -110,25 +133,27 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   the periodic sweep is the recovery path and detects files dropped directly
   into Drive. No separate processing lifecycle is exposed in the archive:
   successful OCR rows enter as `PENDING_REVIEW`.
-- The archive also projects unrepresented files still present in the Drive
-  inbox as the existing `PENDING`/"waiting for approval" state. These rows
-  are previewable but not approvable until OCR persists the corresponding
-  `ExtractedDocument`; no additional user-facing processing status exists.
-- Byte-identical live duplicates are recorded as `REJECTED` without another OCR
-  pass and persist the user-facing rejection reason `קובץ כפול`; the diagnostic
-  `rawResponse` retains the original Drive file id. Archive projection also
-  recognizes that diagnostic on older duplicate rows whose persisted reason is
-  null, so existing records display the same reason without a data rewrite.
+- Archive rows are published after automatic work terminates; unprocessed Drive
+  inbox files and PROCESSING claims are not projected. Email origin runs must finish
+  both pull and analysis before their rows appear. Retained analysis failures and
+  limits support owner-only preparation of existing manual review/approval. No
+  accounting writes occur when preparing review.
+- Byte-identical duplicates retain their existing audit records but produce no
+  extra archive row, including legacy duplicate diagnostics. Definitive negative
+  email results retain the existing automatic deletion/visibility policy.
 - `POST /documents/me/ocr-file` — stateless OCR of a single uploaded file on demand for form prefill; it is not a Drive-backed archive item and is outside the durable at-most-once claim boundary.
 - `GET /documents/me/catalog`, `GET /documents/me/review` — build the review UI's list of extracted/matched documents.
+- `GET /documents/me/extracted/:documentId/file` — read-only private file proxy.
+  Resolves the effective owner, verifies business ownership, and selects only a
+  nondeleted extracted document in that owner/business scope before downloading
+  via system Drive credentials. Returns non-cacheable bytes for review/edit
+  previews without requiring the browser's Google account to have Drive access.
 - `POST /documents/me/archive/:documentId` — archive a reviewed `ExtractedDocument`.
 - `GET /documents/me/archived`, `DELETE /documents/me/archived/:documentId`, `PATCH /documents/me/archived/:documentId/restore` — unified archive list plus file-scoped soft delete/restore. The list preserves distinct user-facing states for approved expenses, annual filings, archived/rejected/error rows and exposes `canResolve` only for visible `PENDING_REVIEW` documents. Delete sets `deletedAt` without changing lifecycle status or removing the Drive file/accounting links; operational review, pairing and matching queries exclude deleted rows.
 
 - The unified archive also includes manual/open-banking `Expense` rows and
   unmatched recognized `SlimTransaction` rows awaiting approval. Pending
-  transaction rows use the durable slim display snapshot rather than the
-  nightly-cleared full transaction cache; matched transactions remain
-  represented by their document to avoid duplicate archive entries.
+  transaction rows join slim with the temporary financial cache by owner and external transaction ID. Missing-cache and explicitly rejected transactions are omitted.
   Transient `canResolve`/`canManageExpenses` capabilities are true only for an
   unrepresented owner, an admin, or an agent holding `EXPENSES_APPROVE`;
   represented owners and read-only delegates receive no accounting actions.
@@ -142,7 +167,7 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   email paths are unchanged. Missing periods retain the single-line fallback.
 - bookkeeping (`JournalEntry`/`JournalLine`/`BookingAccount` — renamed from `DefaultBookingAccount`, Phase 1.2 of the categories redesign — `BookkeepingService` — journal entries posted for issued documents; `CatalogService.getMergedExpenseCatalog` — the OCR extraction catalog, since 2026-07-12)
 - expenses (`Expense`, `Supplier` — OCR'd documents become expenses)
-- transactions (`SlimTransaction` — matching extracted documents to bank transactions; legacy `Transactions` registered only for `SharedService`)
+- transactions (`SlimTransaction` — matching extracted documents to bank transactions)
 - business (`Business`, `BusinessService` — per-business folders and settings)
 - users (`UsersModule`, `User` entity)
 - billing (`BillingModule` — subscription/module gating)
@@ -192,6 +217,34 @@ draft snapshots take precedence. Before issuance, new/changed/cleared defaults
 require an explicit permanent vs document-only vs return-to-edit choice.
 Preview does not save defaults. Existing issued snapshots are unchanged.
 See docs/features/business-bank-defaults.md from repository root.
+
+## Entry-screen PDF preload
+
+`POST /documents/preload-pdf` checks subscription/auth and current business
+ownership before concurrently preloading its private logo and probing PDF
+readiness. Best-effort failures do not prevent issuance. Standalone uses validated
+URL/service IAM `/healthz` (startup already renders synthetically before ready);
+local mode warms via unsigned synthetic render. Renderer probes coalesce with a
+60-second success cooldown. No signing, numbering, journal or DB write occurs.
+See ../../../docs/features/pdf-entry-logo-2026-11-26.md for before/after evidence.
+
+## Recipient email Cloud Tasks
+
+`DOCUMENT_EMAIL_QUEUE_RUNNER=tasks` keeps document_email_outbox transactional and
+awaits only bounded (500ms) id-only task creation after commit; failure cannot roll
+back a committed document. Worker claims are ID-scoped, due-date/attempt/lease
+fenced. UNKNOWN and terminal work never automatically send again. Retry policy
+is unchanged. Scheduler /repair (and /round in tasks mode) only republishes due
+DB work, with new repair generations and oldest-updated fairness markers; it
+does not send mail. Local cron and legacy scheduler/off modes remain supported.
+Task and recovery routes use separate exact OIDC configuration, independent of
+billing/AI identities. Shared Google transport changes no billing policy. No new
+schema. See ../../../docs/features/document-email-cloud-tasks.md for full env,
+IAM/OIDC, queue rates, recovery, rolling cutover/rollback and test limitations.
+
+Retry/recovery enqueue keeps a separate 3-second budget, outside issuance.
+
+Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.
 
 ## Chat draft adapter
 DocumentDraftsService create/update accept an optional EntityManager to participate atomically in an agent operation receipt transaction. Source AGENT is trusted server metadata. All existing ownership/version/issuance-consumption guards remain. The adapter cannot issue or send. See docs/features/agent-document-drafts.md.

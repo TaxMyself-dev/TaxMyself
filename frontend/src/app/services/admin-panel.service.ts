@@ -16,6 +16,14 @@ export class AdminPanelService {
     this.token = localStorage.getItem('token');
   }
 
+  getEmailAccounts(firebaseId: string): Observable<AdminEmailAccounts> {
+    return this.http.get<AdminEmailAccounts>(`${environment.apiUrl}integrations/admin/users/${encodeURIComponent(firebaseId)}/email-accounts`);
+  }
+
+  importEmailHistory(firebaseId: string, integrationId: number, fromDate: string, toDate: string): Observable<{ started: boolean }> {
+    return this.http.post<{ started: boolean }>(`${environment.apiUrl}integrations/admin/users/${encodeURIComponent(firebaseId)}/email-import`, { integrationId, fromDate, toDate });
+  }
+
   getAllUsers(): Observable<any> {
     const url = `${environment.apiUrl}auth/all-users`;
     return this.http.get<any>(url);
@@ -430,3 +438,9 @@ export interface ExtractedDocRow {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface AdminEmailAccount {
+  id: number; accountEmail: string | null; provider: string;
+  connected: boolean; lastSyncStatus: string | null;
+}
+export interface AdminEmailAccounts { maxToDate: string; accounts: AdminEmailAccount[]; }

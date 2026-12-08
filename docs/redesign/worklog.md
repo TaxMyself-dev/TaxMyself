@@ -2745,3 +2745,41 @@ details in docs/tasks/active/outlook-email.md). Existing DEV schema remains; no
 production/schema/accounting data operations, deployment or push. User explicitly
 authorized local main merge and deletion of the unrelated local timing log. Final
 main/cleanup status is recorded in that task file.
+
+### Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.
+
+### Supplier recognition correction and demo delivery — 2026-11-29
+
+Elazar explicitly authorized main integration and push of the approved SYSTEM
+business/suppliers mapping correction (60000 to existing recognized 60010),
+realistic review-demo PDFs and unclassified cache-only demo payments. Combined
+with current origin/main b2ce662a without conflicts. Four focused Jest suites
+passed (33 tests); Nest build passed. Main effective local ports verified as
+4200/3000 with API http://localhost:3000/. Topic documentation and standalone
+guarded repair SQL are included; historical journals, account law and custom
+catalog mappings remain unchanged. Earlier authorized DEV repair affected one
+SYSTEM mapping; this integration performed no database or production operations.
+Diagram files and main outputs/ remain excluded. Full evidence is recorded in
+docs/tasks/active/recognized-suppliers-catalog.md and realistic-expense-review-demo.md.
+
+### Category/card admin UI source delivery — 2026-11-29
+
+Elazar approved main integration and push with minimum checks. Five commits
+through 6e80ed4d add RTL header alignment, separate tax/depreciation columns,
+black dialog actions and read-only selected-card details with label/value rows.
+Combined with current local/remote main def9c1cc without conflicts; the changed
+component files remain byte-identical to the previously tested feature tip.
+Six focused frontend tests and one production build passed (022171d69787d427).
+Prior desktop/mobile layout evidence was reused. Main startup verified as
+4200/3000 with http://localhost:3000/ and no main overrides. No backend, schema,
+data, accounting-law or production changes. Existing untracked output artifacts
+are preserved. Delivery verification: docs/tasks/active/category-ui-main-integration.md.

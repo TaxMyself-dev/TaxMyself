@@ -6,7 +6,7 @@ import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { devAgentDocumentDraft, devAgentApprovalView } from './dev-agent-chat-parts';
 import { CommonModule } from '@angular/common';
 import { classificationCard, classificationApprovalDecision, ClassificationCard } from './classification-card';
-import { Component, ElementRef, OnDestroy, OnInit, ViewChild, inject, signal } from '@angular/core';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, Input, Output, EventEmitter, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AngularFireAuth } from '@angular/fire/compat/auth';
@@ -87,6 +87,10 @@ const examplePrompts = [
   styleUrls: ['./dev-agent.page.scss'],
 })
 export class DevAgentPage implements OnInit, OnDestroy {
+  @Input() onboardingBusiness: string | null = null;
+  @Input() onboardingOpening = '';
+  @Output() turnCompleted = new EventEmitter<{isError: boolean; isAbort: boolean; isDisconnect: boolean; text: string}>();
+
   private readonly afAuth = inject(AngularFireAuth);
   private readonly clientPanelService = inject(ClientPanelService);
 
@@ -159,6 +163,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.voiceContextSubscription = this.clientPanelService.selectedClientId$.subscribe(() => this.voice.cancel());
     this.voiceAuthSubscription = this.afAuth.authState.subscribe(() => this.voice.cancel());
     await this.startSession();
+    if (this.onboardingBusiness) return;
     const id=this.query.get('classificationNotice');
     if(id && uuidPattern.test(id) && this.automation.context()) {
       try {
@@ -200,9 +205,10 @@ export class DevAgentPage implements OnInit, OnDestroy {
       }
       this.recordStartup('session', started);
       this.context.set({ agentUserId: body.userId, ...live });
-      void this.refreshConversations();
-
-      const stored = this.query.get('chat');
+      if (!this.onboardingBusiness) void this.refreshConversations();
+      const stored = this.onboardingBusiness
+        ? localStorage.getItem(this.onboardingStorageKey(body.userId))
+        : this.query.get('chat');
 
       if (stored && uuidPattern.test(stored)) {
         await this.openChat(stored);
@@ -284,6 +290,19 @@ export class DevAgentPage implements OnInit, OnDestroy {
         this.loading.set(null);
         return;
       }
+      const markers = messages.flatMap(message => message.parts.flatMap(part => {
+        const record = part as unknown as {type:string;data?:{businessNumber?:unknown}};
+        return record.type === 'data-onboardingContext' && typeof record.data?.businessNumber === 'string' ? [record.data.businessNumber] : [];
+      }));
+      const bound = markers[0];
+      if (markers.some(business => business !== bound)) throw new Error('Conflicting stored interface');
+      if (!this.onboardingBusiness && bound) {
+        localStorage.setItem(this.onboardingStorageKey(context.agentUserId, bound), conversationId);
+        this.loading.set(null);
+        void this.router.navigate(['/agent/onboarding'], {queryParams: {businessNumber:bound}});
+        return;
+      }
+      if (this.onboardingBusiness && messages.length && bound !== this.onboardingBusiness) throw new Error('Wrong stored interface');
       this.recordStartup('history', started);
       const chat = this.startChat(context, conversationId, messages);
       void chat.resumeStream();
@@ -327,6 +346,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.followUpsPending = false;
 
     const auth = fixedContextAuth(this.auth, context);
+    const generation = this.loadGeneration;
     const chat = createDevAgentChat({
       apiUrl: this.apiUrl,
       conversationId,
@@ -334,31 +354,54 @@ export class DevAgentPage implements OnInit, OnDestroy {
       locale: this.locale(),
       auth,
       messages,
+      ...(this.onboardingBusiness && {onboarding: {businessNumber: this.onboardingBusiness}}),
       pendingAnswers: this.pendingAnswers,
       onData: (part) => {
         if (part.type === 'data-followUpsPending') {
           this.followUpsPending = true;
         }
       },
-      onFinish: () => {
+      onFinish: (outcome) => {
+        if (generation !== this.loadGeneration || this.chat() !== chat || this.context() !== context || this.contextChanged) return;
+        this.turnCompleted.emit({...outcome, text: this.latestAssistantText(chat)});
         this.scrollDown();
         void this.loadFollowUps(chat, auth);
-        void this.refreshConversations();
+        if (!this.onboardingBusiness) void this.refreshConversations();
       },
-      onError: () => this.scrollDown(),
+      onError: () => {
+        if (this.chat() === chat) this.turnCompleted.emit({isError: true, isAbort: false, isDisconnect: false, text: ''});
+        this.scrollDown();
+      },
     });
 
     this.chat.set(chat);
     this.loading.set(null);
     // The conversation in the URL, so a reload reopens it.
-    void this.router.navigate([], {
-      queryParams: { chat: conversationId },
-      queryParamsHandling: 'merge',
-      replaceUrl: true,
-    });
+    if (this.onboardingBusiness) {
+      localStorage.setItem(this.onboardingStorageKey(context.agentUserId), conversationId);
+    } else {
+      void this.router.navigate([], {
+        queryParams: { chat: conversationId },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
     this.scrollDown();
 
     return chat;
+  }
+
+  private onboardingStorageKey(userId: string, business = this.onboardingBusiness) {
+    return 'keepintax:onboarding:' + userId + ':' + business;
+  }
+  latestAssistantText(chat = this.chat()): string {
+    const message = chat?.messages.filter(message => message.role === 'assistant').at(-1);
+    return message?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') ?? '';
+  }
+  waitingForResponse(chat: Chat<UIMessage>) {
+    if (!this.isBusy(chat)) return false;
+    const last = chat.messages.at(-1);
+    return last?.role !== 'assistant' || !last.parts.some(part => part.type === 'text' && part.text.trim());
   }
 
   // The follow-ups an answer gets are written after it ends: fetched when
@@ -389,7 +432,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.newChat();
   }
 
-  send(text = this.draft) {
+  async send(text = this.draft) {
     const chat = this.chat();
     const message = text.trim();
 
@@ -399,7 +442,13 @@ export class DevAgentPage implements OnInit, OnDestroy {
 
     this.voice?.cancel();
     this.draft = '';
-    void chat.sendMessage({ text: message });
+    try {
+      await chat.sendMessage({text: message});
+      if (this.chat() === chat && chat.status === 'error' && !this.draft.trim()) this.draft = message;
+    } catch {
+      if (this.chat() === chat && !this.draft.trim()) this.draft = message;
+      this.setupError.set('לא הצלחנו לשלוח את ההודעה. אפשר לנסות שוב.');
+    }
     this.scrollDown();
   }
 
@@ -499,7 +548,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
   }
 
   onComposerKey(event: KeyboardEvent) {
-    if (event.key === 'Enter' && !event.shiftKey) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       this.send();
     }
@@ -547,6 +596,14 @@ export class DevAgentPage implements OnInit, OnDestroy {
 
   isBusy(chat: Chat<UIMessage>) {
     return chat.status === 'submitted' || chat.status === 'streaming';
+  }
+
+  profileSaveMessage(output: unknown): string | null {
+    if (!output || typeof output !== 'object' || !('version' in output) || !('profileOperation' in output)) return null;
+    const version = output.version as {person?:unknown;business?:unknown};
+    if (!version || !Number.isInteger(version.person) || !Number.isInteger(version.business)) return null;
+    if (output.profileOperation === 'forget_facts' || output.profileOperation === 'forget_all') return 'המידע נמחק מהזיכרון';
+    return output.profileOperation === 'share' || output.profileOperation === 'defer' ? 'הפרטים נשמרו' : null;
   }
 
   isTool(part: MessagePart) {

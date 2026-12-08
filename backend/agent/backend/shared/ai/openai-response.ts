@@ -1,7 +1,17 @@
-import { Config, Context, Effect, Layer, Option, Schema } from "effect";
-import type { Duration, Redacted } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import {
+  Config,
+  Context,
+  Effect,
+  Layer,
+  Option,
+  Schema,
+  Redacted,
+} from "effect";
+import type { Duration } from "effect";
+import { FetchHttpClient } from "effect/http";
 
+import { createQuotaFetch } from "../../../../src/ai-quota/openai-fetch";
+import type { OpenAiQuotaCoordinator } from "../../../../src/ai-quota/openai-quota";
 import { OpenAiResponseError } from "./openai-response-error";
 
 // The one place that POSTs to the OpenAI Responses API (POST /v1/responses),
@@ -94,72 +104,88 @@ export class OpenAiResponses extends Context.Service<
     ) => Effect.Effect<OpenAiResponse, OpenAiResponseError>;
   }
 >()("app/shared/OpenAiResponses") {
-  static readonly layerNoDeps = Layer.effect(
-    OpenAiResponses,
-    Effect.gen(function* makeOpenAiResponses() {
-      const key = yield* Effect.orDie(
-        Config.option(Config.Redacted("OPENAI_API_KEY"))
-      );
-
-      // No trace headers: the request carries only what OpenAI asks for.
-      const client = (yield* HttpClient.HttpClient).pipe(
-        HttpClient.transformResponse(
-          Effect.provideService(HttpClient.TracerPropagationEnabled, false)
-        )
-      );
-
-      const postOpenAiResponse = Effect.fnUntraced(function* postOpenAiResponse(
-        apiKey: Redacted.Redacted,
-        body: OpenAiResponseRequest
-      ) {
-        const response = yield* client
-          .execute(
-            HttpClientRequest.post("https://api.openai.com/v1/responses").pipe(
-              HttpClientRequest.bearerToken(apiKey),
-              HttpClientRequest.bodyText(
-                JSON.stringify(body),
-                "application/json"
-              )
-            )
-          )
-          .pipe(Effect.mapError(openAiResponseUnavailable));
-
-        if (response.status < 200 || response.status > 299) {
-          return yield* new OpenAiResponseError({ failure: "rejected" });
-        }
-
-        return yield* response.text.pipe(
-          Effect.mapError(openAiResponseUnavailable)
-        );
-      });
-
-      const create = Effect.fn("OpenAiResponses.create")(function* create(
-        body: OpenAiResponseRequest,
-        options: { readonly timeout: Duration.Input }
-      ) {
-        if (Option.isNone(key)) {
-          return yield* new OpenAiResponseError({ failure: "missing_key" });
-        }
-
-        const text = yield* postOpenAiResponse(key.value, body).pipe(
-          Effect.timeoutOrElse({
-            duration: options.timeout,
-            orElse: () => Effect.fail(openAiResponseUnavailable()),
-          })
+  /**
+   * Builds the Responses client with an explicit quota port for isolated callers.
+   * @param coordinator - Shared production coordinator or faithful isolated test coordinator.
+   * @returns The Responses service layer, preserving transport and cancellation.
+   */
+  static layerWithQuota(coordinator?: OpenAiQuotaCoordinator) {
+    return Layer.effect(
+      OpenAiResponses,
+      Effect.gen(function* makeOpenAiResponses() {
+        const key = yield* Effect.orDie(
+          Config.option(Config.Redacted("OPENAI_API_KEY"))
         );
 
-        const parsed = decodeOpenAiResponse(text);
+        const transport = yield* FetchHttpClient.Fetch;
 
-        if (Option.isNone(parsed)) {
-          return yield* new OpenAiResponseError({ failure: "malformed" });
-        }
+        const quotaFetch = createQuotaFetch("background", {
+          fetch: transport,
+          coordinator,
+        });
 
-        return parsed.value;
-      });
+        // No trace headers: the request carries only what OpenAI asks for.
 
-      return OpenAiResponses.of({ create });
-    })
-  );
+        const postOpenAiResponse = Effect.fnUntraced(
+          function* postOpenAiResponse(
+            apiKey: Redacted.Redacted,
+            body: OpenAiResponseRequest
+          ) {
+            const response = yield* Effect.tryPromise({
+              try: async (signal) =>
+                await quotaFetch("https://api.openai.com/v1/responses", {
+                  method: "POST",
+                  signal,
+                  headers: {
+                    Authorization: `Bearer ${Redacted.value(apiKey)}`,
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify(body),
+                }),
+              catch: openAiResponseUnavailable,
+            });
+
+            if (!response.ok) {
+              return yield* new OpenAiResponseError({ failure: "rejected" });
+            }
+
+            return yield* Effect.tryPromise({
+              try: async () => await response.text(),
+              catch: openAiResponseUnavailable,
+            });
+          }
+        );
+
+        const create = Effect.fn("OpenAiResponses.create")(function* create(
+          body: OpenAiResponseRequest,
+          options: { readonly timeout: Duration.Input }
+        ) {
+          if (Option.isNone(key)) {
+            return yield* new OpenAiResponseError({ failure: "missing_key" });
+          }
+
+          const text = yield* postOpenAiResponse(key.value, body).pipe(
+            Effect.timeoutOrElse({
+              duration: options.timeout,
+              orElse: () => Effect.fail(openAiResponseUnavailable()),
+            })
+          );
+
+          const parsed = decodeOpenAiResponse(text);
+
+          if (Option.isNone(parsed)) {
+            return yield* new OpenAiResponseError({ failure: "malformed" });
+          }
+
+          return parsed.value;
+        });
+
+        return OpenAiResponses.of({ create });
+      })
+    );
+  }
+
+  static readonly layerNoDeps = this.layerWithQuota();
 
   static readonly layer = this.layerNoDeps.pipe(
     Layer.provide(FetchHttpClient.layer)

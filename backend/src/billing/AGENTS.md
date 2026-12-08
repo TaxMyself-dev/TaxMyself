@@ -1,7 +1,9 @@
 ## Admin plan and personal pricing (2026-11-05)
 
-Subscription supports LIVE/FROZEN base policy plus permanent/dated final personal
-net price. PricingService resolves CUSTOM > same-plan FROZEN > catalog, then applies
+Subscription supports LIVE/FROZEN base policy plus permanent or dated personal
+prices per plan in `customPlanPrices` only. Every entry stores integer agorot,
+INCLUSIVE/EXCLUSIVE VAT basis and inclusive Jerusalem start/end dates. PricingService
+splits a VAT-inclusive price into rounded net and residual VAT and resolves CUSTOM > same-plan FROZEN > catalog, then applies
 legacy discounts only without CUSTOM. Jerusalem DATE boundaries apply. Plan modules
 always stay live (explicit [] grants none). Actual plan transitions atomically
 reset frozen base via frozenPricePlanPatch; debt recovery preserves current plan
@@ -16,8 +18,8 @@ Zero-price periods advance locally without provider/receipt/accounting, with dur
 ZERO_PRICE_PERIOD_V1 evidence for subsequent upgrades. Approved zero banking first
 periods validate their ACTIVATE event rather than current catalog pricing.
 
-Apply the prepared subscription_pricing SQL manually before app startup; no live
-DB or provider work was performed. Full rules/migration/manual checks:
+Use the phased unification runner before app startup; development DB execution
+is documented in `docs/tasks/active/user-plan-pricing.md`. No production/provider work was performed. Full rules/migration/manual checks:
 `docs/features/admin-subscription-pricing.md`. Main integration and any GitHub push
 remain subject to the user approval boundaries recorded in the task.
 
@@ -856,3 +858,23 @@ non-success follows the existing atomic `DECLINED` transition, which releases
 the active obligation and lets the status page return the owner to the matching
 plans/recovery flow. This adds no provider write, schema, amount, VAT, receipt or
 accounting change.
+
+## Shared task wire transport
+
+BillingTasksService now reuses cloud-tasks/GoogleHttpTaskTransport with its
+existing BillingTaskTransport injection/type contract. Billing queue settings,
+payloads, identity checks, completion/mail/charge policies and default transport
+timeout are unchanged. Document recipient email uses its own configuration,
+queue and exact worker/recovery identities; do not couple activation switches.
+
+## Unified personal pricing (2026-12-03)
+
+The four legacy custom-price columns are removed from the entity and API.
+`customPlanPrices` is the only source; null/empty means ordinary pricing. Matching
+plan/date entries override discounts, including zero. The admin drawer supports
+one price per plan, explicit VAT basis and optional dates. No global override mode.
+Run `backend/scripts/unify-subscription-plan-prices.cjs` in separate inspect,
+apply/backfill and contract phases; always select the database explicitly and
+keep the private checksummed backup outside Git. The runner never boots Nest.
+Development migration and before/after verification were completed on 2026-12-03.
+Main integration and push remain separately gated.

@@ -65,6 +65,7 @@ describe('ReportReviewService pending-document currency edits', () => {
     );
     expect(result).toEqual({
       ok: true,
+      extractionStatus: 'issue',
       amount: 10,
       currency: 'USD',
       ilsAmount: 32.5,

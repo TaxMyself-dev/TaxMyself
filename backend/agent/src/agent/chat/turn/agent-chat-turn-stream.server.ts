@@ -16,6 +16,7 @@ import {
   agentTurnAnswerText,
   agentTurnUserText,
 } from "@/agent/core/turn/agent-turn-text";
+import { profileModelMessages } from "@/agent/tools/profile/profile-model-context";
 import type {
   AgentChatMessage,
   AgentChatMessageMetadata,
@@ -32,6 +33,8 @@ import type {
 // first sends the message's start.
 
 interface AgentChatTurnInput {
+  profileContext?: string;
+  onFirstText?: () => void;
   agent: ReturnType<typeof createAppAgent>;
   // The conversation as the model reads it (agentChatModelHistory).
   history: AgentChatMessage[];
@@ -73,10 +76,20 @@ export interface AgentChatFollowUpsSource {
  * @returns A promise of the UI message stream.
  */
 export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
-  const conversation = await convertToModelMessages(input.history, {
-    tools: input.agent.tools,
-  });
+  const conversation = profileModelMessages(
+    await convertToModelMessages(input.history, {
+      tools: input.agent.tools,
+    }),
+    input.profileContext
+  );
 
+  let firstText = false;
+  const markFirstText = () => {
+    if (!firstText) {
+      firstText = true;
+      input.onFirstText?.();
+    }
+  };
   let followUps: AgentChatFollowUpsSource | null = null;
 
   return createUIMessageStream<AgentChatMessage>({
@@ -132,6 +145,7 @@ export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
             }
           }
 
+          if (chunk.type === "text-delta" && chunk.delta) markFirstText();
           writer.write(chunk);
         }
 
@@ -139,8 +153,8 @@ export const streamAgentChatTurn = async (input: AgentChatTurnInput) => {
           return null;
         }
 
-        steps.push(...(await result.steps));
-
+        const runSteps = await result.steps;
+        steps.push(...runSteps);
         // Every step's messages, and the results of tools the user approved
         // before the first: since AI SDK 7 a step's response.messages hold
         // that step's alone, so the check and a run a hook sends back need

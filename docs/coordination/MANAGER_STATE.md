@@ -1,5 +1,103 @@
 # Primary manager state
 
+## Personal prices per plan — local integration 2026-12-03
+
+Elazar explicitly authorized local main integration. Main was clean, fetched and
+matched origin/main at 28771ea5. codex/integration and main were fast-forwarded to
+333d5fb9 without conflicts. Main local configuration is frontend 4200/backend 3000,
+API http://localhost:3000/ and synchronize disabled. Combined main verification:
+63 backend Jest, 20 migration unit and 19 frontend Chrome tests passed; Nest build
+and Angular production build passed (hash 71e4b423084be5c1, 3.19 MB initial). No live DB operation,
+server restart, push or deployment is part of this integration.
+Task evidence: docs/tasks/active/user-plan-pricing.md. Private local environment
+and logs are backed up and verified under C:/Users/user/Keepintax/.private-backups/user-plan-pricing-worktree-20261203.
+The clean, fully merged feature worktree was removed without force after the
+checks and backup verification; branch and commits remain. Approximate volume
+free-space gain: 2.84 GiB. Main manual verification and explicit push
+approval remain separate and pending. Later delivery edits are documentation only.
+
+## Transaction cache — verified local integration 2026-11-30
+
+Elazar authorized local main integration. Feature commits cb2b04ca/dce0eed0 were
+merged on current local main without conflicts; integration revision 4b01fc50
+also preserves the concurrent documentation commit 5fd1a04b. Combined checks:
+76 focused frontend tests and a Node 20 production build (hash 8e579da5c24cc455).
+The final delivery record changes documentation only; the tested frontend tree
+62f33704eb18d3ddf54e479bd3e7bcbb4c26920b is preserved. Main local launch ports
+were verified as 4200/3000 with API http://localhost:3000/. The pre-existing
+untracked journey-timings.local artifact is preserved. No push or deployment:
+manual main testing and explicit push approval remain outstanding.
+
+Elazar subsequently requested shutdown and cleanup. The 4201/3001 servers
+and their watcher were stopped, local ignored configuration/data was backed up
+and verified privately at C:\Users\user\AppData\Local\CodexPrivateBackups\transaction-cache-20261130-231932, and the clean, fully merged
+transaction-cache worktree was removed with git worktree remove without force.
+Branches and commits remain intact. Removed file payload was approximately
+8.05 GB; see docs/tasks/active/transaction-cache.md for verification details.
+
+## Category UI source delivery — 2026-11-29
+
+Elazar explicitly approved integration and push with minimum checks. Candidate
+codex/integration-category-ui combines current local/remote main def9c1cc with
+five reviewed category/card UI commits through 6e80ed4d without conflicts.
+Selected-card details remain read-only; accounting data and APIs are unchanged.
+Main local startup configuration verified as 4200/3000 and
+http://localhost:3000/, with no main port override. Existing untracked output
+artifacts are preserved. Minimal combined verification and final delivery are
+tracked in docs/tasks/active/category-ui-main-integration.md. No deployment or
+database operation is authorized by this source-delivery task.
+Combined verification passed: six isolated component tests and one Angular
+production build (hash 022171d69787d427), plus diff checks. Main was fast-forwarded
+and pushed to 1f3c043a; live remote verification matched that merge commit.
+Only main was pushed; the task-specific integration branch remains local.
+This documentation-only follow-up records delivery. No broad suite or backend
+build was run, and existing output artifacts/worktrees are retained.
+
+## Email history and admin mailbox pulls — local integration 2026-11-28
+
+Elazar explicitly approved local main integration with no GitHub push. Clean main
+was fast-forwarded from 1b5b7771 to 52037bbe, preserving both reviewed feature
+commits. Owner date windows start January 1 of the current Israel calendar year;
+admin historical imports support connected-mailbox checkboxes and Select all.
+The integrated main revision passed 48 focused backend tests, 9 focused frontend
+tests, Nest build and Angular production build. Effective main development ports
+were verified as frontend 4200, backend 3000 and API http://localhost:3000/.
+No live import, DB/schema change, server restart, push or deployment was performed.
+
+The clean email-admin-history worktree and branch are retained because active
+frontend/backend servers still run from it; cleanup would disrupt the user.
+Details and exact commands are in docs/tasks/active/email-admin-history.md.
+Only documentation changed after the tested executable revision. Main manual
+verification and push remain separate future approvals.
+
+## KT-090 Uniform File sandbox and production preparation — 2026-11-26
+
+Elazar approved main integration and push of the five follow-up commits
+`d7edda60`, `ef4b603a`, `afe49ef1`, `f498428e`, and `7367ca22`. Candidate branch
+`codex/integration-kt090` is based on current main `7cdc8580`; it contains safe
+Daily Token callback errors, owner-bound restoration of report selection after
+OAuth, space-delimited Daily Token scopes in both environments, sandbox
+acceptance evidence and production configuration guidance. Invoice Long Time
+Token scope behavior is unchanged. Operator-supplied metadata verified the
+expected production table columns/indexes/business FK targets and exact
+submission-state enum; Codex did not access production or apply DDL.
+
+Main's local development configuration was checked before integration:
+frontend 4200, backend 3000 and API `http://localhost:3000/`, with no ignored
+worktree port override or relevant process override. The main checkout is clean;
+the feature worktree's pre-existing untracked `output/` is preserved and is not
+part of delivery. Both Uniform File activation switches remain false in the
+preparation instructions. Source delivery does not authorize deployment or
+activation; security/monitoring acceptance and the live canary remain open in
+KT-090. Verification and source-delivery state are recorded in that task.
+Combined verification passed: 55 focused backend tests, 12 focused
+ChromeHeadless tests, Nest build and Angular production build. Existing Angular
+unused-import, budget and CommonJS warnings remain; no failed check was bypassed.
+Delivery `7375109b` was fast-forwarded to clean local main and pushed atomically
+with `codex/integration-kt090`; both live remote refs were verified equal to local
+main. This follow-up records source delivery only. GitHub's repository dependency
+advisories remain outside this fix and require the separate security audit.
+
 ## KT-127 admin demo subscription visibility — 2026-11-24
 
 Admin Billing now hides demo subscriptions by default and exposes them through
@@ -657,3 +755,29 @@ tested executable candidate before the conditional clean-main fast-forward.
 No remote push, deployment, cloud config, schema, provider or user-data action.
 Manual testing of the delivered current main and separate explicit push approval
 are still required before any future push. Feature worktree is retained.
+
+## Email document links — local-main integration, 2026-11-26
+
+Explicit user approval: merge committed codex/email-document-links through 7e74d52d into local main. Current remote main 941379df was merged first, preserving local integrations; feature merge has no conflicts. Combined checks: backend build and 314 tests; frontend production build and 81 focused tests; 4200/3000/API port gate passed. No main push or deployment authorized. Feature worktree retained because archived-documents.page.ts has pre-existing unstaged edits and active frontend/backend servers still use it. Those edits were not merged. See docs/tasks/active/email-document-links.md for exact evidence and cleanup audit.
+
+## Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.
+
+## Document recipient email Cloud Tasks — local-main integration 2026-11-28
+
+Explicit local-only approval: main dd76f9b5 fast-forwarded to a1cb1b3a. Exact
+integrated source passed 82 focused tests / 5 suites and backend build. Existing
+main defaults 4200/3000 verified; no app servers, real mail, cloud/DB operations
+or push. Feature worktree unregistered and its files removed after private
+hash-verified backup; an empty root folder remains locked by Windows, with no
+forced deletion/process termination. Branch/commits retained. Task record:
+docs/tasks/active/document-email-cloud-tasks.md.
+Personal current-main verification and explicit push approval remain required.

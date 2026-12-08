@@ -8,7 +8,7 @@ const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
  *
  * The initial import is per connected Gmail account, so integrationId selects
  * which mailbox to import. Only the shape is validated here — ownership and
- * the range rules (dynamic minimum of Jan 1 of the previous year, toDate not
+ * the range rules (dynamic minimum of Jan 1 of the current year, toDate not
  * in the future, fromDate <= toDate) live in GmailSyncService.
  * No free-text Gmail query is accepted: the service builds it from the dates.
  */

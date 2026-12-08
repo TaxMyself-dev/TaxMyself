@@ -161,7 +161,10 @@ export const agentTurnSignalsFromAnswers = (
  * Jev, or when Jev is slow or fails (logged as AGENT_TURN_SIGNALS_FAILED).
  */
 export const readAgentTurnSignals = Effect.fn("readAgentTurnSignals")(
-  function* readAgentTurnSignals(message: string) {
+  function* readAgentTurnSignals(message: string, onboarding = false) {
+    // The dedicated profile interface has its own policy and no app/work routing.
+    // Signals are optional hints, never authorization or persistence checks.
+    if (onboarding) return noAgentTurnSignals;
     const switchedOff =
       (yield* Config.String("AGENT_TURN_SIGNALS").pipe(
         Config.withDefault("true"),

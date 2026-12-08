@@ -28,6 +28,13 @@ export class DocumentsController {
     @Optional() private readonly documentRetry?: DocumentRetryService,
   ) { }
 
+  @Post('me/manual-review')
+  async prepareManualReview(@Req() request:AuthenticatedRequest,@Body() body:{businessNumber?:string;fileId?:string}){
+    const user=request.user;
+    if(!user?.firebaseId||request.isDelegatedAccess||request.isAdminImpersonation||(user.actorFirebaseId&&user.actorFirebaseId!==user.firebaseId))throw new ForbiddenException('Only the owner can prepare manual review');
+    if(!this.documentRetry)throw new BadRequestException('Manual review unavailable');
+    return this.documentRetry.prepareManualReview(user.firebaseId,body?.businessNumber,body?.fileId);
+  }
   @Post('me/retry-processing')
   async retryProcessing(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; fileIds?: unknown }) {
     const user=request.user;
@@ -35,6 +42,14 @@ export class DocumentsController {
         (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can retry processing');
     if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
     return this.documentRetry.retryFiles(user.firebaseId,body?.businessNumber,body?.fileIds);
+  }
+
+  @Post('me/retry-processing/status')
+  async retryProcessingStatus(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; identities?: unknown }) {
+    const user=request.user;
+    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation || (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can follow processing');
+    if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    return this.documentRetry.retryStatuses(user.firebaseId,body?.businessNumber,body?.identities);
   }
 
   @Post('me/protected/:documentId/replacement')
@@ -68,6 +83,15 @@ export class DocumentsController {
     return { queued: true };
   }
 
+
+  @Post('preload-pdf')
+  async preloadPdf(@Req() request: AuthenticatedRequest, @Body() body: { issuerBusinessNumber?: string }) {
+    const business = body?.issuerBusinessNumber;
+    if (!request.user?.firebaseId || typeof business !== 'string' || !business.trim() || business.length > 32)
+      throw new BadRequestException('issuerBusinessNumber is required');
+    await this.documentsService.preloadPdf(business.trim(), request.user.firebaseId);
+    return { accepted: true };
+  }
 
   @Get('get-docs')
   async getFilteredDocs(
@@ -354,6 +378,24 @@ export class DocumentsController {
     const businessNumber = body?.businessNumber?.trim();
     if (!businessNumber) throw new BadRequestException('businessNumber is required');
     return this.documentsService.processInboxForUser(firebaseId, businessNumber);
+  }
+
+  @Get('me/extracted/:documentId/file')
+  async getExtractedDocumentFile(
+    @Req() request: AuthenticatedRequest,
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('businessNumber') businessNumber: string,
+    @Res() response: Response,
+  ) {
+    const firebaseId = request.user?.firebaseId;
+    if (!firebaseId) throw new BadRequestException('Not authenticated');
+    if (!businessNumber?.trim()) throw new BadRequestException('businessNumber is required');
+    const file = await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    return response.send(file.buffer);
   }
 
   @Post('me/archive/:documentId')

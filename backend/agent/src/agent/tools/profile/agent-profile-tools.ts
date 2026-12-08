@@ -5,6 +5,7 @@ import { toStandardSchema } from "../../../../backend/shared/schema/standard-sch
 import type { AgentToolContext } from "../../core/tool-runtime/agent-tool-context";
 import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-context";
 import { agentToolCallKey } from "../../core/tool-runtime/agent-tool-idempotency";
+import { profileModelView } from "./profile-model-context";
 
 const nullableText = Schema.NullOr(Schema.String);
 
@@ -21,6 +22,7 @@ const fact = Schema.Struct({
       "employees",
       "partners",
       "international",
+      "materials",
       // Historical stored tool calls; normalized to field=null.
       "current_need",
     ])
@@ -56,12 +58,15 @@ const profilePort = (context: AgentToolContext) => {
 
 export const readUserProfileTool = tool({
   description:
-    "Read the shared personal and selected business profile, narrative, fact IDs, historical periods, versions and missing basic fields. Read before any update. Same memory in ordinary chat and onboarding. Business number must belong to the verified owner; delegates cannot access this personal memory.",
+    "Read current personal/business facts, IDs, versions and missing fields. includeHistory=true adds dated/superseded facts. Read before updates unless this request supplies a fresh verified profile. Shared across chat/onboarding. Owner-only; delegates cannot access it.",
   inputSchema: toStandardSchema(
-    Schema.Struct({ businessNumber: Schema.String })
+    Schema.Struct({
+      businessNumber: Schema.String,
+      includeHistory: Schema.optionalKey(Schema.Boolean),
+    })
   ),
   contextSchema: agentToolContextSchema,
-  execute: async ({ businessNumber }, { context }) => {
+  execute: async ({ businessNumber, includeHistory }, { context }) => {
     if (
       context.profileBusiness !== undefined &&
       context.profileBusiness !== businessNumber
@@ -71,7 +76,10 @@ export const readUserProfileTool = tool({
       );
     }
 
-    return await profilePort(context).read(businessNumber);
+    return profileModelView(
+      await profilePort(context).read(businessNumber),
+      includeHistory
+    );
   },
 });
 
@@ -109,6 +117,13 @@ export const updateUserProfileTool = tool({
       );
     }
 
+    if (
+      !input.facts.length &&
+      (input.intent === "share" || input.intent === "defer")
+    )
+      throw new Error(
+        "AGENT_PROFILE_NO_CHANGE: Respond without a profile mutation when there is no new fact or explicit deferral."
+      );
     const snapshot = await profilePort(context).update({
       businessNumber: input.businessNumber,
       version: input.version,
@@ -129,6 +144,12 @@ export const updateUserProfileTool = tool({
       operationId: agentToolCallKey(context.conversationId, toolCallId),
     });
 
-    return { ...snapshot, profileOperation: input.intent };
+    return {
+      businessNumber: snapshot.businessNumber,
+      version: { ...snapshot.version },
+      profileOperation: input.intent,
+      changedFields: [...new Set(input.facts.map((entry) => entry.field))],
+      changedFactCount: input.facts.length,
+    };
   },
 });

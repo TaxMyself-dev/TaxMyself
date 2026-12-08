@@ -111,6 +111,8 @@ export class UniformFileOauthService {
   }
 
   private scopeParameter(): string {
-    return this.config.scopes.join(',');
+    // Daily Token uses the sandbox-verified OAuth space delimiter in both
+    // environments. Invoice Long Time Token scopes are configured separately.
+    return this.config.scopes.join(' ');
   }
 }

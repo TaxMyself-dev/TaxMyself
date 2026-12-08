@@ -59,6 +59,11 @@ import type { ServerFunction } from "@/server/runtime/server-function";
 
 import { paraglideMiddleware } from "../paraglide/server.js";
 
+export {
+  analyzeDocument,
+  documentAnalysisProtocolVersion,
+} from "../agent/tools/documents/analyze-document";
+
 // The agent's HTTP entry: every request under /api/agent, as the template's
 // API routes (src/routes/api/agent) and server functions served them. The
 // Nest backend's agent module (backend/src/agent-harness) verifies the

@@ -1,2 +1,2 @@
-// Shared by the Nest classifier and the ESM agent bundle.
-export const KEEPINTAX_AGENT_MODEL_ID = 'gpt-6-luna';
+// Shared by every Nest/ESM agent caller; resolved after environment loading.
+export { agentModel as getAgentModelId } from '../ai-quota/ai-config';

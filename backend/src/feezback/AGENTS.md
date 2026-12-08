@@ -56,9 +56,20 @@ Integrates with Feezback, the Open Banking (AISP) data provider: handles the con
   provider data is fetched and returned, but normalized transactions and source
   sync status are not persisted. Source discovery/upsert behavior inside the
   fetch path remains unchanged.
-- Transaction normalization pipeline: raw Feezback bank/card transactions → `NormalizedTransaction[]` (currency-aware `paymentIdentifier` plus ingestion-only ASPSP provenance) → `TransactionProcessingService.process()`. Before persistence, V2 variants sharing `(paymentIdentifier, aspspOriginalId)` are collapsed; the no-`entryReference` variant is preferred to retain the external ID previously returned by V1. Rows without both keys are never heuristically merged. Each provider response is timestamped immediately after its HTTP promise resolves. When such V2 duplicates are detected, one best-effort operational email is sent to `info@keepintax.co.il` with the response timestamp, source, ASPSP ID, returned IDs, and retained ID; mail failure is logged and does not fail transaction processing. All alert metadata is transient and requires no schema change.
+- Transaction normalization pipeline: raw Feezback bank/card transactions → `NormalizedTransaction[]` → `TransactionProcessingService.process()`. Provider suppression requires matching source (permanent ID preferred), ASPSP original ID, comparison day, signed amount, currency and exact merchant label. ASPSP original IDs may repeat across installments. Transient providerDedupDate is card valueDate (null disables suppression), or bank valueDate with transactionDate fallback. Installment display/effective transaction dates follow the rule below; paymentDate is unchanged. The no-entryReference variant remains preferred only within a matching group. Each response is timestamped immediately after HTTP resolution. A best-effort email to info@keepintax.co.il includes response time, comparison day, source, ASPSP ID, returned and retained IDs; mail failure does not fail ingestion. No schema change or historical recovery is performed by this filter.
 
 ## Pagination and cache-readiness invariants
+
+### Installment transaction dates
+
+For card rows only, an exact trimmed `transactionDetails` of `תשלום N מתוך M`
+with safe integers `1 <= N <= M` and `M > 1` selects a valid `valueDate` as
+`transactionDate`. This effective date drives display, monthly cashflow filters,
+and expense date on approval. Ordinary purchases and recurring charges retain
+the existing purchase-date precedence; missing/invalid valueDate falls back to
+that precedence. The ASPSP transaction code alone is not installment proof.
+paymentDate is unchanged. No existing approved expense/journal or stamped VAT
+period is rewritten. Cached rows change only on a subsequent pull.
 
 - Consent-scoped bank and card V2 transaction reads use zero-based pages at
   Feezback's maximum supported `pageSize` (1000), continuing until a short
@@ -218,3 +229,10 @@ omit it. Never store/reuse a user's IP on a singleton or add it to auth/link
 requests. Diagnostics redact it; the proxy preserves the explicit header.
 See [activity attribution](../../../docs/features/feezback-user-activity.md)
 for fixed local/Cloud Run address resolution and local verification.
+
+## Banking flow diagnostics
+
+`[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.
+
+## Company and partnership onboarding identifiers
+Consent JWTs omit optional userIdentifier and corporateIdentifier for isCompany accounts (including partnerships). Individual primary/spouse identities prefill userIdentifier only when an ID is present; never send null or empty IDs. SUB and userWasAuthenticated are unchanged. Feezback support confirmed these fields are optional.

@@ -168,7 +168,7 @@
               <span class="mobile-select-all__label">בחר הכל</span>
             </label>
           }
-          @for (row of filteredDataTable(); track row[selectionKey()]) {
+          <ng-template #card let-row>
             <app-mobile-row-card
               [row]="row"
               [columns]="$any(columnsTitle())"
@@ -179,9 +179,27 @@
               [unassignedBillRed]="unassignedBillRed()"
               [showCheckbox]="showCheckbox()"
               [checked]="isMobileRowChecked(row)"
+              [expanded]="virtualRows() && expandedMobileCards().has(row[selectionKey()])"
+              (expandedChange)="onMobileCardExpanded(row, $event)"
               (checkedChange)="onMobileRowChecked(row, $event)"
               (actionClicked)="onCardActionClicked($event)">
             </app-mobile-row-card>
+          </ng-template>
+          @if (virtualRows() && filteredDataTable().length > 12) {
+            @for (group of mobileCardGroups(); track group[0][selectionKey()]) {
+              <div class="mobile-cards__group" appVirtualTableCardGroup #viewport="virtualTableCardGroup"
+                   [virtualCardCount]="group.length">
+                @if (viewport.visible()) {
+                  @for (row of group; track row[selectionKey()]) {
+                    <ng-container *ngTemplateOutlet="card; context: { $implicit: row }"></ng-container>
+                  }
+                }
+              </div>
+            }
+          } @else {
+            @for (row of filteredDataTable(); track row[selectionKey()]) {
+              <ng-container *ngTemplateOutlet="card; context: { $implicit: row }"></ng-container>
+            }
           }
         } @else {
           <div class="empty-data-container">
@@ -195,12 +213,16 @@
 
   @if (!isMobile() || !mobileCardConfig()) {
   <div class="table" [class.table--contained-actions]="rowActionsWithinTable()">
+    @if (desktopVirtualRows()) {
+      <p-popover #cellDetails appendTo="body"><span class="virtual-cell-details">{{ virtualCellText() }}</span></p-popover>
+    }
     <p-table [(selection)]="selectedTrans" [selectionMode]="selectionModeCheckBox()"
       (onRowUnselect)="onSelectionChange($event)" (onRowSelect)="onSelectionChange($event)"
       (onHeaderCheckboxToggle)="onSelectionChange($event)" [dataKey]="selectionKey()"
       [loading]="effectiveIsLoading()"
       loadingIcon="pi pi-spin pi-spinner-dotted" [columns]="visibleColumns()" [value]="filteredDataTable()"
-      [scrollable]="false" [scrollHeight]="tableHeight()" [virtualScroll]="false" [virtualScrollItemSize]="76">
+      [scrollable]="desktopVirtualRows()" [scrollHeight]="tableHeight()" [virtualScroll]="desktopVirtualRows()"
+      [virtualScrollItemSize]="virtualRowHeight" [virtualScrollOptions]="desktopVirtualRows() ? virtualScrollOptions : undefined">
       <ng-template pTemplate="loadingbody">
         @if (useSyncState() && processStatus() === 'running') {
           <tr>
@@ -227,7 +249,7 @@
         </tr>
       </ng-template>
       <ng-template pTemplate="body" let-row let-columns="columns" let-rowIndex="rowIndex">
-        <tr [style.height]="isExpanded(row) ? 'auto' : '76px'" class="table-row"
+        <tr [style.height]="!desktopVirtualRows() && isExpanded(row) ? 'auto' : virtualRowHeight + 'px'" class="table-row"
           [ngClass]="rowClass()?.(row)"
           (mouseenter)="onRowEnter(rowIndex, row, $event)" (mouseleave)="onRowLeave()">
           @if (showCheckbox()) {
@@ -288,8 +310,10 @@
               }
             }
             @else {
-            <span #tp="truncatePointer" [class.truncate]="!isExpanded(row)" class="data-text"
-              (click)="tp.isTruncated && toggleRow(row)" appTruncatePointer
+            <span #tp="truncatePointer" [class.truncate]="desktopVirtualRows() || !isExpanded(row)" class="data-text"
+              [attr.tabindex]="desktopVirtualRows() ? 0 : null"
+              (click)="desktopVirtualRows() ? showVirtualCellDetails($event) : tp.isTruncated && toggleRow(row)"
+              (keydown.enter)="desktopVirtualRows() && showVirtualCellDetails($event)" appTruncatePointer
               [class.red-text]="col.name === 'category' && row[col.name] === 'טרם סווג'">
               <!-- category column -->
               @if(col.name === 'category' && row[col.name] === 'טרם סווג') {
@@ -434,7 +458,7 @@
             <!-- @else { -->
               <div class="empty-data-container">
                 <img src="../../../assets/not_data.svg" alt="No Data" style="width: 300px; height: 300px;" />
-                @if (useSyncState() && processStatus() === 'failed') {
+                @if (useSyncState() && processStatus() === 'failed' && !hasRetainedRows()) {
                   <p class="sync-error-text">נראה שהייתה שגיאה במשיכת הנתונים. כדאי לנסות שוב</p>
                   <app-p-button [icon]="'pi pi-refresh'" (onButtonClicked)="triggerFullSync()" [buttonText]="'נסה שוב'" [buttonColor]="ButtonColor.BLACK" [buttonSize]="buttonSize.AUTO"></app-p-button>
                 } 

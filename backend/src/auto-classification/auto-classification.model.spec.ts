@@ -1,11 +1,13 @@
 import { AutoClassificationModel } from './auto-classification.model';
-import { KEEPINTAX_AGENT_MODEL_ID } from '../agent-harness/agent-model.config';
-describe('automatic classification shared Luna model', () => {
-  const old = process.env.OPENAI_API_KEY;
+import { getAgentModelId } from '../agent-harness/agent-model.config';
+jest.mock('../ai-quota/openai-fetch',()=>({createQuotaFetch:()=> (...args:Parameters<typeof fetch>)=>global.fetch(...args)}));
+
+describe('automatic classification configured shared model', () => {
+  const originalEnvironment = { ...process.env };
+  beforeEach(() => { process.env.AGENT_MODEL = 'classification-test-model'; });
   afterEach(() => {
     jest.restoreAllMocks();
-    if (old === undefined) delete process.env.OPENAI_API_KEY;
-    else process.env.OPENAI_API_KEY = old;
+    process.env = { ...originalEnvironment };
   });
   const decision = {
     assessment: {
@@ -41,7 +43,7 @@ describe('automatic classification shared Luna model', () => {
     );
     expect(request).not.toHaveBeenCalled();
   });
-  it('uses the shared Luna ID and bounded private structured Responses request', async () => {
+  it('uses the configured shared ID and bounded private structured Responses request', async () => {
     const request = mock(
       complete([{ type: 'output_text', text: JSON.stringify(decision) }]),
     );
@@ -57,8 +59,8 @@ describe('automatic classification shared Luna model', () => {
       'https://api.openai.com/v1/responses',
     );
     const body = JSON.parse(request.mock.calls[0][1].body as string);
-    expect(body.model).toBe(KEEPINTAX_AGENT_MODEL_ID);
-    expect(body.model).toBe('gpt-6-luna');
+    expect(body.model).toBe(getAgentModelId());
+    expect(body.model).toBe('classification-test-model');
     expect(body.store).toBe(false);
     expect(body.reasoning.effort).toBe('low');
     expect(body.max_output_tokens).toBe(2400);

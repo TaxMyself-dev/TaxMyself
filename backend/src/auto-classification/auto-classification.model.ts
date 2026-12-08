@@ -1,5 +1,8 @@
-import { KEEPINTAX_AGENT_MODEL_ID } from '../agent-harness/agent-model.config';
-import { Injectable } from '@nestjs/common';
+import { createQuotaFetch } from '../ai-quota/openai-fetch';
+import { getAgentModelId } from '../agent-harness/agent-model.config';
+import { AiCostsService, CostOwner } from '../ai-costs/ai-costs.service';
+import { openAiUnits } from '../ai-costs/ai-costs.units';
+import { Injectable, Optional } from '@nestjs/common';
 import {
   ClassificationDecision,
   groundedDecision,
@@ -7,9 +10,12 @@ import {
 
 @Injectable()
 export class AutoClassificationModel {
+  constructor(@Optional() private readonly costs?:AiCostsService) {}
   async decide(
     input: unknown,
     categoryIds: number[],
+    owner?: CostOwner,
+    parentId?: string,
   ): Promise<ClassificationDecision> {
     if (JSON.stringify(input).length > 80000)
       return {
@@ -19,7 +25,11 @@ export class AutoClassificationModel {
         question: 'אפשר לבדוק את התנועה דרך הצ׳אט ולבחור סיווג בכרטיס אישור.',
       };
     if (!process.env.OPENAI_API_KEY) throw new Error('MODEL_NOT_CONFIGURED');
-    const response = await fetch('https://api.openai.com/v1/responses', {
+    if(this.costs && owner) return this.costs.measure(owner,{feature:'auto_classification',service:'language_model',operation:'classify',provider:'openai',model:getAgentModelId(),parentId},report=>this.request(input,categoryIds,report));
+    return this.request(input,categoryIds);
+  }
+  private async request(input:unknown,categoryIds:number[],report?:(usage:any)=>Promise<void>) {
+    const response = await createQuotaFetch('background')('https://api.openai.com/v1/responses', {
       method: 'POST',
       signal: AbortSignal.timeout(30000),
       headers: {
@@ -27,7 +37,7 @@ export class AutoClassificationModel {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        model: KEEPINTAX_AGENT_MODEL_ID,
+        model: getAgentModelId(),
         store: false,
         input: [
           {
@@ -94,6 +104,8 @@ export class AutoClassificationModel {
     });
     if (!response.ok) throw new Error('MODEL_UNAVAILABLE');
     const body = (await response.json()) as {
+      usage?: unknown;
+      id?: string;
       status?: string;
       error?: unknown;
       output?: {
@@ -102,6 +114,7 @@ export class AutoClassificationModel {
         content?: { type: string; text?: string }[];
       }[];
     };
+    if(report) await report({units:openAiUnits(body.usage,false,getAgentModelId()),requestId:body.id});
     const messages =
       body.output?.filter((item) => item.type === 'message') ?? [];
     if (

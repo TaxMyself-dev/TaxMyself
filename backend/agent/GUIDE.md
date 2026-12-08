@@ -1,5 +1,23 @@
 # KeepInTax agent: guide
 
+## Structured owner setup
+
+The `/agent/setup` form writes through existing canonical profile memory rather
+than invoking another assistant. The profile tool field enum now includes
+`materials`; its reviewed tool snapshot matches. Read ../../docs/features/owner-onboarding-setup.md
+for the setup contract and schema activation gate. Conversational history and
+existing profile tools remain available.
+
+## Automatic document analysis tool
+
+`analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `OpenAiDocumentProvider` (provider id `openai`). It uses the frozen OCR model from the OpenAI provider profile, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.
+
+Edit `src/agent/tools/documents/document-analysis-instructions.ts` for extraction instructions and increment its version when changing behavior. Put each observed correction into a regression fixture. The currency/VAT checks live beside it in `document-analysis-schema.ts`; a prompt cannot override those checks. For example, gross 168 USD, taxable net 100, exempt 50 and VAT 18 is valid. Missing VAT stays null. Unknown currency with an amount and inconsistent totals are retained as unresolved evidence for existing failure/review handling. The 0.02 tolerance is an extraction consistency tolerance in document currency, not a tax rule.
+
+Token controls: a stable concise instruction prefix; sorted catalog rows with only index/category/subcategory; server-side reconstruction of accounting values; no page transcription; low reasoning; the queue's output reservation is the generation's output ceiling. Cache-read/input/output token counts are returned to the worker. Actual savings and accuracy require measured document runs.
+
+Activate with OPENAI_API_KEY, DOCUMENT_AI_PROVIDER=openai and the provider profiles documented in [AI provider profiles](../../docs/features/ai-provider-profiles.md). AGENT_MODEL is independent from OCR. Every OpenAI consumer shares explicit durable quota pools at the HTTP-attempt boundary. Existing jobs retain provider/model/group; legacy agent jobs are never converted. Drain outgoing jobs and saved results before switching. Unknown paid outcomes never replay automatically. No schema change. The example 5000/5000/8192 values are historical starting points, not OpenAI measurements.
+
 This package is the KeepInTax AI agent's backend, ported 1:1 from the team's agent template (`agent-template-2026-10-22`; its own guide is kept verbatim in [TEMPLATE-GUIDE.md](TEMPLATE-GUIDE.md)). The harness is the template's, file for file: the agent and its tool loop, the tool runtime (traits, approvals and action rules, error next steps, the exclusive runner, null repair, output cuts, tool search and namespace rules), the turn (stop hooks, plan gate, turn gates, answer check, turn signals, follow-ups), the model (prompt cache, privacy, adaptive reasoning, visible retries, telemetry, usage), memory (long-term, short-term folding, earlier results), skills, attached documents, the chat runtime (answer lease, resumable streams, stop, steer, titles), the tracking tasks and their background monitor, and the tests, evals, harnessing and trace mining.
 
 The product chat UI and the remaining agent phases are not implemented here. A dev-only Angular test page is at `/dev/agent`. KeepInTax's books and reports tools are implemented (Phase 3); verification and recorded eval outcomes are tracked in [KT-089](../../docs/tasks/active/KT-089-agent-harness-backend.md). The template's unrelated domain examples remain `EXAMPLE`.
@@ -266,7 +284,7 @@ KeepInTax's dev page assigns a conversation UUID before its first saved message.
 
 ## Onboarding profile
 
-The owner-only MySQL profile store lives in backend/src/agent-onboarding. `/agent/onboarding` uses the shared template chat runtime with an onboarding interface policy; ordinary chat uses the same canonical read/update tools without proactive profile questions. The optional readOnboardingContext callback supplies existing story and dated history. There is no environment activation flag; existing surface/owner authorization remains. See the one-agent section below and ../src/agent-onboarding/README.md for ownership, versioned writes, history and deletion limits.
+The owner-only MySQL profile store lives in backend/src/agent-onboarding. `/agent/onboarding` uses the shared template chat runtime with an onboarding interface policy; ordinary chat uses the same canonical read/update tools without proactive profile questions. The optional readOnboardingContext callback supplies compact current facts; explicit reads retrieve dated history. There is no environment activation flag; existing surface/owner authorization remains. See the one-agent section below and ../src/agent-onboarding/README.md for ownership, versioned writes, history and deletion limits.
 
 ## One agent, onboarding interface (2026-11-20)
 
@@ -292,7 +310,31 @@ The deferred books tool startAutomaticClassification takes scope=all and only en
 
 ### Shared model configuration (2026-11-22)
 
-The primary agent and automatic classifier both import KEEPINTAX_AGENT_MODEL_ID from ../src/agent-harness/agent-model.config.ts (gpt-6-luna). This pure shared module has no Nest imports and is bundled into the ESM agent, avoiding any new runtime cross-package dependency. The classifier uses the Responses API with strict JSON output, low reasoning and store:false. Its consent/evidence guards remain separate from model selection. No independent classifier model override.
+The primary agent and automatic classifier both resolve AGENT_MODEL through getAgentModelId from ../src/agent-harness/agent-model.config.ts at runtime. This pure shared module has no Nest imports and is bundled into the ESM agent, avoiding any new runtime cross-package dependency. The classifier uses the Responses API with strict JSON output, low reasoning and store:false. Its consent/evidence guards remain separate from model selection. No independent classifier model override.
+
+## AI cost measurement
+
+KeepInTax extension: `agent-cost-model.ts` wraps answer, title and follow-up provider calls, including individual SDK attempts, through the optional verified request-domain `recordAiCost` port. Legacy agent_usage remains independent. Soniox temporary keys bind a server-generated cost reference. No content or keys enter the ledger. See ../../docs/features/ai-cost-analytics.md for activation, pricing, reconciliation and coverage limits. Standalone template callers without the port retain previous behavior.
+
+Onboarding uses the ordinary updateUserProfile tool schema and implementation. Current-message evidence is quoted directly and verified by the canonical store; the old source-ID/reply variant is removed. Surface authorization supplies a compact versioned profile and keeps owner/business binding, locked commits and replay checks.
+
+Preparation extension: claim_agent_chat_answer retains scoped settings/history batching and the existing lease/fencing behavior. The field-based quick-choice path is retired: current clients send ordinary text, and stale onboardingAnswer requests are rejected instead of mutating a field chosen by a separate questionnaire.
+
+## Onboarding through the main chat (2026-12-02)
+
+The popup embeds DevAgentPage itself: shared transport, message renderer, composer, voice, stop/error behavior and resume. Its owned-business conversation is stored under a separate local key and never changes the main chat URL. Opening an onboarding history from the ordinary chat redirects into the popup. No field-order question engine or preset answer chips remain. Skip is an ordinary message about the actual last question. Summary approval remains a separate version-checked UI action.
+
+createAppAgent uses the same normal agent instructions, tools and streaming/stop loop, with a short explicit acquaintance task and the existing restricted profile permissions. The special updateCurrentUserProfileTool, reply-bearing mutation, injected reply text and custom stop condition are removed. Text is streamed directly from the provider; save/delete notices require successful typed receipts. Exact evidence, versions, idempotency and rollback remain in the unchanged canonical store.
+
+Completed historical profile tool parts are omitted from model-facing history so retired source-ID/reply formats do not become examples for new calls. Stored transcripts and canonical facts/history remain unchanged. Only pending/error tool state remains relevant to recovery. See ../../docs/tasks/active/onboarding-main-chat.md for matched measurements, quality review and limitations.
+
+Deferred cleanup is bounded by the original database claim timestamp, so an older stopped request cannot delete a newer stream's chunks or steers. If the claim time cannot be recovered, that optional cleanup is skipped. Lease renewal and release fencing are unchanged.
+
+## Canonical profile projection (2026-12-01)
+
+The model-facing allowlist is profile-model-context.ts. Fresh profile context is transient, never appended to persisted data-userContext. Historical profile snapshots/tool results are compacted before short-term history folding. UI/audit reads remain separate from canonical readMemory. readUserProfile defaults to current facts; includeHistory=true retrieves dated history explicitly. Writes return receipts instead of repeating the profile. Only preference entries from legacy agent_memories enter automatic context; legacy business facts stay stored.
+
+Onboarding uses a concise interface policy with the same agent/model/runtime, not an additional classifier. Questions alone do not create profile facts; mixed messages retain volunteered information. Approved summary documents have a new additive migration; see ../src/agent-onboarding/README.md and the profile-memory task for deployment, preservation, performance evidence and verification limits.
 
 ## Chat customers and document drafts
 

@@ -27,6 +27,7 @@ import { GmailInitialImportDto } from './dto/gmail-initial-import.dto';
 import { IntegrationProvider, IntegrationStatus } from './enums/integrations.enums';
 import { GmailDriveImportService } from './services/gmail-drive-import.service';
 import { GmailReaderService } from './services/gmail-reader.service';
+import { AdminGuard } from '../guards/admin.guard';
 import { GmailSyncService } from './services/gmail-sync.service';
 import { EmailConnectionsService } from './services/email-connections.service';
 import { UserIntegrationsService } from './services/user-integrations.service';
@@ -48,6 +49,23 @@ export class IntegrationsController {
     @Optional() private readonly emailRouting?: EmailRoutingService,
     @Optional() private readonly documentRetry?: DocumentRetryService,
   ) {}
+
+  @Get('admin/users/:firebaseId/email-accounts')
+  @UseGuards(FirebaseAuthGuard, AdminGuard)
+  async adminEmailAccounts(@Param('firebaseId') firebaseId: string) {
+    const status = await this.gmailSyncService.getSyncStatus(firebaseId);
+    return { maxToDate: status.maxToDate, accounts: status.accounts.map(account => ({
+      id: account.id, accountEmail: account.accountEmail, provider: account.provider,
+      connected: account.connected && !account.remoteDisconnectPending,
+      lastSyncStatus: account.lastSyncStatus,
+    })) };
+  }
+
+  @Post('admin/users/:firebaseId/email-import')
+  @UseGuards(FirebaseAuthGuard, AdminGuard)
+  async adminEmailImport(@Param('firebaseId') firebaseId: string, @Body() body: GmailInitialImportDto) {
+    return this.gmailSyncService.startAdminImport(firebaseId, body.integrationId, body.fromDate, body.toDate);
+  }
 
   @Post('email/:integrationId/retry-processing')
   @UseGuards(FirebaseAuthGuard)
@@ -283,7 +301,7 @@ export class IntegrationsController {
   /**
    * Sync state for the settings UI: connection, initial-import progress and
    * the backend-computed date-picker bounds (minFromDate = Jan 1 of the
-   * previous year; maxToDate = today). The frontend must not re-derive these.
+   * current year; maxToDate = today). The frontend must not re-derive these.
    */
   @Get('google/gmail/sync-status')
   @UseGuards(FirebaseAuthGuard)

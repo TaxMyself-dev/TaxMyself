@@ -35,10 +35,22 @@
 
 .table-header-row {
   display: flex;
+  direction: rtl;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
   width: 100%;
   padding: 8px 0;
+}
+
+.table-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  padding-inline: 18px;
 }
 
 .table-title {
@@ -212,3 +224,36 @@
   color: #6b7280;
   margin: 4px 0 0;
 }
+
+.account-details {
+  direction: rtl;
+  border: 1px solid #d9dee5;
+  border-radius: 8px;
+  padding: 14px 16px;
+  background: rgba(148, 163, 184, 0.06);
+
+  h3 { font-size: 16px; margin: 0 0 12px; }
+}
+
+.account-details .account-details-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin: 0;
+}
+
+.account-details .account-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+  overflow-wrap: anywhere;
+
+  &:last-child { border-bottom: 0; }
+  dt { font-size: 14px; font-weight: 400; text-align: right; opacity: 0.85; }
+  dd { font-size: 14px; font-weight: 600; text-align: left; margin: 0; }
+}
+
+.account-details-message { margin: 0; }

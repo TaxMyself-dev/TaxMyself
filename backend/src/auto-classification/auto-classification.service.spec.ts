@@ -6,6 +6,7 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
+import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('standing-consent classifier', () => {
   const old = { ...process.env };
   afterEach(() => {
@@ -35,6 +36,7 @@ describe('standing-consent classifier', () => {
       field_states: fields,
       story: 'explicit context',
       ...Object.fromEntries(FIELDS.map((f) => [f.key, 'known value'])),
+      ...setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }),
     }));
     const item = { id: 'item', state: 'pending', attempts: 0, answer: null };
     const category: any = {
@@ -47,6 +49,7 @@ describe('standing-consent classifier', () => {
     };
     const db: any = {
       query: jest.fn(async (sql: string) => {
+        if (sql.startsWith('SELECT businessType,vatReportingType')) return [{businessType:'LICENSED',vatReportingType:'MONTHLY_REPORT'}];
         if (sql.includes('agent_onboarding_profiles')) return profiles;
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
@@ -142,6 +145,12 @@ describe('standing-consent classifier', () => {
       item,
     };
   }
+  it('refuses enabling consent when another non-exempt business lacks its reporting period',async()=>{
+    const f=setup();f.domain.ownerBusinesses.mockResolvedValue([{businessNumber:'ready'},{businessNumber:'missing'}]);
+    jest.spyOn(f.service,'profile').mockImplementation(async(_owner,business)=>({missing:business==='missing'?[{key:'vatReportingType',label:'תקופת דיווח מע״מ'}]:[],version:'v',context:{personal:'',business:''}}));
+    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('תקופת דיווח');
+    expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO agent_auto_preferences'),expect.anything());
+  });
   it('creates only permanent classification and atomically records the outcome', async () => {
     const f = setup();
     await f.service.process('owner', 1, 1);

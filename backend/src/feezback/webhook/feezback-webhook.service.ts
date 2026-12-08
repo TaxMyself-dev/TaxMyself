@@ -1,3 +1,4 @@
+import { bankingFlowTrace } from '../core/banking-flow-trace';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, IsNull } from 'typeorm';
@@ -22,6 +23,11 @@ export class FeezbackWebhookService {
   async handleWebhook(body: any): Promise<void> {
     const eventType = body?.event ?? 'unknown';
     const payloadHash = computeFeezbackEventHash(body);
+    const traceUser = parseFeezbackUserIdentifier(body?.payload?.user, body?.payload?.tpp).firebaseId
+      ?? (typeof body?.payload?.context === 'string' ? extractFirebaseIdFromContext(body.payload.context) : null);
+    const traceEvent = ['ConsentStatusChanged','UserDataIsAvailable','DataRefreshComplete'].includes(eventType) ? eventType : 'unsupported';
+    const trace = (decision: string) => bankingFlowTrace(this.logger, 'webhook_' + traceEvent, traceUser ?? '', null, decision + ':' + payloadHash);
+    trace('received');
 
     this.logger.log(`[FeezbackWebhook] Processing event=${eventType} hash=${payloadHash}`);
 
@@ -40,7 +46,7 @@ export class FeezbackWebhookService {
       if (error?.code === 'ER_DUP_ENTRY' || error?.code === '23505') {
         const existing = await this.webhookRepository.findOne({ where: { payloadHash } });
         if (!existing || existing.processedAt || (!existing.processingError && existing.processingStartedAt &&
-          Date.now() - new Date(existing.processingStartedAt).getTime() < 10 * 60_000)) return;
+          Date.now() - new Date(existing.processingStartedAt).getTime() < 10 * 60_000)) { trace('duplicate_skipped'); return; }
         const lease = new Date();
         const acquired = await this.webhookRepository.update({ id: existing.id, processedAt: IsNull(),
           processingError: existing.processingError ?? IsNull(), processingStartedAt: existing.processingStartedAt ?? IsNull() },
@@ -53,10 +59,13 @@ export class FeezbackWebhookService {
     }
 
     try {
+      trace('processing');
       await this.processEvent(eventEntity, body);
+      trace('handler_completed');
       await this.webhookRepository.update({ id: eventEntity.id, processingStartedAt: eventEntity.processingStartedAt },
         { processedAt: new Date(), processingError: null });
     } catch (error: any) {
+      trace('handler_failed');
       this.logger.error(`[FeezbackWebhook] Error processing event=${eventType}: ${error?.message}`, error?.stack);
       const userId = parseFeezbackUserIdentifier(body?.payload?.user, body?.payload?.tpp).firebaseId ?? 'unknown';
       const issue = error instanceof BankingBatchError ? error.issues[0]

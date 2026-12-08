@@ -168,23 +168,26 @@ export interface AgentChatUserSteers {
 export const createAgentChatUserSteers = (
   supabase: UserSupabaseClient,
   conversationId: string,
-  streamId: string
+  streamId: string,
+  cleanupBefore?: string | false
 ): AgentChatUserSteers => {
-  appRuntime.runFork(
-    runSupabaseQuery("AGENT_CHAT_STEER_TAKE_FAILED", () =>
-      supabase
-        .from("agent_chat_steers")
-        .delete()
-        .eq("conversation_id", conversationId)
-        .neq("stream_id", streamId)
-    ).pipe(
-      Effect.matchEffect({
-        onFailure: (error) =>
-          Effect.logWarning("AGENT_CHAT_STEER_TAKE_FAILED", error),
-        onSuccess: () => Effect.void,
-      })
-    )
-  );
+  if (cleanupBefore !== false)
+    appRuntime.runFork(
+      runSupabaseQuery("AGENT_CHAT_STEER_TAKE_FAILED", () => {
+        const query = supabase
+          .from("agent_chat_steers")
+          .delete()
+          .eq("conversation_id", conversationId)
+          .neq("stream_id", streamId);
+        return cleanupBefore ? query.lt("created_at", cleanupBefore) : query;
+      }).pipe(
+        Effect.matchEffect({
+          onFailure: (error) =>
+            Effect.logWarning("AGENT_CHAT_STEER_TAKE_FAILED", error),
+          onSuccess: () => Effect.void,
+        })
+      )
+    );
 
   let unshown: AgentChatUserSteer[] = [];
   let inRun: { after: number; messages: ModelMessage[] }[] = [];

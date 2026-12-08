@@ -1,3 +1,4 @@
+import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { clearSourceOperationalData } from '../feezback/consent/clear-source-operational-data';
@@ -269,14 +270,18 @@ export class UserSyncStateService {
     failureReason?: string,
     runId?: string,
   ): Promise<void> {
-    await this.repo.update({ userId, ...(runId ? {fullRunId:runId} : {}) }, {
+    const traceFinishedAt = new Date();
+    const traceUpdate = await this.repo.update({ userId, ...(runId ? {fullRunId:runId} : {}) }, {
       fullProcessStatus: processStatus,
       fullResultStatus: resultStatus,
       fullRowsWritten: rowsWritten,
-      fullFinishedAt: new Date(),
+      fullFinishedAt: traceFinishedAt,
       fullSkipReason: null,
       fullFailureReason: failureReason ? failureReason.slice(0, 255) : null,
     });
+    bankingFlowTrace(this.logger, 'sync_finished_write', userId, {fullRunId:runId, fullProcessStatus:processStatus,
+      fullResultStatus:resultStatus, fullRowsWritten:rowsWritten, fullFinishedAt:traceFinishedAt},
+      traceUpdate?.affected ? 'applied' : 'no_matching_run');
   }
 
   /**
@@ -514,6 +519,7 @@ export class UserSyncStateService {
       ['userId'],
     );
     const masked = userId.length >= 8 ? userId.substring(0, 8) + '...' : userId;
+    bankingFlowTrace(this.logger, 'consent_started', userId, { lastConsentInitiatedAt: now });
     this.logger.log(`[UserSyncState] lastConsentInitiatedAt = ${now.toISOString()} | userId=${masked}`);
   }
 

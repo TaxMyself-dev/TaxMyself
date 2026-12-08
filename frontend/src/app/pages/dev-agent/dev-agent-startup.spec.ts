@@ -79,3 +79,32 @@ describe('chat startup', () => {
     expect(start).not.toHaveBeenCalled(); expect(p.setupError()).toBeNull();
   });
 });
+
+describe('shared chat popup boundaries',()=>{
+ function prototypePage():any{
+  const p:any=Object.create(DevAgentPage.prototype);
+  Object.assign(p,{loading:signal(null),loadGeneration:0,chat:signal(null),context:signal({agentUserId:crypto.randomUUID(),clientId:null}),setupError:signal(null),locale:signal('he'),auth:{token:async()=>null,clientId:()=>null},apiUrl:'http://localhost:3094/',router:{navigate:jasmine.createSpy().and.resolveTo(true)},turnCompleted:{emit:jasmine.createSpy()},scrollDown:jasmine.createSpy(),voice:{cancel:jasmine.createSpy()},draft:''});return p;
+ }
+ it('stores the popup conversation separately without changing main chat URL',()=>{
+  const p=prototypePage();p.onboardingBusiness='111';const id=crypto.randomUUID(),context=p.context();
+  p.startChat(context,id,[]);
+  const key='keepintax:onboarding:'+context.agentUserId+':111';
+  expect(localStorage.getItem(key)).toBe(id);expect(p.router.navigate).not.toHaveBeenCalled();localStorage.removeItem(key);
+ });
+ it('opens an onboarding history only in its popup route, never in ordinary chat',async()=>{
+  const p=prototypePage();const start=spyOn(p,'startChat');spyOn(window,'fetch').and.resolveTo(new Response(JSON.stringify(JSON.stringify([{id:'u',role:'user',parts:[{type:'data-onboardingContext',data:{businessNumber:'111'}},{type:'text',text:'שלום'}]}]))));
+  await p.openChat('stored');expect(start).not.toHaveBeenCalled();expect(p.router.navigate).toHaveBeenCalledOnceWith(['/agent/onboarding'],{queryParams:{businessNumber:'111'}});
+ });
+ it('does not load an ordinary conversation into the popup through stale storage',async()=>{
+  const p=prototypePage();p.onboardingBusiness='111';const start=spyOn(p,'startChat').and.returnValue({resumeStream:jasmine.createSpy()});
+  spyOn(window,'fetch').and.resolveTo(new Response(JSON.stringify(JSON.stringify([{id:'u',role:'user',parts:[{type:'text',text:'הוצאות'}]}]))));
+  await p.openChat('wrong-mode');expect(start).toHaveBeenCalledTimes(1);expect(start.calls.first().args[1]).not.toBe('wrong-mode');expect(start.calls.first().args[2]).toEqual([]);
+ });
+ it('retains a typed draft on SDK send failure without overwriting a later draft',async()=>{
+  const p=prototypePage();p.draft='טיוטה';p.chat.set({status:'ready',sendMessage:()=>Promise.reject(Error('offline'))});await p.send();expect(p.draft).toBe('טיוטה');
+  p.chat.set({status:'ready',sendMessage:async()=>{p.draft='חדש';throw Error('offline')}});await p.send();expect(p.draft).toBe('חדש');
+ });
+ it('accepts a saved notice only from an actual typed receipt',()=>{
+  const p=prototypePage();expect(p.profileSaveMessage({error:'failed'})).toBeNull();expect(p.profileSaveMessage({profileOperation:'share',version:{person:1,business:2}})).toBe('הפרטים נשמרו');expect(p.profileSaveMessage({profileOperation:'forget_facts',version:{person:1,business:2}})).toBe('המידע נמחק מהזיכרון');
+ });
+});

@@ -23,6 +23,8 @@ describe('Classification MySQL upsert column names', () => {
     await service.upsertSlimTransactions([{
       userId: 'synthetic-owner', externalTransactionId: 'synthetic-transaction',
       subCategoryId: 25, matchedDocumentId: 9, category: 'Test',
+      isRejected: false,
+      reviewDisposition: null, reviewDispositionDocumentId: null,
     }]);
     const updateClause = sql.split('ON DUPLICATE KEY UPDATE')[1];
     expect(updateClause).toContain('`sub_category_id` = VALUES(`sub_category_id`)');
@@ -31,5 +33,15 @@ describe('Classification MySQL upsert column names', () => {
     expect(updateClause).not.toContain('`matchedDocumentId`');
     expect(updateClause).not.toContain('`userId` =');
     expect(updateClause).not.toContain('`externalTransactionId` =');
+    // The default on INSERT must never reset an existing user evidence declaration.
+    expect(updateClause).not.toContain('`hasPhysicalDocument`');
+    expect(updateClause).not.toContain('`isRejected`');
+    expect(updateClause).not.toContain('`reviewDisposition`');
+    expect(updateClause).not.toContain('`reviewDispositionDocumentId`');
+  });
+  it('has a durable rejection flag and no bank financial snapshot columns', () => {
+    const columns = dataSource.getMetadata(SlimTransaction).columns.map(c => c.propertyName);
+    expect(columns).toContain('isRejected');
+    expect(columns.filter(name => name.endsWith('Snapshot'))).toEqual([]);
   });
 });

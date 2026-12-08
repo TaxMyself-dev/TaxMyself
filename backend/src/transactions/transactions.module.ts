@@ -7,8 +7,6 @@ import { TransactionProcessingService } from './transaction-processing.service';
 import { AuthService } from '../users/auth.service';
 import { Expense } from '../expenses/expenses.entity';
 import { User } from '../users/user.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: entity import and forFeature registration kept while TransactionsService still injects transactionsRepo. Remove import and remove Transactions from forFeature when all legacy methods are deleted.
-import { Transactions } from './transactions.entity';
 import { UsersModule } from '../users/users.module';
 import { Child } from '../users/child.entity';
 import { Bill } from './bill.entity';
@@ -36,7 +34,7 @@ import { BookkeepingModule } from '../bookkeeping/bookkeeping.module';
     // Phase 4.6: the four legacy catalog entities are gone from this list —
     // TransactionsService's category-name filter reads the new catalog via
     // CatalogService (BookkeepingModule below) instead.
-    TypeOrmModule.forFeature([Expense, User, Business, Transactions,
+    TypeOrmModule.forFeature([Expense, User, Business,
             Supplier, ClassifiedTransactions, SlimTransaction, FullTransactionCache, UserTransactionCacheState, UserSyncState, UserSourceSyncState,
             Bill, Source, Child, Delegation, SettingDocuments, ExtractedDocument, ReportWorkflow]),
     BookkeepingModule,

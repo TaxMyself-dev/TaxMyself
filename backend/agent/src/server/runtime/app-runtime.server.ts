@@ -15,6 +15,7 @@ import { AgentRequestIdentity } from "@/server/runtime/agent-request-identity";
 import { recordAppResponse } from "@/server/runtime/app-request-metrics";
 import { SupabaseRequestClient } from "@/server/runtime/supabase-client";
 
+import { closeQuotaPool } from "../../../../src/ai-quota/quota-mysql";
 import { JevClient } from "../../../backend/shared/ai/typesafe-jev-client";
 import { AgentMysqlDatabase } from "../../../backend/shared/mysql/mysql-agent-database";
 import { appObservabilityLive } from "../../../backend/shared/observability/app-observability";
@@ -63,6 +64,7 @@ export const appRuntime = ManagedRuntime.make(AppLive, {
  * @returns A promise that settles once every finalizer ran.
  */
 export const disposeAppRuntime = async () => {
+  await closeQuotaPool();
   await appRuntime.dispose();
 };
 

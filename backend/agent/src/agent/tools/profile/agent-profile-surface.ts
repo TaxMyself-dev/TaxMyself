@@ -44,7 +44,7 @@ export const profileConversationBusiness = (
 export const authorizeOnboardingSurface = async (
   domain: Pick<AgentDomain, "authorizeOnboarding" | "profile"> | undefined,
   business: string
-): Promise<void> => {
+) => {
   if (!domain?.authorizeOnboarding) {
     throw new Error("AGENT_ONBOARDING_ADMIN_REQUIRED");
   }
@@ -55,5 +55,15 @@ export const authorizeOnboardingSurface = async (
     throw new Error("AGENT_PROFILE_UNAVAILABLE");
   }
 
-  await domain.profile.read(business);
+  const snapshot = await domain.profile.read(business);
+  if (snapshot.businessNumber !== business)
+    throw new Error("AGENT_PROFILE_BUSINESS_MISMATCH");
+  return snapshot;
 };
+
+/** Exact current-message sentences; IDs are server-owned, never quotations written by the model. */
+export const currentProfileSources = (message: string) =>
+  [...message.matchAll(/[^.!?;\n]+[.!?;\n]*/gu)].map((match, index) => ({
+    id: `source-${index}`,
+    text: match[0].trim(),
+  }));

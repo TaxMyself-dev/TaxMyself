@@ -75,3 +75,31 @@ describe('document provider transport (offline)', () => {
     expect(extract).not.toHaveBeenCalled();
   });
 });
+
+describe('provider request correlation (mock only)',()=>{
+ it('preserves response request ID without recording arbitrary headers',async()=>{
+  const extract=jest.fn(async(_b,_m,_c,_g,o)=>{o.onHeaders({get:(key:string)=>key==='request-id'?'req_synthetic':null});return {invoices:[],rawResponse:'mock'};});
+  const result=await new AnthropicDocumentProvider({extract} as any).analyze(input,'claude-test');expect(result.providerRequestId).toBe('req_synthetic');
+ });
+ it('preserves known error request ID for manual UNKNOWN investigation',async()=>{
+  const extract=jest.fn().mockRejectedValue({status:503,request_id:'req_unknown'});
+  await expect(new AnthropicDocumentProvider({extract} as any).analyze(input,'claude-test')).rejects.toMatchObject({requestId:'req_unknown'});expect(extract).toHaveBeenCalledTimes(1);
+ });
+});
+
+describe('raw processor explicit configuration',()=>{
+ it('has no constant model or output fallback when standalone config is missing',async()=>{
+  const {DocumentProcessorService}=require('../documents/document-processor.service');
+  const oldModel=process.env.DOCUMENT_AI_ANTHROPIC_MODEL,oldCap=process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;
+  delete process.env.DOCUMENT_AI_ANTHROPIC_MODEL;delete process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;
+  try{
+   const service:any=new DocumentProcessorService(),create=jest.fn();service.client={messages:{create}};
+   await expect(service.extract(Buffer.from('fixture'),'image/png')).rejects.toThrow('DOCUMENT_AI_ANTHROPIC_MODEL');
+   await expect(service.extract(Buffer.from('fixture'),'image/png',[],false,{model:'claude-frozen'})).rejects.toThrow('DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
+   expect(create).not.toHaveBeenCalled();
+  }finally{
+   if(oldModel===undefined)delete process.env.DOCUMENT_AI_ANTHROPIC_MODEL;else process.env.DOCUMENT_AI_ANTHROPIC_MODEL=oldModel;
+   if(oldCap===undefined)delete process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS;else process.env.DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS=oldCap;
+  }
+ });
+});

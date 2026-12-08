@@ -279,3 +279,31 @@ merely to probe readiness. No cloud IAM/cold-start/CPU behavior is simulated her
   multipage 700ms, large amounts 777ms. These are isolated checks, not full
   document latency or a guarantee of production improvement. Full manual dev
   comparison against 26,060ms remains pending the user's next test.
+
+## 2026-11-25 issuance latency follow-up
+
+[Document generation speed](../docs/features/document-generation-speed.md)
+describes the prepared opt-in recipient outbox, removal of the immediate PDF
+redownload, bounded immutable image cache, shared allocation-finalization pair
+pipeline and parallel signing. Renderer code and layout are unchanged.
+The 2026-10-18 statement that allocation finalization retains its prior
+orchestration is superseded by this implementation. Provider confirmation
+supplied on 2026-11-25 permits two parallel signature requests even on the same
+template, so this is now the default (`PDF_PARALLEL_SIGNING=false` opts out).
+Numeric quotas remain unspecified; no automatic signing retries are added. Outbox SQL is
+prepared only and its activation is separately gated.
+
+
+## Startup warmup
+
+Both production and local dev entrypoints complete one synthetic unsigned render
+before listening/announcing ready. It warms Chromium/fonts/printing and discards
+the bytes, closing its isolated context; customer jobs always get fresh contexts.
+Failure closes the renderer and fails startup. Set PDF_WARMUP=false to opt out.
+The ready event includes warmup and startupMs; development stage diagnostics
+separate context creation, page creation and security setup.
+
+Warmup adds startup work. Request-triggered cold starts still include that wait;
+an instance must already be ready to hide it from the first customer. No cloud
+minimum-instance or other deployment setting is changed by this code. See
+[measured results and limits](../docs/features/pdf-startup-2026-11-25.md).

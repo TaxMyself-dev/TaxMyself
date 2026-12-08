@@ -92,7 +92,7 @@ describe('distributed Scheduler claims (mock DB)', () => {
     const store = new DocumentAiStore(t.db);
     expect(await store.claimNext(profile)).toBeNull();
     expect(
-      t.query.mock.calls.find((c) => c[0].includes('COUNT(*)'))[0],
+      t.query.mock.calls.find((c) => c[0].includes('COUNT(*) AS active'))[0],
     ).toContain("'RESULT_SAVED','COMPLETING'");
   });
   it('leaves paid orphans UNKNOWN, safely recovers preparation/completion and bounds each recovery update', async () => {

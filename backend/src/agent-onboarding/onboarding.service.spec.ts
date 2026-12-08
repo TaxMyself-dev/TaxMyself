@@ -1,3 +1,7 @@
+// Isolate the store unit: no live Nest billing/PDF module graph is used here.
+jest.mock('../agent-harness/agent-domain.service', () => ({
+  AgentDomainService: class {},
+}));
 import { randomUUID } from 'crypto';
 import { OnboardingService } from './onboarding.service';
 const user = {
@@ -40,6 +44,9 @@ describe('shared profile store', () => {
       ownerBusinesses: jest.fn().mockResolvedValue([{ businessNumber: '111' }]),
     };
     service = new OnboardingService(db, domain);
+    jest
+      .spyOn(service, 'readMemory')
+      .mockImplementation((...args) => service.read(...args));
     jest.spyOn(service, 'read').mockResolvedValue({
       businessNumber: '111',
       version: { person: 1, business: 1 },
@@ -47,6 +54,16 @@ describe('shared profile store', () => {
       fields: [],
       turns: [],
     } as any);
+  });
+  it('does not expose canonical context to delegates or impersonation', async () => {
+    expect(
+      await service.context({ ...user, isDelegatedAccess: true }, null),
+    ).toBe('');
+    expect(
+      await service.context({ ...user, isAdminImpersonation: true }, null),
+    ).toBe('');
+    expect(db.query).not.toHaveBeenCalled();
+    expect(domain.ownerBusinesses).not.toHaveBeenCalled();
   });
   it('rejects delegates before reading any business', async () => {
     await expect(
@@ -255,5 +272,103 @@ describe('shared profile store', () => {
         body([fact({ replaces: 'old', change: 'correction' })]),
       ),
     ).rejects.toThrow('תואם');
+  });
+  it('reuses only its own request snapshot for prepare and retains commit', async () => {
+    const request = service.forRequest(user);
+    const initial = await request.read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockResolvedValue({ id: 'proposal' });
+    const commit = jest.spyOn(service, 'commit').mockResolvedValue({
+      ...initial,
+      version: { person: 2, business: 1 },
+    } as any);
+    const input = body();
+    await request.update(input);
+    expect(prepare).toHaveBeenCalledWith(user, input, initial);
+    expect(commit).toHaveBeenCalledWith(user, '111', 'proposal', true);
+    expect(service.read).toHaveBeenCalledTimes(1);
+  });
+  it('does not share request snapshots between users or requests', async () => {
+    await service.forRequest(user).read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockResolvedValue({ id: 'proposal' });
+    jest
+      .spyOn(service, 'commit')
+      .mockResolvedValue({ businessNumber: '111' } as any);
+    const input = body();
+    await service
+      .forRequest({ ...user, firebaseId: 'other', actorFirebaseId: 'other' })
+      .update(input);
+    expect(prepare.mock.calls[0][2]).toBeUndefined();
+  });
+  it('invalidates a request snapshot on conflict and performs a fresh explicit reread', async () => {
+    const request = service.forRequest(user);
+    await request.read('111');
+    const prepare = jest
+      .spyOn(service, 'prepareChanges')
+      .mockRejectedValueOnce(new Error('conflict'));
+    await expect(request.update(body())).rejects.toThrow('conflict');
+    prepare.mockResolvedValue({ id: 'proposal' });
+    jest
+      .spyOn(service, 'commit')
+      .mockResolvedValue({ businessNumber: '111' } as any);
+    await request.update(body());
+    expect(prepare.mock.calls[1][2]).toBeUndefined();
+    await request.read('111');
+    expect(service.read).toHaveBeenCalledTimes(2);
+  });
+  it('rejects a trusted snapshot for another business before proposal writes', async () => {
+    const snapshot = await service.read(user, '111');
+    await expect(
+      service.prepareChanges(user, body(), {
+        ...snapshot,
+        businessNumber: '222',
+      }),
+    ).rejects.toThrow('Snapshot business mismatch');
+    expect(db.query).not.toHaveBeenCalled();
+  });
+  it('rejects a replay that changes the saved button choice', async () => {
+    db.query.mockResolvedValueOnce([
+      {
+        id: 'existing',
+        source_text: 'מצב העסק: פעיל',
+        payload: JSON.stringify({
+          quickAnswer: { field: 'business_stage', choice: 'פעיל' },
+        }),
+      },
+    ]);
+    const commit = jest.spyOn(service, 'commit');
+    await expect(
+      service.forRequest(user).answerChoice({
+        businessNumber: '111',
+        field: 'business_stage',
+        choice: 'בהקמה',
+        version: { person: 1, business: 1 },
+        message: 'מצב העסק: פעיל',
+        operationId: randomUUID(),
+      }),
+    ).rejects.toThrow('replay mismatch');
+    expect(commit).not.toHaveBeenCalled();
+  });
+  it('authorizes choice writes before reading receipts or cached profiles', async () => {
+    await expect(
+      service
+        .forRequest({
+          ...user,
+          actorFirebaseId: 'other',
+          isDelegatedAccess: true,
+        })
+        .answerChoice({
+          businessNumber: '111',
+          field: 'business_stage',
+          choice: 'פעיל',
+          version: { person: 1, business: 1 },
+          message: 'מצב העסק: פעיל',
+          operationId: randomUUID(),
+        }),
+    ).rejects.toThrow();
+    expect(db.query).not.toHaveBeenCalled();
   });
 });

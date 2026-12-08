@@ -12,6 +12,7 @@ import {
   PostgrestGatewayError,
 } from "./mysql-agent-errors";
 import type { AgentGatewayScope } from "./mysql-agent-scope";
+import { agentTable } from "./mysql-agent-tables";
 import { mysqlTimestamp, postgrestValue } from "./mysql-agent-values";
 
 // The template's Postgres functions (supabase/migrations/
@@ -226,11 +227,69 @@ const claimAgentChatAnswer: AgentDatabaseFunction = async (
       return [{ status: "missing", answering_until: null }];
     }
 
+    let preparation;
+    if (claimed.affectedRows > 0 && args.include_preparation === true) {
+      const messageId = uuidArgument(args.message_id);
+      const timings: Record<string, number> = {};
+      const read = async (
+        name: string,
+        sql: string,
+        params: readonly AgentSqlParameter[]
+      ) => {
+        const started = performance.now();
+        const result = await executor.query(sql, params);
+        timings[name] = Math.round(performance.now() - started);
+        return result;
+      };
+      // Use the already authorized claim connection: no pool fan-out or cross-owner reads.
+      const history = await read(
+        "historyReadMs",
+        "SELECT id,role,parts,created_at,finished_at FROM agent_chat_messages WHERE conversation_id=? AND user_id=? ORDER BY created_at,id LIMIT 1000",
+        [chatId, userId]
+      );
+      const stored = await read(
+        "messageStoredReadMs",
+        "SELECT id FROM agent_chat_messages WHERE id=? AND user_id=? LIMIT 1",
+        [messageId, userId]
+      );
+      const settings = await read(
+        "settingsReadMs",
+        "SELECT * FROM user_settings WHERE user_id=?",
+        [userId]
+      );
+      const memories = await read(
+        "memoriesReadMs",
+        "SELECT id,content,created_at,updated_at FROM agent_memories WHERE user_id=? ORDER BY created_at,id LIMIT 1000",
+        [userId]
+      );
+      const convert = (tableName: string, row: AgentSqlRow) => {
+        const table = agentTable(tableName);
+        if (!table) throw raise("Unknown preparation table");
+        return Object.fromEntries(
+          Object.entries(row).map(([key, value]) => [
+            key,
+            postgrestValue(table.columns[key] ?? "text", value),
+          ])
+        );
+      };
+      // A full page uses the existing paginated history reader; never truncate a long chat.
+      if (history.rows.length < 1000 && settings.rows[0])
+        preparation = {
+          timings,
+          history: history.rows.map((row) =>
+            convert("agent_chat_messages", row)
+          ),
+          messageStored: stored.rows.length > 0,
+          settings: convert("user_settings", settings.rows[0]),
+          memories: memories.rows.map((row) => convert("agent_memories", row)),
+        };
+    }
     // The update took the lease only when no live lease held it.
     return claimed.affectedRows > 0
       ? [
           {
             status: "claimed",
+            ...(preparation ? { preparation } : {}),
             answering_until: timestampOf(conversation.answering_until),
           },
         ]

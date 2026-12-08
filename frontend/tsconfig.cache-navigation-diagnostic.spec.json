@@ -1,0 +1,4 @@
+{
+ "extends": "./tsconfig.transaction-cache.spec.json",
+ "include": ["src/app/interceptors/transaction-cache-navigation.spec.ts", "src/**/*.d.ts"]
+}

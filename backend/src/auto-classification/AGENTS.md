@@ -1,5 +1,11 @@
 # Automatic classification
 
+Owner setup readiness now uses the five structured business answers and their
+conditional details, not future personal tax-planning fields. Unassigned sources
+block activation. Explicit account purpose is context, never a tax-recognition
+decision inferred from an account name. Preserve under-lock source/purpose
+revalidation. See ../../../docs/features/owner-onboarding-setup.md.
+
 See ../../../docs/features/assistant-auto-classification.md for the approved
 behavior, schema gates, API/UI and load limits.
 
@@ -19,3 +25,6 @@ behavior, schema gates, API/UI and load limits.
   recheck it before writes. ADMIN does not bypass AI. Keep the independent
   OPEN_BANKING module, connection, onboarding and consent requirements.
 - Schema scripts do not run on boot. Tests accept only disposable local MySQL.
+- Merchant/date evidence for classification history comes from an owner-scoped
+  join to full_transactions_cache. Slim stores classification and review decisions,
+  not financial display snapshots; rejected transactions are excluded from history.

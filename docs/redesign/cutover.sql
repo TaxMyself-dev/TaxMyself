@@ -3213,6 +3213,159 @@ PREPARE bank_defaults_stmt FROM @bank_defaults_sql;
 EXECUTE bank_defaults_stmt;
 DEALLOCATE PREPARE bank_defaults_stmt;
 
+-- Same as backend/scripts/migrations/2026-11-25_document-email-outbox.sql; choose one path.
+-- Document recipient email outbox, 2026-11-25.
+-- Explicitly approved for preparation ONLY. Do not execute without separate approval.
+-- Apply once before enabling DOCUMENT_EMAIL_QUEUE_ENABLED=true.
+-- No entity registration: TypeORM synchronize cannot create/change this table.
+CREATE TABLE IF NOT EXISTS document_email_outbox (
+  id int NOT NULL AUTO_INCREMENT,
+  document_id int NOT NULL,
+  payload json NOT NULL,
+  state varchar(16) NOT NULL DEFAULT 'PENDING',
+  attempts int NOT NULL DEFAULT 0,
+  next_attempt_at datetime(3) NOT NULL,
+  lease_token varchar(36) NULL,
+  lease_until datetime(3) NULL,
+  last_error varchar(64) NULL,
+  created_at datetime(3) NOT NULL,
+  updated_at datetime(3) NOT NULL,
+  sent_at datetime(3) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_document_email_document (document_id),
+  UNIQUE KEY uq_document_email_lease (lease_token),
+  KEY ix_document_email_due (state, next_attempt_at),
+  KEY ix_document_email_lease_expiry (state, lease_until)
+) ENGINE=InnoDB;
+
+-- Legacy transactions retirement. Run only this block after deploying the
+-- release that removes the Excel import, income lookup, and reset dependency.
+-- Before dropping, export the legacy table if it has rows that must be kept
+-- and verify that no foreign key in the target schema references it.
+DROP TABLE IF EXISTS `transactions`;
+
+-- Legacy subcategory retirement. Apply this block separately. In production,
+-- wait for the Phase 7 rollback window and a release without the old entities.
+-- Verify dependencies and take a backup of any rows to retain before running.
+DROP TABLE IF EXISTS `default_sub_category`, `user_sub_category`;
+
+-- Additive schema for the simple expense-review physical evidence declaration.
+-- Apply once before running the updated application. No existing evidence is inferred.
+ALTER TABLE slim_transactions ADD COLUMN hasPhysicalDocument tinyint NOT NULL DEFAULT 0;
+ALTER TABLE expense ADD COLUMN hasPhysicalDocumentSnapshot tinyint NOT NULL DEFAULT 0;
+
+
+-- Bank transaction rejection and cache-only financial data (2026-11-27)
+-- Supersedes the earlier pending-archive snapshot columns.
+-- Apply with the matching code release. Do not execute historic cutover.sql.
+-- Existing expense/document financial data and slim classification are retained.
+-- No inference of past rejection from isRecognized (which describes catalog law).
+ALTER TABLE slim_transactions ADD COLUMN isRejected tinyint NOT NULL DEFAULT 0;
+ALTER TABLE slim_transactions DROP COLUMN merchantNameSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN transactionDateSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN amountSnapshot;
+ALTER TABLE slim_transactions DROP COLUMN currencySnapshot;
+ALTER TABLE slim_transactions DROP COLUMN ilsAmountSnapshot;
+
+-- Review routing: keep deferred/annual payments out of review across sync.
+-- Dev first; production applies this explicitly after deployment coordination.
+-- No financial data is added to slim_transactions.
+ALTER TABLE slim_transactions ADD COLUMN reviewDisposition varchar(16) NULL DEFAULT NULL;
+ALTER TABLE slim_transactions ADD COLUMN reviewDispositionDocumentId int NULL DEFAULT NULL;
+
+-- Mixed-VAT inbound expenses. Null preserves unknown/legacy values; no historical rewrite.
+ALTER TABLE extracted_document ADD COLUMN vatTaxableBase decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE extracted_document ADD COLUMN vatExemptAmount decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN documentVatAmount decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN vatTaxableBase decimal(12,2) NULL DEFAULT NULL;
+ALTER TABLE expense ADD COLUMN vatExemptAmount decimal(12,2) NULL DEFAULT NULL;
+
+-- Standalone source: docs/features/recognized-suppliers-catalog.sql
+-- 2026-11-29: approved correction, SYSTEM business/suppliers is recognized.
+-- Run this standalone block only, NOT the historical cumulative cutover.sql.
+-- Prepared locally; no database execution performed.
+-- Existing snapshots/journals, CLIENT/ACCOUNTANT overrides and account law stay unchanged.
+-- Boot seeding is create-only, so deployment alone cannot repair an existing mapping.
+--
+-- Preflight: expect exactly one row, old_code 60000 (repair) or 60010 (already fixed),
+-- and target_code 60010, target_active 1, target_recognition RECOGNIZED.
+-- If any condition differs, stop and review the catalog instead of broadening the UPDATE.
+SELECT sc.id AS sub_category_id, c.name AS category_name, sc.name AS sub_category_name,
+       old_account.code AS old_code, sc.isActive, sc.isPrivate,
+       target.code AS target_code, target.isActive AS target_active,
+       target.recognitionType AS target_recognition, target.vatPercent, target.taxPercent
+FROM sub_category sc
+JOIN category c ON c.id = sc.categoryId
+LEFT JOIN booking_account old_account ON old_account.id = sc.accountId
+LEFT JOIN booking_account target ON target.chartOwnerKey = 'SYSTEM'
+  AND target.ownerType = 'SYSTEM' AND target.code = '60010'
+WHERE sc.chartOwnerKey = 'SYSTEM' AND sc.ownerType = 'SYSTEM'
+  AND c.chartOwnerKey = 'SYSTEM' AND c.ownerType = 'SYSTEM'
+  AND c.type = 'EXPENSE' AND c.name = 'עסק' AND sc.name = 'ספקים';
+
+START TRANSACTION;
+
+UPDATE sub_category sc
+JOIN category c ON c.id = sc.categoryId
+JOIN booking_account old_account ON old_account.id = sc.accountId
+  AND old_account.chartOwnerKey = 'SYSTEM' AND old_account.ownerType = 'SYSTEM'
+  AND old_account.code = '60000'
+JOIN booking_account target ON target.chartOwnerKey = 'SYSTEM'
+  AND target.ownerType = 'SYSTEM' AND target.code = '60010'
+  AND target.isActive = 1 AND target.type = 'expense'
+  AND target.recognitionType = 'RECOGNIZED'
+SET sc.accountId = target.id, sc.updatedAt = CURRENT_TIMESTAMP
+WHERE sc.chartOwnerKey = 'SYSTEM' AND sc.ownerType = 'SYSTEM'
+  AND sc.isActive = 1 AND sc.isPrivate = 0
+  AND c.chartOwnerKey = 'SYSTEM' AND c.ownerType = 'SYSTEM'
+  AND c.type = 'EXPENSE' AND c.isActive = 1
+  AND c.name = 'עסק' AND sc.name = 'ספקים';
+
+SELECT ROW_COUNT() AS updated_supplier_mappings;
+COMMIT;
+
+-- Verify: expect exactly one active, non-private row, account_code 60010,
+-- recognitionType RECOGNIZED. A repeat run updates zero rows.
+SELECT sc.id, sc.name, sc.isActive, sc.isPrivate, ba.code AS account_code,
+       ba.recognitionType, ba.vatPercent, ba.taxPercent
+FROM sub_category sc
+JOIN category c ON c.id = sc.categoryId
+JOIN booking_account ba ON ba.id = sc.accountId
+WHERE sc.chartOwnerKey = 'SYSTEM' AND sc.ownerType = 'SYSTEM'
+  AND c.chartOwnerKey = 'SYSTEM' AND c.ownerType = 'SYSTEM'
+  AND c.type = 'EXPENSE' AND c.name = 'עסק' AND sc.name = 'ספקים';
+
+-- 2026-12-01: approved profile summaries, independent of canonical fact versions.
+-- Canonical memory: approved summaries are documents, not profile mutations.
+CREATE TABLE IF NOT EXISTS agent_onboarding_summaries (
+  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,
+  owner_uid VARCHAR(128) COLLATE utf8mb4_bin NOT NULL,
+  business_number VARCHAR(100) COLLATE utf8mb4_bin NOT NULL,
+  person_version INT UNSIGNED NOT NULL,
+  business_version INT UNSIGNED NOT NULL,
+  summary MEDIUMTEXT NOT NULL,
+  approved_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  KEY ix_onboarding_summary_owner (owner_uid,business_number,approved_at,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Idempotently retain all existing user-approved summaries, including stale ones.
+INSERT IGNORE INTO agent_onboarding_summaries (id,owner_uid,business_number,person_version,business_version,summary,approved_at)
+SELECT s.id,c.owner_uid,c.business_number,p.base_person_version,s.version,s.story,c.created_at
+FROM agent_onboarding_story_versions s
+JOIN agent_onboarding_changes c ON c.id=s.change_id
+JOIN agent_onboarding_proposals p ON p.id=c.proposal_id AND p.owner_uid=c.owner_uid AND p.business_number=c.business_number
+JOIN agent_onboarding_profiles profile ON profile.id=s.profile_id AND profile.owner_uid=c.owner_uid AND profile.scope_key=c.business_number
+WHERE c.source_text='[onboarding-summary]' AND p.applied_at IS NOT NULL;
+
+-- 2026-11-30: VAT-inclusive custom subscription price.
+-- Apply this section once before starting the updated backend.
+-- Existing prices retain their pre-VAT basis.
+ALTER TABLE subscription
+  ADD COLUMN custom_monthly_price_including_vat_agorot INT NULL DEFAULT NULL,
+  ADD CONSTRAINT ck_subscription_custom_gross_price CHECK (
+    custom_monthly_price_including_vat_agorot IS NULL OR
+    (custom_monthly_price_including_vat_agorot BETWEEN 0 AND 100000000 AND custom_monthly_price_agorot IS NULL)
+  );
+
 -- Chat document/customer tool replay ledger (2026-11-26).
 -- Apply manually before enabling the chat document tools. No automatic migration.
 CREATE TABLE IF NOT EXISTS agent_document_operation (

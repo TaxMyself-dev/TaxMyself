@@ -1,4 +1,6 @@
 import { Table } from 'primeng/table';
+import { providePrimeNG } from 'primeng/config';
+import Aura from '@primeng/themes/aura';
 import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { signal } from '@angular/core';
@@ -22,7 +24,7 @@ describe('GenericTable unified row actions', () => {
     mobile.set(false);
     await TestBed.configureTestingModule({
       imports: [GenericTableComponent, NoopAnimationsModule],
-      providers: [provideRouter([]), { provide: GenericService, useValue: { isMobile: () => mobile() } }],
+      providers: [provideRouter([]), providePrimeNG({ theme: { preset: Aura } }), { provide: GenericService, useValue: { isMobile: () => mobile() } }],
     }).compileComponents();
     fixture = TestBed.createComponent(GenericTableComponent);
     component = fixture.componentInstance;
@@ -32,6 +34,75 @@ describe('GenericTable unified row actions', () => {
     fixture.componentRef.setInput('dataTable', [row]);
     fixture.componentRef.setInput('actions', [action]);
     fixture.detectChanges();
+  });
+
+  it('renders only a desktop window and can scroll to rows outside it when opted in', fakeAsync(() => {
+    // Ionic hides the body before hydration; layout tests model a rendered app.
+    const wasHydrated = document.documentElement.classList.contains('hydrated');
+    document.documentElement.classList.add('hydrated');
+    try {
+      const rows = Array.from({ length: 160 }, (_, id) => ({ id, name: 'row ' + id }));
+      fixture.componentRef.setInput('virtualRows', true);
+      fixture.componentRef.setInput('dataTable', rows);
+      fixture.componentRef.setInput('tableHeight', '380px');
+      fixture.detectChanges(); tick(1100); fixture.detectChanges();
+      const table = fixture.debugElement.query(By.directive(Table)).componentInstance as Table;
+      expect(table.virtualScroll).toBeTrue();
+      expect(fixture.nativeElement.querySelectorAll('tr.table-row').length).toBeGreaterThan(0);
+      expect(fixture.nativeElement.querySelectorAll('tr.table-row').length).toBeLessThan(40);
+      table.scrollToVirtualIndex(120);
+      const viewport: HTMLElement = fixture.nativeElement.querySelector('.p-virtualscroller');
+      expect(viewport.clientHeight).toBeGreaterThan(0);
+      expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      viewport.dispatchEvent(new Event('scroll'));
+      tick(1100); fixture.detectChanges(); tick(1000); fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('row 120');
+    } finally {
+      if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+    }
+  }));
+
+  it('mounts nearby mobile cards and recycles them as their groups leave the viewport', fakeAsync(() => {
+    const observers: IntersectionObserverCallback[] = [];
+    const disconnect = jasmine.createSpy('disconnect');
+    spyOn(window, 'IntersectionObserver').and.callFake(function (callback) {
+      observers.push(callback);
+      return { observe: () => {}, disconnect } as unknown as IntersectionObserver;
+    });
+    mobile.set(true);
+    fixture.componentRef.setInput('virtualRows', true);
+    fixture.componentRef.setInput('mobileCardConfig', { primaryFields: ['name'], hiddenFields: [] });
+    fixture.componentRef.setInput('columnsTitle', ['name', 'sum', 'date', 'note'].map(name => ({ name, value: name })));
+    fixture.componentRef.setInput('dataTable',
+      Array.from({ length: 36 }, (_, id) => ({ id, name: 'row ' + id })));
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    expect(observers.length).toBe(6);
+    const showGroup = (index: number, isIntersecting: boolean) =>
+      observers[index]([{ isIntersecting } as IntersectionObserverEntry], null as unknown as IntersectionObserver);
+    showGroup(0, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-mobile-row-card').length).toBe(6);
+    expect(fixture.nativeElement.textContent).toContain('row 0');
+    fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').textContent).toContain('פחות');
+    showGroup(0, false); showGroup(5, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-mobile-row-card').length).toBe(6);
+    expect(fixture.nativeElement.textContent).not.toContain('row 0');
+    expect(fixture.nativeElement.textContent).toContain('row 35');
+    showGroup(5, false); showGroup(0, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').textContent).toContain('פחות');
+    fixture.destroy();
+    expect(disconnect).toHaveBeenCalledTimes(6);
+  }));
+
+  it('keeps a known empty snapshot visible during a background refresh', () => {
+    fixture.componentRef.setInput('dataTable', []);
+    fixture.componentRef.setInput('snapshotReady', true);
+    fixture.componentRef.setInput('isLoadingState', true);
+    fixture.componentRef.setInput('useSyncState', true);
+    fixture.componentRef.setInput('processStatus', 'running');
+    expect(component.effectiveIsLoading()).toBeFalse();
   });
 
   it('uses composite archive identities for mobile checkbox selection',()=>{
@@ -76,32 +147,33 @@ describe('GenericTable unified row actions', () => {
   }));
 
   for (const mobileView of [false,true]) {
-    it(`shows the loader for a new pull with retained rows, then restores rows on failure (mobile=${mobileView})`, () => {
+    it(`keeps retained rows visible during a background pull and after failure (mobile=${mobileView})`, () => {
       mobile.set(mobileView);
       if (mobileView) fixture.componentRef.setInput('mobileCardConfig',{primaryFields:['name']});
       fixture.componentRef.setInput('useSyncState',true);
       fixture.componentRef.setInput('preserveRowsDuringSync',true);
       fixture.componentRef.setInput('processStatus','running');
       fixture.detectChanges();
-      expect(component.effectiveIsLoading()).toBeTrue();
+      expect(component.effectiveIsLoading()).toBeFalse();
       expect(component.dataTable()).toEqual([row]);
-      expect(fixture.nativeElement.querySelector('.pi-spinner-dotted')).not.toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('מסמך');
+      expect(fixture.nativeElement.querySelector('.pi-spinner-dotted')).toBeNull();
       expect(fixture.nativeElement.textContent).toContain('נתונים נמשכים מהבנק');
-      expect(fixture.nativeElement.querySelector('.table-container').getAttribute('aria-busy')).toBe('true');
+      expect(fixture.nativeElement.querySelector('.table-container').getAttribute('aria-busy')).toBe('false');
       fixture.componentRef.setInput('processStatus','failed');fixture.detectChanges();
       expect(component.effectiveIsLoading()).toBeFalse();
       expect(fixture.nativeElement.textContent).toContain('מסמך');
       expect(fixture.nativeElement.querySelector('.sync-error-text')).toBeNull();
       expect(fixture.nativeElement.querySelector('.pi-spinner-dotted')).toBeNull();
     });
-    it(`keeps the loader until refreshed table data finishes loading (mobile=${mobileView})`, () => {
+    it(`keeps retained rows readable until refreshed table data arrives (mobile=${mobileView})`, () => {
       mobile.set(mobileView);
       if (mobileView) fixture.componentRef.setInput('mobileCardConfig',{primaryFields:['name']});
       fixture.componentRef.setInput('useSyncState',true);
       fixture.componentRef.setInput('preserveRowsDuringSync',true);
       fixture.componentRef.setInput('processStatus','completed');
       fixture.componentRef.setInput('isLoadingState',true);fixture.detectChanges();
-      expect(component.effectiveIsLoading()).toBeTrue();
+      expect(component.effectiveIsLoading()).toBeFalse();
       expect(component.dataTable()).toEqual([row]);
       fixture.componentRef.setInput('isLoadingState',false);fixture.detectChanges();
       expect(component.effectiveIsLoading()).toBeFalse();

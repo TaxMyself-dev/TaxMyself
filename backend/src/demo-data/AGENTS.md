@@ -20,7 +20,9 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 - `demo-data.service.ts` — `DemoDataService`: `listProfiles`, `seedProfile` (creates Firebase users + User/Business/Bill/Source/FullTransactionCache/UserSyncState rows in a transaction, then Documents/Expenses via `DocumentsService`/`ExpensesService`, then optional Google Drive folder provisioning + sample PDF upload), `resetProfile` (full wipe of a profile's users, DB rows, and Firebase accounts), `testReset` (preserves Firebase identity/session; the explicitly capable designer sandbox rebuilds its complete DB graph, while legacy internal fixtures retain the narrower derived-data reset). Declared per-source sync rows resolve to exactly one saved `Source` and persist its required permanent id in `sourceRecordId`; missing or ambiguous fixture sources fail the transaction. Document/expense creation remains best-effort for ordinary profiles; a profile declaring `uniformFileScenario` is strict, waits for every attempted source row, seeds businesses and their expenses sequentially to avoid cross-business journal-counter deadlocks, fails on any partial fixture and cleans up the newly created profile.
 - `demo-data.controller.ts` — `DemoDataController` at route `demo-data`, admin-gated except `test-reset`.
 - `demo-profile.types.ts` — `DemoProfile`/`DemoClient`/`DemoUser`/`DemoBusiness`/`DemoBill`/`DemoTransactionTemplate`/`DemoDocumentTemplate`/`DemoExpenseTemplate`/`DemoSource`/`DemoStandaloneSource`/`DemoSourceSyncState` interfaces defining the static profile shape. `DemoBusiness.proprietorRole` may be explicit; otherwise seeding derives spouse ownership only from an exact spouse-ID business-number match and defaults to primary. Transactions declare exactly one date form: relative `daysAgo`, or fixed `transactionDate` (`YYYY-MM-DD`) when reset must preserve a historical calendar period. A document template may include real line/payment templates and a discount; `DemoProfile.uniformFileScenario` declares its deterministic business/cut and opts the fixture into strict seeding. `DemoSource.isDirect` (optional) → `Source.isDirect`; `DemoSource.connectionRole` (optional, default `primary`) → the permanent primary/spouse source identity; `DemoProfile.sourceSyncStates` (optional) → `user_source_sync_state` rows.
-- `profiles/*.profile.ts` — concrete profile definitions (e.g. `couple-two-businesses`, `accountant-with-clients`, `single-licensed-no-banking`, `couple-open-banking-no-bills`, `single-ob-ocr-test`, `ledger-test`, `direct-card-demo`).
+- `profiles/*.profile.ts` — active profile definitions, including `single-ob-ocr-test`, `expense-review-documents`, `ledger-test`, `direct-card-demo`, `designer-sandbox`, `partner-candidate-couple`, `shaam-allocation-test`, `billing-qa` and `assistant-qa`.
+- `expense-review-scenarios.ts`, `ocr-review-demo.fixture.ts`, `profiles/expense-review-profile.factory.ts` - story-based 2026 expense-review demos. The synthetic-banking OCR identity is married Yossi Cohen (licensed electrician, office and parts storage) plus Yael Cohen (exempt art workshops). The licensed business has 93 pending documents and 85 classified bank transactions (61 linked), including a 2026-01-15 KSP laptop for ILS 5,900. The exempt business has 92 documents and 84 transactions (60 linked). Both have 4 missing evidence, 6 physical declarations, 12 private household shopping rows and 2 explicitly rejected misclassifications. Private/rejected payments remain in cashflow but not review (103 licensed / 102 exempt review rows). The documents-only identity is single Danny Levi, a licensed graphic designer with ONE business, 96 documents and no banking graph. Activities include monthly rent/internet/software, seasonal bimonthly electricity, office refreshments, profession-specific supplies, fuel, quarterly bookkeeping, and one-time furniture/computer/training/vehicle service. Each business includes two missing classifications, two extraction errors and two duplicate pairs; designer/workshop subscriptions exercise foreign currencies. Classification uses the existing SYSTEM catalog; private groceries have no accounting card and exempt VAT is zero. Real generated PDFs show the supplier, purpose, total and DEMO ONLY marker and remain private. No approved expenses or journals are seeded; neither user has self-reset permission.
+- `backend/scripts/seed-expense-review-demos.ts` — explicit `--apply` / `--verify` dev-only CLI using a minimal Nest context without AppModule/schedulers/synchronize/boot seeding. Checks both identities and business ownership before writes. The only allowed removed business is the documents profile's former spouse business 900000035; it is removed when rebuilding that profile as a single. Verification checks family/spouse state and all three actual business previews against the scenario expectations. Apply rebuilds only these named demo DB graphs, retaining existing Firebase identities/passwords; it does not delete old Drive files. Fresh creation uses normal profile seeding. Verify reads the actual annual report preview for each business and downloads a source PDF, checking counts/modes/links. Re-applying resets tester approvals/edits for these two demo users. No schema change is required.
 - `profiles/direct-card-demo.profile.ts` — permanent Direct/Debit-card demo: bank source + a `isDirect: true` card source, every transaction on the BANK feed (the card has zero of its own), and per-source sync state `success` / `skipped_direct`. Lets the Direct-card UI be verified without calling Feezback. Guarded by `direct-card-demo.profile.spec.ts`. Also declares `legacyDuplicateScenario`, which opts it into the two admin-only before/after actions below.
 - `profiles/ledger-test.profile.ts` — ledger plus uniform-file fixture. For business `222222226` (synthetic number with a valid Israeli check digit), generate the cut `2026-02-01` through `2026-03-31`: January journals exercise B110 opening balances, and the cut includes invoices/credits/expenses plus one discounted invoice-receipt with a real D110 line and D120 bank-transfer payment. `testReset` deletes its journals and document counters before recreating the same source graph, preventing duplicate B100 rows. A pre-KT-060 instance with the former business number must be fully reset/recreated by an admin once; self-reset detects the mismatch before deleting anything and returns a clear conflict.
 - `profiles/shaam-allocation-test.profile.ts` — dedicated SHAAM tsandbox profile for issuer `777777715`. It strictly seeds a current-date tax-invoice draft above the allocation threshold for customer `515000008`; the normal document screen restores the draft so the tester only needs to start the OAuth/allocation flow. A failed draft seed cleans up the new profile instead of leaving a misleading partial user. The real Tax Authority credentials are entered only on the official authorization page and are not part of the profile.
@@ -30,6 +32,24 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 - `profiles/index.ts` — `DEMO_PROFILES` registry plus demo/capability helpers. `isDemoEmail()` remains the general demo detector and nightly-cache exclusion; `canSelfResetDemoEmail()` alone gates the authenticated self-reset endpoint, and `usesSyntheticOpenBanking()` prevents provider sync for fixture-only sources.
 
 ## Main flows
+- Realistic review demo update (2026-11-29): banking profiles additionally have
+  six cache-only, unclassified payments per business (January/June/November),
+  with no slim row, so `getTransactionsToClassify` shows them on the dashboard.
+  Combined bank-cache count is 181; classified slim/review counts are unchanged.
+  Licensed banking software includes six USD/EUR receipts; exempt banking and
+  documents-only software include twelve. `review-sample-document.ts` is the
+  single cent-based source for PDF/extracted net, taxable, exempt, VAT and gross
+  amounts. Foreign receipts carry zero Israeli VAT; buyer recognition is separate
+  from supplier VAT. Extraction-error rows keep all totals null while the PDF
+  retains the true values for manual repair. Domestic advertising uses invoice-only
+  documents; June groceries exercise mixed VAT. Duplicate uploads share a document
+  number. All PDFs show synthetic markers, line items, totals and payment state.
+  No live account is rebuilt automatically; the admin must explicitly reset/create.
+- Review fixture regression tests also resolve every scenario against the real
+  SYSTEM category and chart definitions, including licensed/exempt banking and
+  documents-only profiles. `עסק/ספקים` requires recognized card 60010; old existing
+  SYSTEM mappings are repaired explicitly with recognized-suppliers-catalog.sql,
+  never by bypassing the fixture validation or rewriting catalog law during seed.
 - `GET /demo-data/profiles` (admin) — list all profiles with existence status and delegated-client info.
 - `POST /demo-data/profiles/:id/seed` (admin) — create Firebase users, DB rows (users, businesses, bills/sources, transaction cache, sync state), delegations for accountant profiles, real documents/expenses (posting journal entries), and optionally Drive folders + sample PDFs.
 - `POST /demo-data/profiles/:id/reset` (admin) — delete a profile's Firebase users and all associated DB rows across most modules.
@@ -39,7 +59,7 @@ Seeds, resets, and self-service-resets realistic demo/sandbox user accounts (Fir
 ## Related topics
 - users (`UsersModule`, `UsersService` — trial subscription creation, admin/demo checks, `User`/`Child` entities)
 - business (`Business` entity)
-- transactions (`Bill`, `Source`, `FullTransactionCache`, `SlimTransaction`, `ClassifiedTransactions`, `UserSyncState`, `UserSourceSyncState`, `UserTransactionCacheState`, legacy `Transactions` entities)
+- transactions (`Bill`, `Source`, `FullTransactionCache`, `SlimTransaction`, `ClassifiedTransactions`, `UserSyncState`, `UserSourceSyncState`, `UserTransactionCacheState` entities)
 - expenses (`ExpensesModule`/`ExpensesService.addExpense`, `Expense`, `Income`, `Supplier` entities)
 - bookkeeping catalog (`Category`/`SubCategory`/`BookingAccount`/`AccountingSection` — reset wipes the demo user's CLIENT-scoped catalog rows since Phase 4.6; the old `UserCategory`/`UserSubCategory` wipes are gone, those tables are frozen)
 - documents (`DocumentsModule`/`DocumentsService.createDoc`, `Documents`, `DocLines`, `DocPayments`, `SettingDocuments`, `ExtractedDocument` entities)
@@ -89,3 +109,21 @@ before deleting its demo identity.
 The assistant-qa profile is an additive, synthetic two-business dev fixture. Its guarded CLI and expected-answer checklist live in docs/operations/assistant-qa-demo.md. Use only keepintax-dev. The CLI stores generated credentials, ownership and retry state under ignored .local/assistant-qa; never reset another profile or reuse an unrelated identity. Additional customers, classified transactions, source PDF links, pending/private expenses and issued documents are populated by scripts/seed-assistant-qa.ts, not the generic seedProfile path. No self-reset capability is granted. Source documents transferred to pending/private Expense rows retain their back-pointers without creating accounting journals.
 
 Assistant QA cache consistency: the dedicated seed must project its final slim classifications/confirmation into FullTransactionCache, including on completed additive reruns. assistant-qa-cache.ts owns this fixture-only projection; seed verification rejects mismatches. The guarded repair-assistant-qa-cache.ts repairs only this named local demo's cache, with synchronize=false and no app boot, documents, approvals or accounting changes.
+
+`backend/scripts/add-demo-january-computer.ts --apply` adds only the January laptop to the existing banking demo in dev, preserving tester edits. It uploads a private synthetic PDF and uses the current catalog without overriding account law. Re-runs do not recreate an existing document.
+
+## Onboarding-only DEV fixtures (2026-12-02)
+
+`onboarding/` owns two new registration-only profiles, static waiting data and the
+protected synthetic bank/Gmail/Outlook adapter. Use `scripts/onboarding-demo.ts`
+for seed/verify/reset; generic admin seed/reset deliberately refuses these profiles.
+Credentials stay under ignored `.local/onboarding-demo/`, never in profile exports.
+All activation requires the DEV database, pinned owner fixture capability/version,
+self actor and (for bank) normal OPEN_BANKING subscription access. The demo module
+also fences real provider connect routes for exactly the two pinned synthetic UIDs;
+it grants no synthetic permission and leaves ordinary users' real routes unchanged.
+No real email integration/token is persisted. Pending receipt extraction and PDF
+rendering are explicit simulations; no Drive upload or paid AI is performed.
+See [onboarding demo operations](../../../docs/operations/onboarding-demo-users.md)
+for exact API/CLI contracts, actual DEV counts, reset fences, verification and the
+unapplied onboarding/settings/normal-preview integration dependencies.

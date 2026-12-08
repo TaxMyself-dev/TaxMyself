@@ -1,3 +1,6 @@
+import { openAiUnits } from '../ai-costs/ai-costs.units';
+import { AiCostsService } from '../ai-costs/ai-costs.service';
+import { Optional } from '@nestjs/common';
 import {
   ServiceUnavailableException,
   BeforeApplicationShutdown,
@@ -6,6 +9,7 @@ import {
   assertDocumentExecution,
   documentExecution,
   schedulerDispatch,
+  setDocumentExecutionDeadline,
 } from './document-ai.execution';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
@@ -17,8 +21,10 @@ import {
   AnalysisJob,
   DocumentAiProvider,
   ProviderRejectedError,
+  ProviderUnknownError,
   analysisContext,
 } from './document-ai.types';
+import { taskEligible, taskGeneration } from './document-ai-task-generation';
 export const DOCUMENT_AI_PROVIDERS = Symbol('DOCUMENT_AI_PROVIDERS');
 @Injectable()
 export class DocumentAiWorker implements BeforeApplicationShutdown {
@@ -33,6 +39,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     readonly store: DocumentAiStore,
     readonly executor: DocumentAnalysisExecutor,
     @Inject(DOCUMENT_AI_PROVIDERS) readonly providers: DocumentAiProvider[],
+    @Optional() private readonly costs?: AiCostsService,
   ) {}
   @Cron('*/2 * * * * *', { name: 'documentAiDispatch' })
   async tick() {
@@ -68,8 +75,87 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       this.dispatching = false;
     }
   }
-  /** Refill up to two slots for 60 seconds; always drain before returning. */
+  async task(id: string, generation: string, signal: AbortSignal) {
+    if (this.stopping)
+      throw new ServiceUnavailableException('Document worker stopping');
+    const cancellation = new AbortController();
+    const abort = () => cancellation.abort();
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    setDocumentExecutionDeadline(cancellation.signal, Date.now() + 120000);
+    const work = documentExecution.run(cancellation.signal, async () => {
+      assertDocumentExecution();
+      const current = await this.store.taskJob(id);
+      if (
+        !current ||
+        !taskEligible(current) ||
+        taskGeneration(current) !== generation
+      )
+        return { status: 'ignored' };
+      if (current.lease_token) return { status: 'leased' };
+      if (current.next_at && new Date(current.next_at).getTime() > Date.now()) {
+        if (
+          !(await this.store.dispatch(
+            id,
+            true,
+            'early-' + Math.floor(new Date(current.next_at).getTime() / 1000),
+          ))
+        )
+          throw new ServiceUnavailableException(
+            'Task continuation unavailable',
+          );
+        return { status: 'deferred' };
+      }
+      const profile = capacityProfile();
+      const target = { id, generation };
+      const job =
+        current.state === 'RESULT_SAVED'
+          ? await this.store.claimCompletion(profile, target)
+          : await this.store.claimNext(profile, target);
+      // Legacy ID deliveries can arrive out of fairness order. The durable row
+      // remains queued for the next wake; normal contention is not a failure.
+      if (!job) return { status: 'waiting' };
+      this.logger.log(
+        JSON.stringify({
+          event: 'document_ai_task_claimed',
+          jobId: id,
+          stage: job.state,
+          attempt: job.attempts,
+          completionAttempt: job.completion_attempts,
+        }),
+      );
+      await this.run(job, profile);
+      if (!(await this.store.dispatch(id, true)))
+        throw new ServiceUnavailableException('Task continuation unavailable');
+      return { status: 'completed' };
+    });
+    const tracked = work.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.active.add(tracked);
+    this.rounds.set(cancellation, tracked);
+    try {
+      return await work;
+    } finally {
+      this.active.delete(tracked);
+      this.rounds.delete(cancellation);
+      signal.removeEventListener('abort', abort);
+    }
+  }
+  /** Refill the configured slots for 60 seconds; always drain before returning. */
   async round(signal: AbortSignal) {
+    if (process.env.DOCUMENT_AI_DISPATCH_MODE === 'tasks')
+      return this.repair(signal);
+    return this.processRound(signal);
+  }
+  /** Authenticated queue wake: fill free slots using fair DB admission. */
+  async wake(signal: AbortSignal) {
+    if (process.env.DOCUMENT_AI_DISPATCH_MODE !== 'tasks')
+      throw new ServiceUnavailableException('Document tasks disabled');
+    return this.processRound(signal);
+  }
+  private async processRound(signal: AbortSignal) {
     if (this.stopping)
       throw new ServiceUnavailableException('Document worker stopping');
     if (this.dispatching) return { status: 'busy', admitted: 0 };
@@ -86,6 +172,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       }),
     );
     const tasks = new Set<Promise<void>>();
+    setDocumentExecutionDeadline(cancellation.signal, Date.now() + 120000);
     const admissionUntil = Date.now() + 60000;
     let admitted = 0;
     let failed = false;
@@ -101,7 +188,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           await this.executor.recordQueuedFailure?.(job, job.error_code);
         }
         while (!cancellation.signal.aborted && Date.now() < admissionUntil) {
-          if (tasks.size >= Math.min(2, profile.concurrency)) {
+          if (tasks.size >= profile.concurrency) {
             // Race waits for a free slot only; finalization below always awaits every task.
             await Promise.race(tasks);
             continue;
@@ -145,6 +232,31 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       status: cancellation.signal.aborted ? 'cancelled' : 'completed',
       admitted,
     };
+  }
+  async repair(signal: AbortSignal) {
+    if (this.stopping || signal.aborted)
+      throw new ServiceUnavailableException('Document repair stopped');
+    await this.store.recoverExpired();
+    for (const job of await this.store.unreportedGmailFailures()) {
+      if (signal.aborted) break;
+      this.logger.warn(
+        JSON.stringify({
+          event: 'document_ai_attention',
+          jobId: job.id,
+          stage: job.state,
+          attempt: job.attempts,
+        }),
+      );
+      await this.executor.recordQueuedFailure?.(job, job.error_code);
+    }
+    if (signal.aborted)
+      throw new ServiceUnavailableException('Document repair stopped');
+    const result = await this.store.repairTasks();
+    if (result.failed)
+      throw new ServiceUnavailableException(
+        'Document enqueue retained for repair',
+      );
+    return result;
   }
   /** Separate authenticated Scheduler invocation; never performs paid analysis. */
   async maintenance(signal: AbortSignal) {
@@ -211,6 +323,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     if (!['PREPARING', 'COMPLETING', 'RESULT_SAVED'].includes(job.state))
       return;
     let lostLease = false;
+    let providerRequestId: string | undefined;
     let pendingHeartbeat: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
       if (!pendingHeartbeat)
@@ -230,6 +343,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       if (!['COMPLETING', 'RESULT_SAVED'].includes(job.state)) {
         assertDocumentExecution();
         const input = await this.executor.prepareQueuedAnalysis(job, profile);
+        input.quotaGroup = job.capacity_key;
         assertDocumentExecution();
         if (lostLease) throw new Error('Preparation lease lost');
         if (input.cached) {
@@ -242,12 +356,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             }),
           });
         } else {
+          // Leave room for the 45s provider transport plus persistence margin.
+          assertDocumentExecution(55000);
           if (
             !(await this.store.admit(
               job,
               profile,
               input.estimatedInput,
-              input.estimatedOutput,
+              input.maxOutputTokens,
             ))
           ) {
             if (job.state === 'BLOCKED')
@@ -261,7 +377,68 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           let outcome;
           try {
             assertDocumentExecution();
-            outcome = await provider.analyze(input, job.model);
+            if (this.costs) {
+              const owner = {
+                owner: job.owner,
+                actor: job.actor,
+                business: job.business,
+              };
+              const event = {
+                id: job.attempt_id,
+                feature:
+                  job.purpose === 'GMAIL'
+                    ? 'email_intake'
+                    : job.purpose === 'FORM_FILL'
+                    ? 'form_fill'
+                    : job.purpose === 'TRANSACTION_LINK'
+                    ? 'transaction_link'
+                    : 'documents',
+                service: 'document_analysis',
+                operation: job.purpose.toLowerCase(),
+                provider: job.provider,
+                model: job.model,
+                parentId: job.id,
+                status: 'pending' as const,
+              };
+              await this.costs.record(owner, event);
+              let usage;
+              input.onCostUsage = (value) => {
+                usage = value;
+              };
+              try {
+                outcome = await provider.analyze(input, job.model);
+                usage = outcome.usage || usage;
+              } finally {
+                await this.costs.settle(owner, {
+                  ...event,
+                  status: usage ? 'completed' : 'unknown',
+                  units: usage
+                    ? job.provider === 'openai'
+                      ? openAiUnits(
+                          {
+                            input_tokens: usage.input,
+                            output_tokens: usage.output,
+                            input_tokens_details: {
+                              cached_tokens: usage.cacheRead || 0,
+                            },
+                          },
+                          false,
+                          job.model,
+                        )
+                      : {
+                          input: usage.input,
+                          output: usage.output,
+                          cache_read: usage.cacheRead || 0,
+                          cache_write:
+                            (usage.cacheWrite || 0) - (usage.cacheWrite1h || 0),
+                          ...(usage.cacheWrite1h
+                            ? { cache_write_1h: usage.cacheWrite1h }
+                            : {}),
+                        }
+                    : undefined,
+                });
+              }
+            } else outcome = await provider.analyze(input, job.model);
           } catch (error) {
             if (error instanceof ProviderRejectedError) {
               await this.store.rejectBeforeProcessing(
@@ -278,6 +455,12 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             await this.store.patch(job, {
               state: 'UNKNOWN',
               error_code: 'AI_UNKNOWN_OUTCOME',
+              timings_json: JSON.stringify({
+                providerRequestId:
+                  error instanceof ProviderUnknownError
+                    ? error.requestId
+                    : undefined,
+              }),
               lease_token: null,
               lease_expires_at: null,
             });
@@ -287,6 +470,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             );
             return;
           }
+          providerRequestId = outcome.providerRequestId;
           if (lostLease) throw new Error('Paid outcome lease lost');
           const memory = process.memoryUsage(),
             usedCpu = process.cpuUsage(cpu);
@@ -327,6 +511,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         await this.store.patch(job, {
           state: 'UNKNOWN',
           error_code: 'AI_UNKNOWN_OUTCOME',
+          timings_json: JSON.stringify({ providerRequestId }),
           lease_token: null,
           lease_expires_at: null,
         });
@@ -355,6 +540,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       if (['BLOCKED', 'PASSWORD_REQUIRED'].includes(job.state))
         await this.executor.recordQueuedFailure?.(job, code);
     } finally {
+      if (job.state === 'UNKNOWN')
+        this.logger.warn(
+          JSON.stringify({
+            event: 'document_ai_unknown',
+            jobId: job.id,
+            attemptId: job.attempt_id,
+          }),
+        );
       clearInterval(heartbeat);
       await pendingHeartbeat;
     }

@@ -20,6 +20,7 @@ export interface AnalysisUsage {
   output: number;
   cacheRead?: number;
   cacheWrite?: number;
+  cacheWrite1h?: number;
 }
 export interface ProviderCapacitySnapshot {
   requestsRemaining?: number;
@@ -27,7 +28,13 @@ export interface ProviderCapacitySnapshot {
   outputRemaining?: number;
   blockedUntil?: number;
 }
+export class ProviderUnknownError extends Error {
+  constructor(readonly requestId?: string) {
+    super('AI_UNKNOWN_OUTCOME');
+  }
+}
 export interface AnalysisOutcome {
+  providerRequestId?: string;
   invoices: any[] | null;
   rawResponse: string;
   intakeDecision?: 'accounting' | 'not_accounting' | 'uncertain';
@@ -70,14 +77,17 @@ export interface AnalysisJob {
   expires_at: Date | null;
 }
 export interface AnalysisInput {
+  onCostUsage?: (usage: AnalysisUsage) => void;
   /** Re-read current source rules immediately before a paid provider call. */
   beforeAnalyze?: () => Promise<void>;
   bytes: Buffer;
   mimeType: string;
   catalog: any[];
   gmailPolicy: boolean;
+  quotaGroup?: string;
+  images?: number;
   estimatedInput: number;
-  estimatedOutput: number;
+  maxOutputTokens: number;
   timings?: Record<string, number>;
 }
 export interface DocumentAiProvider {

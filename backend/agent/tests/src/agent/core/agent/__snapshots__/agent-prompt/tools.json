@@ -537,12 +537,15 @@
   },
   {
     "name": "readUserProfile",
-    "description": "Read the shared personal and selected business profile, narrative, fact IDs, historical periods, versions and missing basic fields. Read before any update. Same memory in ordinary chat and onboarding. Business number must belong to the verified owner; delegates cannot access this personal memory.",
+    "description": "Read current personal/business facts, IDs, versions and missing fields. includeHistory=true adds dated/superseded facts. Read before updates unless this request supplies a fresh verified profile. Shared across chat/onboarding. Owner-only; delegates cannot access it.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "businessNumber": {
           "type": "string"
+        },
+        "includeHistory": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -617,6 +620,7 @@
                       "employees",
                       "partners",
                       "international",
+                      "materials",
                       "current_need"
                     ]
                   },

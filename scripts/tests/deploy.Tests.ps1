@@ -58,6 +58,12 @@ function Get-NamedFunctionTextInvoker([string]$ScriptPath, [string[]]$FunctionNa
   )
 }
 
+& (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'deploy-progress.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Deployment progress regression tests failed' }
+
+& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'deploy-latest-traffic.Tests.ps1')
+if ($LASTEXITCODE -ne 0) { throw 'Latest traffic regression tests failed' }
+
 $cacheTests = Join-Path $PSScriptRoot 'deploy-build-cache.Tests.ps1'
 & (Get-Process -Id $PID).Path -NoProfile -ExecutionPolicy Bypass -File $cacheTests
 if ($LASTEXITCODE -ne 0) { throw 'Build reuse regression tests failed' }
@@ -176,8 +182,8 @@ if ($source -match '(?m)^\s*\[switch\]\$(Plan|Apply)\b' -or
 if ($source -match '\$output\s*=\s*&\s*\$Command\s+@Arguments\s+2>&1') {
   throw 'Native JSON capture must not merge stderr warnings into stdout'
 }
-if ($source -match '--to-latest') {
-  throw 'Release script must never promote the mutable latest revision'
+if ([regex]::Matches($source, '--to-latest').Count -ne 1) {
+  throw 'Latest traffic must be enabled only once, after successful smoke'
 }
 $orderedMarkers = @(
   "Deploy backend candidate with zero traffic",
@@ -188,7 +194,8 @@ $orderedMarkers = @(
   "Read-only browser smoke against frontend preview",
   "Back up current Firebase live release",
   "Promote tested Firebase preview to live",
-  "Full production signup, login, and cleanup smoke"
+  "Full production signup, login, and cleanup smoke",
+  "Follow latest backend revision after successful smoke"
 )
 $lastIndex = -1
 foreach ($marker in $orderedMarkers) {

@@ -1,3 +1,9 @@
+import {
+  required,
+  positive,
+  modelId,
+  openAiProfile,
+} from '../ai-quota/ai-config';
 import { AnalysisJob } from './document-ai.types';
 export interface CapacityProfile {
   provider: string;
@@ -9,7 +15,8 @@ export interface CapacityProfile {
   otpm: number;
   pdfPageTokens: number;
   imageTokens: number;
-  outputEstimate: number;
+  maxOutputTokens: number;
+  tpm?: number;
 }
 export interface CapacityState {
   at: number;
@@ -21,43 +28,69 @@ export interface CapacityState {
   interactiveBurst?: number;
   blockedUntil?: number;
 }
-const positive = (name: string, env: NodeJS.ProcessEnv): number => {
-  const raw = env[name];
-  if (!raw || !/^\d+$/.test(raw) || !Number.isSafeInteger(+raw) || +raw < 1)
-    throw new Error('Document AI capacity requires ' + name);
-  return +raw;
-};
-/** Required numeric settings come from actual quotas/measurement, never invented tier defaults. */
+/** Explicit provider profiles; no legacy unscoped/default fallback. */
 export function capacityProfile(
   env: NodeJS.ProcessEnv = process.env,
 ): CapacityProfile {
-  const provider = env.DOCUMENT_AI_PROVIDER || 'anthropic',
-    model = env.DOCUMENT_AI_MODEL || 'claude-sonnet-4-6',
-    key = env.DOCUMENT_AI_LIMIT_GROUP;
-  if (
-    !/^[a-z][a-z0-9_-]{0,31}$/.test(provider) ||
-    !/^[a-zA-Z0-9._:-]{1,100}$/.test(model) ||
-    !key ||
-    !/^[a-zA-Z0-9._:-]{1,120}$/.test(key)
-  )
+  const provider = required('DOCUMENT_AI_PROVIDER', env);
+  if (!['anthropic', 'openai'].includes(provider))
     throw new Error(
-      'Document AI provider/model/limit group missing or invalid',
+      'AI_CONFIG_DOCUMENT_AI_PROVIDER: expected anthropic or openai',
     );
-  const result = {
+  const prefix = 'DOCUMENT_AI_' + provider.toUpperCase() + '_';
+  const model = modelId(required(prefix + 'MODEL', env), prefix + 'MODEL');
+  const key = required(prefix + 'LIMIT_GROUP', env);
+  if (!/^[a-zA-Z0-9._:-]{1,90}$/.test(key))
+    throw new Error('AI_CONFIG_LIMIT_GROUP: ' + prefix + 'LIMIT_GROUP');
+  if (key.startsWith('openai-v1:') || key.startsWith('__'))
+    throw new Error('AI_CONFIG_RESERVED_LIMIT_GROUP');
+  const other =
+    env[
+      'DOCUMENT_AI_' +
+        (provider === 'openai' ? 'ANTHROPIC' : 'OPENAI') +
+        '_LIMIT_GROUP'
+    ];
+  if (other === key)
+    throw new Error('AI_CONFIG_PROVIDER_LIMIT_GROUPS_MUST_DIFFER');
+  const common = {
     provider,
     model,
     key,
     concurrency: positive('DOCUMENT_AI_MAX_CONCURRENCY', env),
-    rpm: positive('DOCUMENT_AI_RPM', env),
-    itpm: positive('DOCUMENT_AI_ITPM', env),
-    otpm: positive('DOCUMENT_AI_OTPM', env),
-    pdfPageTokens: positive('DOCUMENT_AI_PDF_PAGE_TOKENS', env),
-    imageTokens: positive('DOCUMENT_AI_IMAGE_TOKENS', env),
-    outputEstimate: positive('DOCUMENT_AI_OUTPUT_ESTIMATE', env),
+    pdfPageTokens: positive(prefix + 'PDF_PAGE_TOKENS', env),
+    imageTokens: positive(prefix + 'IMAGE_TOKENS', env),
+    maxOutputTokens: positive(prefix + 'MAX_OUTPUT_TOKENS', env),
   };
-  if (result.concurrency > 2)
-    throw new Error('Document AI concurrency exceeds tested safety ceiling');
-  return result;
+  if (provider === 'openai') {
+    const pool = openAiProfile(model, env);
+    if (pool.group !== key)
+      throw new Error('AI_CONFIG_OPENAI_LIMIT_GROUP_MISMATCH');
+    return { ...common, rpm: pool.rpm, itpm: 0, otpm: 0, tpm: pool.tpm };
+  }
+  const raw = required(prefix + 'HEADROOM_PERCENT', env),
+    headroom = Number(raw);
+  if (
+    !/^\d+$/.test(raw) ||
+    !Number.isSafeInteger(headroom) ||
+    headroom < 0 ||
+    headroom >= 100
+  )
+    throw new Error('AI_CONFIG_HEADROOM_PERCENT');
+  return {
+    ...common,
+    rpm: Math.max(
+      1,
+      Math.floor((positive(prefix + 'RPM', env) * (100 - headroom)) / 100),
+    ),
+    itpm: Math.max(
+      1,
+      Math.floor((positive(prefix + 'ITPM', env) * (100 - headroom)) / 100),
+    ),
+    otpm: Math.max(
+      1,
+      Math.floor((positive(prefix + 'OTPM', env) * (100 - headroom)) / 100),
+    ),
+  };
 }
 export function refill(
   p: CapacityProfile,
@@ -91,6 +124,9 @@ export function reserve(
   if (![input, output].every((n) => Number.isSafeInteger(n) && n > 0))
     throw new Error('Invalid token estimate');
   const next = refill(p, state, now);
+  // Shared OpenAI transport coordinates OCR and every other consumer across instances.
+  if (p.provider === 'openai')
+    return { state: next, waitMs: 0, oversized: false };
   if (input > p.itpm || output > p.otpm)
     return { state: next, waitMs: 0, oversized: true };
   const waitMs = Math.ceil(

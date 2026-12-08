@@ -1,6 +1,16 @@
 import { DocumentProcessorService } from './document-processor.service';
 import { parseEmailAiOutcome } from './email-ai-outcome';
 
+// Offline provider fixtures: never load a developer's .env or rely on runtime defaults.
+const originalAiEnvironment = { ...process.env };
+beforeEach(() => {
+  Object.assign(process.env, {
+    DOCUMENT_AI_ANTHROPIC_MODEL: 'document-test-model',
+    DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS: '1234',
+  });
+});
+afterEach(() => { process.env = { ...originalAiEnvironment }; });
+
 describe('Single-pass email AI decisions (mock provider only)', () => {
   it.each(['invalid', '{"invoices":[]}', '{"decision":"accounting","invoices":[]}', '{"decision":"not_accounting","invoices":[{}]}', '{"decision":"accounting","invoices":[{"document_type":"unknown"}]}'])('keeps malformed/ambiguous responses unresolved: %s', raw => {
     expect(parseEmailAiOutcome(raw)).toEqual({ decision: 'uncertain', invoices: null });

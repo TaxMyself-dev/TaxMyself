@@ -28,7 +28,6 @@ import { editRowComponent } from './edit-row/edit-row.component';
 import { TabBarComponent } from './tab-bar/tab-bar.component';
 import { UpdateDataComponent } from './update-data/update-data.component';
 import { DateFormatPipe } from '../pipes/date-format.pipe';
-import { LoadFileComponent } from './load-file/load-file.component';
 import { CategoryManagementComponent } from './category-management/category-management.component';
 import { BookingAccountCatalogComponent } from './booking-account-catalog/booking-account-catalog.component';
 import { FilterInputComponent } from './filter-input/filter-input.component';
@@ -40,6 +39,7 @@ import { ToastComponent } from './toast/toast.component';
 import { PopupMessageComponent } from './popup-message/popup-message.component';
 import { ButtonComponent } from '../components/button/button.component';
 import { FilterTabComponent } from '../components/filter-tab/filter-tab.component';
+import { InputDateComponent } from '../components/input-date/input-date.component';
 import { InputSelectComponent } from '../components/input-select/input-select.component';
 // import { ButtonComponentIonic } from '../shared/button/button.component';
 import {InputTextComponent} from '../components/input-text/input-text.component';
@@ -56,7 +56,7 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { SelectModule } from 'primeng/select';
 
 @NgModule({
-  declarations: [CustomToolbarComponent,ModalExpensesComponent,TableComponent,SortDateComponent,SelectMonthComponent,SelectYearComponent,PopupConfirmComponent,selectSupplierComponent,addSupplierComponent,ItemNavigateComponent, SearchBarComponent, GenericSelectComponent, SelectMonthFormatComponent, GenericInputComponent,collapseComponent, AddBillComponent,AddTransactionComponent, CustomInputComponent,editRowComponent, TabBarComponent, UpdateDataComponent, LoadFileComponent, CategoryManagementComponent, BookingAccountCatalogComponent, FilterInputComponent, PopupSelectComponent, MultiInputComponent, TransManagementComponent,ToastComponent, PopupMessageComponent, ButtonComponentIonic, ClientsDashboardComponent],
+  declarations: [CustomToolbarComponent,ModalExpensesComponent,TableComponent,SortDateComponent,SelectMonthComponent,SelectYearComponent,PopupConfirmComponent,selectSupplierComponent,addSupplierComponent,ItemNavigateComponent, SearchBarComponent, GenericSelectComponent, SelectMonthFormatComponent, GenericInputComponent,collapseComponent, AddBillComponent,AddTransactionComponent, CustomInputComponent,editRowComponent, TabBarComponent, UpdateDataComponent, CategoryManagementComponent, BookingAccountCatalogComponent, FilterInputComponent, PopupSelectComponent, MultiInputComponent, TransManagementComponent,ToastComponent, PopupMessageComponent, ButtonComponentIonic, ClientsDashboardComponent],
   imports: [
     OpenBankingManagementComponent,
     CommonModule,
@@ -68,6 +68,7 @@ import { SelectModule } from 'primeng/select';
     ButtonComponent,
     FilterTabComponent,
     InputSelectComponent,
+    InputDateComponent,
     InputTextComponent,
     DateFormatPipe,
     GenericTableComponent,
@@ -81,6 +82,6 @@ import { SelectModule } from 'primeng/select';
     SelectModule
     // ButtonComponentIonic
 ],
-  exports: [DateFormatPipe, CustomToolbarComponent,ModalExpensesComponent,TableComponent,SortDateComponent,SelectMonthComponent,SelectYearComponent,PopupConfirmComponent,selectSupplierComponent,addSupplierComponent,ItemNavigateComponent, SearchBarComponent, GenericSelectComponent, SelectMonthFormatComponent, GenericInputComponent,collapseComponent,AddBillComponent, AddTransactionComponent, CustomInputComponent,editRowComponent, TabBarComponent, UpdateDataComponent, LoadFileComponent, CategoryManagementComponent, BookingAccountCatalogComponent, FilterInputComponent, PopupSelectComponent, MultiInputComponent, TransManagementComponent, ToastComponent, PopupMessageComponent, ButtonComponentIonic, ClientsDashboardComponent]
+  exports: [DateFormatPipe, CustomToolbarComponent,ModalExpensesComponent,TableComponent,SortDateComponent,SelectMonthComponent,SelectYearComponent,PopupConfirmComponent,selectSupplierComponent,addSupplierComponent,ItemNavigateComponent, SearchBarComponent, GenericSelectComponent, SelectMonthFormatComponent, GenericInputComponent,collapseComponent,AddBillComponent, AddTransactionComponent, CustomInputComponent,editRowComponent, TabBarComponent, UpdateDataComponent, CategoryManagementComponent, BookingAccountCatalogComponent, FilterInputComponent, PopupSelectComponent, MultiInputComponent, TransManagementComponent, ToastComponent, PopupMessageComponent, ButtonComponentIonic, ClientsDashboardComponent]
 })
 export class SharedModule {}

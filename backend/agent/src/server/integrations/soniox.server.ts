@@ -1,4 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import { Config, Effect, Option, Redacted, Schedule, Schema } from "effect";
+
+import { currentAgentDomain } from "@/server/runtime/agent-request-context";
 
 // Soniox (https://soniox.com/docs): transcribes an ad's video from its URL
 // (async transcription), so the video never reaches our server, about $0.10
@@ -147,12 +151,33 @@ export const transcribeAudioUrl = Effect.fn("transcribeAudioUrl")(
  */
 export const createSonioxDictationKey = Effect.fn("createSonioxDictationKey")(
   function* createSonioxDictationKey() {
+    const id = randomUUID();
+    const record = currentAgentDomain()?.recordAiCost;
+
+    if (record) {
+      yield* Effect.tryPromise({
+        try: async () => {
+          await record({
+            id,
+            feature: "voice_recording",
+            service: "transcription",
+            operation: "dictation",
+            provider: "soniox",
+            model: "stt-rt-v6",
+            status: "pending",
+          });
+        },
+        catch: (cause) => new SonioxError({ detail: String(cause) }),
+      });
+    }
+
     const created = yield* sonioxRequest(
       "/auth/temporary-api-key",
       {
         method: "POST",
         body: {
           usage_type: "transcribe_websocket",
+          client_reference_id: `ktcost:${id}`,
           expires_in_seconds: 60,
           single_use: true,
           max_session_duration_seconds: 150,

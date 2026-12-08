@@ -12,8 +12,8 @@ describe('AdminBillingService pricing contract', () => {
   });
   afterEach(() => http.verify());
   it('sends zero and date-only expiry unchanged', () => {
-    const payload = { pricePolicy: 'FROZEN' as const, customMonthlyPriceAgorot: 0,
-      customPriceStartDate: '2026-11-05', customPriceEndDate: '2026-12-31' };
+    const payload = { pricePolicy: 'FROZEN' as const, customPlanPrices: [{ planId: 3, amountAgorot: 0, vatBasis: 'INCLUSIVE' as const,
+      startDate: '2026-11-05', endDate: '2026-12-31' }] };
     service.updateSubscriptionPricing(7, payload).subscribe();
     const req = http.expectOne(r => r.url.endsWith('/admin/billing/subscriptions/7/pricing'));
     expect(req.request.method).toBe('PATCH'); expect(req.request.body).toEqual(payload); req.flush({});

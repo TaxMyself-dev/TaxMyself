@@ -7,6 +7,7 @@ import {
   BillingObligationStatus,
   SubscriptionStatus,
 } from '../enums/billing.enums';
+import { PricingService } from './pricing.service';
 import { BillingOverdueRecoveryService } from './billing-overdue-recovery.service';
 
 describe('BillingOverdueRecoveryService', () => {
@@ -70,16 +71,9 @@ describe('BillingOverdueRecoveryService', () => {
       }),
     };
     const dataSource: any = { transaction: (work: any) => work(manager) };
-    const pricing: any = {
-      resolveUserBillingBusinessType: jest.fn().mockResolvedValue('EXEMPT'),
-      resolveEffectivePlanPrice: jest.fn().mockReturnValue(2500),
-      applySubscriptionDiscount: jest.fn().mockReturnValue({ finalAmountAgorot: 2500 }),
-      calculateBillingAmounts: jest.fn().mockReturnValue({
-        amountBeforeVatAgorot: 2500,
-        vatAmountAgorot: 450,
-        amountIncludingVatAgorot: 2950,
-      }),
-    };
+    const pricing = new PricingService({} as any, {} as any, {
+      getUserBusinesses: jest.fn().mockResolvedValue([]),
+    } as any);
     const access: any = { paymentBlockReason: jest.fn().mockReturnValue('ACTIVE_OVERDUE') };
     service = new BillingOverdueRecoveryService(dataSource, pricing, access);
   });
@@ -108,6 +102,25 @@ describe('BillingOverdueRecoveryService', () => {
       billingObligationId: 11,
       metadata: expect.objectContaining({ providerCalled: false }),
     }));
+  });
+
+  it('freezes the exact VAT-inclusive amount and reuses it after the price changes', async () => {
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 10003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
+    await service.prepare(owner);
+    expect(obligations[0]).toMatchObject({
+      amountAgorot: 10003, amountBeforeVatAgorot: 8477, vatAmountAgorot: 1526,
+    });
+    subscription.status = SubscriptionStatus.ACTIVE;
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 12000, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
+    await expect(service.prepare(owner)).resolves.toMatchObject({ obligationId: 11 });
+    expect(obligations).toHaveLength(1);
+    expect(obligations[0].amountAgorot).toBe(10003);
+  });
+
+  it('defers zero-price periods to normal renewal without opening debt', async () => {
+    subscription.customPlanPrices = [{ planId: subscription.planId, amountAgorot: 0, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }];
+    await expect(service.prepare(owner)).rejects.toThrow('המנוי יתחדש ללא חיוב');
+    expect(manager.save).not.toHaveBeenCalled();
   });
 
   it('is idempotent after the subscription is already PAST_DUE', async () => {

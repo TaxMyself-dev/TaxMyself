@@ -12,7 +12,7 @@ describe('effective transaction classification and approval boundary', () => {
       slimRepo: { findOne: jest.fn().mockResolvedValue(slim) },
       expensesService: { effectiveTransactionClassification: jest.fn().mockResolvedValue(personal) },
       resolveStampPeriod: jest.fn().mockResolvedValue('11/2026'),
-      upsertSlimTransactions: jest.fn(), syncExpenseFromSlim: jest.fn(), slimArchiveSnapshot: jest.fn().mockReturnValue({}),
+      upsertSlimTransactions: jest.fn(), syncExpenseFromSlim: jest.fn(), slimSourceReference: jest.fn().mockReturnValue({}),
     });
     const dto = { externalTransactionId: 'tx', category: 'vehicle', subCategory: 'fuel', vatPercent: 66, taxPercent: 45 };
     return { service, dto, personal };
@@ -23,6 +23,15 @@ describe('effective transaction classification and approval boundary', () => {
     expect(service.upsertSlimTransactions).toHaveBeenCalledWith([expect.objectContaining({ ...personal, classificationType: ClassificationType.ONE_TIME })]);
     expect(service.cacheRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(personal));
     expect(service.syncExpenseFromSlim).not.toHaveBeenCalled();
+  });
+  it('releases annual/deferred routing only when the user explicitly classifies that payment', async () => {
+    const { service, dto } = fixture(false);
+    service.slimRepo.findOne.mockResolvedValue({ id: 8, confirmed: false, businessNumber: 'biz', reviewDisposition: 'annual' });
+    service.slimRepo.update = jest.fn();
+    await service.classifyManually('owner', dto);
+    expect(service.slimRepo.update).toHaveBeenCalledWith({ id: 8, userId: 'owner' }, {
+      reviewDisposition: null, reviewDispositionDocumentId: null,
+    });
   });
   it('keeps authorized manual editing of approved but unsubmitted transactions available', async () => {
     const { service, dto } = fixture(true);

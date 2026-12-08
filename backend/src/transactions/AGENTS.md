@@ -1,5 +1,18 @@
 ## Purpose
 
+Review routing uses nullable `reviewDisposition` (`deferred`/`annual`) and
+`reviewDispositionDocumentId` on slim, independent of recognition. Automatic
+classification upserts never overwrite them; explicit manual/rule classification
+of the focus payment clears them. Pending review/archive, matching and approval
+exclude routed rows. Cashflow still contains them. Apply
+`docs/features/review-disposition.sql` before running this code (dev applied).
+
+`slim_transactions.hasPhysicalDocument` is a user evidence declaration, default
+false. Bank refresh, classification upserts and cache rebuilding must not reset
+it. The declaration survives cache eviction; review rows require a matching cache row.
+Apply `docs/features/physical-document-declaration.sql` before running the new
+entity metadata; its additive statements are also appended to cutover.sql.
+
 MySQL upserts: QueryBuilder.values() accepts entity properties, while orUpdate()
 requires physical column names. Map slim/cache update keys through repository
 metadata; subCategoryId maps to sub_category_id and matchedDocumentId to
@@ -13,8 +26,8 @@ user.directCardNoticeDismissed=true; it never changes the cashflow preference.
 Owns bank/card transaction ingestion, classification (rule-based and manual), and the slim/cache dual-table model that powers flow analysis, expense confirmation, and report-period locking.
 
 ## Key entities/files
-- `transactions.entity.ts` (`Transactions`) — legacy monolithic transaction table, being phased out (see `TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS` markers across the codebase).
-- `slim-transaction.entity.ts` (`SlimTransaction`) — the classification-relevant subset: category/sub-category, tax%/vat%, `vatReportingDate`, `isLocked` (hard lock once a report is submitted), `matchedDocumentId` (link to an OCR'd document), plus a minimal merchant/date/amount/currency snapshot that keeps pending archive rows usable after the nightly cache clear; keyed uniquely on `(userId, externalTransactionId)`.
+(`Transactions`) — legacy monolithic transaction table, being phased out (see `TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS` markers across the codebase).
+- `slim-transaction.entity.ts` (`SlimTransaction`) — the classification-relevant subset: category/sub-category, tax%/vat%, `vatReportingDate`, `isLocked` (hard lock once a report is submitted), `matchedDocumentId` (link to an OCR'd document), plus durable `isRejected`/`hasPhysicalDocument` decisions; no merchant/date/amount/currency snapshots; keyed uniquely on `(userId, externalTransactionId)`.
 - `full-transaction-cache.entity.ts` (`FullTransactionCache`) — denormalized read model mirroring slim plus display fields (merchant, amount, currency, `ilsAmount`/`fxRateToIls` for FX conversion).
 - `classified-transactions.entity.ts` (`ClassifiedTransactions`) — smart classification rules keyed by merchant with optional comment/sum-range/date-range conditions and deterministic scoring/tie-break precedence.
 - `bill.entity.ts` / `source.entity.ts` — `Bill` (a bank/card account, owned by a `User`) has many `Source`s (individual feeds/sync sources). `Source.isDirect` (nullable bool, cards only): true = Direct/Debit card — Feezback returns no balances for it and its card-feed transactions are intentionally NOT imported (they arrive via the bank feed); written only from a successful cards+balances fetch, never guessed.
@@ -22,13 +35,13 @@ Owns bank/card transaction ingestion, classification (rule-based and manual), an
 - Nightly cache cleanup (`runDailyCacheCleanup`) skips demo users, detected with `isDemoEmail()` from `demo-data/profiles` (a pure function over the static profile registry — no module dependency). Demo transactions are seeded, not synced, so deleting their cache and flipping `user_sync_state` to `empty` would permanently break the account: there is no Feezback consent behind it for a login sync to refill.
 - `user-sync-state.entity.ts`, `user-source-sync-state.entity.ts`, `user-transaction-cache-state.entity.ts`, `user-sync-state.service.ts` — per-user/per-source Open Banking sync progress and cache-freshness tracking.
 - `transaction-processing.service.ts` — `TransactionProcessingService`: ingestion pipeline (`process`), `classifyManually`/`classifyWithRule`, cache invalidation, flow analysis, rule CRUD (`listRulesForUser`/`updateRuleForUser`/`deleteRuleForUser`), scheduled cache cleanup (`handleDailyCacheCleanup`).
-- `transactions.service.ts` — `TransactionsService`: legacy + bill/source CRUD, confirm-to-expenses (`saveTransactionsToExpenses`), ledger/report helper queries. Phase 4.6: the dead legacy `classifyTransaction`/`findSubCategoryDetails` were deleted (the live classify path is `TransactionProcessingService.classifyManually`/`classifyWithRule`), and the legacy transactions-table category filter now gets its known-name list from `CatalogService.getCategoryNamesForUser` — this module no longer touches the frozen `default_/user_category` tables.
+- `transactions.service.ts` — `TransactionsService`: bill/source management and confirmation to expenses (`saveTransactionsToExpenses`). The Excel-import and legacy income endpoints were removed with the monolithic `transactions` entity. Open-banking rows use `full_transactions_cache` and `slim_transactions`.
 - `transactions.controller.ts` — REST endpoints under `/transactions`.
 
 ## Main flows
 - Sync: `triggerSync`/`getSyncStatus`/`retrySource`/`postConsentSync` — Open Banking pull pipeline (via Feezback) feeding `process()` → slim + cache tables. The retired Finsite ingestion path and its endpoint have been removed.
 - Manual full-sync and per-source retry reject `syntheticOpenBanking` demo profiles before any Feezback call; those profiles are restored only from their versioned fixture.
-- Provider deduplication runs at the `process()` boundary before persistence. Feezback V2 rows with different transaction IDs but the same `(paymentIdentifier, aspspOriginalId)` collapse to one row, preferring the V1-compatible variant without `entryReference`; no business-field heuristic is used when provider provenance is absent.
+- Provider deduplication runs at the `process()` boundary before persistence. It requires the same permanent source (paymentIdentifier fallback), ASPSP original ID, comparison day, signed amount, currency and exact merchant label. Card comparison day is valueDate, supplied in transient providerDedupDate; missing/invalid valueDate disables this filter for cards. Bank comparison day is valueDate with transactionDate fallback. Legacy normalized callers use transactionDate when the transient field is absent. Missing provenance/merchant/currency or invalid amount/date never triggers suppression. Prefer the V1-compatible variant without entryReference only within a matching group. The separate historical classification-overlay matching is unchanged; installment date selection is described below.
 - Classification: `classifyTransaction`/`classifyManually`/`classifyWithRule`/`quickClassifyTransaction` — assigns category/vat%/tax%, optionally creating or applying a `ClassifiedTransactions` rule.
 - Confirm to Expense: `saveTransToExpenses`/`saveTransactionsToExpenses` — promotes confirmed slim rows into `Expense` records via `ExpensesService`, stamping `vatReportingDate`.
 - Flow analysis: `getFlowAnalysis`/`getFlowAnalysisMerchants` — aggregated cash-flow view over cache rows.
@@ -39,6 +52,14 @@ Owns bank/card transaction ingestion, classification (rule-based and manual), an
   represented owner's direct confirmation request is rejected.
 
 ## Empty-cache recovery invariants
+
+### Card installment date mapping
+
+Feezback explicit installments (`תשלום N מתוך M`, valid indices and total > 1)
+arrive with transactionDate set to their valid valueDate. The cache stores this
+effective date; display, monthly query predicates and new Expense.date at approval
+use it consistently. Ordinary cards retain purchase-date precedence. This does
+not recalculate old approved expenses/journals or existing VAT-period stamps.
 
 - Nightly cleanup resets the full sync outcome together with
   `fullProcessStatus='empty'`: result, row count, timestamps, failure reason
@@ -59,7 +80,7 @@ confirm-to-expense require `EXPENSES_APPROVE`; the latter remains the explicit
 accountant approval step. Read responses carry `canManageExpenses` so the UI
 can distinguish approval authority from classification access; the backend
 remains authoritative.
-Depends on: shared (`FxRateService` for `ilsAmount`, `SharedService`), expenses (`ExpensesService`), users, business, delegation, documents (`ExtractedDocument` for `matchedDocumentId`), feezback (Open Banking sync source), billing, bookkeeping. Depended on by: reports, report-workflow, shared (legacy `getRepository` case for `Transactions`), documents.
+Depends on: shared (`FxRateService` for `ilsAmount`, `SharedService`), expenses (`ExpensesService`), users, business, delegation, documents (`ExtractedDocument` for `matchedDocumentId`), feezback (Open Banking sync source), billing, bookkeeping. Depended on by: reports, report-workflow, documents.
 
 ## Disconnected payment sources
 DELETE /transactions/sources/:sourceRecordId uses FirebaseAuthGuard and effective user ownership. A transaction locks the owned source and its sync state, refuses any nonempty consentId with SOURCE_HAS_ACTIVE_CONSENT (409), detaches historical cache references, deletes sync metadata, then deletes only that source. Bills, slim transactions, cache history, expenses and provider consents are retained. No schema changes or provider API calls. Settings sources include records without a sync state.
@@ -153,3 +174,12 @@ Manual trigger-sync and retry-source use FeezbackUserActivityInterceptor to
 retain the initiating owner's IP for Feezback data GETs. Independent jobs and
 admin sync-if-empty do not create this context. See
 [Feezback activity](../../../docs/features/feezback-user-activity.md).
+
+
+## Durable transaction rejection (2026-11-27)
+
+`slim_transactions.isRejected` is a user decision, default false, independent of catalog-derived `isRecognized`. Classification and sync never reset it. Review, pending archive and matching exclude rejected rows; approval rechecks under lock. Reject/restore are owner/business-scoped, EXPENSES_APPROVE + OPEN_BANKING operations. Rejection detaches a matched document without deleting or rejecting it. The bank ledger retains the payment and exposes an explicit restore action. No financial snapshot fallback exists: missing cache is normal and silently omitted. Expense/document financial records remain unchanged. Apply only `docs/features/transaction-rejection-and-cache-only.sql`, not cumulative cutover.sql.
+
+## Banking flow diagnostics
+
+`[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.

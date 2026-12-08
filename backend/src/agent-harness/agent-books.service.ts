@@ -245,7 +245,7 @@ export class AgentBooksService {
    * Bank and card transactions of one business for a range, as the
    * transactions page reads them (TransactionProcessingService's cache read,
    * after the same sync-state check; cash-flow-excluded rows left out, as
-   * the page does). Not the legacy transactions table.
+   * the page does).
    */
   async queryTransactions(
     user: AgentHarnessUser,

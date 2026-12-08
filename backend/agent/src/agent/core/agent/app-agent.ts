@@ -372,7 +372,27 @@ export const createAppAgent = (request: AppAgentRequest) => {
             request.settings.automation.agentActionRules,
             request.origin
           ),
-    stopWhen: [isStepCount(agentMaxSteps)],
+    stopWhen: [
+      isStepCount(agentMaxSteps),
+      // A conversational answer followed by a successful profile receipt is
+      // complete on either surface. Failures still enter the ordinary repair loop.
+      ({ steps }) => {
+        const last = steps.at(-1);
+
+        return (
+          Boolean(last?.text.trim()) &&
+          Boolean(last?.toolResults.length) &&
+          Boolean(
+            last?.toolResults.every(
+              (result) =>
+                result.toolName === "updateUserProfile" &&
+                Predicate.isObjectKeyword(result.output) &&
+                "profileOperation" in result.output
+            )
+          )
+        );
+      },
+    ],
     // Adaptive reasoning: each turn starts at agentBaseReasoningEffort and
     // rises with the work through message-level effort updates, which need
     // system messages in the model input (agent-reasoning.ts). Chat

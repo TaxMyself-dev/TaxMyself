@@ -9,6 +9,7 @@ describe('retry endpoint owner boundaries', () => {
     } as any);
   function setup() {
     const retry: any = {
+      prepareManualReview:jest.fn().mockResolvedValue({documentId:91}),
       retryFiles: jest.fn().mockResolvedValue({ retried: 1 }),
       retryMailbox: jest.fn().mockResolvedValue({ retried: 1 }),
     };
@@ -26,6 +27,8 @@ describe('retry endpoint owner boundaries', () => {
       fileIds: ['f'],
     });
     expect(f.retry.retryFiles).toHaveBeenCalledWith('owner', 'b', ['f']);
+    await f.docs.prepareManualReview(req(),{businessNumber:'b',fileId:'f'});
+    expect(f.retry.prepareManualReview).toHaveBeenCalledWith('owner','b','f');
   });
   it.each([
     { actor: 'other', extra: {} },
@@ -42,6 +45,8 @@ describe('retry endpoint owner boundaries', () => {
     await expect(
       f.mail.retryEmailProcessing(req(actor, extra), 17, {}),
     ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(f.docs.prepareManualReview(req(actor,extra),{businessNumber:'b',fileId:'f'})).rejects.toBeInstanceOf(ForbiddenException);
+    expect(f.retry.prepareManualReview).not.toHaveBeenCalled();
     expect(f.retry.retryFiles).not.toHaveBeenCalled();
     expect(f.retry.retryMailbox).not.toHaveBeenCalled();
   });

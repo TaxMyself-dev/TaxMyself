@@ -107,6 +107,7 @@ $script:BuildCacheDirectory = $null
 $script:ReusableBackendImage = $null
 $script:FrontendBuildHash = $null
 . (Join-Path $PSScriptRoot 'deploy-build-cache.ps1')
+. (Join-Path $PSScriptRoot 'deploy-progress.ps1')
 
 function Write-ReleaseLog([object]$Record) {
   if ($null -eq $script:LogWriter) { return }
@@ -133,6 +134,7 @@ function Invoke-Stage([string]$Name, [scriptblock]$Action, [switch]$InteractiveO
   $script:StageNumber++
   $script:CurrentStage = $Name
   $started = Get-Date
+  try { Start-ReleaseProgressStage $Name } catch { }
   Write-ReleaseStatus 'START' "Stage $($script:StageNumber): $Name" Cyan
   try {
     $script:QuietConsole = $true
@@ -148,6 +150,7 @@ function Invoke-Stage([string]$Name, [scriptblock]$Action, [switch]$InteractiveO
     }
     $duration = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
     $script:StageResults.Add([ordered]@{ stage = $Name; status = 'ok'; seconds = $duration })
+    try { Complete-ReleaseProgressStage $Name $duration $true } catch { }
     Write-ReleaseStatus 'COMPLETE' "Stage $($script:StageNumber): $Name (${duration}s)" Green
   } catch {
     $script:QuietConsole = $false
@@ -155,12 +158,17 @@ function Invoke-Stage([string]$Name, [scriptblock]$Action, [switch]$InteractiveO
     $reason = $_.Exception.Message
     Write-ReleaseLog $_
     $script:StageResults.Add([ordered]@{ stage = $Name; status = 'failed'; seconds = $duration; reason = $reason })
+    try { Complete-ReleaseProgressStage $Name $duration $false } catch { }
     Write-ReleaseStatus 'FAILED' "Stage $($script:StageNumber): $Name (${duration}s) - $reason" Red
     throw
   }
 }
 
 function Invoke-Native([string]$Command, [string[]]$Arguments) {
+  if (Get-Variable -Name ReleaseProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue) {
+    Invoke-ReleaseProgressNative $Command $Arguments
+    return
+  }
   # Windows PowerShell 5.1 turns native stderr into NativeCommandError when it
   # is redirected. Many successful CLIs (gcloud, Firebase, npm) write routine
   # progress to stderr, so log both streams and trust the native exit code.
@@ -188,6 +196,9 @@ function Invoke-Native([string]$Command, [string[]]$Arguments) {
 }
 
 function Invoke-NativeCapture([string]$Command, [string[]]$Arguments) {
+  if (Get-Variable -Name ReleaseProgress -Scope Script -ValueOnly -ErrorAction SilentlyContinue) {
+    return Invoke-ReleaseProgressNative $Command $Arguments -Capture
+  }
   # Capture stdout only. Some CLIs (notably Firebase under newer Node versions)
   # print deprecation warnings to stderr even on success; merging that stream
   # into JSON output makes valid responses impossible to parse.
@@ -388,7 +399,7 @@ function Get-NextReleaseSequence([string[]]$RevisionNames) {
   return (($numbers | Measure-Object -Maximum).Maximum + 1)
 }
 
-function Assert-BackendTraffic([string]$ExpectedRevision) {
+function Assert-BackendTraffic([string]$ExpectedRevision, [switch]$RequireLatest, [switch]$RequireLatestCandidate) {
   $json = Invoke-NativeCapture $script:GcloudCommand @(
     'run', 'services', 'describe', $BackendService,
     "--project=$Project",
@@ -396,6 +407,19 @@ function Assert-BackendTraffic([string]$ExpectedRevision) {
     '--format=json'
   )
   $state = $json | ConvertFrom-Json
+  if ($RequireLatest -or $RequireLatestCandidate) {
+    if ((Get-OptionalProperty $state.status 'latestCreatedRevisionName') -ne $ExpectedRevision -or
+        (Get-OptionalProperty $state.status 'latestReadyRevisionName') -ne $ExpectedRevision) {
+      throw 'Latest backend revision differs from the tested candidate; refusing automatic latest traffic'
+    }
+  }
+  if ($RequireLatest) {
+    $targets = @($state.spec.traffic | Where-Object { (Get-TrafficPercent $_) -gt 0 })
+    if ($targets.Count -ne 1 -or (Get-TrafficPercent $targets[0]) -ne 100 -or
+        (Get-OptionalProperty $targets[0] 'latestRevision') -ne $true) {
+      throw 'Backend traffic does not follow the latest revision at 100%'
+    }
+  }
   $active = @($state.status.traffic | Where-Object { (Get-TrafficPercent $_) -gt 0 })
   if ($active.Count -ne 1 -or
       (Get-TrafficPercent $active[0]) -ne 100 -or
@@ -634,6 +658,7 @@ try {
       $plannedStages.Add('Promote the exact tested preview version to Firebase live')
     }
     $plannedStages.Add('Run the full production signup/login/cleanup smoke suite')
+    if ($deployBackend) { $plannedStages.Add('Follow latest only after smoke succeeds and latest still matches the tested candidate') }
     $plannedStages | ForEach-Object { Write-ReleaseLog "  - $_" }
     Write-ReleaseLog "Target: $Target"
     Write-ReleaseLog "Local tests: $(if ($SkipLocalTests) { 'skipped; builds and production gates remain required' } else { 'required' })"
@@ -646,10 +671,12 @@ try {
   # and prove the Nest production bundle compiles before touching the cloud.
   $script:BuildCacheDirectory = Join-Path $logDirectory 'build-cache'
   $script:BuildCacheKey = Get-BuildInputKey
+  try { Initialize-ReleaseProgress $logDirectory $Target ([bool]$SkipLocalTests) } catch { Write-ReleaseLog 'Progress history unavailable; deployment continues' }
 
   if ($deployBackend) { Invoke-Stage 'Backend dependencies, tests, and production build' {
     $output = Join-Path $backendDirectory 'dist'
     if (Test-CachedBuild 'backend' $output) {
+      Set-ReleaseProgressMode 'reuse'
       Write-Host 'REUSE: backend dependencies, tests and build already completed for these inputs.'
       return
     }
@@ -657,6 +684,7 @@ try {
     Push-Location $backendDirectory
     try {
       Install-LockedDependencies 'backend'
+      Invoke-Native (Get-CommandName 'node') @('scripts/check-agent-build-context.cjs')
       if ($SkipLocalTests) {
         Write-Output 'Skipping backend Jest suite by explicit operator request'
       } else {
@@ -673,6 +701,7 @@ try {
     $output = Join-Path $frontendDirectory 'dist/app'
     if ((Test-Path -LiteralPath (Join-Path $output 'index.html')) -and (Test-CachedBuild 'frontend' $output)) {
       $script:FrontendBuildHash = Get-BuildTreeHash $output
+      Set-ReleaseProgressMode 'reuse'
       Write-Host 'REUSE: frontend production build already completed for these inputs.'
       return
     }
@@ -709,6 +738,7 @@ try {
     Assert-BuildInputsUnchanged
     $script:ReusableBackendImage = Get-ReusableBackendImage
     if ($script:ReusableBackendImage) {
+      Set-ReleaseProgressMode 'reuse'
       Write-Host 'REUSE: immutable backend image is available; source packaging and cloud build are unnecessary.'
       return
     }
@@ -734,6 +764,7 @@ try {
   if ($deployBackend) { Invoke-Stage 'Deploy backend candidate with zero traffic' {
     Assert-BuildInputsUnchanged
     if ($script:ReusableBackendImage) {
+      Set-ReleaseProgressMode 'reuse'
       $deploymentInput = "--image=$($script:ReusableBackendImage)"
     } else {
       $source = Join-Path $script:ReleaseDirectory 'backend-source'
@@ -858,10 +889,9 @@ try {
       '--only', 'app',
       "--project=$Project",
       '--expires', '1d',
-      '--non-interactive',
-      '--json'
+      '--non-interactive'
     )
-    $previewMatch = [regex]::Match($previewOutput, 'https://[a-z0-9-]+(?:--[a-z0-9-]+)?\.web\.app')
+    $previewMatch = [regex]::Match($previewOutput, ('https://' + [regex]::Escape($HostingSite) + '--[a-z0-9-]+\.web\.app'))
     if (!$previewMatch.Success) {
       throw 'Firebase preview deployed but its HTTPS URL could not be resolved from CLI output'
     }
@@ -929,6 +959,19 @@ try {
     }
   }
 
+  # Keep the tested candidate pinned until all live smoke checks pass.
+  if ($deployBackend) { Invoke-Stage 'Follow latest backend revision after successful smoke' {
+    Assert-BackendTraffic $script:CandidateRevision -RequireLatestCandidate
+    Invoke-Native $script:GcloudCommand @(
+      'run', 'services', 'update-traffic', $BackendService,
+      '--to-latest',
+      "--project=$Project",
+      "--region=$Region",
+      '--quiet'
+    )
+    Assert-BackendTraffic $script:CandidateRevision -RequireLatest
+  } }
+
   Write-ReleaseStatus 'SUCCESS' "Production release $($script:ReleaseId) completed" Green
   Write-ReleaseLog ($script:StageResults | Format-Table -AutoSize | Out-String -Width 4096)
 } catch {
@@ -986,6 +1029,7 @@ try {
   Write-ReleaseLog ($script:StageResults | Format-Table -AutoSize | Out-String -Width 4096)
   exit 1
 } finally {
+  try { Close-ReleaseProgress } catch { }
   Set-Location $repositoryRoot
   try { Remove-ReleaseDirectory } catch {
     Write-ReleaseStatus 'WARNING' "Temporary release cleanup failed: $($_.Exception.Message)" Yellow

@@ -148,8 +148,33 @@ width: 220px;
 .section-one {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 20px;
+}
+
+
+// Keep validation messages below the controls without changing flex item width.
+:host ::ng-deep {
+  :is(.section-one, .child-row, .business-row) > :is(app-input-text, app-input-date) > form {
+    &::after,
+    > .error-text {
+      display: block;
+      min-block-size: var(--register-error-space, 1lh);
+    }
+
+    &:not(:has(> .error-text))::after {
+      content: '';
+    }
+
+    > .error-text {
+      contain: inline-size;
+      overflow-wrap: anywhere;
+    }
+  }
+}
+
+.registration-phone {
+  --register-error-space: 4lh;
 }
 
 
@@ -274,7 +299,7 @@ width: 220px;
   flex-wrap: wrap;
   justify-content: flex-start;
   gap: 15px;
-  align-items: flex-end;
+  align-items: flex-start;
 }
 
 /* === Add/remove buttons === */

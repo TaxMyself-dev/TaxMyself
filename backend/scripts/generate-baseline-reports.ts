@@ -13,10 +13,8 @@
  * Must run against keepintax_prodcopy, not the configured dev DB. Override
  * the database via env var (dotenv does not clobber an already-set var).
  * NODE_ENV=production disables TypeORM's `synchronize` (never let it touch
- * this DB's schema). SKIP_BOOT_SEED=true no-ops AccountSeedService.onModuleInit
- * (it otherwise writes to default_category/default_sub_category on every
- * boot, unconditionally — harmless to these reports, which never read those
- * tables, but pollutes the DB for later inspection):
+ * this DB's schema). SKIP_BOOT_SEED=true disables CatalogSeedService's
+ * startup writes to the accounting chart and category catalog:
  *
  *   DB_DATABASE=keepintax_prodcopy NODE_ENV=production SKIP_BOOT_SEED=true \
  *     npx ts-node -r tsconfig-paths/register scripts/generate-baseline-reports.ts

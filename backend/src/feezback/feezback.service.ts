@@ -1,3 +1,4 @@
+import { bankingFlowTrace } from './core/banking-flow-trace';
 import { feezbackDiagnosticContext } from './core/feezback-diagnostic-context';
 import { DirectCardReadiness, canClassifyDirectCard } from './consent/direct-card-readiness';
 import { connectionOperation } from './consent/connection-operation';
@@ -730,6 +731,7 @@ export class FeezbackService {
 
   private async refreshUserSourcesUnlocked(firebaseId: string, eventLabel: string, readiness?: DirectCardReadiness): Promise<DisconnectionTargets> {
     const observedAt = new Date();
+    bankingFlowTrace(this.logger, 'discovery_started', firebaseId, {lastSourcesRefreshAttemptAt:observedAt});
     const owner = await this.userRepository.findOne({ where: { firebaseId } });
     if (!owner) throw new BadRequestException('User not found');
     if (usesSyntheticOpenBanking(owner.email)) throw new BadRequestException({ code: 'SYNTHETIC_OPEN_BANKING', message: 'Synthetic connection' });
@@ -766,6 +768,10 @@ export class FeezbackService {
     } catch(error) {
       throw new BankingBatchError([bankingIssue(this.logger,'connection_save',firebaseId,'refresh_result_not_saved',error)]);
     }
+    bankingFlowTrace(this.logger, 'discovery_result', firebaseId, {lastSourcesRefreshAttemptAt:observedAt,
+      ...(reconciled && saved !== false ? {lastSourcesRefreshAt:observedAt} : {}),
+      sourcesRefreshFailureReason:issue ? issue.code : null},
+      saved === false ? 'stale_result_rejected' : reconciled ? 'complete' : 'incomplete');
     if (saved === false) throw new BankingBatchError([bankingIssue(this.logger, 'connection_save', firebaseId, 'stale_sources_refresh')]);
     // Only an explicitly approved trial enrollment may react to connection verification.
     if (connected && !manual) {
@@ -1747,6 +1753,7 @@ export class FeezbackService {
           `  Source: ${group.paymentIdentifier}`,
           `  ASPSP original ID: ${group.providerOriginalId}`,
           `  Transaction date: ${example.transactionDate.toISOString()}`,
+          `  Comparison date: ${(example.providerDedupDate ?? example.transactionDate).toISOString().slice(0, 10)}`,
           `  Merchant: ${example.merchantName}`,
           `  Amount: ${example.amount} ${example.currency ?? ''}`.trimEnd(),
           `  Returned transaction IDs: ${group.transactions.map(transaction => transaction.externalTransactionId).join(', ')}`,
@@ -2179,6 +2186,7 @@ export class FeezbackService {
         currency: tx?.transactionAmount?.currency ?? 'ILS',
         transactionDate,
         paymentDate: this.parseDateCandidate(tx?.valueDate),
+        providerDedupDate: this.parseDateCandidate(tx?.valueDate) ?? transactionDate,
         paymentIdentifier: this.deriveSourceName(fullIdentifier.slice(-7), accountCurrency),
         billId: null,
         billName: null,
@@ -2247,6 +2255,7 @@ export class FeezbackService {
         currency,
         transactionDate,
         paymentDate: null,
+        providerDedupDate: this.parseDateCandidate(tx?.valueDate),
         paymentIdentifier: finalPaymentIdentifier,
         billId: null,
         billName: null,
@@ -2319,6 +2328,20 @@ export class FeezbackService {
   }
 
   private parseTxDate(tx: any, source: 'BANK' | 'CARD'): Date | null {
+    // Feezback repeats the purchase date across installments. Only an explicit,
+    // valid installment description permits using its individual charge date.
+    if (source === 'CARD' && typeof tx?.transactionDetails === 'string') {
+      const installment = /^תשלום\s+(\d+)\s+מתוך\s+(\d+)$/.exec(tx.transactionDetails.trim());
+      if (installment) {
+        const current = Number(installment[1]);
+        const total = Number(installment[2]);
+        if (Number.isSafeInteger(current) && Number.isSafeInteger(total) &&
+            total > 1 && current >= 1 && current <= total) {
+          const chargeDate = this.parseDateCandidate(tx?.valueDate);
+          if (chargeDate) return chargeDate;
+        }
+      }
+    }
     const candidates = source === 'CARD'
       ? [tx?.transactionDate, tx?.acceptorTransactionDateTime, tx?.bookingDate, tx?.valueDate]
       : [tx?.bookingDate, tx?.valueDate];

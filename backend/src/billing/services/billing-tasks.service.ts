@@ -1,3 +1,4 @@
+import { GoogleHttpTaskTransport, GoogleTaskTransport as BillingTaskTransport } from '../../cloud-tasks/google-task-transport';
 import { Inject, Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { Between, DataSource, LessThanOrEqual } from 'typeorm';
@@ -6,26 +7,7 @@ import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
 
 export type CompletionTaskKind = 'CAPTURE' | 'MAIL';
 export const BILLING_TASK_TRANSPORT = Symbol('BILLING_TASK_TRANSPORT');
-export interface BillingTaskTransport {
-  create(parent: string, task: Record<string, unknown>): Promise<void>;
-  verify(token: string, audience: string): Promise<Record<string, any>>;
-}
-
-/** Uses the already-installed official Google client; no credentials at import/startup. */
-class GoogleBillingTaskTransport implements BillingTaskTransport {
-  async create(parent: string, task: Record<string, unknown>): Promise<void> {
-    const { google } = require('googleapis');
-    const auth = new google.auth.GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
-    const client = await auth.getClient();
-    await client.request({ url: `https://cloudtasks.googleapis.com/v2/${parent}/tasks`,
-      method: 'POST', data: { task }, timeout: 10000 });
-  }
-  async verify(token: string, audience: string): Promise<Record<string, any>> {
-    const { google } = require('googleapis');
-    const ticket = await new google.auth.OAuth2().verifyIdToken({ idToken: token, audience });
-    return ticket.getPayload() ?? {};
-  }
-}
+export { GoogleTaskTransport as BillingTaskTransport } from '../../cloud-tasks/google-task-transport';
 
 @Injectable()
 export class BillingTasksService implements OnModuleInit {
@@ -33,7 +15,7 @@ export class BillingTasksService implements OnModuleInit {
   private readonly transport: BillingTaskTransport;
   constructor(private readonly dataSource: DataSource,
     @Optional() @Inject(BILLING_TASK_TRANSPORT) transport?: BillingTaskTransport) {
-    this.transport = transport ?? new GoogleBillingTaskTransport();
+    this.transport = transport ?? new GoogleHttpTaskTransport();
   }
 
   get enabled(): boolean { return process.env.BILLING_TASKS_ENABLED === 'true'; }

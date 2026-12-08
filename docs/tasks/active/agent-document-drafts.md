@@ -1,6 +1,6 @@
 # Chat customers and document drafts
 
-Status: IMPLEMENTED — local feature only; type-aware lint blocked by Windows application control
+Status: READY FOR LOCAL MAIN — integration explicitly authorized 2026-12-08; no push authorized
 Base: cbaad237afeccd70757904fab3a95253b1eb5de4 (clean local main; origin refreshed, local main includes 18 authorized local commits).
 Branch: codex/agent-document-drafts
 Worktree: C:/Users/user/Keepintax/TaxMyself-agent-document-drafts
@@ -108,3 +108,23 @@ Agent bundle also passed via the explicit equivalent build steps: npm run genera
 ## Default recipient email policy (2026-11-30)
 Updated model instructions, capability text and tool/field descriptions: new drafts default to email delivery after manual issuance; reuse known customer email, ask only for a missing usable address, honor opt-out and preserve delivery preference on edits. Unknown recipients get an optional offer to save their contact with existing creation approval. Permanent updates remain separate from document-only overrides. No deterministic conversation orchestration, backend validation change or SQL was added. Compacted the document instructions to retain the existing prompt budget; no test thresholds changed.
 Checks on this revision: agent focused tests via npm test -- tests/src/agent/tools/books/document-tools.test.ts tests/src/agent/core/agent/agent-prompt-snapshots.test.ts tests/src/agent/core/agent/agent-tool-schemas.test.ts --maxWorkers=2 --update: 16 passed, two deliberate snapshots reviewed and updated. npm run typecheck passed (existing Effect suggestions). oxfmt --check on all three source files passed. Build passed via npm run generate-i18n and node scripts/build-agent.ts, using the previously recorded bundled Node path. No live model/chat E2E run; deterministic tests verify contracts, not conversational behavior. Backend/frontend unchanged, their builds were not rerun. Full lint remains subject to the previously recorded Windows policy restriction. No main integration or push.
+
+## Authorized local main integration (2026-12-08)
+Main base: 071a8d2c. Feature tip before integration: 6e712223. Acceptance is the complete existing feature (owner-wide customers, approved create/update tools, seven draft types and editor handoff, default email policy); production issuance remains manual. No production operation, new SQL execution or push is part of this integration.
+Merged current main into the feature branch first. Resolved code conflicts by retaining current main onboarding forRequest binding, costs/media constructor positions and services, current catalog entity registration, and adding document ports/ledger independently. Preserved both sides of appended documentation, cutover SQL and frontend regression tests. No test threshold or business requirement was weakened.
+
+### Backend integration checks
+`npm test -- --runInBand --runTestsByPath src/clients/clients-owner-scope.spec.ts src/agent-harness/agent-document-input.spec.ts src/agent-harness/agent-documents.service.spec.ts src/documents/document-drafts.service.spec.ts src/agent-harness/agent-books.service.spec.ts src/agent-harness/agent-harness.service.spec.ts`: five real suites / 117 tests passed; command exit 1 because the last requested file does not exist. That nonexistent suite is not passing evidence. No need to repeat the five passing suites unchanged. `npm run build`: exit 0.
+
+### Agent integration checks
+Focused `npm test -- tests/src/agent/tools/books/document-tools.test.ts tests/src/agent/tools/books/books-tools.test.ts tests/src/agent/core/agent/agent-prompt-snapshots.test.ts tests/src/agent/core/agent/agent-tool-schemas.test.ts tests/evals/harnessing/agent-harness-tree.test.ts --maxWorkers=2` with process-local AGENT_MODEL=gpt-6-luna: five files / 43 tests passed, exit 0. No model calls. Initial run without this newly required main setting failed three tool executions; same missing-config behavior was reproduced on unchanged main.
+An attempted broad `npm test -- --maxWorkers=2` was stopped after unrelated cost-model and stream/question-flow failures. On unchanged main 071a8d2c, `npm test -- tests/agent-cost-model.test.ts tests/src/agent/chat/turn/agent-chat-answer-stream.test.ts tests/src/agent/chat/turn/agent-chat-question-flow.test.ts --maxWorkers=2` reproduced 10 failures / 6 passes plus 8 unhandled config errors. Full agent suite is NOT reported passing.
+`npm run typecheck` could not launch native tsc.exe (spawnSync UNKNOWN). The installed standard JavaScript compiler `node node_modules/typescript/lib/tsc.js --noEmit` passed, exit 0. `npm run generate-i18n` followed by `node scripts/build-agent.ts` passed. Existing Windows native lint limitation remains; no policy bypass performed.
+
+### Frontend integration checks
+`NG_BUILD_MAX_WORKERS=2 npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.agent-document-drafts.spec.json --include=src/app/pages/doc-create/document-workspace.spec.ts --include=src/app/pages/doc-create/doc-create-request.spec.ts --include=src/app/pages/dev-agent/dev-agent-chat.spec.ts --include=src/app/pages/dev-agent/dev-agent-startup.spec.ts --include=src/app/pages/book-keeping/clients/clients-owner-scope.spec.ts --include=src/app/components/add-client/add-client.component.spec.ts --progress=false`: 101 tests passed, exit 0.
+
+### Local configuration and safety
+Main `node frontend/scripts/start-local.js --print-config` resolves frontend=4200, backend=3000, API=http://localhost:3000/; backend/.env PORT=3000. Feature overrides remain ignored at 4226/3026. Port 3000 currently belongs to the separate onboarding-setup worktree; it was not stopped or presented as a main runtime. No new browser/model E2E was performed. The previously applied development operation-ledger migration and historical live evidence remain documented above. Existing user main manual-test and explicit push approval gates remain pending.
+
+Frontend production build: NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false passed, exit 0; initial bundle 3.31 MB with existing-style budget and CommonJS warnings. Warnings were not asserted as baseline failures. All required focused integration checks passed as detailed above; broad agent baseline failures remain documented.

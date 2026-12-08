@@ -47,7 +47,7 @@ export const recordAgentUsage = Effect.fn("recordAgentUsage")(
       supabase.from("agent_usage").insert({
         conversation_id: conversationId,
         kind,
-        model: agentModelId,
+        model: agentModelId(),
         steps: usages.length,
         input_tokens: total.input,
         cached_input_tokens: total.cached,
