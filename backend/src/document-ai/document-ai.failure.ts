@@ -25,6 +25,11 @@ export function documentAiFailure(error: any) {
           ? current.sqlState
           : undefined,
       httpStatus: status >= 100 && status <= 599 ? status : undefined,
+      requestId:
+        typeof current.requestId === 'string' &&
+        /^[A-Za-z0-9_-]{1,160}$/.test(current.requestId)
+          ? current.requestId
+          : undefined,
     });
   }
   return causes;

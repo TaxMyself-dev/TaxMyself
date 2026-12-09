@@ -1,3 +1,4 @@
+import { documentAiFailure } from './document-ai.failure';
 import { OpenAiDocumentProvider } from './openai-document.provider';
 import { loadAgentBundle } from '../agent-harness/agent-bundle-loader';
 jest.mock('../agent-harness/agent-bundle-loader', () => ({
@@ -88,6 +89,35 @@ describe('OpenAI document provider', () => {
       expect(analyzeDocument).toHaveBeenCalledTimes(1);
     },
   );
+  it('preserves sanitized timeout diagnostics and request identity without replay', async () => {
+    const cause = Object.assign(new Error('private document and token'), {
+      name: 'TimeoutError',
+      code: 'ETIMEDOUT',
+      statusCode: 504,
+      responseHeaders: { 'x-request-id': 'req_test-123' },
+    });
+    analyzeDocument.mockRejectedValueOnce(cause);
+    let failure: any;
+    try {
+      await new OpenAiDocumentProvider().analyze(input, 'frozen-ocr-model');
+    } catch (error) {
+      failure = error;
+    }
+    expect(failure).toMatchObject({
+      message: 'AI_UNKNOWN_OUTCOME',
+      requestId: 'req_test-123',
+      cause,
+    });
+    const diagnostic = documentAiFailure(failure);
+    expect(diagnostic).toMatchObject([
+      { requestId: 'req_test-123' },
+      { type: 'TimeoutError', code: 'ETIMEDOUT', httpStatus: 504 },
+    ]);
+    expect(JSON.stringify(diagnostic)).not.toMatch(
+      /private|document and token/,
+    );
+    expect(analyzeDocument).toHaveBeenCalledTimes(1);
+  });
   it('honors Retry-After for confirmed 429', async () => {
     analyzeDocument.mockRejectedValueOnce({
       statusCode: 429,

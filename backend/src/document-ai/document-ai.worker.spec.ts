@@ -124,6 +124,13 @@ describe('shared document worker (no real provider)', () => {
     t.provider.analyze.mockRejectedValue(new Error('timeout'));
     await t.worker.run(t.job, profile);
     expect(t.job.state).toBe('UNKNOWN');
+    expect(JSON.parse(t.job.timings_json)).toMatchObject({
+      failureStage: 'provider_call',
+      providerOutcomeReceived: false,
+      preparationMs: expect.any(Number),
+      aiMs: expect.any(Number),
+      providerStartedAt: expect.any(String),
+    });
     await t.worker.run(t.job, profile);
     expect(t.provider.analyze).toHaveBeenCalledTimes(1);
     expect(t.executor.completeQueuedAnalysis).not.toHaveBeenCalled();

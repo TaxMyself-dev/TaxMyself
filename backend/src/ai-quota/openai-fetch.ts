@@ -62,6 +62,8 @@ export function createQuotaFetch(
   lane: QuotaLane,
   options: {
     fetch?: typeof fetch;
+    /** Starts only after quota admission and source checks; includes response body reads. */
+    requestTimeoutMs?: number;
     beforeSend?: () => Promise<void>;
     mediaEstimate?: (
       body: Record<string, any>,
@@ -70,6 +72,12 @@ export function createQuotaFetch(
     estimate?: OpenAiAdmissionEstimate;
   } = {},
 ): typeof fetch {
+  if (
+    options.requestTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(options.requestTimeoutMs) ||
+      options.requestTimeoutMs < 1)
+  )
+    throw new Error('AI_QUOTA_REQUEST_TIMEOUT_INVALID');
   return async (url, init) => {
     let body: Record<string, any>,
       profile: OpenAiQuotaProfile,
@@ -127,6 +135,18 @@ export function createQuotaFetch(
     const response = await (options.fetch ?? globalThis.fetch)(url, {
       ...init,
       body: JSON.stringify(body),
+      ...(options.requestTimeoutMs === undefined
+        ? {}
+        : {
+            signal: (
+              AbortSignal as typeof AbortSignal & {
+                any(signals: AbortSignal[]): AbortSignal;
+              }
+            ).any([
+              AbortSignal.timeout(options.requestTimeoutMs),
+              ...(init?.signal ? [init.signal] : []),
+            ]),
+          }),
     });
     try {
       await coordinator.observe(profile, response.headers);

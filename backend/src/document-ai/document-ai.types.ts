@@ -29,8 +29,10 @@ export interface ProviderCapacitySnapshot {
   blockedUntil?: number;
 }
 export class ProviderUnknownError extends Error {
-  constructor(readonly requestId?: string) {
+  readonly cause?: unknown;
+  constructor(readonly requestId?: string, cause?: unknown) {
     super('AI_UNKNOWN_OUTCOME');
+    this.cause = cause;
   }
 }
 export interface AnalysisOutcome {

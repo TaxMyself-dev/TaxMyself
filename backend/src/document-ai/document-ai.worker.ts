@@ -470,6 +470,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                     ? error.requestId
                     : undefined,
                 failureStage,
+                preparationMs: aiStart - started,
+                providerStartedAt: new Date(aiStart).toISOString(),
+                aiMs: Date.now() - aiStart,
                 providerOutcomeReceived,
                 resultSaveAttempts,
                 failure: documentAiFailure(error),
