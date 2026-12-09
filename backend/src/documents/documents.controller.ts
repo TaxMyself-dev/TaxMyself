@@ -150,14 +150,13 @@ export class DocumentsController {
     return this.documentsService.getInitialNumberSettings(this.numberingOwner(request), businessNumber);
   }
 
-  @Patch('initial-number-settings/:typeDoc')
-  correctInitialNumber(
+  @Patch('initial-number-settings')
+  saveInitialNumbers(
     @Req() request: AuthenticatedRequest,
-    @Param('typeDoc') docType: DocumentType,
-    @Body() body: { issuerBusinessNumber?: string; initialIndex?: number },
+    @Body() body: { issuerBusinessNumber?: string; changes?: unknown },
   ) {
-    return this.documentsService.correctInitialNumber(
-      this.numberingOwner(request), body?.issuerBusinessNumber, docType, body?.initialIndex,
+    return this.documentsService.saveInitialNumbers(
+      this.numberingOwner(request), body?.issuerBusinessNumber, body?.changes,
     );
   }
 

@@ -255,9 +255,10 @@ DocumentDraftsService create/update accept an optional EntityManager to particip
 
 ## Starting number corrections
 
-`GET /documents/initial-number-settings` lists saved document counters for
-an owned business. `PATCH /documents/initial-number-settings/:typeDoc` updates
-both indices of an existing unused counter under the same row lock as issuance.
+`GET /documents/initial-number-settings` lists supported types for an owned
+business, using the issuance defaults for unused types without counters.
+`PATCH /documents/initial-number-settings` sets both indices for changed unused
+types in one transaction, acquiring the general and type locks in issuance order.
 Delegated and impersonated requests are denied. A consumed counter or any
 non-draft document of the same business and type blocks correction, including
 pending allocation. General and journal counters are excluded. No schema change.

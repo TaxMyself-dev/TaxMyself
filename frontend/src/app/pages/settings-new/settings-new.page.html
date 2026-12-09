@@ -109,7 +109,7 @@
       <section #businessSection data-settings-section="businesses" id="new-businesses" aria-labelledby="businesses-heading" class="business-section">
         <header class="section-heading"><div><h2 id="businesses-heading">העסקים שלי</h2>
           <p>רשימת העסקים המשויכים לחשבון זה. ניתן לצפות גם בעסקים נוספים המשויכים לבני המשפחה</p></div>
-          <button type="button" class="add-business" aria-label="הוספת עסק חדש" (click)="openAddBusinessModal()">+</button>
+          <button type="button" class="add-business" aria-label="הוספת עסק חדש" [disabled]="bankEditingId() !== null || savingBankId() !== null" (click)="openAddBusinessModal()">+</button>
         </header>
         @if (addBusinessModalVisible()) {
           <article class="panel new-business">
@@ -120,7 +120,7 @@
                   <app-new-settings-field [group]="addBusinessFormGroup" [disabled]="addingBusiness()" [field]="field" (valueChanged)="businessFieldChanged(addBusinessFormGroup, field)" />
                 }
               </div>
-              <div class="actions"><button class="primary" type="button" (click)="submitAddBusiness()">{{ addingBusiness() ? 'יוצר...' : 'צור עסק' }}</button>
+              <div class="actions"><button class="primary" type="button" [disabled]="bankEditingId() !== null || savingBankId() !== null" (click)="submitAddBusiness()">{{ addingBusiness() ? 'יוצר...' : 'צור עסק' }}</button>
                 <button type="button" (click)="addBusinessModalVisible.set(false)">ביטול</button></div>
             </fieldset>
           </article>
@@ -139,41 +139,70 @@
                 <div><h3>{{ biz?.businessName || 'עסק חדש' }}</h3>
                   <p>{{ biz?.businessNumber }} <span aria-hidden="true">|</span> {{ businessTypeLabel(biz?.businessType) }}</p></div>
                 <div class="card-tools">
-                  @if (!editing) { <button type="button" aria-label="עריכת פרטי העסק" (click)="beginBusiness(i)"><i class="pi pi-pen-to-square" aria-hidden="true"></i></button> }
-                  <button type="button" aria-label="מחיקת העסק" (click)="requestDeleteBusiness(biz)"><i class="pi pi-trash" aria-hidden="true"></i></button>
+                  @if (!editing) { <button type="button" aria-label="עריכת פרטי העסק" [disabled]="bankEditingId() !== null || savingBankId() !== null" (click)="beginBusiness(i)"><i class="pi pi-pen-to-square" aria-hidden="true"></i></button> }
+                  <button type="button" aria-label="מחיקת העסק" [disabled]="bankEditingId() !== null || savingBankId() !== null" (click)="requestDeleteBusiness(biz)"><i class="pi pi-trash" aria-hidden="true"></i></button>
                 </div>
               </header>
               @if (canPreviewClassification(biz)) {<div class="actions"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="previewButtonColor" [buttonSize]="previewButtonSize" (onButtonClicked)="openClassificationPreview(biz)" /></div>}
-              @if (biz?.businessNumber && canManageDocumentNumbering()) {
-                @for (business of [biz!]; track business.firebaseId + ':' + business.businessNumber) {
-                  <app-business-document-numbering [businessNumber]="business.businessNumber" />
-                }
-              }
               <fieldset [disabled]="savingBusinessId() === biz?.id">
                 <div class="business-fields">
                   @for (field of fieldsForBusiness(group, false, editing); track field.key) {
                     <app-new-settings-field [group]="group" [disabled]="savingBusinessId() === biz?.id" [field]="field" [readonly]="!editing" (valueChanged)="businessFieldChanged(group, field)" />
                   }
                 </div>
-                <section class="business-payment-details" aria-label="פרטי תשלום">
-                  <h4>פרטי תשלום</h4>
-                  <p>פרטי חשבון הבנק ימולאו אוטומטית בחשבונות עסקה ובחשבוניות מס של העסק.</p>
-                  <div class="business-fields">
-                    @for (field of transferFields; track field.key) {
-                      <app-new-settings-field [group]="transferGroup(group)"
-                        [field]="field.key === 'bank' ? transferBankField(group) : field"
-                        [disabled]="savingBusinessId() === biz?.id" [readonly]="!editing" />
-                    }
-                  </div>
-                  @if (editing && transferGroup(group).invalid) {
-                    <p role="alert">יש למלא את כל ארבעת פרטי החשבון בצורה תקינה או להשאיר את כולם ריקים.</p>
-                  }
-                </section>
                 @if (editing) {
                   <div class="actions"><button class="primary" type="button" (click)="saveNewBusiness(i)">{{ savingBusinessId() === biz?.id ? 'שומר...' : 'שמור ועדכן' }}</button>
                     <button type="button" (click)="cancelBusiness()">ביטול</button></div>
                 }
               </fieldset>
+              @if (biz) {
+                @let bankEditing = bankEditingId() !== null && bankEditingId() === biz.id;
+                @let bankSaving = savingBankId() !== null && savingBankId() === biz.id;
+                <section class="business-detail-section" aria-label="פרטי חשבון הבנק של העסק">
+                  <header class="business-detail-heading">
+                    <h4>פרטי חשבון הבנק של העסק</h4>
+                    @if (!bankEditing) {
+                      <div class="business-detail-actions">
+                        <app-p-button buttonText="עריכת פרטי חשבון הבנק" icon="pi pi-pen-to-square"
+                          [iconOnly]="true" [variant]="'text'" [buttonSize]="sectionIconSize"
+                          [disabled]="!canChangeBankDetails(biz)" (onButtonClicked)="beginBankDetails(biz)" />
+                        @if (biz.transferDetails) {
+                          <app-p-button buttonText="מחיקת פרטי חשבון הבנק" icon="pi pi-trash"
+                            [iconOnly]="true" [variant]="'text'" [buttonSize]="sectionIconSize"
+                            [disabled]="!canChangeBankDetails(biz)" (onButtonClicked)="confirmDeleteBankDetails(group, biz)" />
+                        }
+                      </div>
+                    }
+                  </header>
+                  <p>פרטי חשבון הבנק ימולאו אוטומטית בחשבונות עסקה ובחשבוניות מס של העסק.</p>
+                  <fieldset [disabled]="bankSaving">
+                    <div class="business-detail-fields">
+                      @for (field of transferFields; track field.key) {
+                        <app-new-settings-field [group]="transferGroup(group)"
+                          [field]="field.key === 'bank' ? transferBankField(group) : field"
+                          [disabled]="bankSaving" [readonly]="!bankEditing" />
+                      }
+                    </div>
+                    @if (bankEditing && transferGroup(group).invalid) {
+                      <p role="alert">יש למלא את כל ארבעת פרטי החשבון בצורה תקינה.</p>
+                    }
+                    @if (bankEditing) {
+                      <div class="actions business-detail-actions">
+                        <app-p-button buttonText="שמירה" [buttonColor]="sectionSaveColor" [buttonSize]="previewButtonSize"
+                          [isLoading]="bankSaving" [disabled]="bankSaving || transferGroup(group).invalid"
+                          (onButtonClicked)="saveBankDetails(group, biz)" />
+                        <app-p-button buttonText="ביטול" [buttonColor]="previewButtonColor" [buttonSize]="previewButtonSize"
+                          [disabled]="bankSaving" (onButtonClicked)="cancelBankDetails(group, biz)" />
+                      </div>
+                    }
+                  </fieldset>
+                </section>
+                @if (biz.businessNumber && canManageDocumentNumbering()) {
+                  @for (business of [biz]; track business.firebaseId + ':' + business.businessNumber) {
+                    <app-business-document-numbering [businessNumber]="business.businessNumber" />
+                  }
+                }
+              }
             </article>
           } @empty { <p class="empty-state">אין עסקים משויכים לחשבון. אפשר להוסיף עסק חדש באמצעות כפתור הפלוס.</p> }
         </div>
@@ -306,3 +335,4 @@
 <p-confirmdialog key="payment-source" position="center" appendTo="body" [style]="{width:'28rem', maxWidth:'calc(100vw - 2rem)'}" />
 
 <p-confirmdialog key="settings-new-logout" position="center" appendTo="body" [rtl]="true" [style]="{width:'28rem', maxWidth:'calc(100vw - 2rem)'}" />
+<p-confirmdialog key="settings-bank-details" position="center" appendTo="body" [rtl]="true" [style]="{width:'28rem', maxWidth:'calc(100vw - 2rem)'}" />

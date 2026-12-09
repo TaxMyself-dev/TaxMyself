@@ -1,13 +1,13 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
-import { Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, inject, input, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
-import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { DocTypeDisplayName, DocumentType } from '../doc-create/doc-cerate.enum';
+import { SettingsField, SettingsNewFieldComponent } from './settings-new-field.component';
 
 interface NumberSetting {
   docType: DocumentType;
@@ -20,132 +20,145 @@ const maximum = 2_147_483_646;
 @Component({
   selector: 'app-business-document-numbering',
   standalone: true,
-  imports: [ButtonComponent, InputTextComponent],
+  imports: [ButtonComponent, SettingsNewFieldComponent],
+  styleUrl: './business-settings-section.scss',
+  styles: [':host { display:block; }'],
   template: `
-    <section class="numbering" aria-label="מספור מסמכים">
-      <app-p-button [buttonText]="open() ? 'סגירת מספור מסמכים' : 'מספור מסמכים'"
-        [buttonColor]="buttonColor" [buttonSize]="buttonSize" [disabled]="saving() || loading()"
-        (onButtonClicked)="toggle()" />
-      @if (open()) {
-        @if (loading()) { <p role="status">טוען מספור מסמכים…</p> }
-        @if (error()) { <p role="alert">{{ error() }}</p> }
-        @if (saved()) { <p role="status">המספר ההתחלתי נשמר.</p> }
-        @if (rows(); as settings) {
-          @for (row of settings; track row.docType) {
-            <div class="numbering-row">
-              <strong>{{ labels[row.docType] }}</strong>
-              @if (editing() === row.docType) {
-                <app-input-text [parentForm]="form" [controlName]="fieldId" type="number"
-                  [min]="1" [max]="maxNumber" [step]="1" labelText="מספר התחלתי" />
-                <div class="numbering-actions">
-                  <app-p-button buttonText="שמירה" [buttonSize]="buttonSize"
-                    [disabled]="form.invalid || saving()" [isLoading]="saving()" (onButtonClicked)="save(row)" />
-                  <app-p-button buttonText="ביטול" [buttonSize]="buttonSize" [buttonColor]="buttonColor"
-                    [disabled]="saving()" (onButtonClicked)="editing.set(null)" />
-                </div>
-              } @else {
-                <span>מספר התחלתי: {{ row.initialIndex ?? '—' }}</span>
-                @if (row.editable) {
-                  <app-p-button [buttonText]="'תיקון מספור: ' + labels[row.docType]" [buttonSize]="buttonSize"
-                    [buttonColor]="buttonColor" [disabled]="saving()" (onButtonClicked)="edit(row)" />
-                } @else {
-                  <span>המספור נעול לשינוי</span>
-                }
-              }
-            </div>
-          } @empty {
-            <p>טרם נשמר מספור התחלתי לעסק. הגדרת המספור נעשית במסך הפקת מסמך.</p>
-          }
+    <section class="business-detail-section" aria-label="מספור מסמכים">
+      <header class="business-detail-heading">
+        <h4>מספור מסמכים</h4>
+        @if (!editing() && rows().length) {
+          <app-p-button buttonText="עריכת מספור מסמכים" icon="pi pi-pen-to-square" [iconOnly]="true"
+            [variant]="'text'" [buttonSize]="iconSize" [disabled]="loading() || !hasEditableRows()"
+            (onButtonClicked)="beginEdit()" />
         }
+      </header>
+      @if (loading()) { <p role="status">טוען מספור מסמכים…</p> }
+      @if (error()) { <p role="alert">{{ error() }}</p> }
+      @if (!loading() && !rows().length) {
+        <app-p-button buttonText="טעינה מחדש" [buttonSize]="buttonSize" (onButtonClicked)="load()" />
+      }
+      @if (saved()) { <p role="status">מספור המסמכים נשמר.</p> }
+      @if (rows().length) {
+        <div class="business-detail-fields">
+          @for (row of rows(); track row.docType) {
+            <app-new-settings-field [group]="form" [field]="fields[row.docType]"
+              [readonly]="!editing() || !row.editable" [locked]="!row.editable" />
+          }
+        </div>
+      }
+      @if (editing()) {
+        <div class="business-detail-actions">
+          <app-p-button buttonText="שמירה" [buttonSize]="buttonSize" [buttonColor]="saveColor"
+            [disabled]="saving() || form.invalid" [isLoading]="saving()" (onButtonClicked)="save()" />
+          <app-p-button buttonText="ביטול" [buttonSize]="buttonSize" [buttonColor]="cancelColor"
+            [disabled]="saving()" (onButtonClicked)="cancel()" />
+        </div>
       }
     </section>
   `,
-  styles: [`
-    .numbering { margin-top: 16px; }
-    .numbering-row { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
-    .numbering-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  `],
 })
-export class BusinessDocumentNumberingComponent {
+export class BusinessDocumentNumberingComponent implements OnInit {
   private static nextId = 0;
-  readonly fieldId = 'initial-document-number-' + ++BusinessDocumentNumberingComponent.nextId;
   readonly businessNumber = input.required<string>();
   private readonly http = inject(HttpClient);
   private readonly destroyRef = inject(DestroyRef);
   private readonly url = environment.apiUrl + 'documents/initial-number-settings';
-  readonly labels = DocTypeDisplayName;
-  readonly maxNumber = maximum;
-  readonly buttonColor = ButtonColor.WHITE_BORDER;
+  private readonly fieldPrefix = 'document-number-' + ++BusinessDocumentNumberingComponent.nextId + '-';
+  readonly fields = Object.fromEntries(Object.entries(DocTypeDisplayName).map(([type, label]) => [
+    type, { key: this.fieldPrefix + type, label, positiveIntegerMax: maximum },
+  ])) as Record<DocumentType, SettingsField>;
+  readonly form = new FormGroup(Object.fromEntries(Object.values(this.fields).map(({key}) => [
+    key, new FormControl<number | null>(null, [
+      Validators.required, Validators.min(1), Validators.max(maximum), Validators.pattern(/^\d+$/),
+    ]),
+  ])));
+  readonly iconSize = ButtonSize.ICON;
   readonly buttonSize = ButtonSize.AUTO;
-  readonly open = signal(false);
+  readonly saveColor = ButtonColor.BLACK;
+  readonly cancelColor = ButtonColor.WHITE_BORDER;
   readonly loading = signal(false);
   readonly saving = signal(false);
   readonly saved = signal(false);
   readonly error = signal('');
-  readonly rows = signal<NumberSetting[] | null>(null);
-  readonly editing = signal<DocumentType | null>(null);
-  private readonly initialIndex = new FormControl<number | null>(null, [
-    Validators.required, Validators.min(1), Validators.max(maximum), Validators.pattern(/^\d+$/),
-  ]);
-  readonly form = new FormGroup({ [this.fieldId]: this.initialIndex });
+  readonly editing = signal(false);
+  readonly rows = signal<NumberSetting[]>([]);
 
-  toggle(): void {
-    if (this.saving() || this.loading()) return;
-    this.open.update(open => !open);
-    this.resetFeedback();
-    this.editing.set(null);
-    if (!this.open()) return;
-    this.rows.set(null);
+  ngOnInit(): void {
+    this.load();
+  }
+
+  load(): void {
     this.loading.set(true);
+    this.error.set('');
     this.http.get<NumberSetting[]>(this.url, { params: { issuerBusinessNumber: this.businessNumber() } })
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.loading.set(false)))
       .subscribe({
-        next: rows => this.rows.set(rows),
-        error: () => this.error.set('לא ניתן לטעון את מספור המסמכים. אפשר לסגור ולפתוח שוב.'),
+        next: rows => { this.rows.set(rows); this.resetForm(); },
+        error: () => this.error.set('לא ניתן לטעון את מספור המסמכים.'),
       });
   }
 
-  edit(row: NumberSetting): void {
-    this.resetFeedback();
-    this.form.reset({ [this.fieldId]: row.initialIndex });
-    this.editing.set(row.docType);
+  hasEditableRows(): boolean {
+    return this.rows().some(row => row.editable);
   }
 
-  save(row: NumberSetting): void {
-    const initialIndex = this.initialIndex.value;
-    if (this.saving() || this.form.invalid || initialIndex == null || this.editing() !== row.docType) return;
-    this.resetFeedback();
+  beginEdit(): void {
+    this.saved.set(false);
+    this.error.set('');
+    this.editing.set(true);
+  }
+
+  cancel(): void {
+    this.editing.set(false);
+    this.error.set('');
+    this.resetForm();
+  }
+
+  save(): void {
+    if (this.saving() || !this.editing() || this.form.invalid) return;
+    const changes = this.rows().filter(row => row.editable)
+      .map(row => ({ row, value: this.form.controls[this.fields[row.docType].key].value }))
+      .filter(({ row, value }) => value !== row.initialIndex)
+      .map(({ row, value }) => ({ docType: row.docType, initialIndex: value }));
+    if (!changes.length) { this.cancel(); return; }
+
+    this.error.set('');
     this.saving.set(true);
     this.form.disable();
-    this.http.patch<NumberSetting>(this.url + '/' + row.docType, {
-      issuerBusinessNumber: this.businessNumber(), initialIndex,
-    }).pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
-      this.form.enable();
-      this.saving.set(false);
-    })).subscribe({
-      next: updated => {
-        this.replaceRow(updated);
-        this.editing.set(null);
-        this.saved.set(true);
-      },
-      error: (error: HttpErrorResponse) => {
-        if (error.status === 409) {
-          this.replaceRow({ ...row, editable: false });
-          this.editing.set(null);
-          this.error.set('לא ניתן לשנות את המספור לסוג המסמך הזה.');
-        } else {
-          this.error.set('שמירת המספר ההתחלתי נכשלה. אפשר לנסות שוב.');
-        }
-      },
-    });
+    this.http.patch<NumberSetting[]>(this.url, { issuerBusinessNumber: this.businessNumber(), changes })
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => {
+        this.saving.set(false);
+        this.applyEditableState();
+      })).subscribe({
+        next: updated => {
+          this.rows.update(rows => rows.map(row => updated.find(item => item.docType === row.docType) ?? row));
+          this.editing.set(false);
+          this.resetForm();
+          this.saved.set(true);
+        },
+        error: (error: HttpErrorResponse) => {
+          if (error.status === 409) {
+            this.editing.set(false);
+            this.rows.set([]);
+            this.load();
+            this.error.set('המספור השתנה בזמן העריכה. השינויים לא נשמרו.');
+          } else {
+            this.error.set('שמירת מספור המסמכים נכשלה. אפשר לנסות שוב.');
+          }
+        },
+      });
   }
 
-  private replaceRow(updated: NumberSetting): void {
-    this.rows.update(rows => rows?.map(row => row.docType === updated.docType ? updated : row) ?? null);
+  private resetForm(): void {
+    this.form.reset(Object.fromEntries(this.rows().map(row => [this.fields[row.docType].key, row.initialIndex])));
+    this.applyEditableState();
   }
 
-  private resetFeedback(): void {
-    this.error.set('');
-    this.saved.set(false);
+  private applyEditableState(): void {
+    this.form.disable();
+    for (const row of this.rows()) {
+      if (row.editable) this.form.controls[this.fields[row.docType].key].enable();
+    }
   }
 }

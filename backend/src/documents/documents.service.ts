@@ -164,6 +164,10 @@ export const DEFAULT_INITIAL_DOC_INDEX: Record<DocumentType, number> = {
 const configurableNumberTypes = (Object.keys(DEFAULT_INITIAL_DOC_INDEX) as DocumentType[])
   .filter(type => type !== DocumentType.GENERAL && type !== DocumentType.JOURNAL_ENTRY);
 
+const exemptNumberTypes = [
+  DocumentType.RECEIPT, DocumentType.TRANSACTION_INVOICE, DocumentType.PRICE_QUOTE, DocumentType.WORK_ORDER,
+];
+
 export interface InboxProcessingResult {
   processed: number;
   queued?: number;
@@ -594,60 +598,82 @@ export class DocumentsService {
 
 
 
-  private async requireNumberingBusiness(userId: string, value?: string): Promise<string> {
+  private async requireNumberingBusiness(userId: string, value?: string) {
     if (typeof value !== 'string' || !value.trim() || value.length > 32) {
       throw new BadRequestException('issuerBusinessNumber is required');
     }
     const businessNumber = value.trim();
-    if (!await this.businessService.getBusinessByNumber(businessNumber, userId)) {
+    const business = await this.businessService.getBusinessByNumber(businessNumber, userId);
+    if (!business) {
       throw new ForbiddenException('Business not owned by caller');
     }
-    return businessNumber;
+    return {
+      issuerBusinessNumber: businessNumber,
+      types: isExemptBusinessType(business.businessType) ? exemptNumberTypes : configurableNumberTypes,
+    };
   }
 
-  private async canCorrectInitialNumber(setting: SettingDocuments, documents: Repository<Documents>): Promise<boolean> {
-    return setting.initialIndex !== null && setting.currentIndex === setting.initialIndex &&
+  private async canSetInitialNumber(
+    issuerBusinessNumber: string, docType: DocumentType, setting: SettingDocuments | undefined | null,
+    documents: Repository<Documents>,
+  ): Promise<boolean> {
+    return (!setting || setting.currentIndex === setting.initialIndex) &&
       !await documents.exist({
-        where: {
-          issuerBusinessNumber: setting.issuerBusinessNumber,
-          docType: setting.docType,
-          docStatus: Not(DocumentStatusType.DRAFT),
-        },
+        where: { issuerBusinessNumber, docType, docStatus: Not(DocumentStatusType.DRAFT) },
       });
   }
 
   async getInitialNumberSettings(userId: string, businessNumber: string) {
-    const issuerBusinessNumber = await this.requireNumberingBusiness(userId, businessNumber);
+    const { issuerBusinessNumber, types } = await this.requireNumberingBusiness(userId, businessNumber);
     const settings = await this.settingDocuments.find({
-      where: { userId, issuerBusinessNumber, docType: In(configurableNumberTypes) },
+      where: { userId, issuerBusinessNumber, docType: In(types) },
     });
-    return Promise.all(settings.map(async setting => ({
-      docType: setting.docType,
-      initialIndex: setting.initialIndex,
-      editable: await this.canCorrectInitialNumber(setting, this.documentsRepo),
-    })));
+    return Promise.all(types.map(async docType => {
+      const setting = settings.find(row => row.docType === docType);
+      const editable = await this.canSetInitialNumber(issuerBusinessNumber, docType, setting, this.documentsRepo);
+      return {
+        docType, editable,
+        initialIndex: setting?.initialIndex ?? (editable ? DEFAULT_INITIAL_DOC_INDEX[docType] : null),
+      };
+    }));
   }
 
-  async correctInitialNumber(userId: string, businessNumber: string | undefined, docType: DocumentType, initialIndex?: number) {
-    if (!configurableNumberTypes.includes(docType) || typeof initialIndex !== 'number' ||
-        !Number.isInteger(initialIndex) || initialIndex < 1 || initialIndex > 2_147_483_646) {
-      throw new BadRequestException('Invalid document type or initial number');
+  async saveInitialNumbers(userId: string, businessNumber: string | undefined, changes: unknown) {
+    const { issuerBusinessNumber, types } = await this.requireNumberingBusiness(userId, businessNumber);
+    if (!Array.isArray(changes) || changes.length === 0 || changes.length > types.length) {
+      throw new BadRequestException('Invalid document numbering changes');
     }
-    const issuerBusinessNumber = await this.requireNumberingBusiness(userId, businessNumber);
-    return this.dataSource.transaction(async manager => {
+    const requested = new Map<DocumentType, number>();
+    for (const change of changes) {
+      const docType: DocumentType = change?.docType;
+      const initialIndex: number = change?.initialIndex;
+      if (!types.includes(docType) || requested.has(docType) ||
+          !Number.isInteger(initialIndex) || initialIndex < 1 || initialIndex > 2_147_483_646) {
+        throw new BadRequestException('Invalid document type or initial number');
+      }
+      requested.set(docType, initialIndex);
+    }
+    await this.dataSource.transaction(async manager => {
       const counters = manager.getRepository(SettingDocuments);
-      // Issuance locks this same row before assigning an official number.
-      const setting = await counters.findOne({
-        where: { userId, issuerBusinessNumber, docType },
+      const documents = manager.getRepository(Documents);
+      // Match issuance's lock order and use a stable type order for concurrent edits.
+      await counters.findOne({
+        where: { userId, issuerBusinessNumber, docType: DocumentType.GENERAL },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!setting || !await this.canCorrectInitialNumber(setting, manager.getRepository(Documents))) {
-        throw new ConflictException('Initial document number is no longer editable');
+      const pending: SettingDocuments[] = [];
+      for (const docType of types.filter(type => requested.has(type)).sort()) {
+        const where = { userId, issuerBusinessNumber, docType };
+        const setting = await counters.findOne({ where, lock: { mode: 'pessimistic_write' } });
+        if (!await this.canSetInitialNumber(issuerBusinessNumber, docType, setting, documents)) {
+          throw new ConflictException('Initial document number is no longer editable');
+        }
+        const initialIndex = requested.get(docType)!;
+        pending.push(Object.assign(setting ?? counters.create(where), { initialIndex, currentIndex: initialIndex }));
       }
-      setting.initialIndex = setting.currentIndex = initialIndex;
-      await counters.save(setting);
-      return { docType, initialIndex, editable: true };
+      await counters.save(pending);
     });
+    return Array.from(requested, ([docType, initialIndex]) => ({ docType, initialIndex, editable: true }));
   }
 
   async setInitialDocDetails(userId: string, docType: DocumentType, initialIndex: number, issuerBusinessNumber: string) {
