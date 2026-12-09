@@ -1,4 +1,13 @@
 # Primary manager state
+## Document numbering and business settings — 2026-12-09
+
+PUSHED: the five document-numbering and business-card commits were applied on
+`fc04d81f8` and verified at application candidate `c080b711d`. Integration
+verification passed 9 backend and 74 frontend tests. Previously successful
+production builds apply to the identical application trees. Main port
+configuration was verified at 4200/3000 with API `http://localhost:3000/`.
+Task: [Document numbering settings](../tasks/active/document-numbering-settings.md).
+
 ## Release verification and development speed — 2026-12-09
 
 PUSHED 2b7ae1622: local-only release mode shares deployment's local gates and caches.
