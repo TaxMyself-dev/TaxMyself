@@ -1,7 +1,7 @@
 # Primary manager state
 ## AI menu admin/demo visibility — 2026-12-09
 
-VERIFIED: shared desktop/mobile AI menu now requires the existing admin/demo
+PUSHED (23635e0d9): shared desktop/mobile AI menu now requires the existing admin/demo
 onboarding eligibility in addition to own AI access. Direct chat/API unchanged.
 One focused menu regression and frontend production build passed; existing
 build warnings remain. Main ports 4200/3000/API localhost:3000 verified.
