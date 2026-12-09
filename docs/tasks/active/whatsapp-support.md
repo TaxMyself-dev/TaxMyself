@@ -2,8 +2,8 @@
 
 ## Scope and decision
 
-Feature worktree: C:/Users/user/Keepintax/TaxMyself-whatsapp-support.
-Branch: codex/whatsapp-support. Main remains isolated.
+Feature code integrated into local main; feature worktree deregistered.
+Branch codex/whatsapp-support and its commits are preserved. No push performed.
 
 Elazar directed on 2026-12-09 that Lychee own the support process. Keep the
 website WhatsApp button; remove backend support orchestration without affecting
@@ -21,7 +21,7 @@ the working document integration. Build native drafts, no activation here.
 - [ ] Full native intake simulation / controlled phone acceptance.
 - [ ] Verify last-message timing, ordinary close/reopen and shared visibility.
 - [ ] Review/approve publication separately after the native checks.
-- [ ] Local main integration only after Elazar's explicit integration approval.
+- [x] Local main integration explicitly approved and completed.
 
 ## Delivery evidence
 
@@ -59,3 +59,18 @@ Four unique ignored files (env, local port/generated environment, local log)
 were copied to a private backup outside Git and SHA-256 verified. Worktree
 cleanup follows the explicitly authorized integration; branch/commits preserved.
 No push, deployment or Lychee activation is part of this operation.
+
+## Local integration completed
+
+Local main fast-forwarded to 1b5d9488 after the combined frontend build passed.
+Its executable tree matches built code candidate 2a505593 exactly. The commit
+following this note is documentation only; no tests/builds repeated for it.
+Main local ports remain frontend 4200/backend 3000 with API localhost:3000.
+
+Git worktree remove ran without force and removed the source/dependencies and
+worktree registration, but returned Permission denied on the final empty folder.
+A guarded nonrecursive removal confirmed an OS process lock. That empty folder
+is retained; no unknown user process was stopped. The branch is preserved and
+all four unique ignored files have a SHA-256 verified private backup outside Git.
+Storage recovery was not measured. Native Lychee acceptance/publication remains
+separate, with both automations disabled. No push or deployment performed.
