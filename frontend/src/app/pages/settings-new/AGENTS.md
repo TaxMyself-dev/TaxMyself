@@ -99,3 +99,10 @@ Store bank names in transfer snapshots; retain legacy saved values as a visible
 choice until explicitly replaced. Local preview requires the configured PDF
 renderer (currently loopback 8082) as well as backend/frontend. See
 docs/features/business-bank-defaults.md from repository root for repair evidence.
+
+## Document starting numbers
+
+Each owned business card loads saved numbering settings on demand for owners
+with the Invoices module. An existing starting number can be corrected per
+document type before its first official number is reserved. Used settings are
+read-only. The correction saves separately from business profile edits.

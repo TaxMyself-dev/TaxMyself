@@ -142,6 +142,34 @@ export class DocumentsController {
   }
 
 
+  @Get('initial-number-settings')
+  getInitialNumberSettings(
+    @Req() request: AuthenticatedRequest,
+    @Query('issuerBusinessNumber') businessNumber: string,
+  ) {
+    return this.documentsService.getInitialNumberSettings(this.numberingOwner(request), businessNumber);
+  }
+
+  @Patch('initial-number-settings/:typeDoc')
+  correctInitialNumber(
+    @Req() request: AuthenticatedRequest,
+    @Param('typeDoc') docType: DocumentType,
+    @Body() body: { issuerBusinessNumber?: string; initialIndex?: number },
+  ) {
+    return this.documentsService.correctInitialNumber(
+      this.numberingOwner(request), body?.issuerBusinessNumber, docType, body?.initialIndex,
+    );
+  }
+
+  private numberingOwner(request: AuthenticatedRequest): string {
+    const user = request.user;
+    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation ||
+        (user.actorFirebaseId && user.actorFirebaseId !== user.firebaseId)) {
+      throw new ForbiddenException('Only the business owner can manage document numbering');
+    }
+    return user.firebaseId;
+  }
+
   @Post('setting-initial-index/:typeDoc')
   async setInitialDocDetails(
     @Param('typeDoc') typeDoc: DocumentType,

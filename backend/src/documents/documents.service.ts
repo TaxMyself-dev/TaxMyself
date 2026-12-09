@@ -161,6 +161,9 @@ export const DEFAULT_INITIAL_DOC_INDEX: Record<DocumentType, number> = {
   [DocumentType.JOURNAL_ENTRY]: 10000000,
 };
 
+const configurableNumberTypes = (Object.keys(DEFAULT_INITIAL_DOC_INDEX) as DocumentType[])
+  .filter(type => type !== DocumentType.GENERAL && type !== DocumentType.JOURNAL_ENTRY);
+
 export interface InboxProcessingResult {
   processed: number;
   queued?: number;
@@ -590,6 +593,62 @@ export class DocumentsService {
   }
 
 
+
+  private async requireNumberingBusiness(userId: string, value?: string): Promise<string> {
+    if (typeof value !== 'string' || !value.trim() || value.length > 32) {
+      throw new BadRequestException('issuerBusinessNumber is required');
+    }
+    const businessNumber = value.trim();
+    if (!await this.businessService.getBusinessByNumber(businessNumber, userId)) {
+      throw new ForbiddenException('Business not owned by caller');
+    }
+    return businessNumber;
+  }
+
+  private async canCorrectInitialNumber(setting: SettingDocuments, documents: Repository<Documents>): Promise<boolean> {
+    return setting.initialIndex !== null && setting.currentIndex === setting.initialIndex &&
+      !await documents.exist({
+        where: {
+          issuerBusinessNumber: setting.issuerBusinessNumber,
+          docType: setting.docType,
+          docStatus: Not(DocumentStatusType.DRAFT),
+        },
+      });
+  }
+
+  async getInitialNumberSettings(userId: string, businessNumber: string) {
+    const issuerBusinessNumber = await this.requireNumberingBusiness(userId, businessNumber);
+    const settings = await this.settingDocuments.find({
+      where: { userId, issuerBusinessNumber, docType: In(configurableNumberTypes) },
+    });
+    return Promise.all(settings.map(async setting => ({
+      docType: setting.docType,
+      initialIndex: setting.initialIndex,
+      editable: await this.canCorrectInitialNumber(setting, this.documentsRepo),
+    })));
+  }
+
+  async correctInitialNumber(userId: string, businessNumber: string | undefined, docType: DocumentType, initialIndex?: number) {
+    if (!configurableNumberTypes.includes(docType) || typeof initialIndex !== 'number' ||
+        !Number.isInteger(initialIndex) || initialIndex < 1 || initialIndex > 2_147_483_646) {
+      throw new BadRequestException('Invalid document type or initial number');
+    }
+    const issuerBusinessNumber = await this.requireNumberingBusiness(userId, businessNumber);
+    return this.dataSource.transaction(async manager => {
+      const counters = manager.getRepository(SettingDocuments);
+      // Issuance locks this same row before assigning an official number.
+      const setting = await counters.findOne({
+        where: { userId, issuerBusinessNumber, docType },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!setting || !await this.canCorrectInitialNumber(setting, manager.getRepository(Documents))) {
+        throw new ConflictException('Initial document number is no longer editable');
+      }
+      setting.initialIndex = setting.currentIndex = initialIndex;
+      await counters.save(setting);
+      return { docType, initialIndex, editable: true };
+    });
+  }
 
   async setInitialDocDetails(userId: string, docType: DocumentType, initialIndex: number, issuerBusinessNumber: string) {
 

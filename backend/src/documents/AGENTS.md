@@ -252,3 +252,12 @@ Runtime profiles, complete environment inventory and safe transition/rollback: d
 
 ## Chat draft adapter
 DocumentDraftsService create/update accept an optional EntityManager to participate atomically in an agent operation receipt transaction. Source AGENT is trusted server metadata. All existing ownership/version/issuance-consumption guards remain. The adapter cannot issue or send. See docs/features/agent-document-drafts.md.
+
+## Starting number corrections
+
+`GET /documents/initial-number-settings` lists saved document counters for
+an owned business. `PATCH /documents/initial-number-settings/:typeDoc` updates
+both indices of an existing unused counter under the same row lock as issuance.
+Delegated and impersonated requests are denied. A consumed counter or any
+non-draft document of the same business and type blocks correction, including
+pending allocation. General and journal counters are excluded. No schema change.

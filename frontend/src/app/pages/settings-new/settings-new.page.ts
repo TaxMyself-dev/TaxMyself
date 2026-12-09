@@ -25,6 +25,9 @@ import { GmailIntegrationComponent } from '../settings/gmail-integration/gmail-i
 import { InboundEmailComponent } from '../settings/inbound-email/inbound-email.component';
 import { OpenBankingManagementComponent } from '../../components/open-banking-management/open-banking-management.component';
 import { OpenBankingErrorComponent } from '../../components/open-banking-management/open-banking-error.component';
+import { BusinessDocumentNumberingComponent } from './business-document-numbering.component';
+import { AccessService } from '../../services/access.service';
+import { ModuleName } from '../../shared/access-control';
 
 export type PersonalSection = 'account' | 'businesses';
 
@@ -35,7 +38,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent],
+  imports: [ButtonComponent, MyAgentComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
@@ -55,6 +58,10 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
 
   readonly activeSection = signal<SettingsSection>('account');
+  private readonly numberingAccess = inject(AccessService);
+  canManageDocumentNumbering(): boolean {
+    return !this.authService.isViewingAsClient() && this.numberingAccess.canAccessModule(ModuleName.INVOICES);
+  }
   private readonly agentRoute = inject(ActivatedRoute);
   private agentRouteSubscription?: {unsubscribe():void};
   private readonly navigationCdr = inject(ChangeDetectorRef);
