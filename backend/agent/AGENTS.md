@@ -17,6 +17,7 @@ The KeepInTax AI agent's backend, ported 1:1 from the team's agent template: its
 - The task worker (`npm run worker:tasks`, `dist/task-worker.mjs`) runs beside the backend, never inside a request.
 - Dev-cloud packaging is `backend/Dockerfile.agent-dev` (Debian/Node 24, independent installs/builds with npm 11.6.2, production-only agent dependencies in the runtime). It does not start the example task worker. See `docs/operations/dev-ai-assistant.md`.
 - Production `backend/Dockerfile` copies the shared model configuration and `src/documents/gmail-document-policy.ts` into `agent-build` before bundling. Imports outside the agent package need their source available in that stage. The release preflight checks relative shared imports and their transitive dependencies with `backend/scripts/check-agent-build-context.cjs`.
+  This includes `src/shared/performance-probe.ts`, imported transitively by the AI quota fetch wrapper; omitting it fails release preflight before cloud deployment.
 
 ## Invariants
 

@@ -1,5 +1,21 @@
 # Keepintax — AGENTS.md
 
+## Keep development checks relevant to the feature
+
+- Do not run tests unrelated to the feature or fix being developed. Select the
+  smallest test set that covers the changed behavior and directly affected
+  dependencies.
+- Do not run an entire module or repository suite merely because the changed
+  file belongs to it. Broaden testing only when a concrete dependency, failure,
+  or regression risk connects those additional tests to the current change;
+  explain that connection before running them.
+- Do not repeat successful tests or builds unless subsequent relevant changes,
+  a failure, or an unresolved concern makes the earlier result insufficient.
+- Required build checks do not authorize unrelated test suites or repeated
+  validation cycles.
+- For documentation-only edits, review the changed text and diff. Do not run
+  application tests or builds.
+
 ## Reuse application UI components (all frontend work)
 
 - Always use the existing application UI components for buttons, inputs, selects,

@@ -10,6 +10,7 @@ import { StartupRedirectGuard } from './shared/guard/startup-redirect.guard';
 import { LoginPageGuard } from './shared/guard/login-page.guard';
 import { OfflineNavigationGuard } from './shared/guard/offline-navigation.guard';
 import { ReferralConsentGuard } from './shared/guard/referral-consent.guard';
+import { onboardingAccessGuard } from './shared/guard/onboarding-access.guard';
 import { AdminRouteGuard } from './shared/guard/admin-route.guard';
 import { AccountantRouteGuard } from './shared/guard/accountant-route.guard';
 import { AppRoute } from './shared/access-control';
@@ -24,9 +25,9 @@ import { DEV_AGENT_PATH, devAgentRouteEnabled } from './pages/dev-agent/dev-agen
 const appRoutes: Routes = [
   {path:'ai',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai.page').then(m=>m.AiPage)},
   {path:'agent/chat',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/dev-agent/dev-agent.page').then(m=>m.DevAgentPage)},
-  {path:'agent/onboarding',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-onboarding/onboarding.page').then(m=>m.OnboardingPage)},
+  {path:'agent/onboarding',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard,onboardingAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-onboarding/onboarding.page').then(m=>m.OnboardingPage)},
   {path:'agent/classification-preview',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/classification-preview/classification-preview.page').then(m=>m.ClassificationPreviewPage)},
-  {path:'agent/setup',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-setup/setup-entry.component').then(m=>m.SetupEntryComponent)},
+  {path:'agent/setup',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard,onboardingAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-setup/setup-entry.component').then(m=>m.SetupEntryComponent)},
   {path:'agent/demo-connection/:id',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/onboarding-demo-provider/onboarding-demo-page.component').then(m=>m.OnboardingDemoPageComponent)},
   {path:'agent/automation',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai-automation.page').then(m=>m.AiAutomationPage)},
   {path:'dev/agent/onboarding',redirectTo:'agent/onboarding',pathMatch:'full'},

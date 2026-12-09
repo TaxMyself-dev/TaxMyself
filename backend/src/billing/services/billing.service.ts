@@ -1,3 +1,4 @@
+import { paymentHistoryEvidence, PaymentHistoryBreakdown } from '../domain/payment-history-breakdown';
 import {
   BadGatewayException,
   BadRequestException,
@@ -54,6 +55,7 @@ import { BillingHostedCompletionService } from './billing-hosted-completion.serv
 
 /** One row of the user-facing payment history (GET /billing/payments). */
 export interface PaymentHistoryRow {
+  breakdown?: PaymentHistoryBreakdown;
   eventId: number;
   date: Date;
   planName: string | null;
@@ -700,10 +702,12 @@ export class BillingService {
 
     try {
       cardcomResult = await this.cardcomService.createLowProfileCheckout({
+        firebaseId,
         subscriptionId: subscription.id,
         amountAgorot: pricing.finalAmountAgorot,
         planName: plan.name,
         operation: 'ChargeAndCreateToken',
+        billingAttemptId: recoveryAttemptId,
         // Explicit intent so the webhook routes to the checkout/activation flow.
         returnValue: JSON.stringify({
           intent: 'CHECKOUT',
@@ -1010,6 +1014,7 @@ export class BillingService {
 
     try {
       cardcomResult = await this.cardcomService.createLowProfileCheckout({
+        firebaseId,
         subscriptionId: subscription.id,
         // Nominal amount required by the schema. With Operation=CreateTokenOnly
         // and J2 validation this is NEVER charged — it only satisfies the field.
@@ -1426,36 +1431,10 @@ export class BillingService {
     );
     if (events.length === 0) return [];
 
-    // Plan resolution strategy, most reliable first:
-    //   1. event.metadata.planId — the plan charged at the time of the event.
-    //      Set on every checkout-driven PAYMENT_SUCCESS, and stays historically
-    //      correct even after the user later changes plans.
-    //   2. Fallback: the plan of the event's subscription. RENEWAL_SUCCESS and
-    //      PAYMENT_FAILED never carry planId in metadata, and some legacy
-    //      PAYMENT_SUCCESS rows predate it. Only resolves while the subscription
-    //      still exists — deleted subscriptions fall through to null ("—").
-    const planIds = new Set<number>();
-    const subscriptionIds = new Set<number>();
+    const evidence = await paymentHistoryEvidence(this.subscriptionRepo.manager, firebaseId, events);
+    const planIds = new Set<number>(evidence.planIds);
     for (const event of events) {
-      const planId = event.metadata?.planId;
-      if (typeof planId === 'number') planIds.add(planId);
-      if (event.subscriptionId != null)
-        subscriptionIds.add(event.subscriptionId);
-    }
-
-    // subscriptionId → planId, for events lacking metadata.planId.
-    const subscriptionPlanId = new Map<number, number>();
-    if (subscriptionIds.size > 0) {
-      const subs = await this.subscriptionRepo.find({
-        where: { id: In([...subscriptionIds]) },
-        select: ['id', 'planId'],
-      });
-      for (const sub of subs) {
-        if (sub.planId != null) {
-          subscriptionPlanId.set(sub.id, sub.planId);
-          planIds.add(sub.planId);
-        }
-      }
+      if (typeof event.metadata?.planId === 'number') planIds.add(event.metadata.planId);
     }
 
     const planNameById = new Map<number, string>();
@@ -1485,13 +1464,10 @@ export class BillingService {
     ];
 
     return events.map((event): PaymentHistoryRow => {
-      const planId =
-        typeof event.metadata?.planId === 'number'
-          ? event.metadata.planId
-          : event.subscriptionId != null
-          ? subscriptionPlanId.get(event.subscriptionId) ?? null
-          : null;
+      const historical = evidence.forPayment(event, planNameById);
+      const planId = historical.planId ?? (typeof event.metadata?.planId === 'number' ? event.metadata.planId : null);
       return {
+        ...(historical.breakdown ? { breakdown: historical.breakdown } : {}),
         eventId: event.id,
         date: event.createdAt,
         planName: planId != null ? planNameById.get(planId) ?? null : null,

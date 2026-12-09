@@ -1,4 +1,41 @@
 # Primary manager state
+## AI menu admin/demo visibility — 2026-12-09
+
+PUSHED (23635e0d9): shared desktop/mobile AI menu now requires the existing admin/demo
+onboarding eligibility in addition to own AI access. Direct chat/API unchanged.
+One focused menu regression and frontend production build passed; existing
+build warnings remain. Main ports 4200/3000/API localhost:3000 verified.
+No backend/schema/production access or deployment. Delivery record:
+docs/tasks/active/ai-menu-admin-demo.md.
+
+## Admin/demo onboarding rollout — 2026-12-09
+
+User approved limiting onboarding to administrators and registered demos.
+Own AI entitlement remains required; ordinary chat AI access is unchanged.
+UI host/links/routes and server onboarding endpoints enforce the rollout.
+Verified on b39fa3aee plus the isolated change: 15 backend tests, 23 frontend
+checks, Nest build and Angular production build passed. Main ports 4200/3000
+and API http://localhost:3000/ verified; ignored worktree overrides excluded.
+No schema, production access, deployment or changes to existing automation jobs.
+PUSHED: 35bd44b80, verified local main/origin/main/codex/integration equality.
+Delivery record: docs/tasks/active/onboarding-admin-demo-rollout.md.
+
+## Billing/proration/history — main delivery 2026-12-09
+
+Elazar explicitly authorized commit and push of the accumulated local work.
+Source commit d0b9e1b59 preserves all 51 reviewed paths from main b81230cf7.
+Origin/main had advanced to 88f1e8afc (67 commits); its changes were merged
+without conflicts into codex/integration, preserving all upstream work.
+No schema migration, production access, payment or deployment is authorized by
+this delivery. Existing demo correction and diagnostics are documented in their
+task records. Final verification and delivery status are recorded in
+docs/tasks/active/billing-dec09-main-delivery.md.
+
+PUSHED: 22f73d096 was fast-forwarded to main and pushed atomically with
+codex/integration. Combined verification passed: 248 focused backend tests,
+32 focused UI tests, Nest build and Angular production build. Local ports
+remain 4200/3000, API http://localhost:3000/. No production deployment.
+
 ## Chat customers and document drafts — local integration 2026-12-08
 
 Elazar explicitly authorized local main integration. Clean main 071a8d2c was

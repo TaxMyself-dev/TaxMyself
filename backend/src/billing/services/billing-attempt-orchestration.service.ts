@@ -1,3 +1,4 @@
+import { allocateDeferredProration } from '../domain/deferred-plan-proration';
 import { BillingTasksService } from './billing-tasks.service';
 import { HOSTED_PAGE_REPLACED, isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
 import {
@@ -6,6 +7,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
@@ -179,6 +181,7 @@ export class BillingRenewalDeferredError extends Error {
 }
 
 export interface OpenBillingAttemptInput {
+  deferredProration?: import('../domain/deferred-plan-proration').DeferredProrationQuote;
   pricingFingerprint?: string;
   actor: BillingMutationActorContext;
   subscriptionId: number;
@@ -282,6 +285,7 @@ export type NormalizedChargeOutcome =
  */
 @Injectable()
 export class BillingAttemptOrchestrationService {
+  private readonly logger = new Logger(BillingAttemptOrchestrationService.name);
   private readonly externalKeyFactory: () => string;
 
   constructor(
@@ -440,6 +444,7 @@ export class BillingAttemptOrchestrationService {
   async recordVerifiedHostedCapture(attemptId: number, subjectFirebaseId: string,
     transactionId: string, now = new Date()): Promise<BillingAttempt> {
     if (!transactionId || !/^[1-9]\d*$/.test(transactionId)) throw new BadRequestException('Invalid capture identity');
+    let capturedSubscriptionId: number | undefined;
     const result = await this.inTransaction(async manager => {
       const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
       const attempt = await this.lockAttempt(manager, attemptId);
@@ -506,6 +511,7 @@ export class BillingAttemptOrchestrationService {
           await manager.save(BillingObligation, debt);
         }
       }
+      capturedSubscriptionId = sub.id;
       attempt.cardcomTransactionId = transactionId;
       attempt.capturedAt = now;
       attempt.completedAt = null;
@@ -520,6 +526,13 @@ export class BillingAttemptOrchestrationService {
       await manager.save(BillingAttempt, attempt);
       return attempt;
     });
+    if (capturedSubscriptionId !== undefined) this.logger.log(JSON.stringify({
+      event: 'BILLING_PAYMENT_SUCCEEDED', message: 'התשלום בקארדקום הסתיים בהצלחה',
+      firebaseId: subjectFirebaseId, subscriptionId: capturedSubscriptionId, attemptId: result.id,
+      operation: 'HOSTED_CHECKOUT', amountAgorot: result.amountAgorot, currency: result.currency,
+      lowProfileId: result.cardcomLowProfileId, cardcomTransactionId: result.cardcomTransactionId,
+      status: result.status,
+    }));
     await this.enqueueCompletion(result);
     return result;
   }
@@ -1707,6 +1720,14 @@ export class BillingAttemptOrchestrationService {
     });
     try {
       await manager.save(BillingObligation, candidate);
+      if (input.enforceRenewalSchedule) {
+        if (input.deferredProration && (input.amountAgorot !== input.deferredProration.total.amountIncludingVatAgorot ||
+          input.amountBeforeVatAgorot !== input.deferredProration.total.amountBeforeVatAgorot ||
+          input.vatAmountAgorot !== input.deferredProration.total.vatAmountAgorot)) {
+          throw new ConflictException('Deferred proration does not match the reserved amount');
+        }
+        await allocateDeferredProration(manager, subscription, input.deferredProration, input.planId, input.periodStart, candidate.id);
+      }
       obligation = candidate;
     } catch (error) {
       if (!this.isDuplicateEntry(error)) throw error;

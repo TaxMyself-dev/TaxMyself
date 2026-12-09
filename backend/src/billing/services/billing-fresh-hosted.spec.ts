@@ -51,6 +51,7 @@ describe('fresh hosted page reservations and late payments', () => {
   });
   it('accepts a verified late payment from a replaced page and handles replay idempotently', async () => {
     const f = fixture(Status.CANCELED);
+    const log = jest.spyOn((f.service as any).logger, 'log').mockImplementation(() => undefined);
     f.rows.push({ ...f.row, id: 22, status: Status.AWAITING_CUSTOMER }); f.debt.activeAttemptId = 22;
     const result = await f.service.recordVerifiedHostedCapture(21, 'owner', '123');
     expect(result).toMatchObject({ status: Status.CAPTURED, cardcomTransactionId: '123' });
@@ -59,6 +60,9 @@ describe('fresh hosted page reservations and late payments', () => {
     expect(f.tasks.enqueue).toHaveBeenCalledWith('CAPTURE', 21, expect.any(Date), String(result.stateVersion));
     const version = result.stateVersion;
     await f.service.recordVerifiedHostedCapture(21, 'owner', '123');
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(log.mock.calls[0][0] as string)).toMatchObject({ event: 'BILLING_PAYMENT_SUCCEEDED',
+      firebaseId: 'owner', subscriptionId: 7, attemptId: 21, cardcomTransactionId: '123' });
     expect(result.stateVersion).toBe(version);
   });
   it('retains a genuine second payment for review without satisfying the debt again', async () => {

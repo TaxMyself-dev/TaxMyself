@@ -62,6 +62,9 @@ export interface UpdateSubscriptionPricingPayload {
 }
 export interface AdminSubscriptionPricing extends UpdateSubscriptionPricingPayload {
   scheduledPlanName?: string | null;
+  scheduledPlanId?: number | null;
+  scheduledPlanSlug?: string | null;
+  scheduledPlanEffectiveAt?: string | null;
   subscriptionId: number; planId: number | null; frozenPlanId: number | null;
   frozenMonthlyPriceAgorot: number | null; current: AdminPriceQuote | null;
   next: AdminPriceQuote | null; nextBillingDate: string | null;
@@ -69,8 +72,23 @@ export interface AdminSubscriptionPricing extends UpdateSubscriptionPricingPaylo
 
 // ─── Subscriptions ────────────────────────────────────────────────────────────
 
+export interface AdminNextBillingBreakdown {
+  base: { amountBeforeVatAgorot: number };
+  appliedNetAgorot: number;
+  carryNetAgorot: number;
+  changes: Array<{
+    sourcePlanName: string; targetPlanName: string; changedAt: string; periodEnd: string;
+    unusedSourceNetAgorot: number; remainingTargetNetAgorot: number;
+  }>;
+}
+
 export interface AdminSubscription {
   billingCatalog?: 'PUBLIC' | 'REFERRAL';
+  planMatchesCatalog?: boolean;
+  scheduledPlanId?: number | null;
+  scheduledPlanName?: string | null;
+  scheduledPlanSlug?: string | null;
+  scheduledPlanEffectiveAt?: string | null;
   subscriptionId: number;
   firebaseId: string;
   status: string;
@@ -89,6 +107,7 @@ export interface AdminSubscription {
   planSlug: string | null;
   planPriceAgorot: number | null;
   /** Renewal quote including scheduled terms, or the saved outstanding debt. */
+  nextBillingBreakdown?: AdminNextBillingBreakdown;
   nextBillingAmountAgorot: number | null;
   nextBillingAmountIncludingVatAgorot?: number | null;
   lastBillingDate?: string | null;

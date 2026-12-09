@@ -15,38 +15,69 @@ import { PaymentMethod } from '../entities/payment-method.entity';
 import { PaymentMethodUpdateAttempt } from '../entities/payment-method-update-attempt.entity';
 
 describe('Admin subscription catalog', () => {
-  it('changes eligibility now and schedules paid plan and fixed price together', async () => {
-    const end = new Date('2090-02-01T00:00:00Z');
-    const sub = {
-      id: 42, firebaseId: 'owner', planId: 1, billingCatalog: 'PUBLIC', billingAccessMode: 'STANDARD',
-      status: 'ACTIVE', currentPeriodStart: new Date('2090-01-01T00:00:00Z'), currentPeriodEnd: end,
-      nextBillingDate: end, renewalAttempts: 0,
-    };
-    const plan = { id: 2, slug: 'referral-basic', isPublic: false, currency: 'ILS' };
+  it.each([undefined, 1])('rejects a catalog-only switch retaining an incompatible plan (planId=%s)', async planId => {
+    const sub = { id: 42, planId: 1, billingCatalog: 'PUBLIC', billingAccessMode: 'STANDARD' };
     const manager = {
-      findOne: jest.fn(async entity => entity === Subscription ? sub : entity === SubscriptionPlan ? plan : null),
-      find: jest.fn().mockResolvedValue([]),
-      update: jest.fn(),
-      create: jest.fn((_entity, value) => value),
-      save: jest.fn(),
+      findOne: jest.fn(async entity => entity === Subscription ? sub :
+        entity === SubscriptionPlan ? { id: 1, slug: 'small', isPublic: true } : null),
+      update: jest.fn(), save: jest.fn(),
     };
     const db = { transaction: async callback => callback(manager) } as unknown as DataSource;
-    const pricing = { resolveMonthlyPrice: jest.fn().mockReturnValue({ amountBeforeVatAgorot: 1000, amountIncludingVatAgorot: 1180 }) };
-    const service = new AdminBillingService({} as any, {} as any, db, {} as any, {} as any, {} as any, {} as any, pricing as any);
+    const service = new AdminBillingService({} as any, {} as any, db, {} as any, {} as any, {} as any, {} as any, {} as any);
+    await expect(service.updateSubscriptionCatalog(42, { catalog: 'REFERRAL', planId }, 'admin'))
+      .rejects.toThrow('יש לבחור תוכנית מתוך הקטלוג החדש');
+    expect(manager.update).not.toHaveBeenCalled();
+    expect(manager.save).not.toHaveBeenCalled();
+  });
 
-    await expect(service.updateSubscriptionCatalog(42, {
-      catalog: 'REFERRAL', planId: 2, fixedPrice: { amountAgorot: 1180, vatBasis: 'INCLUSIVE' },
-    }, 'admin')).resolves.toEqual({ effectiveAt: end.toISOString() });
+  it.each(['STANDARD', 'COMPLIMENTARY_FULL'])('allows catalog assignment without a plan for %s', async billingAccessMode => {
+    const sub = { id: 42, planId: null, billingCatalog: 'PUBLIC', billingAccessMode };
+    const manager = {
+      findOne: jest.fn(async entity => entity === Subscription ? sub : null),
+      find: jest.fn().mockResolvedValue([]), update: jest.fn(),
+      create: jest.fn((_entity, value) => value), save: jest.fn(),
+    };
+    const db = { transaction: async callback => callback(manager) } as unknown as DataSource;
+    const service = new AdminBillingService({} as any, {} as any, db, {} as any, {} as any, {} as any, {} as any, {} as any);
+    await expect(service.updateSubscriptionCatalog(42, { catalog: 'REFERRAL' }, 'admin'))
+      .resolves.toEqual({ effectiveAt: null });
     expect(manager.update).toHaveBeenCalledWith(Subscription, 42, { billingCatalog: 'REFERRAL' });
-    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
-      eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
-      metadata: expect.objectContaining({ command: 'SCHEDULE', snapshot: expect.objectContaining({
-        sourcePlanId: 1, targetPlanId: 2,
-        adminChange: { actorFirebaseId: 'admin', fixedPrice: {
-          planId: 2, amountAgorot: 1180, vatBasis: 'INCLUSIVE', startDate: null, endDate: null,
-        } },
-      }) }),
-    }));
+  });
+
+  it('applies administrator plan and fixed price immediately, deferring only the prorated difference', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-09-16T00:00:00Z'));
+    try {
+      const end = new Date('2026-10-01T00:00:00Z');
+      const sub = { id: 42, firebaseId: 'owner', planId: 1, billingCatalog: 'PUBLIC', billingAccessMode: 'STANDARD',
+        status: 'ACTIVE', currentPeriodStart: new Date('2026-09-01T00:00:00Z'), currentPeriodEnd: end,
+        nextBillingDate: end, renewalAttempts: 0 };
+      const target = { id: 2, name: 'Referral', slug: 'referral-basic', isPublic: false, currency: 'ILS' };
+      const manager = {
+        findOne: jest.fn(async (entity, options) => entity === Subscription ? sub : entity === SubscriptionPlan ?
+          options.where.id === 2 ? target : { id: 1, name: 'Old', isPublic: true } :
+          entity === BillingObligation && options.where.status === 'SATISFIED' ?
+            { id: 9, amountBeforeVatAgorot: 5000, createdAt: sub.currentPeriodStart } : null),
+        find: jest.fn().mockResolvedValue([]), update: jest.fn(), create: jest.fn((_entity, value) => value), save: jest.fn(),
+      };
+      const db = { transaction: async callback => callback(manager) } as unknown as DataSource;
+      const pricing = new PricingService(null, null, null);
+      const service = new AdminBillingService({} as any, {} as any, db, {} as any, {} as any, {} as any, {} as any, pricing);
+      await expect(service.updateSubscriptionCatalog(42, {
+        catalog: 'REFERRAL', planId: 2, fixedPrice: { amountAgorot: 11800, vatBasis: 'INCLUSIVE' },
+      }, 'admin')).resolves.toEqual({ effectiveAt: new Date().toISOString() });
+      expect(manager.update).toHaveBeenCalledWith(Subscription, 42, expect.objectContaining({
+        billingCatalog: 'REFERRAL', planId: 2, customPlanPrices: [{ planId: 2, amountAgorot: 11800,
+          vatBasis: 'INCLUSIVE', startDate: null, endDate: null }],
+      }));
+      expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
+        eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+        metadata: expect.objectContaining({ command: 'CHANGE', change: expect.objectContaining({
+          sourcePlanId: 1, targetPlanId: 2, sourceMonthlyNetAgorot: 5000, targetMonthlyNetAgorot: 10000,
+          deltaNetAgorot: 2500,
+        }) }),
+      }));
+      expect(manager.save.mock.calls.every(call => call[0] === BillingEvent)).toBe(true);
+    } finally { jest.useRealTimers(); }
   });
 });
 
@@ -297,6 +328,7 @@ describe('AdminBillingService.findAllSubscriptions', () => {
     const start = new Date('2026-12-01T00:00:00Z');
     const end = new Date('2027-01-01T00:00:00Z');
     const row = { subscriptionId: 42, firebaseId: 'client-42', planId: 1,
+      billingCatalog: 'REFERRAL', planIsPublic: 1, planSlug: 'small',
       status: SubscriptionStatus.ACTIVE, billingAccessMode: BillingAccessMode.STANDARD,
       currentPeriodStart: start, currentPeriodEnd: end, nextBillingDate: end, planPriceAgorot: 2100 };
     const events = [{ subscriptionId: 42, metadata: { policy: 'PRORATED_V1', command, snapshot: {
@@ -307,7 +339,8 @@ describe('AdminBillingService.findAllSubscriptions', () => {
       if (entity === BillingEvent) return events;
       if (entity === BillingObligation) return debt ? [{ subscriptionId: 42, kind: 'RECURRING_PERIOD',
         amountBeforeVatAgorot: 3000, vatAmountAgorot: 510, amountAgorot: 3510 }] : [];
-      return [{ id: 1, priceMonthlyAgorot: 2100 }, { id: 2, priceMonthlyAgorot: 3500 }];
+      return [{ id: 1, priceMonthlyAgorot: 2100 },
+        { id: 2, name: 'Accountant basic', slug: 'referral-basic', priceMonthlyAgorot: 3500 }];
     }) };
     const paidAt = new Date('2026-12-01T09:00:00Z');
     const paymentQuery = queryBuilder([{ subscriptionId: 42, paidAt, net: '2000', gross: '2340' }]);
@@ -323,6 +356,11 @@ describe('AdminBillingService.findAllSubscriptions', () => {
     expect(result).toMatchObject({ lastBillingDate: paidAt, lastBillingAmountAgorot: 2000,
       lastBillingAmountIncludingVatAgorot: 2340, nextBillingAmountAgorot: net,
       nextBillingAmountIncludingVatAgorot: gross });
+    expect(result.planMatchesCatalog).toBe(false);
+    expect(result).toMatchObject(command === 'SCHEDULE' && !stale && !debt ? {
+      scheduledPlanId: 2, scheduledPlanName: 'Accountant basic',
+      scheduledPlanSlug: 'referral-basic', scheduledPlanEffectiveAt: end,
+    } : { scheduledPlanId: null, scheduledPlanName: null, scheduledPlanSlug: null, scheduledPlanEffectiveAt: null });
     expect(paymentQuery.where.mock.calls[0][1].successTypes).toEqual(['PAYMENT_SUCCESS', 'RENEWAL_SUCCESS']);
     expect(manager.find).toHaveBeenCalledTimes(3);
   });

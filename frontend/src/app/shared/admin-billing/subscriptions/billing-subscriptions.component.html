@@ -1,3 +1,23 @@
+@if (selectedBillingBreakdown(); as breakdown) {
+  <p-dialog header="פירוט החיוב הבא" [visible]="true" [modal]="true"
+    [draggable]="false" [resizable]="false" [style]="{ width: 'min(480px, 95vw)' }"
+    (visibleChange)="!$event && billingDetailsSubscriptionId.set(null)">
+          <div class="next-billing-breakdown" dir="rtl">
+            <small>פירוט לפני מע״מ:</small>
+            <small>התקופה הבאה: {{ formatAmount(breakdown.base.amountBeforeVatAgorot) }}</small>
+            @for (change of breakdown.changes; track $index) {
+              <small>שינוי מ־{{ formatDate(change.changedAt) }} עד {{ formatDate(change.periodEnd) }}:</small>
+              <small>זיכוי יתרת {{ change.sourcePlanName }}: {{ formatAmount(-change.unusedSourceNetAgorot) }}</small>
+              <small>עלות יתרת {{ change.targetPlanName }}: {{ formatAmount(change.remainingTargetNetAgorot) }}</small>
+            }
+            <small>סה״כ הפרש בחיוב הבא: {{ formatAmount(breakdown.appliedNetAgorot) }}</small>
+            @if (breakdown.carryNetAgorot < 0) {
+              <small>זיכוי שיישמר לחיובים נוספים: {{ formatAmount(-breakdown.carryNetAgorot) }}</small>
+            }
+          </div>
+  </p-dialog>
+}
+
 <div class="billing-subscriptions">
   <p-dialog header="חיוב נוסף חד־פעמי" [visible]="oneOffSubscriptionId() !== null" [modal]="true"
     [draggable]="false" [resizable]="false" [style]="{ width: 'min(520px, 95vw)' }"
@@ -92,12 +112,20 @@
     </div>
   </ng-template>
 
+  <ng-template #planTpl let-row>
+    <span class="billing-plan-cell">{{ row['planName'] }}</span>
+  </ng-template>
+
   <ng-template #nextBillingTpl let-row>
     <div class="billing-charge-cell">
       <span>{{ formatDate(row['nextBillingDate']) }}</span>
       @if (row['nextBillingAmountAgorot'] != null) {
         <small>{{ formatAmount(row['nextBillingAmountAgorot']) }} לפני מע״מ</small>
         <small>({{ formatAmount(row['nextBillingAmountIncludingVatAgorot']) }} כולל מע״מ)</small>
+        @if (nextBillingBreakdowns().get(row['subscriptionId']); as breakdown) {
+          <app-p-button buttonText="פירוט" [buttonSize]="buttonSize.X_SMALL" variant="text"
+            (onButtonClicked)="billingDetailsSubscriptionId.set(row['subscriptionId']); $event.stopPropagation()" />
+        }
       }
     </div>
   </ng-template>
@@ -174,6 +202,19 @@
             {{ sub.billingAccessMode === 'COMPLIMENTARY_FULL' ? 'גישה מלאה ללא חיוב' : (statusLabels[sub.status] ?? sub.status) }}
           </span>
         </span>
+        <span class="detail-label">שיוך תוכניות</span>
+        <span class="detail-value">{{ catalogLabel(sub.billingCatalog) }}</span>
+        <span class="detail-label">תוכנית נוכחית</span>
+        <span class="detail-value">{{ sub.billingAccessMode === 'COMPLIMENTARY_FULL' ? 'ללא תוכנית — פטור מחיוב' : planDisplayName(sub.planName, sub.planSlug) }}</span>
+        @if (sub.scheduledPlanId) {
+          <span class="detail-label">תוכנית בחידוש הבא</span>
+          <span class="detail-value">{{ planDisplayName(sub.scheduledPlanName, sub.scheduledPlanSlug) }}</span>
+          <span class="detail-label">מועד המעבר</span>
+          <span class="detail-value">{{ formatDate(sub.scheduledPlanEffectiveAt) }}</span>
+        } @else if (sub.billingAccessMode === 'STANDARD' && sub.planMatchesCatalog === false) {
+          <span class="detail-label">נדרשת בחירה</span>
+          <span class="detail-value catalog-plan-warning">טרם נבחרה תוכנית מהקטלוג המשויך. התוכנית הנוכחית נשארת בתוקף.</span>
+        }
         @if (sub.planSlug) {
           <span class="detail-label">Slug</span>
           <span class="detail-value detail-value--mono">{{ sub.planSlug }}</span>
@@ -335,35 +376,9 @@
       }
     </section>
 
-    <section class="detail-section">
-      <h3 class="section-title">שיוך ותוכנית לחיוב הבא</h3>
-      <div [formGroup]="catalogForm" class="discount-form">
-        <app-input-select [parentForm]="catalogForm" controlName="catalog" [items]="catalogOptions"
-          labelText="שיוך למסלולי רו״ח" [showClear]="false" [filter]="false" />
-        @if (sub.billingAccessMode === 'STANDARD') {
-          <app-input-select [parentForm]="catalogForm" controlName="planId" [items]="catalogPlanOptions()"
-            labelText="תוכנית חדשה או תוכנית לעדכון מחיר" placeholder="ללא שינוי תוכנית" [showClear]="true" />
-          @if (catalogForm.controls.planId.value != null) {
-            <app-input-text [parentForm]="catalogForm" controlName="fixedAmount" type="number" [min]="0" [max]="1000000"
-              [step]="0.01" labelText="מחיר חודשי קבוע (₪, אופציונלי)" />
-            <app-input-select [parentForm]="catalogForm" controlName="vatBasis" [items]="vatBasisOptions"
-              labelText="מע״מ" [showClear]="false" />
-          }
-        }
-        <p>השיוך לקבוצת התוכניות מתעדכן מיד. במנוי משלם, שינוי תוכנית או מחיר יחול בחידוש הבא.</p>
-        @if (pricing()?.scheduledPlanName; as scheduledPlanName) {
-          <p>התוכנית המתוזמנת לחידוש הבא היא {{ scheduledPlanName }}.</p>
-        }
-        <app-p-button buttonText="שמירת שיוך ותנאי חיוב" [disabled]="savingCatalog() || savingEdit() || catalogForm.invalid"
-          (onButtonClicked)="saveCatalog()" />
-      </div>
-    </section>
-
-    <!-- Edit: trial end / discount -->
-    <section class="detail-section">
-      <h3 class="section-title">עריכת מנוי</h3>
+    <section class="detail-section subscription-editor">
+      <h3 class="section-title">פרטי תכניות וחיובים</h3>
       <form [formGroup]="editForm" class="discount-form">
-
         <app-input-select
           [parentForm]="editForm"
           controlName="billingAccessMode"
@@ -374,122 +389,143 @@
           [filter]="false">
         </app-input-select>
 
-        @if (editForm.get('billingAccessMode')?.value === 'STANDARD') {
-        <app-input-date
-          [parentForm]="editForm"
-          controlName="trialEnd"
-          labelText="תאריך סיום ניסיון"
-          placeholder="dd/mm/yyyy">
-        </app-input-date>
+        @if (accessModeChanged()) {
+          <p role="status">יש לשמור תחילה את שינוי מצב החיוב. לאחר השמירה ניתן לערוך את יתר פרטי המנוי.</p>
+        } @else {
+          @if (sub.billingAccessMode === 'STANDARD') {
+            <app-input-date
+              [parentForm]="editForm"
+              controlName="trialEnd"
+              labelText="סיום תקופת ניסיון"
+              placeholder="dd/mm/yyyy">
+            </app-input-date>
 
-        <fieldset class="pricing-settings" [disabled]="pricingLoading() || pricingFailed() || savingEdit()">
-          <legend>מחיר המשתמש</legend>
-          @if (pricingLoading()) { <p role="status">טוען את הגדרות המחיר…</p> }
-          @if (pricing(); as context) {
-            <div class="pricing-summary">
-              <strong>המחיר הנוכחי לפני מע״מ: {{ formatAmount(context.current?.amountBeforeVatAgorot) }}</strong>
-              <span>כולל מע״מ: {{ formatAmount(context.current?.amountIncludingVatAgorot) }}</span>
-              @if (context.current) { <span>מקור: {{ priceSourceLabels[context.current.source] }}</span> }
-              <span>מחיר חודשי לפי ההגדרות לחיוב הבא: {{ formatAmount(context.next?.amountBeforeVatAgorot) }} לפני מע״מ
-                ({{ formatAmount(context.next?.amountIncludingVatAgorot) }} כולל מע״מ)</span>
-              @if (context.next) { <span>מקור החיוב הבא: {{ priceSourceLabels[context.next.source] }}</span> }
-              <small>מועד חיוב: {{ formatDate(context.nextBillingDate) }}. חובות קיימים נשארים בסכום המקורי.</small>
-            </div>
-            <label for="subscriptionPricePolicy">בעת שינוי מחיר התוכנית</label>
-            <select id="subscriptionPricePolicy" formControlName="pricePolicy">
-              <option value="LIVE">עדכון המחיר לפי התוכנית</option>
-              <option value="FROZEN">שמירת מחיר התוכנית בעת הפעלת האפשרות</option>
-            </select>
-            @if (editForm.get('pricePolicy')?.value === 'FROZEN') {
-              <small>המחיר השמור: {{ formatAmount(context.frozenMonthlyPriceAgorot) }} לפני מע״מ.
-                בשינוי תוכנית יישמר המחיר של התוכנית החדשה. היכולות תמיד יתעדכנו לפי התוכנית.</small>
+          }
+          <div [formGroup]="catalogForm" class="discount-form">
+            <app-input-select [parentForm]="catalogForm" controlName="catalog" [items]="catalogOptions"
+              labelText="שיוך מסלול לרואה חשבון" [showClear]="false" [filter]="false" />
+            @if (sub.billingAccessMode === 'STANDARD') {
+              <app-input-select [parentForm]="catalogForm" controlName="planId" [items]="catalogPlanOptions()"
+                labelText="שינוי תכנית" placeholder="בחר תוכנית מהקטלוג" [showClear]="true" />
+              @if (catalogPlanRequired() && catalogForm.controls.planId.value == null) {
+                <p class="catalog-plan-warning" role="status">יש לבחור תוכנית מהקטלוג שנבחר כדי לשמור את השיוך.</p>
+              }
+              @if (catalogForm.controls.planId.value != null) {
+                <app-input-text [parentForm]="catalogForm" controlName="fixedAmount" type="number" [min]="0" [max]="1000000"
+                  [step]="0.01" labelText="שינוי מחיר בעת שינוי תכנית (₪, אופציונלי)" />
+                <app-input-select [parentForm]="catalogForm" controlName="vatBasis" [items]="vatBasisOptions"
+                  labelText="מע״מ" [showClear]="false" />
+              }
             }
-            <small>מחיר אישי חל רק על התוכנית שנבחרה וגובר על הנחות. לתוכנית ללא מחיר אישי בתוקף יחול המחיר הרגיל לפי מדיניות המחיר וההנחות.</small>
-            @for (row of planPriceRows.controls; track row; let i = $index) {
-              <div class="form-row">
-                <app-input-select [parentForm]="row" controlName="planId" [items]="planOptions()" labelText="תוכנית למחיר האישי" />
-                <app-input-text [parentForm]="row" controlName="amount" type="number" [min]="0" [max]="1000000" [step]="0.01" labelText="מחיר חודשי אישי (₪)" />
-                <app-input-select [parentForm]="row" controlName="vatBasis" [items]="vatBasisOptions" [showClear]="false" labelText="מע״מ" />
-                <app-input-date [parentForm]="row" controlName="startDate" labelText="תחילת תוקף (ריק = מיד)" />
-                <app-input-date [parentForm]="row" controlName="endDate" labelText="סיום תוקף כולל (ריק = ללא הגבלה)" />
-                <app-p-button buttonText="הסרת מחיר" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="planPriceRows.removeAt(i)" />
+            <p>שינוי התוכנית מתעדכן מיד. במנוי משלם, ההפרש היחסי לתקופה הנוכחית יתווסף או יקוזז בחיוב הבא. שמירה זו אינה מבצעת גבייה.</p>
+            @if (plansLoading()) { <p role="status">טוען תוכניות…</p> }
+            @if (plansFailed()) {
+              <p role="alert">לא ניתן לטעון את התוכניות. יש לטעון מחדש לפני השמירה.</p>
+              <app-p-button buttonText="טעינת תוכניות מחדש" (onButtonClicked)="loadPlans()" />
+            } @else if (!plansLoading() && sub.billingAccessMode === 'STANDARD' && catalogPlanOptions().length === 0) {
+              <p role="status">אין תוכניות פעילות זמינות בקטלוג שנבחר.</p>
+            }
+          </div>
+          @if (sub.billingAccessMode === 'STANDARD') {
+            <app-input-select
+              [parentForm]="editForm"
+              controlName="discountKind"
+              labelText="סוג הנחה"
+              placeholder="בחר סוג הנחה"
+              [items]="discountKindOptions"
+              [showClear]="false"
+              [filter]="false">
+            </app-input-select>
+
+            @if (editForm.get('discountKind')?.value === 'PERCENT') {
+              <app-input-text
+                [parentForm]="editForm"
+                controlName="discountPercent"
+                type="number"
+                [min]="0"
+                [max]="100"
+                labelText="אחוז הנחה (%)"
+                placeholder="לדוגמה: 10"
+                errorText="אחוז ההנחה חייב להיות בין 0 ל-100">
+              </app-input-text>
+            }
+
+            @if (editForm.get('discountKind')?.value === 'AMOUNT') {
+              <app-input-text
+                [parentForm]="editForm"
+                controlName="discountAmountShekels"
+                type="number"
+                [min]="0"
+                labelText="סכום הנחה (₪)"
+                placeholder="לדוגמה: 50"
+                errorText="סכום ההנחה חייב להיות גדול או שווה ל-0">
+              </app-input-text>
+            }
+
+            <div class="form-row-inline">
+              <app-input-date
+                [parentForm]="editForm"
+                controlName="discountStartDate"
+                labelText="תחילת הנחה"
+                placeholder="dd/mm/yyyy">
+              </app-input-date>
+              <app-input-date
+                [parentForm]="editForm"
+                controlName="discountEndDate"
+                labelText="סיום הנחה"
+                placeholder="dd/mm/yyyy"
+                errorText="תאריך הסיום חייב להיות אחרי תאריך ההתחלה">
+              </app-input-date>
+            </div>
+
+            @if (pricingLoading()) { <p role="status">טוען את הגדרות המחיר…</p> }
+            @if (pricingFailed()) {
+              <div class="pricing-error" role="alert">לא ניתן לטעון את הגדרות המחיר. יש לטעון מחדש לפני השמירה.
+                <app-p-button buttonText="טעינת מחיר מחדש" (onButtonClicked)="loadPricing(sub.subscriptionId)" />
               </div>
             }
-            <app-p-button buttonText="הוספת מחיר לתוכנית" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="addPlanPrice()" />
-            @if (!pricingPayload()) { <p role="alert">יש לבחור תוכנית שונה בכל שורה ולהזין מחיר וטווח תאריכים תקינים.</p> }
-            @if (pricingChanged() || editForm.get('planId')?.value !== context.planId) {
-              <p class="pricing-pending">השינויים טרם נשמרו. הסכומים למעלה משקפים את ההגדרות השמורות.
-                השינוי יחול על חיובים עתידיים.</p>
-            }
+              <fieldset class="pricing-settings" aria-label="תמחור" [disabled]="pricingLoading() || pricingFailed() || savingEdit()">
+                @if (pricing(); as context) {
+                  <div class="pricing-summary">
+                    <strong>המחיר הנוכחי לפני מע״מ: {{ formatAmount(context.current?.amountBeforeVatAgorot) }}</strong>
+                    <span>כולל מע״מ: {{ formatAmount(context.current?.amountIncludingVatAgorot) }}</span>
+                    @if (context.current) { <span>מקור: {{ priceSourceLabels[context.current.source] }}</span> }
+                    <span>מחיר חודשי לפי ההגדרות לחיוב הבא: {{ formatAmount(context.next?.amountBeforeVatAgorot) }} לפני מע״מ
+                      ({{ formatAmount(context.next?.amountIncludingVatAgorot) }} כולל מע״מ)</span>
+                    @if (context.next) { <span>מקור החיוב הבא: {{ priceSourceLabels[context.next.source] }}</span> }
+                    <small>מועד חיוב: {{ formatDate(context.nextBillingDate) }}. חובות קיימים נשארים בסכום המקורי.</small>
+                  </div>
+                  <app-input-select [parentForm]="editForm" controlName="pricePolicy"
+                    labelText="מדיניות עדכון מחיר התוכנית" [items]="pricePolicyOptions" [showClear]="false" [filter]="false" />
+                  @if (editForm.get('pricePolicy')?.value === 'FROZEN') {
+                    <small>המחיר השמור: {{ formatAmount(context.frozenMonthlyPriceAgorot) }} לפני מע״מ.
+                      בשינוי תוכנית יישמר המחיר של התוכנית החדשה. היכולות תמיד יתעדכנו לפי התוכנית.</small>
+                  }
+                  <small>מחיר אישי חל רק על התוכנית שנבחרה וגובר על הנחות. לתוכנית ללא מחיר אישי בתוקף יחול המחיר הרגיל לפי מדיניות המחיר וההנחות.</small>
+                  @for (row of planPriceRows.controls; track row; let i = $index) {
+                    <div class="form-row">
+                      <app-input-select [parentForm]="row" controlName="planId" [items]="planOptions()" labelText="תוכנית למחיר האישי" />
+                      <app-input-text [parentForm]="row" controlName="amount" type="number" [min]="0" [max]="1000000" [step]="0.01" labelText="מחיר חודשי אישי (₪)" />
+                      <app-input-select [parentForm]="row" controlName="vatBasis" [items]="vatBasisOptions" [showClear]="false" labelText="מע״מ" />
+                      <app-input-date [parentForm]="row" controlName="startDate" labelText="תחילת תוקף (ריק = מיד)" />
+                      <app-input-date [parentForm]="row" controlName="endDate" labelText="סיום תוקף כולל (ריק = ללא הגבלה)" />
+                      <app-p-button buttonText="הסרת מחיר" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="planPriceRows.removeAt(i)" />
+                    </div>
+                  }
+                  <app-p-button buttonText="הוספת מחיר לתוכנית" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="addPlanPrice()" />
+                  @if (!pricingPayload()) { <p role="alert">יש לבחור תוכנית שונה בכל שורה ולהזין מחיר וטווח תאריכים תקינים.</p> }
+                  @if (pricingChanged() || editForm.get('planId')?.value !== context.planId) {
+                    <p class="pricing-pending">השינויים טרם נשמרו. הסכומים למעלה משקפים את ההגדרות השמורות.
+                      השינוי יחול על חיובים עתידיים.</p>
+                  }
+                }
+              </fieldset>
           }
-        </fieldset>
-        @if (pricingFailed()) {
-          <div class="pricing-error" role="alert">לא ניתן לטעון את הגדרות המחיר. השמירה חסומה כדי למנוע שינוי לא מכוון.
-            <button type="button" (click)="loadPricing(sub.subscriptionId)">נסה שוב</button>
-          </div>
         }
-
-        <app-input-select
-          [parentForm]="editForm"
-          controlName="discountKind"
-          labelText="סוג הנחה"
-          placeholder="בחר סוג הנחה"
-          [items]="discountKindOptions"
-          [showClear]="false"
-          [filter]="false">
-        </app-input-select>
-
-        @if (editForm.get('discountKind')?.value === 'PERCENT') {
-          <app-input-text
-            [parentForm]="editForm"
-            controlName="discountPercent"
-            type="number"
-            [min]="0"
-            [max]="100"
-            labelText="אחוז הנחה (%)"
-            placeholder="לדוגמה: 10"
-            errorText="אחוז ההנחה חייב להיות בין 0 ל-100">
-          </app-input-text>
-        }
-
-        @if (editForm.get('discountKind')?.value === 'AMOUNT') {
-          <app-input-text
-            [parentForm]="editForm"
-            controlName="discountAmountShekels"
-            type="number"
-            [min]="0"
-            labelText="סכום הנחה (₪)"
-            placeholder="לדוגמה: 50"
-            errorText="סכום ההנחה חייב להיות גדול או שווה ל-0">
-          </app-input-text>
-        }
-
-        <div class="form-row-inline">
-          <app-input-date
-            [parentForm]="editForm"
-            controlName="discountStartDate"
-            labelText="תחילת הנחה"
-            placeholder="dd/mm/yyyy">
-          </app-input-date>
-          <app-input-date
-            [parentForm]="editForm"
-            controlName="discountEndDate"
-            labelText="סיום הנחה"
-            placeholder="dd/mm/yyyy"
-            errorText="תאריך הסיום חייב להיות אחרי תאריך ההתחלה">
-          </app-input-date>
-        </div>
-        }
-
         <div class="form-row discount-save-row">
-          <app-p-button
-            [buttonText]="'שמירה'"
-            [buttonSize]="buttonSize.SMALL"
-            [buttonColor]="saveButtonColor"
-            [isLoading]="savingEdit()"
-            [disabled]="editForm.get('billingAccessMode')?.value === 'STANDARD' && (pricingLoading() || pricingFailed() || !pricing())"
-            (onButtonClicked)="saveEdit()">
-          </app-p-button>
+          <app-p-button buttonText="שמור שינויים" [buttonSize]="buttonSize.SMALL"
+            [buttonColor]="saveButtonColor" [isLoading]="savingEdit()" [disabled]="saveDetailsDisabled()"
+            (onButtonClicked)="confirmSaveEdit()" />
         </div>
       </form>
     </section>

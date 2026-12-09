@@ -124,6 +124,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     api = jasmine.createSpyObj<AdminBillingService>('AdminBillingService', [
       'getSubscriptionPricing',
       'updateSubscriptionPricing',
+      'updateSubscriptionCatalog',
       'getSubscriptions',
       'getPlans',
       'getUnresolvedBillingAttempts',
@@ -135,6 +136,8 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
       'updateSubscriptionDiscount',
     ]);
     api.getSubscriptionPricing.and.callFake(id => of(pricingContext(id)));
+    api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
+    api.updateSubscriptionDiscount.and.returnValue(of({} as any));
     await TestBed.configureTestingModule({
       imports: [BillingSubscriptionsComponent, NoopAnimationsModule],
       providers: [{ provide: AdminBillingService, useValue: api }, MessageService, ConfirmationService],
@@ -152,6 +155,86 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
         add: { imports: [GenericTableStubComponent], schemas: [NO_ERRORS_SCHEMA] },
       })
       .compileComponents();
+  });
+
+  it('requires a compatible plan when switching catalogs and submits the explicit selection', async () => {
+    await render([subscription(7, { planId: 1, billingCatalog: 'PUBLIC', planMatchesCatalog: true })]);
+    api.getPlans.and.returnValue(of([
+      { id: 1, name: 'בקטנה', slug: 'small', isActive: true, isPublic: true, currency: 'ILS' },
+      { id: 2, name: 'Referral', slug: 'referral-basic', isActive: true, isPublic: false, currency: 'ILS' },
+      { id: 3, name: 'Old', slug: 'referral-old', isActive: false, isPublic: false, currency: 'ILS' },
+      { id: 4, name: 'Private', slug: 'private', isActive: true, isPublic: false, currency: 'ILS' },
+      { id: 5, name: 'Foreign', slug: 'referral-usd', isActive: true, isPublic: false, currency: 'USD' },
+    ] as any));
+    component.loadPlans();
+    component.openEdit(7);
+    component.catalogForm.controls.catalog.setValue('REFERRAL');
+    expect(component.catalogPlanOptions().map(p => p.value)).toEqual([2]);
+    expect(component.catalogPlanRequired()).toBeTrue();
+    expect(component.catalogSaveDisabled()).toBeTrue();
+    component.saveEdit();
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+    component.catalogForm.controls.planId.setValue(1);
+    component.saveEdit();
+    expect(api.updateSubscriptionTrialEnd).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionDiscount).not.toHaveBeenCalled();
+    component.catalogForm.controls.planId.setValue(2);
+    expect(component.catalogSaveDisabled()).toBeFalse();
+    api.updateSubscriptionCatalog.and.returnValue(of({ effectiveAt: '2027-01-08T00:00:00Z' }));
+    component.saveEdit();
+    expect(api.updateSubscriptionCatalog).toHaveBeenCalledOnceWith(7, { catalog: 'REFERRAL', planId: 2 });
+  });
+
+  it('clears a plan and its fixed price when switching catalogs', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.catalogForm.patchValue({ planId: 2, fixedAmount: 25 });
+    component.catalogForm.controls.catalog.setValue('REFERRAL');
+    expect(component.catalogForm.controls.planId.value).toBeNull();
+    expect(component.catalogForm.controls.fixedAmount.value).toBeNull();
+  });
+
+  it('shows only the accountant assignment label in the table and keeps repair details in the drawer', async () => {
+    await render([subscription(7, { billingCatalog: 'REFERRAL', planId: 1, planName: 'בקטנה', planMatchesCatalog: false })]);
+    const row = fixture.nativeElement.querySelector('.billing-plan-cell').textContent;
+    expect(row.trim()).toBe('שיוך רואה חשבון');
+    expect(component.columnsTitle().find(column => column.name === 'planName')?.value).toBe('תכנית');
+    component.openEdit(7);
+    fixture.detectChanges();
+    expect(component.catalogPlanRequired()).toBeTrue();
+    expect(component.catalogSaveDisabled()).toBeTrue();
+    const selector = fixture.nativeElement.querySelector('app-input-select[controlName="planId"]');
+    expect(selector.getAttribute('placeholder')).toBe('בחר תוכנית מהקטלוג');
+  });
+
+  it('keeps scheduled plan details in the drawer without adding them to the table cell', async () => {
+    await render([subscription(7, { billingCatalog: 'REFERRAL', planId: 1, planName: 'בקטנה',
+      planMatchesCatalog: false, scheduledPlanId: 2, scheduledPlanName: 'Legacy name',
+      scheduledPlanSlug: 'referral-basic', scheduledPlanEffectiveAt: '2027-01-08T00:00:00Z' })]);
+    const row = fixture.nativeElement.querySelector('.billing-plan-cell').textContent;
+    expect(row.trim()).toBe('שיוך רואה חשבון');
+    component.openEdit(7);
+    fixture.detectChanges();
+    expect(component.catalogPlanRequired()).toBeFalse();
+    expect(component.catalogForm.controls.planId.value).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('תוכנית בחידוש הבא');
+    expect(fixture.nativeElement.textContent).toContain('08/01/2027');
+    component.saveEdit();
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+  });
+
+  it('blocks saving on plan-load failure and recovers after reloading', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    api.getPlans.and.returnValue(throwError(() => new Error('network')));
+    component.loadPlans();
+    expect(component.catalogSaveDisabled()).toBeTrue();
+    component.saveEdit();
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+    api.getPlans.and.returnValue(of([]));
+    component.loadPlans();
+    expect(component.plansFailed()).toBeFalse();
+    expect(component.catalogSaveDisabled()).toBeFalse();
   });
 
   it('edits separate plan prices, accepts zero and rejects duplicate plans', async () => {
@@ -186,6 +269,125 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, jasmine.objectContaining({ customPlanPrices: [
       { planId: 7, amountAgorot: 8003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }, { planId: 8, amountAgorot: 9900, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }] }));
   });
+  it('renders one editor with the requested field order and one save action', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.catalogForm.controls.planId.setValue(2);
+    fixture.detectChanges();
+    const editor = fixture.nativeElement.querySelector('.subscription-editor') as HTMLElement;
+    expect(editor.querySelector('h3')?.textContent).toBe('פרטי תכניות וחיובים');
+    const fields = Array.from(editor.querySelectorAll('[controlName]')).map(node => node.getAttribute('controlName'));
+    expect(fields).toEqual(['billingAccessMode', 'trialEnd', 'catalog', 'planId', 'fixedAmount', 'vatBasis',
+      'discountKind', 'discountStartDate', 'discountEndDate', 'pricePolicy']);
+    expect(editor.textContent).not.toContain('ללא שינוי תוכנית');
+    expect(editor.querySelectorAll('app-p-button[buttonText="שמור שינויים"]').length).toBe(1);
+    expect(editor.textContent).not.toContain('הגדרות מחיר נוספות');
+    expect(editor.querySelector('app-input-select[controlName="pricePolicy"]')).not.toBeNull();
+  });
+
+  it('keeps totals compact and opens the selected row breakdown only on demand', async () => {
+    await render([subscription(7, { nextBillingAmountAgorot: 12500, nextBillingAmountIncludingVatAgorot: 14750,
+      nextBillingBreakdown: { base: { amountBeforeVatAgorot: 10000 }, appliedNetAgorot: 2500, carryNetAgorot: 0,
+        changes: [{ sourcePlanName: 'Old plan', targetPlanName: 'New plan', changedAt: '2026-12-15', periodEnd: '2027-01-01',
+          unusedSourceNetAgorot: 2500, remainingTargetNetAgorot: 5000 }] } }), subscription(8)]);
+    expect(fixture.nativeElement.querySelector('.next-billing-breakdown')).toBeNull();
+    const buttons = fixture.nativeElement.querySelectorAll('app-p-button[buttonText="פירוט"]');
+    expect(buttons.length).toBe(1);
+    const rowText = fixture.nativeElement.querySelector('.stub-row').textContent;
+    expect(rowText).toContain('125.00');
+    expect(rowText).toContain('147.50');
+    buttons[0].dispatchEvent(new Event('onButtonClicked'));
+    fixture.detectChanges();
+    const text = fixture.nativeElement.querySelector('.next-billing-breakdown').textContent;
+    expect(text).toContain('זיכוי יתרת Old plan');
+    expect(text).toContain('עלות יתרת New plan');
+    expect(text).toContain('סה״כ הפרש בחיוב הבא');
+    expect(text).not.toContain('שולם');
+    await fixture.whenStable();
+    fixture.nativeElement.querySelector('p-dialog[header="פירוט החיוב הבא"] .p-dialog-close-button').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.next-billing-breakdown')).toBeNull();
+    buttons[0].dispatchEvent(new Event('onButtonClicked'));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.next-billing-breakdown')).toBeNull();
+  });
+
+  it('shows only the current public plan name even when a renewal change is scheduled', async () => {
+    await render([subscription(7, { billingCatalog: 'PUBLIC', planName: 'בקטנה',
+      scheduledPlanId: 2, scheduledPlanName: 'New plan', scheduledPlanEffectiveAt: '2027-01-08' })]);
+    expect(fixture.nativeElement.querySelector('.billing-plan-cell').textContent.trim()).toBe('בקטנה');
+  });
+
+  it('requires confirmation from the save button and writes only after acceptance', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    fixture.detectChanges();
+    const confirm = spyOn(TestBed.inject(ConfirmationService), 'confirm');
+    const button = fixture.nativeElement.querySelector('app-p-button[buttonText="שמור שינויים"]');
+    button.dispatchEvent(new Event('onButtonClicked'));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    const dialog = confirm.calls.mostRecent().args[0];
+    expect(dialog.header).toBe('אישור שמירת שינויים');
+    expect(dialog.rejectLabel).toBe('חזרה לעריכה');
+    dialog.reject?.();
+    expect(api.updateSubscriptionTrialEnd).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionDiscount).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+    expect(component.showDrawer()).toBeTrue();
+    dialog.accept?.();
+    expect(api.updateSubscriptionTrialEnd).toHaveBeenCalledTimes(1);
+    expect(api.updateSubscriptionDiscount).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not apply a stale confirmation to a different subscription', async () => {
+    await render([subscription(7), subscription(8)]);
+    component.openEdit(7);
+    const confirm = spyOn(TestBed.inject(ConfirmationService), 'confirm');
+    component.confirmSaveEdit();
+    const dialog = confirm.calls.mostRecent().args[0];
+    component.openEdit(8);
+    dialog.accept?.();
+    expect(api.updateSubscriptionTrialEnd).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionDiscount).not.toHaveBeenCalled();
+  });
+
+  it('saves a catalog target only after discount changes finish', async () => {
+    await render([subscription(7, { planId: 1, billingCatalog: 'PUBLIC', planMatchesCatalog: true })]);
+    api.getPlans.and.returnValue(of([{ id: 2, name: 'Referral', slug: 'referral-basic', isActive: true,
+      isPublic: false, currency: 'ILS' }] as any));
+    component.loadPlans();
+    component.openEdit(7);
+    component.catalogForm.patchValue({ catalog: 'REFERRAL', planId: 2, fixedAmount: 25 });
+    component.editForm.patchValue({ discountKind: 'PERCENT', discountPercent: 10 });
+    const discountSaved = new Subject<any>();
+    api.updateSubscriptionDiscount.and.returnValue(discountSaved);
+    api.updateSubscriptionCatalog.and.returnValue(of({ effectiveAt: '2027-01-08T00:00:00Z' }));
+    component.saveEdit();
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+    discountSaved.next({}); discountSaved.complete();
+    expect(api.updateSubscriptionCatalog).toHaveBeenCalledOnceWith(7, {
+      catalog: 'REFERRAL', planId: 2, fixedPrice: { amountAgorot: 2500, vatBasis: 'INCLUSIVE' },
+    });
+    expect(component.showDrawer()).toBeFalse();
+  });
+
+  it('keeps access-mode confirmation separate and hides other edits until it is saved', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.editForm.controls.billingAccessMode.setValue('COMPLIMENTARY_FULL');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.subscription-editor [controlName="catalog"]')).toBeNull();
+    const confirm = spyOn(TestBed.inject(ConfirmationService), 'confirm');
+    component.confirmSaveEdit();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(api.updateSubscriptionCatalog).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionTrialEnd).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionDiscount).not.toHaveBeenCalled();
+  });
+
   it('requests demo subscriptions only after the admin enables the checkbox', async () => {
     await render([]);
     expect(api.getSubscriptions).toHaveBeenCalledWith(false);

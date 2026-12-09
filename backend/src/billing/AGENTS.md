@@ -24,6 +24,50 @@ is documented in `docs/tasks/active/user-plan-pricing.md`. No production/provide
 remain subject to the user approval boundaries recorded in the task.
 
 ## Purpose
+Payment history exposes an optional sanitized breakdown derived from the paid
+obligation's saved deferred ALLOCATE quote or the paid attempt's UPGRADE_RESERVED
+snapshot. Batched reads are owner-scoped and match subscription plus debt/attempt;
+refunds, failed payments and ordinary charges do not advertise upgrade details.
+Recovery receipts include their ordinary periods alongside adjusted periods.
+Net/VAT/gross totals come from the saved payment, never current prices/VAT.
+The paid obligation or event plan ID resolves the plan (including soft-deleted
+plans); missing legacy evidence remains unknown rather than using today's plan.
+No raw operational metadata, provider identifiers or payer data enters this DTO.
+
+Payment support logging (2026-12-08): outbound CardCom dispatch records carry
+firebaseId, attemptId, subscriptionId and integer-agorot amount. Hosted page
+creation is explicitly labeled HOSTED_CHECKOUT_CREATE, not a completed charge;
+CreateTokenOnly is labeled separately. BILLING_PAYMENT_SUCCEEDED is emitted only
+after verified capture has been persisted, with the provider transaction id.
+Hosted webhook replays do not emit another success; token submit/reconciliation
+use the same success event. These logs contain no card token, credentials, payer
+identity/contact data or raw provider payload. A missing success log is not proof
+of non-payment (server outage/log delivery gap). No new background recovery job.
+
+Admin catalog changes reject retaining an incompatible existing standard plan
+without an explicit compatible target. Planless and complimentary subscriptions
+may still receive a catalog assignment. Administrator plan/explicit fixed-price
+changes take effect immediately during an active paid period. Their signed net
+proration is deferred to the next renewal under ADMIN_DEFERRED_PRORATION_V1 in
+existing BillingEvent metadata. Owner upgrades still collect the prorated charge
+immediately through hosted checkout; owner downgrades retain their renewal schedule.
+Admin list responses include current-plan catalog compatibility and the
+valid scheduled target identity/date from the existing batched pricing context;
+canceled, stale and debt-overridden schedules are not advertised as the next plan.
+
+Deferred differences use saved monthly service terms and exact remaining period
+duration, never today's repricing of the old plan. New canonical renewal obligations
+allocate the ledger balance under the subscription lock in the same transaction;
+retries reuse immutable debt amounts. The allocation retains the base monthly price
+so later upgrades and overdue debt accrual do not repeat the one-time adjustment.
+Credits offset renewal prices and carry excess forward. A credit-covered free period
+advances without provider calls and retains its underlying monthly service terms.
+Concurrent stale quotes fail before any provider dispatch. Admin changes do not
+create charge attempts. Legacy admin schedules remain readable and are canceled
+when replaced by a new immediate admin change. Cancellation/refund policy is unchanged;
+unallocated balances remain in the ledger and are not automatically refunded or
+charged after cancellation. No schema migration is needed.
+
 KT-105 billing reliability (2026-11-09): payment-required access now carries an
 explicit reason, including overdue ACTIVE rows, so guards open payment recovery
 instead of the plan-upgrade dialog. A definitive token decline gets two durable
@@ -879,6 +923,16 @@ timeout are unchanged. Document recipient email uses its own configuration,
 queue and exact worker/recovery identities; do not couple activation switches.
 
 ## Unified personal pricing (2026-12-03)
+
+Active paid-period personal-price edits record an `ADMIN_DEFERRED_PRORATION_V1`
+CHANGE in the same transaction as the price settings and audit. The remaining
+period is credited at its saved monthly terms and priced at the new effective
+personal price from save time; renewal settles the difference. No immediate
+provider charge occurs. Identical saves do not duplicate adjustments; a saved
+custom price missed by older code can reconcile against the stored paid terms.
+Future-dated and other-plan edits that do not change today's price add no
+adjustment. Missing paid terms or an open obligation prevents repricing rather
+than changing an already reserved debt. Focused coverage: `admin-current-price.spec.ts`.
 
 The four legacy custom-price columns are removed from the entity and API.
 `customPlanPrices` is the only source; null/empty means ordinary pricing. Matching

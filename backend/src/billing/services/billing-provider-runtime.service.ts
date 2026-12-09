@@ -110,6 +110,7 @@ export class BillingProviderRuntimeService {
         attempt: lease.attempt,
       };
     const request = {
+      firebaseId: input.actor.subjectFirebaseId,
       attemptId: lease.attempt.id,
       paymentMethodId: lease.attempt.paymentMethodId,
       externalUniqTranId: lease.attempt.cardcomExternalUniqTranId,
@@ -153,6 +154,10 @@ export class BillingProviderRuntimeService {
       outcome = { kind: 'UNKNOWN', failureCategory: 'TRANSPORT_ERROR' };
     }
     const attempt = await this.applyOutcome(lease.attempt, input, outcome);
+    if (outcome.kind === 'CAPTURED') this.logProviderEvent('BILLING_PAYMENT_SUCCEEDED', request, {
+      message: 'התשלום בקארדקום הסתיים בהצלחה',
+      cardcomTransactionId: outcome.cardcomTransactionId, status: attempt.status,
+    });
     return { kind: 'APPLIED', outcome, attempt };
   }
 
@@ -163,6 +168,7 @@ export class BillingProviderRuntimeService {
   ): void {
     this.logger.log(JSON.stringify({
       event,
+      firebaseId: request.firebaseId ?? null,
       attemptId: request.attemptId,
       subscriptionId: request.subscriptionId ?? null,
       obligationId: request.obligationId ?? null,
@@ -248,6 +254,10 @@ export class BillingProviderRuntimeService {
     }
     this.logReconciliationOutcome(request, outcome);
     const attempt = await this.applyOutcome(lease.attempt, input, outcome);
+    if (outcome.kind === 'CAPTURED') this.logProviderEvent('BILLING_PAYMENT_SUCCEEDED', request, {
+      message: 'התשלום בקארדקום הסתיים בהצלחה',
+      cardcomTransactionId: outcome.cardcomTransactionId, status: attempt.status,
+    });
     return { kind: 'APPLIED', outcome, attempt };
   }
 

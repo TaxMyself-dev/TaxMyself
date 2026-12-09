@@ -1,3 +1,5 @@
+import { paidMonthlyNet } from '../domain/paid-monthly-terms';
+import { DEFERRED_PRORATION_POLICY, DeferredProrationQuote, deferredProrationQuote, prorationChange, prorationEvents } from '../domain/deferred-plan-proration';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, Raw, Repository } from 'typeorm';
@@ -132,6 +134,11 @@ export interface AdminSubscriptionResponse extends AdminUnresolvedAttemptIndicat
   status: string;
   billingAccessMode: BillingAccessMode;
   billingCatalog: BillingCatalog;
+  planMatchesCatalog?: boolean;
+  scheduledPlanId?: number | null;
+  scheduledPlanName?: string | null;
+  scheduledPlanSlug?: string | null;
+  scheduledPlanEffectiveAt?: Date | null;
   userId: number | null;
   userName: string | null;
   userEmail: string | null;
@@ -150,6 +157,7 @@ export interface AdminSubscriptionResponse extends AdminUnresolvedAttemptIndicat
   priceSource?: string;
   effectiveMonthlyPriceBeforeVatAgorot?: number | null;
   /** Renewal quote including scheduled terms, or the saved outstanding debt. */
+  nextBillingBreakdown?: DeferredProrationQuote;
   nextBillingAmountAgorot: number | null;
   nextBillingAmountIncludingVatAgorot: number | null;
   lastBillingDate: Date | null;
@@ -432,6 +440,8 @@ export class AdminBillingService {
     const quote = (at: Date) => plan ? this.pricingService.resolveMonthlyPrice(plan, sub, licensed ? 'LICENSED' : 'EXEMPT', at) : null;
     let next: any = sub.nextBillingDate ? quote(new Date(sub.nextBillingDate)) : null;
     let scheduledPlanName: string | null = null;
+    let scheduledPlanId: number | null = null;
+    let scheduledPlanSlug: string | null = null;
     if (sub.nextBillingDate) {
       const debts = loaded?.debts ?? await manager.find(BillingObligation, { where: { subscriptionId: sub.id, status: 'OPEN' as any }, order: { periodStart: 'ASC' } });
       const debt = debts.find(d => d.kind === BillingObligationKind.RECURRING_PERIOD);
@@ -457,6 +467,8 @@ export class AdminBillingService {
               customPlanPrices: fixed ? [...(sub.customPlanPrices ?? []).filter(price => price.planId !== target.id), fixed] : sub.customPlanPrices };
             next = this.pricingService.resolveMonthlyPrice(target, projected, licensed ? 'LICENSED' : 'EXEMPT', sub.nextBillingDate);
             scheduledPlanName = target.name;
+            scheduledPlanId = target.id;
+            scheduledPlanSlug = target.slug;
           } else next = null;
         }
       } else if (!sub.currentPeriodStart) {
@@ -471,8 +483,24 @@ export class AdminBillingService {
         }
       }
     }
-    return { subscriptionId: sub.id, planId: sub.planId, ...this.pricingSettings(sub),
-      current: quote(new Date()), next, nextBillingDate: sub.nextBillingDate, scheduledPlanName };
+    const events = loaded?.events ?? (sub.nextBillingDate ? await prorationEvents(manager, sub.id) : []);
+    let nextBillingBreakdown: DeferredProrationQuote | undefined;
+    if (next?.source === 'DEBT') {
+      const debt = (loaded?.debts ?? await manager.find(BillingObligation, { where: { subscriptionId: sub.id, status: BillingObligationStatus.OPEN }, order: { periodStart: 'ASC' } }))
+        .find(d => d.kind === BillingObligationKind.RECURRING_PERIOD);
+      nextBillingBreakdown = events.find(e => e.metadata?.policy === DEFERRED_PRORATION_POLICY &&
+        e.metadata.command === 'ALLOCATE' && e.billingObligationId === debt?.id)?.metadata?.quote;
+    } else if (next && sub.status === SubscriptionStatus.ACTIVE && !sub.canceledAt) {
+      nextBillingBreakdown = deferredProrationQuote(events, {
+        amountBeforeVatAgorot: next.amountBeforeVatAgorot, vatAmountAgorot: next.vatAmountAgorot,
+        amountIncludingVatAgorot: next.amountIncludingVatAgorot, vatRate: next.vatRate,
+      });
+      if (nextBillingBreakdown) next = { ...next, ...nextBillingBreakdown.total };
+    }
+    return { subscriptionId: sub.id, planId: sub.planId, ...this.pricingSettings(sub), nextBillingBreakdown,
+      current: quote(new Date()), next, nextBillingDate: sub.nextBillingDate,
+      scheduledPlanName, scheduledPlanId, scheduledPlanSlug,
+      scheduledPlanEffectiveAt: scheduledPlanId == null ? null : sub.nextBillingDate };
   }
 
   async getSubscriptionPricing(id: number) {
@@ -488,6 +516,12 @@ export class AdminBillingService {
       const planChange = dto.planId != null && dto.planId !== sub.planId;
       const termsChange = planChange || dto.fixedPrice != null;
       if (!termsChange && sub.billingCatalog === dto.catalog) return { effectiveAt: null };
+      if (!termsChange && sub.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL && sub.planId) {
+        const currentPlan = await manager.findOne(SubscriptionPlan, { where: { id: sub.planId } });
+        if (!currentPlan || !isPlanInCatalog(dto.catalog, currentPlan)) {
+          throw new BadRequestException('יש לבחור תוכנית מתוך הקטלוג החדש לפני שמירת השיוך');
+        }
+      }
       await this.assertPricingMutable(manager, sub);
       const previous = await latestPlanChangeCommand(manager, id);
       if (previous?.metadata?.command === 'SCHEDULE' && (!termsChange || !previous.metadata.snapshot?.adminChange)) {
@@ -519,25 +553,31 @@ export class AdminBillingService {
             next <= new Date() || next.getTime() !== sub.currentPeriodEnd.getTime() ||
             sub.canceledAt || sub.endedAt || sub.renewalAttempts > 0 ||
             await manager.findOne(BillingObligation, { where: { subscriptionId: id, status: BillingObligationStatus.OPEN } })) {
-            throw new ConflictException('Resolve the existing billing state before scheduling renewal changes');
+            throw new ConflictException('Resolve the existing billing state before changing the current plan');
           }
           const licensed = await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } });
           const projected = { ...sub, ...await frozenPricePlanPatch(manager, sub, target.id), planId: target.id, customPlanPrices };
-          const renewal = this.pricingService.resolveMonthlyPrice(target, projected, licensed ? 'LICENSED' : 'EXEMPT', next);
-          effectiveAt = next.toISOString();
-          const snapshot: PlanChangeSnapshot = {
-            policy: PLAN_CHANGE_POLICY, action: 'RENEWAL', sourcePlanId: sub.planId, targetPlanId: target.id,
-            sourcePeriodStart: sub.currentPeriodStart.toISOString(), sourcePeriodEnd: effectiveAt,
-            quotedAt: new Date().toISOString(), scheduleEventId: previous?.id ?? null,
-            sourceMonthlyNetAgorot: 0, targetMonthlyNetAgorot: renewal.amountBeforeVatAgorot,
-            renewalAmountAgorot: renewal.amountIncludingVatAgorot,
-            amountBeforeVatAgorot: 0, vatAmountAgorot: 0, finalAmountAgorot: 0, currency: 'ILS',
-            adminChange: { actorFirebaseId: actor, fixedPrice },
-          };
+          const now = new Date();
+          const price = this.pricingService.resolveMonthlyPrice(target, projected, licensed ? 'LICENSED' : 'EXEMPT', now);
+          const source = await manager.findOne(SubscriptionPlan, { where: { id: sub.planId }, withDeleted: true });
+          const change = prorationChange({ sourcePlanId: sub.planId, sourcePlanName: source?.name ?? 'תוכנית קודמת',
+            targetPlanId: target.id, targetPlanName: target.name,
+            periodStart: sub.currentPeriodStart.toISOString(), periodEnd: sub.currentPeriodEnd.toISOString(),
+            changedAt: now.toISOString(), sourceMonthlyNetAgorot: await paidMonthlyNet(manager, sub),
+            targetMonthlyNetAgorot: price.amountBeforeVatAgorot });
           await manager.save(BillingEvent, manager.create(BillingEvent, {
             firebaseId: sub.firebaseId, subscriptionId: id, eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
-            metadata: { policy: PLAN_CHANGE_POLICY, command: 'SCHEDULE', snapshot },
+            metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE', actorFirebaseId: actor, change },
           }));
+          if (previous?.metadata?.command === 'SCHEDULE') {
+            await manager.save(BillingEvent, manager.create(BillingEvent, {
+              firebaseId: sub.firebaseId, subscriptionId: id, eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+              metadata: { policy: PLAN_CHANGE_POLICY, command: 'CANCEL', scheduleEventId: previous.id, actorFirebaseId: actor },
+            }));
+          }
+          Object.assign(patch, { planId: target.id, ...await frozenPricePlanPatch(manager, sub, target.id) });
+          if (fixedPrice) patch.customPlanPrices = customPlanPrices;
+          effectiveAt = now.toISOString();
         } else {
           Object.assign(patch, { planId: target.id, ...await frozenPricePlanPatch(manager, sub, target.id) });
           if (fixedPrice) patch.customPlanPrices = customPlanPrices;
@@ -549,6 +589,40 @@ export class AdminBillingService {
         { ...patch, requestedPlanId: dto.planId, fixedPrice: dto.fixedPrice, effectiveAt }, sub);
       return { effectiveAt };
     });
+  }
+
+  /** Called under the subscription lock. Personal prices change current paid service
+   * terms just like the explicit fixed-price field on an administrator plan change. */
+  private async recordCurrentPriceAdjustment(manager: EntityManager, sub: Subscription,
+    patch: Partial<Subscription>, actor: string, now = new Date()): Promise<void> {
+    if (sub.status !== SubscriptionStatus.ACTIVE || sub.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL ||
+      !sub.planId || !sub.currentPeriodStart || !sub.currentPeriodEnd || sub.currentPeriodEnd <= now) return;
+    const plan = await manager.findOne(SubscriptionPlan, { where: { id: sub.planId }, lock: { mode: 'pessimistic_read' } });
+    if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
+    const licensed = await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } });
+    const businessType = licensed ? 'LICENSED' : 'EXEMPT';
+    const before = this.pricingService.resolveMonthlyPrice(plan, sub, businessType, now);
+    const after = this.pricingService.resolveMonthlyPrice(plan, { ...sub, ...patch }, businessType, now);
+    // Other-plan / future-dated edits must not reprice today's catalog service.
+    // Re-saving an active personal price can also reconcile a previously saved
+    // override whose application to the paid period was missed by older code.
+    if (before.amountBeforeVatAgorot === after.amountBeforeVatAgorot && after.source !== 'CUSTOM') return;
+    const sourceNet = await paidMonthlyNet(manager, sub);
+    if (sourceNet === after.amountBeforeVatAgorot) return;
+    if (plan.currency !== 'ILS' || !sub.nextBillingDate || sub.nextBillingDate <= now ||
+      sub.nextBillingDate.getTime() !== sub.currentPeriodEnd.getTime() || sub.canceledAt || sub.endedAt || sub.renewalAttempts > 0 ||
+      await manager.findOne(BillingObligation, { where: { subscriptionId: sub.id, status: BillingObligationStatus.OPEN } })) {
+      throw new ConflictException('יש להסדיר את מצב החיוב לפני שינוי המחיר לתקופה הנוכחית');
+    }
+    const change = prorationChange({ sourcePlanId: sub.planId, sourcePlanName: plan.name,
+      targetPlanId: sub.planId, targetPlanName: plan.name,
+      periodStart: sub.currentPeriodStart.toISOString(), periodEnd: sub.currentPeriodEnd.toISOString(),
+      changedAt: now.toISOString(), sourceMonthlyNetAgorot: sourceNet,
+      targetMonthlyNetAgorot: after.amountBeforeVatAgorot });
+    await manager.save(BillingEvent, manager.create(BillingEvent, {
+      firebaseId: sub.firebaseId, subscriptionId: sub.id, eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+      metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE', reason: 'PERSONAL_PRICE_UPDATE', actorFirebaseId: actor, change },
+    }));
   }
 
   async updateSubscriptionPricing(id: number, dto: UpdateSubscriptionPricingDto, actor: string) {
@@ -590,6 +664,7 @@ export class AdminBillingService {
       }
       const patch = { customPlanPrices: planPrices.map(p => ({ planId: p.planId, amountAgorot: p.amountAgorot,
         vatBasis: p.vatBasis, startDate: p.startDate ?? null, endDate: p.endDate ?? null })), pricePolicy: dto.pricePolicy, ...frozen };
+      await this.recordCurrentPriceAdjustment(manager, sub, patch, actor);
       await manager.update(Subscription, id, patch);
       Object.assign(sub, patch);
       await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_PRICING', before, this.pricingSettings(sub), sub);
@@ -726,6 +801,7 @@ export class AdminBillingService {
       .addSelect('s.discountEndDate',     'discountEndDate')
       .addSelect('p.name',                'planName')
       .addSelect('p.slug',                'planSlug')
+      .addSelect('p.isPublic',            'planIsPublic')
       .addSelect('p.priceMonthlyAgorot',  'planPriceAgorot')
       .addSelect('pm.last4',              'cardLast4')
       .addSelect('pm.cardBrand',          'cardBrand')
@@ -866,6 +942,13 @@ export class AdminBillingService {
         status:             r.status,
         billingAccessMode:  r.billingAccessMode,
         billingCatalog:     r.billingCatalog,
+        planMatchesCatalog: r.planId == null || isPlanInCatalog(r.billingCatalog, {
+          isPublic: Number(r.planIsPublic) === 1, slug: r.planSlug ?? '',
+        }),
+        scheduledPlanId: nextContext?.scheduledPlanId ?? null,
+        scheduledPlanName: nextContext?.scheduledPlanName ?? null,
+        scheduledPlanSlug: nextContext?.scheduledPlanSlug ?? null,
+        scheduledPlanEffectiveAt: nextContext?.scheduledPlanEffectiveAt ?? null,
         userId:             user ? Number(user.userId) : null,
         userName:           user ? `${user.fName ?? ''} ${user.lName ?? ''}`.trim() || null : null,
         userEmail:          user?.email ?? null,
@@ -883,6 +966,7 @@ export class AdminBillingService {
         pricePolicy: r.pricePolicy ?? 'LIVE', frozenMonthlyPriceAgorot: priceSub.frozenMonthlyPriceAgorot,
         priceSource: currentPrice?.source ?? 'PLAN',
         effectiveMonthlyPriceBeforeVatAgorot: currentPrice?.amountBeforeVatAgorot ?? null,
+        nextBillingBreakdown: nextContext?.nextBillingBreakdown,
         nextBillingAmountAgorot: nextContext?.next?.amountBeforeVatAgorot ?? null,
         nextBillingAmountIncludingVatAgorot: nextContext?.next?.amountIncludingVatAgorot ?? null,
         lastBillingDate: payment?.paidAt ?? null,

@@ -134,6 +134,8 @@ describe('BillingCardcomExecutorService', () => {
         attemptId: 4,
         paymentMethodId: 8,
         externalUniqTranId: 'renewal:4:2026-09',
+        firebaseId: 'owner-4',
+        subscriptionId: 12,
         amountAgorot: 1170,
         currency: 'ILS',
       }),
@@ -149,6 +151,10 @@ describe('BillingCardcomExecutorService', () => {
       cardExpirationMMYY: '0927',
       amountAgorot: 1170,
       externalUniqTranId: 'renewal:4:2026-09',
+      billingAttemptId: 4,
+      firebaseId: 'owner-4',
+      subscriptionId: 12,
+      payer: undefined,
     });
   });
 

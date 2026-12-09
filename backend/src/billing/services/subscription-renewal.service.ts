@@ -1,3 +1,4 @@
+import { deferredProrationQuote, prorationEvents } from '../domain/deferred-plan-proration';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -373,7 +374,7 @@ export class SubscriptionRenewalService {
         outcome: 'error',
         message: 'Subscription has no plan assigned',
       };
-    const pricing = reuseDebtSnapshot
+    let pricing = reuseDebtSnapshot
       ? {
           finalAmountAgorot: existing.obligation.amountAgorot,
           amountBeforeVatAgorot: existing.obligation.amountBeforeVatAgorot,
@@ -383,12 +384,20 @@ export class SubscriptionRenewalService {
           subscription.firebaseId,
           plan.id,
         );
+    const deferredProration = reuseDebtSnapshot ? undefined : deferredProrationQuote(
+      await prorationEvents(this.dataSource.manager, subscriptionId), {
+        amountBeforeVatAgorot: pricing.amountBeforeVatAgorot, vatAmountAgorot: pricing.vatAmountAgorot,
+        amountIncludingVatAgorot: pricing.finalAmountAgorot,
+        vatRate: this.pricingService.calculateBillingAmounts(0).vatRate,
+      });
+    if (deferredProration) pricing = { ...pricing, ...deferredProration.total,
+      finalAmountAgorot: deferredProration.total.amountIncludingVatAgorot };
     if (!reuseDebtSnapshot && pricing.finalAmountAgorot === 0) {
       const applied = await this.dataSource.transaction(manager => applyZeroPricePeriod(manager, {
         subscriptionId, planId: plan.id, start: periodStart, end: periodEnd, anchor, initial: false,
         fingerprint: 'pricingFingerprint' in pricing ? pricing.pricingFingerprint as string : undefined,
         agreementEventId: 'zeroPriceAgreementEventId' in pricing ? pricing.zeroPriceAgreementEventId as number : undefined,
-        actorFirebaseId: subscription.firebaseId,
+        actorFirebaseId: subscription.firebaseId, deferredProration,
       }));
       return { subscriptionId, outcome: applied ? 'success' : 'skipped', billingPeriod,
         nextBillingDate: periodEnd, message: 'תקופת מנוי ללא חיוב' };
@@ -400,6 +409,7 @@ export class SubscriptionRenewalService {
         subscriptionId,
         planId: plan.id,
         ...('pricingFingerprint' in pricing ? { pricingFingerprint: pricing.pricingFingerprint as string } : {}),
+        deferredProration,
         periodStart: periodStartDate,
         periodEnd: existing?.obligation.periodEnd ?? billingDate(periodEnd),
         amountAgorot: pricing.finalAmountAgorot,

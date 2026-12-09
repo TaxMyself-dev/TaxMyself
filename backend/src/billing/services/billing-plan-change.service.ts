@@ -1,14 +1,14 @@
+import { paidMonthlyNet } from '../domain/paid-monthly-terms';
 import { isPlanInCatalog } from '../domain/plan-catalog';
 import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
-import { DataSource, EntityManager, In, Raw } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 import { BillingEvent } from '../entities/billing-event.entity';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { Subscription } from '../entities/subscription.entity';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
 import { BillingAccessMode, BillingEventType, BillingObligationStatus, SubscriptionStatus } from '../enums/billing.enums';
-import { billingDate } from '../domain/billing-debt-periods';
 import { latestPlanChangeCommand, matchesPlanChangeSource, PLAN_CHANGE_POLICY, PLAN_CHANGE_QUOTE_TTL_MS,
-  PlanChangeSnapshot, planChangeQuote, proratedDifference, reservedUpgradeSnapshot } from '../domain/billing-plan-change';
+  PlanChangeSnapshot, planChangeQuote, proratedDifference } from '../domain/billing-plan-change';
 import { assertBillingOwnerMutation, BillingMutationActorContext } from './billing-attempt-orchestration.service';
 import { assertPricingFingerprint, frozenPricePlanPatch } from '../domain/subscription-pricing';
 import { PricingService } from './pricing.service';
@@ -37,40 +37,6 @@ export class BillingPlanChangeService {
     }
   }
 
-  /** Paid terms, never today's repricing of service already purchased. */
-  private async paidMonthlyNet(manager: EntityManager, sub: Subscription): Promise<number> {
-    const paid = await manager.findOne(BillingObligation, {
-      where: { subscriptionId: sub.id, status: BillingObligationStatus.SATISFIED, planId: sub.planId,
-        periodStart: billingDate(sub.currentPeriodStart!), periodEnd: billingDate(sub.currentPeriodEnd!) },
-      order: { id: 'DESC' },
-    });
-    if (paid) {
-      const upgrade = paid.satisfiedAttemptId ? await reservedUpgradeSnapshot(manager, paid.satisfiedAttemptId) : null;
-      if (paid.obligationKey?.includes(':prorated:') && !upgrade) throw new ConflictException('Missing paid upgrade terms; review required');
-      return upgrade?.targetMonthlyNetAgorot ?? paid.amountBeforeVatAgorot;
-    }
-    const freePeriod = await manager.findOne(BillingEvent, { where: { subscriptionId: sub.id, eventType: BillingEventType.PLAN_CHANGED,
-      metadata: Raw(alias => `JSON_UNQUOTE(JSON_EXTRACT(${alias}, '$.policy')) = 'ZERO_PRICE_PERIOD_V1' AND JSON_EXTRACT(${alias}, '$.planId') = :freePlan AND JSON_UNQUOTE(JSON_EXTRACT(${alias}, '$.periodStart')) = :freeStart`,
-        { freePlan: sub.planId, freeStart: sub.currentPeriodStart!.toISOString() }) }, order: { id: 'DESC' } });
-    if (freePeriod) return 0;
-    // Zero-charge upgrades carry the continuing monthly terms in their atomic event.
-    const free = await manager.findOne(BillingEvent, {
-      where: { subscriptionId: sub.id, eventType: BillingEventType.PLAN_CHANGED,
-        metadata: Raw(alias => `JSON_UNQUOTE(JSON_EXTRACT(${alias}, '$.policy')) = :policy AND JSON_EXTRACT(${alias}, '$.snapshot.targetPlanId') = :planId AND JSON_UNQUOTE(JSON_EXTRACT(${alias}, '$.snapshot.sourcePeriodStart')) = :start`,
-          { policy: PLAN_CHANGE_POLICY, planId: sub.planId, start: sub.currentPeriodStart!.toISOString() }) }, order: { id: 'DESC' },
-    });
-    if (free?.metadata?.snapshot?.targetMonthlyNetAgorot != null) return free.metadata.snapshot.targetMonthlyNetAgorot;
-    // Legacy paid subscriptions can use their saved successful-payment VAT breakdown.
-    const legacy = await manager.findOne(BillingEvent, {
-      where: { subscriptionId: sub.id, eventType: In([BillingEventType.PAYMENT_SUCCESS, BillingEventType.RENEWAL_SUCCESS]),
-        metadata: Raw(alias => `JSON_EXTRACT(${alias}, '$.planId') = :planId`, { planId: sub.planId }) },
-      order: { id: 'DESC' },
-    });
-    if (legacy?.amountBeforeVatAgorot != null && legacy.createdAt >= sub.currentPeriodStart! && legacy.createdAt < sub.currentPeriodEnd!) {
-      return legacy.amountBeforeVatAgorot;
-    }
-    throw new ConflictException('חסרים תנאי התשלום של התקופה הנוכחית. יש לפנות לתמיכה לפני שינוי תוכנית.');
-  }
 
   async preview(actor: BillingMutationActorContext, planId: number, quotedAt?: string) {
     assertBillingOwnerMutation(actor);
@@ -99,7 +65,7 @@ export class BillingPlanChangeService {
     const action = target.originalAmountAgorot >= currentBase
       ? 'UPGRADE' as const : 'DOWNGRADE' as const;
     // A scheduled downgrade grants no credit and therefore needs no old-price reconstruction.
-    const sourceNet = action === 'UPGRADE' ? await this.paidMonthlyNet(this.dataSource.manager, sub) : 0;
+    const sourceNet = action === 'UPGRADE' ? await paidMonthlyNet(this.dataSource.manager, sub) : 0;
     const net = action === 'UPGRADE' ? proratedDifference(sourceNet, target.amountBeforeVatAgorot,
       sub.currentPeriodStart!, sub.currentPeriodEnd!, at) : 0;
     const amounts = this.pricing.calculateBillingAmounts(net);
