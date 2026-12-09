@@ -99,3 +99,29 @@ it('reads JPEG image PDFs in Node without a browser Image or native decoder', as
   const extracted = await runIsolatedPdfParser(bytes,'text');
   expect(extracted).toEqual(expect.objectContaining({kind:'text',pages:1,text:expect.stringContaining('Synthetic JPEG scan')}));
 });
+
+it('reports child CPU and stage timings without changing the public inspection result', async () => {
+  const diagnostics: any[] = [];
+  const closed = jest.fn();
+  const bytes = readFileSync(
+    join(__dirname, '../../test/fixtures/protected-pdf/open.pdf'),
+  );
+  expect(
+    await runIsolatedPdfParser(
+      bytes,
+      'inspect',
+      15000,
+      (d) => diagnostics.push(d),
+      closed,
+    ),
+  ).toEqual({ kind: 'readable', pages: 1 });
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(diagnostics).toHaveLength(1);
+  const d = diagnostics[0];
+  expect(d.termination).toBe('closed');
+  expect(d.elapsedMs).toBeGreaterThan(0);
+  expect(d.child.processCpuMs).toBeGreaterThan(0);
+  expect(d.child.timings.pagesCheckedMs).toBeGreaterThanOrEqual(
+    d.child.timings.documentOpenedMs,
+  );
+});

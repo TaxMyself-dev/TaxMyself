@@ -8,6 +8,10 @@ export type IsolatedPdfResult =
 // This program is passed to the same Node executable, with no Nest bootstrap,
 // application credentials, console output or user-controlled source code.
 const PROGRAM = String.raw`
+const startedAt = Date.now();
+const cpuStart = process.cpuUsage();
+const timings = {};
+const mark = name => { timings[name] = Date.now()-startedAt; };
 const chunks = [];
 let length = 0;
 process.stdin.on('data', bytes => {
@@ -16,9 +20,11 @@ process.stdin.on('data', bytes => {
   chunks.push(bytes);
 });
 process.stdin.on('end', async () => {
+  mark('inputReceivedMs');
   let task, document, result;
   try {
     const pdfjs = require(process.argv[1]);
+    mark('libraryLoadedMs');
     // pdf.js 1.10 reads these from PDFJS globals, NOT getDocument options.
     pdfjs.PDFJS.disableFontFace = true;
     pdfjs.PDFJS.isEvalSupported = false;
@@ -26,6 +32,7 @@ process.stdin.on('end', async () => {
     pdfjs.PDFJS.verbosity = 0;
     task = pdfjs.getDocument({data: new Uint8Array(Buffer.concat(chunks)), stopAtErrors: true, nativeImageDecoderSupport: pdfjs.NativeImageDecoding.NONE});
     document = await (task.promise || task);
+    mark('documentOpenedMs');
     const pages = document.numPages;
     if (!Number.isInteger(pages) || pages < 1) result = {kind:'invalid'};
     else if (process.argv[2] === 'inspect') {
@@ -36,6 +43,7 @@ process.stdin.on('end', async () => {
           await page.getOperatorList();
           page.cleanup && page.cleanup();
         }
+        mark('pagesCheckedMs');
         result={kind:'readable',pages};
       }
     } else {
@@ -59,40 +67,84 @@ process.stdin.on('end', async () => {
   } finally {
     try { if(task && task.destroy) await task.destroy(); else if(document && document.destroy) await document.destroy(); } catch {}
   }
-  if(process.send) process.send(result, () => process.disconnect());
+  const cpu = process.cpuUsage(cpuStart);
+  const processCpu = process.cpuUsage();
+  const diagnostic = {timings, childElapsedMs:Date.now()-startedAt, parseCpuMs:(cpu.user+cpu.system)/1000, processCpuMs:(processCpu.user+processCpu.system)/1000};
+  if(process.send) process.send({...result,diagnostic}, () => process.disconnect());
 });
 `;
+
+export interface PdfParserDiagnostic {
+  mode: 'inspect' | 'text';
+  elapsedMs: number;
+  termination: 'closed' | 'deadline' | 'process_error';
+  child?: {
+    timings: Record<string, number>;
+    childElapsedMs: number;
+    parseCpuMs: number;
+    processCpuMs: number;
+  };
+}
 
 /** Crash/resource boundary, not a filesystem or network security sandbox. */
 export function runIsolatedPdfParser(
   bytes: Uint8Array,
   mode: 'inspect' | 'text',
   timeoutMs = 15000,
+  observe?: (diagnostic: PdfParserDiagnostic) => void,
+  onProcessClosed?: () => void,
 ): Promise<IsolatedPdfResult> {
-  if (!bytes?.length) return Promise.resolve({ kind: 'invalid' });
-  if (bytes.length > 15 * 1024 * 1024)
+  if (!bytes?.length) {
+    onProcessClosed?.();
+    return Promise.resolve({ kind: 'invalid' });
+  }
+  if (bytes.length > 15 * 1024 * 1024) {
+    onProcessClosed?.();
     return Promise.resolve({ kind: 'limit' });
+  }
   let parser: string;
   try {
     parser = require.resolve('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js');
   } catch {
+    onProcessClosed?.();
     return Promise.resolve({ kind: 'unavailable' });
   }
+  const startedAt = performance.now();
   return new Promise((resolve) => {
+    let diagnostic: PdfParserDiagnostic['child'];
     let done = false,
       reply: IsolatedPdfResult,
       received = false,
       timer: NodeJS.Timeout;
     let child: ReturnType<typeof spawn>;
-    const finish = (result: IsolatedPdfResult, terminate = false) => {
+    let killTimer: NodeJS.Timeout;
+    const finish = (
+      result: IsolatedPdfResult,
+      terminate = false,
+      termination: PdfParserDiagnostic['termination'] = 'closed',
+    ) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
       if (terminate) {
         try {
           child?.kill();
+          killTimer = setTimeout(() => {
+            try {
+              child?.kill('SIGKILL');
+            } catch {}
+          }, 1000);
+          killTimer.unref?.();
         } catch {}
       }
+      try {
+        observe?.({
+          mode,
+          elapsedMs: performance.now() - startedAt,
+          termination,
+          child: diagnostic,
+        });
+      } catch {}
       resolve(result);
     };
     try {
@@ -117,13 +169,42 @@ export function runIsolatedPdfParser(
           },
         },
       );
-      timer = setTimeout(() => finish({ kind: 'limit' }, true), timeoutMs);
+      timer = setTimeout(
+        () => finish({ kind: 'limit' }, true, 'deadline'),
+        timeoutMs,
+      );
       child.on('message', (message: any) => {
         if (received) {
           finish({ kind: 'invalid' }, true);
           return;
         }
         received = true;
+        const d = message?.diagnostic;
+        if (
+          d &&
+          [d.childElapsedMs, d.parseCpuMs, d.processCpuMs].every(
+            (v) => Number.isFinite(v) && v >= 0,
+          ) &&
+          d.timings &&
+          typeof d.timings === 'object'
+        ) {
+          const timings: Record<string, number> = {};
+          for (const key of [
+            'inputReceivedMs',
+            'libraryLoadedMs',
+            'documentOpenedMs',
+            'pagesCheckedMs',
+          ]) {
+            if (Number.isFinite(d.timings[key]) && d.timings[key] >= 0)
+              timings[key] = d.timings[key];
+          }
+          diagnostic = {
+            timings,
+            childElapsedMs: d.childElapsedMs,
+            parseCpuMs: d.parseCpuMs,
+            processCpuMs: d.processCpuMs,
+          };
+        }
         if (
           message &&
           ['password_required', 'invalid', 'limit'].includes(message.kind)
@@ -150,14 +231,19 @@ export function runIsolatedPdfParser(
         }
       });
       // A payload alone is not success: a late parser crash must still fail closed.
-      child.once('close', (code) =>
-        finish(code === 0 && reply ? reply : { kind: 'invalid' }),
+      child.once('close', (code) => {
+        clearTimeout(killTimer);
+        onProcessClosed?.();
+        finish(code === 0 && reply ? reply : { kind: 'invalid' });
+      });
+      child.once('error', () =>
+        finish({ kind: 'unavailable' }, true, 'process_error'),
       );
-      child.once('error', () => finish({ kind: 'unavailable' }, true));
       child.stdin.on('error', () => finish({ kind: 'invalid' }, true));
       child.stdin.end(bytes);
     } catch {
-      finish({ kind: 'unavailable' }, true);
+      if (!child) onProcessClosed?.();
+      finish({ kind: 'unavailable' }, true, 'process_error');
     }
   });
 }
