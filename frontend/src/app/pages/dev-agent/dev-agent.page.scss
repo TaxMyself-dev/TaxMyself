@@ -371,3 +371,9 @@ pre {
 :host ::ng-deep .assistant-composer .assistant-send .p-button:disabled { background: #363636 !important; border-color: #363636 !important; opacity: 1; }
 
 :host ::ng-deep .assistant-composer p-button, :host ::ng-deep .assistant-suggestions p-button { display: flex; }
+
+@container (max-width: 380px) {
+  .dev-agent.assistant-panel { padding-inline: 20px; }
+}
+.assistant-suggestions app-p-button { max-width: 100%; }
+:host ::ng-deep .assistant-suggestions .p-button { min-width: 0; max-width: 100%; white-space: normal; }

@@ -15,3 +15,10 @@ Page listing the user's stored expenses (with attached receipt files) for a sele
 Backend: expenses
 Frontend pages: vat-report-journal (nav card → `/vat-report` route, which loads the `vat-report-journal` module), pnl-report-journal (nav card → `/pnl-report` route, which loads the `pnl-report-journal` module)
 Frontend shared: modal-add-expenses (via `ExpenseDataService.openModalAddExpense` → `ModalExpensesComponent`)
+
+## Side-panel layout
+
+The page wrapper uses its parent's available width (100%), not viewport width
+(100vw), so opening or resizing the AI side panel reflows the page inside the
+routed content area. This is a presentation invariant; accounting, data and
+authorization behavior are unchanged.

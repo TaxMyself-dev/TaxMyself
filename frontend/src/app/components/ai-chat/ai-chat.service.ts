@@ -9,6 +9,9 @@ export class AiChatService {
   private readonly opened = signal(false);
   private readonly maximized = signal(false);
   readonly mounted = signal(false);
+  readonly width = signal(421);
+  readonly resizing = signal(false);
+  readonly minWidth = 320;
   readonly isOpen = computed(() => !!this.owner() && this.opened());
   readonly expanded = computed(() => this.isOpen() && this.maximized());
   private identity: string | null = null;
@@ -21,6 +24,8 @@ export class AiChatService {
         this.opened.set(false);
         this.maximized.set(false);
         this.mounted.set(false);
+        this.width.set(421);
+        this.resizing.set(false);
       }
     });
   }
@@ -30,6 +35,11 @@ export class AiChatService {
     this.mounted.set(true);
     this.opened.set(true);
   }
-  close(): void { this.opened.set(false); }
-  toggleSize(): void { if (this.isOpen()) this.maximized.update(value => !value); }
+  maxWidth(available: number): number { return Math.max(this.minWidth, available - 320); }
+  setWidth(value: number, available: number): void {
+    if (!Number.isFinite(value) || !Number.isFinite(available)) return;
+    this.width.set(Math.round(Math.max(this.minWidth, Math.min(this.maxWidth(available), value))));
+  }
+  close(): void { this.resizing.set(false); this.opened.set(false); }
+  toggleSize(): void { if (this.isOpen()) { this.resizing.set(false); this.maximized.update(value => !value); } }
 }

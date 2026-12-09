@@ -13,7 +13,7 @@
 - Switching sizes and closing/reopening preserves conversation and draft.
 - Match Figma 3174:82887 and 3183:69459; use original local SVG assets and Simpler.
 - Preserve rollout, identity boundaries, onboarding, streaming, voice and approvals.
-- Narrow layouts use full content width without horizontal overflow.
+- Normal mode pushes the page and supports drag/keyboard width changes; only explicit expanded mode hides the page.
 
 ## Scope and verification
 
@@ -22,7 +22,7 @@ accounting or external API changes. Existing admin/demo AI visibility remains bi
 Run isolated panel, navigation and chat startup tests, production build and visual checks.
 No main integration or push without the user's separate approval.
 
-## Final verification (2026-12-09)
+## Initial delivery verification (2026-12-09, b26d8f86)
 
 All application changes were verified together after the final CSS refinements.
 No executable files changed after the successful production build and final tests.
@@ -112,3 +112,54 @@ were mocked, while existing transport and approval methods were reused.
   push or deployment was performed by this task.
 
 Final primary-checkout observation: main independently advanced to c88953f5 during this task and was clean when inspected. This task did not integrate its feature changes into that checkout. Future approved integration must preserve the then-current main revision.
+
+## Follow-up: push layout and manual width (2026-12-09)
+
+Base: b26d8f86. The user requested that normal chat push the page rather than
+cover it, and that the boundary support manual width adjustment.
+
+Cause: the dashboard wrapper used 100vw despite its routed pane becoming
+narrower; normal chat also used an absolute overlay below 900px. The dashboard,
+storage and report hub wrappers now use 100% of their parent. Normal chat is
+always a flex sibling, with no absolute overlay or hidden routed content. Only
+the explicitly expanded state hides the routed pane, preserving its instance.
+
+The left-boundary separator supports captured pointer dragging (mouse/touch/pen),
+keyboard Left/Right (20px, Shift 50px), Home/End, and double-click reset to the
+421px default within available bounds. Minimum chat/page width is 320px each;
+smaller workspaces scroll horizontally instead of placing one pane over the
+other. Width survives close/reopen and expanded/collapsed transitions, and resets
+with owner identity. Window resize clamps it to the current workspace.
+
+### Verification
+
+The persistent focused command recorded above passed 31/31 tests (exit 0): the
+original 27 plus four regressions exercising the actual dashboard stylesheet,
+page/panel non-overlap, pointer release, preserved live chat/draft, keyboard
+limits/reset, close/reopen and narrow layouts. An initial run had 28 passes and
+three geometry failures because Ionic hid the test body (all measured widths
+were zero). The fixture now makes its body visible; assertions were retained.
+
+A separate temporary real-browser fixture passed 1/1 (exit 0), using:
+
+    npx ng test --watch=false --browsers=ChromeHeadlessChat --karma-config=karma.ai-chat-panel.cjs --ts-config=tsconfig.ai-chat-resize-visual.local.json --include=src/ai-chat-resize-visual.local.spec.ts
+
+The scratch command node capture-ai-chat-resize.cjs drove actual Chrome mouse
+press/move/release and keyboard events through CDP. Seven captures/geometry
+checks passed: default 421px/page 1019px; mouse-dragged 600px/page 840px;
+keyboard-adjusted 620px/page 820px; explicit 1440px expansion; restored and
+reopened 620px/page 820px; viewport 800px with chat 480px/page 320px. At every
+normal-state checkpoint the page ended at the panel boundary, the real dashboard
+wrapper fit its routed pane, and the panel remained position:static. Closing
+restored the page to 1440px. Captures were manually inspected. The fixture used
+real app/chat/navbar/dashboard styles with mocked chat and representative static
+dashboard content; no model or authenticated API request was made. It is not a
+full live-data dashboard test. Artifacts are outside Git in ai-chat-resize-evidence.
+
+Production build: npm run build -- --configuration production (NG_BUILD_MAX_WORKERS=2), exit 0; hash 3ac30f0a04b898d2; 235014ms; initial bundle 3.61MB. Warnings remain for the 2MB initial warning budget, ten 6kB style warning budgets (chat stylesheet 7.95kB), unused InboundEmailComponent, and CommonJS dependencies. Error budgets were unchanged and not exceeded. No backend, schema,
+accounting, report totals, API or authorization change; no unrelated backend or
+full repository suite required. The report master plan was read and its business
+decisions remain untouched. Existing backend/journey-timings.local is unrelated
+runtime output and is preserved/uncommitted. No main integration or push.
+
+Concurrent verification note: a separate STOP task edited frontend/src/app/pages/dev-agent/dev-agent.page.ts in this worktree before the production build. Its SHA256 remained 63AA766B555CCDCB220074BCC7F8603FE61FE88355DA1B0CE12A7B7D4A775B81 through the final focused rerun, which passed 31/31 (exit 0). Build evidence refers to the combined working tree (our layout plus that independent STOP edit), not a separately built STOP-free partial commit. This task commits only its own layout/test/documentation paths and leaves STOP source/tests/docs and runtime logs untouched. Only documentation and a trailing blank-line cleanup followed the build; executable behavior was unchanged. Pointer dragging was verified with a real mouse; touch/pen use the same Pointer Events implementation but were not physically device-tested.

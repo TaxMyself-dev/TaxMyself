@@ -11,11 +11,18 @@ to AI; notification deep links and existing personal-settings links remain valid
 ## Chat panel
 
 The top-navigation “עוזר ה-AI” button opens the existing streaming chat in a
-421px right panel. The arrow switches to full content width below navigation;
+right panel (421px by default) that pushes the routed page into the remaining
+width. Drag the grip on the left boundary to resize it; Left/Right arrows resize
+from the keyboard, Shift increases the step, Home/End select the limits, and a
+double click resets the width. The selected width survives close/reopen and
+full-screen toggling. The arrow switches to full content width below navigation;
 X or Escape closes the panel. Resize and close/reopen retain the same live chat
 and typed draft, without adding a chat query parameter to the underlying page.
 Closing cancels microphone capture. Losing eligibility or changing owner destroys
-the panel and its session. Narrow viewports use the full available content width.
+the panel and its session. Normal mode keeps both panes in the layout, with a
+320px minimum for each pane. The maximum chat width leaves 320px for the page;
+when the viewport cannot fit both minimums, the workspace scrolls horizontally.
+Only the explicit expanded mode hides the page, retaining its component state.
 
 This entry follows the existing main-menu rollout (AI-entitled owners who are
 admins or registered demos), through MyAgentService.onboardingContext(). It does

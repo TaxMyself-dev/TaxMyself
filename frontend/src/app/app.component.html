@@ -23,7 +23,7 @@
 @if (showTopNav()) {
   <app-p-topNav [menuItems]="menuItems()" [isAdmin]="realUserIsAdmin()" contentId="main-content"></app-p-topNav>
 }
-<div class="app-workspace" [class.chat-open]="showTopNav() && aiChat.isOpen()" [class.chat-expanded]="aiChat.expanded()">
+<div class="app-workspace" [class.chat-open]="showTopNav() && aiChat.isOpen()" [class.chat-expanded]="aiChat.expanded()" [class.chat-resizing]="aiChat.resizing()" [style.--ai-chat-width.px]="aiChat.width()">
 <div class="app-content" [attr.inert]="showTopNav() && aiChat.expanded() ? '' : null">
   <p-confirmdialog></p-confirmdialog>
 

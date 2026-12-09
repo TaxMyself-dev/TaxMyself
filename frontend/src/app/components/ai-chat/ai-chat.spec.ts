@@ -16,12 +16,18 @@ import { AppRefreshService } from '../../services/pwa/app-refresh.service';
 import { ClientPanelService } from '../../services/clients-panel.service';
 import { DevAgentPage } from '../../pages/dev-agent/dev-agent.page';
 
-@Component({standalone:true,imports:[AiChatComponent],template:'@for(owner of [state.owner()];track owner){@if(owner && state.mounted()){<app-ai-chat [hidden]="!state.isOpen()" />}}'})
+@Component({standalone:true,selector:'app-dashboard-layout-probe',template:'<div class="page-wrapper">תוכן דף הבית</div>',styleUrls:['../../pages/my-account/my-account.page.scss']})
+class DashboardLayoutProbe {}
+@Component({standalone:true,imports:[AiChatComponent,DashboardLayoutProbe],
+  styleUrls:['../../app.component.scss'],
+  host:{style:'display:flex;position:relative;direction:rtl;width:1200px;height:600px;min-height:0'},
+  template:'<div class="app-workspace" [class.chat-open]="state.isOpen()" [class.chat-expanded]="state.expanded()" [style.--ai-chat-width.px]="state.width()"><div class="app-content"><app-dashboard-layout-probe/></div>@for(owner of [state.owner()];track owner){@if(owner && state.mounted()){<app-ai-chat class="workspace-chat" [hidden]="!state.isOpen()" />}}</div>'})
 class Host {readonly state=TestBed.inject(AiChatService);}
 
 describe('AI chat panel',()=>{
   let owner: ReturnType<typeof signal<string|null>>;
   beforeEach(()=>{
+    document.body.style.setProperty('display','block','important');
     owner=signal<string|null>('admin');
     TestBed.configureTestingModule({imports:[Host,TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),
       {provide:MyAgentService,useValue:{context:owner,onboardingContext:owner,unread:signal(0),inbox:async()=>({items:[]})}},
@@ -84,6 +90,53 @@ describe('AI chat panel',()=>{
     const send=spyOn(panel.chat!,'send');f.nativeElement.querySelector('.assistant-suggestions button').click();
     expect(send).toHaveBeenCalledOnceWith('כמה הוצאתי על דלק השנה?');
     state.toggleSize();f.detectChanges();expect(f.nativeElement.querySelector('.assistant-welcome h2').textContent).toContain('היי נעים להכיר');expect(f.nativeElement.querySelector('.assistant-suggestions')).toBeNull();
+  });
+  it('pushes the actual dashboard stylesheet into the remaining width without overlap',()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
+    const content=f.nativeElement.querySelector('.app-content'),panel=f.nativeElement.querySelector('app-ai-chat');
+    const page=f.nativeElement.querySelector('.page-wrapper');
+    expect(Math.round(panel.getBoundingClientRect().width)).toBe(421);
+    expect(Math.round(content.getBoundingClientRect().width)).toBe(779);
+    expect(page.getBoundingClientRect().width).toBeLessThanOrEqual(content.getBoundingClientRect().width);
+    expect(content.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().left+1);
+    expect(getComputedStyle(panel).position).toBe('static');
+    state.close();f.detectChanges();expect(Math.round(content.getBoundingClientRect().width)).toBe(1200);
+  });
+  it('drags the RTL boundary, retains the live chat and stops resizing after release',()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
+    const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    const original=panel.chat;original!.draft='נשארת';
+    const handle=f.nativeElement.querySelector('.chat-width-handle'),workspace=f.nativeElement.querySelector('.app-workspace');
+    spyOn(handle,'setPointerCapture');
+    handle.dispatchEvent(new PointerEvent('pointerdown',{pointerId:7,button:0,bubbles:true}));
+    handle.dispatchEvent(new PointerEvent('pointermove',{pointerId:7,clientX:workspace.getBoundingClientRect().right-600,bubbles:true}));f.detectChanges();
+    expect(state.width()).toBe(600);expect(state.resizing()).toBeTrue();
+    expect(Math.round(f.nativeElement.querySelector('.app-content').getBoundingClientRect().width)).toBe(600);
+    expect(panel.chat).toBe(original);expect(original!.draft).toBe('נשארת');
+    handle.dispatchEvent(new PointerEvent('pointerup',{pointerId:7,bubbles:true}));
+    handle.dispatchEvent(new PointerEvent('pointermove',{pointerId:7,clientX:0,bubbles:true}));
+    expect(state.resizing()).toBeFalse();expect(state.width()).toBe(600);
+    state.toggleSize();f.detectChanges();expect(f.nativeElement.querySelector('.chat-width-handle')).toBeNull();
+    expect(Math.round(f.nativeElement.querySelector('app-ai-chat').getBoundingClientRect().width)).toBe(1200);
+    state.toggleSize();f.detectChanges();expect(state.width()).toBe(600);expect(panel.chat).toBe(original);
+  });
+  it('supports keyboard resizing with limits, reset, and retained custom width after reopening',()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
+    const handle=f.nativeElement.querySelector('.chat-width-handle');
+    handle.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));f.detectChanges();
+    expect(state.width()).toBe(441);expect(handle.getAttribute('aria-valuenow')).toBe('441');
+    handle.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));f.detectChanges();expect(state.width()).toBe(880);
+    handle.dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}));f.detectChanges();expect(state.width()).toBe(320);
+    handle.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));f.detectChanges();expect(state.width()).toBe(421);
+    state.setWidth(560,1200);state.close();f.detectChanges();state.open();f.detectChanges();expect(state.width()).toBe(560);
+  });
+  it('keeps two non-overlapping panes on narrow screens instead of covering or hiding the page',()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.nativeElement.style.width='600px';f.detectChanges();state.open();f.detectChanges();
+    f.debugElement.query(By.directive(AiChatComponent)).componentInstance.constrainWidth();f.detectChanges();
+    const content=f.nativeElement.querySelector('.app-content'),panel=f.nativeElement.querySelector('app-ai-chat');
+    expect(state.width()).toBe(320);expect(getComputedStyle(content).visibility).toBe('visible');
+    expect(getComputedStyle(content).display).not.toBe('none');expect(getComputedStyle(panel).position).toBe('static');
+    expect(content.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().left+1);
   });
   it('does not write panel conversation IDs into the current page URL',()=>{
     const p:any=Object.create(DevAgentPage.prototype),navigate=jasmine.createSpy();

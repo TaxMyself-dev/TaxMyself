@@ -89,3 +89,10 @@ Transaction list GETs use the tab-memory TransactionCacheInterceptor before toke
 `[BankingFlow]` logs contain UTC time, safe owner hash/server state or browser page trace, readiness decisions and dialog transitions. No new telemetry endpoint, payload logging, schema or lifecycle change. See docs/tasks/active/feezback-flow-diagnostics.md for capture steps.
 
 Classification result change events refresh the current-owner dashboard only; other owners, represented-client views and destroyed pages ignore them. Result producer invalidates transaction cache before emitting.
+
+## Side-panel layout
+
+The page wrapper uses its parent's available width (100%), not viewport width
+(100vw), so opening or resizing the AI side panel reflows the page inside the
+routed content area. This is a presentation invariant; accounting, data and
+authorization behavior are unchanged.

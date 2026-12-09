@@ -1,4 +1,14 @@
 <section id="ai-chat-panel" class="ai-chat-panel" aria-label="עוזר ה־AI" dir="rtl">
+  @if (!state.expanded()) {
+    <div class="chat-width-handle" role="separator" tabindex="0" aria-label="שינוי רוחב הצ׳אט"
+      aria-orientation="vertical" aria-controls="ai-chat-panel" [attr.aria-valuemin]="state.minWidth"
+      [attr.aria-valuemax]="maximumWidth" [attr.aria-valuenow]="state.width()"
+      [class.dragging]="state.resizing()" (pointerdown)="beginResize($event)" (pointermove)="resize($event)"
+      (pointerup)="endResize($event)" (pointercancel)="endResize($event)" (lostpointercapture)="endResize($event)"
+      (keydown)="resizeKey($event)" (dblclick)="resetWidth()">
+      <span class="chat-width-grip" aria-hidden="true"><i class="pi pi-arrows-h"></i></span>
+    </div>
+  }
   <div class="panel-commands">
     <img [src]="state.expanded() ? 'assets/ai-chat/collapse-close.svg' : 'assets/ai-chat/expand-close.svg'" alt="" />
     <app-p-button class="resize-chat" [buttonText]="state.expanded() ? 'הקטנת הצ׳אט' : 'הרחבת הצ׳אט'"
