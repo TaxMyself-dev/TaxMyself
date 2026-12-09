@@ -156,3 +156,9 @@ The fresh fixture bucket used zero soft-delete retention; both active-bucket404
 and absence from the soft-deleted bucket list were independently verified.
 Private final-cleanup-audit.json records the checks. The original production service/config/data and
 local/remote main remain unchanged. No feature-branch push was performed.
+
+## Follow-up: lightweight PDF with real AI
+
+See [email-import-light-pdf-ai-concurrency-2026-12-09.md](email-import-light-pdf-ai-concurrency-2026-12-09.md) for the2026-12-09 controlled4/6-job
+Linux2GiB comparison and the retained SQL save failure. Historical timings above
+remain attached to their original validation policy and revisions.

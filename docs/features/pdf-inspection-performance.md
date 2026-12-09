@@ -74,3 +74,9 @@ The changed real-parser regressions explicitly accept an opened document without
 Offline browser verification:20 tests passed in ChromeHeadless for src/app/services/document-analysis.spec.ts and src/app/pages/book-keeping/archived-documents/document-retry.spec.ts. The standard frontend test invocation was blocked before execution by existing unrelated specs and SDK declaration errors (missing Node types/generic Uint8Array). A private external tsconfig selected only these two suites, included jasmine/node types, and skipped third-party declaration checking. The production tsconfig/package dependencies were not modified; this is not a claim that the standard whole-frontend test configuration passes.
 
 Two SHA-verified original heavy PDFs (9 and11 pages) passed the new compiled parser locally on Windows in about0.57s/0.62s. This is a small correctness sample, not a like-for-like Linux speed benchmark or an end-to-end time prediction. No cloud resources, live databases, mailbox calls, supplier requests or paid AI were used for this implementation verification. All changes remain isolated on codex/email-import-fixes; production/main/remote unchanged.
+
+## Follow-up: lightweight PDF with real AI
+
+See [email-import-light-pdf-ai-concurrency-2026-12-09.md](email-import-light-pdf-ai-concurrency-2026-12-09.md) for the2026-12-09 controlled4/6-job
+Linux2GiB comparison and the retained SQL save failure. Historical timings above
+remain attached to their original validation policy and revisions.
