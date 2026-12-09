@@ -39,7 +39,7 @@ import {
 import { Type } from 'class-transformer';
 import { DataSource } from 'typeorm';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
-import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
+import { OnboardingAiGuard } from './onboarding.controller';
 import { AuthenticatedRequest } from '../interfaces/authenticated-request.interface';
 import { OnboardingService } from './onboarding.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
@@ -90,7 +90,7 @@ function identity(req: AuthenticatedRequest) {
 }
 
 @Controller('api/agent-setup')
-@UseGuards(FirebaseAuthGuard, AgentAiGuard)
+@UseGuards(FirebaseAuthGuard, OnboardingAiGuard)
 export class SetupController {
   constructor(
     private readonly profiles: OnboardingService,

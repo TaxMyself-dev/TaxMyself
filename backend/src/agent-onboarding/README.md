@@ -193,3 +193,16 @@ only from model input; the stored transcript and canonical history stay intact.
 Comparison uses real HTTP/model/dev-DB requests with isolated synthetic owners
 and the user's reported message sequence, alternating mode order by turn. It
 excludes browser/Firebase latency and does not mutate the real user's profile.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

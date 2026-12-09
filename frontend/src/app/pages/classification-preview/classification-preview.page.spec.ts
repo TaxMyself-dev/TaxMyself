@@ -126,6 +126,7 @@ describe("read-only classification experiment", () => {
         {
           provide: MyAgentService,
           useValue: {
+            onboardingContext: () => owner(),
             context: () => {
               profileRefresh();
               return owner();

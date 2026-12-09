@@ -1,4 +1,5 @@
 import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
+import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import {
   Body,
   Controller,
@@ -37,18 +38,21 @@ export class AutoClassificationController {
   @Get() status(@Req() r: AuthenticatedRequest) {
     return this.service.status(identity(r));
   }
+  @UseGuards(OnboardingAiGuard)
   @Post('onboarding/authorize') authorizeOnboarding(
     @Req() r: AuthenticatedRequest,
     @Body() body: { businessNumber: string },
   ) {
     return this.service.authorizeOnboarding(identity(r), body.businessNumber);
   }
+  @UseGuards(OnboardingAiGuard)
   @Get('onboarding/result') onboardingResult(
     @Req() r: AuthenticatedRequest,
     @Query('businessNumber') business: string,
   ) {
     return this.service.onboardingResult(identity(r), business);
   }
+  @UseGuards(OnboardingAiGuard)
   @Post('onboarding/reset-demo') resetDemo(@Req() r: AuthenticatedRequest, @Body() body: {businessNumber: string}) {
     return this.service.resetOnboardingDemo(identity(r), body.businessNumber);
   }

@@ -10,3 +10,16 @@ Focused tests use `frontend/tsconfig.setup-spec.json`, including the real dialog
 Live progress: poll starts on every popup entry and explicit classification action, outside Angular between ticks, with single in-flight read; no arbitrary completion timeout. Results update even with an unsaved form, without resetting answers. Recognized rows and counts trigger owner-scoped cache invalidation/table events; clarifications are terminal for spinner purposes. Unchanged approved answers skip model understanding. Cancel correction restores local ready choices. Collection overlay/manual result refresh/suggested account chips removed. DEV demo reset requires explicit confirmation; server owns eligibility.
 
 Five additional required questions: paidPremises, businessTravelAbroad, subcontractors, imports and deductedExpenses. Each supports yes/no/other, with required detail for other. Existing workplace and paid premises are independent; do not infer lease costs from office work. Development navigation remains free, but understanding and actual automation require all new answers. Extra answers are server-projected from separately replaceable business facts; no schema columns.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

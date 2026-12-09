@@ -1,4 +1,14 @@
 # Primary manager state
+## Admin/demo onboarding rollout — 2026-12-09
+
+User approved limiting onboarding to administrators and registered demos.
+Own AI entitlement remains required; ordinary chat AI access is unchanged.
+UI host/links/routes and server onboarding endpoints enforce the rollout.
+Verified on b39fa3aee plus the isolated change: 15 backend tests, 23 frontend
+checks, Nest build and Angular production build passed. Main ports 4200/3000
+and API http://localhost:3000/ verified; ignored worktree overrides excluded.
+No schema, production access, deployment or changes to existing automation jobs.
+Delivery record: docs/tasks/active/onboarding-admin-demo-rollout.md.
 
 ## Billing/proration/history — main delivery 2026-12-09
 

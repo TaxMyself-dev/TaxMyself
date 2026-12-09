@@ -16,7 +16,7 @@ import { signal } from '@angular/core';
 describe('My Agent settings',()=>{
  const status=()=>({available:true,enabled:false,connected:true,noticeSeen:false,lastError:null,pending:9,businesses:[{number:'biz',name:'עסק',missing:[]}],unlinked:[],bills:[],counts:[]});
  function setup(overrides:any={}){
-  const api:any={context:()=> 'owner',status:jasmine.createSpy().and.resolveTo({...status(),...overrides}),inbox:jasmine.createSpy().and.resolveTo({items:[],hasMore:false,nextCursor:null}),
+  const api:any={onboardingContext:()=>null,context:()=> 'owner',status:jasmine.createSpy().and.resolveTo({...status(),...overrides}),inbox:jasmine.createSpy().and.resolveTo({items:[],hasMore:false,nextCursor:null}),
    consent:jasmine.createSpy().and.resolveTo({}),start:jasmine.createSpy().and.resolveTo({}),read:jasmine.createSpy().and.resolveTo({}),reply:jasmine.createSpy().and.resolveTo({}),associate:jasmine.createSpy().and.resolveTo({})};
   const transactions={accountsList:signal([]),getAllBills:jasmine.createSpy('getAllBills'),addSource:jasmine.createSpy('addSource').and.returnValue(of({})),addBill:jasmine.createSpy('addBill').and.returnValue(of({}))};
   TestBed.overrideComponent(MyAgentComponent,{set:{providers:[{provide:TransactionsService,useValue:transactions}]}});
