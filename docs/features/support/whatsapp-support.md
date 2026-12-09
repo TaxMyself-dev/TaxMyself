@@ -367,3 +367,42 @@ until development connectivity and the account callback setup are verified.
   at 112ms; remaining 2 connections completed all 6 SELECT samples. No reset on
   those established connections during the short observation window. No full app
   tests/build rerun: application code and configuration are unchanged.
+
+## Development DB connection workaround verified — 2026-12-09
+
+Supersedes the earlier CLI DB-preflight blocker for this support worktree.
+- Same first-connection reset reproduced in a local PTY and native Windows .NET
+  TcpClient, before MySQL greeting. Subsequent established-connection SELECTs
+  survived the bounded idle-gap sample. This is not evidence of a support SQL
+  or Nest bug; the exact sender of the direct-port reset remains unidentified.
+- Read-only inspection of keepintax-dev Cloud SQL confirmed the configured direct
+  endpoint matches, instance RUNNABLE, and no relevant warning/error log beyond
+  authentication-plugin deprecation. No production database/service inspected
+  or modified; no Cloud SQL settings, IAM, passwords or allowlists changed.
+- Official Google Cloud SQL Auth Proxy 2.28.2 Windows binary downloaded with
+  gcloud storage, valid Google Authenticode signature verified before execution.
+  Temporary path: %LOCALAPPDATA%/Temp/keepintax-support-db-proxy/cloud-sql-proxy.exe.
+- Existing Application Default Credentials failed with invalid_rapt. For this
+  local test the supported --gcloud-auth option uses the already valid gcloud
+  user session; no credentials refreshed, copied or exposed. Google recommends
+  current ADC for ordinary ongoing use; refreshing ADC can be a later user step.
+- Proxy binds ONLY 127.0.0.1:13318 and ONLY the keepintax-dev instance. No Windows
+  service, auto-start, firewall change or production proxy was installed.
+- Ignored support backend/.env DB_HOST/DB_PORT changed to that local endpoint.
+  Exact original file privately backed up and verified under
+  %USERPROFILE%/.codex/private-backups/whatsapp-support/. No other .env values or
+  other worktrees changed. Keep the proxy running while using this configuration.
+- Local restart helper outside Git:
+  %USERPROFILE%/.codex/local-tools/whatsapp-support/Start-DbProxy.ps1.
+  It verifies signature and existing listener identity before starting/reusing
+  the development proxy. It does not authenticate interactively or download.
+- Verification: initial proxy trial 3/3 fresh MySQL connections succeeded
+  (212/133/149ms). After local env switch,
+  `node backend/scripts/diagnose-dev-db.cjs` exit 0: 3/3 connections, 9/9 SELECT
+  samples, stable=true. Separate minimal TypeORM DataSource initialize/read/destroy
+  passed with synchronize=false, no entities and no Nest bootstrap; four support
+  tables confirmed present. This establishes a working local alternative, not
+  a definitive root-cause finding or long-duration availability guarantee.
+- Backend already running must be restarted by its operator to read new env.
+  Full app not started here because document background jobs remain unisolated.
+  Support intake/send/email flags remain false. No main integration or push.

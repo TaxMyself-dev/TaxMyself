@@ -1,5 +1,11 @@
 # Controlled support-number pilot
 
+> 2026-12-09 update: the DB preflight blocker below has a verified local
+> workaround: development-only Cloud SQL Auth Proxy on 127.0.0.1:13318.
+> 3 connections / 9 SELECTs and minimal TypeORM initialization passed.
+> Keep the proxy running; see the feature document for local restart/backup paths.
+
+
 Status: prepared in the support feature branch; not activated or deployed.
 The four support tables were created previously in development, but the current
 CLI metadata-only connection check ended with ECONNRESET. This does not prove

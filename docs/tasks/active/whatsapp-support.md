@@ -72,3 +72,11 @@ DB diagnosis: reproduced ECONNRESET before MySQL greeting; capacity exhaustion
 not indicated (28/280 connections). All four support tables confirmed present.
 Read-only diagnostic added at backend/scripts/diagnose-dev-db.cjs. External
 terminal comparison and infrastructure logs still required; no fix claimed.
+
+DB follow-up: direct-port pre-greeting resets reproduced with local PTY and
+Windows TCP client. Working local alternative verified via signed Google Auth
+Proxy on 127.0.0.1:13318 (dev instance only). Ignored support env updated with
+private verified backup. Diagnostic exit 0: 3 connections/9 SELECTs passed;
+minimal TypeORM initialize and support-table metadata passed. Proxy remains
+running; local restart helper and limitations recorded in feature document.
+No backend worker boot, schema mutation, production change or support activation.
