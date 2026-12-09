@@ -75,7 +75,7 @@ The QA restart latch intentionally refused to reset an initialized run. Subseque
 
 A small local Node24 pre-aborted plain-Readable probe **did not reproduce** the crash (both variants survived with AbortError rejected). It does not exercise the complete Linux Node22 Google multipart path and does not validate a fix. Its initial failed reproduction assertion was reviewed; no application assertion or threshold was weakened.
 
-Recommended separate fix: reproduce the exact Google SDK upload/cancellation stream lifecycle on Node22 Linux; ensure stream errors and cancellation are owned and propagated as an operation failure instead of a process crash, including cancellation during SDK authentication/before actual send. Keep bounded timeouts and tag-based ambiguous-upload recovery; do not add a global uncaughtException suppressor, blindly replay AI, or turn failed uploads into success. Then rerun this same dataset with2GiB/AI4 and the cumulative budget balance preserved.
+Initial recommendation, superseded by the cancellation follow-up below: reproduce the exact Google SDK upload/cancellation stream lifecycle on Node22 Linux; ensure stream errors and cancellation are owned and propagated as an operation failure instead of a process crash, including cancellation during SDK authentication/before actual send. Keep bounded timeouts and tag-based ambiguous-upload recovery; do not add a global uncaughtException suppressor, blindly replay AI, or turn failed uploads into success. Then rerun this same dataset with2GiB/AI4 and the cumulative budget balance preserved.
 
 ## Commands and build provenance
 
@@ -107,3 +107,22 @@ The service, queue, Scheduler and task/recovery accounts were deleted and404 ver
 During initial source packaging, git archive accidentally included the repository-tracked Firebase credential JSON. The first Docker build excluded it via the production .dockerignore. A broader packaging attempt was cancelled. The original private GCS source object was active-deleted and404 verified; the obsolete local archive was deleted. The shared bucket had no public IAM members. Replacement archives excluded credential/env/key files before upload. No production key was used for execution or printed. This was disclosed to the user.
 
 The shared build bucket has existing604800-second soft-delete retention, so the deleted original source may be retained for seven days. That policy and production credentials were not changed. Accordingly, cleanup means **all owned active test resources removed**, not a claim that every provider-retained source copy has been permanently erased.
+
+## Follow-up: cancellation source isolated locally (2026-12-09)
+
+The strongest explanation is the **Cloud Tasks enqueue caller deadline**, not a proven Drive-upload cancellation. Foreground enqueue has its own500ms AbortController; background enqueue has3000ms. GoogleHttpTaskTransport checks cancellation after auth.getClient(), but client.request() subsequently awaits OAuth request metadata/token acquisition without another caller-owned check at the actual fetch boundary. The caller can time out and log document_ai_wake_enqueue_failed while that token work continues.
+
+The last live wake-enqueue warning was20:58:18.550085UTC,104ms before the unhandled error. Both observed task rounds exclude a normal120s round timeout: the first returned200 after74.193s and cleared its timer; the second was only47.714s old when the process crashed. The OpenAI45s transport signal is a separate cancellation path and does not control the enqueue caller's AbortController.
+
+A corrected small fixture explains why the previous plain-Readable test did not reproduce: node-fetch handles a supplied Readable's error event, but a JSON/string body is converted internally to a buffer-backed Readable with different error handling. An already-aborted JSON POST reproduces the unhandled Readable crash; a supplied Readable survives with the promise rejected.
+
+Then the actual compiled GoogleHttpTaskTransport and real Google OAuth client were exercised locally with simulated credential latency. All HTTP/HTTPS networking and global fetch were blocked; a controlled fetch adapter used only an already-aborted loopback request. No real credentials, database, cloud resources or AI were used.
+
+- Token phase700ms, caller deadline500ms: client obtained at15ms, token phase started16ms, caller aborted519ms, token returned720ms, fetch saw aborted=true at765ms, promise rejection was caught but Readable crashed the child (exit1), matching the live signature.
+- Control: getClient itself delayed700ms: caller aborted524ms, existing guard stopped the request at725ms with TASK_ENQUEUE_ABORTED, fetch was never invoked and the process survived (exit0).
+
+Command: node diagnose-task-token-cancellation.cjs, Node24.13.0, source revision7a1d6796 (documentation HEAD944ed196), session30354, exit0 for the two-case diagnostic. Detailed evidence and a durable verification record are retained privately. The initial5s child limit expired during SDK loading; only the same two cases were repeated with30s startup allowance. No acceptance criterion was relaxed.
+
+This reproduces a concrete cancellation mechanism and closely matches the live warning/stack, but the original AbortSignal reason, token latency and operation correlation were not logged. Therefore the exact live enqueue and whether its500ms or3000ms deadline fired cannot be proven retrospectively. A local Node24 reproduction is not a fresh Linux Node22 run.
+
+Proposed next implementation: enforce caller cancellation at the final authenticated send boundary and handle JSON/request-body cancellation without an unhandled stream event; keep the operation rejected and durable queue repair intact. Reusing the auth client/token can reduce deadline pressure. Increasing the timeout alone does not remove this race. No application code or production setting was changed in this investigation.
