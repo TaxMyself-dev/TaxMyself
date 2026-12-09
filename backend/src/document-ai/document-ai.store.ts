@@ -300,7 +300,10 @@ export class DocumentAiStore {
     manager: EntityManager,
   ): Promise<{ state: CapacityState; now: number }> {
     await this.query(
-      'INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL)',
+      // Duplicate-key UPDATE acquires X immediately. INSERT IGNORE takes S and
+      // deadlocks when concurrent holders both upgrade via SELECT FOR UPDATE.
+      // The no-op update preserves the existing token and fairness state.
+      'INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key',
       [p.key],
       manager,
     );
@@ -344,7 +347,7 @@ export class DocumentAiStore {
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(
-        "INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL)",
+        "INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key",
         [],
         m,
       );
@@ -675,7 +678,7 @@ export class DocumentAiStore {
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(
-        "INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL)",
+        "INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key",
         [],
         m,
       );

@@ -151,3 +151,9 @@ branches were unchanged. Private evidence remains under the workspace's
 output/mail-ai-light-20261209 (comparison.json, protocol, overlay manifest,
 trials/evidence/details, deadlock graph and final-cleanup-audit.json); no document
 contents or credential payloads are added to Git.
+
+## Follow-up: capacity lock fix
+
+The identified upgrade-cycle fix and real-MySQL regression are implemented on the
+same feature branch; see [document-ai-capacity-locking.md](document-ai-capacity-locking.md).
+The timings and UNKNOWN above are the pre-fix experiment, not a new paid benchmark.

@@ -35,3 +35,9 @@ an in-memory answer. This fix does not repair or replay historical UNKNOWN jobs,
 and cannot recover a result that was never saved. No production access or rollout
 is part of implementation verification; DB/provider behavior is exercised through
 offline failure-injection fixtures.
+
+## Capacity-row lock acquisition
+
+The shared-to-exclusive lock upgrade fix and its real MySQL concurrency regression
+are documented in [document-ai-capacity-locking.md](document-ai-capacity-locking.md).
+Existing local persistence retries remain bounded and never re-call the provider.
