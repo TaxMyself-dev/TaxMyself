@@ -99,7 +99,7 @@
     <div class="section">
       @if (documentHeadingNumber; as docNumber) {
         <div class="document-number-heading" dir="rtl">
-          <h2 class="title">{{ getHebrewNameDoc(fileSelected()) }} <bdi dir="ltr">{{ docNumber | number:'1.0-0' }}</bdi></h2>
+          <h2 class="title">{{ getHebrewNameDoc(fileSelected()) }} <bdi dir="ltr">{{ docNumber }}</bdi></h2>
           @if (docIndexes.canEditInitialIndex) {
             <app-p-button buttonText="עדכון המספור" [variant]="'text'" [severity]="'info'"
               [buttonSize]="buttonSize.AUTO" [disabled]="documentRequestBusy()"

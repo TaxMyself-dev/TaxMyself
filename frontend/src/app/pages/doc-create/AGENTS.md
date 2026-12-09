@@ -40,8 +40,8 @@ dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
   while the pending document is saved and the SHAAM request completes.
 - Select document type and issuing business; auto-fill/select recipient client (create/update/delete clients).
 - Above document details, show the type and next number from the selected
-  business/type counter. The initial-number dialog can be reopened only when
-  the server says the owner can edit that unused series. Save through the
+  business/type counter without thousands separators. The initial-number dialog
+  can be reopened only when the server says the owner can edit that unused series. Save through the
   business numbering endpoint. Conflict refreshes numbering and editability;
   switching business/type cancels stale reads and saves in the editor state.
 - Build line items with VAT/discount calculation, running totals.
