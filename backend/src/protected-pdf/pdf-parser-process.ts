@@ -38,12 +38,9 @@ process.stdin.on('end', async () => {
     else if (process.argv[2] === 'inspect') {
       if (pages > 100) result = {kind:'limit'};
       else {
-        for(let i=1;i<=pages;i++) {
-          const page=await document.getPage(i);
-          await page.getOperatorList();
-          page.cleanup && page.cleanup();
-        }
-        mark('pagesCheckedMs');
+        // Intake checks opening/password/page count only. Page content is left
+        // to the analysis provider; undisclosed partial reads are accepted policy.
+        mark('metadataCheckedMs');
         result={kind:'readable',pages};
       }
     } else {
@@ -193,7 +190,7 @@ export function runIsolatedPdfParser(
             'inputReceivedMs',
             'libraryLoadedMs',
             'documentOpenedMs',
-            'pagesCheckedMs',
+            'metadataCheckedMs',
           ]) {
             if (Number.isFinite(d.timings[key]) && d.timings[key] >= 0)
               timings[key] = d.timings[key];

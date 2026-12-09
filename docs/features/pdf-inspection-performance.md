@@ -1,6 +1,15 @@
-# PDF inspection reuse and diagnostics
+# PDF inspection: lightweight intake, reuse and diagnostics
 
 Implemented on the email-import-fixes feature branch, 2026-12-09. No production or schema changes.
+
+## Current validation policy (user approved 2026-12-09)
+
+Inspection now opens the PDF and checks password requirements and page count only. It does not load each page or decode operator lists/images/fonts. A PDF that opens successfully may contain damaged later-page content; the user explicitly accepts silent partial AI reads in exchange for faster intake. No deep fallback, completeness detector or extra AI call is introduced. Size/header limits, password detection,100-page limit, process isolation,15s wall deadline,256MiB child heap, reuse and optional QA concurrency control remain. Text extraction still reads its existing first three pages; it is a separate operation and is unchanged.
+
+Explicit provider failures continue through the existing durable BLOCKED/UNKNOWN failure path to retained archive errors labeled ניתוח נכשל, with manual handling available. Unknown paid outcomes are not automatically replayed. Ordinary uncertain AI output remains pending review, not an invented claim that a page was unreadable. Page-count metadata is not proof that the AI read every page.
+
+The current child completion marker is metadataCheckedMs. Historical timings called pagesCheckedMs refer to the earlier deep implementation and must not be quoted as timings of this light implementation. The Linux corpus measurements below are historical deep-validation evidence; no light-validation Linux timing is claimed here.
+
 
 ## Reuse
 
@@ -14,9 +23,9 @@ Debug event pdf.inspection records queueWaitMs, elapsedMs (wall time after admis
 
 Optional PDF_INSPECTION_MAX_CONCURRENCY accepts integers 1..8, fixed for process lifetime. Unset keeps existing admission behavior: no new default concurrency limit. It affects inspections, not text extraction or global multi-instance AI admission. Waiters do not consume their 15s parser deadline. Slots stay occupied until actual child close, even when a deadline resolves earlier. A parser killed at its deadline gets SIGKILL fallback after 1s if still open. Current upstream bounded intake concurrency is still necessary to bound queued bytes; this is not a durable job queue or an independent total-memory limit.
 
-## Behavior intentionally retained pending Linux evidence
+## Historical deep-validation behavior (superseded by approved lightweight policy)
 
-Inspection still traverses operator lists of every page. This catches later-page damage; opening/counting pages alone cannot replace it with equivalent validation. Existing 10MiB service limit, 100-page inspection limit, per-child 256MiB heap and 15s wall deadline are unchanged. Existing timeout result classification remains limit and must be fixed separately before recommending higher production concurrency. This change adds evidence and removes duplicate work, not a claim that every historical failure is resolved.
+Before the approved lightweight change, inspection traversed operator lists of every page. This catches later-page damage; opening/counting pages alone cannot replace it with equivalent validation. Existing 10MiB service limit, 100-page inspection limit, per-child 256MiB heap and 15s wall deadline are unchanged. Existing timeout result classification remains limit and must be fixed separately before recommending higher production concurrency. This change adds evidence and removes duplicate work, not a claim that every historical failure is resolved.
 
 ## Verification and next comparison
 
@@ -44,7 +53,7 @@ Verification: affected47 suites/487 tests passed before the behavior-equivalent 
 
 The first isolated preflight stopped before any measurements because cached HTTP failures lack body bytes; the reviewed harness then handled this explicitly. An initially incorrect policy on the newly created empty QA bucket was recovered by deleting that empty bucket and recreating it while preserving its default owner policy. No document upload succeeded before recovery. Neither incident modified a production resource. Cleanup and independent404 verification are recorded separately in the private resources.json.
 
-### Interpretation and remaining decision
+### Historical interpretation before the lightweight-policy decision
 
 The container reports Alpine Linux3.24.1. Filtering outcomes to the actual intake10MiB boundary leaves598 inputs: cap one591 readable/5 password-required/2 genuine page-limit results and zero deadlines; cap two590 readable/5 password-required/3 limit results, of which1 is a deadline; cap four585 readable/5 password-required/8 limit results, of which6 are deadlines. Raw3/8 deadlines include two oversized stress inputs that intake would reject before parsing. Timings in the table remain the full600-input workload.
 
@@ -55,3 +64,13 @@ At cap one, aggregate page-validation wall time was303.143s out of461.603s total
 Recommendation: use one PDF inspection at a time as the next integrated-test candidate, independently of4/6 AI concurrency. On this dataset it retained throughput and lowered memory/deadline failures. Do not increase15s globally merely to accommodate more parallel PDF decoding. A longer bounded deadline may still be needed under measured whole-application load, which this PDF-only run does not prove. Queue wait is already outside the parser deadline when the optional limiter is enabled. The optional cap remains unset by default pending the integrated test; only buffer reuse and diagnostics are active automatically in the candidate. Separately fix timeout-as-permanent-limit classification and bounded retry; this performance commit does not implement that state transition change.
 
 All own Cloud Run job, private dataset/cache/report bucket and temporary service account were deleted and independently verified404; soft-deleted bucket listing was empty for this name. Local private evidence remains in the workspace. No production resources, original source mailbox, schema, application services or supplier sites were changed.
+
+## Lightweight change verification — 2026-12-09
+
+Final affected regression run: 50 suites/524 tests passed, zero failures. Command from backend: npx jest --runInBand --silent --json --outputFile=<private-evidence>/light-pdf-final-tests.json src/protected-pdf src/email-intake src/integrations/utils/pdf-text-extraction src/documents/archive-final-outcomes.spec.ts src/document-ai/document-ai.worker.spec.ts src/document-ai/openai-document.provider.spec.ts. npm run build passed; ESLint on src/protected-pdf/pdf-parser-process.ts and git diff --check passed.
+
+The changed real-parser regressions explicitly accept an opened document without loading any page and accept later-page content damage under the user-approved light policy. The earlier fake program for the page-loading test was syntactically malformed; it was corrected and syntax-checked, then made to throw on any page access so the new guarantee is actually tested. Password, malformed-opening, page-limit, process crash, timeout containment, reuse, and unchanged text extraction regressions remain. Additional archive regressions cover BLOCKED/UNKNOWN/FAILED provider jobs as retained ERROR rows with ANALYSIS_FAILED and manual handling/retry actions. Existing provider/worker error handling and existing UI behavior provide this functionality; no provider or UI production code was changed.
+
+Offline browser verification:20 tests passed in ChromeHeadless for src/app/services/document-analysis.spec.ts and src/app/pages/book-keeping/archived-documents/document-retry.spec.ts. The standard frontend test invocation was blocked before execution by existing unrelated specs and SDK declaration errors (missing Node types/generic Uint8Array). A private external tsconfig selected only these two suites, included jasmine/node types, and skipped third-party declaration checking. The production tsconfig/package dependencies were not modified; this is not a claim that the standard whole-frontend test configuration passes.
+
+Two SHA-verified original heavy PDFs (9 and11 pages) passed the new compiled parser locally on Windows in about0.57s/0.62s. This is a small correctness sample, not a like-for-like Linux speed benchmark or an end-to-end time prediction. No cloud resources, live databases, mailbox calls, supplier requests or paid AI were used for this implementation verification. All changes remain isolated on codex/email-import-fixes; production/main/remote unchanged.
