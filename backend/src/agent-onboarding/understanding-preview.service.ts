@@ -1,4 +1,11 @@
-import { setupAdditionalValues, setupAdditionalMissing } from './setup.domain';
+import {
+  setupAdditionalValues,
+  setupAdditionalMissing,
+  setupAdditionalFromFacts,
+  setupFromFields,
+  setupFacts,
+} from './setup.domain';
+import { correctedSetupAnswers } from './understanding-corrections';
 import { DataSource } from 'typeorm';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
@@ -218,12 +225,18 @@ export class UnderstandingPreviewService {
         if (body.reply !== undefined)
           throw new BadRequestException('יש להתחיל בדיקה לפני תשובת המשך.');
         const answers = validateSetup(body.answers);
-        if (setupMissing(answers).length || setupAdditionalMissing(answers).length)
+        if (
+          setupMissing(answers).length ||
+          setupAdditionalMissing(answers).length
+        )
           throw new BadRequestException(
             'יש להשלים את השאלות הקבועות לפני בדיקת התיאור.',
           );
         input = {
-          sources: Object.entries({...setupValues(answers),...setupAdditionalValues(answers)})
+          sources: Object.entries({
+            ...setupValues(answers),
+            ...setupAdditionalValues(answers),
+          })
             .filter(([, value]) => !!value)
             .map(([id, text]) => ({
               id,
@@ -336,17 +349,60 @@ export class UnderstandingPreviewService {
       throw new BadRequestException('יש למקד את תיאור העסק לפני שמירה');
     const old = approvedBusinessFact(snapshot.facts),
       statement = APPROVED_BUSINESS_PREFIX + text;
+    const corrections = prior.output.answerCorrections || [];
+    const corrected = corrections.length
+      ? correctedSetupAnswers(
+          {
+            ...setupFromFields(snapshot.fields),
+            ...setupAdditionalFromFacts(snapshot.facts),
+          },
+          corrections,
+          prior.input,
+        )
+      : null;
+    const answerFacts = corrections.length
+      ? setupFacts(corrected!, snapshot.fields, snapshot.facts).flatMap(
+          (fact) => {
+            const related = corrections.filter(
+              (c) =>
+                fact.field === c.field ||
+                (fact.field === 'vehicle' && c.field === 'vehicleUse') ||
+                (fact.field === 'materials' && c.field === 'materialDetails') ||
+                (fact.field === null &&
+                  fact.statement.startsWith(
+                    'שאלת היכרות נוספת: ' + c.field + ': ',
+                  )),
+            );
+            return related.length
+              ? [
+                  {
+                    ...fact,
+                    evidence: related.flatMap((c) =>
+                      c.evidence.map((e) => e.quote),
+                    ),
+                  },
+                ]
+              : [];
+          },
+        )
+      : [];
+    const message = [
+      statement,
+      ...answerFacts.map((f) => f.statement),
+      ...corrections.flatMap((c) => c.evidence.map((e) => e.quote)),
+    ].join('\n');
     await this.profiles.prepareChanges(
       user,
       {
         businessNumber: scope.business,
         version: prior.version,
         operationId: prior.operationId,
-        message: statement,
+        message,
         extraction: {
           intent: 'share',
           clarification: null,
           facts: [
+            ...answerFacts,
             {
               field: null,
               scope: 'business',

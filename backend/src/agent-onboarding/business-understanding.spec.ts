@@ -466,3 +466,39 @@ describe('experimental business understanding boundary', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('clarification correction evidence', () => {
+  it('requires actual clarification evidence and a supported visible fact', () => {
+    const i = input();
+    i.sources.push({ id: 'c', kind: 'clarification', text: 'אני עובד מהבית' });
+    const raw = result();
+    raw.answerCorrections = [
+      {
+        field: 'workplace',
+        value: 'home',
+        detail: '',
+        evidence: [{ sourceId: 'c', quote: 'אני עובד מהבית' }],
+      },
+    ];
+    expect(() => validateUnderstandingOutput(raw, i, shape)).toThrow(
+      'CORRECTION_NOT_IN_SUPPORTED_FACTS',
+    );
+    raw.facts.push({
+      id: 'home',
+      dimension: 'workplace',
+      value: 'עובד מהבית',
+      state: 'supported',
+      origin: 'explicit',
+      evidence: [{ sourceId: 'c', quote: 'אני עובד מהבית' }],
+    });
+    expect(
+      validateUnderstandingOutput(raw, i, shape).answerCorrections,
+    ).toHaveLength(1);
+    raw.answerCorrections[0].evidence = [
+      { sourceId: 'activity', quote: 'יועץ משכנתאות' },
+    ];
+    expect(() => validateUnderstandingOutput(raw, i, shape)).toThrow(
+      'CORRECTION_REQUIRES_CLARIFICATION',
+    );
+  });
+});

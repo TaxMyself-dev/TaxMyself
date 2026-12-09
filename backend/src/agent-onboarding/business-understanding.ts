@@ -18,6 +18,12 @@ export interface UnderstandingBinding {
   snapshotVersion: string;
 }
 export interface UnderstandingOutput {
+  answerCorrections?: {
+    field: string;
+    value: string;
+    detail: string;
+    evidence: Evidence[];
+  }[];
   status: 'ready' | 'clarification_needed' | 'unresolved';
   summary: string;
   facts: {
@@ -193,6 +199,34 @@ export function validateUnderstandingOutput(
     )
       throw new UnderstandingError('REPEATED_QUESTION', raw);
   }
+  const corrected = new Set<string>();
+  for (const correction of output.answerCorrections || []) {
+    if (corrected.has(correction.field))
+      throw new UnderstandingError('DUPLICATE_ANSWER_CORRECTION', raw);
+    corrected.add(correction.field);
+    evidence(correction.evidence);
+    if (
+      !correction.evidence.length ||
+      correction.evidence.some(
+        (e) =>
+          input.sources.find((s) => s.id === e.sourceId)?.kind !==
+          'clarification',
+      )
+    )
+      throw new UnderstandingError('CORRECTION_REQUIRES_CLARIFICATION', raw);
+    if (
+      !output.facts.some(
+        (f) =>
+          f.state === 'supported' &&
+          correction.evidence.every((e) =>
+            f.evidence.some(
+              (fe) => fe.sourceId === e.sourceId && fe.quote.includes(e.quote),
+            ),
+          ),
+      )
+    )
+      throw new UnderstandingError('CORRECTION_NOT_IN_SUPPORTED_FACTS', raw);
+  }
   return output;
 }
 /** Downstream experiment consumers receive only supported, undisputed facts. Not a classification approval. */
@@ -229,6 +263,8 @@ export function understandingTransportSchema(schema: Record<string, unknown>) {
         continue;
       clean[key] = transport(item);
     }
+    if (clean.properties?.answerCorrections)
+      clean.required = [...clean.required, 'answerCorrections'];
     if (clean.enum && !clean.type) clean.type = 'string';
     return clean;
   };
