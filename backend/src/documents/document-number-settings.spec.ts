@@ -12,6 +12,8 @@ describe('correcting a document starting number', () => {
   const getBusinessByNumber = jest.fn();
   const service: DocumentsService = Object.assign(Object.create(DocumentsService.prototype), {
     businessService: { getBusinessByNumber },
+    settingDocuments: { findOne },
+    documentsRepo: { exist },
     dataSource: {
       transaction: (run: Function) => run({
         getRepository: (entity: unknown) => entity === SettingDocuments
@@ -87,5 +89,21 @@ describe('correcting a document starting number', () => {
       { docType: DocumentType.TAX_INVOICE, initialIndex: 25 }, { docType, initialIndex: 23 },
     ])).rejects.toMatchObject({ status: 409 });
     expect(save).not.toHaveBeenCalled();
+  });
+
+  it('reports editability for a configured but unused series, and withholds it for a delegate', async () => {
+    const controller = new DocumentsController(service);
+    await expect(controller.getSettingDocByType(docType, '123', { user: { firebaseId: 'owner' } } as any))
+      .resolves.toMatchObject({ docIndex: 88, isInitial: false, canEditInitialIndex: true });
+    const delegated = await controller.getSettingDocByType(docType, '123', {
+      user: { firebaseId: 'owner', actorFirebaseId: 'agent' }, isDelegatedAccess: true,
+    } as any);
+    expect(delegated).not.toHaveProperty('canEditInitialIndex');
+  });
+
+  it('reports the next number without editability after issuance', async () => {
+    findOne.mockResolvedValue({ ...where, initialIndex: 88, currentIndex: 89 });
+    await expect(service.getCurrentIndexes('owner', docType, '123', true))
+      .resolves.toMatchObject({ docIndex: 89, canEditInitialIndex: false });
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { Observable, of, from, throwError } from 'rxjs';
-import { switchMap, catchError } from 'rxjs/operators';
+import { switchMap, catchError, map } from 'rxjs/operators';
 import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
 import { ICreateDataDoc, IDataDocFormat, IDocIndexes, ISettingDoc } from 'src/app/shared/interface';
@@ -49,9 +49,15 @@ export class DocCreateService {
   }
   
 
-  setInitialDocDetails(docType: string, initialIndex: number, issuerBusinessNumber: string): Observable<any> {
+  setInitialDocDetails(docType: string, initialIndex: number, issuerBusinessNumber: string): Observable<ISettingDoc> {
     const url = `${environment.apiUrl}documents/setting-initial-index/${docType}`;
-    return this.http.post<any>(url, { initialIndex, issuerBusinessNumber });
+    return this.http.post<ISettingDoc>(url, { initialIndex, issuerBusinessNumber });
+  }
+
+  updateInitialDocNumber(docType: string, initialIndex: number, issuerBusinessNumber: string): Observable<number> {
+    return this.http.patch<{ initialIndex: number }[]>(`${environment.apiUrl}documents/initial-number-settings`, {
+      issuerBusinessNumber, changes: [{ docType, initialIndex }],
+    }).pipe(map(([updated]) => updated.initialIndex));
   }
 
   getClients(_legacyBusinessNumber?: string): Observable<IClient[]> {

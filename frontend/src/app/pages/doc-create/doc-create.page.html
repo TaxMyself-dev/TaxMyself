@@ -46,27 +46,24 @@
     </div>
   </p-dialog>
 
-  @if (isInitial) {
   <p-dialog header="הגדרת מספור" [(visible)]="showInitialIndexDialog" [modal]="true" [rtl]="true"
-    [style]="{ width: '400px' }">
-    <div class="p-fluid">
-      <p>
-        היי..<br />
-        זוהי הפעם הראשונה שאתה מפיק במערכת <strong>{{ HebrewNameFileSelected }}</strong>.<br />
-        אנא בחר את המספור בו תרצה להתחיל:
-      </p>
+    [closable]="!savingInitialIndex()" [closeOnEscape]="!savingInitialIndex()"
+    [style]="{ width: 'min(400px, 95vw)' }">
+    <fieldset class="numbering-dialog-fields" [disabled]="savingInitialIndex()">
+      <p>בחר את המספר שממנו יתחיל המספור של <strong>{{ HebrewNameFileSelected }}</strong>.</p>
       <div class="p-field">
-        <label for="index">מספר התחלה</label>
-        <app-input-text [controlName]="'initialIndex'" labelText="" [placeholder]="''" [parentForm]="initialIndexForm"
+        <app-input-text [controlName]="'initialIndex'" labelText="מספר התחלה" [parentForm]="initialIndexForm"
+          type="number" [min]="1" [max]="maximumInitialIndex" [step]="1"
           [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-text>
       </div>
-      <div style="margin-top: 1rem; display: flex; justify-content: flex-end;">
-        <app-p-button [buttonText]=" 'אישור'" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK"
+      @if (numberingError) { <p role="alert">{{ numberingError }}</p> }
+      <div class="numbering-dialog-actions">
+        <app-p-button buttonText="אישור" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK"
+          [isLoading]="savingInitialIndex()" [disabled]="initialIndexForm.invalid || savingInitialIndex()"
           (onButtonClicked)="onClickInitialIndex()"></app-p-button>
       </div>
-    </div>
+    </fieldset>
   </p-dialog>
-  }
   <!-- Document type selection -->
   <div class="wrapper-sections">
     <!-- <div class="section wrapper-sections"> -->
@@ -100,6 +97,16 @@
     <!-- </p-card> -->
 
     <div class="section">
+      @if (documentHeadingNumber; as docNumber) {
+        <div class="document-number-heading" dir="rtl">
+          <h2 class="title">{{ getHebrewNameDoc(fileSelected()) }} <bdi dir="ltr">{{ docNumber | number:'1.0-0' }}</bdi></h2>
+          @if (docIndexes.canEditInitialIndex) {
+            <app-p-button buttonText="עדכון המספור" [variant]="'text'" [severity]="'info'"
+              [buttonSize]="buttonSize.AUTO" [disabled]="documentRequestBusy()"
+              (onButtonClicked)="openInitialIndexEditor()" />
+          }
+        </div>
+      }
       <div class="create-doc-header">
         <div class="icon-title">
           <span class="title">פרטי המסמך</span>

@@ -134,8 +134,9 @@ export class DocumentsController {
           throw new BadRequestException('issuerBusinessNumber is required');
         }
       }
-      const { docIndex, generalIndex, isInitial } = await this.documentsService.getCurrentIndexes(userId, typeDoc, issuerBusinessNumber);
-      return { docIndex, generalIndex, isInitial };
+      return await this.documentsService.getCurrentIndexes(
+        userId, typeDoc, issuerBusinessNumber, this.isNumberingOwner(request),
+      );
     } catch (error) {
       throw error;
     }
@@ -160,13 +161,17 @@ export class DocumentsController {
     );
   }
 
-  private numberingOwner(request: AuthenticatedRequest): string {
+  private isNumberingOwner(request: AuthenticatedRequest): boolean {
     const user = request.user;
-    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation ||
-        (user.actorFirebaseId && user.actorFirebaseId !== user.firebaseId)) {
+    return !!user?.firebaseId && !request.isDelegatedAccess && !request.isAdminImpersonation &&
+      (!user.actorFirebaseId || user.actorFirebaseId === user.firebaseId);
+  }
+
+  private numberingOwner(request: AuthenticatedRequest): string {
+    if (!this.isNumberingOwner(request)) {
       throw new ForbiddenException('Only the business owner can manage document numbering');
     }
-    return user.firebaseId;
+    return request.user.firebaseId;
   }
 
   @Post('setting-initial-index/:typeDoc')

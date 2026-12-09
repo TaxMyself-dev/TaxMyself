@@ -574,7 +574,8 @@ export class DocumentsService {
     userId: string,
     docType: DocumentType,
     issuerBusinessNumber: string,
-  ): Promise<{ docIndex: number; generalIndex: number; isInitial: boolean }> {
+    includeInitialEditability = false,
+  ): Promise<{ docIndex: number; generalIndex: number; isInitial: boolean; canEditInitialIndex?: boolean }> {
     if (docType !== DocumentType.GENERAL) {
       if (!issuerBusinessNumber || !issuerBusinessNumber.trim()) {
         throw new BadRequestException('issuerBusinessNumber is required');
@@ -589,11 +590,14 @@ export class DocumentsService {
     const generalIndex = generalSetting?.currentIndex ?? 1000001;  // 1000001 means is the first doc
     const isInitial = !docSetting || docIndex === 0 || docIndex == null;
 
-    return {
-      docIndex,
-      generalIndex,
-      isInitial,
-    };
+    if (!includeInitialEditability || !configurableNumberTypes.includes(docType)) {
+      return { docIndex, generalIndex, isInitial };
+    }
+    const business = await this.businessService.getBusinessByNumber(issuerBusinessNumber, userId);
+    const canEditInitialIndex = !!business &&
+      (!isExemptBusinessType(business.businessType) || exemptNumberTypes.includes(docType)) &&
+      await this.canSetInitialNumber(issuerBusinessNumber, docType, docSetting, this.documentsRepo);
+    return { docIndex, generalIndex, isInitial, canEditInitialIndex };
   }
 
 

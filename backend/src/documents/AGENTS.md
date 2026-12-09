@@ -262,3 +262,8 @@ types in one transaction, acquiring the general and type locks in issuance order
 Delegated and impersonated requests are denied. A consumed counter or any
 non-draft document of the same business and type blocks correction, including
 pending allocation. General and journal counters are excluded. No schema change.
+
+The existing `GET /documents/get-setting-doc-by-type/:typeDoc` response includes
+`canEditInitialIndex` for supported types in direct-owner sessions when requested
+by the controller. This is advisory; the save transaction rechecks the counter
+under the issuance lock.
