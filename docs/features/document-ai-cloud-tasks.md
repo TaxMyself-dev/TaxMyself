@@ -309,7 +309,9 @@ gcloud iam service-accounts describe "$REPAIR_SA" --project="$PROJECT" --format=
 gcloud scheduler jobs create http document-ai-repair --project="$PROJECT" --location="$REGION" \
   --schedule='* * * * *' --time-zone=Asia/Jerusalem --http-method=POST \
   --uri="$RUN_URL/internal/document-ai/repair" --oidc-service-account-email="$REPAIR_SA" \
-  --oidc-token-audience="$RUN_URL" --attempt-deadline=270s --max-retry-attempts=0
+  --oidc-token-audience="$RUN_URL" --attempt-deadline=270s \
+  --max-retry-attempts=3 --max-retry-duration=45s \
+  --min-backoff=5s --max-backoff=20s --max-doublings=2
 gcloud scheduler jobs pause document-ai-repair --project="$PROJECT" --location="$REGION"
 gcloud scheduler jobs create http document-ai-maintenance --project="$PROJECT" --location="$REGION" \
   --schedule='* * * * *' --time-zone=Asia/Jerusalem --http-method=POST \

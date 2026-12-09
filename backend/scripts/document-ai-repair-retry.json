@@ -1,0 +1,7 @@
+{
+  "retryCount": 3,
+  "maxRetryDuration": "45s",
+  "minBackoffDuration": "5s",
+  "maxBackoffDuration": "20s",
+  "maxDoublings": 2
+}
