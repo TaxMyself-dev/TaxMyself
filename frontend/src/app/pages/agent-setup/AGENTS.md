@@ -23,3 +23,7 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+The shared main-navigation menu also uses onboardingContext for its AI item,
+so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
+restriction does not change direct chat/API entitlement.
