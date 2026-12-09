@@ -9,6 +9,9 @@ export class AiChatService {
   private readonly opened = signal(false);
   private readonly maximized = signal(false);
   readonly mounted = signal(false);
+  readonly requestedConversation = signal<{id:string;version:number}|null>(null);
+  openConversation(id:string):void {this.requestedConversation.set({id,version:Date.now()});this.open();}
+  finish():void {this.close();this.mounted.set(false);this.maximized.set(false);this.requestedConversation.set(null);}
   readonly width = signal(421);
   readonly resizing = signal(false);
   readonly minWidth = 320;
@@ -21,6 +24,7 @@ export class AiChatService {
       const owner = this.owner();
       if (owner !== this.identity) {
         this.identity = owner;
+        this.requestedConversation.set(null);
         this.opened.set(false);
         this.maximized.set(false);
         this.mounted.set(false);

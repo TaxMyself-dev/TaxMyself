@@ -33,7 +33,7 @@ describe('classification checkbox handler',()=>{
   it('starts unchecked for new cards and submits a changed selection on approval',()=>{
     const page:any=Object.create(DevAgentPage.prototype);
     const send=jasmine.createSpy('addToolApprovalResponse');
-    Object.assign(page,{classificationModes:signal({}),context:signal(null),setupError:signal(null),chat:()=>({addToolApprovalResponse:send})});
+    Object.assign(page,{ending:signal(false),classificationModes:signal({}),context:signal(null),setupError:signal(null),chat:()=>({addToolApprovalResponse:send})});
     const card:any={modeChoice:true,isSingleUpdate:false};
     expect(page.classificationSingle('id',card)).toBeFalse();
     page.answerApproval('id',true,card);
@@ -53,7 +53,7 @@ describe('stale card action guard and fresh request',()=>{
     const page:any=Object.create(DevAgentPage.prototype);
     const send=jasmine.createSpy('addToolApprovalResponse');
     const chat:any={status:'ready',messages:[{id:'old',role:'assistant',parts:[{type:'tool-classifyTransaction',state:'approval-requested',approval:{id:'a'}}]},{id:'new',role:'assistant',parts:[{type:'text',text:'שני שמות'}]}],addToolApprovalResponse:send};
-    Object.assign(page,{context:signal(null),setupError:signal(null),chat:()=>chat});
+    Object.assign(page,{ending:signal(false),context:signal(null),setupError:signal(null),chat:()=>chat});
     page.answerApproval('a',true,null,'old');
     expect(send).not.toHaveBeenCalled();
     expect(page.setupError()).toContain('כבר אינו פעיל');

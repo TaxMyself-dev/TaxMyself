@@ -63,7 +63,7 @@
   @if (showTopNav() && aiChat.owner()) {
     @for (owner of [aiChat.owner()]; track owner) {
       @defer (when aiChat.mounted()) {
-        <app-ai-chat class="workspace-chat" [hidden]="!aiChat.isOpen()" />
+        @if (aiChat.mounted()) { <app-ai-chat class="workspace-chat" [hidden]="!aiChat.isOpen()" /> }
       }
     }
   }

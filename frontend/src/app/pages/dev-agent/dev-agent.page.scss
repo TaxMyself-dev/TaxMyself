@@ -377,3 +377,5 @@ pre {
 }
 .assistant-suggestions app-p-button { max-width: 100%; }
 :host ::ng-deep .assistant-suggestions .p-button { min-width: 0; max-width: 100%; white-space: normal; }
+
+.dev-agent{position:relative}.conversation-heading{padding:8px 16px;min-width:0;direction:rtl}.panel-heading{position:absolute;top:16px;left:16px;right:115px;padding:0;z-index:1}.panel-heading:has(fieldset){background:white}.conversation-heading app-conversation-name{width:100%}

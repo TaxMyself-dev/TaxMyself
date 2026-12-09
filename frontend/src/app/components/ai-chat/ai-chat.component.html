@@ -10,12 +10,13 @@
     </div>
   }
   <div class="panel-commands">
+    <app-p-button class="minimize-chat" buttonText="מזעור השיחה" icon="pi pi-minus" [iconOnly]="true" [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO" variant="text" [disabled]="closing()" (onButtonClicked)="minimize()" />
     <img [src]="state.expanded() ? 'assets/ai-chat/collapse-close.svg' : 'assets/ai-chat/expand-close.svg'" alt="" />
     <app-p-button class="resize-chat" [buttonText]="state.expanded() ? 'הקטנת הצ׳אט' : 'הרחבת הצ׳אט'"
       [iconOnly]="true" [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO"
       variant="text" (onButtonClicked)="state.toggleSize()" />
-    <app-p-button class="close-chat" buttonText="סגירת הצ׳אט" [iconOnly]="true"
+    <app-p-button class="close-chat" buttonText="סיום וסגירת השיחה" [disabled]="closing()" [iconOnly]="true"
       [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO" variant="text" (onButtonClicked)="close()" />
   </div>
-  <app-dev-agent [assistantPanel]="true" [assistantExpanded]="state.expanded()" />
+  <app-dev-agent [assistantPanel]="true" [assistantExpanded]="state.expanded()" [requestedConversation]="state.requestedConversation()" (exitPanel)="state.finish()" />
 </section>

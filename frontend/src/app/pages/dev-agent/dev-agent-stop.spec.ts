@@ -5,7 +5,7 @@ describe('STOP then immediate send', () => {
  beforeEach(()=>{
  chat={id:'conversation',status:'streaming',stop:jasmine.createSpy().and.callFake(async()=>{chat.status='ready';}),sendMessage:jasmine.createSpy().and.resolveTo()};
  page=Object.create(DevAgentPage.prototype);
- Object.assign(page,{chat:signal(chat),context:signal({agentUserId:'owner',clientId:'client'}),draft:'continue',apiUrl:'http://localhost:3000/',auth:{token:async()=>'token',clientId:()=>'client'},setupError:signal(null),scrollDown:()=>{}});
+ Object.assign(page,{ending:signal(false),conversationStore:{deleting:signal(new Set())},chat:signal(chat),context:signal({agentUserId:'owner',clientId:'client'}),draft:'continue',apiUrl:'http://localhost:3000/',auth:{token:async()=>'token',clientId:()=>'client'},setupError:signal(null),scrollDown:()=>{}});
  request=spyOn(window,'fetch').and.callFake(()=>new Promise<Response>(resolve=>{finish=resolve;}));
  });
  async function started(){await Promise.resolve();await Promise.resolve();await Promise.resolve();await Promise.resolve();}

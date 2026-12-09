@@ -12,7 +12,11 @@
     "src/app/components/topNav/topNav.component.spec.ts",
     "src/app/pages/dev-agent/dev-agent-startup.spec.ts",
     "src/app/pages/ai/ai-menu.spec.ts",
-    "src/app/components/button/button.component.spec.ts"
+    "src/app/components/button/button.component.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-stop.spec.ts",
+    "src/app/components/ai-chat/conversation-history.spec.ts",
+    "src/app/pages/dev-agent/agent-voice.spec.ts",
+    "src/app/pages/dev-agent/classification-card.spec.ts"
   ],
   "files": [
     "src/test.ts",

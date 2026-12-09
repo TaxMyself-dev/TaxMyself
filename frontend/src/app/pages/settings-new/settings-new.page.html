@@ -176,7 +176,7 @@
 
       @if (agentAccess.canAccessAi()) {
       <section class="panel agent-panel" data-settings-section="agent" id="new-agent" aria-label="הסוכן שלי">
-        @if (agentActivated()) { <app-my-agent /> }
+        @if (agentActivated()) { <app-my-agent /><app-conversation-history /> }
         @else {
           <h2>הסוכן שלי</h2>
           <p class="empty-state">סיווג התנועות שלך והודעות מהסוכן יופיעו כאן בעת מעבר לאזור זה.</p>

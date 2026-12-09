@@ -15,10 +15,13 @@ right panel (421px by default) that pushes the routed page into the remaining
 width. Drag the grip on the left boundary to resize it; Left/Right arrows resize
 from the keyboard, Shift increases the step, Home/End select the limits, and a
 double click resets the width. The selected width survives close/reopen and
-full-screen toggling. The arrow switches to full content width below navigation;
-X or Escape closes the panel. Resize and close/reopen retain the same live chat
-and typed draft, without adding a chat query parameter to the underlying page.
-Closing cancels microphone capture. Losing eligibility or changing owner destroys
+full-screen toggling. The arrow switches to full content width below navigation.
+The minus button (or Escape outside the name editor) minimizes it, preserving
+the conversation, draft and running answer. X confirms server cancellation and
+ends the mounted session; reopening starts a new conversation. A failed stop
+keeps the chat and draft available to retry. Neither action deletes history or
+adds a chat query parameter to the underlying page. Both cancel microphone capture.
+Losing eligibility or changing owner destroys
 the panel and its session. Normal mode keeps both panes in the layout, with a
 320px minimum for each pane. The maximum chat width leaves 320px for the page;
 when the viewport cannot fit both minimums, the workspace scrolls horizontally.
@@ -33,6 +36,36 @@ Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
 [Keep-In-Tax](https://www.figma.com/design/E6ehoDZ8fwDpKd1eSbbGB6/Keep-In-Tax?node-id=3174-82887).
 Original assistant, trigger, send, microphone and command SVGs are stored in
 frontend/src/assets/ai-chat; runtime code uses no expiring Figma URLs.
+
+## Conversation names and history
+
+The shared chat header displays the saved name, falling back to the first user
+message, and offers manual renaming (1–120 trimmed characters). The same editor
+is used in Settings > My agent > Conversation history. Failed saves retain the
+entered draft. Existing unnamed history is never sent to AI just for viewing.
+
+History uses the existing owner-only agent session and list/change/delete
+functions, showing the latest 200 conversations supported by that list API.
+Opening an entry uses the panel where already eligible, otherwise the existing
+chat route; onboarding entries retain their dedicated onboarding route.
+Deleting requires an explicit inline confirmation, stops the answer first, then
+deletes the conversation and its messages. Agent memories remain. An active
+deleted panel session is discarded; the ordinary chat starts a fresh session.
+Changing owner or entering represented-client mode clears the settings history.
+
+New ordinary conversations request a title after a successful substantive answer.
+The server checks for a saved name before reading messages or calling the model;
+greetings do not call AI. Generation uses the existing configured AGENT_MODEL,
+at most 96 output tokens, zero SDK retries, and the existing title usage recorder.
+A failed/empty generation saves a readable first-message fallback. A conditional
+write preserves manual names, including edits made during generation. Concurrent
+requests are deduplicated in the current agent process. This is not a distributed
+exactly-once transaction across replicas; no schema/locking mechanism was added.
+The UI does not retry title generation on reopened historical conversations.
+Manual names and history operations do not invoke AI. Browser closure before
+the first answer finishes can leave the conversation using its readable fallback.
+
+See [conversation lifecycle verification](../tasks/active/ai-chat-history.md).
 
 ## Authorization
 

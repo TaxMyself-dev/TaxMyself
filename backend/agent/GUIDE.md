@@ -342,3 +342,16 @@ Customers are owner-wide, independent of issuing business. listClients returns b
 
 ### Customer contact updates
 updateClient is an intentional KeepInTax extension in the documents namespace, registered alongside createClient. Approval is required; changed fields and expected prior values are bound to the original tool call. The owner-scoped Nest action checks permissions, locks the contact, verifies expected values and commits the partial update with its durable replay receipt. Tool descriptions guide permanent-vs-document-only intent without a conversation state machine.
+
+## Conversation title extension
+
+The user-approved title-once extension is in
+src/agent/chat/conversations/agent-chat-title.server.ts. It preflights the saved
+name, skips greeting-only input without a model call, deduplicates simultaneous
+requests in-process, and uses a null-name conditional update so manual edits win.
+The existing AGENT_MODEL and title usage accounting remain authoritative;
+generation is bounded to 96 output tokens with zero SDK retries. Failed or empty
+generation saves a readable fallback instead of repeatedly paying for retries.
+No schema, authorization, tools or accounting behavior changes. The frontend
+requests titles only for new successful ordinary chats; historical entries and
+onboarding do not trigger naming. See ../../docs/features/ai-module.md.

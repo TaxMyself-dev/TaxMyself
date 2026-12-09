@@ -55,7 +55,7 @@ describe('AI chat panel',()=>{
     expect(state.isOpen()).toBeTrue();expect(state.mounted()).toBeTrue();expect(navigate).not.toHaveBeenCalled();
     owner.set(null);f.detectChanges();expect(f.nativeElement.querySelector('.ai-chat-trigger')).toBeNull();expect(state.isOpen()).toBeFalse();
   });
-  it('retains the same chat, messages and draft across resize and close/reopen',async()=>{
+  it('retains the same chat, messages and draft across resize and minimize/reopen',async()=>{
     const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();
     state.open();f.detectChanges();await f.whenStable();f.detectChanges();
     const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
@@ -63,10 +63,26 @@ describe('AI chat panel',()=>{
     page.draft='טיוטה שלא נשלחה';(chat!.messages as any[]).push({id:'m',role:'user',parts:[{type:'text',text:'שלום'}]});
     f.detectChanges();f.nativeElement.querySelector('.resize-chat button').click();f.detectChanges();
     expect(state.expanded()).toBeTrue();expect(panel.chat).toBe(page);expect(page.chat()).toBe(chat);
-    f.nativeElement.querySelector('.close-chat button').click();f.detectChanges();
+    f.nativeElement.querySelector('.minimize-chat button').click();f.detectChanges();
     expect(state.isOpen()).toBeFalse();expect(f.nativeElement.querySelector('app-ai-chat').hidden).toBeTrue();
     state.open();f.detectChanges();expect(panel.chat).toBe(page);expect(page.draft).toBe('טיוטה שלא נשלחה');expect(page.chat()!.messages.length).toBe(1);
     f.nativeElement.querySelector('.resize-chat button').click();f.detectChanges();expect(state.expanded()).toBeFalse();
+  });
+  it('X waits for server cancellation, destroys the session and opens a fresh component',async()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();await f.whenStable();
+    const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    panel.chat!.draft='old';let finish!:(value:boolean)=>void;
+    spyOn(panel.chat!,'endConversation').and.returnValue(new Promise(resolve=>finish=resolve));
+    const closing=panel.close();f.detectChanges();expect(state.isOpen()).toBeTrue();expect(panel.closing()).toBeTrue();
+    finish(true);await closing;f.detectChanges();expect(state.mounted()).toBeFalse();expect(f.nativeElement.querySelector('app-ai-chat')).toBeNull();
+    state.open();f.detectChanges();const next=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    expect(next).not.toBe(panel);expect(next.chat!.draft).toBe('');
+  });
+  it('keeps the conversation visible when ending fails',async()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
+    const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    panel.chat!.draft='retain';spyOn(panel.chat!,'endConversation').and.resolveTo(false);
+    await panel.close();expect(state.isOpen()).toBeTrue();expect(panel.chat!.draft).toBe('retain');
   });
   it('destroys the previous identity chat on logout, revocation or account switch',()=>{
     const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
@@ -138,9 +154,36 @@ describe('AI chat panel',()=>{
     expect(getComputedStyle(content).display).not.toBe('none');expect(getComputedStyle(panel).position).toBe('static');
     expect(content.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().left+1);
   });
+  it('keeps the editable name and all three commands usable at minimum, default and expanded widths',async()=>{
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();await f.whenStable();
+    const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    panel.chat!.conversationName.set('בדיקת הוצאות שנתיות ושיחה עם שם ארוך');panel.chat!.chat()!.messages.push({id:'u',role:'user',parts:[{type:'text',text:'הוצאות'}]});
+    for(const width of [320,421,880]){
+      state.setWidth(width,1200);f.detectChanges();
+      const commands=f.nativeElement.querySelector('.panel-commands').getBoundingClientRect(),title=f.nativeElement.querySelector('.conversation-heading').getBoundingClientRect();
+      expect(title.width).toBeGreaterThan(0);expect(title.right).toBeLessThanOrEqual(commands.left);expect(f.nativeElement.querySelectorAll('.panel-commands button').length).toBe(3);
+      const name=f.nativeElement.querySelector('app-conversation-name');name.querySelector('button').click();f.detectChanges();
+      expect(name.scrollWidth).toBeLessThanOrEqual(Math.ceil(name.getBoundingClientRect().width)+1);
+      name.querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));f.detectChanges();
+      // Escape from the editor cancels editing without minimizing the panel.
+      expect(state.isOpen()).toBeTrue();
+    }
+    state.toggleSize();f.detectChanges();expect(f.nativeElement.querySelector('.conversation-heading').getBoundingClientRect().width).toBeGreaterThan(800);
+  });
+  it('captures panel headers in the same browser session when the visual recorder is attached',async()=>{
+    if(!(window as any).__recordConversationVisuals)return;
+    const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();await f.whenStable();
+    const panel=f.debugElement.query(By.directive(AiChatComponent)).componentInstance as AiChatComponent;
+    panel.chat!.conversationName.set('הוצאות דלק שנתיות');panel.chat!.chat()!.messages.push({id:'u',role:'user',parts:[{type:'text',text:'כמה הוצאתי על דלק השנה?'}]});
+    for(const width of [320,421,880]){
+      state.setWidth(width,1200);f.detectChanges();
+      (window as any).__conversationShot='panel-'+width;
+      await new Promise<void>((resolve,reject)=>{const started=Date.now();const timer=setInterval(()=>{if(!(window as any).__conversationShot){clearInterval(timer);resolve();}else if(Date.now()-started>5000){clearInterval(timer);reject(Error('Visual recorder timed out'));}},50);});
+    }
+  },20000);
   it('does not write panel conversation IDs into the current page URL',()=>{
     const p:any=Object.create(DevAgentPage.prototype),navigate=jasmine.createSpy();
-    Object.assign(p,{assistantPanel:true,onboardingBusiness:null,apiUrl:'http://127.0.0.1:3000/',locale:signal('he'),loadGeneration:0,chat:signal(null),loading:signal(null),router:{navigate},auth:{token:async()=>null,clientId:()=>null},scrollDown:()=>{}});
+    Object.assign(p,{conversationName:signal(null),metadataGeneration:0,context:signal(null),ending:signal(false),conversationStore:{deleting:signal(new Set())},assistantPanel:true,onboardingBusiness:null,apiUrl:'http://127.0.0.1:3000/',locale:signal('he'),loadGeneration:0,chat:signal(null),loading:signal(null),router:{navigate},auth:{token:async()=>null,clientId:()=>null},scrollDown:()=>{}});
     p.startChat({agentUserId:'admin',clientId:null},crypto.randomUUID(),[]);expect(navigate).not.toHaveBeenCalled();
   });
 });

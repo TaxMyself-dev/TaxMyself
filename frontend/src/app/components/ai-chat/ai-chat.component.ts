@@ -1,4 +1,4 @@
-import { Component, effect, ElementRef, HostListener, inject, ViewChild } from '@angular/core';
+import { Component, effect, ElementRef, HostListener, inject, signal, ViewChild } from '@angular/core';
 import { ButtonComponent } from '../button/button.component';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
 import { DevAgentPage } from '../../pages/dev-agent/dev-agent.page';
@@ -15,6 +15,7 @@ export class AiChatComponent {
   readonly sizes = ButtonSize;
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   @ViewChild(DevAgentPage) chat?: DevAgentPage;
+  readonly closing = signal(false);
   private dragPointer: number | null = null;
   constructor() {
     effect(() => {
@@ -62,12 +63,17 @@ export class AiChatComponent {
     this.state.setWidth(values[event.key], available);
   }
   resetWidth(): void { this.state.setWidth(421, this.workspace()?.clientWidth || window.innerWidth); }
-  close(): void {
+  minimize(): void {
     this.chat?.voice.cancel();
     this.state.close();
     document.querySelector<HTMLButtonElement>('.ai-chat-trigger button')?.focus();
   }
+  async close(): Promise<void> {
+    if(this.closing())return;this.closing.set(true);
+    try {if(this.chat && !(await this.chat.endConversation()))return;this.state.finish();document.querySelector<HTMLButtonElement>('.ai-chat-trigger button')?.focus();}
+    finally{this.closing.set(false);}
+  }
   @HostListener('keydown.escape', ['$event']) escape(event: KeyboardEvent): void {
-    event.stopPropagation(); this.close();
+    event.stopPropagation(); this.minimize();
   }
 }
