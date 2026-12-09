@@ -1,8 +1,9 @@
+import { EmailProcessingWake } from './email-processing-wake';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { writeEmailWorkAudit } from './email-work-audit';
 import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryRunner, Repository } from 'typeorm';
@@ -16,6 +17,10 @@ import { EmailIntakeStore, EmailWork } from './email-intake.store';
 @Injectable()
 export class EmailProcessingWorker {
   private running = false;
+  private stopping = false;
+  private readonly handoffs = new Set<Promise<void>>();
+  private readonly busySlots = new Set<number>();
+  private readonly slotWaiters: Array<() => void> = [];
   private readonly exclusiveSlots = new Map<number, QueryRunner>();
   private readonly logger = new Logger(EmailProcessingWorker.name);
   constructor(
@@ -23,58 +28,100 @@ export class EmailProcessingWorker {
     readonly documents: DocumentsService,
     readonly drive: GoogleDriveService,
     @InjectRepository(Business) readonly businesses: Repository<Business>,
+    @Optional() readonly processingWake?: EmailProcessingWake,
   ) {}
   enabled() {
     return this.store.enabled();
   }
   @Cron('*/5 * * * * *', { name: 'durableGmailProcessing' })
   async tick() {
-    if (!this.enabled() || this.running || !hasEmailMemoryHeadroom()) return;
+    if (
+      !this.enabled() ||
+      this.stopping ||
+      this.running ||
+      !hasEmailMemoryHeadroom()
+    )
+      return;
     this.running = true;
     const exclusive = process.env.EMAIL_DEV_EXCLUSIVE_SCANNER === 'true';
     try {
-      if (exclusive && (process.env.NODE_ENV === 'production' || process.env.COMPOSIO_ENVIRONMENT !== 'dev' || process.env.DISABLE_SYNCHRONIZE !== 'true'))
-        throw new Error('Exclusive email processing requires explicit safe DEV settings');
+      if (
+        exclusive &&
+        (process.env.NODE_ENV === 'production' ||
+          process.env.COMPOSIO_ENVIRONMENT !== 'dev' ||
+          process.env.DISABLE_SYNCHRONIZE !== 'true')
+      )
+        throw new Error(
+          'Exclusive email processing requires explicit safe DEV settings',
+        );
       const due = await this.store.dueWork();
-      const grouped = new Map<string, EmailWork[]>();
-      for (const work of due) {
-        const key = work.firebase_id + '\0' + work.business_number;
-        if (!grouped.has(key)) grouped.set(key, []);
-        grouped.get(key).push(work);
-      }
-      const queue = [...grouped.values()];
+      const queue = [...due];
+      const serialBusinesses = new Set<string>();
       await Promise.all(
         [0, 1].map(async (slot) => {
+          // Reserve the same local/global slots for cron and immediate handoff.
+          if (this.busySlots.has(slot)) return;
+          this.busySlots.add(slot);
           const reused = this.exclusiveSlots.has(slot);
-          const runner = this.exclusiveSlots.get(slot) || this.store.db.createQueryRunner();
+          const runner =
+            this.exclusiveSlots.get(slot) || this.store.db.createQueryRunner();
           let held = false;
           try {
             if (!reused) await runner.connect();
             if (exclusive && !reused) {
               const [identity] = await runner.query('SELECT DATABASE() AS db');
-              if (identity.db !== 'keepintax-dev') throw new Error('Exclusive email processing requires keepintax-dev');
+              if (identity.db !== 'keepintax-dev')
+                throw new Error(
+                  'Exclusive email processing requires keepintax-dev',
+                );
             }
-            held = reused ? Number((await runner.query('SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned', ['gmail-durable-slot:' + slot]))[0]?.owned) === 1 :
-              Number(
-                (
-                  await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
-                    'gmail-durable-slot:' + slot,
-                  ])
-                )[0]?.acquired,
-              ) === 1;
+            held = reused
+              ? Number(
+                  (
+                    await runner.query(
+                      'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
+                      ['gmail-durable-slot:' + slot],
+                    )
+                  )[0]?.owned,
+                ) === 1
+              : Number(
+                  (
+                    await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
+                      'gmail-durable-slot:' + slot,
+                    ])
+                  )[0]?.acquired,
+                ) === 1;
             if (!held) return;
             if (exclusive && !reused) {
               this.exclusiveSlots.set(slot, runner);
-              await this.audit({event:'email.work.dev_exclusive_acquired',slot,at:new Date().toISOString(),...this.runtime()});
+              await this.audit({
+                event: 'email.work.dev_exclusive_acquired',
+                slot,
+                at: new Date().toISOString(),
+                ...this.runtime(),
+              });
             }
             const deadline = Date.now() + 15000;
             while (queue.length && Date.now() < deadline) {
-              const group = queue.shift();
-              for (const work of group) {
-                if (Date.now() >= deadline || !hasEmailMemoryHeadroom()) break;
+              const index = queue.findIndex(
+                (work) =>
+                  this.isPreparation(work) ||
+                  !serialBusinesses.has(
+                    work.firebase_id + '\0' + work.business_number,
+                  ),
+              );
+              if (index < 0 || !hasEmailMemoryHeadroom()) break;
+              const [work] = queue.splice(index, 1);
+              const businessKey =
+                work.firebase_id + '\0' + work.business_number;
+              const serial = !this.isPreparation(work);
+              if (serial) serialBusinesses.add(businessKey);
+              try {
                 await this.runOne(work).catch((error) =>
                   this.recordFailure(work, undefined, 'worker_cleanup', error),
                 );
+              } finally {
+                if (serial) serialBusinesses.delete(businessKey);
               }
             }
           } finally {
@@ -86,7 +133,13 @@ export class EmailProcessingWorker {
             } finally {
               if (!exclusive || !held) {
                 this.exclusiveSlots.delete(slot);
-                await runner.release().catch(error=>{throw new EmailWorkStageError('release_worker_connection',error)});
+                try {
+                  await runner.release();
+                } finally {
+                  this.releaseSlot(slot);
+                }
+              } else {
+                this.releaseSlot(slot);
               }
             }
           }
@@ -96,13 +149,104 @@ export class EmailProcessingWorker {
       this.running = false;
     }
   }
+  private isPreparation(work: EmailWork) {
+    return ['MOVE_PENDING', 'READY', 'AI_PREPARED'].includes(
+      work.email_work_state,
+    );
+  }
+  private releaseSlot(slot: number) {
+    this.busySlots.delete(slot);
+    this.slotWaiters.shift()?.();
+  }
+  handoff(id: number, owner: string): Promise<void> {
+    const operation = this.immediateHandoff(id, owner);
+    this.handoffs.add(operation);
+    return operation.finally(() => this.handoffs.delete(operation));
+  }
+  private async immediateHandoff(id: number, owner: string) {
+    if (!this.enabled() || this.stopping || !hasEmailMemoryHeadroom()) return;
+    const exclusive = process.env.EMAIL_DEV_EXCLUSIVE_SCANNER === 'true';
+    if (
+      exclusive &&
+      (process.env.NODE_ENV === 'production' ||
+        process.env.COMPOSIO_ENVIRONMENT !== 'dev' ||
+        process.env.DISABLE_SYNCHRONIZE !== 'true')
+    )
+      throw new Error(
+        'Exclusive email processing requires explicit safe DEV settings',
+      );
+    while (this.busySlots.size >= 2 && !this.stopping)
+      await new Promise<void>((resolve) => this.slotWaiters.push(resolve));
+    if (this.stopping) return;
+    const slot = [0, 1].find((value) => !this.busySlots.has(value));
+    if (slot === undefined) return;
+    this.busySlots.add(slot);
+    const runner =
+      this.exclusiveSlots.get(slot) || this.store.db.createQueryRunner();
+    const reused = this.exclusiveSlots.has(slot);
+    let held = false;
+    try {
+      if (!reused) await runner.connect();
+      if (exclusive && !reused) {
+        const [identity] = await runner.query('SELECT DATABASE() AS db');
+        if (identity.db !== 'keepintax-dev')
+          throw new Error('Exclusive email processing requires keepintax-dev');
+      }
+      held = reused
+        ? Number(
+            (
+              await runner.query(
+                'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
+                ['gmail-durable-slot:' + slot],
+              )
+            )[0]?.owned,
+          ) === 1
+        : Number(
+            (
+              await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
+                'gmail-durable-slot:' + slot,
+              ])
+            )[0]?.acquired,
+          ) === 1;
+      if (!held || !hasEmailMemoryHeadroom()) return;
+      const rows = await this.store.dueWork(id, owner);
+      const work = rows.find(
+        (row) => row.id === id && row.firebase_id === owner,
+      );
+      if (work && this.isPreparation(work)) await this.runOne(work);
+    } finally {
+      try {
+        if (!reused && held)
+          await runner.query('SELECT RELEASE_LOCK(?)', [
+            'gmail-durable-slot:' + slot,
+          ]);
+      } finally {
+        try {
+          if (!reused) await runner.release();
+        } finally {
+          this.releaseSlot(slot);
+        }
+      }
+    }
+  }
   async onModuleDestroy() {
+    this.stopping = true;
+    this.processingWake?.unbind();
+    for (const resume of this.slotWaiters.splice(0)) resume();
+    await Promise.allSettled([...this.handoffs]);
     const slots = [...this.exclusiveSlots];
     this.exclusiveSlots.clear();
-    await Promise.all(slots.map(async ([slot, runner]) => {
-      try { await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-slot:' + slot]); }
-      finally { await runner.release(); }
-    }));
+    await Promise.all(
+      slots.map(async ([slot, runner]) => {
+        try {
+          await runner.query('SELECT RELEASE_LOCK(?)', [
+            'gmail-durable-slot:' + slot,
+          ]);
+        } finally {
+          await runner.release();
+        }
+      }),
+    );
   }
   private runtime() {
     return {
@@ -114,6 +258,7 @@ export class EmailProcessingWorker {
     };
   }
   async onModuleInit() {
+    this.processingWake?.bind((id, owner) => this.handoff(id, owner));
     const event = {
       event: 'email.work.runtime',
       at: new Date().toISOString(),
@@ -163,10 +308,16 @@ export class EmailProcessingWorker {
     const runner = this.store.db.createQueryRunner();
     let locked = false;
     let token: string;
+    const preparing = this.isPreparation(work);
     const lock =
-      'inbox-ocr:' +
+      (preparing ? 'email-prepare:' : 'inbox-ocr:') +
       createHash('sha256')
-        .update(work.firebase_id + '\0' + work.business_number)
+        .update(
+          work.firebase_id +
+            '\0' +
+            work.business_number +
+            (preparing ? '\0' + work.id : ''),
+        )
         .digest('hex')
         .slice(0, 48);
     let stage = 'connect_worker';

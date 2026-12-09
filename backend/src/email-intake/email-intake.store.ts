@@ -1,3 +1,4 @@
+import { EmailProcessingWake } from './email-processing-wake';
 import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
@@ -9,6 +10,7 @@ import {
   ConflictException,
   Injectable,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -82,7 +84,10 @@ export class EmailIntakeStore implements OnModuleInit {
       );
   }
 
-  constructor(readonly db: DataSource) {}
+  constructor(
+    readonly db: DataSource,
+    @Optional() readonly processingWake?: EmailProcessingWake,
+  ) {}
   enabled() {
     return true;
   }
@@ -316,6 +321,8 @@ export class EmailIntakeStore implements OnModuleInit {
         m,
       );
     });
+    if (importId && ['IMPORTED', 'DUPLICATE'].includes(state))
+      await this.processingWake?.notify(importId, run.firebase_id);
   }
   async beginLink(run:EmailRun,token:string,item:EmailItem){
     return this.transaction(async m=>{
@@ -380,21 +387,22 @@ export class EmailIntakeStore implements OnModuleInit {
     );
     return rows[0];
   }
-  async dueWork(): Promise<EmailWork[]> {
+  async dueWork(id?: number, owner?: string): Promise<EmailWork[]> {
     if (!this.enabled()) return [];
     const scope = emailWorkScope(this.workerScope);
     return this.query(
       "SELECT * FROM imported_documents WHERE source='GMAIL' AND email_work_state IN ('MOVE_PENDING','READY','AI_PREPARED','AI_IN_FLIGHT','RESULT_SAVED','ROUTING_PENDING','MOVE_PROCESSED','DELETE_PENDING','DELETE_RETRY') AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3)) " +
         scope.sql +
+        (id === undefined ? '' : ' AND id=? AND firebase_id=?') +
         ' ORDER BY id LIMIT 20',
-      scope.params,
+      [...scope.params, ...(id === undefined ? [] : [id, owner])],
     );
   }
   async claimWork(work: EmailWork) {
     const scope = emailWorkScope(this.workerScope);
     const token = randomUUID();
     const r = await this.query(
-      'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
+      'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
         scope.sql,
       [
         token,

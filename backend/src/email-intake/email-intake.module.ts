@@ -1,3 +1,4 @@
+import { EmailProcessingWake } from './email-processing-wake';
 import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { DocumentRetryService } from './document-retry.service';
 import { Module } from '@nestjs/common';
@@ -16,7 +17,19 @@ import { EmailRoutingService } from './email-routing.service';
     GoogleDriveModule,
     ProtectedPdfModule,
   ],
-  providers: [DocumentRetryService, EmailIntakeStore, EmailIntakeStorage, EmailRoutingService],
-  exports: [DocumentRetryService, EmailIntakeStore, EmailIntakeStorage, EmailRoutingService],
+  providers: [
+    EmailProcessingWake,
+    DocumentRetryService,
+    EmailIntakeStore,
+    EmailIntakeStorage,
+    EmailRoutingService,
+  ],
+  exports: [
+    EmailProcessingWake,
+    DocumentRetryService,
+    EmailIntakeStore,
+    EmailIntakeStorage,
+    EmailRoutingService,
+  ],
 })
 export class EmailIntakeModule {}
