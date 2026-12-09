@@ -338,3 +338,32 @@ keepintax-dev. Host/port/database/user/password equality with primary and docume
 development files was checked without exposing values; all match. No environment
 DB value was changed and no migration was run. Live phone testing remains blocked
 until development connectivity and the account callback setup are verified.
+
+## Intermittent development DB diagnosis — 2026-12-09
+
+- Bounded direct mysql2 sample: 1 ECONNRESET at 125ms, then 3 successful
+  connections/SELECTs (about 3.4–3.6 seconds each).
+- Raw TCP sample: 1 reset at 59ms before any MySQL greeting, then 3 valid
+  protocol-10 greetings. This reproduces a pre-authentication failure outside
+  Nest, SQL, support code and connection pooling; it does not identify which
+  network endpoint/intermediary sends the reset.
+- Server metadata: 28/280 connections, peak 89; max-connection/internal error
+  counters both zero. No evidence of capacity exhaustion. Global aborted counts
+  are cumulative and do not identify the origin of this incident.
+- All four support tables verified present in keepintax-dev. No schema changes.
+- Nest TypeORM already has 9 startup attempts with 3000ms retry delay (installed
+  package defaults). No blind SQL-write retries or speculative SSL changes added.
+- Added standalone `node backend/scripts/diagnose-dev-db.cjs` (from repository
+  root), explicitly guarded to keepintax-dev: 3 connections, each 3 timed SELECTs,
+  no app bootstrap, writes, raw errors or secret output. Nonzero exit on any
+  failed attempt, even if later attempts succeed.
+- To distinguish tool execution networking from the machine/server path, run
+  that exact command in the user's terminal and compare. If it also resets,
+  inspect Cloud SQL connection/server logs and network/security path at the
+  corresponding timestamps with the infrastructure owner; no cloud access or
+  network-policy changes were performed here. Root cause remains unresolved.
+- Diagnostic verification: `node --check backend/scripts/diagnose-dev-db.cjs`
+  passed. Live guarded diagnostic exited 1 as intended: initial connection reset
+  at 112ms; remaining 2 connections completed all 6 SELECT samples. No reset on
+  those established connections during the short observation window. No full app
+  tests/build rerun: application code and configuration are unchanged.

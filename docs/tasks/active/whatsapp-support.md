@@ -67,3 +67,8 @@ are in docs/features/support/whatsapp-support.md and live-test.md.
 Live pilot preflight: CLI development DB connection returned ECONNRESET. Static
 DB settings match primary/documents; no schema mutation or production query.
 Account callback activation, real messages and native agent lifecycle remain open.
+
+DB diagnosis: reproduced ECONNRESET before MySQL greeting; capacity exhaustion
+not indicated (28/280 connections). All four support tables confirmed present.
+Read-only diagnostic added at backend/scripts/diagnose-dev-db.cjs. External
+terminal comparison and infrastructure logs still required; no fix claimed.
