@@ -1,7 +1,7 @@
 # Primary manager state
 ## Release verification and development speed — 2026-12-09
 
-Verified local-only release mode shares deployment's local gates and caches.
+PUSHED 2b7ae1622: local-only release mode shares deployment's local gates and caches.
 Passing backend/smoke tests survive later build failures for matching inputs.
 Development compilation now follows explicit focused-coverage rules; full release
 tests/builds remain release gates. Offline verify/cache and real Git/npm fixtures
