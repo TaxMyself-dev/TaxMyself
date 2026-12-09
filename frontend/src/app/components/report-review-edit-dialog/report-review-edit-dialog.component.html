@@ -10,6 +10,7 @@
 
   <div class="edit-dialog-body" [class.with-preview]="hasDocument" *ngIf="fields as f">
     <div class="edit-dialog-main">
+      <p *ngIf="routingNote" role="note">{{routingNote}}</p>
       <div class="field-grid">
         <label class="field">
           <span class="field-label">ספק</span>
@@ -24,55 +25,58 @@
                  (ngModelChange)="fieldsChange.emit({ supplierId: $event })" />
         </label>
 
-        <label class="field">
+        <label class="field field--row-start">
           <span class="field-label">תאריך</span>
           <input type="date" class="field-input"
                  [ngModel]="f.date"
                  (ngModelChange)="fieldsChange.emit({ date: $event })" />
         </label>
-        <label class="field">
+        <div class="field">
           <span class="field-label">{{ f.currency === 'ILS' ? 'סכום' : 'סכום במטבע המקור' }}</span>
-          <input type="number" step="0.01" class="field-input"
+          <div class="amount-currency">
+          <input type="number" step="0.01" class="field-input" aria-label="סכום"
                  [ngModel]="f.amount"
                  (ngModelChange)="fieldsChange.emit({ amount: $event })" />
-        </label>
-
-        <label class="field">
-          <span class="field-label">מטבע</span>
-          <select class="field-input"
+          <select class="field-input" aria-label="מטבע"
                   [disabled]="!currencyEditable"
                   [ngModel]="f.currency"
                   (ngModelChange)="fieldsChange.emit({ currency: $event })">
             <option *ngFor="let opt of currencyOptions" [ngValue]="opt.value">{{ opt.label }}</option>
+            <option *ngIf="f.currency !== 'ILS' && f.currency !== 'USD' && f.currency !== 'EUR'"
+                    [ngValue]="f.currency" disabled>{{ f.currency }}</option>
           </select>
-        </label>
+          </div>
+          <span class="amount-conversion" *ngIf="f.currency !== 'ILS'" aria-live="polite">
+            סכום בשקלים: <bdi dir="ltr">{{ f.ilsAmount == null ? 'מחשב…' : ('₪' + (f.ilsAmount | number:'1.2-2')) }}</bdi>
+          </span>
+        </div>
 
-        <label class="field" *ngIf="f.currency !== 'ILS'">
-          <span class="field-label">סכום מחושב בש״ח</span>
-          <input type="text" class="field-input" readonly
-                 [value]="f.ilsAmount == null ? 'מחשב…' : ((f.ilsAmount | number:'1.0-2') + ' ₪')" />
-        </label>
-
-        <ng-container *ngIf="hasDocument">
-          <label class="field">
-            <span class="field-label">סוג מסמך</span>
-            <select class="field-input"
-                    [ngModel]="f.documentType"
-                    (ngModelChange)="fieldsChange.emit({ documentType: $event })">
-              <option [ngValue]="null">—</option>
-              <option *ngFor="let opt of documentTypeOptions" [ngValue]="opt.value">{{ opt.label }}</option>
-            </select>
+        <ng-container *ngIf="hasDocument && showVatFields">
+          <div class="vat-breakdown-row">
+          <label class="field field--vat-breakdown">
+            <span class="field-label">סכום חייב לפני מע״מ</span>
+            <input type="number" step="0.01" class="field-input" aria-label="סכום חייב לפני מע״מ"
+              placeholder="לא זוהה" [ngModel]="f.vatTaxableBase"
+              (ngModelChange)="fieldsChange.emit({ vatTaxableBase: $event })" />
           </label>
-          <label class="field">
-            <span class="field-label">מס׳ הקצאה</span>
-            <input type="text" class="field-input"
-                   [ngModel]="f.allocationNumber"
-                   (ngModelChange)="fieldsChange.emit({ allocationNumber: $event })" />
+          <label class="field field--vat-breakdown">
+            <span class="field-label">סכום פטור ממע״מ</span>
+            <input type="number" step="0.01" class="field-input" aria-label="סכום פטור ממע״מ"
+              placeholder="לא זוהה" [ngModel]="f.vatExemptAmount"
+              (ngModelChange)="fieldsChange.emit({ vatExemptAmount: $event })" />
           </label>
+          <label class="field field--vat-breakdown">
+            <span class="field-label">סכום המע״מ במסמך</span>
+            <input type="number" step="0.01" class="field-input" aria-label="סכום המע״מ במסמך"
+              placeholder="לא זוהה" [ngModel]="f.documentVatAmount"
+              (ngModelChange)="fieldsChange.emit({ documentVatAmount: $event })" />
+          </label>
+          </div>
+          <div *ngIf="vatError" class="field field--wide vat-error" role="alert">{{ vatError }}</div>
         </ng-container>
 
         <ng-container *ngIf="viewMode === 'regular'; else cardPicker">
-          <label class="field">
+          <label class="field field--row-start">
             <span class="field-label">קטגוריה</span>
             <select class="field-input"
                     [ngModel]="f.category"
@@ -108,13 +112,13 @@
           </label>
         </ng-template>
 
-        <label class="field">
+        <label class="field field--row-start" *ngIf="showVatFields">
           <span class="field-label">% מע״מ</span>
           <input type="number" step="0.01" class="field-input"
                  [ngModel]="f.vatPercent"
                  (ngModelChange)="fieldsChange.emit({ vatPercent: $event })" />
         </label>
-        <label class="field">
+        <label class="field" [class.field--row-start]="!showVatFields">
           <span class="field-label">{{ f.isEquipment ? '% פחת' : '% מס' }}</span>
           <input type="number" step="0.01" class="field-input"
                  [readOnly]="f.isEquipment"
@@ -122,7 +126,25 @@
                  (ngModelChange)="onTaxPercentChanged($event)" />
         </label>
 
-        <label class="field field--wide">
+        <ng-container *ngIf="hasDocument">
+          <label class="field field--row-start">
+            <span class="field-label">סוג מסמך</span>
+            <select class="field-input"
+                    [ngModel]="f.documentType"
+                    (ngModelChange)="fieldsChange.emit({ documentType: $event })">
+              <option [ngValue]="null">—</option>
+              <option *ngFor="let opt of documentTypeOptions" [ngValue]="opt.value">{{ opt.label }}</option>
+            </select>
+          </label>
+          <label class="field" *ngIf="showVatFields">
+            <span class="field-label">מס׳ הקצאה</span>
+            <input type="text" class="field-input"
+                   [ngModel]="f.allocationNumber"
+                   (ngModelChange)="fieldsChange.emit({ allocationNumber: $event })" />
+          </label>
+        </ng-container>
+
+        <label class="field field--wide" *ngIf="showVatFields">
           <span class="field-label">תקופת דיווח</span>
           <select class="field-input"
                   [ngModel]="f.reportPeriod"
@@ -137,7 +159,8 @@
       <header class="edit-dialog-preview__header">
         <span class="edit-dialog-preview__title" [title]="driveFileName">{{ driveFileName }}</span>
       </header>
-      <iframe class="edit-dialog-preview__iframe" [src]="previewUrl" title="Drive preview"></iframe>
+      <app-document-file-preview *ngIf="visible"
+        [documentId]="documentId" [businessNumber]="businessNumber"></app-document-file-preview>
     </aside>
   </div>
 
@@ -156,7 +179,7 @@
         [buttonColor]="ButtonColor.BLACK"
         [buttonSize]="ButtonSize.AUTO"
         [isLoading]="isSaving"
-        [disabled]="saveDisabled || isSaving"
+        [disabled]="saveDisabled || isSaving || !!vatError"
         (onButtonClicked)="save.emit()">
       </app-p-button>
     </div>

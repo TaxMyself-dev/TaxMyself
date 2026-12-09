@@ -1,5 +1,9 @@
+@if (authService.isViewingAsClient()) {
+  <p class="gmail-muted">חיבור לתיבת מייל וניהולה זמינים לבעל החשבון בלבד.</p>
+} @else {
 <div class="gmail-integration">
-  <h3 class="subsection-title">חיבור Gmail לקליטת מסמכים</h3>
+  <h3 class="subsection-title">חבר את תיבת המייל שלך לטובת משיכת מסמכים</h3>
+  <p class="gmail-muted">החיבור מתבצע באמצעות Composio. השימוש ב־KeepInTax מיועד לחיפוש וקריאת מסמכים מהמייל.</p>
 
   @if (syncState.loading()) {
     <p class="gmail-muted">טוען...</p>
@@ -7,13 +11,17 @@
 
     <!-- אין חשבונות מחוברים -->
     <p class="gmail-text">
-      חשבון Gmail אינו מחובר. חיבור החשבון מאפשר קליטה אוטומטית של קבלות
+      טרם חובר חשבון מייל. חיבור החשבון מאפשר קליטה אוטומטית של קבלות
       וחשבוניות שמגיעות אליך במייל, ישירות אל מסמכי העסק.
     </p>
     <div class="gmail-actions">
-      <app-p-button [buttonText]="'חבר חשבון Gmail'" [buttonColor]="buttonColor.BLACK"
-        [buttonSize]="buttonSize.SMALL" [disabled]="connecting()" [isLoading]="connecting()"
+      <app-p-button [buttonText]="'חבר חשבון Gmail'" [class]="'gmail-connect-button'" [buttonColor]="buttonColor.BLACK"
+        [buttonSize]="buttonSize.SMALL" [disabled]="connecting()||connectionLoading()" [isLoading]="isConnectingProvider('GOOGLE')"
         (onButtonClicked)="connectGmail()"></app-p-button>
+      <app-p-button [buttonText]="'חבר חשבון Outlook'" [icon]="'outlook-brand-icon'" [buttonColor]="buttonColor.BLACK"
+        [buttonSize]="buttonSize.SMALL" [disabled]="connecting()||connectionLoading()" [isLoading]="isConnectingProvider('MICROSOFT')"
+        (onButtonClicked)="connectGmail(undefined, 'MICROSOFT')"></app-p-button>
+
     </div>
 
   } @else {
@@ -21,28 +29,91 @@
     <!-- רשימת חשבונות מחוברים -->
     @for (account of syncState.accounts(); track account.id) {
       <div class="gmail-card">
+        @if (account.passwordRequiredCount) {
+          <p role="status">{{ account.passwordRequiredCount }} מסמכים דורשים סיסמה. ניתן להעלות עותק פתוח מתוך רשימת מסמכי העסק.</p>
+        }
         <p class="gmail-account">
           @if (account.connected) {
-            חשבון מחובר: <strong>{{ account.accountEmail }}</strong>
+            {{ account.provider === 'MICROSOFT' ? 'Outlook' : 'Gmail' }} מחובר: <strong>{{ account.accountEmail }}</strong>
           } @else {
             חשבון: <strong>{{ account.accountEmail }}</strong>
           }
         </p>
 
-        @if (!account.connected) {
+        <app-p-button [buttonText]="'הגדרות קליטה ושיוך לעסק'" [variant]="'outlined'" [buttonSize]="buttonSize.SMALL"
+          [disabled]="routingBusy()" (onButtonClicked)="openRouting(account.id)"></app-p-button>
+
+        @if (activeRunsFor(account.id).length) {
+          @for (run of activeRunsFor(account.id); track run.id) {
+            <div class="gmail-running" role="status" aria-live="polite">
+              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+              <span>{{ progressMessage(run) }}</span>
+            </div>
+            <div class="gmail-run-stages">
+              <span>סטטוס משיכה: {{ pullLabel(run) }}</span>
+              <span>סטטוס ניתוח ועיבוד: {{ analysisLabel(run.processing_state) }}</span>
+            </div>
+          }
+        }
+        @if (latestRunFor(account.id); as run) {
+          @if (!activeRunsFor(account.id).length && account.lastSyncStatus !== 'ERROR' && (run.pull_state === 'PARTIAL' || run.processing_state === 'ATTENTION')) {
+            <div class="gmail-error gmail-retry-warning" role="status">
+              <span>{{ runAttentionMessage(run) }}</span>
+              @if (hasProcessingRetry(run)) {
+                <app-p-button buttonText="נסה שוב לעבד מסמכים" [buttonColor]="buttonColor.BLACK" icon="pi pi-refresh"
+                  [buttonSize]="buttonSize.SMALL" [disabled]="retryAccountId() !== null" [isLoading]="retryAccountId() === account.id"
+                  (onButtonClicked)="retryMailboxProcessing(account.id)" />
+              }
+            </div>
+          }
+          @if (retryFeedback()[account.id]) { <p role="status" aria-live="polite">{{retryFeedback()[account.id]}}</p> }
+          <details class="gmail-last-run">
+            <summary>פרטי המשיכה האחרונה</summary>
+            <div class="gmail-run-summary">
+              <span>סטטוס משיכה: {{ pullLabel(run) }}</span>
+              <span>סטטוס ניתוח ועיבוד: {{ analysisLabel(run.processing_state) }}</span>
+              <span>כמות הודעות: {{ totalCount(run.messages) }}</span>
+              <span>פריטי מקור (קבצים וקישורים): {{ totalCount(run.attachments) }}</span>
+            </div>
+            @if (run.sourceCounts) {
+              <p>קבצים מצורפים: {{run.sourceCounts.attachments}} · קישורים: {{run.sourceCounts.links}}</p>
+            }
+            <p>נקלטו: {{runCount(run.attachments,['IMPORTED'])}} · כפולים: {{runCount(run.attachments,['DUPLICATE'])}} · לא נקלטו: {{runCount(run.attachments,['BLOCKED'])}} · ממתינים לניסיון נוסף: {{runCount(run.attachments,['RETRY'])}}</p>
+            <ul aria-label="פירוט תוצאות המשיכה">
+              @for (issue of issueLines(run); track issue.label) {<li>{{issue.count}} — {{issue.label}}</li>}
+            </ul>
+            @if (hasBlockedLinks(run)) {<p>קישורים שממתינים להעלאה ידנית מופיעים ברשימת מסמכי העסק. אין צורך לחבר מחדש את תיבת המייל בגלל הרשאה חסרה באתר המסמך.</p>}
+            @if (hasProcessingRetry(run)) {<app-p-button buttonText="נסה שוב לעבד מסמכים" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.SMALL" [disabled]="retryAccountId() !== null" (onButtonClicked)="retryMailboxProcessing(account.id)" />}
+            @if (showRunDiagnostics) {
+              <div class="gmail-run-diagnostics">
+      <p><strong>ריצה {{run.id.slice(0,8)}} · עסק {{run.businessNumber}}</strong></p>
+      <p>הודעות שנמצאו: {{runCount(run.messages,['DISCOVERED','SCANNED','RETRY','BLOCKED'])}} · קבצים שנקלטו: {{runCount(run.attachments,['IMPORTED'])}} · כפולים: {{runCount(run.attachments,['DUPLICATE'])}} · פריטים שסוננו: {{runCount(run.attachments,['FILTERED'])}}</p>
+      <p>ממתינים לעיבוד: {{runCount(run.documents,['STAGING','PROTECTED_DELIVERY','MOVE_PENDING','READY','AI_PREPARED','AI_IN_FLIGHT','RESULT_SAVED','MOVE_PROCESSED'])}} · ממתינים לאישור: {{runCount(run.documents,['AWAITING_APPROVAL'])}} · נדרשת סיסמה: {{runCount(run.documents,['PASSWORD_REQUIRED'])}}</p>
+      <p>מחיקות ממתינות: {{runCount(run.documents,['DELETE_PENDING','DELETE_RETRY'])}} · נמחקו: {{runCount(run.documents,['DELETED'])}} · מחיקות חסומות/לא מאומתות: {{runCount(run.documents,['DELETE_BLOCKED','DELETE_UNCONFIRMED'])}}</p>
+                <pre>{{ run | json }}</pre>
+              </div>
+            }
+          </details>
+        }
+
+        @if (account.remoteDisconnectPending) {
+          <p class="gmail-error">הגישה ב־KeepInTax נעצרה, אך ביטול החיבור אצל ספק החיבור טרם הושלם.</p>
+          <app-p-button [buttonText]="'נסה שוב לנתק'" [severity]="'danger'" [variant]="'outlined'"
+            [disabled]="isDisconnecting(account.id)" [isLoading]="isDisconnecting(account.id)"
+            (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+        } @else if (!account.connected) {
 
           <!-- הרשאה פגה / אבדה (EXPIRED) — יש לחבר מחדש -->
           <div class="gmail-error">
             <i class="pi pi-exclamation-triangle"></i>
             <span>
-              ההרשאה של חשבון זה פגה או בוטלה בצד Google, ולכן איננו יכולים למשוך ממנו מסמכים חדשים.
-              יש לחבר מחדש את החשבון כדי לחדש את הסנכרון. הנתונים שכבר יובאו נשמרים.
+              {{ connectionIssueMessage(account) }}
             </span>
           </div>
           <div class="gmail-actions">
             <app-p-button [buttonText]="'חבר מחדש'" [buttonColor]="buttonColor.BLACK"
-              [buttonSize]="buttonSize.SMALL" [disabled]="connecting()" [isLoading]="connecting()"
-              (onButtonClicked)="connectGmail()"></app-p-button>
+              [buttonSize]="buttonSize.SMALL" [disabled]="connecting()||connectionLoading()" [isLoading]="isConnectingProvider(account.provider || 'GOOGLE')"
+              (onButtonClicked)="connectGmail(account.id, account.provider)"></app-p-button>
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
               [isLoading]="isDisconnecting(account.id)"
@@ -52,13 +123,15 @@
         } @else if (account.lastSyncStatus === 'RUNNING') {
 
           <!-- ייבוא רץ -->
+          @if (!activeRunsFor(account.id).length) {
           <div class="gmail-running">
             <i class="pi pi-spin pi-spinner"></i>
             <span>
-              ייבוא הודעות מ-Gmail מתבצע כעת. התהליך עשוי להימשך מספר דקות —
+              ייבוא הודעות מהמייל מתבצע כעת. התהליך עשוי להימשך מספר דקות —
               אפשר להמשיך לעבוד, המסך יתעדכן אוטומטית בסיום.
             </span>
           </div>
+          }
           <div class="gmail-actions">
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
@@ -68,27 +141,19 @@
 
         } @else if (account.initialImportCompleted) {
 
-          <!-- ייבוא ראשוני הושלם -->
-          <div class="gmail-success">
-            <i class="pi pi-check-circle"></i>
-            <span>הייבוא הראשוני הושלם בהצלחה.</span>
-          </div>
-          @if (account.lastSuccessfulSyncAt) {
-            <p class="gmail-text">
-              סנכרון אחרון: {{ account.lastSuccessfulSyncAt | date:'dd/MM/yyyy HH:mm' }}
-            </p>
+          @if (account.syncErrorPredatesConnection) {
+            <p class="gmail-muted">החיבור אומת מחדש בהצלחה. שגיאת הייבוא הקודמת קדמה לחיבור מחדש; טרם בוצע ייבוא נוסף.</p>
           }
-          @if (account.lastSyncStatus === 'ERROR') {
+          @if (account.lastSyncStatus === 'ERROR' && !account.syncErrorPredatesConnection) {
             <div class="gmail-error">
               <i class="pi pi-exclamation-triangle"></i>
               <span>
-                הסנכרון האחרון נכשל{{ account.lastSyncError ? ': ' + account.lastSyncError : '' }}.
-                ננסה שוב אוטומטית בלילה הקרוב.
+                {{ syncErrorMessage(account) }}
               </span>
             </div>
           }
           <p class="gmail-muted">
-            מעכשיו הודעות חדשות עם קבצים מצורפים יסונכרנו מחשבון זה באופן אוטומטי מדי לילה.
+            מעכשיו הודעות חדשות עם קבצים מצורפים או קישורי מסמכים יסונכרנו מחשבון זה באופן אוטומטי מדי לילה.
           </p>
           <div class="gmail-actions">
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
@@ -99,13 +164,15 @@
 
         } @else {
 
+          @if (account.syncErrorPredatesConnection) {
+            <p class="gmail-muted">החיבור אומת מחדש בהצלחה. שגיאת הייבוא הקודמת קדמה לחיבור מחדש; ניתן להתחיל ייבוא.</p>
+          }
           <!-- מחובר, ייבוא ראשוני טרם בוצע (וגם מצב שגיאה → ניסיון חוזר) -->
-          @if (account.lastSyncStatus === 'ERROR') {
+          @if (account.lastSyncStatus === 'ERROR' && !account.syncErrorPredatesConnection) {
             <div class="gmail-error">
               <i class="pi pi-exclamation-triangle"></i>
               <span>
-                הייבוא הקודם נכשל{{ account.lastSyncError ? ': ' + account.lastSyncError : '' }}.
-                ניתן לנסות שוב.
+                {{ syncErrorMessage(account) }}
               </span>
             </div>
           }
@@ -128,7 +195,7 @@
             </div>
           </div>
           <div class="gmail-actions">
-            <app-p-button [buttonText]="'התחל ייבוא מ-Gmail'" [buttonColor]="buttonColor.BLACK"
+            <app-p-button [buttonText]="'התחל ייבוא מהמייל'" [buttonColor]="buttonColor.BLACK"
               [buttonSize]="buttonSize.AUTO" [disabled]="syncState.isStarting(account.id)"
               [isLoading]="syncState.isStarting(account.id)"
               (onButtonClicked)="startImport(account)"></app-p-button>
@@ -144,9 +211,13 @@
 
     <!-- פעולות גלובליות -->
     <div class="gmail-actions gmail-global-actions">
-      <app-p-button [buttonText]="'חבר חשבון Gmail נוסף'" [buttonColor]="buttonColor.BLACK"
-        [buttonSize]="buttonSize.AUTO" [disabled]="connecting()" [isLoading]="connecting()"
+      <app-p-button [buttonText]="'חבר חשבון Gmail נוסף'" [class]="'gmail-connect-button'" [buttonColor]="buttonColor.BLACK"
+        [buttonSize]="buttonSize.AUTO" [disabled]="connecting()||connectionLoading()" [isLoading]="isConnectingProvider('GOOGLE')"
         (onButtonClicked)="connectGmail()"></app-p-button>
+      <app-p-button [buttonText]="'חבר חשבון Outlook'" [icon]="'outlook-brand-icon'" [buttonColor]="buttonColor.BLACK"
+        [buttonSize]="buttonSize.SMALL" [disabled]="connecting()||connectionLoading()" [isLoading]="isConnectingProvider('MICROSOFT')"
+        (onButtonClicked)="connectGmail(undefined, 'MICROSOFT')"></app-p-button>
+
       <app-p-button [buttonText]="'משוך מסמכים עכשיו'" [variant]="'outlined'"
         [buttonSize]="buttonSize.AUTO" [disabled]="importing()"
         (onButtonClicked)="openImportDialog()"></app-p-button>
@@ -155,14 +226,99 @@
   }
 </div>
 
-<!-- דיאלוג "משוך מסמכים עכשיו" — בחירת חשבונות לייבוא ידני -->
-<p-dialog header="בחירת חשבונות למשיכת מסמכים" [visible]="importDialogVisible()"
+<p-dialog header="חיבור Gmail לעסק" [visible]="connectionDialogVisible()" [modal]="true" [rtl]="true"
+  styleClass="email-routing-dialog email-connect-dialog" [style]="{width:'min(500px,94vw)'}" [draggable]="false" [resizable]="false"
+  [closable]="!connecting()" (visibleChange)="!$event && connectionDialogVisible.set(false)">
+  <div class="email-routing-content">
+    <p class="email-routing-intro">בחרו לאיזה עסק ייכנסו המסמכים מהתיבה שתחברו.</p>
+    <app-input-select [parentForm]="connectionForm" controlName="businessNumber" [items]="connectionBusinesses()"
+      labelText="העסק לשיוך התיבה" placeholder="בחרו עסק" [size]="inputsSize.AUTO" [filter]="false" [disabled]="connecting()||connectionLoading()"></app-input-select>
+    <p class="email-routing-help">לאחר הבחירה תעברו ל־Google לבחירת חשבון המייל ולאישור החיבור.</p>
+    @if(connectionError()){<p role="alert" class="email-routing-error">{{connectionError()}}</p>}
+  </div>
+  <ng-template pTemplate="footer">
+    <div class="email-routing-footer">
+      <app-p-button buttonText="ביטול" [variant]="'text'" [buttonSize]="buttonSize.AUTO" [disabled]="connecting()||connectionLoading()" (onButtonClicked)="connectionDialogVisible.set(false)"></app-p-button>
+      <app-p-button buttonText="המשך לחיבור Google" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.AUTO"
+        [disabled]="connecting()||connectionLoading()||connectionForm.invalid" [isLoading]="connecting()" (onButtonClicked)="confirmConnection()"></app-p-button>
+    </div>
+  </ng-template>
+</p-dialog>
+
+<p-dialog header="הגדרות קליטת מסמכים" [visible]="routingAccountId() !== null" [modal]="true" [rtl]="true"
+  styleClass="email-routing-dialog" [style]="{width:'min(720px,94vw)'}" [contentStyle]="{'max-height':'65vh','overflow-y':'auto'}"
+  [draggable]="false" [resizable]="false" [closable]="!routingBusy()" (visibleChange)="!$event && routingAccountId.set(null)">
+  @if(routingBusy()&&!routingConfig()){<p role="status" class="email-routing-help">טוען את הגדרות התיבה...</p>}
+  @if(routingConfig()){
+    <div class="email-routing-content">
+      <section class="email-routing-default">
+        <app-input-select [parentForm]="routingForm" controlName="businessNumber" [items]="routingBusinesses()"
+          labelText="עסק ברירת המחדל לתיבה" placeholder="בחרו עסק" [size]="inputsSize.AUTO" [filter]="false" [disabled]="routingBusy()"></app-input-select>
+        <p class="email-routing-help">מסמכים ייכנסו לעסק הזה, אלא אם כלל שולח או זיהוי במסמך מצביעים על עסק אחר.</p>
+      </section>
+      <section class="email-routing-rules" aria-label="כללי שולחים">
+        <div class="email-routing-section-heading"><div><h4>כללי שולחים</h4><p class="email-routing-help">בחרו איך לטפל במסמכים משולחים מסוימים.</p></div>
+          <app-p-button buttonText="הוסף כלל" icon="pi pi-plus" [variant]="'outlined'" [buttonSize]="buttonSize.SMALL"
+            [disabled]="routingBusy()||routingRules().length>=100" (onButtonClicked)="addRoutingRule()"></app-p-button>
+        </div>
+        @if(!routingRules().length){
+          <div class="email-routing-empty"><i class="pi pi-filter" aria-hidden="true"></i><div><strong>עדיין אין כללי שולחים</strong><p>אפשר לחסום ייבוא משולח או להגדיר עבורו עסק קבוע כברירת מחדל.</p></div></div>
+        }
+        @for(rule of routingRules();track rule;let index=$index){
+          <div class="email-routing-rule">
+            <div class="email-routing-rule-heading"><strong>כלל {{index+1}}</strong>
+              <app-p-button buttonText="הסר" icon="pi pi-trash" [severity]="'danger'" [variant]="'text'" [buttonSize]="buttonSize.SMALL"
+                [disabled]="routingBusy()" (onButtonClicked)="removeRoutingRule(index)"></app-p-button>
+            </div>
+            <div class="email-routing-rule-fields">
+              <app-input-text [parentForm]="rule" controlName="sender" labelText="כתובת השולח" placeholder="billing@example.com"
+                [size]="inputsSize.AUTO" [disabled]="routingBusy()"></app-input-text>
+              <app-input-select [parentForm]="rule" controlName="action" labelText="מה לעשות עם המסמכים?" [items]="ruleActions"
+                [size]="inputsSize.AUTO" [filter]="false" [disabled]="routingBusy()"></app-input-select>
+              @if(rule.get('action')?.value==='BUSINESS'){
+                <app-input-select class="email-routing-rule-destination" [parentForm]="rule" controlName="businessNumber" labelText="העסק לשיוך"
+                  placeholder="בחרו עסק" [items]="routingBusinesses()" [size]="inputsSize.AUTO" [filter]="false" [disabled]="routingBusy()"></app-input-select>
+              }
+            </div>
+          </div>
+        }
+      </section>
+      <p class="email-routing-priority"><i class="pi pi-info-circle" aria-hidden="true"></i><span>חסימת שולח מונעת ייבוא. זיהוי עסק חד־משמעי באמצעות AI קודם להגדרות השיוך.</span></p>
+    </div>
+  }
+  @if(routingError()){<p role="alert" class="email-routing-error">{{routingError()}}</p>}
+  <ng-template pTemplate="footer">
+    <div class="email-routing-footer">
+      <app-p-button buttonText="ביטול" [variant]="'text'" [buttonSize]="buttonSize.SMALL" [disabled]="routingBusy()" (onButtonClicked)="routingAccountId.set(null)"></app-p-button>
+      <app-p-button buttonText="שמור הגדרות" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.SMALL" [disabled]="routingBusy()||!routingConfig()"
+        [isLoading]="routingBusy()&&!!routingConfig()" (onButtonClicked)="saveRouting()"></app-p-button>
+    </div>
+  </ng-template>
+</p-dialog>
+<p-dialog header="משיכת מסמכים לפי תאריכים" [visible]="importDialogVisible()"
   [modal]="true" [rtl]="true" [closable]="false"
   [style]="{ width: 'min(440px, 95vw)' }"
   [contentStyle]="{ 'max-height': '60vh', 'overflow-y': 'auto' }"
   (onHide)="importDialogVisible.set(false)">
   <div class="gmail-import-dialog">
-    <p class="gmail-import-description">בחר מאילו חשבונות Gmail למשוך מסמכים כעת.</p>
+    <p class="gmail-import-description">בחר טווח תאריכים ואת חשבונות המייל שמהם יימשכו המסמכים. ניתן לבחור מתחילת השנה הנוכחית ועד היום.</p>
+    <div class="gmail-date-range">
+      <div class="gmail-date-field">
+        <app-input-date [parentForm]="manualImportForm" [controlName]="'fromDate'"
+          [labelText]="'מתאריך'" [placeholder]="'dd/mm/yyyy'"
+          [minDate]="minFromDate()" [maxDate]="maxToDate()"
+          [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-date>
+      </div>
+      <div class="gmail-date-field">
+        <app-input-date [parentForm]="manualImportForm" [controlName]="'toDate'"
+          [labelText]="'עד תאריך'" [placeholder]="'dd/mm/yyyy'"
+          [minDate]="manualImportForm.controls.fromDate.value || minFromDate()" [maxDate]="maxToDate()"
+          [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-date>
+      </div>
+    </div>
+    @if (manualImportForm.controls.fromDate.value && manualImportForm.controls.toDate.value && !manualRangeValid() && !importing()) {
+      <p class="gmail-muted" role="alert">יש לבחור טווח תקין מתחילת השנה הנוכחית ועד היום, כשהתאריך הראשון אינו מאוחר מהאחרון.</p>
+    }
 
     @if (selectableAccounts().length === 0) {
       <p class="gmail-muted">
@@ -195,7 +351,7 @@
                 ההרשאה פגה או בוטלה — לא ניתן למשוך מחשבון זה עד שיחובר מחדש.
               </span>
               <button type="button" class="gmail-link-button" [disabled]="connecting() || importing()"
-                (click)="connectGmail()">חבר מחדש</button>
+                (click)="connectGmail(account.id, account.provider)">חבר מחדש</button>
             } @else if (!account.initialImportCompleted) {
               <span class="gmail-import-account-note">
                 <i class="pi pi-info-circle"></i>
@@ -213,8 +369,9 @@
         [buttonSize]="buttonSize.SMALL" [disabled]="importing()"
         (onButtonClicked)="closeImportDialog()"></app-p-button>
       <app-p-button [buttonText]="'משוך מסמכים'" [buttonColor]="buttonColor.BLACK"
-        [buttonSize]="buttonSize.SMALL" [disabled]="importing() || !hasImportSelection()"
+        [buttonSize]="buttonSize.SMALL" [disabled]="importing() || !hasImportSelection() || !manualRangeValid()"
         [isLoading]="importing()" (onButtonClicked)="importSelected()"></app-p-button>
     </div>
   </ng-template>
 </p-dialog>
+}

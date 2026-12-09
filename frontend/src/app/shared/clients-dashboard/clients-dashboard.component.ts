@@ -1,3 +1,6 @@
+import { FormControl, FormGroup, Validators } from '@angular/forms';
+import { AdminEmailAccount } from 'src/app/services/admin-panel.service';
+import { inputsSize } from 'src/app/shared/enums';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, OnInit, computed, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -6,7 +9,7 @@ import { AdminBillingService, AdminSubscription } from 'src/app/services/admin-b
 import { FeezbackService, AdminAccountsAndCardsResponse, AdminPullSourceResult } from 'src/app/services/feezback.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { ClientPanelService } from 'src/app/services/clients-panel.service';
-import { catchError, EMPTY, finalize, forkJoin, of } from 'rxjs';
+import { catchError, EMPTY, finalize, forkJoin, map, of } from 'rxjs';
 import { IColumnDataTable, IRowDataTable, ITableRowAction } from 'src/app/shared/interface';
 import { FormTypes, ICellRenderer } from 'src/app/shared/enums';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -31,6 +34,74 @@ interface AdminSourceRow {
   standalone: false
 })
 export class ClientsDashboardComponent implements OnInit {
+  readonly inputsSize = inputsSize;
+  emailClient = signal<{ firebaseId: string; name: string } | null>(null);
+  emailLoading = signal(false);
+  emailBusy = signal(false);
+  emailError = signal('');
+  emailAccounts = signal<AdminEmailAccount[]>([]);
+  selectedEmailIds = signal<number[]>([]);
+  emailMaxDate: Date | null = null;
+  emailForm = new FormGroup({
+    fromDate: new FormControl<Date | null>(null, Validators.required),
+    toDate: new FormControl<Date | null>(null, Validators.required),
+  });
+  selectableEmailAccounts = computed(() => this.emailAccounts().filter(a => a.lastSyncStatus !== 'RUNNING'));
+
+  selectAllEmailAccounts(): void {
+    if (!this.emailBusy()) this.selectedEmailIds.set(this.selectableEmailAccounts().map(a => a.id));
+  }
+
+  clearEmailSelection(): void {
+    if (!this.emailBusy()) this.selectedEmailIds.set([]);
+  }
+
+  toggleEmailAccount(account: AdminEmailAccount): void {
+    if (this.emailBusy() || !account.connected || account.lastSyncStatus === 'RUNNING') return;
+    this.selectedEmailIds.update(ids => ids.includes(account.id) ? ids.filter(id => id !== account.id) : [...ids, account.id]);
+  }
+
+  openEmailDialog(row: IRowDataTable): void {
+    const client = { firebaseId: String(row['firebaseId']), name: String(row['fullName'] || row['email'] || '') };
+    this.selectedEmailIds.set([]);
+    this.emailClient.set(client); this.emailAccounts.set([]); this.emailError.set('');
+    this.emailForm.reset(); this.emailMaxDate = null; this.emailLoading.set(true);
+    this.adminPanelService.getEmailAccounts(client.firebaseId).subscribe({
+      next: result => {
+        if (this.emailClient() !== client) return;
+        this.emailAccounts.set(result.accounts.filter(a => a.connected));
+        this.emailMaxDate = new Date(`${result.maxToDate}T12:00:00`);
+        this.emailForm.patchValue({ toDate: this.emailMaxDate });
+        this.emailLoading.set(false);
+      },
+      error: () => { if (this.emailClient() === client) { this.emailLoading.set(false); this.emailError.set('לא ניתן לטעון את תיבות המייל. נסו שוב.'); } },
+    });
+  }
+
+  pullEmailHistory(): void {
+    if (this.emailBusy() || this.emailLoading() || !this.emailClient() || this.emailForm.invalid) return;
+    const { fromDate, toDate } = this.emailForm.getRawValue();
+    const ids = [...new Set(this.selectedEmailIds())];
+    if (!ids.length || ids.some(id => !this.selectableEmailAccounts().some(a => a.id === id))) return;
+    if (!(fromDate instanceof Date) || !(toDate instanceof Date) || !Number.isFinite(fromDate.getTime()) || !Number.isFinite(toDate.getTime()) || fromDate > toDate || toDate > this.emailMaxDate) {
+      this.emailError.set('יש לבחור טווח תאריכים תקין שאינו בעתיד.'); return;
+    }
+    const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    this.emailBusy.set(true); this.emailError.set('');
+    const client = this.emailClient();
+    forkJoin(ids.map(id => this.adminPanelService.importEmailHistory(client.firebaseId, id, iso(fromDate), iso(toDate)).pipe(
+      map(() => ({ id, started: true })),
+      catchError(() => of({ id, started: false })),
+    ))).pipe(finalize(() => this.emailBusy.set(false))).subscribe(results => {
+      const started = results.filter(result => result.started);
+      const failed = results.filter(result => !result.started);
+      if (started.length) this.messageService.add({ severity: 'success', summary: 'משיכת מסמכים', detail: `המשיכה התחילה מ־${started.length} תיבות ותמשיך ברקע.` });
+      this.selectedEmailIds.set(failed.map(result => result.id));
+      if (failed.length) this.emailError.set(`לא ניתן להתחיל משיכה מ־${failed.length} תיבות. התיבות שנכשלו נשארו מסומנות לניסיון חוזר.`);
+      else this.emailClient.set(null);
+    });
+  }
+
   isLoading = signal<boolean>(false);
   isClearingCache = signal<boolean>(false);
   users: any[] = [];
@@ -203,6 +274,10 @@ export class ClientsDashboardComponent implements OnInit {
       action: (event: any, row: IRowDataTable) => {
         this.confirmClearCache(row);
       }
+    },
+    {
+      name: 'pullEmailDocs', desktopDisplay: 'icon', icon: 'pi pi-envelope', title: 'משוך מסמכים מהמייל',
+      action: (_event: any, row: IRowDataTable) => this.openEmailDialog(row),
     },
     {
       name: 'pullDriveDocs',
@@ -531,7 +606,7 @@ export class ClientsDashboardComponent implements OnInit {
           this.messageService.add({ severity: 'success', summary: 'הצלחה', detail: `${src.paymentIdentifier}: נמשכו ${result.transactionCount} תנועות`, life: 4000, key: 'br' });
         } else if (result.status === 'skipped_direct') {
           // Direct/Debit card — intentionally not pulled (bank feed covers it).
-          this.messageService.add({ severity: 'info', summary: 'כרטיס דיירקט', detail: `${src.paymentIdentifier}: כרטיס דיירקט — התנועות נמשכות דרך חשבון הבנק`, life: 6000, key: 'br' });
+          this.messageService.add({ severity: 'info', summary: 'כרטיס דיירקט', detail: `${src.paymentIdentifier}: יש למשוך מחדש את עסקאות כרטיס הדיירקט`, life: 6000, key: 'br' });
         } else {
           this.messageService.add({ severity: 'warn', summary: 'משיכה נכשלה', detail: `${src.paymentIdentifier}: ${result.error ?? 'שגיאה לא ידועה'}`, life: 6000, key: 'br' });
         }

@@ -1,3 +1,8 @@
+<app-direct-card-notice [active]="directNoticeActive() && !isDelegatedClientView()"
+  [blocked]="feezbackDialogVisible() || syncProcessStatus() === 'running'" [refresh]="directNoticeRefresh()"
+  (preferenceSaved)="getTransToClassify()"></app-direct-card-notice>
+<app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
+
 <div class="page-wrapper" [class.page-wrapper--delegated]="isDelegatedClientView()">
     @if (feezbackDialogVisible()) {
       <div class="feezback-dialog-backdrop" (click)="closeFeezbackDialog()">
@@ -537,12 +542,12 @@
         [title]="isMobile() ? 'התנועות הלא מסווגות שלי' : null"
         class="table"
         [actions]="rowActions"
-        [isLoadingState]="isLoadingDataTable()"
+        [isLoadingState]="isLoadingDataTable()" [snapshotReady]="transactionSnapshotReady()"
         [columnsTitle]="fieldsNamesExpenses()"
         [dataTable]="$any(transToClassify | async)"
         [selectionModeCheckBox]="null"
-        [tableHeight]="'500px'"
-        [useSyncState]="true" [processStatus]="syncProcessStatus()"
+        [tableHeight]="'500px'" [virtualRows]="true"
+        [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"
         (syncTriggered)="onSyncTriggered()"
         [mobileCardConfig]="mobileCardConfig"
         [sumSignColors]="true"
@@ -596,3 +601,5 @@
 </ion-content> -->
 <input #expenseCameraInput type="file" accept="image/*" capture="environment" hidden
   (change)="onExpensePhotoCaptured($event)">
+
+@if(agentConsentReturn() && !feezbackDialogVisible()){<app-agent-consent />}

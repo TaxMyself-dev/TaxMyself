@@ -5,6 +5,7 @@ import { signal } from '@angular/core';
 import { BillingRecoveryPage } from './billing-recovery.page';
 import { BillingStateService } from '../../services/billing-state.service';
 import { environment } from 'src/environments/environment';
+import { provideRouter, Router } from '@angular/router';
 
 describe('BillingRecoveryPage', () => {
   let http: HttpTestingController;
@@ -13,14 +14,17 @@ describe('BillingRecoveryPage', () => {
 
   beforeEach(() => {
     state = { billingState: signal({ subscription: { status: 'PAST_DUE' }, plan: { id: 3, name: 'Basic' } }),
-      loadBillingState: jasmine.createSpy().and.resolveTo(), hasBillingOverride: () => false };
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(),
+      loadBillingState: jasmine.createSpy().and.resolveTo(), refreshBillingState: jasmine.createSpy().and.resolveTo(),
+      hasBillingOverride: () => false };
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
       { provide: BillingStateService, useValue: state }] });
     http = TestBed.inject(HttpTestingController);
     page = TestBed.runInInjectionContext(() => new BillingRecoveryPage());
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+  });
 
   async function loadDebt() {
     page.ngOnInit();
@@ -29,6 +33,21 @@ describe('BillingRecoveryPage', () => {
       recoveryQuote: 'a'.repeat(64), periods: [{ periodStart: '2026-09-15', periodEnd: '2026-10-15', amountAgorot: 11800 }] });
     await Promise.resolve();
   }
+
+  it('redirects a server-owned pending checkout without previewing or submitting debt', async () => {
+    state.billingState.set({ subscription: { status: 'PAST_DUE' }, plan: { id: 3 },
+      pendingCheckout: { status: 'PENDING', flow: 'RECOVERY' } });
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+
+    page.ngOnInit();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(router.navigate).toHaveBeenCalledWith(['/billing/payment-status'], { replaceUrl: true });
+    http.expectNone(`${environment.apiUrl}billing/checkout/preview`);
+    http.expectNone(`${environment.apiUrl}billing/checkout`);
+  });
 
   it('shows the server debt amount and does not initiate payment while loading', async () => {
     await page.pay();
@@ -55,31 +74,35 @@ describe('BillingRecoveryPage', () => {
     await page.pay();
     http.expectNone(`${environment.apiUrl}billing/checkout/preview`);
     expect(page.error()).toBeTruthy();
-    page.openCardChange();
-    expect(page.changeCardDialogOpen).toBeFalse();
   });
 
-  it('explains a pending payment instead of reporting a debt-loading failure', async () => {
-    page.ngOnInit();
-    await Promise.resolve();
-    http.expectOne(`${environment.apiUrl}billing/checkout/preview`).flush({
-      code: 'BILLING_PAYMENT_PENDING', message: 'התשלום ממתין לבדיקת תמיכה',
+  it('protects an actual payment being completed', async () => {
+    page.ngOnInit(); await Promise.resolve();
+    http.expectOne(environment.apiUrl + 'billing/checkout/preview').flush({
+      code: 'BILLING_PAYMENT_PENDING', message: 'התשלום בהשלמה',
     }, { status: 409, statusText: 'Conflict' });
     await Promise.resolve();
-    expect(page.error()).toBe('התשלום ממתין לבדיקת תמיכה');
+    expect(page.pendingPayment()).toBeTrue();
+    expect(page.error()).toBe('התשלום בהשלמה');
     await page.pay();
-    http.expectNone(`${environment.apiUrl}billing/checkout`);
+    http.expectNone(environment.apiUrl + 'billing/checkout');
   });
 
-  it('allows card replacement for a blocked owner even when debt preview needs review', async () => {
-    page.ngOnInit();
+  it('reloads a fresh quote after returning from an abandoned payment page', async () => {
+    await loadDebt(); page.submitting.set(true);
+    page.onPageShow({ persisted: true } as PageTransitionEvent);
     await Promise.resolve();
-    http.expectOne(`${environment.apiUrl}billing/checkout/preview`).flush({}, { status: 409, statusText: 'Conflict' });
+    http.expectOne(environment.apiUrl + 'billing/checkout/preview').flush({ finalAmountAgorot: 11800, currency: 'ILS',
+      recoveryQuote: 'b'.repeat(64), periods: [{ periodStart: '2026-09-15', periodEnd: '2026-10-15', amountAgorot: 11800 }] });
     await Promise.resolve();
-    page.openCardChange();
-    expect(page.changeCardDialogOpen).toBeTrue();
-    expect(page.error()).toBeTruthy();
-    http.expectNone(`${environment.apiUrl}billing/checkout`);
+    expect(page.submitting()).toBeFalse();
+    expect(page.pendingPayment()).toBeFalse();
+    expect(page.error()).toBe('');
+    http.expectNone(environment.apiUrl + 'billing/checkout/continue');
+  });
+
+  it('formats service periods for the payment summary', () => {
+    expect(page.formatDate('2026-11-06')).toBe('06/11/2026');
   });
 
   it('submits once on double click and prevents another submission after an unresolved response', async () => {

@@ -1,0 +1,734 @@
+import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
+import { PreviewCatalog } from './preview-catalog';
+import { CategoryOption } from './category-preview.domain';
+import { ActivityMap, validateActivityMap } from './activity-map.domain';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { DataSource } from 'typeorm';
+import { AgentDomainService } from '../agent-harness/agent-domain.service';
+import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
+import { assertSelf } from '../auto-classification/auto-classification.policy';
+import { PurposePreviewModel } from './preview.model';
+import {
+  previewHash,
+  PreviewDecision,
+  PreviewSource,
+  PurposeInput,
+} from './preview.domain';
+const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
+const PROFILE_KEYS = [
+  'activity',
+  'workplace',
+  'vehicle',
+  'materials',
+  'employees',
+  'registration',
+] as const;
+export interface PreviewRow {
+  id: number;
+  externalId: string;
+  merchant: string;
+  note: string | null;
+  amount: number;
+  currency: string;
+  date: string;
+  sourceId: number | null;
+  accountId: number | null;
+  accountName: string | null;
+  accountPurpose: string;
+  accountBusiness: string | null;
+  currentCategory: string | null;
+  currentSubCategory: string | null;
+  snapshotId: string;
+}
+export interface PreviewSnapshot {
+  businessNumber: string;
+  businessName: string;
+  profileVersion: number;
+  profileSnapshotId: string;
+  profile: PreviewSource[];
+  missingProfile: string[];
+  rows: PreviewRow[];
+  catalog: CategoryOption[];
+  readOnly: true;
+}
+@Injectable()
+export class ClassificationPreviewService {
+  private readonly active = new Set<string>();
+  private readonly pendingMaps = new Map<string, Promise<ActivityMap>>();
+  private readonly maps = new Map<
+    string,
+    { map: ActivityMap; expires: number }
+  >();
+  private rememberMap(key: string, map: ActivityMap) {
+    for (const [id, entry] of this.maps)
+      if (entry.expires <= Date.now()) this.maps.delete(id);
+    this.maps.delete(key);
+    if (this.maps.size >= 100) this.maps.delete(this.maps.keys().next().value!);
+    this.maps.set(key, { map, expires: Date.now() + 15 * 60 * 1000 });
+  }
+  constructor(
+    private readonly db: DataSource,
+    private readonly domain: AgentDomainService,
+    private readonly model: PurposePreviewModel,
+    private readonly catalogs: PreviewCatalog,
+  ) {}
+  read(user: AgentHarnessUser, businessNumber?: string) {
+    return this.readContext(user, businessNumber, false);
+  }
+  readForAutomation(user: AgentHarnessUser, businessNumber: string) {
+    return this.readContext(user, businessNumber, true);
+  }
+  private async readContext(
+    user: AgentHarnessUser,
+    businessNumber?: string,
+    automation = false,
+  ): Promise<PreviewSnapshot> {
+    assertSelf(user);
+    if (!automation && process.env.DB_DATABASE !== 'keepintax-dev')
+      throw new NotFoundException('ניסוי הסיווג אינו פעיל בסביבה הזאת');
+    if (
+      businessNumber !== undefined &&
+      (typeof businessNumber !== 'string' || !/^\d{9}$/.test(businessNumber))
+    )
+      throw new BadRequestException('יש לבחור עסק');
+    await this.domain.assertAiAccess(user);
+    const directory = await this.domain.ownerBusinesses(user);
+    businessNumber =
+      businessNumber ??
+      (directory.length === 1 ? directory[0].businessNumber : undefined);
+    const business = directory.find((b) => b.businessNumber === businessNumber);
+    if (!business) throw new NotFoundException('העסק אינו שייך לחשבון');
+    const [{ database }] = await this.db.query(
+      'SELECT DATABASE() AS `database`',
+    );
+    if (!automation && database !== 'keepintax-dev')
+      throw new NotFoundException('ניסוי הסיווג אינו פעיל במסד הזה');
+    // Do not call OnboardingService.readMemory: it can initialize profile rows on read.
+    const [stored] = await this.db.query(
+      'SELECT id,version,activity,workplace,vehicle,materials,employees,registration,field_states FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?',
+      [user.firebaseId, businessNumber],
+    );
+    const states = decode(stored?.field_states) || {};
+    const profile: PreviewSource[] = PROFILE_KEYS.filter(
+      (k) =>
+        states[k] === 'known' &&
+        typeof stored?.[k] === 'string' &&
+        stored[k].trim(),
+    ).map((k) => ({ id: 'profile:' + k, text: stored[k] }));
+    const narratives = stored
+      ? await this.db.query(
+          'SELECT id,statement FROM agent_onboarding_facts WHERE profile_id=? AND scope_kind=? AND field_key IS NULL AND status=? AND value_text IS NOT NULL AND answer_state=? ORDER BY recorded_at,id',
+          [stored.id, 'business', 'active', 'known'],
+        )
+      : [];
+    const approved = narratives.find((f) =>
+      f.statement.startsWith(APPROVED_BUSINESS_PREFIX),
+    );
+    if (approved)
+      profile.splice(
+        0,
+        profile.length,
+        ...profile.filter((s) => s.id === 'profile:registration'),
+      );
+    for (const fact of approved ? [approved] : narratives)
+      profile.push({ id: 'profile:fact:' + fact.id, text: fact.statement });
+    if (
+      profile.length > 24 ||
+      profile.some((s) => s.text.length > 2400) ||
+      JSON.stringify(profile).length > 13000
+    )
+      throw new BadRequestException(
+        'הפרופיל ארוך מדי לניסוי; יש למקד את המידע',
+      );
+    const catalog = await this.catalogs.read(user.firebaseId, businessNumber);
+    if (catalog.length > 250 || JSON.stringify(catalog).length > 35000)
+      throw new BadRequestException(
+        'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
+      );
+    const rows = await this.db.query(
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+        automation
+          ? `AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          : ''
+      } ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
+      [user.firebaseId, businessNumber],
+    );
+    const mapped = rows.map((r: any): PreviewRow => {
+      const row = {
+        id: Number(r.id),
+        externalId: r.externalTransactionId,
+        merchant: r.merchantName,
+        note: r.note,
+        amount: Number(r.amount),
+        currency: r.currency || 'ILS',
+        date: r.date,
+        sourceId: r.sourceId == null ? null : Number(r.sourceId),
+        accountId: r.accountId == null ? null : Number(r.accountId),
+        accountName: r.accountName,
+        accountPurpose: r.accountPurpose || 'unknown',
+        accountBusiness: r.accountBusiness,
+        currentCategory: r.currentCategory,
+        currentSubCategory: r.currentSubCategory,
+      };
+      if (
+        !Number.isFinite(row.amount) ||
+        typeof row.merchant !== 'string' ||
+        row.merchant.length > 2000 ||
+        (row.note?.length || 0) > 2000
+      )
+        throw new BadRequestException('מידע תנועה לא תקין לניסוי');
+      return {
+        ...row,
+        snapshotId: previewHash({
+          owner: user.firebaseId,
+          businessNumber,
+          catalog,
+          profile,
+          version: stored?.version || 0,
+          row,
+        }),
+      };
+    });
+    await this.domain.assertAiAccess(user);
+    return {
+      businessNumber,
+      businessName: business.businessName || businessNumber,
+      catalog,
+      profileVersion: stored?.version || 0,
+      profileSnapshotId: previewHash({
+        owner: user.firebaseId,
+        businessNumber,
+        version: stored?.version || 0,
+        profile,
+      }),
+      profile,
+      missingProfile: approved
+        ? []
+        : PROFILE_KEYS.filter(
+            (k) => !profile.some((s) => s.id === 'profile:' + k),
+          ),
+      rows: mapped,
+      readOnly: true,
+    };
+  }
+  async buildMap(user: AgentHarnessUser, raw: unknown) {
+    const body = raw as { businessNumber: string; profileSnapshotId: string };
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).sort().join(',') !==
+        'businessNumber,profileSnapshotId' ||
+      typeof body.businessNumber !== 'string' ||
+      !/^\d{9}$/.test(body.businessNumber) ||
+      typeof body.profileSnapshotId !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(body.profileSnapshotId)
+    )
+      throw new BadRequestException('בקשת מפת פעילות לא תקינה');
+    assertSelf(user);
+    if (this.active.has(user.firebaseId))
+      throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
+    this.active.add(user.firebaseId);
+    try {
+      const snapshot = await this.read(user, body.businessNumber);
+      if (snapshot.profileSnapshotId !== body.profileSnapshotId)
+        throw new ConflictException(
+          'פרופיל העסק השתנה. יש לרענן לפני בניית המפה',
+        );
+      const live = async () => {
+        const current = await this.read(user, body.businessNumber);
+        if (current.profileSnapshotId !== body.profileSnapshotId)
+          throw new ConflictException(
+            'פרופיל העסק השתנה בזמן בניית המפה. יש לרענן',
+          );
+      };
+      let map: ActivityMap;
+      if (!snapshot.profile.length)
+        map = {
+          summary: 'עדיין לא נשמר מידע שמאפשר להבין את פעילות העסק.',
+          offerings: [],
+          operatingContext: [],
+          activities: [],
+          resources: [],
+          unknowns: [
+            {
+              question: 'במה העסק עוסק ומה עושים במסגרת העבודה?',
+              importance: 'essential',
+              limits: 'נדרש תיאור פעילות כדי לקשור פעולות ומשאבים לעסק.',
+              sourceIds: [],
+            },
+          ],
+        };
+      else
+        try {
+          map = await this.model.activityMap(
+            snapshot.profile,
+            snapshot.missingProfile,
+            live,
+            {
+              owner: user.firebaseId,
+              actor: user.actorFirebaseId,
+              business: body.businessNumber,
+            },
+          );
+        } catch (error) {
+          if (
+            error instanceof ConflictException ||
+            error?.status === 403 ||
+            error?.status === 404
+          )
+            throw error;
+          throw new ServiceUnavailableException(
+            'מפת הפעילות לא נבנתה. אפשר לנסות שוב במפורש; לא נשמרו שינויים.',
+          );
+        }
+      await live();
+      map = validateActivityMap(map, snapshot.profile);
+      this.rememberMap(snapshot.profileSnapshotId, map);
+      return {
+        map,
+        profileSnapshotId: body.profileSnapshotId,
+        readOnly: true as const,
+        modelCalled: !!snapshot.profile.length,
+      };
+    } finally {
+      this.active.delete(user.firebaseId);
+    }
+  }
+  private async exclusive<T>(
+    user: AgentHarnessUser,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    assertSelf(user);
+    if (this.active.has(user.firebaseId))
+      throw new ConflictException('בדיקה אחרת עדיין מתבצעת בחשבון הזה');
+    this.active.add(user.firebaseId);
+    try {
+      return await work();
+    } finally {
+      this.active.delete(user.firebaseId);
+    }
+  }
+  async decide(user: AgentHarnessUser, raw: unknown) {
+    return this.exclusive(user, () => this.decideUnlocked(user, raw));
+  }
+  async batch(user: AgentHarnessUser, raw: unknown) {
+    assertSelf(user);
+    const { body, requests } = this.batchRequest(raw, 3);
+    return this.exclusive(user, async () => {
+      const initial = await this.read(user, body.businessNumber);
+      let pending: Promise<PreviewSnapshot> | undefined;
+      // Share ONLY a currently running read. Never cache permissions across network calls.
+      const fresh = () =>
+        pending ??
+        (pending = this.read(user, body.businessNumber).finally(() => {
+          pending = undefined;
+        }));
+      const results = await Promise.all(
+        requests.map(async (request) => {
+          try {
+            return {
+              transactionId: request.transactionId,
+              status: 200,
+              result: await this.decideUnlocked(user, request, fresh, initial),
+            };
+          } catch (error) {
+            const status = [400, 403, 404, 409, 503].includes(
+              error?.getStatus?.(),
+            )
+              ? error.getStatus()
+              : 503;
+            const response = error?.getResponse?.();
+            return {
+              transactionId: request.transactionId,
+              status,
+              message:
+                typeof response?.message === 'string'
+                  ? response.message
+                  : 'הבדיקה לא הושלמה. לא נשמר סיווג.',
+            };
+          }
+        }),
+      );
+      const current = await fresh();
+      return {
+        readOnly: true,
+        results: results.map((item) => {
+          if (
+            'result' in item &&
+            item.result &&
+            current.rows.find((r) => r.id === item.transactionId)
+              ?.snapshotId !== item.result.snapshotId
+          )
+            return {
+              transactionId: item.transactionId,
+              status: 409,
+              message: 'הפרופיל, השיוך או התנועה השתנו. יש לרענן',
+            };
+          return item;
+        }),
+      };
+    });
+  }
+  private request(raw: unknown) {
+    const body = raw as {
+      businessNumber: string;
+      transactionId: number;
+      snapshotId: string;
+      answer?: string;
+    };
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Object.keys(body).some(
+        (k) =>
+          !['businessNumber', 'transactionId', 'snapshotId', 'answer'].includes(
+            k,
+          ),
+      ) ||
+      !Number.isSafeInteger(body.transactionId) ||
+      body.transactionId < 1 ||
+      typeof body.snapshotId !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(body.snapshotId) ||
+      (body.answer !== undefined &&
+        (typeof body.answer !== 'string' ||
+          !body.answer.trim() ||
+          body.answer.length > 1500))
+    )
+      throw new BadRequestException('בקשת ניסוי לא תקינה');
+    return body;
+  }
+  private async decideUnlocked(
+    user: AgentHarnessUser,
+    raw: unknown,
+    fresh: () => Promise<PreviewSnapshot> = () =>
+      this.read(user, (raw as any)?.businessNumber),
+    initial?: PreviewSnapshot,
+  ) {
+    const body = this.request(raw);
+    const snapshot = initial ?? (await this.read(user, body.businessNumber));
+    const prepared = this.prepareRow(snapshot, body);
+    if (prepared.blocked) return prepared.blocked;
+    const { row, input } = prepared;
+    const live = async () => {
+      const now = await fresh();
+      if (now.rows.find((r) => r.id === row.id)?.snapshotId !== row.snapshotId)
+        throw new ConflictException(
+          'הפרופיל, הקטלוג, השיוך או התנועה השתנו בזמן הבדיקה. יש לרענן',
+        );
+    };
+    let decision: PreviewDecision;
+    let activityMap: ActivityMap | undefined;
+    try {
+      activityMap = await this.activityFor(user, snapshot, live);
+      if (activityMap) input.activityMap = activityMap;
+      decision = await this.model.decide(input, live, {
+        owner: user.firebaseId,
+        actor: user.actorFirebaseId,
+        business: body.businessNumber,
+      });
+    } catch (error) {
+      if (
+        error instanceof ConflictException ||
+        error?.status === 403 ||
+        error?.status === 404
+      )
+        throw error;
+      throw new ServiceUnavailableException(
+        'הבדיקה לא הושלמה. לא נקבע סיווג; אפשר לנסות שוב במפורש',
+      );
+    }
+    await live();
+    return {
+      decision,
+      activityMap,
+      profileSnapshotId: snapshot.profileSnapshotId,
+      snapshotId: row.snapshotId,
+      readOnly: true,
+      modelCalled: true,
+    };
+  }
+  private prepareRow(
+    snapshot: PreviewSnapshot,
+    body: ReturnType<ClassificationPreviewService['request']>,
+  ) {
+    const row = snapshot.rows.find((r) => r.id === body.transactionId);
+    if (!row)
+      throw new NotFoundException('התנועה אינה זמינה בניסוי של העסק הזה');
+    if (row.snapshotId !== body.snapshotId)
+      throw new ConflictException(
+        'הפרופיל או התנועה השתנו. יש לרענן את הניסוי',
+      );
+    if (row.amount >= 0)
+      throw new BadRequestException(
+        'הניסוי בודק הוצאות בלבד; תנועה נכנסת אינה הוצאה',
+      );
+    if (
+      !row.accountId ||
+      row.accountPurpose === 'unknown' ||
+      (row.accountBusiness !== body.businessNumber &&
+        row.accountPurpose === 'business')
+    ) {
+      const decision: PreviewDecision = {
+        purpose: 'clarify',
+        reason:
+          'אמצעי התשלום אינו משויך לחשבון עם אופי פעילות מתאים. לא הופעל מודל ולא הוצע סיווג.',
+        question: 'לאיזה חשבון יש לשייך את אמצעי התשלום — עסקי, פרטי או משולב?',
+        missingInformation: ['שיוך אמצעי התשלום לחשבון ואופי הפעילות שלו'],
+        evidence: [],
+      };
+      return {
+        row,
+        blocked: {
+          decision,
+          snapshotId: row.snapshotId,
+          readOnly: true,
+          modelCalled: false,
+        },
+      };
+    }
+    const sources: PreviewSource[] = [
+      ...snapshot.profile,
+      {
+        id: 'transaction',
+        text: row.merchant + (row.note ? '\n' + row.note : ''),
+      },
+      {
+        id: 'account',
+        text:
+          'שם החשבון: ' +
+          row.accountName +
+          '; אופי פעילות שהמשתמש בחר: ' +
+          row.accountPurpose,
+      },
+    ];
+    if (body.answer) sources.push({ id: 'answer', text: body.answer.trim() });
+    const input: PurposeInput = {
+      catalog: snapshot.catalog,
+      sources,
+      amount: row.amount,
+      currency: row.currency,
+    };
+    return { row, input };
+  }
+
+  private async activityFor(
+    user: AgentHarnessUser,
+    snapshot: PreviewSnapshot,
+    live: () => Promise<void>,
+  ) {
+    let activityMap: ActivityMap | undefined;
+    const cached = this.maps.get(snapshot.profileSnapshotId);
+    if (snapshot.profile.length) {
+      if (cached && cached.expires > Date.now()) activityMap = cached.map;
+      else {
+        let pending = this.pendingMaps.get(snapshot.profileSnapshotId);
+        if (!pending) {
+          pending = this.model
+            .activityMap(snapshot.profile, snapshot.missingProfile, live, {
+              owner: user.firebaseId,
+              actor: user.actorFirebaseId,
+              business: snapshot.businessNumber,
+            })
+            .then((map) => validateActivityMap(map, snapshot.profile))
+            .finally(() => this.pendingMaps.delete(snapshot.profileSnapshotId));
+          this.pendingMaps.set(snapshot.profileSnapshotId, pending);
+        }
+        activityMap = await pending;
+      }
+      await live();
+      this.rememberMap(snapshot.profileSnapshotId, activityMap);
+    }
+    return activityMap;
+  }
+
+  private batchRequest(raw: unknown, limit: number) {
+    const body = raw as {
+      businessNumber: string;
+      requests: {
+        transactionId: number;
+        snapshotId: string;
+        answer?: string;
+      }[];
+    };
+    if (
+      !body ||
+      typeof body !== 'object' ||
+      Array.isArray(body) ||
+      Object.keys(body).sort().join(',') !== 'businessNumber,requests' ||
+      typeof body.businessNumber !== 'string' ||
+      !/^\d{9}$/.test(body.businessNumber) ||
+      !Array.isArray(body.requests) ||
+      !body.requests.length ||
+      body.requests.length > limit ||
+      body.requests.some(
+        (r) =>
+          !r ||
+          typeof r !== 'object' ||
+          Array.isArray(r) ||
+          Object.keys(r).some(
+            (k) => !['transactionId', 'snapshotId', 'answer'].includes(k),
+          ),
+      ) ||
+      new Set(body.requests.map((r) => r.transactionId)).size !==
+        body.requests.length
+    )
+      throw new BadRequestException('בקשת קבוצת בדיקות לא תקינה');
+    const requests = body.requests.map((r) =>
+      this.request({ ...r, businessNumber: body.businessNumber }),
+    );
+    return { body, requests };
+  }
+  private failure(transactionId: number, error: any) {
+    const status = [400, 403, 404, 409].includes(error?.getStatus?.())
+      ? error.getStatus()
+      : 503;
+    return {
+      transactionId,
+      status,
+      message:
+        status === 503
+          ? 'בדיקת האצווה לא הושלמה. לא נשמר סיווג; אפשר לנסות שוב במפורש.'
+          : 'המידע או ההרשאה השתנו. יש לרענן.',
+    };
+  }
+  bulkForAutomation(user: AgentHarnessUser, raw: unknown) {
+    return this.bulk(user, raw, true);
+  }
+  async bulk(user: AgentHarnessUser, raw: unknown, automation = false) {
+    assertSelf(user);
+    const { body, requests } = this.batchRequest(raw, 54);
+    return this.exclusive(user, async () => {
+      const snapshot = await (automation
+        ? this.readForAutomation(user, body.businessNumber)
+        : this.read(user, body.businessNumber));
+      let pending: Promise<PreviewSnapshot> | undefined;
+      const fresh = () =>
+        pending ??
+        (pending = this.read(user, body.businessNumber).finally(() => {
+          pending = undefined;
+        }));
+      const results: any[] = [];
+      const eligible: { row: PreviewRow; input: PurposeInput }[] = [];
+      for (const request of requests) {
+        try {
+          const prepared = this.prepareRow(snapshot, request);
+          if (prepared.blocked)
+            results.push({
+              transactionId: request.transactionId,
+              status: 200,
+              result: prepared.blocked,
+            });
+          else eligible.push({ row: prepared.row, input: prepared.input });
+        } catch (error) {
+          results.push(this.failure(request.transactionId, error));
+        }
+      }
+      const liveFor = (entries: typeof eligible) => async () => {
+        const now = await fresh();
+        if (
+          entries.some(
+            (e) =>
+              now.rows.find((r) => r.id === e.row.id)?.snapshotId !==
+              e.row.snapshotId,
+          )
+        )
+          throw new ConflictException('המידע השתנה בזמן בדיקת האצווה');
+      };
+      if (eligible.length) {
+        let activityMap: ActivityMap | undefined;
+        let mapReady = false;
+        try {
+          activityMap = await this.activityFor(
+            user,
+            snapshot,
+            liveFor(eligible),
+          );
+          mapReady = true;
+        } catch (error) {
+          for (const e of eligible) results.push(this.failure(e.row.id, error));
+        }
+        if (mapReady) {
+          const groups: (typeof eligible)[] = [];
+          for (let i = 0; i < eligible.length; i += 18)
+            groups.push(eligible.slice(i, i + 18));
+          await Promise.all(
+            groups.map(async (group) => {
+              try {
+                const live = liveFor(group);
+                const decisions = await this.model.decideMany(
+                  group.map((e) => ({
+                    id: e.row.id,
+                    input: {
+                      ...e.input,
+                      ...(activityMap ? { activityMap } : {}),
+                    },
+                  })),
+                  live,
+                  {
+                    owner: user.firebaseId,
+                    actor: user.actorFirebaseId,
+                    business: body.businessNumber,
+                  },
+                );
+                await live();
+                if (
+                  decisions.length !== group.length ||
+                  new Set(decisions.map((d) => d.id)).size !== group.length
+                )
+                  throw Error('BULK_ROW_SET_INVALID');
+                const outputs = group.map((e) => {
+                  const item = decisions.find((d) => d.id === e.row.id);
+                  if (item?.error)
+                    return this.failure(e.row.id, new Error(item.error));
+                  const decision = item?.decision;
+                  if (!decision) throw Error('BULK_MISSING_RESULT');
+                  return {
+                    transactionId: e.row.id,
+                    status: 200,
+                    result: {
+                      decision,
+                      activityMap,
+                      profileSnapshotId: snapshot.profileSnapshotId,
+                      snapshotId: e.row.snapshotId,
+                      readOnly: true,
+                      modelCalled: true,
+                    },
+                  };
+                });
+                results.push(...outputs);
+              } catch (error) {
+                for (const e of group)
+                  results.push(this.failure(e.row.id, error));
+              }
+            }),
+          );
+        }
+      }
+      const current = await fresh();
+      return {
+        readOnly: true,
+        results: requests.map((request) => {
+          const item = results.find(
+            (r) => r.transactionId === request.transactionId,
+          );
+          if (!item)
+            return this.failure(request.transactionId, new Error('MISSING'));
+          if (
+            item.result &&
+            current.rows.find((r) => r.id === request.transactionId)
+              ?.snapshotId !== item.result.snapshotId
+          )
+            return this.failure(request.transactionId, new ConflictException());
+          return item;
+        }),
+      };
+    });
+  }
+}

@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, forwardRef, HttpException, Http
 import { Any, DataSource, EntityManager, Repository } from 'typeorm';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { User } from './user.entity';
+import { withDriveProvisioningLock } from './drive-provisioning-lock';
 import { Child } from './child.entity';
 import { UserRole, BusinessProprietorRole, BusinessType, VATReportingType, TaxReportingType, FamilyStatus, EmploymentType, BusinessStatus, DocumentType, isBusinessTypeAllowedForUser } from '../enum';
 import { AuthService } from './auth.service';
@@ -15,6 +16,7 @@ import { SettingDocuments } from 'src/documents/settingDocuments.entity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { Delegation, DelegationStatus, DelegationScope } from '../delegation/delegation.entity';
 import { canSelfResetDemoEmail, isDemoEmail } from '../demo-data/profiles';
+import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { BillingService } from '../billing/services/billing.service';
 import { Subscription } from '../billing/entities/subscription.entity';
 import { SubscriptionPlan } from '../billing/entities/subscription-plan.entity';
@@ -100,9 +102,11 @@ export class UsersService {
     const trialEnd = new Date();
     trialEnd.setDate(trialEnd.getDate() + UsersService.REFERRAL_TRIAL_DAYS);
 
+    await manager.getRepository(Subscription).update({ firebaseId: clientFirebaseId }, { billingCatalog: 'REFERRAL' });
+
     const referralPlan = await manager
       .getRepository(SubscriptionPlan)
-      .findOne({ where: { slug: 'referral-basic', isActive: true } });
+      .findOne({ where: { slug: 'referral-basic', isActive: true }, lock: { mode: 'pessimistic_read' } });
 
     if (!referralPlan) {
       this.logger.error(
@@ -436,11 +440,28 @@ export class UsersService {
     delete processedUserData.hasSpouseFeezbackIdentity;
     delete processedUserData.profileImagePath;
     delete processedUserData.logoPath;
+    // Dedicated narrow preference write avoids replaying stale profile state.
+    delete processedUserData.excludeDirectCardBankTransactionsFromCashflow;
+    delete processedUserData.directCardNoticeDismissed;
 
     // Assign updated fields to the user entity
     Object.assign(user, processedUserData);
     return this.user_repo.save(user);
 
+  }
+
+  async setDirectCardCashflowPreference(userId: string, value: boolean): Promise<void> {
+    if (typeof value !== 'boolean') throw new BadRequestException('נדרש ערך בוליאני להגדרת התזרים');
+    const result = await this.user_repo.update(
+      { firebaseId: userId },
+      { excludeDirectCardBankTransactionsFromCashflow: value },
+    );
+    if (!result.affected) throw new NotFoundException('User not found');
+  }
+
+  async dismissDirectCardNotice(userId: string): Promise<void> {
+    const result = await this.user_repo.update({ firebaseId: userId }, { directCardNoticeDismissed: true });
+    if (!result.affected) throw new NotFoundException('User not found');
   }
 
 
@@ -665,9 +686,30 @@ export class UsersService {
    * Called after businesses are saved in signup() so we already know their
    * names. Idempotent: skips anything that already has all four folder ids.
    */
-  async provisionDriveStructure(
+  async provisionDriveStructure(user: User, additionalShareEmails: string[] = []): Promise<void> {
+    if (!user.firebaseId) return;
+    // These two DEV fixtures store synthetic document IDs, never real Drive folders.
+    // Keep normal signup/signin bookkeeping while preventing background provider egress.
+    if (process.env.DB_DATABASE === 'keepintax-dev' &&
+      Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
+        user.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email)) return;
+    await withDriveProvisioningLock(this.dataSource, user.firebaseId, async runner => {
+      const userRepo = runner.manager.getRepository(User);
+      const businessRepo = runner.manager.getRepository(Business);
+      // Re-read under the cross-instance lock: callers may hold a stale signup
+      // snapshot. A user removed by cleanup must never create new folders.
+      const current = await userRepo.findOne({ where: { index: user.index, firebaseId: user.firebaseId } });
+      if (!current) return;
+      await this.provisionDriveStructureUnlocked(current, additionalShareEmails, userRepo, businessRepo);
+      user.driveFolderId = current.driveFolderId;
+    });
+  }
+
+  private async provisionDriveStructureUnlocked(
     user: User,
     additionalShareEmails: string[] = [],
+    userRepo: Repository<User> = this.user_repo,
+    businessRepo: Repository<Business> = this.business_repo,
   ): Promise<void> {
     if (!user.firebaseId) return;
 
@@ -735,7 +777,33 @@ export class UsersService {
           user.email,
         );
         user.driveFolderId = folderId;
-        await this.user_repo.save(user);
+        // Use a constrained UPDATE rather than save(entity). If a concurrent
+        // account cleanup deleted this row while Drive was creating the
+        // folder, TypeORM save() would INSERT the stale entity again.
+        const update = await userRepo.update(
+          { index: user.index, firebaseId: user.firebaseId },
+          { driveFolderId: folderId },
+        );
+        if (update.affected !== 1) {
+          // Some MySQL configurations report zero changed rows when the same
+          // folder ID was already stored. Distinguish that benign case from a
+          // row deleted by cleanup before removing the newly created folder.
+          const persisted = await userRepo.findOne({
+            where: { index: user.index, firebaseId: user.firebaseId },
+            select: ['driveFolderId'],
+          });
+          if (!persisted) {
+            await this.googleDriveService.deleteFile(folderId);
+            this.logger.warn(
+              `[Drive] discarded folder ${folderId}; user disappeared during provisioning | ${userTag}`,
+            );
+            return;
+          }
+          user.driveFolderId = persisted.driveFolderId;
+          this.logger.log(
+            `[Drive] folder persistence already settled concurrently | ${userTag}`,
+          );
+        }
         createdUserFolder = true;
         this.logger.log(
           `[Drive] ✓ ${previousId ? `replaced stale user folder ${previousId} with` : 'created user folder'} ${folderId} for ${userTag}`,
@@ -757,7 +825,7 @@ export class UsersService {
     }
 
     // 2) Per-business sub-folders
-    const businesses = await this.business_repo.find({
+    const businesses = await businessRepo.find({
       where: { firebaseId: user.firebaseId },
     });
     for (const business of businesses) {
@@ -852,7 +920,7 @@ export class UsersService {
           );
         }
 
-        await this.business_repo.save(business);
+        await businessRepo.save(business);
       } catch (error) {
         failedBusinessFolders++;
         this.logger.error(

@@ -11,6 +11,11 @@ export interface AdminPlan {
   name: string;
   description: string | null;
   priceMonthlyAgorot: number;
+  licensedDealerPriceMonthlyAgorot?: number | null;
+  features?: string[] | null;
+  badge?: string | null;
+  recommended?: boolean;
+  notes?: string | null;
   currency: string;
   modules: string[] | null;
   trialDays: number;
@@ -26,9 +31,13 @@ export interface CreatePlanPayload {
   name: string;
   description?: string | null;
   priceMonthlyAgorot: number;
+  licensedDealerPriceMonthlyAgorot?: number | null;
+  features?: string[] | null;
+  badge?: string | null;
+  recommended?: boolean;
+  notes?: string | null;
   currency?: string;
   modules?: string[];
-  trialDays?: number;
   isActive?: boolean;
   isPublic?: boolean;
   displayOrder?: number;
@@ -36,9 +45,32 @@ export interface CreatePlanPayload {
 
 export type UpdatePlanPayload = Partial<CreatePlanPayload>;
 
+export interface PlanPriceImpact {
+  totalSubscribers: number; followsPlan: number; frozenPrice: number; customPrice: number;
+}
+export interface AdminPriceQuote {
+  source: 'PLAN' | 'FROZEN' | 'CUSTOM' | 'DEBT' | 'AGREED'; baseAmountAgorot: number;
+  amountBeforeVatAgorot: number; amountIncludingVatAgorot: number; vatAmountAgorot: number; vatRate: number;
+}
+export interface AdminPlanPrice {
+  planId: number; amountAgorot: number; vatBasis: 'INCLUSIVE' | 'EXCLUSIVE';
+  startDate: string | null; endDate: string | null;
+}
+export interface UpdateSubscriptionPricingPayload {
+  pricePolicy: 'LIVE' | 'FROZEN';
+  customPlanPrices: AdminPlanPrice[];
+}
+export interface AdminSubscriptionPricing extends UpdateSubscriptionPricingPayload {
+  scheduledPlanName?: string | null;
+  subscriptionId: number; planId: number | null; frozenPlanId: number | null;
+  frozenMonthlyPriceAgorot: number | null; current: AdminPriceQuote | null;
+  next: AdminPriceQuote | null; nextBillingDate: string | null;
+}
+
 // ─── Subscriptions ────────────────────────────────────────────────────────────
 
 export interface AdminSubscription {
+  billingCatalog?: 'PUBLIC' | 'REFERRAL';
   subscriptionId: number;
   firebaseId: string;
   status: string;
@@ -46,6 +78,8 @@ export interface AdminSubscription {
   userId: number | null;
   userName: string | null;
   userEmail: string | null;
+  isDemo: boolean;
+  manualBillingActionsAllowed: boolean;
   hasOpenBanking: boolean;
   lastLoginAt: string | null;
   businessId: number | null;
@@ -54,8 +88,12 @@ export interface AdminSubscription {
   planName: string | null;
   planSlug: string | null;
   planPriceAgorot: number | null;
-  /** Approximation only — planPriceAgorot with the discount applied as of nextBillingDate. */
+  /** Renewal quote including scheduled terms, or the saved outstanding debt. */
   nextBillingAmountAgorot: number | null;
+  nextBillingAmountIncludingVatAgorot?: number | null;
+  lastBillingDate?: string | null;
+  lastBillingAmountAgorot?: number | null;
+  lastBillingAmountIncludingVatAgorot?: number | null;
   trialEnd: string | null;
   currentPeriodStart: string | null;
   currentPeriodEnd: string | null;
@@ -78,6 +116,37 @@ export interface AdminSubscription {
   mostSevereUnresolvedAttemptStatus: AdminUnresolvedAttemptStatus | null;
 }
 
+export interface AdminDebtSettlementPreview {
+  recoveryQuote: string;
+  obligationIds: number[];
+  planId: number;
+  finalAmountAgorot: number;
+  amountBeforeVatAgorot: number;
+  vatAmountAgorot: number;
+  currency: string;
+  periods: Array<{ periodStart: string; periodEnd: string; amountAgorot: number }>;
+}
+
+export interface AdminDebtSettlementResult {
+  status: 'SETTLED' | 'CAPTURED_PENDING_COMPLETION' | 'DECLINED' |
+    'PAYMENT_METHOD_REQUIRED' | 'UNKNOWN' | 'PENDING';
+  attemptId: number;
+  providerResponseCode?: number | null;
+  providerDescription?: string | null;
+  reason?: string;
+  completion?: string;
+}
+
+export interface AdminOneOffChargeResult {
+  status: 'CHARGED' | 'CAPTURED_PENDING_COMPLETION' | 'DECLINED' |
+    'PAYMENT_METHOD_REQUIRED' | 'UNKNOWN' | 'PENDING';
+  attemptId: number;
+  providerResponseCode?: number | null;
+  providerDescription?: string | null;
+  reason?: string;
+  completion?: string;
+}
+
 // ─── Billing exceptions (read-only) ─────────────────────────────────────────
 
 export type AdminUnresolvedAttemptStatus = 'CREATED' | 'AWAITING_CUSTOMER' | 'PROCESSING' | 'CAPTURED' | 'UNKNOWN' | 'MANUAL_REVIEW' | 'COMPLETED' | 'DECLINED' | 'CANCELED' | 'EXPIRED';
@@ -90,7 +159,8 @@ export type AdminBillingExceptionFailureCategory =
   | 'MISSING_OR_EXPIRED_PAYMENT_METHOD'
   | 'TOKEN_DECRYPTION_FAILED'
   | 'RECONCILIATION_EXHAUSTED'
-  | 'PROVIDER_OUTCOME_UNKNOWN';
+  | 'PROVIDER_OUTCOME_UNKNOWN'
+  | 'PROVIDER_DECLINED';
 
 export type AdminBillingExceptionAction =
   | 'CUSTOMER_PAYMENT_METHOD'
@@ -112,6 +182,8 @@ export interface AdminUnresolvedBillingAttempt {
   reconciliationAttempts: number;
   lastReconciledAt: string | null;
   nextActionAt: string | null;
+  providerResponseCode: number | null;
+  providerDescription: string | null;
   failureCategory: AdminBillingExceptionFailureCategory;
   requiredAction: AdminBillingExceptionAction;
   cardcomTransactionId: string | null;
@@ -203,6 +275,8 @@ export interface RenewalBatchResult {
 // ─── Pending receipt failures ────────────────────────────────────────────────
 
 export interface PendingReceiptFailure {
+  receiptDocId: number | null;
+  receiptEmailSent: boolean;
   billingEventId: number;
   eventType: string;
   subscriptionId: number | null;
@@ -292,8 +366,23 @@ export class AdminBillingService {
 
   // ─── Subscriptions ─────────────────────────────────────────────────────────
 
-  getSubscriptions(): Observable<AdminSubscription[]> {
-    return this.http.get<AdminSubscription[]>(`${this.base}/subscriptions`);
+  getPlanPriceImpact(id: number): Observable<PlanPriceImpact> {
+    return this.http.get<PlanPriceImpact>(`${this.base}/plans/${id}/impact`);
+  }
+  deletePlan(id: number): Observable<unknown> {
+    return this.http.delete(`${this.base}/plans/${id}`);
+  }
+  getSubscriptionPricing(id: number): Observable<AdminSubscriptionPricing> {
+    return this.http.get<AdminSubscriptionPricing>(`${this.base}/subscriptions/${id}/pricing`);
+  }
+  updateSubscriptionPricing(id: number, payload: UpdateSubscriptionPricingPayload): Observable<AdminSubscriptionPricing> {
+    return this.http.patch<AdminSubscriptionPricing>(`${this.base}/subscriptions/${id}/pricing`, payload);
+  }
+
+  getSubscriptions(includeDemo = false): Observable<AdminSubscription[]> {
+    return this.http.get<AdminSubscription[]>(`${this.base}/subscriptions`, {
+      params: includeDemo ? { includeDemo: 'true' } : {},
+    });
   }
 
   /** Read-only: this subscription's unresolved billing attempts, newest first. Loaded when the drawer opens. */
@@ -345,6 +434,28 @@ export class AdminBillingService {
     return this.http.post<RenewalResult>(`${this.base}/subscriptions/${id}/renew`, {});
   }
 
+  getDebtSettlementPreview(id: number): Observable<AdminDebtSettlementPreview> {
+    return this.http.get<AdminDebtSettlementPreview>(`${this.base}/subscriptions/${id}/debt-settlement`);
+  }
+
+  settleDebtWithSavedCard(
+    id: number,
+    preview: Pick<AdminDebtSettlementPreview, 'obligationIds' | 'recoveryQuote'>,
+  ): Observable<AdminDebtSettlementResult> {
+    return this.http.post<AdminDebtSettlementResult>(
+      `${this.base}/subscriptions/${id}/debt-settlement/saved-card`,
+      preview,
+    );
+  }
+
+  createOneOffCharge(id: number, payload: {
+    requestId: string; amountAgorot: number; description: string; consentEvidence: string;
+  }): Observable<AdminOneOffChargeResult> {
+    return this.http.post<AdminOneOffChargeResult>(
+      `${this.base}/subscriptions/${id}/one-off-charge`, payload,
+    );
+  }
+
   /** Manual test trigger for the full daily renewal batch — same logic as the 03:00 cron. */
   runDueRenewals(): Observable<RenewalBatchResult> {
     return this.http.post<RenewalBatchResult>(`${this.base}/renewals/run-due`, {});
@@ -357,8 +468,20 @@ export class AdminBillingService {
     return this.http.get<PendingReceiptFailure[]>(`${this.base}/receipts/pending`);
   }
 
+  /** Sends only the saved invoice PDF for a payment/renewal event. */
+  resendReceiptEmail(billingEventId: number): Observable<{ sent: boolean; error?: string }> {
+    return this.http.post<{ sent: boolean; error?: string }>(`${this.base}/receipts/${billingEventId}/resend-email`, {});
+  }
+
   /** Manually generates the missing receipt for one failed charge event. */
   generateReceiptForEvent(billingEventId: number): Observable<GenerateReceiptResponse> {
     return this.http.post<GenerateReceiptResponse>(`${this.base}/receipts/${billingEventId}/generate`, {});
+  }
+  updateSubscriptionCatalog(id: number, payload: {
+    catalog: 'PUBLIC' | 'REFERRAL';
+    planId?: number;
+    fixedPrice?: { amountAgorot: number; vatBasis: 'INCLUSIVE' | 'EXCLUSIVE' };
+  }) {
+    return this.http.patch<{ effectiveAt: string | null }>(`${this.base}/subscriptions/${id}/catalog`, payload);
   }
 }

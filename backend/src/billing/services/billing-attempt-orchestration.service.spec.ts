@@ -13,7 +13,10 @@ import { BillingObligation } from '../entities/billing-obligation.entity';
 import { PaymentMethod } from '../entities/payment-method.entity';
 import { Subscription } from '../entities/subscription.entity';
 import { BillingEvent } from '../entities/billing-event.entity';
+import { BillingPayerProfile } from '../entities/billing-payer-profile.entity';
+import { Documents } from '../../documents/documents.entity';
 import { PLAN_CHANGE_POLICY, PlanChangeSnapshot } from '../domain/billing-plan-change';
+import { billingDebtQuote } from '../domain/billing-debt-quote';
 import {
   BillingAttemptOrchestrationService,
   OpenBillingAttemptInput,
@@ -109,6 +112,7 @@ describe('BillingAttemptOrchestrationService', () => {
       cardcomTransactionId: null,
       providerTerminalRef: null,
       providerResponseCode: null,
+      providerDescription: null,
       failureCategory: null,
       reconciliationAttempts: 0,
       lastReconciledAt: null,
@@ -140,6 +144,32 @@ describe('BillingAttemptOrchestrationService', () => {
     );
   });
 
+  it('commits the captured state before queue publication, retaining it on enqueue failure', async () => {
+    const now = new Date('2026-09-17T00:00:00Z');
+    const row = attempt({ operation: 'CHARGE', status: BillingAttemptStatus.PROCESSING,
+      stateVersion: 1, leaseOwner: 'worker', leaseExpiresAt: new Date(now.getTime() + 60000) });
+    manager.findOne.mockResolvedValue(row);
+    const enqueue = jest.fn(async () => {
+      expect(queryRunner.commitTransaction).toHaveBeenCalledTimes(1);
+      expect(row.status).toBe(BillingAttemptStatus.CAPTURED);
+      return false;
+    });
+    (service as any).tasks = { enqueue };
+    await service.applyNormalizedOutcome(row.id, 'worker', 1, { kind: 'CAPTURED', cardcomTransactionId: 'deal-77' }, now);
+    expect(enqueue).toHaveBeenCalledWith('CAPTURE', row.id, new Date(now.getTime() + 60000), String(row.stateVersion));
+    expect(row.cardcomTransactionId).toBe('deal-77');
+  });
+
+  it('never publishes capture work when the state transaction rolls back', async () => {
+    const now = new Date('2026-09-17T00:00:00Z');
+    const row = attempt({ operation: 'CHARGE', status: BillingAttemptStatus.PROCESSING,
+      stateVersion: 1, leaseOwner: 'worker', leaseExpiresAt: new Date(now.getTime() + 60000) });
+    manager.findOne.mockResolvedValue(row); manager.save.mockRejectedValueOnce(new Error('DB unavailable'));
+    const enqueue = jest.fn(); (service as any).tasks = { enqueue };
+    await expect(service.applyNormalizedOutcome(row.id, 'worker', 1, { kind: 'CAPTURED', cardcomTransactionId: 'deal-77' }, now)).rejects.toThrow();
+    expect(enqueue).not.toHaveBeenCalled(); expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
+  });
+
   it('enforces owner-only billing mutation context', () => {
     expect(() => service.assertOwnerMutation(owner)).not.toThrow();
     for (const context of [
@@ -152,6 +182,68 @@ describe('BillingAttemptOrchestrationService', () => {
         ForbiddenException,
       );
     }
+  });
+
+  it('reserves only recurring debt when an unrelated legacy checkout is still open', async () => {
+    const sub = Object.assign(subscription(), {
+      status: SubscriptionStatus.PAST_DUE,
+    });
+    const recurring = obligation({
+      id: 20,
+      periodStart: '2026-10-27',
+      periodEnd: '2026-11-27',
+      amountAgorot: 2950,
+      amountBeforeVatAgorot: 2500,
+      vatAmountAgorot: 450,
+    });
+    const legacyCheckout = obligation({
+      id: 4,
+      kind: BillingObligationKind.CHECKOUT,
+      periodStart: '2026-10-26',
+      periodEnd: '2026-11-26',
+      amountAgorot: 122,
+      amountBeforeVatAgorot: 103,
+      vatAmountAgorot: 19,
+      activeAttemptId: 2,
+    });
+    manager.find.mockImplementation(async (entity, options) => {
+      if (entity !== BillingObligation) return [];
+      return [legacyCheckout, recurring].filter(row =>
+        row.subscriptionId === options.where.subscriptionId &&
+        row.status === options.where.status &&
+        row.kind === options.where.kind);
+    });
+    manager.findOne
+      .mockResolvedValueOnce(sub)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    manager.save.mockImplementation(async (entity, value) => {
+      if (entity === BillingAttempt && !value.id) value.id = 21;
+      return value;
+    });
+
+    const result = await service.createRecoveryCollection(
+      owner,
+      sub.id,
+      [recurring.id],
+      billingDebtQuote([recurring]),
+    );
+
+    expect(result.obligation.id).toBe(recurring.id);
+    expect(result.attempt.amountAgorot).toBe(2950);
+    expect(manager.find).toHaveBeenCalledWith(BillingObligation, {
+      where: {
+        subscriptionId: sub.id,
+        status: BillingObligationStatus.OPEN,
+        kind: BillingObligationKind.RECURRING_PERIOD,
+      },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(manager.save).not.toHaveBeenCalledWith(
+      BillingObligation,
+      legacyCheckout,
+    );
   });
 
   it('creates one canonical obligation and one numbered active attempt under row locks', async () => {
@@ -295,13 +387,51 @@ describe('BillingAttemptOrchestrationService', () => {
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
   });
 
-  it('blocks an initial purchase for a pending checkout on a different date or plan', async () => {
-    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL })
-      .mockResolvedValueOnce(attempt({ status: BillingAttemptStatus.UNKNOWN }));
-    manager.find.mockResolvedValueOnce([obligation({ kind: BillingObligationKind.CHECKOUT, activeAttemptId: 21 })]);
+  it.each([{ count: 1, upgrade: false }, { count: 2, upgrade: false }, { count: 1, upgrade: true }])(
+    'replaces abandoned purchase reservations with one fresh attempt: %j', async ({ count, upgrade }) => {
+    const sub = { ...subscription(), status: upgrade ? SubscriptionStatus.ACTIVE : SubscriptionStatus.TRIAL_EXPIRED,
+      planId: 2, currentPeriodStart: upgrade ? new Date('2026-09-01') : null,
+      currentPeriodEnd: upgrade ? new Date('2099-10-01') : null,
+      nextBillingDate: upgrade ? new Date('2099-10-01') : null, renewalAttempts: 0 };
+    const oldDebts = Array.from({ length: count }, (_, n) => obligation({ id: 31+n,
+      kind: BillingObligationKind.CHECKOUT, activeAttemptId: 41+n }));
+    const oldAttempts = oldDebts.map(debt => attempt({ id: debt.activeAttemptId!, obligationId: debt.id,
+      operation: 'CHARGE', trigger: BillingAttemptTrigger.CHECKOUT, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
+      status: BillingAttemptStatus.UNKNOWN }));
+    manager.find.mockImplementation(async entity => entity === BillingObligation ? oldDebts : []);
+    manager.findOne.mockImplementation(async (entity, options) => {
+      if (entity === Subscription) return sub;
+      if (entity === BillingObligation) return oldDebts.find(debt => debt.id === options.where.id) ?? null;
+      if (entity === BillingAttempt) return oldAttempts.find(row => row.id === options.where.id) ?? null;
+      return null;
+    });
+    manager.save.mockImplementation(async (entity, value) => {
+      if (entity === BillingObligation && !value.id) value.id = 99;
+      if (entity === BillingAttempt && !value.id) value.id = 100;
+      return value;
+    });
+    const result = await service.createOrGetAttempt({ ...openInput(), enforceInitialPurchase: !upgrade, enforceUpgrade: upgrade,
+      kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
+      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null });
+    expect(result.created).toBe(true);
+    expect(result.attempt.id).toBe(100);
+    expect(oldAttempts.every(row => row.status === BillingAttemptStatus.CANCELED)).toBe(true);
+    expect(oldDebts.every(debt => debt.activeAttemptId === null)).toBe(true);
+  });
+
+  it('keeps an unrelated unresolved obligation fail-closed during initial purchase', async () => {
+    const recurring = obligation({ kind: BillingObligationKind.RECURRING_PERIOD, activeAttemptId: 21 });
+    const active = attempt({ operation: 'CHARGE', trigger: BillingAttemptTrigger.RENEWAL,
+      chargeMode: BillingChargeMode.TOKEN_TRANSACTION, status: BillingAttemptStatus.UNKNOWN });
+    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL_EXPIRED })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(active);
+    manager.find.mockResolvedValueOnce([recurring]);
+
     await expect(service.createOrGetAttempt({ ...openInput(), enforceInitialPurchase: true,
       kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
-      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED })).rejects.toThrow('תהליך תשלום קודם');
+      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null }))
+      .rejects.toThrow('תהליך תשלום קודם');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
@@ -465,6 +595,7 @@ describe('BillingAttemptOrchestrationService', () => {
             if (entity === PaymentMethod) return paymentMethod();
             if (entity === BillingObligation) return storedObligation;
             if (entity === BillingAttempt) return storedAttempt;
+            if (entity === BillingPayerProfile) return null;
             throw new Error(
               `Unexpected entity ${String(entity)} ${String(options)}`,
             );
@@ -633,6 +764,8 @@ describe('BillingAttemptOrchestrationService', () => {
       leaseExpiresAt: new Date('2026-09-18T00:01:00Z'),
       reconciliationAttempts: 4,
       unknownSince: new Date('2026-09-17T00:00:00Z'),
+      providerResponseCode: 603,
+      providerDescription: 'Invalid API credentials',
     });
     manager.findOne.mockResolvedValue(row);
 
@@ -647,6 +780,8 @@ describe('BillingAttemptOrchestrationService', () => {
     expect(row.reconciliationAttempts).toBe(5);
     expect(row.status).toBe(BillingAttemptStatus.MANUAL_REVIEW);
     expect(row.nextActionAt).toBeNull();
+    expect(row.providerResponseCode).toBe(603);
+    expect(row.providerDescription).toBe('Invalid API credentials');
   });
 
   it('uses the approved 1m, 5m, 30m, 2h and 24h reconciliation schedule', () => {
@@ -765,6 +900,88 @@ describe('BillingAttemptOrchestrationService', () => {
         entity === BillingAttempt ? row : debt,
       );
 
+    it('persists completion backoff across runs without changing provider reconciliation counters', async () => {
+      const row = capturedRow({ reconciliationAttempts: 4 });
+      serveByEntity(row, obligation({ activeAttemptId: row.id }));
+      let at = now;
+      for (const delayMinutes of [1, 5, 15, 30, 60, 60]) {
+        await service.claimForFinalization(row.id, 'worker', 'owner-1', at);
+        const claimVersion = row.stateVersion;
+        expect(row.nextActionAt!.getTime()).toBeGreaterThan(row.leaseExpiresAt!.getTime());
+        await service.releaseFinalizationLease(row.id, claimVersion, 'RECEIPT_STEP_FAILED', at);
+        expect(row.nextActionAt).toEqual(new Date(at.getTime() + delayMinutes * 60_000));
+        expect(row.failureCategory).toMatch(/^POST_CAPTURE:RECEIPT_STEP_FAILED:\d+$/);
+        expect(row.status).toBe(BillingAttemptStatus.CAPTURED);
+        expect(row.reconciliationAttempts).toBe(4);
+        expect(row.cardcomTransactionId).toBe('deal-77');
+        at = row.nextActionAt!;
+      }
+      await service.finalizeCapturedAttempt(row.id, 243, at);
+      expect(row.nextActionAt).toBeNull();
+      expect(row.failureCategory).toBeNull();
+    });
+
+    it('rejects a stale automatic candidate after another instance rescheduled it, while allowing explicit completion', async () => {
+      const row = capturedRow({ nextActionAt: new Date(now.getTime() + 60_000) });
+      serveByEntity(row, obligation({ activeAttemptId: row.id }));
+      await expect(service.claimForFinalization(row.id, 'worker', 'owner-1', now, undefined, true))
+        .resolves.toMatchObject({ claimed: false, reason: 'NOT_DUE' });
+      expect(manager.save).not.toHaveBeenCalled();
+      await expect(service.claimForFinalization(row.id, 'admin', 'owner-1', now))
+        .resolves.toMatchObject({ claimed: true });
+    });
+
+    it('recovers an expired crash claim without changing its provider transaction', async () => {
+      const row = capturedRow();
+      serveByEntity(row, obligation({ activeAttemptId: row.id }));
+      await service.claimForFinalization(row.id, 'crashed-worker', 'owner-1', now);
+      const wakeUp = row.nextActionAt!;
+      expect(row.failureCategory).toBe('POST_CAPTURE:IN_PROGRESS:1');
+      await expect(service.claimForFinalization(row.id, 'replacement', 'owner-1', wakeUp, undefined, true))
+        .resolves.toMatchObject({ claimed: true });
+      expect(row.failureCategory).toBe('POST_CAPTURE:IN_PROGRESS:2');
+      expect(row.cardcomTransactionId).toBe('deal-77');
+    });
+
+    it('does not claim a refund through charge completion', async () => {
+      const row = capturedRow({ operation: 'REFUND' });
+      serveByEntity(row, obligation({ activeAttemptId: row.id }));
+      await expect(service.claimForFinalization(row.id, 'worker', 'owner-1', now))
+        .rejects.toThrow('Refunds require the refund recovery workflow');
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('records the existing receipt before PDF I/O without invalidating the lease version', async () => {
+      const row = capturedRow({ stateVersion: 4 });
+      manager.findOne.mockImplementation(async entity => entity === Documents
+        ? { id: 243, billingAttemptId: row.id } : row);
+      await service.recordCapturedReceipt(row.id, 243);
+      expect(row.receiptDocId).toBe(243);
+      expect(row.stateVersion).toBe(4);
+      await service.releaseFinalizationLease(row.id, 4, 'RECEIPT_STEP_FAILED', now);
+      expect(row.nextActionAt).toEqual(new Date(now.getTime() + 60_000));
+      expect(row.receiptDocId).toBe(243);
+      await expect(service.recordCapturedReceipt(row.id, 999)).rejects.toThrow('provenance');
+    });
+
+    it('rejects a document without matching attempt provenance', async () => {
+      const row = capturedRow();
+      manager.findOne.mockImplementation(async entity => entity === Documents ? null : row);
+      await expect(service.recordCapturedReceipt(row.id, 243)).rejects.toThrow('provenance');
+      expect(manager.save).not.toHaveBeenCalled();
+    });
+
+    it('discovers crashed/legacy captures with a null schedule, excluding refunds, live leases and future retries', async () => {
+      manager.find.mockResolvedValueOnce([capturedRow()]).mockResolvedValueOnce([obligation()]);
+      const result = await service.findDueCapturedAttempts(now, 20);
+      expect(result).toEqual([expect.objectContaining({ attemptId: 21, firebaseId: 'owner-1' })]);
+      const query = manager.find.mock.calls[0][1];
+      expect(query.where).toEqual(expect.objectContaining({ operation: 'CHARGE', status: BillingAttemptStatus.CAPTURED }));
+      expect(query.where.nextActionAt.type).toBe('or');
+      expect(query.where.leaseExpiresAt.type).toBe('or');
+      expect(query.take).toBe(20);
+    });
+
     it('claims a CAPTURED attempt exclusively and never changes its status or provider fields', async () => {
       const row = capturedRow();
       serveByEntity(row, obligation({ activeAttemptId: row.id }));
@@ -805,6 +1022,15 @@ describe('BillingAttemptOrchestrationService', () => {
       await expect(
         service.recordHostedLowProfileId(row.id, 'lp-2', 'other-owner'),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('retains correlation without storing the hosted URL', async () => {
+      const row = attempt({ status: BillingAttemptStatus.CREATED,
+        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: null });
+      serveByEntity(row, obligation({ activeAttemptId: row.id }));
+      await expect(service.recordHostedLowProfileId(row.id, 'lp-1', 'owner-1')).resolves.toEqual({ recorded: true });
+      expect(row.status).toBe(BillingAttemptStatus.AWAITING_CUSTOMER);
+      expect(row.cardcomLowProfileId).toBe('lp-1');
     });
 
     it('a live lease blocks a concurrent run even when it carries the SAME owner label', async () => {

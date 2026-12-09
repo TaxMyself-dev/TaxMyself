@@ -1,4 +1,8 @@
+import { EmailIntakeModule } from '../email-intake/email-intake.module';
+import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
+import { UsersModule } from '../users/users.module';
 import { Module } from '@nestjs/common';
+import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 // External entities needed for FirebaseAuthGuard dependencies
@@ -14,11 +18,22 @@ import { OauthState } from './entities/oauth-state.entity';
 import { IntegrationsController } from './integrations.controller';
 import { UserIntegrationsService } from './services/user-integrations.service';
 import { OauthStateService } from './services/oauth-state.service';
-import { GoogleOauthService } from './services/google-oauth.service';
+import { EmailConnectionsService } from './services/email-connections.service';
+import { ComposioClientService } from './services/composio-client.service';
+import { EmailAttachmentDownloadService } from './services/email-attachment-download.service';
+import { EmailProvider } from './providers/email-provider';
+import { ComposioOutlookProvider } from './providers/composio-outlook.provider';
+import { ConnectedEmailProvider } from './providers/connected-email.provider';
+import { ComposioGmailProvider } from './providers/composio-gmail.provider';
 import { GmailReaderService } from './services/gmail-reader.service';
 import { GmailDriveImportService } from './services/gmail-drive-import.service';
 import { GmailSyncService } from './services/gmail-sync.service';
 import { GmailSyncCronService } from './services/gmail-sync-cron.service';
+import { LinkDownloader } from '../email-intake/links/link-downloader.service';
+import { LinkNetwork } from '../email-intake/links/link-network';
+import { LinkSelector } from '../email-intake/links/link-selector';
+import { LinkManualService } from '../email-intake/links/link-manual.service';
+import { LinkManualController } from '../email-intake/links/link-manual.controller';
 
 /**
  * Provider-agnostic integrations infrastructure (Phase A), the Google OAuth
@@ -28,6 +43,9 @@ import { GmailSyncCronService } from './services/gmail-sync-cron.service';
  */
 @Module({
   imports: [
+    UsersModule,
+    ProtectedPdfModule,
+    EmailIntakeModule,
     TypeOrmModule.forFeature([
       UserIntegration,
       OauthState,
@@ -38,8 +56,8 @@ import { GmailSyncCronService } from './services/gmail-sync-cron.service';
     // The shared intake pipeline every import source funnels through
     DocumentImportModule,
   ],
-  controllers: [IntegrationsController],
-  providers: [FirebaseAuthGuard, UserIntegrationsService, OauthStateService, GoogleOauthService, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
-  exports: [UserIntegrationsService, GoogleOauthService, GmailReaderService, GmailDriveImportService, GmailSyncService],
+  controllers: [IntegrationsController, LinkManualController],
+  providers: [LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
+  exports: [UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
 })
 export class IntegrationsModule {}

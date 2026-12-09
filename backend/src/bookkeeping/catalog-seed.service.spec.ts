@@ -1,3 +1,7 @@
+import { Category } from './category.entity';
+import { SubCategory } from './sub-category.entity';
+import { BookingAccount } from './account.entity';
+import { AccountingSection } from './accounting-section.entity';
 /**
  * Unit tests: CatalogSeedService (Phase 2.7 / D13)
  *
@@ -10,7 +14,7 @@ import { CatalogService } from './catalog.service';
 import { AccountCodeAllocatorService } from './account-code-allocator.service';
 import { SYSTEM_CATEGORIES, SYSTEM_SUB_CATEGORIES } from './catalog.seed';
 import { CHART_ACCOUNTS, ACCOUNTING_SECTIONS } from './chart.seed';
-import { BusinessFieldType, SYSTEM_CHART_OWNER_KEY } from '../enum';
+import { BusinessFieldType, RecognitionType, SYSTEM_CHART_OWNER_KEY } from '../enum';
 import { startupTiming } from '../startup-timing';
 
 function makeRepo<T extends { id?: number }>(rows: T[] = []) {
@@ -80,7 +84,13 @@ describe('CatalogSeedService', () => {
       accountRepo as any,
       sectionRepo as any,
       allocator,
-      { transaction: jest.fn() } as any,
+      { transaction: jest.fn(async work => work({
+        connection: { driver: { escape: name => name } },
+        getRepository: entity => new Map<any, any>([
+          [Category, categoryRepo], [SubCategory, subCategoryRepo],
+          [BookingAccount, accountRepo], [AccountingSection, sectionRepo],
+        ]).get(entity) ?? { find: async () => [], metadata: { tableName: entity.name } },
+      })) } as any,
       { createQueryBuilder: jest.fn() } as any,
       makeRepo<any>([]) as any,
       makeRepo<any>([]) as any,
@@ -108,6 +118,21 @@ describe('CatalogSeedService', () => {
     ).toHaveLength(SYSTEM_SUB_CATEGORIES.length);
     expect(sectionRepo.rows).toHaveLength(ACCOUNTING_SECTIONS.length);
     expect(accountRepo.rows).toHaveLength(CHART_ACCOUNTS.length);
+  });
+
+  it('maps business suppliers to the recognized card while preserving the unrecognized catch-all', async () => {
+    await seeder.onModuleInit();
+    const category = categoryRepo.rows.find(c => c.name === 'עסק');
+    const suppliers = subCategoryRepo.rows.find(s => s.categoryId === category.id && s.name === 'ספקים');
+    const account = accountRepo.rows.find(a => a.id === suppliers.accountId);
+    expect(suppliers.isPrivate).toBe(false);
+    expect(account).toMatchObject({ code: '60010', recognitionType: RecognitionType.RECOGNIZED, vatPercent: 100, taxPercent: 100 });
+    expect(accountRepo.rows.find(a => a.code === '60000')).toMatchObject({ recognitionType: RecognitionType.NOT_RECOGNIZED, vatPercent: 0, taxPercent: 0 });
+
+    // Existing database repair is explicit SQL, never an automatic boot rewrite.
+    suppliers.accountId = accountRepo.rows.find(a => a.code === '60000').id;
+    await seeder.onModuleInit();
+    expect(suppliers.accountId).not.toBe(account.id);
   });
 
   it('is idempotent — a second run creates no new rows and does not touch existing ones', async () => {

@@ -166,10 +166,12 @@ export class GenericService {
     vatReportingType?: string;
     taxReportingType?: string;
     nationalInsRequired?: boolean;
+    transferDetails?: Business['transferDetails'];
   }): Promise<Business> {
     const business = await firstValueFrom(
       this.http.patch<Business>(`${environment.apiUrl}business/update`, payload)
     );
+    this.saveBusinesses((this.businesses() ?? []).map(item => item.id === business.id ? business : item));
     await this.loadBusinessesFromServer();
     return business;
   }

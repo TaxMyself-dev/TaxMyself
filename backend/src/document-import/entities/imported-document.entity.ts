@@ -32,6 +32,9 @@ import { DocumentImportSource } from '../enums/document-import.enums';
 @Index('ux_imported_documents_content', ['firebaseId', 'businessNumber', 'contentHash'], { unique: true })
 @Index('ix_imported_documents_user_business', ['firebaseId', 'businessNumber'])
 export class ImportedDocument {
+  @Column({ name: 'email_routing_json', type: 'json', nullable: true })
+  emailRouting: import('../../email-intake/email-routing.policy').EmailRoutingDecision | null;
+
   @PrimaryGeneratedColumn()
   id: number;
 
@@ -52,15 +55,15 @@ export class ImportedDocument {
   @Column({ name: 'content_hash', type: 'char', length: 64 })
   contentHash: string;
 
-  @Column({ name: 'drive_file_id', type: 'varchar', length: 255 })
+  @Column({ name: 'drive_file_id', type: 'varchar', length: 255, nullable: true })
   driveFileId: string;
 
   /** Final name in Drive — may differ from filename when uniquified. */
-  @Column({ name: 'drive_file_name', type: 'varchar', length: 512 })
+  @Column({ name: 'drive_file_name', type: 'varchar', length: 512, nullable: true })
   driveFileName: string;
 
   /** The Drive inbox/ folder the file was uploaded into. */
-  @Column({ name: 'drive_folder_id', type: 'varchar', length: 255 })
+  @Column({ name: 'drive_folder_id', type: 'varchar', length: 255, nullable: true })
   driveFolderId: string;
 
   /** Original filename as provided by the source. */

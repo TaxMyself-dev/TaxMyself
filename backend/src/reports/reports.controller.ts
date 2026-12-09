@@ -27,6 +27,8 @@ import { DelegationScope } from 'src/delegation/delegation.entity';
 import { DocumentKind, ModuleName } from 'src/enum';
 import { parseBooleanQueryFlag } from './pnl-report-query.util';
 import { RejectReviewDocumentDto } from './dtos/reject-review-document.dto';
+import { RejectMatchedReviewDto } from './dtos/reject-matched-review.dto';
+import { RouteReviewTransactionDto } from './dtos/route-review-transaction.dto';
 import { AdminGuard } from 'src/guards/admin.guard';
 import { AllowRepresentedClientOperation } from 'src/decorators/allow-represented-client-submission.decorator';
 
@@ -250,6 +252,25 @@ export class ReportsController {
       return this.reviewService.updateTxFields(firebaseId, bn, Number(slimTransactionId), body.fields ?? {});
     }
 
+    @Patch('me/review/physical-document/:slimTransactionId')
+    @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+    @RequireModule(ModuleName.OPEN_BANKING)
+    @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+    async setPhysicalDocument(
+      @Req() request: AuthenticatedRequest,
+      @Param('slimTransactionId') slimTransactionId: string,
+      @Body() body: { businessNumber: string; hasPhysicalDocument: boolean },
+    ) {
+      const firebaseId = request.user?.firebaseId;
+      if (!firebaseId) throw new BadRequestException('Not authenticated');
+      const businessNumber = typeof body?.businessNumber === 'string' ? body.businessNumber.trim() : '';
+      const id = Number(slimTransactionId);
+      if (!businessNumber || !Number.isSafeInteger(id) || id <= 0 || typeof body?.hasPhysicalDocument !== 'boolean') {
+        throw new BadRequestException('Valid businessNumber, transaction ID and boolean declaration are required');
+      }
+      return this.reviewService.setPhysicalDocument(firebaseId, businessNumber, id, body.hasPhysicalDocument);
+    }
+
     /** Manual link from a tx_only row to an existing doc_only document.
      *  Pre-approval organizing of pending rows, same bucket as update-doc/
      *  update-tx — EXPENSES_APPROVE, not the generic DOCUMENTS_WRITE default. */
@@ -405,13 +426,39 @@ export class ReportsController {
       // as the UTF-8 it actually is. No-op for ASCII filenames.
       file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
       return this.reviewService.uploadDocAndLinkToTx(
-        firebaseId, bn, Number(transactionId), file,
+        firebaseId, bn, Number(transactionId), file,request.user.actorFirebaseId||firebaseId,
       );
     }
 
-    /** Reject a tx_only row — marks the slim transaction not-an-expense
-     *  and locks it to the current period so it doesn't re-surface. The
-     *  "decline to approve" mirror of approve-tx-no-doc — same bucket. */
+    @Post('me/review/route-tx')
+    @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+    @RequireModule(ModuleName.OPEN_BANKING)
+    @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+    @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+    async routeTx(@Req() request: AuthenticatedRequest, @Body() body: RouteReviewTransactionDto) {
+      const firebaseId = request.user?.firebaseId;
+      const bn = body.businessNumber.trim();
+      if (!firebaseId || !bn) throw new BadRequestException('Invalid review context');
+      return this.reviewService.routeTx(firebaseId, bn, body.transactionId, body.disposition);
+    }
+
+    /** Reject both sides of the exact row confirmed by the user, atomically. */
+    @Post('me/review/reject-matched')
+    @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+    @RequireModule(ModuleName.OPEN_BANKING)
+    @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+    @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+    async rejectMatched(
+      @Req() request: AuthenticatedRequest,
+      @Body() body: RejectMatchedReviewDto,
+    ) {
+      const firebaseId = request.user?.firebaseId;
+      const bn = body.businessNumber.trim();
+      if (!firebaseId || !bn) throw new BadRequestException('Invalid review context');
+      return this.reviewService.rejectMatched(firebaseId, bn, body.documentId, body.transactionId, body.rejectionReason);
+    }
+
+    /** Persist an explicit rejection without changing category recognition. */
     @Post('me/review/reject-tx')
     @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
     @RequireModule(ModuleName.OPEN_BANKING)
@@ -424,8 +471,21 @@ export class ReportsController {
       if (!firebaseId) throw new BadRequestException('Not authenticated');
       const bn = body?.businessNumber?.trim();
       if (!bn) throw new BadRequestException('businessNumber is required');
-      if (!body?.transactionId) throw new BadRequestException('transactionId is required');
-      return this.reviewService.rejectTx(firebaseId, bn, Number(body.transactionId));
+        const transactionId = Number(body?.transactionId);
+        if (!Number.isInteger(transactionId) || transactionId <= 0) throw new BadRequestException('Invalid transaction identity');
+        return this.reviewService.rejectTx(firebaseId, bn, transactionId);
+    }
+
+    @Post('me/review/restore-tx')
+    @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+    @RequireModule(ModuleName.OPEN_BANKING)
+    @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+    async restoreTx(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber: string; transactionId: number }) {
+      const firebaseId = request.user?.firebaseId;
+      const bn = body?.businessNumber?.trim();
+      const transactionId = Number(body?.transactionId);
+      if (!firebaseId || !bn || !Number.isInteger(transactionId) || transactionId <= 0) throw new BadRequestException('Invalid transaction identity');
+      return this.reviewService.restoreTx(firebaseId, bn, transactionId);
     }
 
 

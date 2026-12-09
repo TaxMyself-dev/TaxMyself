@@ -13,12 +13,13 @@ import {
 import { CommonModule, DatePipe } from '@angular/common';
 import { AbstractControl, FormBuilder, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Observable, Subscription, forkJoin } from 'rxjs';
-import { finalize } from 'rxjs/operators';
+import { Observable, Subscription, forkJoin, of } from 'rxjs';
+import { concatMap, finalize } from 'rxjs/operators';
 import { DrawerModule } from 'primeng/drawer';
 import { TooltipModule } from 'primeng/tooltip';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
+import { DialogModule } from 'primeng/dialog';
 import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { ButtonSize } from 'src/app/components/button/button.enum';
@@ -27,7 +28,10 @@ import { InputDateComponent } from 'src/app/components/input-date/input-date.com
 import { InputSelectComponent } from 'src/app/components/input-select/input-select.component';
 import {
   AdminBillingService,
+  AdminDebtSettlementPreview,
   AdminSubscription,
+  AdminSubscriptionPricing,
+  UpdateSubscriptionPricingPayload,
   AdminUnresolvedBillingAttempt,
   BillingResolutionAction,
   BillingAccessMode,
@@ -95,6 +99,7 @@ export const STATUS_LABELS: Record<string, string> = {
     DrawerModule,
     TooltipModule,
     ConfirmDialogModule,
+    DialogModule,
     GenericTableComponent,
     ButtonComponent,
     InputTextComponent,
@@ -129,8 +134,11 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   // Angular 19: signal-based view query — no @ViewChild, no ngAfterViewInit
   private readonly statusTpl = viewChild<TemplateRef<any>>('statusTpl');
+  private readonly lastBillingTpl = viewChild<TemplateRef<any>>('lastBillingTpl');
+  private readonly nextBillingTpl = viewChild<TemplateRef<any>>('nextBillingTpl');
 
   subscriptions = signal<AdminSubscription[]>([]);
+  readonly showDemoUsers = signal(false);
   readonly statusFilter = signal<SubscriptionStatusFilter>('ALL');
   isLoading = signal(false);
   selectedSub = signal<AdminSubscription | null>(null);
@@ -181,16 +189,77 @@ export class BillingSubscriptionsComponent implements OnInit {
   }
   private exceptionsRequest: Subscription | null = null;
   savingEdit = signal(false);
+  pricing = signal<AdminSubscriptionPricing | null>(null);
+  pricingLoading = signal(false);
+  pricingFailed = signal(false);
+  private pricingRequest: Subscription | null = null;
+  readonly priceSourceLabels = { PLAN: 'מחיר התוכנית', FROZEN: 'מחיר שמור', CUSTOM: 'מחיר אישי', DEBT: 'חיוב קיים', AGREED: 'תנאי הצטרפות מאושרים' };
+
   /** Plan dropdown options for the edit-dialog "תוכנית" field. */
+  readonly vatBasisOptions = [{ name: 'כולל מע״מ', value: 'INCLUSIVE' }, { name: 'לפני מע״מ', value: 'EXCLUSIVE' }];
+  readonly planPriceRows = this.fb.array<ReturnType<typeof this.newPlanPriceRow>>([]);
+
+  newPlanPriceRow(planId: number | null = null, amount: number | null = null) {
+    return this.fb.group({ planId: [planId], amount: [amount], vatBasis: ['INCLUSIVE' as 'INCLUSIVE' | 'EXCLUSIVE'],
+      startDate: [null as Date | null], endDate: [null as Date | null] });
+  }
+
+  addPlanPrice(): void { this.planPriceRows.push(this.newPlanPriceRow()); }
+
   planOptions = signal<ISelectItem[]>([]);
+  private readonly catalogPlans = signal<{ name: string; value: number; catalog: 'PUBLIC' | 'REFERRAL' }[]>([]);
+  readonly catalogOptions = [{ name: 'ציבורי', value: 'PUBLIC' }, { name: 'מסלולי רו״ח', value: 'REFERRAL' }];
+  readonly catalogForm = this.fb.group({
+    catalog: this.fb.nonNullable.control<'PUBLIC' | 'REFERRAL'>('PUBLIC'),
+    planId: this.fb.control<number | null>(null),
+    fixedAmount: this.fb.control<number | null>(null, [Validators.min(0), Validators.max(1000000)]),
+    vatBasis: this.fb.nonNullable.control<'INCLUSIVE' | 'EXCLUSIVE'>('INCLUSIVE'),
+  });
+  readonly savingCatalog = signal(false);
+
+  catalogPlanOptions(): ISelectItem[] {
+    return this.catalogPlans().filter(plan => plan.catalog === this.catalogForm.controls.catalog.value);
+  }
+
+  saveCatalog(): void {
+    const sub = this.selectedSub();
+    if (!sub || this.savingCatalog() || this.catalogForm.invalid) return;
+    const { catalog, planId, fixedAmount, vatBasis } = this.catalogForm.getRawValue();
+    const amount = fixedAmount == null || String(fixedAmount).trim() === '' ? null : Number(fixedAmount);
+    if ((planId != null && !this.catalogPlanOptions().some(plan => plan.value === planId)) ||
+      (amount != null && (!Number.isFinite(amount) || planId == null))) {
+      this.messageService.add({ key: 'br', severity: 'error', summary: 'יש לבחור תוכנית מתאימה למחיר האישי' });
+      return;
+    }
+    this.savingCatalog.set(true);
+    this.adminBillingService.updateSubscriptionCatalog(sub.subscriptionId, {
+      catalog, ...(planId == null ? {} : { planId }),
+      ...(amount == null ? {} : { fixedPrice: { amountAgorot: Math.round(amount * 100), vatBasis } }),
+    }).pipe(finalize(() => this.savingCatalog.set(false)), takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: result => {
+        this.messageService.add({ key: 'br', severity: 'success', summary: 'השיוך נשמר',
+          detail: result.effectiveAt ? `התוכנית והמחיר יעודכנו בחידוש ב־${this.formatDate(result.effectiveAt)}` : 'העדכון נכנס לתוקף' });
+        this.onDrawerHide();
+        this.loadSubscriptions();
+      },
+      error: err => this.messageService.add({ key: 'br', severity: 'error', summary: 'העדכון לא נשמר',
+        detail: err?.error?.message }),
+    });
+  }
   /** subscriptionId currently being charged, or null. Mirrors the isClearingCache
    *  pattern used elsewhere — disables the "charge now" action across all rows
    *  while any one charge is in flight. */
   chargingSubscriptionId = signal<number | null>(null);
+  oneOffSubscriptionId = signal<number | null>(null);
+  oneOffAmountShekels = signal('');
+  oneOffDescription = signal('');
+  oneOffConsentEvidence = signal('');
+  oneOffRequestId = signal('');
   /** True while the manual "run cron now" batch request is in flight. */
   runningDueRenewals = signal(false);
 
   readonly editForm = this.fb.group({
+    pricePolicy: ['LIVE' as 'LIVE' | 'FROZEN'],
     billingAccessMode:      ['STANDARD' as BillingAccessMode],
     planId:                 [null as number | null],
     trialEnd:                [null as Date | null],
@@ -202,6 +271,12 @@ export class BillingSubscriptionsComponent implements OnInit {
   });
 
   constructor() {
+    this.catalogForm.controls.catalog.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.catalogForm.controls.planId.reset();
+    });
+    this.catalogForm.controls.planId.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      this.catalogForm.controls.fixedAmount.reset();
+    });
     this.editForm.get('discountKind')?.valueChanges
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((kind: DiscountKind | null) => {
@@ -224,8 +299,8 @@ export class BillingSubscriptionsComponent implements OnInit {
     { name: 'planName',           value: 'תוכנית',          type: FormTypes.TEXT },
     { name: 'createdAt',          value: 'תאריך רישום',     type: FormTypes.DATE },
     { name: 'trialEnd',           value: 'תאריך סיום ניסיון', type: FormTypes.DATE },
-    { name: 'nextBillingDate',    value: 'תאריך חיוב הבא',  type: FormTypes.DATE },
-    { name: 'nextBillingAmount',  value: 'סכום חיוב הבא',   type: FormTypes.TEXT },
+    { name: 'lastBillingDate',    value: 'חיוב קודם', cellTemplate: this.lastBillingTpl() },
+    { name: 'nextBillingDate',    value: 'חיוב הבא', cellTemplate: this.nextBillingTpl() },
     { name: 'discountPercentDisplay', value: 'אחוז הנחה',   type: FormTypes.TEXT },
     { name: 'discountAmountDisplay',  value: 'סכום הנחה',   type: FormTypes.TEXT },
     { name: 'currentPeriodEnd',   value: 'תום תקופה',       type: FormTypes.DATE },
@@ -247,10 +322,22 @@ export class BillingSubscriptionsComponent implements OnInit {
     {
       name: 'chargeNow',
       icon: 'pi pi-credit-card',
-      title: 'חיוב ידני',
-      showWhen: row => row['billingAccessMode'] !== 'COMPLIMENTARY_FULL',
+      title: 'גביית חוב בכרטיס השמור',
+      showWhen: row => row['billingAccessMode'] !== 'COMPLIMENTARY_FULL' &&
+        row['manualBillingActionsAllowed'] === true &&
+        row['status'] === 'PAST_DUE' && row['cardTokenExists'] === true,
       isLoading: () => this.chargingSubscriptionId() !== null,
       action: (_: any, row: IRowDataTable) => this.confirmChargeNow(row),
+    },
+    {
+      name: 'oneOffCharge',
+      icon: 'pi pi-plus-circle',
+      title: 'חיוב נוסף חד־פעמי',
+      showWhen: row => row['billingAccessMode'] !== 'COMPLIMENTARY_FULL' &&
+        row['manualBillingActionsAllowed'] === true &&
+        ['ACTIVE', 'PAST_DUE'].includes(String(row['status'])) && row['cardTokenExists'] === true,
+      isLoading: () => this.chargingSubscriptionId() !== null,
+      action: (_: any, row: IRowDataTable) => this.openOneOffCharge(row['subscriptionId'] as number),
     },
   ];
 
@@ -266,6 +353,9 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.filteredSubscriptions().map(s => ({
       subscriptionId:          s.subscriptionId,
       userName:                s.userName ?? '—',
+      isDemo:                  s.isDemo,
+      manualBillingActionsAllowed: s.manualBillingActionsAllowed,
+      searchText: [s.userName, s.userEmail, s.businessName].filter(Boolean).join(' '),
       businessName:            s.businessName ?? '—',
       hasOpenBanking:          s.hasOpenBanking,
       lastLoginAtDisplay:      s.lastLoginAt
@@ -277,8 +367,12 @@ export class BillingSubscriptionsComponent implements OnInit {
         ? 'ללא תוכנית — פטור מחיוב'
         : adminPlanDisplayName({ name: s.planName, slug: s.planSlug }) ?? 'ללא תוכנית',
       trialEnd:                s.trialEnd,
-      nextBillingDate:         s.nextBillingDate,
-      nextBillingAmount:       this.formatAmount(s.nextBillingAmountAgorot),
+      nextBillingDate:         s.nextBillingAmountAgorot != null ? s.nextBillingDate : null,
+      nextBillingAmountAgorot: s.nextBillingAmountAgorot,
+      nextBillingAmountIncludingVatAgorot: s.nextBillingAmountIncludingVatAgorot,
+      lastBillingDate:         s.lastBillingDate,
+      lastBillingAmountAgorot: s.lastBillingAmountAgorot,
+      lastBillingAmountIncludingVatAgorot: s.lastBillingAmountIncludingVatAgorot,
       discountPercentDisplay:  s.discountPercent != null ? `${s.discountPercent}%` : '—',
       discountAmountDisplay:   this.formatAmount(s.discountAmountAgorot),
       currentPeriodEnd:        s.currentPeriodEnd,
@@ -296,6 +390,11 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.statusFilter.set((event.target as HTMLSelectElement).value as SubscriptionStatusFilter);
   }
 
+  onShowDemoUsersChange(event: Event): void {
+    this.showDemoUsers.set((event.target as HTMLInputElement).checked);
+    this.loadSubscriptions();
+  }
+
   ngOnInit(): void {
     this.loadSubscriptions();
     this.loadPlans();
@@ -303,7 +402,7 @@ export class BillingSubscriptionsComponent implements OnInit {
 
   loadSubscriptions(): void {
     this.isLoading.set(true);
-    this.adminBillingService.getSubscriptions()
+    this.adminBillingService.getSubscriptions(this.showDemoUsers())
       .pipe(
         finalize(() => this.isLoading.set(false)),
         takeUntilDestroyed(this.destroyRef),
@@ -318,10 +417,14 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.adminBillingService.getPlans()
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
-        next: plans => this.planOptions.set(plans.map(p => ({
+        next: plans => {
+          this.planOptions.set(plans.map(p => ({
           name: adminPlanDisplayName(p) ?? p.name,
           value: p.id,
-        }))),
+          })));
+          this.catalogPlans.set(plans.filter(p => p.isActive && (p.isPublic || p.slug.startsWith('referral-')))
+            .map(p => ({ name: adminPlanDisplayName(p) ?? p.name, value: p.id, catalog: p.isPublic ? 'PUBLIC' : 'REFERRAL' })));
+        },
         error: () => {},
       });
   }
@@ -333,9 +436,13 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.resetEditForm(sub);
     this.showDrawer.set(true);
     this.loadBillingExceptions(sub.subscriptionId);
+    this.loadPricing(sub.subscriptionId);
   }
 
   onDrawerHide(): void {
+    this.pricingRequest?.unsubscribe();
+    this.pricingRequest = null;
+    this.pricing.set(null);
     this.exceptionsRequest?.unsubscribe();
     this.exceptionsRequest = null;
     this.selectedSub.set(null);
@@ -359,6 +466,55 @@ export class BillingSubscriptionsComponent implements OnInit {
       });
   }
 
+  loadPricing(subscriptionId: number): void {
+    this.pricingRequest?.unsubscribe();
+    this.pricing.set(null);
+    this.pricingLoading.set(true);
+    this.pricingFailed.set(false);
+    this.pricingRequest = this.adminBillingService.getSubscriptionPricing(subscriptionId).pipe(
+      finalize(() => this.pricingLoading.set(false)), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: context => {
+        if (this.selectedSub()?.subscriptionId !== subscriptionId) return;
+        this.pricing.set(context);
+        this.planPriceRows.clear();
+        for (const price of context.customPlanPrices ?? []) {
+          const row = this.newPlanPriceRow(price.planId, price.amountAgorot / 100);
+          row.patchValue({ vatBasis: price.vatBasis, startDate: price.startDate ? new Date(price.startDate + 'T12:00:00') : null,
+            endDate: price.endDate ? new Date(price.endDate + 'T12:00:00') : null });
+          this.planPriceRows.push(row);
+        }
+        this.editForm.patchValue({ pricePolicy: context.pricePolicy });
+      },
+      error: () => this.pricingFailed.set(true),
+    });
+  }
+
+  pricingPayload(): UpdateSubscriptionPricingPayload | null {
+    const raw = this.editForm.getRawValue();
+    const rows = this.planPriceRows.getRawValue();
+    const dateOnly = (value: Date | null) => {
+      if (!value || !Number.isFinite(value.getTime())) return null;
+      return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+    };
+    const customPlanPrices = rows.map(row => ({ planId: Number(row.planId), amountAgorot: Math.round(Number(row.amount) * 100),
+      vatBasis: row.vatBasis ?? 'INCLUSIVE', startDate: dateOnly(row.startDate), endDate: dateOnly(row.endDate) }));
+    if (rows.some(row => row.planId == null || row.amount == null || row.amount === ('' as any) || !Number.isFinite(Number(row.amount)) || Number(row.amount) < 0 || Number(row.amount) > 1000000 ||
+      (row.startDate && !Number.isFinite(row.startDate.getTime())) || (row.endDate && !Number.isFinite(row.endDate.getTime()))) ||
+      customPlanPrices.some(row => !Number.isSafeInteger(row.planId) || row.planId < 1 || !['INCLUSIVE', 'EXCLUSIVE'].includes(row.vatBasis) ||
+        (row.startDate && row.endDate && row.startDate > row.endDate)) || new Set(customPlanPrices.map(p => p.planId)).size !== rows.length) return null;
+    return { pricePolicy: raw.pricePolicy ?? 'LIVE', customPlanPrices };
+  }
+
+  pricingChanged(): boolean {
+    const context = this.pricing(), payload = this.pricingPayload();
+    // MySQL JSON can reorder object keys; compare pricing values in a stable order.
+    const values = (prices: UpdateSubscriptionPricingPayload['customPlanPrices']) => prices.map(p =>
+      [p.planId, p.amountAgorot, p.vatBasis, p.startDate ?? null, p.endDate ?? null]);
+    return !!context && !!payload && (JSON.stringify(values(payload.customPlanPrices)) !== JSON.stringify(values(context.customPlanPrices ?? [])) ||
+      payload.pricePolicy !== context.pricePolicy);
+  }
+
   formatDate(value: string | null | undefined): string {
     if (!value) return '—';
     return this.datePipe.transform(value, 'dd/MM/yyyy') ?? '—';
@@ -377,6 +533,7 @@ export class BillingSubscriptionsComponent implements OnInit {
   // ─── Edit dialog (plan / trial end / discount) ──────────────────────────────
 
   private resetEditForm(sub: AdminSubscription): void {
+    this.catalogForm.reset({ catalog: sub.billingCatalog ?? 'PUBLIC', planId: null, fixedAmount: null, vatBasis: 'INCLUSIVE' });
     const discountKind: DiscountKind =
       sub.discountPercent != null ? 'PERCENT' :
       sub.discountAmountAgorot != null ? 'AMOUNT' : 'NONE';
@@ -394,6 +551,7 @@ export class BillingSubscriptionsComponent implements OnInit {
   }
 
   saveEdit(): void {
+    if (this.savingEdit()) return;
     if (this.editForm.invalid) {
       this.editForm.markAllAsTouched();
       return;
@@ -407,6 +565,14 @@ export class BillingSubscriptionsComponent implements OnInit {
       this.confirmAccessModeChange(sub, nextAccessMode);
       return;
     }
+    if (sub.billingAccessMode === 'STANDARD' && (!this.pricing() || !this.pricingPayload())) {
+      this.messageService.add({ key: 'br', severity: 'error', summary: 'לא ניתן לשמור',
+        detail: this.pricingFailed() ? 'טעינת הגדרות המחיר נכשלה. יש לנסות שוב לפני השמירה.' :
+          this.pricingLoading() ? 'יש להמתין לטעינת הגדרות המחיר.' : 'יש להזין מחיר אישי תקין ותאריכי תוקף תקינים.' });
+      return;
+    }
+    let pricingPayload = this.pricingPayload();
+    const updatePricing = this.pricingChanged();
     // Business dates are date-only, not timestamps — format using local date
     // parts to avoid the UTC-shift toISOString() would introduce.
     const toLocalDateString = (d: Date | null): string | null => {
@@ -426,7 +592,6 @@ export class BillingSubscriptionsComponent implements OnInit {
     const amountShekels = toNumber(raw.discountAmountShekels);
 
     const requests: Observable<unknown>[] = [
-      this.adminBillingService.updateSubscriptionPlan(sub.subscriptionId, { planId: raw.planId ?? null }),
       this.adminBillingService.updateSubscriptionTrialEnd(sub.subscriptionId, { trialEnd: toLocalDateString(raw.trialEnd) }),
       this.adminBillingService.updateSubscriptionDiscount(sub.subscriptionId, {
         discountPercent: raw.discountKind === 'PERCENT' ? percent : null,
@@ -441,6 +606,8 @@ export class BillingSubscriptionsComponent implements OnInit {
     this.savingEdit.set(true);
     forkJoin(requests)
       .pipe(
+        concatMap(() => updatePricing && pricingPayload
+          ? this.adminBillingService.updateSubscriptionPricing(sub.subscriptionId, pricingPayload) : of(null)),
         finalize(() => this.savingEdit.set(false)),
         takeUntilDestroyed(this.destroyRef),
       )
@@ -462,9 +629,11 @@ export class BillingSubscriptionsComponent implements OnInit {
             key: 'br',
             severity: 'error',
             summary: 'שגיאה',
-            detail: err?.error?.message ?? 'שגיאה בעדכון המנוי',
-            life: 4000,
+            detail: `השמירה לא הושלמה; ייתכן שחלק מהשינויים נשמרו. ${err?.error?.message ?? 'יש לבדוק את הנתונים המעודכנים ולנסות שוב.'}`,
+            life: 6000,
           });
+          this.onDrawerHide();
+          this.loadSubscriptions();
         },
       });
   }
@@ -518,33 +687,51 @@ export class BillingSubscriptionsComponent implements OnInit {
       });
   }
 
-  // ─── Manual renewal charge ─────────────────────────────────────────────────
+  // ─── PAST_DUE debt settlement with the saved card ─────────────────────────
 
   confirmChargeNow(row: IRowDataTable): void {
     const subscriptionId = row['subscriptionId'] as number;
+    this.chargingSubscriptionId.set(subscriptionId);
+    this.adminBillingService.getDebtSettlementPreview(subscriptionId)
+      .pipe(finalize(() => this.chargingSubscriptionId.set(null)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: preview => this.confirmDebtSettlement(subscriptionId, preview),
+        error: err => this.messageService.add({ key: 'br', severity: 'error', summary: 'לא ניתן לטעון את החוב',
+          detail: err?.error?.message ?? 'יש לרענן את נתוני המנוי ולנסות שוב.' }),
+      });
+  }
+
+  private confirmDebtSettlement(subscriptionId: number, preview: AdminDebtSettlementPreview): void {
+    const periods = preview.periods.map(period =>
+      `${this.formatDate(period.periodStart)}–${this.formatDate(period.periodEnd)}: ${this.formatAmount(period.amountAgorot)}`
+    ).join('<br>');
     this.confirmationService.confirm({
-      header: 'חיוב מנוי',
-      message:
-        'האם אתה בטוח שברצונך לבצע חיוב ידני עבור מנוי זה?<br><br>' +
-        'הפעולה תנסה לחייב את אמצעי התשלום השמור של הלקוח באמצעות CardCom.',
-      icon: 'pi pi-exclamation-triangle',
-      acceptLabel: 'אישור',
+      header: 'גביית יתרת חוב',
+      message: `${periods}<br><br><strong>סה״כ כולל מע״מ: ${this.formatAmount(preview.finalAmountAgorot)}</strong><br>` +
+        'יתבצע ניסיון אחד בכרטיס השמור. רק הצלחה מאומתת תחזיר מנוי PAST_DUE לפעילות.',
+      icon: 'pi pi-credit-card',
+      acceptLabel: 'חייב את הכרטיס השמור',
       rejectLabel: 'ביטול',
-      accept: () => this.runChargeNow(subscriptionId),
+      accept: () => this.runChargeNow(subscriptionId, preview),
     });
   }
 
-  private runChargeNow(subscriptionId: number): void {
+  private runChargeNow(subscriptionId: number, preview: AdminDebtSettlementPreview): void {
     this.chargingSubscriptionId.set(subscriptionId);
-    this.adminBillingService.triggerSubscriptionRenewal(subscriptionId)
+    this.adminBillingService.settleDebtWithSavedCard(subscriptionId, preview)
       .pipe(
         finalize(() => this.chargingSubscriptionId.set(null)),
         takeUntilDestroyed(this.destroyRef),
       )
       .subscribe({
         next: result => {
-          const { severity, summary, detail } = this.describeRenewalResult(result);
-          this.messageService.add({ key: 'br', severity, summary, detail, life: 5000 });
+          const success = result.status === 'SETTLED';
+          const detail = success ? 'החוב נגבה והמנוי הופעל מחדש.'
+            : result.status === 'DECLINED' || result.status === 'PAYMENT_METHOD_REQUIRED'
+              ? 'הכרטיס השמור לא חויב. יש לבקש מהלקוח לעדכן אמצעי תשלום ולשלם בקישור מאובטח.'
+              : 'החיוב אינו סופי. אין לנסות שוב לפני בדיקת מצב הניסיון בפאנל.';
+          this.messageService.add({ key: 'br', severity: success ? 'success' : 'warn',
+            summary: success ? 'החוב שולם' : 'החיוב לא הושלם', detail, life: 7000 });
           this.loadSubscriptions();
         },
         error: err => {
@@ -556,6 +743,53 @@ export class BillingSubscriptionsComponent implements OnInit {
             life: 5000,
           });
         },
+      });
+  }
+
+  openOneOffCharge(subscriptionId: number): void {
+    this.oneOffSubscriptionId.set(subscriptionId);
+    this.oneOffAmountShekels.set('');
+    this.oneOffDescription.set('');
+    this.oneOffConsentEvidence.set('');
+    this.oneOffRequestId.set(crypto.randomUUID());
+  }
+
+  closeOneOffCharge(): void {
+    if (this.chargingSubscriptionId() !== null) return;
+    this.oneOffSubscriptionId.set(null);
+  }
+
+  submitOneOffCharge(): void {
+    const subscriptionId = this.oneOffSubscriptionId();
+    const amount = Number(this.oneOffAmountShekels());
+    const description = this.oneOffDescription().trim();
+    const consentEvidence = this.oneOffConsentEvidence().trim();
+    if (!subscriptionId || !Number.isFinite(amount) || amount < 1 ||
+      description.length < 3 || consentEvidence.length < 10) {
+      this.messageService.add({ key: 'br', severity: 'warn', summary: 'יש למלא סכום, תיאור ואסמכתת הסכמה' });
+      return;
+    }
+    this.chargingSubscriptionId.set(subscriptionId);
+    this.adminBillingService.createOneOffCharge(subscriptionId, {
+      requestId: this.oneOffRequestId(),
+      amountAgorot: Math.round(amount * 100),
+      description,
+      consentEvidence,
+    }).pipe(finalize(() => this.chargingSubscriptionId.set(null)), takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: result => {
+          const success = result.status === 'CHARGED';
+          this.messageService.add({ key: 'br', severity: success ? 'success' : 'warn',
+            summary: success ? 'החיוב בוצע' : 'החיוב לא הושלם',
+            detail: success ? 'הופקה אסמכתה והחיוב לא שינה את מצב המנוי.'
+              : result.status === 'DECLINED' || result.status === 'PAYMENT_METHOD_REQUIRED'
+                ? 'הכרטיס השמור לא חויב; יש להשתמש באמצעי תשלום חדש.'
+                : 'התוצאה אינה סופית. אין לשלוח ניסיון נוסף עם מזהה בקשה חדש.', life: 7000 });
+          if (success) this.oneOffSubscriptionId.set(null);
+          this.loadSubscriptions();
+        },
+        error: err => this.messageService.add({ key: 'br', severity: 'error', summary: 'החיוב לא בוצע',
+          detail: err?.error?.message ?? 'יש לרענן ולנסות שוב רק לאחר בירור מצב הניסיון.' }),
       });
   }
 

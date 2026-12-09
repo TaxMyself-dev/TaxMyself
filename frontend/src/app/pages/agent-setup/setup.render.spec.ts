@@ -1,0 +1,141 @@
+import { signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { provideHttpClient } from "@angular/common/http";
+import {
+  HttpTestingController,
+  provideHttpClientTesting,
+} from "@angular/common/http/testing";
+import { provideRouter } from "@angular/router";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
+import { of } from "rxjs";
+import { SetupComponent } from "./setup.component";
+import { MyAgentService } from "../../components/my-agent/my-agent.service";
+import { StartupService } from "../../services/startup.service";
+import { IntegrationsService } from "../../services/integrations.service";
+
+describe("owner setup actual modal composition", () => {
+  let bodyDisplay: string;
+  let bodyPriority: string;
+  beforeEach(() => {
+    bodyDisplay = document.body.style.getPropertyValue("display");
+    bodyPriority = document.body.style.getPropertyPriority("display");
+    // Component tests do not bootstrap Ionic's app shell. The shared test body's
+    // computed display is none; expose this harness for real layout measurement.
+    document.body.style.setProperty("display", "block", "important");
+  });
+  afterEach(() => {
+    if (bodyDisplay)
+      document.body.style.setProperty("display", bodyDisplay, bodyPriority);
+    else document.body.style.removeProperty("display");
+  });
+  it("renders five questions, read-only registration and four top steps within the viewport", async () => {
+    sessionStorage.removeItem("keepintax.setup.return");
+    TestBed.configureTestingModule({
+      imports: [SetupComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        provideNoopAnimations(),
+        {
+          provide: IntegrationsService,
+          useValue: {
+            getGmailSyncStatus: () =>
+              of({
+                accounts: [],
+                minFromDate: "2026-01-01",
+                maxToDate: "2026-12-02",
+              }),
+          },
+        },
+        {
+          provide: MyAgentService,
+          useValue: {
+            context: () => "owner",
+            status: async () => ({
+              connected: true,
+              enabled: false,
+              businesses: [],
+            }),
+          },
+        },
+        { provide: StartupService, useValue: { ready: signal(true) } },
+      ],
+    });
+    const fixture = TestBed.createComponent(SetupComponent),
+      http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    http
+      .expectOne((r) => r.url.endsWith("/api/agent-setup"))
+      .flush({
+        businessNumber: "biz",
+        businesses: [{ number: "biz", name: "עסק בדיקה", type: "EXEMPT" }],
+        ownerName: "יואב",
+        spouseName: "",
+        version: { person: 0, business: 0 },
+        answers: {
+          activity: "",
+          workplace: "",
+          vehicle: "",
+          vehicleUse: "",
+          materials: "",
+          materialDetails: "",
+          employees: "",
+        },
+        missing: [{ key: "activity", label: "פעילות העסק" }],
+        sources: [],
+        bills: [],
+        unassigned: [],
+      });
+    await fixture.whenStable();
+    fixture.detectChanges();
+    await fixture.whenStable();
+    const modal = document.querySelector(".owner-setup-dialog") as HTMLElement;
+    expect(modal)
+      .withContext("actual shared dialog must be visible")
+      .toBeTruthy();
+    expect(modal.textContent).toContain("עסק בדיקה");
+    expect(modal.textContent).toContain("עוסק פטור");
+    expect(modal.querySelectorAll(".question").length).toBe(11);
+    expect(modal.querySelector('#setup-business-story')).not.toBeNull();
+    expect(modal.textContent).not.toContain('מהי תקופת דיווח המע״מ');
+    expect(modal.querySelectorAll("nav .step").length).toBe(4);
+    expect(modal.querySelector("app-dev-agent")).toBeNull();
+    expect(modal.querySelector(".identity input")).toBeNull();
+    const bounds = modal.getBoundingClientRect();
+    expect(bounds.width).toBeGreaterThan(300);
+    expect(bounds.left).toBeGreaterThanOrEqual(0);
+    expect(bounds.right).toBeLessThanOrEqual(window.innerWidth + 1);
+    const component=fixture.componentInstance;
+    for(const key of ['workplace','vehicle','vehicleUse','materials','employees']) {
+      if(key==='vehicleUse') component.choose('vehicle','yes');
+      component.choose(key,'other');
+      fixture.detectChanges();
+      const input=modal.querySelector(`app-input-text[controlName="${key}Other"] input`) as HTMLInputElement;
+      expect(input).withContext(key+' must open a free answer').toBeTruthy();
+      input.value='תשובה מותאמת '+key;
+      input.dispatchEvent(new Event('input',{bubbles:true}));
+      expect(component.value(key+'Other')).toBe(input.value);
+    }
+    component.choose('workplace','home');fixture.detectChanges();
+    expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
+    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('החשבונות במערכת');expect(modal.textContent).not.toContain('תיבות מייל');
+    component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');
+    expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
+    expect(modal.textContent).not.toContain('אפשר להתחיל עם:');
+    expect(fixture.nativeElement.querySelector('.collection-progress')).toBeNull();
+    component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
+    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
+    expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();
+    closeReminder.click();fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.setup-reminder')).toBeNull();
+    expect(component.state()!.missing.length).toBeGreaterThan(0);
+    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
+    http.verify();
+  });
+});

@@ -1,10 +1,9 @@
-import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UploadedFile, UseInterceptors, Headers, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
+import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
+import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
 import { TransactionsService } from './transactions.service';
 import { TransactionProcessingService } from './transaction-processing.service';
 import { SharedService } from '../shared/shared.service';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: import kept only for the return-type annotation on getIncomesToBuildReport. Remove when that endpoint is migrated.
-import { Transactions } from './transactions.entity';
 import { UsersService } from '../users/users.service';
 import { CreateBillDto } from './dtos/create-bill.dto';
 import { Source } from './source.entity';
@@ -24,6 +23,7 @@ import { UserSyncStateService } from './user-sync-state.service';
 import { FeezbackService } from '../feezback/feezback.service';
 import { ModuleName } from '../enum';
 import { SourceResult } from './user-source-sync-state.entity';
+import { BankingIssue, issueFromReason } from '../feezback/core/open-banking-issue';
 import { FlowAnalysisDto } from './dtos/flow-analysis.dto';
 import { FlowAnalysisResponse } from './interfaces/flow-analysis-response.interface';
 import { ExpensesService } from '../expenses/expenses.service';
@@ -102,13 +102,40 @@ export class TransactionsController {
    * webhook (post-consent). This endpoint is polled every 3 s and must not
    * itself be a trigger, otherwise it races with consent flows.
    *
-   * Status translation:
-   *   - If a consent flow is in progress (lastConsentInitiatedAt is fresh and
-   *     no sync has finished after it), report 'running'. The webhook will
-   *     fire the sync; the frontend keeps polling and the dialog stays in
-   *     loading until fullFinishedAt > lastConsentInitiatedAt.
-   *   - Otherwise, 'empty'/null translates to 'completed' so the poller stops.
+   * Only a persisted running job reports 'running'. Consent onboarding is a
+   * separate flow; an empty/missing job translates to 'completed'.
    */
+  @Get('cashflow-preferences')
+  @UseGuards(FirebaseAuthGuard)
+  @Header('Cache-Control', 'no-store')
+  async getCashflowPreferences(@Req() request: AuthenticatedRequest) {
+    const user = await this.usersService.findFireUser(request.user.firebaseId);
+    return {
+      excludeDirectCardBankTransactionsFromCashflow: user?.excludeDirectCardBankTransactionsFromCashflow === true,
+      hasDirectCard: await this.transactionsService.hasDetectedDirectCard(request.user.firebaseId),
+      directCardNoticeDismissed: user?.directCardNoticeDismissed === true,
+      lastLoginAt: user?.lastLoginAt ?? null,
+    };
+  }
+
+  @Patch('cashflow-preferences')
+  @UseGuards(FirebaseAuthGuard)
+  async setCashflowPreferences(@Req() request: AuthenticatedRequest, @Body() body: { excludeDirectCardBankTransactionsFromCashflow: boolean }) {
+    if (request.user?.role === 'agent') throw new ForbiddenException('רק בעל החשבון יכול לשנות הגדרה זו');
+    if (!body || typeof body.excludeDirectCardBankTransactionsFromCashflow !== 'boolean') throw new BadRequestException('נדרש ערך בוליאני');
+    await this.usersService.setDirectCardCashflowPreference(request.user.firebaseId, body.excludeDirectCardBankTransactionsFromCashflow);
+    return this.getCashflowPreferences(request);
+  }
+
+  @Patch('direct-card-notice')
+  @UseGuards(FirebaseAuthGuard)
+  async dismissDirectCardNotice(@Req() request: AuthenticatedRequest, @Body() body: { dismissed: boolean }) {
+    if (request.user?.role === 'agent') throw new ForbiddenException('רק בעל החשבון יכול לשנות הגדרה זו');
+    if (body?.dismissed !== true) throw new BadRequestException('נדרש אישור ביטול התזכורת');
+    await this.usersService.dismissDirectCardNotice(request.user.firebaseId);
+    return { dismissed: true };
+  }
+
   @Get('sync-status')
   @UseGuards(FirebaseAuthGuard)
   async getSyncStatus(@Req() request: AuthenticatedRequest) {
@@ -118,18 +145,15 @@ export class TransactionsController {
       this.userSyncStateService.getSourceResults(userId),
     ]);
 
-    const inConsentFlow = this.feezbackService.hasUnprocessedConsentFlow(state);
-
     const toFrontendStatus = (s: string | null | undefined): string => {
       if (s === 'running') return 'running';
-      if (inConsentFlow) return 'running';
       return !s || s === 'empty' ? 'completed' : s;
     };
 
     if (!state) {
       return {
         fullSync: {
-          processStatus: inConsentFlow ? 'running' : 'completed',
+          processStatus: 'completed',
           resultStatus: 'none', rowsWritten: 0, finishedAt: null, failureReason: null, skipReason: null,
         },
         sourceResults: [],
@@ -138,18 +162,22 @@ export class TransactionsController {
 
     return {
       fullSync: {
+        runId: state.fullProcessStatus==='empty' ? null : state.fullRunId ?? null,
         processStatus: toFrontendStatus(state.fullProcessStatus),
         resultStatus:  state.fullResultStatus,
         rowsWritten:   state.fullRowsWritten,
         finishedAt:    state.fullFinishedAt ?? null,
         failureReason: state.fullFailureReason ?? null,
+        supportError: issueFromReason(state.fullFailureReason, state.fullResultStatus !== 'failed'),
         skipReason:    state.fullSkipReason ?? null,
       },
-      sourceResults: sources,
+      sourceResults: state.fullProcessStatus!=='empty' && state.fullRunId && !state.fullSkipReason
+        ? sources.filter(source=>source.resultRunId===state.fullRunId && source.status!=='not_synced') : [],
     };
   }
 
   @Post('retry-source')
+  @UseInterceptors(FeezbackUserActivityInterceptor)
   @UseGuards(FirebaseAuthGuard)
   async retrySource(
     @Req() request: AuthenticatedRequest,
@@ -183,7 +211,8 @@ export class TransactionsController {
    */
   private async syncStateAllowsFetch(userId: string): Promise<boolean> {
     const state = await this.userSyncStateService.getSyncState(userId);
-    return state?.fullProcessStatus === 'completed';
+    // Existing cached rows remain readable while a refresh runs or fails.
+    return !!state;
   }
 
   /**
@@ -202,6 +231,7 @@ export class TransactionsController {
   }
 
   @Post('trigger-sync')
+  @UseInterceptors(FeezbackUserActivityInterceptor)
   @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
   @RequireModule(ModuleName.OPEN_BANKING)
   @HttpCode(HttpStatus.OK)
@@ -329,9 +359,9 @@ export class TransactionsController {
     console.log(`  (valid accounts below)`);
     console.log(`════════════════════════════════════`);
     console.log(`  Bank (${banks.length}):`);
-    for (const s of banks) console.log(`    •  ${s.sourceId}   consentId=${s.consentId ?? '—'}`);
+    for (const s of banks) console.log(`    •  ***${s.sourceId.replace(/\D/g,'').slice(-4)}   hasConsent=${!!s.consentId}`);
     console.log(`  Cards (${cards.length}):`);
-    for (const s of cards) console.log(`    •  ${s.sourceId}   consentId=${s.consentId ?? '—'}`);
+    for (const s of cards) console.log(`    •  ***${s.sourceId.replace(/\D/g,'').slice(-4)}   hasConsent=${!!s.consentId}`);
     console.log(`════════════════════════════════════\n`);
 
     // Register discovered sources as 'not_synced' (discovered, not yet pulled)
@@ -389,8 +419,10 @@ export class TransactionsController {
     console.log(`  DONE | ${sim.rowsWritten} saved | total=0s (mocked)\n`);
 
     // Seed the finished sync state with the scenario's per-source results.
-    await this.userSyncStateService.markSyncFinished(userId, sim.processStatus, sim.resultStatus, sim.rowsWritten);
-    await this.userSyncStateService.updateSimulatedSourceResults(userId, sim.sources);
+    const run = await this.userSyncStateService.markSyncRunning(userId,'manual');
+    if (!run.acquired) throw new ConflictException('A sync is already running');
+    await this.userSyncStateService.updateSimulatedSourceResults(userId, sim.sources.map(source=>({...source,runId:run.runId})));
+    await this.userSyncStateService.markSyncFinished(userId, sim.processStatus, sim.resultStatus, sim.rowsWritten, undefined, run.runId);
     return { status: 'pull-simulated', scenario };
   }
 
@@ -432,7 +464,7 @@ export class TransactionsController {
   @HttpCode(HttpStatus.OK)
   async postConsentSync(
     @Req() request: AuthenticatedRequest,
-  ): Promise<{ status: 'completed' | 'pending' }> {
+  ): Promise<{ status: 'completed' | 'pending' | 'failed'; supportError?: BankingIssue }> {
     const userId = request.user?.firebaseId;
     const masked = userId?.length >= 8 ? userId.substring(0, 8) + '...' : (userId ?? '?');
 
@@ -444,7 +476,16 @@ export class TransactionsController {
     // (the decision below uses only timestamps, not source rows).
     const state = await this.userSyncStateService.getSyncState(userId);
 
+    bankingFlowTrace(this.logger, 'post_consent_check', userId, state);
+    const discoveryError = issueFromReason(state?.sourcesRefreshFailureReason);
+    if (discoveryError && state?.lastConsentInitiatedAt && state.lastSourcesRefreshAttemptAt &&
+      new Date(state.lastSourcesRefreshAttemptAt).getTime() >= new Date(state.lastConsentInitiatedAt).getTime()) {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'failed:discovery_error');
+      return {status:'failed',supportError:discoveryError};
+    }
+
     if (state?.fullProcessStatus === 'running') {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'pending:sync_running');
       this.logger.log(`[PostConsentSync] Sync in flight — frontend will poll | firebaseId=${masked}`);
       return { status: 'pending' };
     }
@@ -453,6 +494,7 @@ export class TransactionsController {
     // Same helper used by /sync-status and triggerPostLoginSync — single
     // source of truth, no timestamp tolerance.
     if (this.feezbackService.hasUnprocessedConsentFlow(state)) {
+      bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'pending:discovery_older_than_consent');
       this.logger.log(
         `[PostConsent] user ${masked} back from feezback success consent flow — waiting for data-available webhook`,
       );
@@ -462,6 +504,7 @@ export class TransactionsController {
     this.logger.log(
       `[PostConsentSync] Webhook sync already completed for this flow | firebaseId=${masked}`,
     );
+    bankingFlowTrace(this.logger, 'post_consent_decision', userId, state, 'completed:no_unprocessed_consent');
     return { status: 'completed' };
   }
 
@@ -572,9 +615,7 @@ export class TransactionsController {
 
   @Get('get-all-user-sub-categories')
   @UseGuards(FirebaseAuthGuard)
-  // Returns legacy-shaped (subCategoryName/categoryName) objects mapped from
-  // the new catalog by ExpensesService — the UserSubCategory ENTITY type was
-  // only ever nominal here (Phase 4.6 removed the last legacy-table reads).
+  // ExpensesService maps active catalog rows to the existing API field names.
   async getAllUserSubCategories(
     @Req() request: AuthenticatedRequest,
     @Query('billId') billId?: string,
@@ -588,18 +629,6 @@ export class TransactionsController {
       }
     }
     return this.expensesService.getAllUserSubCategories(userId, businessNumber);
-  }
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: file-upload endpoint that writes parsed Excel rows to the legacy transactions table via saveTransactions(). Remove when replaced by a cache-based ingest.
-  @Post('load-file')
-  @UseGuards(FirebaseAuthGuard)
-  @UseInterceptors(FileInterceptor('file'))
-  async uploadFile(
-    @Req() request: AuthenticatedRequest,
-    @UploadedFile() file: Express.Multer.File,
-  ) {
-    const userId = request.user?.firebaseId;
-    return this.transactionsService.saveTransactions(file, userId);
   }
 
 
@@ -687,7 +716,7 @@ export class TransactionsController {
     }
 
     const rows = await this.processingService.getIncomesFromCache(
-      userId, startDate, endDate, billIds, categories, sources,
+      userId, startDate, endDate, billIds, categories, sources, query.includeExcluded === 'true',
     );
     const canManageExpenses = await this.canManageExpenses(request);
     return rows.map((row) => ({ ...row, canManageExpenses }));
@@ -714,7 +743,7 @@ export class TransactionsController {
     }
 
     const rows = await this.processingService.getExpensesFromCache(
-      userId, startDate, endDate, billIds, categories, sources,
+      userId, startDate, endDate, billIds, categories, sources, query.includeExcluded === 'true',
     );
     const canManageExpenses = await this.canManageExpenses(request);
     return rows.map((row) => ({ ...row, canManageExpenses }));
@@ -750,8 +779,6 @@ export class TransactionsController {
     const userId = request.user?.firebaseId;
 
     // Resolve the cache row using the stable provider transaction ID.
-    // The frontend row may carry either a legacy Transactions.id or a cache PK,
-    // externalTransactionId is consistent across both data sources.
     const cacheRow = await this.processingService.findCacheRowByExternalId(dto.externalTransactionId, userId);
     if (!cacheRow) {
       throw new BadRequestException(
@@ -768,6 +795,7 @@ export class TransactionsController {
         externalTransactionId,
         category: dto.category,
         subCategory: dto.subCategory,
+        subCategoryId: dto.subCategoryId,
         vatPercent: dto.vatPercent ?? 0,
         taxPercent: dto.taxPercent ?? 0,
         reductionPercent: dto.reductionPercent ?? 0,
@@ -786,6 +814,7 @@ export class TransactionsController {
       externalTransactionId,
       category: dto.category,
       subCategory: dto.subCategory,
+        subCategoryId: dto.subCategoryId,
       vatPercent: dto.vatPercent ?? 0,
       taxPercent: dto.taxPercent ?? 0,
       reductionPercent: dto.reductionPercent ?? 0,
@@ -872,7 +901,7 @@ export class TransactionsController {
    * GET /transactions/get-trans-to-classify
    *
    * Returns cache rows that have no matching slim_transactions row.
-   * Response is mapped to the legacy Transactions shape for frontend compat.
+   * Returns the transaction response format used by the frontend.
    */
   @Get('get-trans-to-classify')
   @UseGuards(FirebaseAuthGuard)
@@ -935,20 +964,6 @@ export class TransactionsController {
     return rows.map((row) => ({ ...row, canManageExpenses }));
   }
 
-
-  // TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: endpoint reads recognised income rows from the legacy transactions table via getIncomesToBuildReport(). Migrate to full_transactions_cache then remove.
-  @Get('get-incomes-to-build-report')
-  @UseGuards(FirebaseAuthGuard)
-  @UsePipes(new ValidationPipe({ transform: true }))
-  async getIncomesToBuildReport(
-    @Req() request: AuthenticatedRequest,
-    @Query() query: GetTransactionsDto,
-  ): Promise<Transactions[]> {
-    const userId = request.user?.firebaseId;
-    const startDate = this.sharedService.convertStringToDateObject(query.startDate);
-    const endDate = this.sharedService.convertStringToDateObject(query.endDate);
-    return this.transactionsService.getIncomesToBuildReport(userId, startDate, endDate);
-  }
 
 
   @Post('save-trans-to-expenses')

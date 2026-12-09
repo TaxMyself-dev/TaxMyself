@@ -1,4 +1,50 @@
-<div class="page-wrapper">
+<div class="page-wrapper" [attr.inert]="savingDraft() ? '' : null">
+  <p-dialog header="טיוטות שמורות" [(visible)]="draftsVisible" [modal]="true" [rtl]="true"
+    styleClass="saved-drafts-dialog" [style]="{width: 'min(760px, 95vw)'}" [draggable]="false">
+    <div class="saved-drafts">
+      <p class="saved-drafts__intro">בחר טיוטה כדי להמשיך מהמקום שבו עצרת.</p>
+      <div class="saved-drafts__filters">
+        <app-input-select [parentForm]="draftFilterForm" [controlName]="'businessNumber'"
+          [labelText]="'עסק'" [ariaLabel]="'בחירת עסק לטיוטות'" [placeholder]="'בחר עסק'"
+          [items]="businessOptions()" [size]="inputsSize.AUTO" [disabled]="draftsLoading()"
+          (onChangeInputSelect)="onDraftBusinessChanged()">
+        </app-input-select>
+        <app-p-button [buttonText]="'רענן'" [icon]="'pi pi-refresh'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="draftsLoading()"
+          (onButtonClicked)="refreshDrafts()">
+        </app-p-button>
+      </div>
+      @if (draftsLoading()) {
+      <div class="saved-drafts__state" role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i>טוען טיוטות...</div>
+      }
+      @if (draftError) { <p class="saved-drafts__state saved-drafts__state--error" role="alert">{{ draftError }}</p> }
+      @if (!draftsLoading() && !draftRows.length && !draftError) {
+      <div class="saved-drafts__state"><i class="pi pi-folder-open" aria-hidden="true"></i><span>אין טיוטות שמורות לעסק זה</span></div>
+      }
+      <div class="draft-list">
+        @for (draft of draftRows; track draft.id) {
+          <article class="saved-draft">
+            <div class="saved-draft__details">
+              <div class="saved-draft__heading">
+                <strong>{{ draft.recipientName || 'ללא לקוח' }}</strong>
+                <span class="saved-draft__type">{{ getHebrewNameDoc(draft.docType) }}</span>
+              </div>
+              @if (draft.amount != null) { <span class="saved-draft__amount">סכום: {{ draft.amount | number:'1.2-2' }}</span> }
+              <small class="saved-draft__meta"><span dir="ltr">{{ draft.updatedAt | date:'dd/MM/yyyy HH:mm' }}</span><span aria-hidden="true">·</span><span>{{ draft.source === 'AGENT' ? 'נוצרה על ידי הסוכן' : 'נוצרה על ידי משתמש' }}</span></small>
+            </div>
+            <div class="saved-draft__actions">
+              <app-p-button [buttonText]="'המשך עריכה'" [buttonSize]="buttonSize.AUTO"
+                [buttonColor]="buttonColor.BLACK" [disabled]="draftsLoading()"
+                (onButtonClicked)="openDocumentDraft(draft)"></app-p-button>
+              <app-p-button [buttonText]="'מחק'" [icon]="'pi pi-trash'" [buttonSize]="buttonSize.AUTO"
+                [buttonColor]="buttonColor.TRANSPARET" [disabled]="draftsLoading()"
+                (onButtonClicked)="deleteDocumentDraft(draft)"></app-p-button>
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+  </p-dialog>
 
   @if (isInitial) {
   <p-dialog header="הגדרת מספור" [(visible)]="showInitialIndexDialog" [modal]="true" [rtl]="true"
@@ -34,12 +80,22 @@
     </div> -->
     <!-- <p-card class="header-card"> -->
     <div class="header-content">
-      <app-account-image [imagePath]="userData?.profileImagePath" [contextKey]="userData?.firebaseId || ''"></app-account-image>
-      <div class="text">
-        <h3>הפקת מסמך</h3>
-        <p>בחר איזה מסמך ברצונך להפיק</p>
+      <div class="header-identity">
+        @let headerBusiness = documentHeaderBusiness;
+        <app-account-image [businessId]="headerBusiness?.id"
+          [imagePath]="headerBusiness?.id ? headerBusiness?.logoPath : null"
+          [contextKey]="(userData?.firebaseId || '') + ':' + (headerBusiness?.id || '')"
+          label="לוגו העסק"></app-account-image>
+        <div class="text">
+          <h3>הפקת מסמך</h3>
+          <p>בחר איזה מסמך ברצונך להפיק</p>
+        </div>
       </div>
-
+      @if (!isMobile() && hasSavedDrafts()) {
+        <app-p-button class="saved-drafts-header-action" [buttonText]="'טיוטות שמורות'" [icon]="'pi pi-folder'"
+          [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+          [disabled]="documentRequestBusy()" (onButtonClicked)="openDrafts()"></app-p-button>
+      }
     </div>
     <!-- </p-card> -->
 
@@ -546,6 +602,30 @@
     </div>
     }
 
+    @if (isFileSelected() && supportsTransferDetails()) {
+    <section class="section transfer-details-section" aria-label="פרטי חשבון להעברת תשלום">
+      <div class="create-doc-header">
+        <div class="icon-title"><span class="title">פרטי חשבון להעברת תשלום</span></div>
+      </div>
+      <div class="user-details-section">
+        @for (field of transferDetailsFields; track field.key) {
+        @if (field.key === 'bank') {
+        <app-input-select controlName="bank" labelText="בנק" ariaLabel="בנק להעברת תשלום" placeholder="בחר בנק"
+          [parentForm]="transferDetailsForm" [items]="transferBankOptions()" [filter]="true"
+          [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-select>
+        } @else {
+        <app-input-text [controlName]="field.key" [labelText]="field.label" [placeholder]="field.label"
+          [parentForm]="transferDetailsForm" [type]="'text'" [errorText]="'נא למלא ' + field.label + ' תקין'"
+          [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-text>
+        }
+        }
+      </div>
+      @if (!transferDetailsValid()) {
+      <p role="alert">יש למלא את כל ארבעת פרטי החשבון בצורה תקינה או להשאיר את כולם ריקים.</p>
+      }
+    </section>
+    }
+
     @if (canRequestAllocationVoluntarily()) {
     <div class="allocation-checkbox-container">
       <p-checkbox
@@ -571,7 +651,25 @@
       }
     </div>
 
-    <div class="buttons-container">
+
+    }
+
+  </div>
+
+  <div class="buttons-container" role="region" aria-label="פעולות המסמך">
+    <div class="document-actions">
+      @if (!isMobile()) {
+      <app-p-button [buttonText]="savingDraft() ? 'שומר...' : 'שמור כטיוטה'" [icon]="'pi pi-save'"
+        [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+        [disabled]="documentRequestBusy() || !generalDetailsForm?.get('docType')?.value || !generalDetailsForm?.get('businessNumber')?.value"
+        (onButtonClicked)="saveDocumentDraft()"></app-p-button>
+      @if (draftConflict) {
+        <app-p-button [buttonText]="'שמור כטיוטה נפרדת'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [disabled]="documentRequestBusy()"
+          (onButtonClicked)="saveAsSeparateDraft()"></app-p-button>
+      }
+      }
+      @if (isFileSelected()) {
       <div>
         <app-p-button class="pnl-pdf-button" [buttonText]="'תצוגה מקדימה'" [buttonSize]="buttonSize.AUTO"
           [buttonColor]="buttonColor.WHITE_BORDER" [disabled]="!createDocIsValid() || documentRequestBusy()" (onButtonClicked)="previewDoc()"
@@ -584,24 +682,34 @@
           [buttonColor]="buttonColor.BLACK">
         </app-p-button>
       </div>
-
+      }
     </div>
+    @if (isMobile()) {
+      <app-menu-button class="mobile-draft-menu" icon="pi pi-file-edit" ariaLabel="פעולות טיוטה"
+        [buttonColor]="buttonColor.WHITE_BORDER_LIGHT" [buttonSize]="buttonSize.ICON"
+        [items]="mobileDraftMenuItems" [positions]="mobileDraftMenuPositions"
+        [disabled]="documentRequestBusy()">
+      </app-menu-button>
     }
-
   </div>
 
   <!-- Loading Dialog for Allocation Number Request -->
-  <p-dialog header="מפיק מספר הקצאה" [visible]="allocationNumberLoading()" [modal]="true" [rtl]="true"
+  <p-dialog [header]="allocationConnectionCheckLoading() ? 'בודק חיבור לרשות המסים' : 'מפיק מספר הקצאה'"
+    [visible]="allocationFlowLoading() || allocationNumberLoading()" [modal]="true" [rtl]="true"
     [closable]="false" [style]="{ width: '400px' }">
     <div class="allocation-loading-content">
       <div class="allocation-loading-wrapper">
         <div class="allocation-spinner"></div>
         <div class="allocation-loading-text">
           <p class="allocation-loading-title">
-            מפיק מספר הקצאה משעמ...
+            {{ allocationConnectionCheckLoading()
+              ? 'בודק חיבור לרשות המסים...'
+              : 'מפיק מספר הקצאה מרשות המסים...' }}
           </p>
           <p class="allocation-loading-subtitle">
-            אנא המתן, התהליך עשוי לקחת מספר שניות
+            {{ allocationConnectionCheckLoading()
+              ? 'הבדיקה עשויה להימשך מספר שניות'
+              : 'אנא המתן, התהליך עשוי לקחת מספר שניות' }}
           </p>
         </div>
       </div>
@@ -625,11 +733,14 @@
         <app-p-button [buttonText]="'קבל מספר הקצאה מרשות המיסים'" [buttonSize]="buttonSize.AUTO"
           [buttonColor]="buttonColor.BLACK" (onButtonClicked)="onGetAllocationFromTaxAuthority()">
         </app-p-button>
-        <app-p-button [buttonText]="'הפק ללא מספר הקצאה'" [buttonSize]="buttonSize.AUTO"
-          [buttonColor]="buttonColor.WHITE" (onButtonClicked)="onCreateWithoutAllocation()">
+        <app-p-button [buttonText]="'הפק מספר הקצאה באופן ידני'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="onCreateWithManualAllocation()">
         </app-p-button>
-        <app-p-button [buttonText]="'ביטול (שמור והשלם מאוחר יותר)'" [buttonSize]="buttonSize.AUTO"
-          [buttonColor]="buttonColor.WHITE" (onButtonClicked)="onCancelAllocationDecision()">
+        <app-p-button [buttonText]="'הפק ללא מספר הקצאה'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="onCreateWithoutAllocation()">
+        </app-p-button>
+        <app-p-button [buttonText]="'הפק מספר הקצאה מאוחר יותר'" [buttonSize]="buttonSize.AUTO"
+          [buttonColor]="buttonColor.WHITE_BORDER" (onButtonClicked)="onDeferAllocationDecision()">
         </app-p-button>
       </div>
     </div>
@@ -656,6 +767,41 @@
   <!-- p-toast (key="br") is provided globally in app.component.html -->
 
   <!-- Confirmation Dialog for PrimeNG ConfirmationService -->
+  <p-dialog [visible]="transferDecisionVisible()" (visibleChange)="closeTransferDecision()"
+    [modal]="true" [draggable]="false" [resizable]="false" [closable]="!savingTransferDefaults()"
+    [closeOnEscape]="!savingTransferDefaults()" [style]="{width: '42rem', maxWidth: 'calc(100vw - 2rem)'}"
+    [contentStyle]="{maxHeight: '70dvh', overflow: 'auto'}" styleClass="transfer-decision-dialog"
+    [header]="transferDecision?.previous ? 'פרטי חשבון הבנק השתנו' : 'שמירת פרטי חשבון הבנק'">
+    @if (transferDecision; as decision) {
+      <div class="transfer-decision" dir="rtl" [attr.aria-busy]="savingTransferDefaults()">
+        <p>{{ decision.previous
+          ? 'פרטי החשבון במסמך שונים מהפרטים השמורים לעסק. האם לעדכן את פרטי העסק לשימוש גם במסמכים הבאים, או להשתמש בשינוי רק במסמך הזה?'
+          : 'האם לשמור את פרטי חשבון הבנק עבור עסק זה לשימוש במסמכים הבאים?' }}</p>
+        @if (!decision.next) { <p>פרטי החשבון הוסרו מהמסמך. עדכון קבוע יסיר אותם גם מהפרטים השמורים לעסק.</p> }
+        <div class="transfer-comparison">
+          @if (decision.previous) {
+            <section aria-label="הפרטים השמורים"><h3>הפרטים השמורים</h3><dl>
+              @for (field of transferDetailsFields; track field.key) {
+                <div [class.changed]="transferFieldChanged(field.key)"><dt>{{ field.label }}</dt><dd><bdi>{{ decision.previous[field.key] }}</bdi></dd></div>
+              }
+            </dl></section>
+          }
+          <section aria-label="הפרטים במסמך"><h3>הפרטים במסמך</h3><dl>
+            @for (field of transferDetailsFields; track field.key) {
+              <div [class.changed]="transferFieldChanged(field.key)"><dt>{{ field.label }}</dt><dd><bdi>{{ decision.next?.[field.key] || 'ללא פרטים' }}</bdi></dd></div>
+            }
+          </dl></section>
+        </div>
+        @if (transferDecisionError()) { <p role="alert">{{ transferDecisionError() }}</p> }
+        <p>בהמשך תתבקשו לאשר את הפקת המסמך הרשמי.</p>
+        <div class="transfer-decision-actions">
+          <button type="button" class="primary" [disabled]="savingTransferDefaults()" (click)="chooseTransferDetails(true)">{{ savingTransferDefaults() ? 'שומר...' : (decision.previous ? 'עדכון קבוע והמשך להפקה' : 'שמירה והמשך להפקה') }}</button>
+          <button type="button" [disabled]="savingTransferDefaults()" (click)="chooseTransferDetails(false)">המשך עם השינוי למסמך זה בלבד</button>
+          <button type="button" [disabled]="savingTransferDefaults()" (click)="closeTransferDecision()">חזרה לעריכה</button>
+        </div>
+      </div>
+    }
+  </p-dialog>
   <p-confirmDialog></p-confirmDialog>
 
 

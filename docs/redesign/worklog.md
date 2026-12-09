@@ -2675,6 +2675,20 @@ Delivery verified: 461885a2 on local main, origin/main and both integration refs
   Focused TypeScript validation and Karma tests (3/3) passed, and the Angular
   production build passed with the existing budget/CommonJS warnings.
 
+## 2026-11-05 — Direct-card cashflow, local-main verification
+
+- Integrated the approved Direct-card import restoration, immutable operational
+  label under בנק, אשראי ותנועות, owner exclusion preference and detected-card
+  popup with current local main. Classification rules retain their bill-wide
+  scope. Preserved newer source identity, consent-aware sync and full-sync retry.
+- SQL remains manual and cumulative; five approved columns and one unique index,
+  no classified_transactions.sourceRecordId. It was already applied only to dev;
+  integration did not run DB/provider/production operations or alter journals.
+- Combined validation: 23 backend suites / 277 tests, six frontend suites / 59
+  tests, Nest build and Angular production build passed (existing frontend
+  budget/CommonJS warnings). Personal main test and explicit push approval remain
+  pending. No GitHub push or deployment authorized.
+
 ## 2026-10-22 — Business number follows the selected proprietor
 
 - In private-account Settings, selecting the primary user or spouse as the
@@ -2687,3 +2701,85 @@ Delivery verified: 461885a2 on local main, origin/main and both integration refs
 - No backend, schema, data, report, tax-law, production, or deployment change.
   Focused TypeScript validation and Karma tests (5/5) passed, and the Angular
   production build passed with the existing budget/CommonJS warnings.
+
+## 2026-11-15 — Approved non-AI local main integration
+
+- Integrated admin subscription pricing, redesigned settings, browser update
+  notification and guarded background Enter login with current local/remote
+  main. Preserved current hosted-checkout recovery and multi-period debt logic.
+- Subscription-pricing DDL is retained as the approved additive manual section
+  in cutover.sql. Its dev application was previously recorded by the feature;
+  no SQL, database access, production operation, provider call or deployment ran
+  during integration. AI/demo, legal consent, WhatsApp support and PDF timing
+  branches stay excluded; the old PDF renderer experiment is not included.
+- Backend: 51 suites / 661 tests and Nest build passed. Frontend: all 132 selected
+  tests outside the unchanged recovery suite passed; combined result 140/141.
+  The remaining recovery test failed identically in a separate 9-test run using
+  byte-identical original-main page/spec files (8 passed, 1 failed). Angular
+  production build passed, hash 1020e7742d34c3e1; budget/CommonJS warnings remain.
+- Evidence and exact commands: docs/tasks/active/non-ai-main-integration.md.
+  Local main integration is explicitly approved; push still requires Elazar's
+  personal test of the delivered revision and explicit push approval.
+
+## Gmail routing and latest-status local integration — 2026-11-23
+
+Elazar explicitly authorized remote-main pull followed by Gmail feature integration.
+Pulled main to ee9a43ec, combined Gmail source 739169c1 with it in isolated
+candidate eeb9758e without conflicts, and reviewed the document-service auto-merge.
+Combined checks: 37 backend suites / 359 tests, 29 frontend tests, Nest build and
+Angular production build passed (hash 7f63e2d7855a8dc5). Existing budget/CommonJS
+warnings remain. Main local launch configuration verified as frontend4200,
+backend3000 and API http://localhost:3000/; corrected only ignored backend/.env
+PORT. No application server, SQL, database/provider/AI access or production operation.
+Unrelated main backend/journey-timings.local is preserved. Exact commands,
+runner diagnostics and evidence: docs/tasks/active/gmail-main-integration.md.
+No push: Elazar must personally test delivered local main and explicitly approve.
+
+### 2026-11-24 — authorized Outlook local-main integration
+
+Prepared a combined candidate preserving current local main and freshly fetched
+origin/main, Outlook managed OAuth/intake and existing Gmail business routing.
+483 combined backend tests plus 65 final affected checks, 33 focused frontend
+checks, 3 prior rendered icon checks and both package builds passed (mixed-revision
+details in docs/tasks/active/outlook-email.md). Existing DEV schema remains; no
+production/schema/accounting data operations, deployment or push. User explicitly
+authorized local main merge and deletion of the unrelated local timing log. Final
+main/cleanup status is recorded in that task file.
+
+### Document-generation speed: local integration — 2026-11-26
+
+Elazar explicitly requested local main integration of feature 42011e01 into
+current main 0ef08ea1. Resolved conflicts preserving newer main draft/workspace
+and bank-default flows, plus queue/preload/compression/header behavior. Integrated
+verification and one pre-commit draft failure cleanup correction are documented
+in docs/features/document-generation-local-main-integration-2026-11-26.md.
+Main defaults verified 4200/3000; no application servers or external operations.
+No main push: manual verification of the resulting main and explicit push approval
+remain required. Feature worktree retained due to its existing active backend.
+
+### Supplier recognition correction and demo delivery — 2026-11-29
+
+Elazar explicitly authorized main integration and push of the approved SYSTEM
+business/suppliers mapping correction (60000 to existing recognized 60010),
+realistic review-demo PDFs and unclassified cache-only demo payments. Combined
+with current origin/main b2ce662a without conflicts. Four focused Jest suites
+passed (33 tests); Nest build passed. Main effective local ports verified as
+4200/3000 with API http://localhost:3000/. Topic documentation and standalone
+guarded repair SQL are included; historical journals, account law and custom
+catalog mappings remain unchanged. Earlier authorized DEV repair affected one
+SYSTEM mapping; this integration performed no database or production operations.
+Diagram files and main outputs/ remain excluded. Full evidence is recorded in
+docs/tasks/active/recognized-suppliers-catalog.md and realistic-expense-review-demo.md.
+
+### Category/card admin UI source delivery — 2026-11-29
+
+Elazar approved main integration and push with minimum checks. Five commits
+through 6e80ed4d add RTL header alignment, separate tax/depreciation columns,
+black dialog actions and read-only selected-card details with label/value rows.
+Combined with current local/remote main def9c1cc without conflicts; the changed
+component files remain byte-identical to the previously tested feature tip.
+Six focused frontend tests and one production build passed (022171d69787d427).
+Prior desktop/mobile layout evidence was reused. Main startup verified as
+4200/3000 with http://localhost:3000/ and no main overrides. No backend, schema,
+data, accounting-law or production changes. Existing untracked output artifacts
+are preserved. Delivery verification: docs/tasks/active/category-ui-main-integration.md.

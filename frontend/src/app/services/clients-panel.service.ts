@@ -3,6 +3,7 @@ import { HttpClient } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
 import { LoadingController } from '@ionic/angular';
 import { Observable, BehaviorSubject, of, map, catchError } from 'rxjs';
+import { TransactionCacheService } from './transaction-cache.service';
 import { AuthService } from './auth.service';
 
 /** Client row for accountant panel (from getUsersForAgent). One row per (user, business). */
@@ -44,6 +45,7 @@ export interface CreateClientPayload {
   providedIn: 'root',
 })
 export class ClientPanelService {
+  private readonly transactionCache = inject(TransactionCacheService);
   private readonly http = inject(HttpClient);
   private readonly loader = inject(LoadingController);
   private readonly authService = inject(AuthService);
@@ -68,12 +70,14 @@ export class ClientPanelService {
   constructor() {}
 
   setSelectedClientId(clientUserId: string): void {
+    this.transactionCache.clear();
     this.selectedClientIdSubject.next(clientUserId);
     sessionStorage.setItem(ClientPanelService.ID_KEY, clientUserId);
   }
 
   /** כשנכנסים לחשבון לקוח – שומרים גם את השם לתצוגה בראש המסך */
   setSelectedClient(clientUserId: string, clientName: string): void {
+    this.transactionCache.clear();
     this.selectedClientIdSubject.next(clientUserId);
     this.selectedClientNameSubject.next(clientName);
     sessionStorage.setItem(ClientPanelService.ID_KEY, clientUserId);
@@ -81,6 +85,7 @@ export class ClientPanelService {
   }
 
   clearSelectedClient(): void {
+    this.transactionCache.clear();
     this.selectedClientIdSubject.next(null);
     this.selectedClientNameSubject.next(null);
     sessionStorage.removeItem(ClientPanelService.ID_KEY);

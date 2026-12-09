@@ -6,7 +6,7 @@ describe('disconnected payment source deletion', () => {
   function setup(source: any = { id: 22, userId: 'u' }, consentId: string | null = null) {
     const manager = { findOne: jest.fn().mockResolvedValueOnce(source).mockResolvedValueOnce({ consentId }), update: jest.fn().mockResolvedValue({ affected: 2 }), delete: jest.fn().mockResolvedValue({ affected: 1 }) };
     const transaction = jest.fn().mockImplementation(fn => fn(manager));
-    const service = new TransactionsService({} as any, {} as any, {} as any, {} as any, {} as any, { manager: { transaction } } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
+    const service = new TransactionsService({} as any, {} as any, {} as any, { manager: { transaction } } as any, {} as any, {} as any, {} as any, {} as any, {} as any, {} as any);
     return { service, manager, transaction };
   }
   it('locks the exact owned source and removes metadata while retaining cached history', async () => {

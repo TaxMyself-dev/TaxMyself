@@ -1,3 +1,5 @@
+import { assertCardcomNetworkAllowed, isDevCompletionOnly } from '../domain/dev-completion-mode';
+import { assertCardcomQaCustomer } from '../domain/cardcom-qa-sandbox';
 import { HttpService } from '@nestjs/axios';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { firstValueFrom } from 'rxjs';
@@ -29,6 +31,8 @@ export interface CardcomLowProfileInput {
   customerName?: string | null;
   customerEmail?: string | null;
   customerPhone?: string | null;
+  customerIdentityNumber?: string | null;
+  businessNumber?: string | null;
 }
 
 export interface CardcomLowProfileResult {
@@ -46,6 +50,14 @@ export interface CardcomChargeByTokenInput {
   amountAgorot: number;
   /** Idempotency key sent to CardCom as ExternalUniqTranId, e.g. "renewal:123:2026-07". */
   externalUniqTranId: string;
+  subscriptionId?: number | null;
+  payer?: {
+    fullName: string | null;
+    identityNumber: string | null;
+    email: string | null;
+    phone: string | null;
+    businessNumber: string | null;
+  } | null;
 }
 
 /**
@@ -143,6 +155,7 @@ export class CardcomService implements OnModuleInit {
    * The app will not start if any are missing.
    */
   onModuleInit(): void {
+    if (isDevCompletionOnly()) return;
     const required: Record<string, string | undefined> = {
       CARDCOM_TERMINAL_NUMBER: process.env.CARDCOM_TERMINAL_NUMBER,
       CARDCOM_API_NAME: process.env.CARDCOM_API_NAME,
@@ -184,6 +197,8 @@ export class CardcomService implements OnModuleInit {
   async createLowProfileCheckout(
     input: CardcomLowProfileInput,
   ): Promise<CardcomLowProfileResult> {
+    assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.customerEmail);
     // CardCom expects amount in NIS (decimal shekels). We store in integer agorot.
     const amountNis = input.amountAgorot / 100;
 
@@ -230,13 +245,25 @@ export class CardcomService implements OnModuleInit {
     
 
     // Fix 7: Customer fields are not top-level. They go inside UIDefinition.
-    const uiDefinition: Record<string, string> = {};
+    const uiDefinition: Record<string, any> = {
+      IsHideCardOwnerName: false,
+      IsHideCardOwnerPhone: false,
+      IsCardOwnerPhoneRequired: true,
+      IsHideCardOwnerEmail: false,
+      IsCardOwnerEmailRequired: true,
+      IsHideCardOwnerIdentityNumber: false,
+    };
     if (input.customerEmail) uiDefinition['CardOwnerEmailValue'] = input.customerEmail;
     if (input.customerName) uiDefinition['CardOwnerNameValue'] = input.customerName;
     if (input.customerPhone) uiDefinition['CardOwnerPhoneValue'] = input.customerPhone;
-    if (Object.keys(uiDefinition).length > 0) {
-      payload['UIDefinition'] = uiDefinition;
-    }
+    if (input.customerIdentityNumber) uiDefinition['CardOwnerIdValue'] = input.customerIdentityNumber;
+    uiDefinition['CustomFields'] = [
+      ...(input.businessNumber
+        ? [{ Id: 1, Value: input.businessNumber.slice(0, 50) }]
+        : []),
+      { Id: 2, Value: String(input.subscriptionId).slice(0, 50) },
+    ];
+    payload['UIDefinition'] = uiDefinition;
 
     // Log safe fields only — credentials and customer PII never appear here.
     this.logger.log(
@@ -319,6 +346,7 @@ export class CardcomService implements OnModuleInit {
    * Response schema: LowProfileResult — same shape as the webhook payload.
    */
   async getLowProfileResult(lowProfileId: string): Promise<Record<string, any>> {
+    assertCardcomNetworkAllowed();
     const resultUrl = 'https://secure.cardcom.solutions/api/v11/LowProfile/GetLpResult';
 
     const payload = {
@@ -362,6 +390,8 @@ export class CardcomService implements OnModuleInit {
    * Never logs params.token.
    */
   async chargeByToken(input: CardcomChargeByTokenInput): Promise<CardcomTransactionInfo> {
+    assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.payer?.email);
     const amountNis = input.amountAgorot / 100;
     const terminalNumberInt = parseInt(this.terminalNumber, 10);
 
@@ -375,11 +405,27 @@ export class CardcomService implements OnModuleInit {
       ExternalUniqTranId: input.externalUniqTranId,
       ExternalUniqUniqTranIdResponse: true,
     };
+    if (input.payer) {
+      payload.CardOwnerInformation = {
+        ...(input.payer.phone ? { Phone: input.payer.phone } : {}),
+        ...(input.payer.fullName ? { FullName: input.payer.fullName } : {}),
+        ...(input.payer.identityNumber
+          ? { IdentityNumber: input.payer.identityNumber }
+          : {}),
+        ...(input.payer.email ? { CardOwnerEmail: input.payer.email } : {}),
+      };
+      payload.CustomFields = [
+        { Id: 1, Value: (input.payer.businessNumber ?? '').slice(0, 50) },
+        { Id: 2, Value: String(input.subscriptionId ?? '').slice(0, 50) },
+      ];
+    }
 
-    this.logger.log(
-      `CardCom Transactions/Transaction → externalUniqTranId=${input.externalUniqTranId} ` +
-        `amount=${amountNis} NIS terminal=***${this.terminalNumber.slice(-4)}`,
-    );
+    this.logger.log(JSON.stringify({
+      event: 'BILLING_PROVIDER_HTTP_DISPATCH', operation: 'TOKEN_CHARGE',
+      externalUniqTranId: input.externalUniqTranId,
+      subscriptionId: input.subscriptionId ?? null,
+      amountAgorot: input.amountAgorot, currency: 'ILS',
+    }));
 
     let rawResponse: Record<string, any>;
 
@@ -392,20 +438,24 @@ export class CardcomService implements OnModuleInit {
       );
       rawResponse = response.data ?? {};
     } catch (err: any) {
-      const detail: string = err?.response?.data
-        ? JSON.stringify(err.response.data).slice(0, 500)
-        : (err?.message ?? 'HTTP request failed');
-      this.logger.error(
-        `CardCom Transaction HTTP error for externalUniqTranId=${input.externalUniqTranId}: ${detail}`,
-      );
-      throw new CardcomApiError(`CardCom Transaction HTTP request failed: ${detail}`);
+      const responseCode = Number.isInteger(err?.response?.data?.ResponseCode)
+        ? err.response.data.ResponseCode : null;
+      const description = sanitizeCardcomDescription(err?.response?.data?.Description);
+      this.logger.error(JSON.stringify({
+        event: 'BILLING_PROVIDER_HTTP_ERROR', operation: 'TOKEN_CHARGE',
+        externalUniqTranId: input.externalUniqTranId,
+        responseCode, description: description ?? null,
+      }));
+      throw new CardcomApiError('CardCom Transaction HTTP request failed',
+        responseCode ?? undefined, description ?? undefined);
     }
 
     const responseCode: number = rawResponse['ResponseCode'] ?? -1;
-    this.logger.log(
-      `CardCom Transaction result: externalUniqTranId=${input.externalUniqTranId} ` +
-        `responseCode=${responseCode} tranzactionId=${rawResponse['TranzactionId'] ?? 'none'}`,
-    );
+    this.logger.log(JSON.stringify({
+      event: 'BILLING_PROVIDER_HTTP_RESPONSE', operation: 'TOKEN_CHARGE',
+      externalUniqTranId: input.externalUniqTranId, responseCode,
+      hasTransactionId: rawResponse['TranzactionId'] != null,
+    }));
 
     return rawResponse as CardcomTransactionInfo;
   }
@@ -425,6 +475,7 @@ export class CardcomService implements OnModuleInit {
   async getTransactionByExternalUniqTran(
     externalUniqTranId: string,
   ): Promise<CardcomTransactionInfo> {
+    assertCardcomNetworkAllowed();
     const payload = {
       TerminalNumber: parseInt(this.terminalNumber, 10),
       ApiName: this.apiName,
@@ -474,6 +525,7 @@ export class CardcomService implements OnModuleInit {
    * Never logs credentials.
    */
   async getTransactionInfoById(tranzactionId: number): Promise<CardcomExtShvaParams[]> {
+    assertCardcomNetworkAllowed();
     const payload = {
       TerminalNumber: parseInt(this.terminalNumber, 10),
       UserName: this.apiName,
@@ -524,6 +576,7 @@ export class CardcomService implements OnModuleInit {
   async refundTransaction(input: { transactionId: string; amountAgorot: number; requestId: string }): Promise<{
     ResponseCode: number; NewTranzactionId?: number; Description?: string | null;
   }> {
+    assertCardcomNetworkAllowed();
     const id = Number(input.transactionId);
     if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(input.amountAgorot) || input.amountAgorot <= 0) {
       throw new Error('Invalid refund parameters');
@@ -551,6 +604,7 @@ export class CardcomService implements OnModuleInit {
 
   /** Read-only official ListTransactions. Return a whitelist; tokens/card data never escape. */
   async listRefundEvidence(from: Date, to: Date) {
+    assertCardcomNetworkAllowed();
     const date = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}${String(d.getUTCMonth() + 1).padStart(2, '0')}${d.getUTCFullYear()}`;
     const transactions: Array<{ transactionId: number; uid: string; amount: number; responseCode: number;
       description: string | null; isRefund: boolean; coinId: number; terminal: number; date: string }> = [];

@@ -1,4 +1,15 @@
 ## Purpose
+
+The two pinned onboarding DEV fixtures skip real Drive provisioning only when
+both Firebase UID and fixture email match in keepintax-dev. Their synthetic
+documents have no Drive folders. Preserve ordinary signin timestamp bookkeeping
+and normal provisioning/locks for all other identities; a demo-looking email alone
+does not grant this exception. See users.onboarding-demo-drive.spec.ts.
+
+Direct-card notice: directCardNoticeDismissed defaults false and is written only
+by the owner-only transactions/direct-card-notice endpoint. Generic profile updates
+strip this field and the cashflow preference. The existing lastLoginAt supplies
+the real-login token for browser-local temporary notice suppression.
 Owns the user account entity/lifecycle (signup, signin, profile update, children), Firebase-auth integration, and per-user Google Drive folder provisioning.
 
 ## Key entities/files
@@ -10,6 +21,9 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `users.controller.ts` — REST endpoints at the app root (`/signup`, `/signin`, `/get-user`, `/update-user`, `/children`, `/get-cities`, `/all-users`, plus Drive dev/admin endpoints).
 
 ## Main flows
+- Verified signup referrals explicitly assign the subscription REFERRAL catalog
+  in the same transaction as referral benefits. Catalog visibility is persisted
+  independently of the current plan or banking connection.
 - KT-053: signup forces hasOpenBanking=false, and profile updates strip this
   field. Only provider-verified discovery (or explicit demo seeding) sets it;
   it is not a user-editable billing permission.
@@ -17,6 +31,10 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `GET /signin` — loads user by `firebaseId`, rolls `lastLoginAt` → `previousLoginAt`.
 - `PATCH /update-user`, `/children` — profile edits.
 - Drive provisioning: `provisionDriveStructure`/`auditDriveShares`/`revokeAccountantDriveAccess`/`getDriveProvisioningStatus` — creates and audits the per-user Google Drive folder structure and accountant sharing.
+- User-root Drive provisioning persists the folder ID with a constrained
+  `UPDATE`, never `save(entity)`: if concurrent account cleanup removed the
+  user, the newly created folder is deleted and the stale entity cannot be
+  inserted again.
 - The legacy manual Drive provisioning endpoint under `auth/dev/drive` is
   retained for diagnostics but requires both Firebase authentication and the
   persisted administrator role.
@@ -39,3 +57,43 @@ Apply the appended user-column SQL in docs/redesign/cutover.sql before deploymen
 
 ## Signup transaction isolation
 UsersService uses BillingService.ensureTrialSubscriptionRecord for persistence only, within the caller transaction. BillingService.ensureTrialSubscription retains the full billing API response outside that transaction. Do not build billing/enrollment presentation state during user creation. Missing enrollment subscription is an internal error (500).
+
+Banking login work is dispatched before awaiting Drive diagnostics. A slow/failed Drive check must not delay or prevent banking synchronization; synthetic-demo skip behavior is unchanged.
+
+
+## Direct-card cashflow update (2026-11-04)
+
+This section supersedes earlier bank-only / skipped_direct descriptions. Direct
+cards now import through the ordinary card feed and retain readiness/consent/error
+checks. New outcomes are success/failed, with legacy skipped outcomes retried.
+The owner's persisted opt-in preference excludes only owned bank-source rows
+classified to the immutable SYSTEM subcategory identified by
+DIRECT_CARD_BANK_PAYMENT; no per-row visibility flag or name matching. One SQL
+predicate serves cashflow lists/charts, pending archives/previews and approval
+guards. Existing approved expenses/journals are preserved. Settings stores the
+preference on the server; the cashflow list follows it without a show-excluded toggle.
+Apply docs/features/direct-card-cashflow.sql manually before booting this version.
+The script is also appended to cutover.sql and was applied only to keepintax-dev.
+See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
+
+Referral signup locks the selected active plan for reading inside the signup
+transaction, so concurrent administrative soft deletion cannot leave a new user
+assigned to a deleted plan. Existing missing/inactive referral fallback is unchanged.
+
+## Banking login activity attribution
+
+The signin handler uses FeezbackUserActivityInterceptor after authentication.
+Only the verified owner's session can carry an IP into its immediate async
+banking sync; admin/delegated sessions and independent background work cannot.
+No IP is persisted on User. See
+[Feezback activity](../../../docs/features/feezback-user-activity.md).
+
+## Serialized Drive provisioning
+
+Signup, fresh login and lazy backfill acquire the same database-scoped per-UID
+MySQL advisory lock used by the private smoke cleanup job. Re-read the user after
+acquisition to observe the saved folder ID or a deleted account. Use repositories
+bound to that lock's QueryRunner, rather than reserving a second pool connection.
+Release the lock and connection on all paths; timeout must not proceed unlocked.
+The existing constrained UPDATE/deleted-user guard remains in force. This adds no
+schema and does not hold a row transaction open while waiting for Google Drive.

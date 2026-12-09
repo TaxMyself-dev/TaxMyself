@@ -1,37 +1,25 @@
 import { FormBuilder } from '@angular/forms';
 import { AdminPanelPage } from './admin-panel.page';
-
-describe('AdminPanelPage', () => {
-  let component: AdminPanelPage;
-
-  beforeEach(() => {
-    component = new AdminPanelPage(new FormBuilder(), {} as any);
+describe('AdminPanelPage',()=>{
+  const page=()=>new AdminPanelPage(new FormBuilder(),{} as any,{} as any,{} as any);
+  it('retains administrative tools',()=>{
+    const component=page();
+    expect(component.tabs.map(tab=>tab.value)).toContain('catalog-management');
+    expect(component.tabs.map(tab=>tab.value)).toContain('tax-file');
+    expect(component.tabs.map(tab=>tab.value)).toContain('content');
+    expect(component.catalogTabs.map(tab=>tab.value)).toEqual(['categories','cards']);
   });
-
-  it('should create', () => {
-    expect(component).toBeTruthy();
+  it('includes Feezback in the existing admin panel',()=>{
+    const component=page();expect(component.tabs.map(tab=>tab.value)).toContain('feezback');
+    component.onTabChange('feezback');expect(component.selectedTab).toBe('feezback');
   });
-
-  it('combines categories and cards under one top-level catalog tab', () => {
-    expect(component.tabs.map((tab) => tab.value)).toContain('catalog-management');
-    expect(component.tabs.map((tab) => tab.value)).not.toContain('category-management');
-    expect(component.tabs.map((tab) => tab.value)).not.toContain('booking-account-catalog');
-    expect(component.catalogTabs.map((tab) => tab.value)).toEqual(['categories', 'cards']);
+  it('moves AI chat and onboarding out of the admin panel',()=>{
+    expect(page().tabs.map(tab=>tab.value)).not.toContain('ai-chat');
+    expect(page().tabs.map(tab=>tab.value)).not.toContain('agent-onboarding');
   });
-
-  it('includes the educational content tab', () => {
-    expect(component.tabs.map((tab) => tab.value)).toContain('content');
-  });
-
-  it('includes the admin-only tax file tab', () => {
-    expect(component.tabs.map((tab) => tab.value)).toContain('tax-file');
-  });
-
-  it('switches between the nested catalog tabs', () => {
-    component.onCatalogTabChange('cards');
-    expect(component.selectedCatalogTab).toBe('cards');
-
-    component.onCatalogTabChange('unexpected');
-    expect(component.selectedCatalogTab).toBe('categories');
+  it('switches existing panels and nested catalogs',()=>{
+    const component=page();component.onTabChange('billing');expect(component.selectedTab).toBe('billing');
+    component.onCatalogTabChange('cards');expect(component.selectedCatalogTab).toBe('cards');
+    component.onCatalogTabChange('unknown');expect(component.selectedCatalogTab).toBe('categories');
   });
 });

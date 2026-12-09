@@ -12,6 +12,16 @@ import {
 import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
 import { PaymentMethodUpdateAttempt } from './payment-method-update-attempt.entity';
 
+export type BillingCatalog = 'PUBLIC' | 'REFERRAL';
+
+export interface SubscriptionPlanPrice {
+  planId: number;
+  amountAgorot: number;
+  vatBasis: 'INCLUSIVE' | 'EXCLUSIVE';
+  startDate: string | null;
+  endDate: string | null;
+}
+
 /**
  * One record per user. Created automatically on registration/trial start.
  * planId is nullable because during the trial the user may not have selected
@@ -61,6 +71,9 @@ export class Subscription {
     default: BillingAccessMode.STANDARD,
   })
   billingAccessMode: BillingAccessMode;
+
+  @Column({ name: 'billing_catalog', type: 'enum', enum: ['PUBLIC', 'REFERRAL'], default: 'PUBLIC' })
+  billingCatalog?: BillingCatalog;
 
   @Column({ name: 'trial_start', type: 'datetime', nullable: true, default: null })
   trialStart: Date | null;
@@ -114,6 +127,20 @@ export class Subscription {
 
   @Column({ name: 'discount_end_date', type: 'date', nullable: true, default: null })
   discountEndDate: Date | null;
+
+  /** LIVE follows catalog pricing; FROZEN preserves only the business-specific base price. */
+  @Column({ name: 'price_policy', type: 'varchar', length: 10, default: 'LIVE' })
+  pricePolicy?: 'LIVE' | 'FROZEN';
+
+  @Column({ name: 'frozen_plan_id', type: 'int', nullable: true, default: null })
+  frozenPlanId?: number | null;
+
+  @Column({ name: 'frozen_monthly_price_agorot', type: 'int', nullable: true, default: null })
+  frozenMonthlyPriceAgorot?: number | null;
+
+  /** The only personal-pricing source. Missing/empty means ordinary plan pricing. */
+  @Column({ name: 'custom_plan_prices', type: 'json', nullable: true })
+  customPlanPrices?: SubscriptionPlanPrice[] | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;

@@ -1,5 +1,8 @@
+import { DocumentRetryService } from '../email-intake/document-retry.service';
 import { measurePdfStage } from './pdf/pdf-diagnostics';
-import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors, UsePipes, ValidationPipe, } from '@nestjs/common';
+import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
+import { Optional } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Req, Res, UploadedFile, UploadedFiles, UseGuards, UseInterceptors, UsePipes, ValidationPipe, } from '@nestjs/common';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import { Response } from 'express';
 import { ArchiveDocumentClassification, DocumentType, DocumentStatusType, ModuleName } from 'src/enum';
@@ -21,8 +24,74 @@ import { AllowRepresentedClientOperation } from 'src/decorators/allow-represente
 export class DocumentsController {
   constructor(
     private readonly documentsService: DocumentsService,
+    @Optional() private readonly protectedPdf?: ProtectedPdfService,
+    @Optional() private readonly documentRetry?: DocumentRetryService,
   ) { }
 
+  @Post('me/manual-review')
+  async prepareManualReview(@Req() request:AuthenticatedRequest,@Body() body:{businessNumber?:string;fileId?:string}){
+    const user=request.user;
+    if(!user?.firebaseId||request.isDelegatedAccess||request.isAdminImpersonation||(user.actorFirebaseId&&user.actorFirebaseId!==user.firebaseId))throw new ForbiddenException('Only the owner can prepare manual review');
+    if(!this.documentRetry)throw new BadRequestException('Manual review unavailable');
+    return this.documentRetry.prepareManualReview(user.firebaseId,body?.businessNumber,body?.fileId);
+  }
+  @Post('me/retry-processing')
+  async retryProcessing(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; fileIds?: unknown }) {
+    const user=request.user;
+    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation ||
+        (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can retry processing');
+    if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    return this.documentRetry.retryFiles(user.firebaseId,body?.businessNumber,body?.fileIds);
+  }
+
+  @Post('me/retry-processing/status')
+  async retryProcessingStatus(@Req() request: AuthenticatedRequest, @Body() body: { businessNumber?: string; identities?: unknown }) {
+    const user=request.user;
+    if (!user?.firebaseId || request.isDelegatedAccess || request.isAdminImpersonation || (user.actorFirebaseId && user.actorFirebaseId!==user.firebaseId)) throw new ForbiddenException('Only the document owner can follow processing');
+    if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    return this.documentRetry.retryStatuses(user.firebaseId,body?.businessNumber,body?.identities);
+  }
+
+  @Post('me/protected/:documentId/replacement')
+  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+  @AllowRepresentedClientOperation()
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10 * 1024 * 1024, files: 1 } }))
+  async replaceProtectedPdf(@Req() request: AuthenticatedRequest, @Param('documentId', ParseIntPipe) id: number,
+    @UploadedFile() file: Express.Multer.File,
+    @Body() body: { businessNumber?: string; idempotencyKey?: string; confirmed?: string }) {
+    const owner = request.user?.firebaseId;
+    if (!owner || !this.protectedPdf) throw new BadRequestException('Protected document handling unavailable');
+    return this.protectedPdf.replace(owner, request.user.actorFirebaseId || owner, body?.businessNumber?.trim(), id, body?.idempotencyKey, body?.confirmed === 'true', file);
+  }
+
+  @Get('me/protected/:documentId/history')
+  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+  @AllowRepresentedClientOperation()
+  async protectedPdfHistory(@Req() request: AuthenticatedRequest, @Param('documentId', ParseIntPipe) id: number,
+    @Query('businessNumber') business: string) {
+    if (!request.user?.firebaseId || !this.protectedPdf) throw new BadRequestException('Protected document handling unavailable');
+    return this.protectedPdf.history(request.user.firebaseId, business?.trim(), id);
+  }
+
+  @Post('me/protected/:documentId/retry-delivery')
+  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+  @AllowRepresentedClientOperation()
+  async retryProtectedDelivery(@Req() request: AuthenticatedRequest, @Param('documentId', ParseIntPipe) id: number,
+    @Body() body: { businessNumber?: string }) {
+    if (!request.user?.firebaseId || !this.protectedPdf) throw new BadRequestException('Protected document handling unavailable');
+    await this.protectedPdf.retryDelivery(request.user.firebaseId, body?.businessNumber?.trim(), id);
+    return { queued: true };
+  }
+
+
+  @Post('preload-pdf')
+  async preloadPdf(@Req() request: AuthenticatedRequest, @Body() body: { issuerBusinessNumber?: string }) {
+    const business = body?.issuerBusinessNumber;
+    if (!request.user?.firebaseId || typeof business !== 'string' || !business.trim() || business.length > 32)
+      throw new BadRequestException('issuerBusinessNumber is required');
+    await this.documentsService.preloadPdf(business.trim(), request.user.firebaseId);
+    return { accepted: true };
+  }
 
   @Get('get-docs')
   async getFilteredDocs(
@@ -311,6 +380,24 @@ export class DocumentsController {
     return this.documentsService.processInboxForUser(firebaseId, businessNumber);
   }
 
+  @Get('me/extracted/:documentId/file')
+  async getExtractedDocumentFile(
+    @Req() request: AuthenticatedRequest,
+    @Param('documentId', ParseIntPipe) documentId: number,
+    @Query('businessNumber') businessNumber: string,
+    @Res() response: Response,
+  ) {
+    const firebaseId = request.user?.firebaseId;
+    if (!firebaseId) throw new BadRequestException('Not authenticated');
+    if (!businessNumber?.trim()) throw new BadRequestException('businessNumber is required');
+    const file = await this.documentsService.getExtractedDocumentFile(firebaseId, businessNumber.trim(), documentId);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    return response.send(file.buffer);
+  }
+
   @Post('me/archive/:documentId')
   @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
   async archiveExtractedDoc(
@@ -325,7 +412,7 @@ export class DocumentsController {
   @Post('me/ocr-file')
   @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
   @AllowRepresentedClientOperation()
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FileInterceptor('file', {limits:{fileSize:10*1024*1024,files:1}}))
   async ocrSingleFile(
     @Req() request: AuthenticatedRequest,
     @UploadedFile() file: Express.Multer.File,
@@ -341,6 +428,8 @@ export class DocumentsController {
       businessNumber,
       file.buffer,
       file.mimetype,
+      file.originalname,
+      request.user.actorFirebaseId || firebaseId,
     );
   }
 
@@ -371,7 +460,15 @@ export class DocumentsController {
     for (const file of files) {
       file.originalname = Buffer.from(file.originalname, 'latin1').toString('utf8');
     }
-    return this.documentsService.uploadFilesToInbox(firebaseId, businessNumber, files);
+    return this.documentsService.uploadFilesToInbox(firebaseId, businessNumber, files,request.user.actorFirebaseId||firebaseId);
+  }
+
+  @Get('me/analysis/:jobId')
+  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+  @AllowRepresentedClientOperation()
+  async analysisStatus(@Req() request:AuthenticatedRequest,@Param('jobId') jobId:string,@Query('businessNumber') businessNumber:string){
+    if(!request.user?.firebaseId||!businessNumber?.trim()||!/^[a-f0-9-]{36}$/i.test(jobId))throw new BadRequestException('Invalid analysis request');
+    return this.documentsService.getAnalysisStatus(request.user.firebaseId,businessNumber.trim(),jobId);
   }
 
   @Get('me/catalog')

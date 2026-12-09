@@ -1,10 +1,15 @@
+import { DocumentRetryService } from '../email-intake/document-retry.service';
+import { Optional } from '@nestjs/common';
+import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
+import { EmailRoutingService } from '../email-intake/email-routing.service';
 import {
   Body,
+  BadRequestException,
   ConflictException,
   Controller,
   Delete,
   Get,
-  Logger,
+  ForbiddenException,
   NotFoundException,
   Param,
   ParseIntPipe,
@@ -22,9 +27,9 @@ import { GmailInitialImportDto } from './dto/gmail-initial-import.dto';
 import { IntegrationProvider, IntegrationStatus } from './enums/integrations.enums';
 import { GmailDriveImportService } from './services/gmail-drive-import.service';
 import { GmailReaderService } from './services/gmail-reader.service';
+import { AdminGuard } from '../guards/admin.guard';
 import { GmailSyncService } from './services/gmail-sync.service';
-import { GoogleOauthService } from './services/google-oauth.service';
-import { OauthStateService } from './services/oauth-state.service';
+import { EmailConnectionsService } from './services/email-connections.service';
 import { UserIntegrationsService } from './services/user-integrations.service';
 
 /**
@@ -34,26 +39,112 @@ import { UserIntegrationsService } from './services/user-integrations.service';
  */
 @Controller('integrations')
 export class IntegrationsController {
-  private readonly logger = new Logger(IntegrationsController.name);
-
   constructor(
-    private readonly googleOauthService: GoogleOauthService,
-    private readonly oauthStateService: OauthStateService,
+    private readonly emailConnectionsService: EmailConnectionsService,
     private readonly userIntegrationsService: UserIntegrationsService,
     private readonly gmailReaderService: GmailReaderService,
     private readonly gmailDriveImportService: GmailDriveImportService,
     private readonly gmailSyncService: GmailSyncService,
+    @Optional() private readonly durableRuns?: EmailIntakeRunsService,
+    @Optional() private readonly emailRouting?: EmailRoutingService,
+    @Optional() private readonly documentRetry?: DocumentRetryService,
   ) {}
+
+  @Get('admin/users/:firebaseId/email-accounts')
+  @UseGuards(FirebaseAuthGuard, AdminGuard)
+  async adminEmailAccounts(@Param('firebaseId') firebaseId: string) {
+    const status = await this.gmailSyncService.getSyncStatus(firebaseId);
+    return { maxToDate: status.maxToDate, accounts: status.accounts.map(account => ({
+      id: account.id, accountEmail: account.accountEmail, provider: account.provider,
+      connected: account.connected && !account.remoteDisconnectPending,
+      lastSyncStatus: account.lastSyncStatus,
+    })) };
+  }
+
+  @Post('admin/users/:firebaseId/email-import')
+  @UseGuards(FirebaseAuthGuard, AdminGuard)
+  async adminEmailImport(@Param('firebaseId') firebaseId: string, @Body() body: GmailInitialImportDto) {
+    return this.gmailSyncService.startAdminImport(firebaseId, body.integrationId, body.fromDate, body.toDate);
+  }
+
+  @Post('email/:integrationId/retry-processing')
+  @UseGuards(FirebaseAuthGuard)
+  async retryEmailProcessing(@Req() request: AuthenticatedRequest, @Param('integrationId',ParseIntPipe) id:number,
+    @Body() body: { cursor?: number }) {
+    const owner=this.ownerId(request);
+    if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
+    return this.documentRetry.retryMailbox(owner,id,body?.cursor ?? 0);
+  }
+
+  private ownerId(request: AuthenticatedRequest): string {
+    const user = request.user;
+    if (!user?.firebaseId) throw new NotFoundException('User not found in request');
+    if ((user.actorFirebaseId && user.actorFirebaseId !== user.firebaseId) || request.isDelegatedAccess || request.isAdminImpersonation) {
+      throw new ForbiddenException('Mailbox access is available only to the account owner');
+    }
+    return user.firebaseId;
+  }
+
+  @Get('outlook/connect')
+  @UseGuards(FirebaseAuthGuard)
+  async connectOutlook(@Req() request: AuthenticatedRequest, @Query('integrationId') integrationId?: string, @Query('businessNumber') businessNumber?:string) {
+    const owner = this.ownerId(request);
+    const id = integrationId === undefined ? undefined : Number(integrationId);
+    if (id !== undefined && (!Number.isSafeInteger(id) || id <= 0)) throw new NotFoundException('Integration not found');
+    if(businessNumber!==undefined&&(typeof businessNumber!=='string'||!businessNumber.trim()||businessNumber.length>32))throw new BadRequestException('Invalid connection business');
+    return this.emailConnectionsService.connect(owner, id, businessNumber?.trim(), IntegrationProvider.MICROSOFT);
+  }
+
+  @Get('outlook/callback')
+  async outlookCallback(@Res() res: Response, @Query('connected_account_id') id?: string, @Query('status') status?: string, @Query('state') state?: string, @Query('error') error?: string) {
+    const url = new URL(process.env.OUTLOOK_FRONTEND_URL || process.env.GMAIL_FRONTEND_URL || 'http://localhost:4200/settings?tab=permissions');
+    try {
+      await this.emailConnectionsService.complete(state || '', id || '', error ? 'failed' : status || '', IntegrationProvider.MICROSOFT);
+      url.searchParams.set('outlookIntegration', 'success');
+    } catch (err) {
+      url.searchParams.set('outlookIntegration', 'error');
+      url.searchParams.set('reason', err instanceof ConflictException ? 'account_conflict' : 'callback_failed');
+    }
+    return res.redirect(url.toString());
+  }
+
+  @Delete('email/:integrationId')
+  @UseGuards(FirebaseAuthGuard)
+  async disconnectEmail(@Req() request: AuthenticatedRequest, @Param('integrationId', ParseIntPipe) id: number) {
+    await this.emailConnectionsService.disconnect(this.ownerId(request), id);
+    return { id, connected: false, status: IntegrationStatus.REVOKED };
+  }
+
+  @Get('google/:integrationId/routing')
+  @UseGuards(FirebaseAuthGuard)
+  async routing(@Req() request: AuthenticatedRequest, @Param('integrationId',ParseIntPipe) id: number) {
+    return this.emailRouting.get(this.ownerId(request),id);
+  }
+
+  @Get('google/routing-options')
+  @UseGuards(FirebaseAuthGuard)
+  async routingOptions(@Req() request: AuthenticatedRequest) {
+    const businesses=await this.emailRouting.ownedBusinesses(this.ownerId(request));
+    return {businesses:businesses.map(b=>({businessNumber:b.businessNumber,businessName:b.businessName}))};
+  }
+
+  @Post('google/:integrationId/routing')
+  @UseGuards(FirebaseAuthGuard)
+  async saveRouting(@Req() request: AuthenticatedRequest, @Param('integrationId',ParseIntPipe) id: number, @Body() body: unknown) {
+    return this.emailRouting.save(this.ownerId(request),id,body);
+  }
 
   /** Returns the Google consent-screen URL the frontend should navigate to. */
   @Get('google/connect')
   @UseGuards(FirebaseAuthGuard)
-  async connect(@Req() request: AuthenticatedRequest) {
-    const firebaseId = request.user?.firebaseId;
+  async connect(@Req() request: AuthenticatedRequest, @Query('integrationId') integrationId?: string, @Query('businessNumber') businessNumber?:string) {
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
-    const state = await this.oauthStateService.createState(firebaseId, IntegrationProvider.GOOGLE);
-    return { url: this.googleOauthService.buildAuthorizeUrl(state) };
+    const targetId = integrationId === undefined ? undefined : Number(integrationId);
+    if (targetId !== undefined && (!Number.isSafeInteger(targetId) || targetId <= 0)) throw new NotFoundException('Integration not found');
+    if(businessNumber!==undefined&&(typeof businessNumber!=='string'||!businessNumber.trim()||businessNumber.length>32))throw new BadRequestException('Invalid connection business');
+    return this.emailConnectionsService.connect(firebaseId, targetId,businessNumber?.trim());
   }
 
   /**
@@ -65,69 +156,23 @@ export class IntegrationsController {
   @Get('google/callback')
   async callback(
     @Res() res: Response,
-    @Query('code') code?: string,
+    @Query('connected_account_id') connectedAccountId?: string,
+    @Query('status') status?: string,
     @Query('state') state?: string,
     @Query('error') error?: string,
   ) {
-    const frontendUrl = process.env.GMAIL_FRONTEND_URL || 'http://localhost:4200';
-    // Land the user back on the settings tab that hosts the Gmail integration
-    // section (Feezback consent-return pattern) — the frontend reads and then
-    // strips these query params.
-    const redirectTo = (result: string, reason?: string) =>
-      res.redirect(
-        `${frontendUrl}&googleIntegration=${result}` +
-          (reason ? `&reason=${encodeURIComponent(reason)}` : ''),
-      );
-
-    // User canceled on the consent screen (or Google reported an error).
-    if (error) {
-      this.logger.warn(`Google OAuth callback returned error: ${error}`);
-      return redirectTo('error', error);
-    }
-
+    const frontendUrl = new URL(process.env.GMAIL_FRONTEND_URL || 'http://localhost:4200/settings?tab=permissions');
+    const redirectTo = (result: string, reason?: string) => {
+      frontendUrl.searchParams.set('googleIntegration', result);
+      if (reason) frontendUrl.searchParams.set('reason', reason);
+      return res.redirect(frontendUrl.toString());
+    };
     try {
-      const { firebaseId } = await this.oauthStateService.consumeState(
-        state ?? '',
-        IntegrationProvider.GOOGLE,
-      );
-
-      if (!code) {
-        return redirectTo('error', 'missing_code');
-      }
-
-      const tokens = await this.googleOauthService.exchangeCode(code);
-      if (!tokens.refreshToken) {
-        // Should not happen with prompt=consent, but without a refresh token
-        // the integration would be unusable — fail loudly instead of storing it.
-        this.logger.error('Google token exchange returned no refresh token');
-        return redirectTo('error', 'no_refresh_token');
-      }
-      if (!tokens.accountId) {
-        this.logger.error('Google token exchange returned no account id (sub)');
-        return redirectTo('error', 'no_account_id');
-      }
-
-      await this.userIntegrationsService.upsertIntegration({
-        firebaseId,
-        provider: IntegrationProvider.GOOGLE,
-        refreshToken: tokens.refreshToken,
-        accessToken: tokens.accessToken,
-        accountId: tokens.accountId,
-        accountEmail: tokens.accountEmail,
-        scopes: tokens.scopes,
-        expiresAt: tokens.expiresAt,
-      });
-
+      await this.emailConnectionsService.complete(state || '', connectedAccountId || '', error ? 'failed' : status || '');
       return redirectTo('success');
-    } catch (err: any) {
-      // A Gmail account already linked to another KeepInTax user surfaces here
-      // as a ConflictException — give the frontend a distinct reason to explain.
-      if (err instanceof ConflictException) {
-        this.logger.warn(`Google OAuth callback rejected: ${err.message}`);
-        return redirectTo('error', 'account_linked_to_other_user');
-      }
-      this.logger.error(`Google OAuth callback failed: ${err?.message ?? err}`, err?.stack);
-      return redirectTo('error', 'callback_failed');
+    } catch (err) {
+      // Do not log SDK/HTTP errors: they can include tokens and signed URLs.
+      return redirectTo('error', err instanceof ConflictException ? 'account_conflict' : 'callback_failed');
     }
   }
 
@@ -136,7 +181,7 @@ export class IntegrationsController {
   @Get('google/status')
   @UseGuards(FirebaseAuthGuard)
   async status(@Req() request: AuthenticatedRequest) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
     const integrations = await this.userIntegrationsService.findAllVisibleByUserAndProvider(
@@ -172,7 +217,7 @@ export class IntegrationsController {
     @Query('q') q?: string,
     @Query('maxResults') maxResults?: string,
   ) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
     const integration = await this.userIntegrationsService.findOwnedByIdOrThrow(
@@ -229,17 +274,25 @@ export class IntegrationsController {
     @Req() request: AuthenticatedRequest,
     @Body() body: GmailImportDto,
   ) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
     // Imports from the Gmail accounts the user selected in the manual import
     // dialog (ownership + ACTIVE status validated in the service); one failing
     // mailbox does not abort the others (aggregated per-account in the response).
+    const hasDates = body.fromDate != null || body.toDate != null;
+    if (hasDates && (!body.fromDate || !body.toDate || body.q != null)) {
+      throw new BadRequestException('Provide both fromDate and toDate without a Gmail query override');
+    }
+    const query = hasDates
+      ? this.gmailSyncService.buildDateRangeQuery(body.fromDate, body.toDate)
+      : body.q;
+    if(this.durableRuns?.enabled())return this.durableRuns.startManual(firebaseId,body.integrationIds,{businessNumber:body.businessNumber?.trim(),query});
     return this.gmailDriveImportService.importAllForUser(firebaseId, body.integrationIds, {
       // Optional: when omitted, DocumentImportService resolves the target
       // business via BusinessResolverService.
       businessNumber: body.businessNumber?.trim() || undefined,
-      query: body.q,
+      query,
       // Default 10, DTO clamps to 25 — this endpoint stays a small manual scan.
       maxMessages: body.maxResults ?? 10,
     });
@@ -248,12 +301,12 @@ export class IntegrationsController {
   /**
    * Sync state for the settings UI: connection, initial-import progress and
    * the backend-computed date-picker bounds (minFromDate = Jan 1 of the
-   * previous year; maxToDate = today). The frontend must not re-derive these.
+   * current year; maxToDate = today). The frontend must not re-derive these.
    */
   @Get('google/gmail/sync-status')
   @UseGuards(FirebaseAuthGuard)
   async gmailSyncStatus(@Req() request: AuthenticatedRequest) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
     return this.gmailSyncService.getSyncStatus(firebaseId);
@@ -271,7 +324,7 @@ export class IntegrationsController {
     @Req() request: AuthenticatedRequest,
     @Body() body: GmailInitialImportDto,
   ) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
     return this.gmailSyncService.startInitialImport(
@@ -294,25 +347,17 @@ export class IntegrationsController {
     @Req() request: AuthenticatedRequest,
     @Param('integrationId', ParseIntPipe) integrationId: number,
   ) {
-    const firebaseId = request.user?.firebaseId;
+    const firebaseId = this.ownerId(request);
     if (!firebaseId) throw new NotFoundException('User not found in request');
 
-    const integration = await this.userIntegrationsService.findOwnedByIdOrThrow(
-      integrationId,
-      firebaseId,
-    );
-
-    if (integration.refreshToken) {
-      const refreshToken = this.userIntegrationsService.getDecryptedRefreshToken(integration);
-      await this.googleOauthService.revokeToken(refreshToken);
-    }
-
-    await this.userIntegrationsService.disconnect(integration.id);
+    const row = await this.userIntegrationsService.findOwnedByIdOrThrow(integrationId, firebaseId);
+    if (row.provider !== IntegrationProvider.GOOGLE) throw new NotFoundException('Integration not found');
+    await this.emailConnectionsService.disconnect(firebaseId, integrationId);
 
     return {
-      id: integration.id,
+      id: integrationId,
       connected: false,
-      provider: integration.provider,
+      provider: IntegrationProvider.GOOGLE,
       status: IntegrationStatus.REVOKED,
     };
   }

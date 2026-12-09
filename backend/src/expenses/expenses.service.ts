@@ -1,3 +1,5 @@
+import { VAT_BREAKDOWN_KEYS, VatBreakdown, validateVatBreakdown, roundMoney } from './vat-breakdown';
+import { transactionClassification } from '../bookkeeping/pending-classification';
 //General
 import { BadRequestException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -177,14 +179,17 @@ export class ExpensesService {
      * full sum is the expense.
      */
     private recomputeExpenseTotals(expense: Expense, businessType: BusinessType | null | undefined): void {
-        const vatRate = this.sharedService.getVatRateByYear(new Date(expense.date));
+        validateVatBreakdown(Number(expense.sum), expense);
         if (isExemptBusinessType(businessType) || Number(expense.vatPercentSnapshot) === 0) {
             expense.vatPercentSnapshot = 0;
             expense.totalVatPayable = 0;
             expense.totalTaxPayable = expense.sum * (Number(expense.taxPercentSnapshot) / 100);
         } else {
-            expense.totalVatPayable = (expense.sum / (1 + vatRate)) * vatRate * (Number(expense.vatPercentSnapshot) / 100);
-            expense.totalTaxPayable = (expense.sum - expense.totalVatPayable) * (Number(expense.taxPercentSnapshot) / 100);
+            // Unknown document VAT is not evidence of VAT paid. Keep null in
+            // the source fields, but recognize zero until the user supplies it.
+            expense.totalVatPayable = roundMoney(Number(expense.documentVatAmount ?? 0)
+                * (Number(expense.vatPercentSnapshot) / 100));
+            expense.totalTaxPayable = roundMoney((expense.sum - expense.totalVatPayable) * (Number(expense.taxPercentSnapshot) / 100));
         }
     }
 
@@ -194,6 +199,20 @@ export class ExpensesService {
      * original amount or currency actually changes. VAT-only and date-only
      * edits preserve the historical ILS conversion exactly.
      */
+    /** DTO amounts use source currency; persisted expense amounts always use ILS. */
+    private applyVatBreakdown(expense: Expense, input: VatBreakdown): void {
+        const factor = expense.originalCurrency && expense.originalSum
+            ? Number(expense.sum) / Number(expense.originalSum) : 1;
+        for (const key of VAT_BREAKDOWN_KEYS) {
+            if (input[key] !== undefined) {
+                if (input[key] != null && (typeof input[key] !== 'number' || !Number.isFinite(input[key]))) {
+                    throw new BadRequestException('יש להזין סכומי פירוט מע״מ תקינים');
+                }
+                expense[key] = input[key] == null ? null : roundMoney(Number(input[key]) * factor);
+            }
+        }
+    }
+
     private async normalizeExpenseCurrency(
         expense: Expense,
         input: {
@@ -331,6 +350,7 @@ export class ExpensesService {
     async reclassifyExpenseFromNames(
         expense: Expense,
         input: {
+            subCategoryId?: number;
             category: string;
             subCategory: string;
             vatPercent?: number;
@@ -356,7 +376,7 @@ export class ExpensesService {
         if (input.vatReportingDate != null) expense.vatReportingDate = input.vatReportingDate as any;
 
         const rc = await this.resolveExpenseClassification(
-            { category: input.category, subCategory: input.subCategory },
+            { category: input.category, subCategory: input.subCategory, subCategoryId: input.subCategoryId },
             expense.businessNumber,
             expense.userId,
         );
@@ -641,6 +661,7 @@ export class ExpensesService {
         // FxRateService throws ServiceUnavailable on persistent failure — the
         // exception propagates to the controller as 503 with a Hebrew message.
         await this.normalizeExpenseCurrency(newExpense, expense, 'create');
+        this.applyVatBreakdown(newExpense, expense);
 
         // ── Classification (Phase 4.1 — D1/D5/D6/D7) ─────────────────────────
         // subCategoryId wins; the legacy name pair is the fallback (until 4.6).
@@ -648,11 +669,15 @@ export class ExpensesService {
         // DTO-explicit percents/isEquipment act as one-off snapshot overrides
         // over the card's law (transition rule until Phase 6). Unresolvable
         // input → 400: the silent 60000 fallback is dead (Elazar, Session 8).
+        const classification = newExpense.externalTransactionId
+            ? await this.effectiveTransactionClassification(userId, businessNumber, {
+                subCategoryId: expense.subCategoryId, category: expense.category, subCategory: expense.subCategory,
+            }) : expense;
         const rc = await this.resolveExpenseClassification(
             {
-                subCategoryId: expense.subCategoryId,
-                category: expense.category,
-                subCategory: expense.subCategory,
+                subCategoryId: classification.subCategoryId,
+                category: classification.category,
+                subCategory: classification.subCategory,
             },
             businessNumber,
             userId,
@@ -661,10 +686,14 @@ export class ExpensesService {
             newExpense,
             rc,
             {
-                vatPercent: expense.vatPercent,
-                taxPercent: expense.taxPercent,
-                reductionPercent: expense.reductionPercent,
-                isEquipment: typeof (expense as any).isEquipment === 'boolean' ? (expense as any).isEquipment : undefined,
+                // Bank classification fields are cached catalog law, never a
+                // one-off override. An old browser tab cannot freeze old law.
+                ...(!newExpense.externalTransactionId ? {
+                    vatPercent: expense.vatPercent,
+                    taxPercent: expense.taxPercent,
+                    reductionPercent: expense.reductionPercent,
+                    isEquipment: typeof (expense as any).isEquipment === 'boolean' ? (expense as any).isEquipment : undefined,
+                } : {}),
             },
             actorUserId,
             doc,
@@ -937,7 +966,7 @@ export class ExpensesService {
             dto.subCategoryId !== undefined || dto.category !== undefined || dto.subCategory !== undefined;
         const journalAffecting =
             classificationTouched ||
-            ['sum', 'originalSum', 'originalCurrency', 'vatPercent', 'taxPercent', 'date', 'activationDate', 'isEquipment', 'reductionPercent', 'supplier', 'vatReportingDate']
+            [...VAT_BREAKDOWN_KEYS, 'sum', 'originalSum', 'originalCurrency', 'vatPercent', 'taxPercent', 'date', 'activationDate', 'isEquipment', 'reductionPercent', 'supplier', 'vatReportingDate']
                 .some((k) => dto[k] !== undefined);
 
         // D10: expenses in an already-REPORTED VAT period reject every
@@ -948,7 +977,15 @@ export class ExpensesService {
 
         // Do this before any persistence. A missing FX rate rejects without
         // saving the Expense or mutating its journal entry.
+        const previousCurrency = expense.originalCurrency;
         const currencyAmountChanged = await this.normalizeExpenseCurrency(expense, dto, 'update');
+        const breakdownTouched = VAT_BREAKDOWN_KEYS.some(key => dto[key] !== undefined);
+        if (previousCurrency !== expense.originalCurrency && VAT_BREAKDOWN_KEYS.some(key => expense[key] != null)
+            && !VAT_BREAKDOWN_KEYS.every(key => dto[key] !== undefined)) {
+            throw new BadRequestException('בשינוי מטבע יש לעדכן גם את סכומי פירוט המע״מ');
+        }
+        this.applyVatBreakdown(expense, dto);
+        validateVatBreakdown(Number(expense.sum), expense);
 
         let journalable: boolean;
         if (classificationTouched) {
@@ -1027,7 +1064,7 @@ export class ExpensesService {
         }
 
         // Recalculate totals when any amount-affecting input changed.
-        if (classificationTouched || dto.vatPercent !== undefined || dto.taxPercent !== undefined || currencyAmountChanged) {
+        if (classificationTouched || dto.vatPercent !== undefined || dto.taxPercent !== undefined || currencyAmountChanged || breakdownTouched || dto.date !== undefined) {
             const updateBusiness = await this.businessRepo.findOne({ where: { businessNumber: expense.businessNumber } });
             this.recomputeExpenseTotals(expense, updateBusiness?.businessType);
         }
@@ -1042,6 +1079,7 @@ export class ExpensesService {
             reductionPercent: _rp,
             subCategoryId: _sc, category: _c, subCategory: _s,
             sum: _sum, originalSum: _os, originalCurrency: _oc,
+            documentVatAmount: _dva, vatTaxableBase: _vtb, vatExemptAmount: _vea,
             ...restUpdateDto
         } = dto;
         const saved = await this.expense_repo.save({
@@ -1271,6 +1309,7 @@ export class ExpensesService {
         return {
             id: sub.id,
             subCategoryName: sub.name,
+            systemKey: sub.systemKey ?? null,
             categoryName: sub.category?.name,
             firebaseId: sub.userId ?? sub.accountantId ?? null,
             businessNumber: sub.businessNumber ?? null,
@@ -1516,6 +1555,32 @@ export class ExpensesService {
     }
 
 
+
+    async refreshPendingTransactionClassifications(userId: string): Promise<void> {
+        await this.catalogService.refreshPendingClassifications({ userId });
+    }
+
+    async effectiveTransactionClassification(
+        userId: string, businessNumber: string | null,
+        input: { subCategoryId?: number | null; category: string; subCategory: string },
+    ) {
+        const ctx = await this.catalogContextService.forUser(userId, businessNumber);
+        // Validate the supplied pointer before resolving its same-named override.
+        if (input.subCategoryId != null)
+            await this.resolveTransactionSubCategory(userId, businessNumber, input.category, input.subCategory, input.subCategoryId);
+        const resolved = await this.catalogService.resolveByName(input.category, input.subCategory, ctx);
+        if (!resolved) throw new BadRequestException('תת־הקטגוריה אינה זמינה בקטלוג העסק');
+        return transactionClassification(resolved);
+    }
+
+    async resolveTransactionSubCategory(userId: string, businessNumber: string | null, category: string, name: string, id: number): Promise<SubCategory> {
+        const ctx = await this.catalogContextService.forUser(userId, businessNumber);
+        const resolved = await this.catalogService.resolveSubCategory(id, ctx);
+        if (!resolved || resolved.subCategory.name !== name || resolved.subCategory.category?.name !== category) {
+            throw new BadRequestException('תת־הקטגוריה אינה תואמת לסיווג שנבחר');
+        }
+        return resolved.subCategory;
+    }
 
     async getSubCategories(
         firebaseId: string | null,
@@ -2386,16 +2451,6 @@ export class ExpensesService {
     }
 
     /**
-     * Subcategory-wide P&L config, set from the bookkeeping expenses page
-     * (applies to ALL of that subcategory's expenses, current and future,
-     * since the P&L resolves pnlCategory live from the subcategory).
-     *
-     * Upserts a UserSubCategory override: if the user already has a row for
-     * this (category, subCategory) it is updated; otherwise we clone the
-     * matching DefaultSubCategory's attributes into a new user row carrying
-     * the override (so the default stays untouched and shared).
-     */
-    /**
      * D3 note: `config.pnlCategory` is accepted for wire compatibility but
      * ignored — the pnlCategory string namespace is retired (accounting_
      * section replaces it); deleting the field entirely is Phase 4.4 scope.
@@ -2576,8 +2631,14 @@ export class ExpensesService {
     }> {
         const results: Array<{ documentId: number; ok: boolean; expenseId?: number; supplierCreated?: boolean; error?: string }> = [];
 
+        const owner = await this.userRepo.findOne({ where: { firebaseId } });
+        if (!owner) throw new NotFoundException('User not found');
         for (const item of items) {
             try {
+                const sourceDoc = await this.extractedDocRepo.findOne({ where: { id: item.documentId, userId: owner.index, businessNumber } });
+                if (!sourceDoc || sourceDoc.deletedAt || sourceDoc.status !== ExtractedDocStatus.PENDING_REVIEW) {
+                    throw new BadRequestException('המסמך אינו זמין לאישור');
+                }
                 const dto: CreateExpenseDto = {
                     supplier: item.supplier,
                     supplierID: item.supplierID ?? '',
@@ -2585,6 +2646,11 @@ export class ExpensesService {
                     category: item.category,
                     subCategory: item.subCategory,
                     sum: item.sum,
+                    documentVatAmount: sourceDoc.vat == null ? null : Number(sourceDoc.vat),
+                    vatTaxableBase: sourceDoc.vatTaxableBase == null ? null : Number(sourceDoc.vatTaxableBase),
+                    vatExemptAmount: sourceDoc.vatExemptAmount == null ? null : Number(sourceDoc.vatExemptAmount),
+                    ...(sourceDoc.currency && sourceDoc.currency !== 'ILS'
+                        ? { originalCurrency: sourceDoc.currency, originalSum: item.sum } : {}),
                     taxPercent: item.taxPercent,
                     vatPercent: item.vatPercent,
                     date: new Date(item.date) as any,

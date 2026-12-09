@@ -1,3 +1,4 @@
+import { SETTINGS_ROUTES } from './pages/settings/settings.routes';
 import { NgModule } from '@angular/core';
 import { PreloadAllModules, RouterModule, Routes } from '@angular/router';
 // route guard
@@ -12,6 +13,7 @@ import { ReferralConsentGuard } from './shared/guard/referral-consent.guard';
 import { AdminRouteGuard } from './shared/guard/admin-route.guard';
 import { AccountantRouteGuard } from './shared/guard/accountant-route.guard';
 import { AppRoute } from './shared/access-control';
+import { DEV_AGENT_PATH, devAgentRouteEnabled } from './pages/dev-agent/dev-agent.route';
 
 /**
  * In-app routes that require connectivity for deliberate navigation while a
@@ -20,6 +22,25 @@ import { AppRoute } from './shared/access-control';
  * guards or briefly activate the target page.
  */
 const appRoutes: Routes = [
+  {path:'ai',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai.page').then(m=>m.AiPage)},
+  {path:'agent/chat',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/dev-agent/dev-agent.page').then(m=>m.DevAgentPage)},
+  {path:'agent/onboarding',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-onboarding/onboarding.page').then(m=>m.OnboardingPage)},
+  {path:'agent/classification-preview',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/classification-preview/classification-preview.page').then(m=>m.ClassificationPreviewPage)},
+  {path:'agent/setup',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/agent-setup/setup-entry.component').then(m=>m.SetupEntryComponent)},
+  {path:'agent/demo-connection/:id',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/onboarding-demo-provider/onboarding-demo-page.component').then(m=>m.OnboardingDemoPageComponent)},
+  {path:'agent/automation',canActivate:[AuthGuard,BillingGuard,ModuleAccessGuard],data:{appRoute:AppRoute.AI},loadComponent:()=>import('./pages/ai/ai-automation.page').then(m=>m.AiAutomationPage)},
+  {path:'dev/agent/onboarding',redirectTo:'agent/onboarding',pathMatch:'full'},
+  // The AI agent's test page (backend/agent), only where the environment
+  // turns it on (local development and dev-cloud); never in production builds.
+  // The ordinary AI module always uses /agent/chat, including production.
+  ...(devAgentRouteEnabled()
+    ? [{
+        path: DEV_AGENT_PATH,
+        canActivate: [AuthGuard, BillingGuard, ModuleAccessGuard],
+        data: { appRoute: AppRoute.AI },
+        loadComponent: () => import('./pages/dev-agent/dev-agent.page').then(m => m.DevAgentPage),
+      }]
+    : []),
   {
     path: 'billing/open-banking/manage',
     canActivate: [AuthGuard],
@@ -50,11 +71,7 @@ const appRoutes: Routes = [
     loadComponent: () => import('./pages/my-account/my-account.page').then(m => m.MyAccountPage),
     canActivate: [AuthGuard, BillingGuard]
   },
-  {
-    path: 'settings',
-    loadComponent: () => import('./pages/settings/settings.page').then(m => m.SettingsPage),
-    canActivate: [AuthGuard, BillingGuard]
-  },
+  ...SETTINGS_ROUTES,
   {
     path: 'transactions',
     canActivate: [AuthGuard, BillingGuard, ModuleAccessGuard],
@@ -145,6 +162,10 @@ const appRoutes: Routes = [
         loadComponent: () => import('./pages/billing/billing-recovery.page').then(m => m.BillingRecoveryPage),
       },
       {
+        path: 'payment-status',
+        loadComponent: () => import('./pages/billing/billing-payment-status.page').then(m => m.BillingPaymentStatusPage),
+      },
+      {
         path: 'plans',
         loadComponent: () => import('./pages/billing/billing-plans.page').then(m => m.BillingPlansPage),
       },
@@ -183,13 +204,22 @@ const routes: Routes = [
     loadChildren: () => import('./pages/login/login.module').then(m => m.LoginPageModule)
   },
   {
+    // Firebase-only enrollment surface. It deliberately does not call the
+    // protected backend until the user signs in again with both factors.
+    path: 'mfa/setup',
+    loadComponent: () => import('./pages/mfa-setup/mfa-setup.page').then(m => m.MfaSetupPage),
+  },
+  {
     path: 'shaam/callback',
     loadChildren: () => import('./pages/shaam-callback/shaam-callback.module').then(m => m.ShaamCallbackPageModule)
   },
   {
     // In-app shell: one offline gate for all deliberate in-session navigations.
     path: '',
-    canActivateChild: [OfflineNavigationGuard],
+    // AuthGuard at the shell also closes legacy routes that omitted their own
+    // authentication declaration, and becomes the global MFA entry gate when
+    // environment.requireMfa is enabled.
+    canActivateChild: [OfflineNavigationGuard, AuthGuard],
     children: appRoutes,
   },
 ];

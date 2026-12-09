@@ -1,6 +1,9 @@
+import { EmailDocumentLinksService } from './email-document-links.service';
+import { DocumentRetrySummary } from './document-retry';
 import { Injectable } from '@angular/core';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
+import { DocumentAnalysisService, AnalysisReceipt } from './document-analysis.service';
 import { environment } from 'src/environments/environment';
 
 /** Mirrors the backend's FilesInterceptor('files', 30, ...) cap on
@@ -16,6 +19,8 @@ export const MAX_UPLOAD_TO_INBOX_FILES = 30;
  *  fall out of the listing. */
 export interface ProcessInboxResult {
   processed: number;
+  /** Registered for asynchronous analysis, not yet completed. */
+  queued?: number;
   failed: number;
   skipped: number;
   /** Byte-identical re-uploads auto-rejected this pass (same file dropped
@@ -56,6 +61,8 @@ export type RecordSource = 'DRIVE' | 'EMAIL' | 'MANUAL' | 'OPEN_BANKING' | 'WHAT
 
 /** User-facing lifecycle status for the ארכיון שלי page. */
 export type ArchiveItemStatus =
+  | 'PASSWORD_REQUIRED'
+  | 'NO_INVOICE_FOUND'
   | 'PENDING'
   | 'APPROVED'
   | 'FILED_ANNUAL'
@@ -76,6 +83,20 @@ export type ArchiveDocumentClassification =
  *  document. `id` is scoped per `itemType` (an ExtractedDocument.id and an
  *  Expense/SlimTransaction ids can collide) — key rows by `${itemType}-${id}`. */
 export interface ArchivedItem {
+  sourceItemId?:string;
+  sourceIsLink?:boolean;
+  sourceReason?:string;
+  processingIssue?:'DOWNLOAD_REQUIRED'|'ANALYSIS_FAILED'|'INVALID_FILE'|'LIMIT_EXCEEDED';
+  manualReviewRequired?:boolean;
+  canRetryProcessing?: boolean;
+  processingBlocked?: boolean;
+  routingNote?: string | null;
+  protectedDocumentId?: number;
+  originalDriveFileId?: string;
+  canUploadOpenCopy?: boolean;
+  canRetryDelivery?: boolean;
+  replacementUploadStatus?: string;
+  replacementProcessingStatus?: string;
   id: number;
   itemType: 'DOCUMENT' | 'EXPENSE' | 'TRANSACTION';
   documentType: string | null;
@@ -103,6 +124,7 @@ export interface ArchivedItem {
 /** Raw shape of a single invoice returned by the OCR endpoint. Matches
  *  Claude's `ExtractedFields` shape on the backend. */
 export interface OcrInvoiceFields {
+  currency?: string | null;
   supplier: string | null;
   supplier_id: string | null;
   date: string | null;          // YYYY-MM-DD
@@ -110,6 +132,8 @@ export interface OcrInvoiceFields {
   allocation_number: string | null;
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   category: string | null;
   sub_category: string | null;
@@ -126,7 +150,43 @@ export interface OcrSingleFileResponse {
 
 @Injectable({ providedIn: 'root' })
 export class DriveDocsService {
-  constructor(private http: HttpClient) {}
+  originalEmailSource(id:string,businessNumber:string){return new EmailDocumentLinksService(this.http).original(id,businessNumber);}
+  uploadEmailSource(id:string,businessNumber:string,file:File){return new EmailDocumentLinksService(this.http).upload(id,businessNumber,file);}
+  prepareManualReview(businessNumber:string,fileId:string){return this.http.post<{documentId:number}>(environment.apiUrl+'documents/me/manual-review',{businessNumber,fileId});}
+  retryProcessingStatus(businessNumber:string,identities:import('./document-retry').RetryIdentity[]) {
+    return this.http.post<import('./document-retry').RetryStatus[]>(environment.apiUrl+'documents/me/retry-processing/status',{businessNumber,identities}, {headers:new HttpHeaders({businessnumber:businessNumber})});
+  }
+
+  getExtractedDocumentFile(documentId: number, businessNumber: string): Observable<Blob> {
+    return this.http.get(`${environment.apiUrl}documents/me/extracted/${documentId}/file`, {
+      params: { businessNumber },
+      headers: new HttpHeaders({ businessnumber: businessNumber }),
+      responseType: 'blob',
+    });
+  }
+
+  retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
+    return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
+      {headers:new HttpHeaders({businessnumber:businessNumber})});
+  }
+
+  replaceProtectedPdf(documentId: number, businessNumber: string, file: File, key: string, confirmed: boolean): Observable<any> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    form.append('businessNumber', businessNumber);
+    form.append('idempotencyKey', key);
+    form.append('confirmed', String(confirmed));
+    return this.http.post(`${environment.apiUrl}documents/me/protected/${documentId}/replacement`, form,
+      { headers: new HttpHeaders({ businessnumber: businessNumber }) });
+  }
+  protectedPdfHistory(documentId: number, businessNumber: string): Observable<any> {
+    return this.http.get(`${environment.apiUrl}documents/me/protected/${documentId}/history`, { params: { businessNumber } });
+  }
+  retryProtectedDelivery(documentId: number, businessNumber: string): Observable<any> {
+    return this.http.post(`${environment.apiUrl}documents/me/protected/${documentId}/retry-delivery`, { businessNumber });
+  }
+  private readonly analysis:DocumentAnalysisService;
+  constructor(private http: HttpClient,analysis?:DocumentAnalysisService) {this.analysis=analysis||new DocumentAnalysisService(http);}
 
   processInbox(businessNumber: string): Observable<ProcessInboxResult> {
     const url = `${environment.apiUrl}documents/me/process-inbox`;
@@ -191,26 +251,26 @@ export class DriveDocsService {
   /**
    * Runs Claude OCR on a single uploaded file (PDF/JPEG/PNG/etc) and returns
    * the extracted invoice fields for the manual-expense form to prefill.
-   * Does NOT persist anything on the backend.
+   * Uses a durable temporary analysis job; no archive or expense is created.
    */
-  ocrSingleFile(file: File, businessNumber: string): Observable<OcrSingleFileResponse> {
+  ocrSingleFile(file: File, businessNumber: string,onStatus?:(state:string)=>void): Observable<OcrSingleFileResponse> {
     const url = `${environment.apiUrl}documents/me/ocr-file`;
     const form = new FormData();
     form.append('file', file, file.name);
     form.append('businessNumber', businessNumber);
-    return this.http.post<OcrSingleFileResponse>(url, form);
+    return this.http.post<AnalysisReceipt>(url, form).pipe(switchMap(receipt=>this.analysis.waitFor<OcrSingleFileResponse>(receipt,businessNumber,onStatus)));
   }
 
   /**
    * Drops one or more files straight into the business's Drive inbox/
-   * folder — no OCR, just storage. Used by the settings-page "upload docs
+   * intake and shared analysis queue. Used by the settings-page "upload docs
    * to Drive" button.
    */
   uploadFilesToInbox(
     files: File[],
     businessNumber: string,
     clientUserId?: string,
-  ): Observable<{ fileId: string; fileName: string }[]> {
+  ): Observable<{ fileId: string; fileName: string; passwordRequired?: boolean }[]> {
     const url = `${environment.apiUrl}documents/me/upload-to-inbox`;
     const form = new FormData();
     files.forEach(file => form.append('files', file, file.name));
@@ -219,6 +279,6 @@ export class DriveDocsService {
     if (clientUserId) {
       headers = headers.set('x-client-user-id', clientUserId);
     }
-    return this.http.post<{ fileId: string; fileName: string }[]>(url, form, { headers });
+    return this.http.post<{ fileId: string; fileName: string; passwordRequired?: boolean }[]>(url, form, { headers });
   }
 }

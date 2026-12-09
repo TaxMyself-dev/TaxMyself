@@ -27,6 +27,7 @@ export interface SystemCategorySeed {
 }
 
 export interface SystemSubCategorySeed {
+  systemKey?: string;
   category: string;
   name: string;
   /** No card at all — never journaled (D5's D14-group-1 household bucket). */
@@ -56,6 +57,7 @@ export const SYSTEM_CATEGORIES: SystemCategorySeed[] = [
 ];
 
 export const SYSTEM_SUB_CATEGORIES: SystemSubCategorySeed[] = [
+  { category: 'בנק, אשראי ותנועות', name: 'כרטיס דיירקט', isPrivate: true, systemKey: 'DIRECT_CARD_BANK_PAYMENT' },
   { category: 'דיור והוצאות הבית', name: 'שכירות', accountCode: '60100' },
   { category: 'דיור והוצאות הבית', name: 'משכנתא', accountCode: '60100' },
   { category: 'דיור והוצאות הבית', name: 'ארנונה', accountCode: '60110' },
@@ -99,7 +101,10 @@ export const SYSTEM_SUB_CATEGORIES: SystemSubCategorySeed[] = [
   { category: 'עסק', name: 'שיווק ופרסום', accountCode: '60500' },
   { category: 'עסק', name: 'הנהלת חשבונות', accountCode: '60700' },
   { category: 'עסק', name: 'רואה חשבון', accountCode: '60700' },
-  { category: 'עסק', name: 'ספקים', accountCode: '60000' },
+  // Approved correction 2026-11-29: supplier expenses are recognized.
+  // Existing databases use docs/features/recognized-suppliers-catalog.sql;
+  // the create-only boot seeder deliberately leaves existing mappings intact.
+  { category: 'עסק', name: 'ספקים', accountCode: '60010' },
   { category: 'עסק', name: 'ייעוץ והשתלמויות', accountCode: '60610' },
   { category: 'עסק', name: 'ספרות מקצועית', accountCode: '60900' },
   { category: 'עסק', name: 'כיבוד', accountCode: '61000' },

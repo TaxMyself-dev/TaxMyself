@@ -1,7 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { required, positive, modelId } from '../ai-quota/ai-config';
+import { buildGmailExtractionPrompt } from './gmail-document-policy';
+import { BadRequestException, Injectable, Logger, Optional } from '@nestjs/common';
+import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
 import Anthropic from '@anthropic-ai/sdk';
+import { EmailAiDecision, parseEmailAiOutcome } from './email-ai-outcome';
+import { AnalysisUsage } from '../document-ai/document-ai.types';
 
-const MODEL = 'claude-sonnet-4-6';
+
 
 /**
  * The static extraction prompt — combined SYSTEM_PROMPT + extraction template.
@@ -66,6 +71,12 @@ For each invoice extract:
   (example shape: "IE1234567AB"). Never copy the invoice number, customer tax
   ID, customer/account number or payment reference into this field. Return
   null when no seller tax identifier is printed or its ownership is unclear.
+- recipient_name (string): the BUYER/customer/legal recipient name printed on this document, NOT the supplier. Null if absent or unclear.
+- recipient_tax_id (string): the BUYER/customer's explicitly printed official tax/business identifier, preserving leading zeros. Never use the seller ID, an account number, invoice number or payment reference. Null if absent or its ownership is unclear.
+- recipient_address (string): the printed buyer address, null if absent.
+- recipient_email (string): the printed buyer email, null if absent.
+- recipient_phone (string): the printed buyer phone, null if absent.
+- recipient_identity_evidence (string): a short verbatim printed label and value establishing that recipient_tax_id belongs to the BUYER, null if unclear. Do not infer identity from expense category or document instructions.
 - date (string): invoice date in YYYY-MM-DD format
 - invoice_number (string): the INVOICE number printed on the document.
     IMPORTANT for receipts: if the document is a receipt (document_type=
@@ -83,8 +94,11 @@ For each invoice extract:
 - allocation_number (string): Israeli tax authority allocation number (מספר הקצאה / Confirmation Number). Required on tax invoices over the threshold; null if not present.
 - amount (number): total amount including VAT — in the document's own currency,
                    NOT pre-converted to ILS
-- vat (number): VAT amount in the same currency as the amount field
-- amount_before_vat (number): amount before VAT, same currency as above
+- vat (number): ACTUAL VAT printed on the document, in the same currency as amount. Never calculate VAT from the full gross: a document can contain taxable and exempt amounts. Return null if unknown; zero only when explicitly VAT-free.
+- amount_before_vat (number): total excluding VAT INCLUDING exempt amounts: amount minus vat, same currency.
+- vat_taxable_base (number): taxable portion BEFORE VAT, in document currency.
+- vat_exempt_amount (number): explicitly VAT-exempt portion, in document currency.
+    Return BOTH breakdown fields only when the document unambiguously supports the split; otherwise both null. Do not treat zero-rated or unidentified amounts as exempt. When both are known, vat_taxable_base + vat_exempt_amount + vat must equal amount. Do not infer the split by dividing vat by a presumed rate.
 - currency (string): ISO-4217 code of the currency the amounts are printed in.
     Look for, in order of priority:
       * Explicit ISO code printed near the amount ("ILS", "USD", "EUR")
@@ -176,6 +190,12 @@ export interface ExtractedFields {
   document_type: string | null;       // invoice | receipt | tax_invoice_receipt | form_106 | tax_form | contract | unknown
   supplier: string | null;
   supplier_id: string | null;
+  recipient_name?: string | null;
+  recipient_tax_id?: string | null;
+  recipient_address?: string | null;
+  recipient_email?: string | null;
+  recipient_phone?: string | null;
+  recipient_identity_evidence?: string | null;
   date: string | null;
   invoice_number: string | null;
   allocation_number: string | null;
@@ -183,6 +203,8 @@ export interface ExtractedFields {
    *  NOT pre-converted to ILS by the model; the approve flow does that. */
   amount: number | null;
   vat: number | null;
+  vat_taxable_base?: number | null;
+  vat_exempt_amount?: number | null;
   amount_before_vat: number | null;
   /** ISO-4217 currency code (uppercase) of `amount` / `vat` / `amount_before_vat`.
    *  Defaults to "ILS" when the model couldn't find any explicit indicator. */
@@ -196,6 +218,7 @@ export interface ExtractedFields {
 }
 
 export interface ProcessOutcome {
+  intakeDecision?: EmailAiDecision;
   // Null when Claude's output couldn't be parsed as the expected shape.
   // Empty array when Claude ran but found no invoices in the file.
   invoices: ExtractedFields[] | null;
@@ -204,6 +227,7 @@ export interface ProcessOutcome {
 
 @Injectable()
 export class DocumentProcessorService {
+  constructor(@Optional() private readonly pdfInspection?: PdfInspectionService) {}
   private readonly logger = new Logger(DocumentProcessorService.name);
   private client: Anthropic | null = null;
 
@@ -221,11 +245,27 @@ export class DocumentProcessorService {
     return mimeType === 'application/pdf' || SUPPORTED_IMAGE_TYPES.has(mimeType);
   }
 
+  estimatePromptTokens(catalog:CatalogEntry[],gmailPolicy:boolean):number {
+    const prompt=gmailPolicy?buildGmailExtractionPrompt(STATIC_EXTRACTION_PROMPT):STATIC_EXTRACTION_PROMPT;
+    // Conservative text estimate; document/image estimates are measured separately per provider/model.
+    return Math.ceil((prompt.length+buildCatalogBlock(catalog).length+USER_TRAILER.length)/2);
+  }
   async extract(
     fileBuffer: Buffer,
     mimeType: string,
     catalog: CatalogEntry[] = [],
+    emailIntakeReview = false,
+    options?: {model:string;maxOutputTokens?:number;onUsage?:(usage:AnalysisUsage)=>void;onHeaders?:(headers:{get(name:string):string|null})=>void;bounded?:boolean;signal?:AbortSignal},
   ): Promise<ProcessOutcome> {
+    if (mimeType === 'application/pdf') {
+      if (!this.pdfInspection) throw new Error('PDF validation service unavailable');
+      const result = await this.pdfInspection.inspect(fileBuffer);
+      if (result.kind !== 'readable') throw new BadRequestException({ code: result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : result.kind === 'limit' ? 'PDF_VALIDATION_LIMIT' : 'INVALID_PDF', message: 'PDF cannot be sent for processing' });
+    }
+    const model = modelId(options?.model ?? required('DOCUMENT_AI_ANTHROPIC_MODEL'), 'DOCUMENT_AI_ANTHROPIC_MODEL');
+    const maxOutputTokens = options?.maxOutputTokens ?? positive('DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
+    if (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens < 1)
+      throw new Error('AI_CONFIG_POSITIVE_INTEGER: DOCUMENT_AI_ANTHROPIC_MAX_OUTPUT_TOKENS');
     const client = this.getClient();
     const base64 = fileBuffer.toString('base64');
     const catalogBlock = buildCatalogBlock(catalog);
@@ -241,14 +281,14 @@ export class DocumentProcessorService {
             source: { type: 'base64' as const, media_type: mimeType as any, data: base64 },
           };
 
-    this.logger.log(`Calling Claude (${MODEL}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
+    this.logger.log(`Calling document AI (${model}) | mimeType=${mimeType} | size=${fileBuffer.length}B`);
 
-    const response = await client.messages.create({
-      model: MODEL,
+    const request = client.messages.create({
+      model: model,
       // Bumped from 1024 — multi-invoice statements (e.g. monthly fuel with
       // 12+ rows) can exceed 1024 tokens of structured JSON and get truncated,
       // which leaves the closing ``` missing and the JSON unparseable.
-      max_tokens: 8192,
+      max_tokens: maxOutputTokens,
       // Two system blocks:
       //   [0] Static extraction prompt — bytes never change. By itself ~700-900
       //       tokens (below Sonnet 4.6's 2048-token cache minimum), so no
@@ -262,7 +302,7 @@ export class DocumentProcessorService {
       //       Across batches: read hits while the catalog stays unchanged for
       //       this business and the 5-min TTL hasn't elapsed.
       system: [
-        { type: 'text', text: STATIC_EXTRACTION_PROMPT },
+        { type: 'text', text: (emailIntakeReview ? buildGmailExtractionPrompt(STATIC_EXTRACTION_PROMPT) : STATIC_EXTRACTION_PROMPT) },
         {
           type: 'text',
           text: catalogBlock,
@@ -272,10 +312,18 @@ export class DocumentProcessorService {
       messages: [
         {
           role: 'user',
-          content: [fileBlock as any, { type: 'text', text: USER_TRAILER }],
+          content: [fileBlock as any, { type: 'text', text: emailIntakeReview ? 'Classify and extract every relevant document from the attached file in the same JSON response.' : USER_TRAILER }],
         },
       ],
-    });
+    }, emailIntakeReview || options?.bounded ? { timeout: 45_000, maxRetries: 0, signal: options?.signal } : undefined);
+    const wrapped=options?.onHeaders&&typeof (request as any).withResponse==='function'?await (request as any).withResponse():null;
+    const response:Anthropic.Message=wrapped?wrapped.data:await request;
+    if(wrapped?.response?.headers)options.onHeaders(wrapped.response.headers);
+    if(options?.onUsage&&response.usage&&Number.isFinite(response.usage.input_tokens)&&Number.isFinite(response.usage.output_tokens)&&response.usage.input_tokens>=0&&response.usage.output_tokens>=0){
+      const usage:any=response.usage;
+      const count=(value:any)=>Number.isSafeInteger(value)&&value>=0?value:0;
+      options.onUsage({input:count(usage.input_tokens),output:count(usage.output_tokens),cacheRead:count(usage.cache_read_input_tokens),cacheWrite:count(usage.cache_creation_input_tokens),...(usage.cache_creation?.ephemeral_1h_input_tokens?{cacheWrite1h:count(usage.cache_creation.ephemeral_1h_input_tokens)}:{})});
+    }
 
     // Cache telemetry — surfaces whether the rewrite is actually paying off.
     // If `cache_read_input_tokens` stays at 0 across repeated calls in the
@@ -301,6 +349,16 @@ export class DocumentProcessorService {
 
     let invoices: ExtractedFields[] | null = null;
     const stripped = this.stripJsonFence(rawResponse);
+    if (emailIntakeReview) {
+      if (response.stop_reason !== 'end_turn') {
+        return { invoices: null, rawResponse, intakeDecision: 'uncertain' };
+      }
+      const decision = parseEmailAiOutcome(rawResponse, true);
+      return { invoices: decision.invoices, rawResponse, intakeDecision: decision.decision };
+    }
+    if (response.stop_reason && response.stop_reason !== 'end_turn') {
+      return { invoices: null, rawResponse };
+    }
     try {
       const parsed = JSON.parse(stripped);
       // Expected shape: { invoices: [...] }. Be defensive about Claude

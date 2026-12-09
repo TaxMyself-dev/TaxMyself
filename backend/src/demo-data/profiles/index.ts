@@ -1,14 +1,14 @@
+import { onboardingRegistration } from '../onboarding/registration.fixture';
+import { ASSISTANT_QA_PROFILE } from './assistant-qa.profile';
 import { DemoProfile } from '../demo-profile.types';
-import { COUPLE_TWO_BUSINESSES_PROFILE } from './couple-two-businesses.profile';
-import { ACCOUNTANT_WITH_CLIENTS_PROFILE } from './accountant-with-clients.profile';
-import { SINGLE_LICENSED_NO_BANKING_PROFILE } from './single-licensed-no-banking.profile';
-import { COUPLE_OPEN_BANKING_NO_BILLS_PROFILE } from './couple-open-banking-no-bills.profile';
 import { SINGLE_OB_OCR_TEST_PROFILE } from './single-ob-ocr-test.profile';
+import { EXPENSE_REVIEW_DOCUMENTS_PROFILE } from './expense-review-documents.profile';
 import { LEDGER_TEST_PROFILE } from './ledger-test.profile';
 import { DIRECT_CARD_DEMO_PROFILE } from './direct-card-demo.profile';
 import { SHAAM_ALLOCATION_TEST_PROFILE } from './shaam-allocation-test.profile';
 import { DESIGNER_SANDBOX_PROFILE } from './designer-sandbox.profile';
 import { PARTNER_CANDIDATE_COUPLE_PROFILE } from './partner-candidate-couple.profile';
+import { BILLING_QA_PROFILE } from './billing-qa.profile';
 
 /**
  * Registry of available demo profiles. To add a new profile:
@@ -17,16 +17,16 @@ import { PARTNER_CANDIDATE_COUPLE_PROFILE } from './partner-candidate-couple.pro
  * No service / controller / UI changes are needed.
  */
 export const DEMO_PROFILES: readonly DemoProfile[] = [
-  COUPLE_TWO_BUSINESSES_PROFILE,
-  ACCOUNTANT_WITH_CLIENTS_PROFILE,
-  SINGLE_LICENSED_NO_BANKING_PROFILE,
-  COUPLE_OPEN_BANKING_NO_BILLS_PROFILE,
+  ASSISTANT_QA_PROFILE,
   SINGLE_OB_OCR_TEST_PROFILE,
+  EXPENSE_REVIEW_DOCUMENTS_PROFILE,
   LEDGER_TEST_PROFILE,
   DIRECT_CARD_DEMO_PROFILE,
   SHAAM_ALLOCATION_TEST_PROFILE,
   DESIGNER_SANDBOX_PROFILE,
   PARTNER_CANDIDATE_COUPLE_PROFILE,
+  BILLING_QA_PROFILE,
+  ...(['exempt', 'licensed'] as const).map(key => ({ ...onboardingRegistration(key, 'private-cli-supplies-credentials'), password: '' })),
 ];
 
 /**

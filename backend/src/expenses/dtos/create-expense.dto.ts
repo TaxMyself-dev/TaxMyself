@@ -44,6 +44,19 @@ export class CreateExpenseDto {
     @IsNumber()
     sum: number;
 
+    // Amounts supplied in originalCurrency (ILS when absent), normalized on save.
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    documentVatAmount?: number | null;
+
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    vatTaxableBase?: number | null;
+
+    @IsOptional()
+    @IsNumber({ maxDecimalPlaces: 2 })
+    vatExemptAmount?: number | null;
+
     @IsNumber()
     taxPercent: number;
 

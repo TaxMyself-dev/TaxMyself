@@ -414,6 +414,8 @@ export interface ICityData {
 }
 
 export interface ITransactionData {
+  classificationSource?: 'USER'|'SYSTEM'|null;
+  classificationSourceLabel?: string;
     paymentIdentifier: string,
     sourceRecordId?: number,
     subCategory: string,
@@ -636,6 +638,7 @@ export interface BusinessInfo {
 }
 
 export interface Business {
+    transferDetails?: import('./transfer-details').TransferDetails | null;
     logoPath?: string | null;
     id?: number;
     firebaseId: string;

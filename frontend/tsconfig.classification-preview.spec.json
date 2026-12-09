@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.setup-spec.json","include":["src/app/pages/classification-preview/*.spec.ts","src/app/pages/agent-setup/setup.component.spec.ts","src/polyfills.ts"],"files":["src/test.ts"]}

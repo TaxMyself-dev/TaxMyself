@@ -1,3 +1,4 @@
+import { MenuButtonComponent } from 'src/app/components/menu-button/menu-button.component';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -49,6 +50,7 @@ import { PdfPreviewDialogComponent } from 'src/app/components/pdf-preview-dialog
     InputSelectComponent,
     InputTextComponent,
     ButtonComponent,
+    MenuButtonComponent,
     DatePickerModule,
     InputDateComponent,
     InputNumberModule,

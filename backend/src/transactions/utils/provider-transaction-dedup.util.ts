@@ -22,9 +22,10 @@ export interface ProviderTransactionDuplicateGroup {
  * no-entryReference variant, so preferring it preserves the external ID already
  * stored by deployments that are upgraded from V1 to V2.
  *
- * We deliberately require both providerOriginalId and paymentIdentifier. An
- * ASPSP ID is only guaranteed unique inside its payment source; without the
- * source we keep both rows rather than risk merging legitimate transactions.
+ * We deliberately require both providerOriginalId and paymentIdentifier.
+ * ASPSP IDs can repeat across installments. Also require the same charge day,
+ * signed amount, currency and merchant. Cards explicitly supply valueDate;
+ * missing/invalid comparison data must never cause heuristic suppression.
  */
 export function dedupeProviderTransactions(
   input: NormalizedTransaction[],
@@ -37,12 +38,22 @@ export function dedupeProviderTransactions(
   for (const transaction of input) {
     const providerOriginalId = transaction.providerOriginalId?.trim();
     const paymentIdentifier = transaction.paymentIdentifier?.trim();
-    if (!providerOriginalId || !paymentIdentifier) {
+    const date = transaction.providerDedupDate === undefined
+      ? transaction.transactionDate : transaction.providerDedupDate;
+    const merchant = transaction.merchantName;
+    const currency = transaction.currency;
+    if (!providerOriginalId || !paymentIdentifier || !date ||
+        !Number.isFinite(date.getTime()) || !Number.isFinite(transaction.amount) ||
+        !merchant?.trim() || !currency?.trim()) {
       output.push(transaction);
       continue;
     }
 
-    const key = `${transaction.sourceRecordId ? `#${transaction.sourceRecordId}` : paymentIdentifier}|${providerOriginalId}`;
+    const key = JSON.stringify([
+      transaction.sourceRecordId ? `#${transaction.sourceRecordId}` : paymentIdentifier,
+      providerOriginalId, date.toISOString().slice(0, 10),
+      transaction.amount, currency, merchant,
+    ]);
     const members = transactionsByProviderKey.get(key);
     if (members) {
       members.push(transaction);

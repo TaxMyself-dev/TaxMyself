@@ -490,20 +490,6 @@ export class FilesService {
     return this.http.patch(url, formData);
   }
 
-  uploadExcelFile(file: File, relativeUrl: string): Observable<any> {
-    if (!file) {
-      alert("אנא בחר קובץ")
-      return of(null);
-    }
-    else {
-      const url = `${environment.apiUrl}${relativeUrl}`;
-      const formData = new FormData();
-      formData.append('file', file, file.name);
-      // AuthInterceptor will automatically add Authorization header with Firebase token
-      return this.http.post<any>(url, formData)
-    }
-  }
-
   convertBlobToFile(blob: Blob): File {
     const filename = 'document.pdf'; // must include a valid extension: pdf/png/jpg/jpeg
     const file = new File([blob], filename, {

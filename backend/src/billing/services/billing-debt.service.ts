@@ -1,9 +1,11 @@
 import { ConflictException, ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import { isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
 import { DataSource, In } from 'typeorm';
 import { billingBoundary, billingDate, nextBillingPeriod } from '../domain/billing-debt-periods';
 import { renewalPeriodStart } from '../domain/billing-renewal-policy';
 import { billingDebtQuote } from '../domain/billing-debt-quote';
 import { BillingObligation } from '../entities/billing-obligation.entity';
+import { BillingAttempt } from '../entities/billing-attempt.entity';
 import { Subscription } from '../entities/subscription.entity';
 import { BillingAccessMode, BillingObligationKind, BillingObligationStatus, SubscriptionStatus } from '../enums/billing.enums';
 import { assertBillingOwnerMutation, BillingMutationActorContext } from './billing-attempt-orchestration.service';
@@ -74,9 +76,16 @@ export class BillingDebtService {
     if (!sub || sub.firebaseId !== actor.subjectFirebaseId) throw new ForbiddenException('Subscription owner mismatch');
     const debts = await this.accrue(subscriptionId);
     if (!debts.length) throw new ConflictException('No outstanding subscription debt');
-    if (debts.some(debt => debt.activeAttemptId != null || debt.currency !== 'ILS')) {
-      throw new ConflictException({ code: 'BILLING_PAYMENT_PENDING',
-        message: 'קיים ניסיון תשלום שממתין להשלמה או לבדיקת התמיכה. אין לשלם שוב עד שהבדיקה תסתיים. אפשר לפנות לתמיכה לבירור מצב התשלום.' });
+    if (debts.some(debt => debt.currency !== 'ILS')) {
+      throw new ConflictException('Debt currency requires support review');
+    }
+    const activeAttemptIds = [...new Set(debts.flatMap(debt => debt.activeAttemptId == null ? [] : [debt.activeAttemptId]))];
+    for (const id of activeAttemptIds) {
+      const activeAttempt = await this.dataSource.manager.findOne(BillingAttempt, { where: { id } });
+      if (!isUnpaidHostedPage(activeAttempt)) {
+        throw new ConflictException({ code: 'BILLING_PAYMENT_PENDING',
+          message: 'תשלום קודם נמצא בתהליך השלמה. יש להמתין לסיום הטיפול.' });
+      }
     }
     const quote = billingDebtQuote(debts);
     return {

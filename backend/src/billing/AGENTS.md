@@ -1,4 +1,116 @@
+## Admin plan and personal pricing (2026-11-05)
+
+Subscription supports LIVE/FROZEN base policy plus permanent or dated personal
+prices per plan in `customPlanPrices` only. Every entry stores integer agorot,
+INCLUSIVE/EXCLUSIVE VAT basis and inclusive Jerusalem start/end dates. PricingService
+splits a VAT-inclusive price into rounded net and residual VAT and resolves CUSTOM > same-plan FROZEN > catalog, then applies
+legacy discounts only without CUSTOM. Jerusalem DATE boundaries apply. Plan modules
+always stay live (explicit [] grants none). Actual plan transitions atomically
+reset frozen base via frozenPricePlanPatch; debt recovery preserves current plan
+and frozen terms. Fresh reservations validate pricingFingerprint under the subscription
+lock; original obligations, attempts and banking agreements never reprice.
+
+Admin /pricing context/mutations and catalog impact/delete remain behind the real
+admin gate. Price/catalog mutations persist actor/before/after events transactionally.
+Inactive plans stop new admission only, preserving saved commitments and members.
+Soft-delete rejects all current/pending references; historical reads use withDeleted.
+Zero-price periods advance locally without provider/receipt/accounting, with durable
+ZERO_PRICE_PERIOD_V1 evidence for subsequent upgrades. Approved zero banking first
+periods validate their ACTIVATE event rather than current catalog pricing.
+
+Use the phased unification runner before app startup; development DB execution
+is documented in `docs/tasks/active/user-plan-pricing.md`. No production/provider work was performed. Full rules/migration/manual checks:
+`docs/features/admin-subscription-pricing.md`. Main integration and any GitHub push
+remain subject to the user approval boundaries recorded in the task.
+
 ## Purpose
+KT-105 billing reliability (2026-11-09): payment-required access now carries an
+explicit reason, including overdue ACTIVE rows, so guards open payment recovery
+instead of the plan-upgrade dialog. A definitive token decline gets two durable
+Cloud Tasks retries thirty minutes apart; UNKNOWN is read-only reconciliation
+and is never resubmitted. The charge queue is independently opt-in with
+`BILLING_CHARGE_TASKS_ENABLED=true`, a dedicated queue/target/audience and a
+repair endpoint that only republishes DB-authoritative schedules.
+
+Every charge attempt freezes a versioned payer profile. Hosted checkout sends
+visible payer fields and requires the locally saved name, identity number,
+email, phone and business number before creating a payable page. Verified
+CardCom UI values update the profile; owner settings edits affect future
+attempts only. Provider logs distinguish prepared, HTTP dispatch, response,
+definite not-sent and ambiguous outcomes without token/card/payer data.
+
+### Fresh hosted checkout policy (2026-12-08)
+
+Every explicit owner checkout request creates a fresh CardCom LowProfile page.
+Initial purchase, upgrades and debt recovery never inspect/reuse a previous
+page or require proof of its expiry. Under the subscription lock, an unpaid
+hosted reservation is locally CANCELED with HOSTED_PAGE_REPLACED and released.
+This is not provider cancellation and does not assert that the old URL expired.
+A live lease or freshly CREATED request briefly serializes concurrent creation.
+Actual capture/transaction evidence and token-charge reservations stay protected.
+The previous same-page-recovery policy is superseded.
+
+Hosted URLs are no longer persisted or reused. The obsolete hosted_payment_url
+column is removed by the explicit 2026-12-08 SQL cleanup after old backend
+versions stop; the new code supports both schemas. The older dev reliability
+script no longer recreates it. The LowProfile ID and immutable attempt/obligation
+snapshot remain solely for verified payment correlation, audit and card recovery.
+The old checkout/continue endpoint is a compatibility alias for fresh recovery;
+the current client always submits the regular checkout endpoint.
+
+Owner return verification uses the existing exact owner/amount/plan/attempt/
+LowProfile validation. 5118/5119 return UNPAID without changing the attempt or
+consuming a reconciliation retry; malformed/unavailable results return
+UNAVAILABLE. Neither is a checkout-admission gate. A verified capture is applied
+under the subscription lock, including a late callback from a replaced page.
+First valid payment can reclaim its open debt; another genuine payment against
+an already paid debt is retained as ADDITIONAL_HOSTED_PAYMENT/MANUAL_REVIEW,
+without another activation or an automatic refund. Replayed captures are
+idempotent and existing completion tasks/receipts remain in use.
+
+The automatic unknown-charge sweep excludes hosted pages; there is no abandoned
+page timeout-to-UNKNOWN or automatic manual-review escalation. Token charge
+reconciliation and captured-payment completion retries remain separate.
+Global pendingCheckout navigation is emitted only for an active CAPTURED attempt,
+so historical unpaid/UNKNOWN/MANUAL_REVIEW pages no longer trap the customer.
+
+Admin manual money actions are separate. Debt settlement is PAST_DUE-only,
+shows all frozen unpaid periods and their VAT-inclusive total, tries the saved
+card exactly once, and activates only after verified capture plus completion.
+The independent MANUAL_ONE_OFF obligation requires a VAT-inclusive amount,
+description, consent evidence and UUID request key, produces its own receipt,
+and never changes subscription status, dates, plan or renewal counters.
+CANCELED subscriptions are never reactivated by either path.
+
+Captured completion transport (2026-11-02): Cloud Tasks replaces the minute
+PDF/email recovery cron. BillingTasksService is opt-in (BILLING_TASKS_ENABLED=true)
+and validates explicit queue/project/HTTPS audience/service-account/database binding
+at startup. Official Google clients already in googleapis create tasks with ADC;
+no credentials are loaded or Google contacted while disabled. Capture/admin
+resolution, finalization claim/release and email claim/failure enqueue only AFTER
+their durable DB transactions commit. Failed enqueue leaves pending DB authority.
+The initial synchronous capture/activation/manual-send path is preserved.
+
+POST internal/billing/completion uses Google OIDC verification (exact audience,
+Google issuer, verified exact service-account email, subject and expiry). Cloud
+Tasks headers never authorize. Payload contains kind CAPTURE/MAIL and id only.
+The worker reloads state, reuses the existing completion/mail leases and retry
+dates, acknowledges terminal work and returns non-2xx for pending/transient errors.
+It never invokes chargeSubscription/provider submission, refund or replacement
+invoice creation. Existing invoice/journal uniqueness and provenance are retained.
+Mail delivery remains independent of attempt status, including completed/legacy
+charges, and uses the saved PDF. Duplicate/crashed mail can still be ambiguous.
+
+POST internal/billing/repair uses the same verified identity, intended for Cloud
+Scheduler daily at 04:00 Asia/Jerusalem. No application recovery timer is registered.
+Repair only enqueues due pending work (100/id-page, max 2000 per kind), with fresh
+daily task generations to survive queue tombstones/retention/exhaustion. Partial
+failures/caps log and return 503; capture scan failure cannot block mail repair.
+Daily repair is required for DB-commit/enqueue gaps and must be configured before
+activation. No new schema, production access or cloud resources were changed.
+See docs/features/billing-cloud-tasks.md for configuration, IAM, Scheduler and
+manual dev checks; earlier minute-sweep documentation is historical.
+
 Admin refund PDF access: GET subscriptions/:id/refunds/:attemptId/document is
 admin-only, validates source subscription/user and linked credit document attempt
 provenance, then streams the existing PDF with no-store. Never bypass ownership
@@ -120,7 +232,7 @@ KT-051. No new schema, refunds, Feezback deletion, credential or provider calls.
 
 TRIAL/TRIAL_EXPIRED checkout now creates a CHECKOUT obligation and linked
 hosted attempt before provider I/O. The subscription lock rechecks eligibility
-and excludes any pending initial checkout across dates/plans/prices. The
+and replaces abandoned hosted reservations across dates/plans/prices. The
 obligation key has a checkout namespace; CHECKOUT rows are excluded from
 recurring debt accrual. Their dates are provisional until verified capture.
 Unpaid trial time never becomes recurring debt.
@@ -134,6 +246,11 @@ without another provider lookup; later recovery uses the existing read-only
 lookup and newer-card protection. Receipt/link/finalization and admin recovery
 reuse existing attempt leases. No new schema. Old attempt-less callbacks retain
 their legacy path; ACTIVE plan changes now use KT-049 below.
+
+Leaving the initial CardCom page does not require an operator to find or cancel
+the session. A later plan submission reuses the blocking canonical attempt and
+its stored page after a read-only provider check. It never assumes that an old,
+missing or unreachable page proves no charge occurred.
 
 ### Prorated plan changes (KT-051)
 
@@ -174,10 +291,10 @@ ACTIVE checkout reserves a CHECKOUT obligation and hosted attempt under the
 subscription lock, through openUpgrade. It preserves the full target price
 without proration and resets service at capture with the existing billing
 anchor. Same-plan, complimentary, due/retrying renewal and missing paid-period
-states cannot open an upgrade. Any unresolved active attempt blocks checkout;
+states cannot open an upgrade. Verified captures and token-charge uncertainty block checkout;
 an unresolved CHECKOUT also defers scheduled renewal before provider I/O.
-An abandoned hosted upgrade therefore requires existing reconciliation/admin
-resolution before renewal can proceed; it is never assumed unpaid.
+An explicit new hosted checkout replaces an abandoned upgrade locally. This
+does not prove that the old provider page is expired.
 
 The existing obligation_key freezes the source plan and start/end instants
 in an upgrade namespace (billing-upgrade.ts), alongside target and amount.
@@ -205,8 +322,8 @@ accrual. Stored debts remain intact; no new payment/debt is opened while exempt.
 Elazar approved immediate direct module blocking on 2026-10-06: PAST_DUE
 always resolves to no modules, even with a future stored gracePeriodEndsAt.
 access.gracePeriodActive is always false. The first two confirmed renewal
-declines keep the existing +3/+7-day retries; the third enters PAST_DUE and
-blocks immediately. Existing local unusable-card transitions to PAST_DUE are
+declines schedule retries thirty minutes after the preceding decline; the third
+enters PAST_DUE and blocks immediately. Existing local unusable-card transitions to PAST_DUE are
 unchanged and also block by status. Verified delegation/admin impersonation
 overrides remain intact. Legacy grace dates are retained for compatibility,
 not access. Auth-only owner billing checkout/card-change routes stay reachable;
@@ -225,10 +342,10 @@ Each accrual transaction has a 120-period history limit.
 Owner-only preview returns period lines, totals and a recoveryQuote hash.
 Checkout rechecks IDs, amounts and quote under subscription/sorted-debt locks,
 then commits one attempt and all membership/reservation links before provider
-I/O. Unresolved reservations block another checkout. One ChargeAndCreateToken
+I/O. Unpaid hosted reservations are replaced on the next explicit checkout;
+captured or token-charge reservations remain protected. One ChargeAndCreateToken
 collects the total; verified card storage follows existing best-effort behavior
-and protects a newer card. A definite decline releases all reservations but
-keeps membership history; UNKNOWN never permits a replay.
+and protects a newer card. Membership history is retained for late callbacks.
 
 Captured completion issues one existing invoice/receipt with one line per
 frozen period and atomically satisfies all members after document completion.
@@ -485,7 +602,7 @@ and `MANUAL_REVIEW` never enter it and are never replayed.
   locally recovered one (`BillingHostedCompletionService.activateSubscription`)
   and the live webhook's (`CardcomWebhookService.processVerifiedSuccess`) — set
   `renewalAttempts` to 0 in the same locked `PAST_DUE` -> `ACTIVE` update, so
-  the next cycle starts a fresh 3-day / 7-day / `PAST_DUE` sequence. The
+  the next cycle starts a fresh 30-minute / 30-minute / `PAST_DUE` sequence. The
   webhook resets only when the row it locked was `PAST_DUE`.
 ### Read-only reconciliation (KT-038 Task 5A2)
 
@@ -495,7 +612,8 @@ sweep (`BillingReconciliationService`, run FIRST inside
 admin trigger — bounded to 20 attempts, serial, never able to fail the batch)
 only looks up: a token attempt via CardCom `GetTransactionByExternalUniqTran`
 (request: TerminalNumber, ApiName, ExternalUniqTranId) with its persisted key,
-a hosted attempt via `getLowProfileResult` with its persisted LowProfile id.
+hosted pages are excluded from the automatic sweep. Explicit admin provider
+checks and owner return verification can still look up a specific hosted payment.
 `chargeByToken`, checkout, refund and void are never reachable from it.
 - Claim: `claimForReconciliation` (state-version CAS + lease) — of two workers
   one wins. Outcomes go through `applyNormalizedOutcome` only.
@@ -521,7 +639,7 @@ a hosted attempt via `getLowProfileResult` with its persisted LowProfile id.
   `applyPreSubmissionFailure` applies one atomic transition (sanitized
   `LOCAL_<REASON>` category, no token/key/raw error stored or logged):
   customer action (no payment method, no token, missing/expired expiry) ends the
-  attempt `DECLINED` without the 3/7-day policy (`renewalAttempts` untouched)
+  attempt `DECLINED` without the 30-minute retry policy (`renewalAttempts` untouched)
   and moves an ACTIVE subscription to `PAST_DUE` with the legacy grace date (no access under KT-041),
   so hosted recovery/change-payment-method can collect; system action (token
   decryption failure) ends `MANUAL_REVIEW` with the subscription unchanged and
@@ -594,7 +712,7 @@ Free ngrok URLs change on every restart. After restarting the tunnel:
 
 Symptom of a stale/dead tunnel: the change-payment-method dialog sits in "still processing", nothing appears in `cardcom_webhook_log`, and the only trace is a `PAYMENT_METHOD_UPDATE_REQUESTED` billing event. The reconciliation fallback now recovers these automatically after ~20s (the backend logs a warning naming this env var), but the underlying tunnel must still be fixed — reconciliation is a safety net, not a substitute for webhook delivery, and the CHECKOUT flow has no equivalent fallback.
 - `POST /billing/events/:eventId/receipt/resend-email` / `/generate` — resend or backfill a payment receipt.
-- `/admin/billing/*` — admin plan CRUD (create/update/activate/deactivate), subscription discount edits, manual/forced renewal triggers (mirrors the daily 03:00 cron in `SubscriptionRenewalService`). The subscription list excludes users registered in `DEMO_PROFILES` and enriches remaining billing rows with the user's current `hasOpenBanking` flag and `lastLoginAt` timestamp.
+- `/admin/billing/*` — admin plan CRUD (create/update/activate/deactivate), subscription discount edits, manual/forced renewal triggers (mirrors the daily 03:00 cron in `SubscriptionRenewalService`). The subscription list hides users registered in `DEMO_PROFILES` by default, may reveal them through the explicit admin query, always excludes orphaned subscription rows with no current `User`, and enriches remaining billing rows with the user's current `hasOpenBanking` flag and `lastLoginAt` timestamp.
 
 ## Complimentary full access
 
@@ -634,12 +752,22 @@ response includes the resulting `status` so clients can refresh accurately.
 
 ## Referral catalog selection
 
-GET billing/plans returns all active private referral-* plans for an owner assigned
-to that catalog, regardless of User.hasOpenBanking. An inactive assigned plan
-still identifies the catalog. Public owners see only active public plans; other
-private assignments expose only their assigned plan. Checkout honors the chosen
-plan without resolving/replacing it from banking connection state. Checkout,
-paid-change previews and banking enrollment enforce the same catalog boundary.
+Catalog eligibility now comes from `subscription.billing_catalog`, independently
+of plan selection, access mode and trial status. Apply
+`backend/scripts/subscription-billing-catalog.sql` before startup in environments
+with synchronization disabled. The schema change defaults existing rows to
+PUBLIC; there is no referral backfill. Verified signup referrals set REFERRAL.
+
+The admin catalog mutation saves the catalog and any renewal command atomically.
+Paid terms stay in effect for the current period. At the next renewal the
+scheduled plan and optional permanent per-plan price are applied together before
+pricing the new period. Existing obligations and captured attempts are not
+repriced. Owner checkout cannot supersede an admin-scheduled renewal.
+
+GET billing/plans returns active private referral-* plans for REFERRAL owners
+and active public plans for PUBLIC owners, regardless of banking connection
+state. Checkout, paid-change previews and banking enrollment enforce the same
+catalog boundary. Renewal and debt recovery use their existing agreed terms.
 Existing debt recovery, trial enrollment terms, proration and downgrade timing remain intact.
 Public and referral paid owners use the same BillingPlanChangeService preview,
 quote confirmation, canonical upgrade payment and scheduled downgrade flow.
@@ -650,3 +778,114 @@ connectionVerified under the existing enrollment rules.
 
 ## Signup transaction isolation
 UsersService uses BillingService.ensureTrialSubscriptionRecord for persistence only, within the caller transaction. BillingService.ensureTrialSubscription retains the full billing API response outside that transaction. Do not build billing/enrollment presentation state during user creation. Missing enrollment subscription is an internal error (500).
+
+## Existing receipt email recovery (2026-11-01)
+
+POST /admin/billing/receipts/:billingEventId/resend-email uses the real admin
+guard and permits PAYMENT_SUCCESS / RENEWAL_SUCCESS only. It requires a linked,
+downloadable TAX_INVOICE_RECEIPT from the configured issuer and checks canonical
+attempt provenance when present. It sends the saved PDF, never generates/signs
+a document, activates a subscription or submits a payment. The actor is recorded
+in receiptEmail metadata. The pending list includes linked invoices with email
+not sent; its action is distinct from missing-document generation.
+
+All BillingReceiptService email callers share transactional event-row delivery
+claims. receiptEmail metadata persists leaseId/leaseUntil, attempts, nextAttemptAt,
+lastAttemptAt, sent, sanitized lastError and optional lastAdminActor. Five-minute
+leases serialize manual/automatic sends. Failure retries after 1/5/15/30 minutes
+then hourly; a crash wake-up is persisted before storage/mail I/O. Success sets
+both the column and metadata sent flags, clears error/schedule/lease. Missing
+recipient is explicitly skipped until a manual retry. Persistence failures throw.
+Cloud Tasks MAIL delivery and daily safety repair handle failed email events
+independently of billing_attempt status, including legacy/completed charges.
+They only download/send the existing PDF. The Cloud Tasks transport above supersedes
+the original minute recovery runner; no schema change is required. Brevo acceptance is not inbox
+delivery; ambiguous transport/crash failures can cause duplicate email on retry.
+
+## Opt-in local completion worker
+
+npm run start:billing-completion-dev starts the compiled feature backend on port
+3000 from its own ignored env. It forces BILLING_DEV_COMPLETION_ONLY=true,
+DISABLE_SYNCHRONIZE=true and SKIP_BOOT_SEED=true, requires keepintax-dev DB/project
+binding and disables all Nest schedule decorators (cron/interval/timeout).
+All CardcomService network entry points fail before HTTP in this profile, including
+lookup/refund operations. HTTP is limited to health/readiness and the authenticated
+Cloud Tasks completion/repair endpoints; ordinary UI/API routes return 503.
+Normal runtime behavior is unchanged when the profile is absent/false. This is an
+isolated queue acceptance worker, not a replacement for the full UI backend.
+Actual dev DB binding, ADC quota project and queue/Scheduler delivery were verified
+on 2026-11-02 without billing-record writes; see the feature guide/task handoff.
+
+Controlled dev PDF/mail retry acceptance passed on existing invoice 30000 on
+2026-11-02. Optional BILLING_DEV_RECOVERY_PROBE_CONFIG installs strictly scoped
+local adapters only in the isolated dev profile; normal startup installs none.
+See docs/features/billing-cloud-tasks.md for boundaries, restoration and replay.
+
+## Billing reliability and manual collection (KT-105)
+
+The additive payer-profile/provider-diagnostics schema in the KT-105 section of
+`docs/redesign/cutover.sql` was applied and verified on `keepintax-dev` on
+2026-11-10, including the durable hosted-payment URL. Production execution is
+not authorized. The dedicated raw-mysql
+runner `scripts/migrations/2026-11-09_apply-billing-reliability-dev.js` refuses
+any database other than `keepintax-dev` and supports explicit review/apply modes.
+
+An `ACTIVE_OVERDUE` owner must call `POST /billing/overdue/prepare` before
+opening recovery. The endpoint locks the subscription, freezes the first unpaid
+period as one `RECURRING_PERIOD` obligation, records `OVERDUE_DEBT_CREATED`, and
+changes only `ACTIVE` to `PAST_DUE`. It creates no billing attempt and makes no
+CardCom call; the existing recovery flow performs the later customer-approved
+payment. Repeated calls return the existing open debt.
+
+Recovery preview and atomic reservation must select the identical set of open
+`RECURRING_PERIOD` obligations. Historical `CHECKOUT` obligations and independent
+`MANUAL_ONE_OFF` charges are not subscription debt and must never enter the
+recovery quote, collection membership or amount.
+
+### Hosted checkout resolution gate (KT-113)
+
+`GET /billing/checkout/status` is an authenticated direct-owner endpoint for
+resolving an already-created hosted CardCom checkout. It accepts an optional
+LowProfile identifier, scopes it to the owner's subscription and canonical
+`CHECKOUT`/`RECOVERY` attempt, and performs only the existing read-only provider
+inspection. It never reserves an obligation, creates a LowProfile page or
+submits a charge. A verified capture is passed to the existing idempotent
+`BillingHostedCompletionService`; only `COMPLETED` is reported as completed.
+The fresh-page policy above supersedes the original KT-113/114 admission gate.
+An unpaid response (including 5118/5119) is UNPAID; unavailable or unverifiable
+provider responses are UNAVAILABLE. Neither creates an unpaid-page global lock.
+Confirmed capture, concurrent charge processing and real financial uncertainty
+retain their dedicated protections.
+
+`GET /billing/me` exposes `pendingCheckout` for the direct owner when the
+canonical obligation still points to a CAPTURED hosted attempt. This durable
+projection is the re-entry source after refresh, browser close or a later login;
+browser storage is never authoritative. Delegated and admin-impersonated reads
+do not expose this owner checkout projection. No schema, amount, VAT, receipt,
+accounting, credential or CardCom URL change is part of this gate.
+
+Successful provider verification still checks exact LowProfile, owner,
+subscription, plan, attempt, amount and transaction evidence before capture.
+A subsequent explicit checkout replaces an unpaid reservation locally without
+requiring an expiry/decline response. Automatic reconciliation excludes unpaid
+hosted pages; explicit administrative checks retain sanitized diagnostic logs.
+
+## Shared task wire transport
+
+BillingTasksService now reuses cloud-tasks/GoogleHttpTaskTransport with its
+existing BillingTaskTransport injection/type contract. Billing queue settings,
+payloads, identity checks, completion/mail/charge policies and default transport
+timeout are unchanged. Document recipient email uses its own configuration,
+queue and exact worker/recovery identities; do not couple activation switches.
+
+## Unified personal pricing (2026-12-03)
+
+The four legacy custom-price columns are removed from the entity and API.
+`customPlanPrices` is the only source; null/empty means ordinary pricing. Matching
+plan/date entries override discounts, including zero. The admin drawer supports
+one price per plan, explicit VAT basis and optional dates. No global override mode.
+Run `backend/scripts/unify-subscription-plan-prices.cjs` in separate inspect,
+apply/backfill and contract phases; always select the database explicitly and
+keep the private checksummed backup outside Git. The runner never boots Nest.
+Development migration and before/after verification were completed on 2026-12-03.
+Main integration and push remain separately gated.

@@ -1,3 +1,15 @@
+import { DocumentEmailTasks } from './document-email-tasks.service';
+import { DocumentEmailTaskController, DocumentEmailTaskGuard } from './document-email-task.controller';
+import { DocumentDraft } from './document-draft.entity';
+import { DocumentDraftsService } from './document-drafts.service';
+import { DocumentDraftsController } from './document-drafts.controller';
+import { DocumentEmailSchedulerGuard } from './document-email-scheduler.guard';
+import { DocumentEmailQueue } from './document-email-queue.service';
+import { DocumentEmailSchedulerController } from './document-email-scheduler.controller';
+import { DocumentSchedulerController } from '../document-ai/document-ai-scheduler.controller';
+import { DocumentSchedulerGuard } from '../document-ai/document-ai-scheduler.guard';
+import { EmailIntakeModule } from '../email-intake/email-intake.module';
+import { EmailProcessingWorker } from '../email-intake/email-processing.worker';
 import { forwardRef, Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { DocumentsService,  } from './documents.service';
@@ -19,8 +31,6 @@ import { SharedService } from 'src/shared/shared.service';
 import { FxRateService } from 'src/shared/fx-rate.service';
 import { FxRate } from 'src/shared/fx-rate.entity';
 import { Expense } from 'src/expenses/expenses.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: wiring leftover — Transactions registered to satisfy SharedService injection. Not used by DocumentsService or BookkeepingService directly. Remove when SharedService is cleaned up.
-import { Transactions } from 'src/transactions/transactions.entity';
 import { BookkeepingService } from 'src/bookkeeping/bookkeeping.service';
 import { DocPayments } from './doc-payments.entity';
 import { Business } from 'src/business/business.entity';
@@ -41,23 +51,49 @@ import { DocumentPdfClient } from './pdf/document-pdf-client';
 import { FillFasterSigner } from './pdf/fillfaster-signer.service';
 import { IdentityImagesModule } from '../identity-images/identity-images.module';
 import { ShaamInvoiceAllocationAttempt } from '../shaam/entities/shaam-invoice-allocation-attempt.entity';
+import { InboxOcrCronService } from './inbox-ocr-cron.service';
+import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
+import { DocumentAiTaskController } from '../document-ai/document-ai-task.controller';
+import { DocumentAiModule } from '../document-ai/document-ai.module';
+import { DocumentAnalysisExecutor } from '../document-ai/document-ai.executor';
+import { DOCUMENT_AI_PROVIDERS, DocumentAiWorker } from '../document-ai/document-ai.worker';
+import { AnthropicDocumentProvider } from '../document-ai/anthropic-document.provider';
+import { OpenAiDocumentProvider } from '../document-ai/openai-document.provider';
+import { MatchingService } from '../reports/matching.service';
+import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
 
 @Module({
   imports: [
+    DocumentAiModule,
+    TypeOrmModule.forFeature([FullTransactionCache]),
+    ProtectedPdfModule,
+    EmailIntakeModule,
     IdentityImagesModule,
-    TypeOrmModule.forFeature([SettingDocuments, Documents, Expense, Transactions, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
+    TypeOrmModule.forFeature([SettingDocuments, Documents, DocumentDraft, Expense, DocLines, DocPayments, Business, Delegation, JournalEntry, JournalLine, BookingAccount, AccountingSection, Category, SubCategory, User, ExtractedDocument, Supplier, FxRate, SlimTransaction, ImportedDocument, ShaamInvoiceAllocationAttempt]),
     MailModule,
     GoogleDriveModule,
     forwardRef(() => UsersModule),
     forwardRef(() => BillingModule),
   ],
-  controllers: [DocumentsController],
+  controllers: [DocumentAiTaskController, DocumentDraftsController, DocumentsController, DocumentSchedulerController, DocumentEmailSchedulerController, DocumentEmailTaskController],
   providers: [
+    AnthropicDocumentProvider,
+    OpenAiDocumentProvider,
+    {provide:DOCUMENT_AI_PROVIDERS,useFactory:(provider:AnthropicDocumentProvider, agent:OpenAiDocumentProvider)=>[provider,agent],inject:[AnthropicDocumentProvider,OpenAiDocumentProvider]},
+    {provide:DocumentAnalysisExecutor,useExisting:DocumentsService},
+    DocumentAiWorker,
+    DocumentSchedulerGuard,
+    MatchingService,
     DocumentPdfClient,
     DocumentPdfRenderer,
     FillFasterSigner,
+    DocumentEmailQueue,
+    DocumentEmailTasks,
+    DocumentEmailTaskGuard,
+    DocumentEmailSchedulerGuard,
     DocumentsService,
+    DocumentDraftsService,
     SharedService,
     FxRateService,
     BookkeepingService,
@@ -66,8 +102,10 @@ import { ShaamInvoiceAllocationAttempt } from '../shaam/entities/shaam-invoice-a
     AccountCodeAllocatorService,
     BusinessService,
     DocumentProcessorService,
+    EmailProcessingWorker,
     DocumentPairingService,
+    InboxOcrCronService,
   ],
-  exports: [DocumentsService, DocumentProcessorService, DocumentPairingService], // Export for use in other modules
+  exports: [DocumentsService, DocumentDraftsService, DocumentPairingService], // The provider client is private to queued workers.
 })
 export class DocumentsModule {}

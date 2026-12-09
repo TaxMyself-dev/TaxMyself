@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
 import { Subscription } from '../entities/subscription.entity';
 import { VAT_RATES, BusinessType } from 'src/enum';
+import { dateOnly, jerusalemDate, resolveSubscriptionBase, PriceSource, pricingFingerprint } from '../domain/subscription-pricing';
 import { BusinessService } from 'src/business/business.service';
 
 export interface BillingAmounts {
@@ -33,6 +34,8 @@ export interface SubscriptionDiscountInfo {
 }
 
 export interface CheckoutPricingResult {
+  priceSource?: PriceSource;
+  pricingFingerprint?: string;
   originalAmountAgorot: number;
   discountAmountAgorot: number;
   /** VAT-inclusive total — the amount CardCom will charge. */
@@ -113,8 +116,8 @@ export class PricingService {
     }
 
     // TypeORM returns 'YYYY-MM-DD' strings for type:'date' columns — cast defensively.
-    const start = discountStartDate ? String(discountStartDate) : null;
-    const end = discountEndDate ? String(discountEndDate) : null;
+    const start = discountStartDate ? dateOnly(discountStartDate) : null;
+    const end = discountEndDate ? dateOnly(discountEndDate) : null;
     const today = this.getTodayDateString();
     const isActiveNow = (!start || today >= start) && (!end || today <= end);
 
@@ -144,11 +147,10 @@ export class PricingService {
     planId: number,
     at: Date = new Date(),
   ): Promise<CheckoutPricingResult> {
-    const plan = await this.planRepo.findOne({
-      where: { id: planId, isActive: true },
-    });
+    const subscription = await this.subscriptionRepo.findOne({ where: { firebaseId } });
+    const plan = await this.planRepo.findOne({ where: { id: planId } });
 
-    if (!plan) {
+    if (!plan || (plan.isActive === false && subscription?.planId !== planId)) {
       throw new BadRequestException('Subscription plan not found or not available');
     }
 
@@ -159,55 +161,52 @@ export class PricingService {
       `Base price: ${baseAmount} agorot (${plan.name})`,
     ];
 
-    const subscription = await this.subscriptionRepo.findOne({
-      where: { firebaseId },
-    });
+    const resolved = this.resolveMonthlyPrice(plan, subscription, billingBusinessType, at);
+    const { amountBeforeVatAgorot, vatRate, vatAmountAgorot, amountIncludingVatAgorot } = resolved;
+    explanation.push(`Price source: ${resolved.source}`);
 
-    const today = this.getTodayDateString(at);
-    let workingAmount = baseAmount;
-
-    if (subscription) {
-      const result = this.applySubscriptionDiscount(baseAmount, subscription, today);
-      workingAmount = result.finalAmountAgorot;
-      if (result.explanation) explanation.push(result.explanation);
-    }
-
-    const unclamped = Math.round(workingAmount);
-    const amountBeforeVatAgorot = Math.max(0, unclamped);
-    const discountAmountAgorot = baseAmount - amountBeforeVatAgorot;
-
-    if (unclamped < 0) {
-      explanation.push('Final amount clamped to 0 agorot (cannot go negative)');
-    }
-
-    const vat = this.calculateBillingAmounts(amountBeforeVatAgorot, at);
+    const discountAmountAgorot = resolved.source === 'CUSTOM' ? 0 : Math.max(0, resolved.baseAmountAgorot - amountBeforeVatAgorot);
     explanation.push(
-      `VAT ${vat.vatRate}%: ${amountBeforeVatAgorot} + ${vat.vatAmountAgorot} = ${vat.amountIncludingVatAgorot} agorot`,
+      `VAT ${vatRate}%: ${amountBeforeVatAgorot} + ${vatAmountAgorot} = ${amountIncludingVatAgorot} agorot`,
     );
 
     return {
+      priceSource: resolved.source,
+      pricingFingerprint: pricingFingerprint(subscription, plan, billingBusinessType, jerusalemDate(at)),
       originalAmountAgorot: baseAmount,
       discountAmountAgorot,
-      finalAmountAgorot: vat.amountIncludingVatAgorot,
-      amountBeforeVatAgorot: vat.amountBeforeVatAgorot,
-      vatRate: vat.vatRate,
-      vatAmountAgorot: vat.vatAmountAgorot,
+      finalAmountAgorot: amountIncludingVatAgorot,
+      amountBeforeVatAgorot,
+      vatRate,
+      vatAmountAgorot,
       currency: plan.currency,
       billingBusinessType,
       explanation,
     };
   }
 
+  resolveMonthlyPrice(plan: SubscriptionPlan, subscription: Partial<Subscription> | null, businessType: BillingBusinessType, at = new Date()) {
+    const today = jerusalemDate(at);
+    const resolved = resolveSubscriptionBase(
+      plan.id, this.resolveEffectivePlanPrice(plan, businessType), subscription, today,
+    );
+    if ('customTotalAgorot' in resolved) {
+      const amounts = this.splitBillingTotal(resolved.customTotalAgorot, at);
+      return { source: resolved.source, baseAmountAgorot: amounts.amountBeforeVatAgorot, ...amounts };
+    }
+    const { source, baseAmountAgorot } = resolved;
+    const net = source === 'CUSTOM' || !subscription ? baseAmountAgorot
+      : this.applySubscriptionDiscount(baseAmountAgorot, subscription as Subscription, today).finalAmountAgorot;
+    return { source, baseAmountAgorot, ...this.calculateBillingAmounts(Math.max(0, Math.round(net)), at) };
+  }
+
   /**
-   * Canonical VAT calculation for all billing flows.
-   * VAT is computed from the base price — never back-calculated from a total —
-   * so base + vatAmount === total always holds without rounding drift.
+   * VAT calculation for prices specified before VAT.
    *
    * VAT rate is resolved from the current calendar year via VAT_RATES.
    */
   calculateBillingAmounts(priceBeforeVatAgorot: number, at: Date = new Date()): BillingAmounts {
-    const year = at.getFullYear();
-    const vatDecimal = VAT_RATES[year] ?? 0.18;
+    const vatDecimal = this.billingVatDecimal(at);
     const vatRate = Math.round(vatDecimal * 100); // e.g. 18
     const vatAmountAgorot = Math.round(priceBeforeVatAgorot * vatDecimal);
     return {
@@ -216,6 +215,21 @@ export class PricingService {
       vatAmountAgorot,
       amountIncludingVatAgorot: priceBeforeVatAgorot + vatAmountAgorot,
     };
+  }
+
+  splitBillingTotal(totalAgorot: number, at: Date = new Date()): BillingAmounts {
+    const vatDecimal = this.billingVatDecimal(at);
+    const net = Math.round(totalAgorot / (1 + vatDecimal));
+    return {
+      amountBeforeVatAgorot: net,
+      vatRate: Math.round(vatDecimal * 100),
+      vatAmountAgorot: totalAgorot - net,
+      amountIncludingVatAgorot: totalAgorot,
+    };
+  }
+
+  private billingVatDecimal(at: Date): number {
+    return VAT_RATES[at.getFullYear()] ?? 0.18;
   }
 
   /**
@@ -244,8 +258,8 @@ export class PricingService {
     }
 
     // TypeORM returns 'YYYY-MM-DD' strings for type:'date' columns — cast defensively.
-    const start = discountStartDate ? String(discountStartDate) : null;
-    const end = discountEndDate ? String(discountEndDate) : null;
+    const start = discountStartDate ? dateOnly(discountStartDate) : null;
+    const end = discountEndDate ? dateOnly(discountEndDate) : null;
 
     const inWindow = (!start || today >= start) && (!end || today <= end);
     if (!inWindow) {
@@ -280,9 +294,6 @@ export class PricingService {
    * with Israel timezone (UTC+3) and the DATE columns in the subscription table.
    */
   private getTodayDateString(now: Date = new Date()): string {
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
+    return jerusalemDate(now);
   }
 }

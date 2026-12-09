@@ -12,7 +12,8 @@
       [buttonText]="'הורד מסמך מקור'"
       [icon]="'pi pi-download'"
       [severity]="'success'"
-      [disabled]="!originalFile"
+      [disabled]="!originalFile || downloadingOriginal()"
+      [isLoading]="downloadingOriginal()"
       (onButtonClicked)="downloadOriginal()">
     </app-p-button>
     
@@ -20,11 +21,19 @@
       [buttonText]="'הורד העתק נאמן למקור'"
       [icon]="'pi pi-download'"
       [severity]="'info'"
-      [disabled]="!copyFile"
+      [disabled]="!copyFile || downloadingCopy()"
+      [isLoading]="downloadingCopy()"
       (onButtonClicked)="downloadCopy()">
     </app-p-button>
   </div>
   
+  @if (downloadingOriginal() || downloadingCopy()) {
+    <p role="status" aria-live="polite">מוריד את הקובץ...</p>
+  }
+  @if (downloadError()) {
+    <p class="download-error" role="alert">{{ downloadError() }}</p>
+  }
+
   <div class="close-button">
     <app-p-button
       [buttonText]="'סגור'"

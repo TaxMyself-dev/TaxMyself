@@ -5,6 +5,50 @@ import { Subscription } from '../entities/subscription.entity';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
 import { BillingEvent } from '../entities/billing-event.entity';
 import { BillingAccessMode, BillingEventType, BillingAttemptStatus, SubscriptionStatus } from '../enums/billing.enums';
+import { User } from 'src/users/user.entity';
+import { SubscriptionPlan } from '../entities/subscription-plan.entity';
+import { BillingObligation } from '../entities/billing-obligation.entity';
+import { PricingService } from './pricing.service';
+import { Documents } from '../../documents/documents.entity';
+import { BillingAttemptObligation } from '../entities/billing-attempt-obligation.entity';
+import { PaymentMethod } from '../entities/payment-method.entity';
+import { PaymentMethodUpdateAttempt } from '../entities/payment-method-update-attempt.entity';
+
+describe('Admin subscription catalog', () => {
+  it('changes eligibility now and schedules paid plan and fixed price together', async () => {
+    const end = new Date('2090-02-01T00:00:00Z');
+    const sub = {
+      id: 42, firebaseId: 'owner', planId: 1, billingCatalog: 'PUBLIC', billingAccessMode: 'STANDARD',
+      status: 'ACTIVE', currentPeriodStart: new Date('2090-01-01T00:00:00Z'), currentPeriodEnd: end,
+      nextBillingDate: end, renewalAttempts: 0,
+    };
+    const plan = { id: 2, slug: 'referral-basic', isPublic: false, currency: 'ILS' };
+    const manager = {
+      findOne: jest.fn(async entity => entity === Subscription ? sub : entity === SubscriptionPlan ? plan : null),
+      find: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+      create: jest.fn((_entity, value) => value),
+      save: jest.fn(),
+    };
+    const db = { transaction: async callback => callback(manager) } as unknown as DataSource;
+    const pricing = { resolveMonthlyPrice: jest.fn().mockReturnValue({ amountBeforeVatAgorot: 1000, amountIncludingVatAgorot: 1180 }) };
+    const service = new AdminBillingService({} as any, {} as any, db, {} as any, {} as any, {} as any, {} as any, pricing as any);
+
+    await expect(service.updateSubscriptionCatalog(42, {
+      catalog: 'REFERRAL', planId: 2, fixedPrice: { amountAgorot: 1180, vatBasis: 'INCLUSIVE' },
+    }, 'admin')).resolves.toEqual({ effectiveAt: end.toISOString() });
+    expect(manager.update).toHaveBeenCalledWith(Subscription, 42, { billingCatalog: 'REFERRAL' });
+    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
+      eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+      metadata: expect.objectContaining({ command: 'SCHEDULE', snapshot: expect.objectContaining({
+        sourcePlanId: 1, targetPlanId: 2,
+        adminChange: { actorFirebaseId: 'admin', fixedPrice: {
+          planId: 2, amountAgorot: 1180, vatBasis: 'INCLUSIVE', startDate: null, endDate: null,
+        } },
+      }) }),
+    }));
+  });
+});
 
 describe('AdminBillingService.updateSubscriptionTrialEnd', () => {
   let service: AdminBillingService;
@@ -222,6 +266,67 @@ describe('AdminBillingService.findAllSubscriptions', () => {
     return builder;
   };
 
+  it('generates physical MySQL column names inside the multiline last-payment subquery', async () => {
+    const source = new DataSource({ type: 'mysql', database: 'metadata_only', entities: [
+      Subscription, SubscriptionPlan, PaymentMethod, Documents, BillingObligation,
+      BillingAttempt, BillingAttemptObligation, PaymentMethodUpdateAttempt, BillingEvent,
+    ] });
+    await (source as any).buildMetadatas(); // No database connection or schema writes.
+    const paymentQuery = source.createQueryBuilder();
+    jest.spyOn(paymentQuery, 'getRawMany').mockResolvedValue([]);
+    const db = { createQueryBuilder: jest.fn()
+      .mockReturnValueOnce(queryBuilder([{ subscriptionId: 42, firebaseId: 'client-42', nextBillingDate: null }]))
+      .mockReturnValueOnce(queryBuilder([{ firebaseId: 'client-42', email: 'test@example.com' }]))
+      .mockReturnValueOnce(queryBuilder([])).mockReturnValueOnce(paymentQuery) };
+    const service = new AdminBillingService({} as any, {} as any, db as any,
+      {} as any, {} as any, {} as any, {} as any, {} as any);
+    jest.spyOn(service as any, 'loadUnresolvedAttemptIndicators').mockResolvedValue(new Map());
+    await service.findAllSubscriptions();
+    const [sql, parameters] = paymentQuery.getQueryAndParameters();
+    expect(sql).not.toContain('e.subscriptionId');
+    expect(sql.replace(/`/g, '')).toContain('previous.subscription_id = e.subscription_id');
+    expect(parameters).toEqual([42, 'PAYMENT_SUCCESS', 'RENEWAL_SUCCESS']);
+  });
+
+  it.each([
+    ['scheduled fixed price', 'SCHEDULE', false, false, 10000, 11800],
+    ['canceled change', 'CANCEL', false, false, 2100, 2478],
+    ['stale schedule', 'SCHEDULE', true, false, 2100, 2478],
+    ['frozen unpaid period', 'SCHEDULE', false, true, 3000, 3510],
+  ])('shows historical payment and %s in the next charge', async (_label, command, stale, debt, net, gross) => {
+    const start = new Date('2026-12-01T00:00:00Z');
+    const end = new Date('2027-01-01T00:00:00Z');
+    const row = { subscriptionId: 42, firebaseId: 'client-42', planId: 1,
+      status: SubscriptionStatus.ACTIVE, billingAccessMode: BillingAccessMode.STANDARD,
+      currentPeriodStart: start, currentPeriodEnd: end, nextBillingDate: end, planPriceAgorot: 2100 };
+    const events = [{ subscriptionId: 42, metadata: { policy: 'PRORATED_V1', command, snapshot: {
+      sourcePlanId: stale ? 3 : 1, targetPlanId: 2, sourcePeriodStart: start.toISOString(), sourcePeriodEnd: end.toISOString(),
+      adminChange: { fixedPrice: { planId: 2, amountAgorot: 11800, vatBasis: 'INCLUSIVE' } },
+    } } }];
+    const manager = { find: jest.fn(async entity => {
+      if (entity === BillingEvent) return events;
+      if (entity === BillingObligation) return debt ? [{ subscriptionId: 42, kind: 'RECURRING_PERIOD',
+        amountBeforeVatAgorot: 3000, vatAmountAgorot: 510, amountAgorot: 3510 }] : [];
+      return [{ id: 1, priceMonthlyAgorot: 2100 }, { id: 2, priceMonthlyAgorot: 3500 }];
+    }) };
+    const paidAt = new Date('2026-12-01T09:00:00Z');
+    const paymentQuery = queryBuilder([{ subscriptionId: 42, paidAt, net: '2000', gross: '2340' }]);
+    const db = { manager, createQueryBuilder: jest.fn()
+      .mockReturnValueOnce(queryBuilder([row]))
+      .mockReturnValueOnce(queryBuilder([{ firebaseId: 'client-42', email: 'client@example.com' }]))
+      .mockReturnValueOnce(queryBuilder([])).mockReturnValueOnce(paymentQuery) };
+    const pricing = new PricingService(null, null, null);
+    const service = new AdminBillingService({} as any, {} as any, db as any,
+      {} as any, {} as any, {} as any, {} as any, pricing);
+    jest.spyOn(service as any, 'loadUnresolvedAttemptIndicators').mockResolvedValue(new Map());
+    const [result] = await service.findAllSubscriptions();
+    expect(result).toMatchObject({ lastBillingDate: paidAt, lastBillingAmountAgorot: 2000,
+      lastBillingAmountIncludingVatAgorot: 2340, nextBillingAmountAgorot: net,
+      nextBillingAmountIncludingVatAgorot: gross });
+    expect(paymentQuery.where.mock.calls[0][1].successTypes).toEqual(['PAYMENT_SUCCESS', 'RENEWAL_SUCCESS']);
+    expect(manager.find).toHaveBeenCalledTimes(3);
+  });
+
   it('includes open-banking and latest-login user details in subscription rows', async () => {
     const lastLoginAt = new Date('2026-09-21T17:45:00.000Z');
     const subscriptionQuery = queryBuilder([{
@@ -248,7 +353,8 @@ describe('AdminBillingService.findAllSubscriptions', () => {
       createQueryBuilder: jest.fn()
         .mockReturnValueOnce(subscriptionQuery)
         .mockReturnValueOnce(userQuery)
-        .mockReturnValueOnce(businessQuery),
+        .mockReturnValueOnce(businessQuery)
+        .mockReturnValue(queryBuilder([])),
     } as unknown as DataSource;
     const service = new AdminBillingService(
       {} as any,
@@ -269,7 +375,7 @@ describe('AdminBillingService.findAllSubscriptions', () => {
     expect(userQuery.addSelect).toHaveBeenCalledWith('u.lastLoginAt', 'lastLoginAt');
   });
 
-  it('excludes registered demo-profile users from the subscription list', async () => {
+  it('includes demo subscriptions only when the admin explicitly requests them', async () => {
     const subscriptionQuery = queryBuilder([
       {
         subscriptionId: 41,
@@ -291,6 +397,26 @@ describe('AdminBillingService.findAllSubscriptions', () => {
         createdAt: new Date('2026-09-02T00:00:00.000Z'),
         cardLast4: null,
       },
+      {
+        subscriptionId: 43,
+        firebaseId: 'billing-qa-client',
+        status: SubscriptionStatus.ACTIVE,
+        billingAccessMode: BillingAccessMode.STANDARD,
+        planId: null,
+        nextBillingDate: null,
+        createdAt: new Date('2026-09-03T00:00:00.000Z'),
+        cardLast4: '1234',
+      },
+      {
+        subscriptionId: 44,
+        firebaseId: 'orphan-client',
+        status: SubscriptionStatus.TRIAL_EXPIRED,
+        billingAccessMode: BillingAccessMode.STANDARD,
+        planId: null,
+        nextBillingDate: null,
+        createdAt: new Date('2026-09-04T00:00:00.000Z'),
+        cardLast4: null,
+      },
     ]);
     const userQuery = queryBuilder([
       {
@@ -299,7 +425,11 @@ describe('AdminBillingService.findAllSubscriptions', () => {
       },
       {
         firebaseId: 'demo-client', userId: 8, fName: 'Demo', lName: 'User',
-        email: 'demo+single-licensed@taxmyself.local', hasOpenBanking: 0, lastLoginAt: null,
+        email: 'demo+shaam-allocation@keepintax.local', hasOpenBanking: 0, lastLoginAt: null,
+      },
+      {
+        firebaseId: 'billing-qa-client', userId: 9, fName: 'Billing', lName: 'QA',
+        email: 'demo+billing-qa@taxmyself.local', hasOpenBanking: 0, lastLoginAt: null,
       },
     ]);
     const businessQuery = queryBuilder([]);
@@ -307,15 +437,27 @@ describe('AdminBillingService.findAllSubscriptions', () => {
       createQueryBuilder: jest.fn()
         .mockReturnValueOnce(subscriptionQuery)
         .mockReturnValueOnce(userQuery)
-        .mockReturnValueOnce(businessQuery),
+        .mockReturnValueOnce(businessQuery)
+        .mockReturnValue(queryBuilder([])),
     } as unknown as DataSource;
     const service = new AdminBillingService(
       {} as any, {} as any, dataSource, {} as any, {} as any, {} as any, {} as any, {} as any,
     );
 
-    const result = await service.findAllSubscriptions();
+    const result = await service.findAllSubscriptions(true);
 
-    expect(result.map(subscription => subscription.firebaseId)).toEqual(['real-client']);
+    expect(result.map(subscription => subscription.firebaseId)).toEqual([
+      'real-client',
+      'demo-client',
+      'billing-qa-client',
+    ]);
+    expect(result.find(subscription => subscription.firebaseId === 'demo-client')).toEqual(
+      expect.objectContaining({ isDemo: true, manualBillingActionsAllowed: false }),
+    );
+    expect(result.find(subscription => subscription.firebaseId === 'billing-qa-client')).toEqual(
+      expect.objectContaining({ isDemo: true, manualBillingActionsAllowed: true }),
+    );
+    expect(result.some(subscription => subscription.firebaseId === 'orphan-client')).toBe(false);
   });
 });
 
@@ -356,6 +498,15 @@ describe('AdminBillingService unresolved billing attempts (read-only)', () => {
     const { dataSource, createQueryBuilder } = makeDataSource(
       new Map<unknown, any[]>([
         [Subscription, [subscriptionRow(1), subscriptionRow(2), subscriptionRow(3)]],
+        [User, [1, 2, 3].map(id => ({
+          firebaseId: `client-${id}`,
+          userId: id,
+          fName: 'Client',
+          lName: String(id),
+          email: `client-${id}@example.com`,
+          hasOpenBanking: 0,
+          lastLoginAt: null,
+        }))],
         [BillingAttempt, [
           { subscriptionId: '1', unresolvedCount: '2', manualReviewCount: '1' },
           { subscriptionId: '2', unresolvedCount: '1', manualReviewCount: '0' },
@@ -371,7 +522,7 @@ describe('AdminBillingService unresolved billing attempts (read-only)', () => {
       [3, 0, null],
     ]);
     // subscriptions, users, businesses, ONE grouped indicator query — no per-row lookups.
-    expect(createQueryBuilder).toHaveBeenCalledTimes(4);
+    expect(createQueryBuilder).toHaveBeenCalledTimes(5);
   });
 
   it('returns only sanitized unresolved attempts for the selected subscription', async () => {
@@ -397,12 +548,13 @@ describe('AdminBillingService unresolved billing attempts (read-only)', () => {
     const attemptsQuery = builders.find(b => b.entity === BillingAttempt) as (typeof builders)[number];
     expect(attemptsQuery.wheres[0]).toEqual(["a.operation = 'CHARGE' AND o.subscriptionId = :subscriptionId", { subscriptionId: 42 }]);
     expect(attemptsQuery.wheres).toHaveLength(1); // history includes resolved attempts, scoped to this subscription
-    expect(attemptsQuery.selects.join(' ')).not.toMatch(/token|response|leaseOwner|ExternalUniq|cardNumber/i);
+    expect(attemptsQuery.selects.join(' ')).not.toMatch(/token|leaseOwner|ExternalUniq|cardNumber|rawResponse/i);
     expect(result.map(a => a.attemptId)).toEqual([11, 9]);
     expect(result[0]).toEqual({
       attemptId: 11, stateVersion: 0, status: 'MANUAL_REVIEW', chargeMode: 'TOKEN_TRANSACTION', amountAgorot: 11700, currency: 'ILS',
       createdAt: new Date('2026-09-01T00:00:00.000Z'), capturedAt: null, unknownSince: null,
       reconciliationAttempts: 5, lastReconciledAt: null, nextActionAt: null,
+      providerResponseCode: 500, providerDescription: null,
       failureCategory: 'RECONCILIATION_EXHAUSTED', requiredAction: 'INTERNAL_REVIEW',
       cardcomTransactionId: 'TX-11', cardcomLowProfileId: null, cardTokenRecovered: true,
     });

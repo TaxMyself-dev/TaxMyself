@@ -18,7 +18,7 @@ Integrates with the Israel Tax Authority's SHAAM OpenAPI — OAuth2 authorizatio
 - `entities/uniform-file-submission.entity.ts` — pair-level uniform-file artifact/status metadata; never stores file bytes or capability URLs.
 - `services/shaam-oauth.service.ts` — `ShaamOauthService`: builds the authorize URL, exchanges an auth code for tokens, refreshes tokens. Requires `SHAAM_CLIENT_ID`/`SHAAM_CLIENT_SECRET`/`SHAAM_REDIRECT_URI` env vars (throws at construction if missing).
 - `services/shaam-invoices.service.ts` — low-level SHAAM HTTP client for Approval and the official `Invoice-Information/confirmationNumber` recovery endpoint.
-- `services/shaam-document-allocation.service.ts` — persisted-invoice orchestration: loads the final invoice identity, builds fiscal fields server-side, persists the returned allocation number, and only then invokes document finalization.
+- `services/shaam-allocation-orchestrator.service.ts` — persisted-invoice orchestration and restart-safe allocation-attempt state machine.
 - `shaam.constants.ts` — sandbox allocation URLs and fail-closed, explicitly enabled production configuration.
 - `uniform-file/` — isolated, disabled-by-default Daily Token OAuth plus the
   upload-links, Google resumable-upload and file-status client. It has exact
@@ -33,7 +33,18 @@ Integrates with the Israel Tax Authority's SHAAM OpenAPI — OAuth2 authorizatio
 - `dto/shaam-*.dto.ts` — OAuth token response, approval request/response shapes.
 
 ## Main flows
-- `POST /shaam/oauth/authorize` → `GET /shaam/oauth/callback` — authenticated initiation creates a hashed database state bound to actor/business/product; callback consumes it once and saves encrypted tokens.
+- `POST /shaam/oauth/authorize` → `GET /shaam/oauth/callback` — authenticated owner-only initiation creates a hashed database state bound to actor/business/product; callback consumes it once, revalidates that the initiating actor still owns the business, and saves encrypted tokens.
+- Daily Token callbacks with an OAuth error or missing code return to the
+  existing frontend error screen only after state consumption and owner
+  revalidation. No token exchange/save occurs. Only allowlisted error codes
+  and static messages are forwarded; never forward provider descriptions,
+  arbitrary query values, state or codes. A new attempt must start from the
+  application because the previous state has already been consumed. This
+  diagnostic handling is scoped to UNIFORM_FILE; allocation behavior is unchanged.
+- Every route that can contact SHAAM is owner-only. Delegated-accountant and
+  administrator-impersonation contexts may read safe local submission metadata,
+  but cannot authorize, refresh/check a connection, submit an allocation or
+  Uniform File, or poll SHAAM. This is enforced in the backend, not only by UI.
 - `GET /shaam/connection-status` — resolves/refreshes the server-held invoice
   allocation access token when necessary, then returns only safe connection
   metadata. An expired access token alone must not trigger browser reauthorization.
@@ -63,8 +74,7 @@ Integrates with the Israel Tax Authority's SHAAM OpenAPI — OAuth2 authorizatio
   for a fresh authorization containing all scopes. Uniform File is excluded:
   its two scopes belong to the separate Daily Token flow and must never be
   chained into the long-time-token authorization.
-- `POST /shaam/invoices/allocation?businessNumber=...` — accepts only `docNumber` + `docType`, resolves the server-held token, attempts official recovery first, and only when that succeeds without an existing number submits Approval before finalizing the persisted invoice. An ambiguous recovery error blocks Approval.
-- `POST /shaam/invoices/allocation/recover?businessNumber=...` — retrieves a lost allocation response from the official recovery API using the persisted invoice fields; it never submits a replacement approval request.
+- `POST /shaam/invoices/allocation?businessNumber=...` — accepts only `docNumber` + `docType`, resolves the server-held token, runs the persisted allocation-attempt state machine and finalizes only after a conclusive provider result. An ambiguous outcome is never replayed automatically.
 - `POST /shaam/uniform-file/submissions?businessNumber=...` generates and
   submits one business/period pair; `GET /shaam/uniform-file/submissions/:id`
   returns its safe local state and `POST .../:id/poll` explicitly reconciles
@@ -75,6 +85,20 @@ Uniform-file submission treats `Uploaded` only as processing. The pair becomes
 `APPROVED` only when both INI and BKM are `Approved`; either rejection rejects
 the pair. Two conclusive not-found results permit an explicit new submission,
 while partial/not-authorized/ambiguous results remain reconciliation states.
+The official upload-link output order is authoritative: first INI, second BKM;
+tsandbox uses opaque file names. The live tsandbox fixture may return an empty
+reservation `uniqueId` and `Mocked Status`; only tsandbox accepts those values,
+mapping the latter to non-terminal `Uploaded`. Production remains strict. A
+nine-digit `SHAAM_UNIFORM_FILE_SANDBOX_CASE_NUMBER` may replace only the
+external reservation case number for the official fixture; it is forbidden in
+production and never changes local business ownership.
+
+Uniform-file API 401/406 responses invalidate only the matching
+business/product/environment connection, clear its encrypted token material
+and require fresh authorization. Invoice-allocation 406 remains a business
+request rejection and does not invalidate its connection. Invalid reservation
+envelopes and unknown statuses emit bounded structural diagnostics without
+tokens, URLs, remote IDs, taxpayer identifiers or provider bodies.
 
 Production and tsandbox recovery use
 `invoice-information/v2/confirmationNumber` and send the persisted lookup in
@@ -127,20 +151,33 @@ them. Every new SHAAM product must use `ShaamConnection` and durable state.
 The uniform-file API must not reuse the current `/longtimetoken/` flow or
 literal `scope`: the active sandbox portal specifies a 12-hour Daily Token and
 separate `UniStructFileUploadLinks_scope` and `FilesStatus_scope` scopes. Send
-the complete Daily Token scope value comma-delimited in both authorization and
-code exchange. It may reuse only hardened server-side HTTP, encryption and
-environment primitives. Uniform-file production remains disabled until
-verified portal configuration is provided; see KT-061 through KT-063.
+the complete Daily Token scope value space-delimited in both environments for
+authorization and code exchange. Elazar accepted the successful sandbox flow
+on 2026-11-25 and approved local production preparation on 2026-11-26 after
+supplying the production specifications and registered callback. This supersedes
+the earlier temporary production-comma boundary and older comma instructions
+in KT-061 and the integration lessons; see KT-090. Production authorization and
+status parsing remain unverified live. Invoice Long Time Token serialization
+and its `SHAAM_SCOPES` variable are unchanged; never add Daily Token scopes there.
+Uniform File may reuse only hardened server-side HTTP, encryption and environment
+primitives. Production stays disabled pending the remaining activation gates.
 
 The Uniform File boundary is enabled only with
-`SHAAM_UNIFORM_FILE_ENABLED=true` and has its own
-`SHAAM_UNIFORM_FILE_ENV`, `SHAAM_UNIFORM_FILE_CLIENT_ID`,
-`SHAAM_UNIFORM_FILE_CLIENT_SECRET`, `SHAAM_UNIFORM_FILE_REDIRECT_URI` and
-`SHAAM_UNIFORM_FILE_STATE_SECRET` variables. Do not fall back to the invoice
-OAuth variables even when the portal currently shows one application
-subscribed to both product APIs. The state secret must contain at least 32
-bytes. Production configuration always fails closed until its endpoints are
-separately verified and implemented.
+`SHAAM_UNIFORM_FILE_ENABLED=true`. It has product-specific environment,
+credential, callback and endpoint overrides; when those overrides are absent,
+the same registered application may reuse `SHAAM_CLIENT_ID`,
+`SHAAM_CLIENT_SECRET` and `SHAAM_REDIRECT_URI`. Tokens remain separated by
+product. OAuth state is random, hashed, durable and single-use in
+`shaam_oauth_state`; there is no extra state secret. Production requires exact
+verified authorize/token/upload/status URLs plus the separate
+`SHAAM_UNIFORM_FILE_PRODUCTION_ENABLED=true` kill switch and never inherits
+tsandbox defaults.
+The supplied production specifications advertise `openapi.taxes.gov.il` for
+both API endpoints and Daily Token authorize/token. Use those explicit URLs
+from KT-090; its preparation block deliberately leaves both switches false.
+The status OpenAPI has no response schema, so production response compatibility
+must be checked during the approved canary. No extra scope or state-secret
+environment variable is needed for Uniform File.
 
 Invoice-allocation production configuration also requires
 `SHAAM_INVOICE_CONFIRMATION_URL` and `SHAAM_INVOICE_DETAILS_URL`. Each

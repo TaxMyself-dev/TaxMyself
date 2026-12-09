@@ -1,0 +1,668 @@
+import { ButtonComponent } from '../../components/button/button.component';
+import { AgentVoice } from './agent-voice';
+import { Subscription } from 'rxjs';
+
+import { MyAgentService } from '../../components/my-agent/my-agent.service';
+import { devAgentDocumentDraft, devAgentApprovalView } from './dev-agent-chat-parts';
+import { CommonModule } from '@angular/common';
+import { classificationCard, classificationApprovalDecision, ClassificationCard } from './classification-card';
+import { Component, ElementRef, OnDestroy, OnInit, ViewChild, Input, Output, EventEmitter, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AngularFireAuth } from '@angular/fire/compat/auth';
+import type { Chat } from '@ai-sdk/angular';
+import type { UIMessage } from 'ai';
+import { firstValueFrom } from 'rxjs';
+import { take } from 'rxjs/operators';
+import { ClientPanelService } from 'src/app/services/clients-panel.service';
+import { environment } from 'src/environments/environment';
+import {
+  callDevAgentFunction,
+  createDevAgentChat,
+  DevAgentChatContext,
+  devAgentFollowUps,
+  devAgentHeaders,
+  devAgentQuestionView,
+  DevAgentQuestionOption,
+  DevAgentQuestionView,
+  DevAgentRequestAuth,
+  devAgentSavedMemory,
+  DevAgentSavedMemory,
+  fetchDevAgentFollowUps,
+  fixedContextAuth,
+  readDevAgentConversation,
+  withDevAgentFollowUps,
+} from './dev-agent-chat';
+import { devAgentApiOverride } from './dev-agent.route';
+
+type MessagePart = UIMessage['parts'][number];
+
+// A tool part as the stream builds it (type `tool-<name>`), read loosely: the
+// page shows every tool, whatever its input and output.
+interface ToolPartView {
+  name: string;
+  state: string;
+  input: unknown;
+  output: unknown;
+  errorText: string | null;
+  approvalId: string | null;
+}
+
+// A stored conversation the user can reopen (listAgentChatConversations).
+interface DevAgentConversationRow {
+  id: string;
+  name: string | null;
+  createdAt: string;
+}
+
+const uuidPattern = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
+
+// Only a local backend may stand in for the app's (devAgentApiOverride).
+const devAgentApiUrl = (override: string | null) => devAgentApiOverride(override) ?? environment.apiUrl;
+
+const examplePrompts = [
+  'כמה הוצאתי על דלק השנה?',
+  'כמה אני מוציא על פלאפון?',
+  'על מה הוצאתי הכי הרבה השנה?',
+  'תראה לי את ההוצאות של החודש האחרון לפי ספק',
+];
+
+/**
+ * The shared AI chat screen (backend/agent) against the real
+ * backend: a chat that streams the agent's answers and shows everything it
+ * does — each tool call with its input and output, approval cards to approve
+ * or deny, askUserQuestion's buttons (answered by the page, Phase 3.1),
+ * follow-ups as they are written and after a reload, a "saved" notice with
+ * undo for a remembered fact, reasoning summaries and the stream's data
+ * parts. The conversation is in the URL (?chat=), so a reload reopens it
+ * and follows an answer still running. The AI module opens /agent/chat;
+ * the additional /dev/agent diagnostic route exists only when enabled by
+ * environment.agentDevPage (app-routing.module.ts).
+ */
+@Component({
+  selector: 'app-dev-agent',
+  standalone: true,
+  imports: [CommonModule, FormsModule, ButtonComponent],
+  templateUrl: './dev-agent.page.html',
+  styleUrls: ['./dev-agent.page.scss'],
+})
+export class DevAgentPage implements OnInit, OnDestroy {
+  @Input() onboardingBusiness: string | null = null;
+  @Input() onboardingOpening = '';
+  @Output() turnCompleted = new EventEmitter<{isError: boolean; isAbort: boolean; isDisconnect: boolean; text: string}>();
+
+  private readonly afAuth = inject(AngularFireAuth);
+  private readonly clientPanelService = inject(ClientPanelService);
+
+  private readonly router = inject(Router);
+  private readonly automation = inject(MyAgentService);
+  private readonly query = inject(ActivatedRoute).snapshot.queryParamMap;
+
+  @ViewChild('scroller') private scroller?: ElementRef<HTMLElement>;
+
+  readonly examplePrompts = examplePrompts;
+  // The backend the agent runs in: the app's, or another local one given as
+  // ?api=http://localhost:3011/ (several worktrees' backends run side by side).
+  // Read from the route, so it holds after an in-app navigation too.
+  readonly apiUrl = devAgentApiUrl(this.query.get('api'));
+  readonly diagnosticView = this.router.url?.startsWith('/dev/agent') === true;
+
+  loading = signal<'session' | 'history' | null>('session');
+  private loadGeneration = 0;
+
+  // Dev-only, credential-free timings distinguish server waits from rendering.
+  private recordStartup(stage: string, started: number) {
+    console.info('[dev-agent startup]', stage, Math.round(performance.now() - started), 'ms');
+  }
+
+  chat = signal<Chat<UIMessage> | null>(null);
+  // The context the chat belongs to (agent user, client), read once per
+  // session: a chat never moves to another client. The business is the
+  // agent's to resolve from the conversation (never the app's active one).
+  context = signal<DevAgentChatContext | null>(null);
+  setupError = signal<string | null>(null);
+  locale = signal<'he' | 'en'>('he');
+  // The user's stored conversations, to reopen one.
+  conversations = signal<DevAgentConversationRow[]>([]);
+  // Memories whose "saved" notice was undone on this page.
+  undoneMemories = signal<ReadonlySet<string>>(new Set());
+  // Question calls pressed on this page, until the answer goes on.
+  private pendingAnswers = new Set<string>();
+  // The answer streaming now asked for follow-ups (data-followUpsPending).
+  private followUpsPending = false;
+  draft = '';
+  readonly voice = new AgentVoice();
+  private voiceContextSubscription?: Subscription;
+  private voiceAuthSubscription?: Subscription;
+
+
+  private readonly auth: DevAgentRequestAuth = {
+    token: async () => await firstValueFrom(this.afAuth.idToken.pipe(take(1))),
+    clientId: () => this.clientPanelService.getSelectedClientId(),
+  };
+
+  agentUserId() {
+    return this.context()?.agentUserId ?? null;
+  }
+
+  get clientId() {
+    return this.context()?.clientId ?? null;
+  }
+
+  // Whether the app switched client since the chat's context was read: the
+  // chat is then locked, and a new one starts for the new client
+  // (startSession), so nothing from the previous client is used under the
+  // new one. Switching business within the same client keeps the chat.
+  get contextChanged() {
+    const context = this.context();
+
+    return context !== null && context.clientId !== this.auth.clientId();
+  }
+
+  async ngOnInit() {
+    this.voiceContextSubscription = this.clientPanelService.selectedClientId$.subscribe(() => this.voice.cancel());
+    this.voiceAuthSubscription = this.afAuth.authState.subscribe(() => this.voice.cancel());
+    await this.startSession();
+    if (this.onboardingBusiness) return;
+    const id=this.query.get('classificationNotice');
+    if(id && uuidPattern.test(id) && this.automation.context()) {
+      try {
+        const notice=await this.automation.notice(id);
+        if(this.automation.context() && this.chat())this.draft=`בדוק מחדש את התנועה של ${notice.display.merchant} מתאריך ${notice.display.date} בסך ${notice.display.amount} ${notice.display.currency}, בעסק ${notice.business_number}. מזהה ההתראה: ${notice.id}. הסוכן שאל: ${notice.question || notice.reason}. הצג כרטיס אישור עדכני לפני סיווג; אל תבצע שינוי בלי אישור בכרטיס.`;
+      } catch {this.setupError.set('לא ניתן לפתוח את הודעת הסוכן. אפשר לחזור להגדרות ולנסות שוב.');}
+    }
+  }
+
+  // Reads the agent's user for the app's current client, and starts a chat
+  // for it.
+  async startSession() {
+    this.voice?.cancel();
+    const started = performance.now();
+    const generation = ++this.loadGeneration;
+    this.loading.set('session');
+    void this.chat()?.stop();
+    this.chat.set(null);
+    this.context.set(null);
+    this.conversations.set([]);
+    this.setupError.set(null);
+
+    const live = { clientId: this.auth.clientId() };
+
+    try {
+      const response = await fetch(`${this.apiUrl}api/agent/fn/readAgentSession`, {
+        headers: await devAgentHeaders(fixedContextAuth(this.auth, live)),
+      });
+      const body = await response.json();
+
+      if (!response.ok || typeof body?.userId !== 'string') {
+        throw new Error(`${response.status}: ${JSON.stringify(body)}`);
+      }
+
+      if (generation !== this.loadGeneration) return;
+      if (live.clientId !== this.auth.clientId()) {
+        void this.startSession();
+        return;
+      }
+      this.recordStartup('session', started);
+      this.context.set({ agentUserId: body.userId, ...live });
+      if (!this.onboardingBusiness) void this.refreshConversations();
+      const stored = this.onboardingBusiness
+        ? localStorage.getItem(this.onboardingStorageKey(body.userId))
+        : this.query.get('chat');
+
+      if (stored && uuidPattern.test(stored)) {
+        await this.openChat(stored);
+      } else {
+        this.newChat();
+      }
+    } catch (error) {
+      if (generation !== this.loadGeneration) return;
+      if (live.clientId !== this.auth.clientId()) {
+        void this.startSession();
+        return;
+      }
+      this.loading.set(null);
+      this.setupError.set(
+        `The agent did not answer readAgentSession (${error instanceof Error ? error.message : String(error)}). ` +
+          'Is the backend running with the agent built (npm run build in backend/agent) and its tables applied?',
+      );
+    }
+  }
+
+  ngOnDestroy() {
+    this.voiceContextSubscription?.unsubscribe();
+    this.voiceAuthSubscription?.unsubscribe();
+    this.voice?.cancel();
+    ++this.loadGeneration;
+    void this.chat()?.stop();
+  }
+
+  // Return to the AI module, retaining an explicitly selected local backend.
+  backToAi() {
+    const api = devAgentApiOverride(this.query.get('api'));
+    void this.router.navigate(['/ai'], { queryParams: api ? { api } : {} });
+  }
+
+  newChat() {
+    this.voice?.cancel();
+    const context = this.context();
+
+    if (!context) {
+      return;
+    }
+
+    if (this.contextChanged) {
+      void this.startSession();
+      return;
+    }
+
+    ++this.loadGeneration;
+    void this.chat()?.stop();
+    this.startChat(context, crypto.randomUUID(), []);
+  }
+
+  // Reopens a stored conversation from its messages, and follows its answer
+  // when one is still running (GET chats/:id/stream; 204 when none is).
+  async openChat(conversationId: string) {
+    this.voice?.cancel();
+    const context = this.context();
+
+    if (!context) {
+      return;
+    }
+
+    const generation = ++this.loadGeneration;
+    const started = performance.now();
+    void this.chat()?.stop();
+    this.chat.set(null);
+    this.loading.set('history');
+    this.setupError.set(null);
+
+    try {
+      const messages = await readDevAgentConversation(
+        this.apiUrl,
+        fixedContextAuth(this.auth, context),
+        context.agentUserId,
+        conversationId,
+      );
+      if (generation !== this.loadGeneration || this.context() !== context) return;
+      if (this.contextChanged) {
+        this.loading.set(null);
+        return;
+      }
+      const markers = messages.flatMap(message => message.parts.flatMap(part => {
+        const record = part as unknown as {type:string;data?:{businessNumber?:unknown}};
+        return record.type === 'data-onboardingContext' && typeof record.data?.businessNumber === 'string' ? [record.data.businessNumber] : [];
+      }));
+      const bound = markers[0];
+      if (markers.some(business => business !== bound)) throw new Error('Conflicting stored interface');
+      if (!this.onboardingBusiness && bound) {
+        localStorage.setItem(this.onboardingStorageKey(context.agentUserId, bound), conversationId);
+        this.loading.set(null);
+        void this.router.navigate(['/agent/onboarding'], {queryParams: {businessNumber:bound}});
+        return;
+      }
+      if (this.onboardingBusiness && messages.length && bound !== this.onboardingBusiness) throw new Error('Wrong stored interface');
+      this.recordStartup('history', started);
+      const chat = this.startChat(context, conversationId, messages);
+      void chat.resumeStream();
+    } catch (error) {
+      if (generation !== this.loadGeneration || this.context() !== context) return;
+      if (this.contextChanged) {
+        this.loading.set(null);
+        return;
+      }
+      this.setupError.set(
+        `The conversation could not be opened (${error instanceof Error ? error.message : String(error)}). A new chat was started.`,
+      );
+      this.newChat();
+    }
+  }
+
+  async refreshConversations() {
+    const context = this.context();
+
+    if (!context) {
+      return;
+    }
+
+    try {
+      const rows = await callDevAgentFunction(
+        this.apiUrl,
+        fixedContextAuth(this.auth, context),
+        'listAgentChatConversations',
+        { userId: context.agentUserId },
+      );
+      if (this.context() !== context || this.contextChanged) return;
+      this.conversations.set(Array.isArray(rows) ? (rows as DevAgentConversationRow[]).slice(0, 15) : []);
+    } catch {
+      if (this.context() !== context || this.contextChanged) return;
+      this.conversations.set([]);
+    }
+  }
+
+  private startChat(context: DevAgentChatContext, conversationId: string, messages: UIMessage[]) {
+    this.pendingAnswers = new Set();
+    this.followUpsPending = false;
+
+    const auth = fixedContextAuth(this.auth, context);
+    const generation = this.loadGeneration;
+    const chat = createDevAgentChat({
+      apiUrl: this.apiUrl,
+      conversationId,
+      agentUserId: context.agentUserId,
+      locale: this.locale(),
+      auth,
+      messages,
+      ...(this.onboardingBusiness && {onboarding: {businessNumber: this.onboardingBusiness}}),
+      pendingAnswers: this.pendingAnswers,
+      onData: (part) => {
+        if (part.type === 'data-followUpsPending') {
+          this.followUpsPending = true;
+        }
+      },
+      onFinish: (outcome) => {
+        if (generation !== this.loadGeneration || this.chat() !== chat || this.context() !== context || this.contextChanged) return;
+        this.turnCompleted.emit({...outcome, text: this.latestAssistantText(chat)});
+        this.scrollDown();
+        void this.loadFollowUps(chat, auth);
+        if (!this.onboardingBusiness) void this.refreshConversations();
+      },
+      onError: () => {
+        if (this.chat() === chat) this.turnCompleted.emit({isError: true, isAbort: false, isDisconnect: false, text: ''});
+        this.scrollDown();
+      },
+    });
+
+    this.chat.set(chat);
+    this.loading.set(null);
+    // The conversation in the URL, so a reload reopens it.
+    if (this.onboardingBusiness) {
+      localStorage.setItem(this.onboardingStorageKey(context.agentUserId), conversationId);
+    } else {
+      void this.router.navigate([], {
+        queryParams: { chat: conversationId },
+        queryParamsHandling: 'merge',
+        replaceUrl: true,
+      });
+    }
+    this.scrollDown();
+
+    return chat;
+  }
+
+  private onboardingStorageKey(userId: string, business = this.onboardingBusiness) {
+    return 'keepintax:onboarding:' + userId + ':' + business;
+  }
+  latestAssistantText(chat = this.chat()): string {
+    const message = chat?.messages.filter(message => message.role === 'assistant').at(-1);
+    return message?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') ?? '';
+  }
+  waitingForResponse(chat: Chat<UIMessage>) {
+    if (!this.isBusy(chat)) return false;
+    const last = chat.messages.at(-1);
+    return last?.role !== 'assistant' || !last.parts.some(part => part.type === 'text' && part.text.trim());
+  }
+
+  // The follow-ups an answer gets are written after it ends: fetched when
+  // the stream said so (data-followUpsPending), and added to the answer as
+  // the server stores them.
+  private async loadFollowUps(chat: Chat<UIMessage>, auth: DevAgentRequestAuth) {
+    if (!this.followUpsPending) {
+      return;
+    }
+    this.followUpsPending = false;
+
+    const answer = chat.messages.at(-1);
+
+    if (answer?.role !== 'assistant') {
+      return;
+    }
+
+    const questions = await fetchDevAgentFollowUps(this.apiUrl, auth, chat.id, answer.id);
+
+    if (this.chat() === chat) {
+      chat.messages = withDevAgentFollowUps(chat.messages, answer.id, questions);
+      this.scrollDown();
+    }
+  }
+
+  setLocale(locale: 'he' | 'en') {
+    this.locale.set(locale);
+    this.newChat();
+  }
+
+  async send(text = this.draft) {
+    const chat = this.chat();
+    const message = text.trim();
+
+    if (!chat || !message || this.isBusy(chat) || this.contextChanged) {
+      return;
+    }
+
+    this.voice?.cancel();
+    this.draft = '';
+    try {
+      await chat.sendMessage({text: message});
+      if (this.chat() === chat && chat.status === 'error' && !this.draft.trim()) this.draft = message;
+    } catch {
+      if (this.chat() === chat && !this.draft.trim()) this.draft = message;
+      this.setupError.set('לא הצלחנו לשלוח את ההודעה. אפשר לנסות שוב.');
+    }
+    this.scrollDown();
+  }
+
+  async startVoice() {
+    const chat = this.chat();
+    const context = this.context();
+    if (!chat || !context || this.isBusy(chat) || this.contextChanged || this.loading()) return;
+    await this.voice.start({
+      locale: this.locale(),
+      current: () => this.chat() === chat && this.context() === context && !this.contextChanged && !this.isBusy(chat),
+      key: async () => {
+        const key = await callDevAgentFunction(this.apiUrl, fixedContextAuth(this.auth, context),
+          'createAgentChatDictationKey', { userId: context.agentUserId }, 'POST');
+        if (typeof key !== 'string' || !key) throw new Error('Voice unavailable');
+        return key;
+      },
+      send: text => {
+        // Voice does not consume or overwrite an unrelated typed draft.
+        void chat.sendMessage({ text });
+        this.scrollDown();
+      },
+    });
+  }
+
+  // A pressed follow-up: its text, sent as a press (the server checks it
+  // against the stored follow-ups and records the origin; it writes nothing).
+  sendFollowUp(question: string) {
+    const chat = this.chat();
+
+    if (!chat || this.isBusy(chat) || this.contextChanged) {
+      return;
+    }
+
+    this.voice?.cancel();
+    void chat.sendMessage({ text: question }, { body: { origin: 'follow-up' } });
+    this.scrollDown();
+  }
+
+  // A pressed button of an open question: the page answers the call with the
+  // option's value, and the answer continues (the server accepts only the
+  // question's own values, once).
+  answerQuestion(view: DevAgentQuestionView, option: DevAgentQuestionOption) {
+    const chat = this.chat();
+
+    if (!chat || view.status !== 'open' || this.isBusy(chat) || this.contextChanged) {
+      return;
+    }
+
+    this.voice?.cancel();
+    this.pendingAnswers.add(view.toolCallId);
+    void chat.addToolOutput({
+      tool: 'askUserQuestion',
+      toolCallId: view.toolCallId,
+      output: { value: option.value, label: option.label },
+    } as never);
+    this.scrollDown();
+  }
+
+  // The "saved" notice's undo: forgets the memory the agent saved.
+  async undoMemory(memory: DevAgentSavedMemory) {
+    const context = this.context();
+
+    if (!context) {
+      return;
+    }
+
+    try {
+      await callDevAgentFunction(
+        this.apiUrl,
+        fixedContextAuth(this.auth, context),
+        'deleteAgentMemory',
+        { userId: context.agentUserId, memoryId: memory.memoryId },
+        'POST',
+      );
+      this.undoneMemories.set(new Set([...this.undoneMemories(), memory.memoryId]));
+    } catch (error) {
+      this.setupError.set(`Undo failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  // After a refused answer (a stale or repeated press), the stored
+  // conversation is the truth: read it again.
+  reloadChat() {
+    const chat = this.chat();
+
+    if (chat) {
+      void this.openChat(chat.id);
+    }
+  }
+
+  question(part: MessagePart) {
+    return devAgentQuestionView(part);
+  }
+
+  savedMemory(part: MessagePart) {
+    return devAgentSavedMemory(part);
+  }
+
+  onComposerKey(event: KeyboardEvent) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      this.send();
+    }
+  }
+
+  stop() {
+    void this.chat()?.stop();
+  }
+
+  readonly classificationModes = signal<Record<string, boolean>>({});
+
+  classificationSingle(approvalId: string, card: ClassificationCard) {
+    return this.classificationModes()[approvalId] ?? card.isSingleUpdate ?? true;
+  }
+
+  setClassificationSingle(approvalId: string, checked: boolean) {
+    this.classificationModes.update(modes => ({...modes, [approvalId]: checked}));
+  }
+
+  approvalView(part: MessagePart, message: UIMessage, chat: Chat<UIMessage>) {
+    return devAgentApprovalView(part, message.id, chat.messages);
+  }
+
+  requestFreshClassification(card: ClassificationCard, single: boolean) {
+    this.setupError.set(null);
+    this.send('הצג כרטיס אישור חדש ועדכני בעסק ' + card.businessNumber + ' לתנועה ' + card.merchant + ' מתאריך ' + card.date + ' בסך ' + Math.abs(card.amount) + ' ' + card.currency + ', לסיווג ' + card.category + ' / ' + card.subCategory + (single ? ' באופן חד פעמי.' : ' כסיווג קבוע.') + ' בדוק את המצב הנוכחי ואל תבצע שינוי בלי אישור חדש בכרטיס.');
+  }
+
+  answerApproval(approvalId: string, approved: boolean, card: ClassificationCard | null = null, messageId?: string) {
+    const chat = this.chat();
+    if (!chat || this.isBusy(chat) || this.contextChanged) return;
+    if (messageId !== undefined) {
+      const message = chat.messages.find(item => item.id === messageId);
+      const part = message?.parts.find(item => (item as unknown as {approval?: {id?: string}}).approval?.id === approvalId);
+      if (!part || !devAgentApprovalView(part, messageId, chat.messages)?.active) {
+        this.setupError.set('כרטיס האישור הזה כבר אינו פעיל כי השיחה המשיכה. בקש כרטיס עדכני; לא בוצעה פעולה מהלחיצה הזו.');
+        return;
+      }
+    }
+    this.setupError.set(null);
+    void chat.addToolApprovalResponse(classificationApprovalDecision(
+      approvalId, approved, card, card ? this.classificationSingle(approvalId, card) : true,
+    ));
+  }
+
+  isBusy(chat: Chat<UIMessage>) {
+    return chat.status === 'submitted' || chat.status === 'streaming';
+  }
+
+  profileSaveMessage(output: unknown): string | null {
+    if (!output || typeof output !== 'object' || !('version' in output) || !('profileOperation' in output)) return null;
+    const version = output.version as {person?:unknown;business?:unknown};
+    if (!version || !Number.isInteger(version.person) || !Number.isInteger(version.business)) return null;
+    if (output.profileOperation === 'forget_facts' || output.profileOperation === 'forget_all') return 'המידע נמחק מהזיכרון';
+    return output.profileOperation === 'share' || output.profileOperation === 'defer' ? 'הפרטים נשמרו' : null;
+  }
+
+  isTool(part: MessagePart) {
+    return part.type.startsWith('tool-') || part.type === 'dynamic-tool';
+  }
+
+  classificationCard = classificationCard;
+
+  toolView(part: MessagePart): ToolPartView {
+    const tool = part as unknown as {
+      type: string;
+      toolName?: string;
+      state: string;
+      input?: unknown;
+      output?: unknown;
+      errorText?: string;
+      approval?: { id: string };
+    };
+
+    return {
+      name: tool.toolName ?? tool.type.replace(/^tool-/, ''),
+      state: tool.state,
+      input: tool.input,
+      output: tool.output,
+      errorText: tool.errorText ?? null,
+      approvalId: tool.state === 'approval-requested' ? tool.approval?.id ?? null : null,
+    };
+  }
+
+  followUps(part: MessagePart): string[] {
+    return devAgentFollowUps(part);
+  }
+
+  // Follow-ups show only under the newest answer, as in the template.
+  isLastMessage(chat: Chat<UIMessage>, message: UIMessage) {
+    return chat.messages.at(-1)?.id === message.id;
+  }
+
+  documentDraft(part: MessagePart): {draftId:number;businessNumber:string;recipientName:string} | null {
+    return devAgentDocumentDraft(part);
+  }
+
+  openDocumentDraft(draft: {draftId:number;businessNumber:string}) {
+    if (this.contextChanged) return;
+    void this.router.navigate(['/doc-create'], {queryParams:{draftId:draft.draftId,businessNumber:draft.businessNumber}});
+  }
+
+  json(value: unknown) {
+    return JSON.stringify(value ?? null, null, 2);
+  }
+
+  text(part: MessagePart) {
+    return (part as { text?: string }).text ?? '';
+  }
+
+  private scrollDown() {
+    setTimeout(() => {
+      const element = this.scroller?.nativeElement;
+      element?.scrollTo({ top: element.scrollHeight, behavior: 'smooth' });
+    });
+  }
+}

@@ -18,3 +18,17 @@ No dependencies on other backend topics (reads only `BREVO_API_KEY`/`BREVO_SENDE
   errors, recipient or body. Support OTP must use this path, not sendMail, whose
   existing diagnostic logging can include provider payloads. The support service
   catches failures without logging codes or provider bodies.
+## Queued document attachments
+
+`sendMailWithAttachment` accepts optional `{ timeoutMs, sanitizedLogs }` after
+the existing content-type argument. Outbox sends use a separate SDK client with
+a 30-second request timeout and suppress content/provider-detail logs. Other
+callers keep the existing client/settings. Delivery status/retries belong to
+`documents/document-email-queue.service.ts`, not the mail wrapper; ambiguous
+outcomes must not be automatically resent. See
+[document generation](../../../docs/features/document-generation-speed.md).
+
+Document recipient outbox dispatch can now use Cloud Tasks with Scheduler only
+for recovery. It still calls the same mail method/timeout and preserves UNKNOWN
+policy. Billing receipts and mailbox intake remain independent. See
+[document email Cloud Tasks](../../../docs/features/document-email-cloud-tasks.md).

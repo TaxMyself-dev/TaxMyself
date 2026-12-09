@@ -1,15 +1,23 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, Raw, Repository } from 'typeorm';
+import { UpdateSubscriptionPricingDto } from '../dtos/admin/update-subscription-pricing.dto';
+import { UpdateSubscriptionCatalogDto } from '../dtos/admin/update-subscription-catalog.dto';
+import { isPlanInCatalog } from '../domain/plan-catalog';
+import { latestPlanChangeCommand, matchesPlanChangeSource, PLAN_CHANGE_POLICY, PlanChangeSnapshot } from '../domain/billing-plan-change';
+import { dateOnly, frozenPricePlanPatch, jerusalemDate } from '../domain/subscription-pricing';
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
-import { Subscription } from '../entities/subscription.entity';
+import { BillingCatalog, Subscription } from '../entities/subscription.entity';
 import { PaymentMethod } from '../entities/payment-method.entity';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { BillingEvent } from '../entities/billing-event.entity';
+import { Documents } from 'src/documents/documents.entity';
+import { BusinessType, DocumentType } from 'src/enum';
 import { User } from 'src/users/user.entity';
 import { Business } from 'src/business/business.entity';
 import { isDemoEmail } from 'src/demo-data/profiles';
+import { BILLING_QA_PROFILE } from 'src/demo-data/profiles/billing-qa.profile';
 import { CreatePlanDto } from '../dtos/admin/create-plan.dto';
 import { UpdatePlanDto } from '../dtos/admin/update-plan.dto';
 import { UpdateSubscriptionDiscountDto } from '../dtos/admin/update-subscription-discount.dto';
@@ -21,7 +29,7 @@ import { BillingEventService } from './billing-event.service';
 import { BillingReceiptService } from './billing-receipt.service';
 import { BillingIssuerConfigService } from './billing-issuer-config.service';
 import { PricingService } from './pricing.service';
-import { BillingAccessMode, BillingAttemptStatus, BillingEventType, SubscriptionStatus } from '../enums/billing.enums';
+import { BillingAccessMode, BillingAttemptStatus, BillingAttemptTrigger, BillingChargeMode, BillingEventType, BillingObligationKind, BillingObligationStatus, SubscriptionStatus } from '../enums/billing.enums';
 import {
   AdminBillingExceptionAction,
   AdminBillingExceptionFailureCategory,
@@ -33,6 +41,11 @@ import {
   BillingPreSubmissionFailureReason,
   preSubmissionFailureCategory,
 } from './billing-attempt-orchestration.service';
+import { BillingAttemptOrchestrationService } from './billing-attempt-orchestration.service';
+import { BillingProviderRuntimeService } from './billing-provider-runtime.service';
+import { BillingDebtService } from './billing-debt.service';
+import { BillingLifecycleService } from './billing-lifecycle.service';
+import { VAT_RATES } from 'src/enum';
 
 /** Attempts that block a subscription's obligation and need admin visibility. */
 const UNRESOLVED_ATTEMPT_STATUSES: AdminUnresolvedAttemptStatus[] = [
@@ -71,6 +84,9 @@ export function classifyUnresolvedAttempt(
   failureCategory: AdminBillingExceptionFailureCategory;
   requiredAction: AdminBillingExceptionAction;
 } {
+  if (status === BillingAttemptStatus.DECLINED) {
+    return { failureCategory: 'PROVIDER_DECLINED', requiredAction: 'CUSTOMER_PAYMENT_METHOD' };
+  }
   if (persistedCategory === 'HOSTED_CREATE_UNCERTAIN' || persistedCategory === 'HOSTED_CREATE_REJECTED') {
     return { failureCategory: 'HOSTED_CREATION_FAILED', requiredAction: 'INTERNAL_REVIEW' };
   }
@@ -95,6 +111,8 @@ export function classifyUnresolvedAttempt(
 }
 
 export interface PendingReceiptFailure {
+  receiptDocId: number | null;
+  receiptEmailSent: boolean;
   billingEventId: number;
   eventType: string;
   subscriptionId: number | null;
@@ -113,9 +131,12 @@ export interface AdminSubscriptionResponse extends AdminUnresolvedAttemptIndicat
   firebaseId: string;
   status: string;
   billingAccessMode: BillingAccessMode;
+  billingCatalog: BillingCatalog;
   userId: number | null;
   userName: string | null;
   userEmail: string | null;
+  isDemo: boolean;
+  manualBillingActionsAllowed: boolean;
   hasOpenBanking: boolean;
   lastLoginAt: Date | null;
   businessId: number | null;
@@ -124,14 +145,16 @@ export interface AdminSubscriptionResponse extends AdminUnresolvedAttemptIndicat
   planName: string | null;
   planSlug: string | null;
   planPriceAgorot: number | null;
-  /**
-   * Approximation of the amount the next renewal will charge: planPriceAgorot
-   * with the subscription's discount applied as of nextBillingDate. Does NOT
-   * account for business-type-specific pricing (PricingService.resolveEffectivePlanPrice)
-   * — the real charge amount is always computed at renewal time via
-   * PricingService.calculateCheckoutPrice. This field is for admin display only.
-   */
+  pricePolicy?: 'LIVE' | 'FROZEN';
+  frozenMonthlyPriceAgorot?: number | null;
+  priceSource?: string;
+  effectiveMonthlyPriceBeforeVatAgorot?: number | null;
+  /** Renewal quote including scheduled terms, or the saved outstanding debt. */
   nextBillingAmountAgorot: number | null;
+  nextBillingAmountIncludingVatAgorot: number | null;
+  lastBillingDate: Date | null;
+  lastBillingAmountAgorot: number | null;
+  lastBillingAmountIncludingVatAgorot: number | null;
   trialEnd: Date | null;
   currentPeriodStart: Date | null;
   currentPeriodEnd: Date | null;
@@ -195,7 +218,429 @@ export class AdminBillingService {
     private readonly billingReceiptService: BillingReceiptService,
     private readonly billingIssuerConfigService: BillingIssuerConfigService,
     private readonly pricingService: PricingService,
+    @Optional() private readonly debtService?: BillingDebtService,
+    @Optional() private readonly orchestration?: BillingAttemptOrchestrationService,
+    @Optional() private readonly providerRuntime?: BillingProviderRuntimeService,
+    @Optional() private readonly billingLifecycle?: BillingLifecycleService,
   ) {}
+
+  async previewDebtSettlement(subscriptionId: number) {
+    const subscription = await this.subscriptionRepo.findOneBy({ id: subscriptionId });
+    if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
+    if (subscription.status !== SubscriptionStatus.PAST_DUE) {
+      throw new ConflictException('גביית חוב ידנית מותרת רק למנוי בסטטוס PAST_DUE');
+    }
+    return this.debtService!.preview({
+      actorFirebaseId: subscription.firebaseId,
+      subjectFirebaseId: subscription.firebaseId,
+    }, subscriptionId);
+  }
+
+  async settleDebtWithSavedCard(
+    subscriptionId: number,
+    adminFirebaseId: string,
+    expectedIds: number[],
+    expectedQuote: string,
+  ) {
+    const subscription = await this.subscriptionRepo.findOneBy({ id: subscriptionId });
+    if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
+    if (subscription.status !== SubscriptionStatus.PAST_DUE) {
+      throw new ConflictException('גביית חוב ידנית מותרת רק למנוי בסטטוס PAST_DUE');
+    }
+    const actor = {
+      actorFirebaseId: subscription.firebaseId,
+      subjectFirebaseId: subscription.firebaseId,
+    };
+    const opened = await this.orchestration!.createRecoveryCollection(
+      actor,
+      subscriptionId,
+      expectedIds,
+      expectedQuote,
+      BillingChargeMode.TOKEN_TRANSACTION,
+      adminFirebaseId,
+    );
+    const submission = await this.providerRuntime!.submitCharge({
+      actor,
+      attemptId: opened.attempt.id,
+      expectedStateVersion: opened.attempt.stateVersion,
+      leaseOwner: `admin-debt-${opened.attempt.id}`,
+      subscriptionId,
+    });
+    if (submission.kind === 'NOT_CLAIMED') {
+      return { status: 'PENDING', attemptId: opened.attempt.id };
+    }
+    if (submission.kind === 'LOCAL_FAILURE') {
+      return {
+        status: 'PAYMENT_METHOD_REQUIRED',
+        attemptId: opened.attempt.id,
+        reason: submission.reason,
+      };
+    }
+    const outcome = submission.outcome;
+    if (outcome.kind === 'DECLINED') {
+      return {
+        status: 'DECLINED', attemptId: opened.attempt.id,
+        providerResponseCode: outcome.providerResponseCode ?? null,
+        providerDescription: outcome.providerDescription ?? null,
+      };
+    }
+    if (outcome.kind === 'UNKNOWN') {
+      return { status: 'UNKNOWN', attemptId: opened.attempt.id };
+    }
+    const completion = await this.subscriptionRenewalService.completeCapturedAttempt(opened.attempt.id);
+    return { status: completion === 'COMPLETED' || completion === 'ALREADY_COMPLETED'
+      ? 'SETTLED' : 'CAPTURED_PENDING_COMPLETION', attemptId: opened.attempt.id, completion };
+  }
+
+  async createOneOffCharge(
+    subscriptionId: number,
+    adminFirebaseId: string,
+    input: { requestId: string; amountAgorot: number; description: string; consentEvidence: string },
+  ) {
+    const existing = await this.dataSource.manager.findOne(BillingAttempt, {
+      where: { requestId: input.requestId },
+    });
+    if (existing) return this.oneOffExistingResult(existing);
+
+    const subscription = await this.subscriptionRepo.findOneBy({ id: subscriptionId });
+    if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
+    if (subscription.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL ||
+      ![SubscriptionStatus.ACTIVE, SubscriptionStatus.PAST_DUE].includes(subscription.status) ||
+      !subscription.planId) {
+      throw new ConflictException('חיוב נוסף מותר רק למנוי משלם פעיל או בפיגור עם תוכנית');
+    }
+    const plan = await this.planRepo.findOneBy({ id: subscription.planId });
+    if (!plan) throw new ConflictException('תוכנית המנוי אינה זמינה');
+
+    const vatRate = VAT_RATES[new Date().getFullYear()] ?? 0.18;
+    const amountBeforeVatAgorot = Math.round(input.amountAgorot / (1 + vatRate));
+    const vatAmountAgorot = input.amountAgorot - amountBeforeVatAgorot;
+    const today = new Date().toISOString().slice(0, 10);
+    const tomorrowDate = new Date(`${today}T00:00:00.000Z`);
+    tomorrowDate.setUTCDate(tomorrowDate.getUTCDate() + 1);
+    const tomorrow = tomorrowDate.toISOString().slice(0, 10);
+    const actor = { actorFirebaseId: subscription.firebaseId, subjectFirebaseId: subscription.firebaseId };
+    const opened = await this.orchestration!.createOrGetAttempt({
+      actor,
+      subscriptionId,
+      kind: BillingObligationKind.MANUAL_ONE_OFF,
+      trigger: BillingAttemptTrigger.MANUAL_ONE_OFF,
+      chargeMode: BillingChargeMode.TOKEN_TRANSACTION,
+      planId: plan.id,
+      periodStart: today,
+      periodEnd: tomorrow,
+      amountAgorot: input.amountAgorot,
+      amountBeforeVatAgorot,
+      vatAmountAgorot,
+      currency: 'ILS',
+      obligationKeyOverride: `subscription:${subscriptionId}:manual:${input.requestId}`,
+      requestId: input.requestId,
+      requestedByFirebaseId: adminFirebaseId,
+      auditMetadata: {
+        kind: 'MANUAL_ONE_OFF',
+        requestId: input.requestId,
+        actorFirebaseId: adminFirebaseId,
+        description: input.description.trim(),
+        consentEvidence: input.consentEvidence.trim(),
+        amountIncludesVat: true,
+        vatRate,
+      },
+    });
+    if (!opened.created) return this.oneOffExistingResult(opened.attempt);
+    const submission = await this.providerRuntime!.submitCharge({
+      actor,
+      attemptId: opened.attempt.id,
+      expectedStateVersion: opened.attempt.stateVersion,
+      leaseOwner: `admin-one-off-${opened.attempt.id}`,
+      subscriptionId,
+    });
+    if (submission.kind === 'NOT_CLAIMED') return { status: 'PENDING', attemptId: opened.attempt.id };
+    if (submission.kind === 'LOCAL_FAILURE') return {
+      status: 'PAYMENT_METHOD_REQUIRED', attemptId: opened.attempt.id, reason: submission.reason,
+    };
+    if (submission.outcome.kind === 'DECLINED') return {
+      status: 'DECLINED', attemptId: opened.attempt.id,
+      providerResponseCode: submission.outcome.providerResponseCode ?? null,
+      providerDescription: submission.outcome.providerDescription ?? null,
+    };
+    if (submission.outcome.kind === 'UNKNOWN') return { status: 'UNKNOWN', attemptId: opened.attempt.id };
+
+    const issuer = await this.billingIssuerConfigService.getKeepintaxIssuer();
+    const completion = await this.billingLifecycle!.resumeCapturedAttempt({
+      actor,
+      attemptId: opened.attempt.id,
+      leaseOwner: `admin-one-off-complete-${opened.attempt.id}`,
+      receipt: { createReceipt: (attempt, outcome) => this.billingReceiptService.ensureReceiptForCapturedAttempt({
+        issuer,
+        eventType: BillingEventType.PAYMENT_SUCCESS,
+        attempt: attempt as BillingAttempt,
+        firebaseId: subscription.firebaseId,
+        subscriptionId,
+        planName: input.description.trim(),
+        periodStart: new Date(`${today}T00:00:00.000Z`),
+        periodEnd: tomorrowDate,
+        eventMetadata: { kind: 'MANUAL_ONE_OFF', requestId: input.requestId,
+          actorFirebaseId: adminFirebaseId, description: input.description.trim() },
+      }) },
+    });
+    return { status: ['COMPLETED', 'ALREADY_COMPLETED'].includes(completion.status)
+      ? 'CHARGED' : 'CAPTURED_PENDING_COMPLETION', attemptId: opened.attempt.id,
+      completion: completion.status };
+  }
+
+  private oneOffExistingResult(attempt: BillingAttempt) {
+    const status = attempt.status === BillingAttemptStatus.COMPLETED ? 'CHARGED'
+      : attempt.status === BillingAttemptStatus.DECLINED ? 'DECLINED'
+      : [BillingAttemptStatus.UNKNOWN, BillingAttemptStatus.MANUAL_REVIEW].includes(attempt.status)
+        ? 'UNKNOWN' : 'PENDING';
+    return { status, attemptId: attempt.id, providerResponseCode: attempt.providerResponseCode,
+      providerDescription: attempt.providerDescription };
+  }
+
+  private async audit(manager: EntityManager, actor: string, action: string, before: unknown, after: unknown, sub?: Subscription) {
+    await manager.save(BillingEvent, manager.create(BillingEvent, {
+      firebaseId: sub?.firebaseId ?? actor, subscriptionId: sub?.id ?? null,
+      eventType: BillingEventType.PLAN_CHANGED,
+      metadata: { policy: 'ADMIN_PRICING_V1', action, actorFirebaseId: actor, before, after },
+    }));
+  }
+
+  private async assertPricingMutable(manager: EntityManager, sub: Subscription) {
+    const pending = await manager.findOne(BillingAttempt, { where: { obligation: { subscriptionId: sub.id },
+      status: In(UNRESOLVED_ATTEMPT_STATUSES) } });
+    if (pending) throw new ConflictException('קיים תהליך חיוב שטרם הסתיים. יש להשלים אותו לפני שינוי תנאי המחיר.');
+    const events = await manager.find(BillingEvent, { where: { subscriptionId: sub.id,
+      eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
+    const enrollment = events.find(e => e.metadata?.policy === 'OPEN_BANKING_TRIAL_V1');
+    if (['PREPARE', 'READY'].includes(enrollment?.metadata?.command)) {
+      throw new ConflictException('יש לבטל את ההצטרפות העתידית לבנקאות פתוחה לפני שינוי תנאי המחיר.');
+    }
+  }
+
+  private pricingSettings(sub: Subscription) {
+    return { customPlanPrices: sub.customPlanPrices ?? [], pricePolicy: sub.pricePolicy ?? 'LIVE',
+      frozenPlanId: sub.frozenPlanId ?? null, frozenMonthlyPriceAgorot: sub.frozenMonthlyPriceAgorot ?? null };
+  }
+
+  private async pricingContext(manager: EntityManager, sub: Subscription, loaded?: {
+    plans: Map<number, SubscriptionPlan>; licensed: boolean; debts: BillingObligation[]; events: BillingEvent[];
+  }) {
+    const plan = loaded ? loaded.plans.get(sub.planId) ?? null
+      : sub.planId ? await manager.findOne(SubscriptionPlan, { where: { id: sub.planId } }) : null;
+    const licensed = loaded ? loaded.licensed
+      : plan ? await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } }) : null;
+    const quote = (at: Date) => plan ? this.pricingService.resolveMonthlyPrice(plan, sub, licensed ? 'LICENSED' : 'EXEMPT', at) : null;
+    let next: any = sub.nextBillingDate ? quote(new Date(sub.nextBillingDate)) : null;
+    let scheduledPlanName: string | null = null;
+    if (sub.nextBillingDate) {
+      const debts = loaded?.debts ?? await manager.find(BillingObligation, { where: { subscriptionId: sub.id, status: 'OPEN' as any }, order: { periodStart: 'ASC' } });
+      const debt = debts.find(d => d.kind === BillingObligationKind.RECURRING_PERIOD);
+      if (debt) next = { source: 'DEBT', baseAmountAgorot: debt.amountBeforeVatAgorot,
+        amountBeforeVatAgorot: debt.amountBeforeVatAgorot, amountIncludingVatAgorot: debt.amountAgorot,
+        vatAmountAgorot: debt.vatAmountAgorot,
+        vatRate: debt.amountBeforeVatAgorot ? Math.round(debt.vatAmountAgorot * 100 / debt.amountBeforeVatAgorot) : 0 };
+      else if (sub.status === SubscriptionStatus.ACTIVE && sub.currentPeriodStart) {
+        const command = loaded ? loaded.events.find(e => e.metadata?.policy === PLAN_CHANGE_POLICY &&
+          ['SCHEDULE', 'CANCEL', 'APPLY'].includes(e.metadata?.command)) : await latestPlanChangeCommand(manager, sub.id);
+        const snapshot = command?.metadata?.snapshot as PlanChangeSnapshot | undefined;
+        if (!sub.canceledAt && command?.metadata?.command === 'SCHEDULE' && snapshot && matchesPlanChangeSource(sub, snapshot)) {
+          const target = loaded ? loaded.plans.get(snapshot.targetPlanId)
+            : await manager.findOne(SubscriptionPlan, { where: { id: snapshot.targetPlanId } });
+          if (target) {
+            const fixed = snapshot.adminChange?.fixedPrice;
+            const frozen = loaded
+              ? sub.pricePolicy === 'FROZEN' && sub.planId !== target.id
+                ? { frozenPlanId: target.id, frozenMonthlyPriceAgorot: licensed && target.licensedDealerPriceMonthlyAgorot != null
+                    ? target.licensedDealerPriceMonthlyAgorot : target.priceMonthlyAgorot } : {}
+              : await frozenPricePlanPatch(manager, sub, target.id);
+            const projected = { ...sub, ...frozen, planId: target.id,
+              customPlanPrices: fixed ? [...(sub.customPlanPrices ?? []).filter(price => price.planId !== target.id), fixed] : sub.customPlanPrices };
+            next = this.pricingService.resolveMonthlyPrice(target, projected, licensed ? 'LICENSED' : 'EXEMPT', sub.nextBillingDate);
+            scheduledPlanName = target.name;
+          } else next = null;
+        }
+      } else if (!sub.currentPeriodStart) {
+        const events = loaded?.events ?? await manager.find(BillingEvent, { where: { subscriptionId: sub.id, eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
+        const agreed = events.find(e => e.metadata?.policy === 'OPEN_BANKING_TRIAL_V1');
+        if (['READY', 'ACTIVATE'].includes(agreed?.metadata?.command) && agreed?.metadata?.planId === sub.planId) {
+          const data = agreed!.metadata!;
+          next = { source: 'AGREED', baseAmountAgorot: data.amountBeforeVatAgorot,
+            amountBeforeVatAgorot: data.amountBeforeVatAgorot, amountIncludingVatAgorot: data.amountAgorot,
+            vatAmountAgorot: data.vatAmountAgorot,
+            vatRate: data.amountBeforeVatAgorot ? Math.round(data.vatAmountAgorot * 100 / data.amountBeforeVatAgorot) : 0 };
+        }
+      }
+    }
+    return { subscriptionId: sub.id, planId: sub.planId, ...this.pricingSettings(sub),
+      current: quote(new Date()), next, nextBillingDate: sub.nextBillingDate, scheduledPlanName };
+  }
+
+  async getSubscriptionPricing(id: number) {
+    const sub = await this.subscriptionRepo.findOneBy({ id });
+    if (!sub) throw new NotFoundException('המנוי לא נמצא');
+    return this.pricingContext(this.dataSource.manager, sub);
+  }
+
+  async updateSubscriptionCatalog(id: number, dto: UpdateSubscriptionCatalogDto, actor: string) {
+    return this.dataSource.transaction(async manager => {
+      const sub = await manager.findOne(Subscription, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!sub) throw new NotFoundException('Subscription not found');
+      const planChange = dto.planId != null && dto.planId !== sub.planId;
+      const termsChange = planChange || dto.fixedPrice != null;
+      if (!termsChange && sub.billingCatalog === dto.catalog) return { effectiveAt: null };
+      await this.assertPricingMutable(manager, sub);
+      const previous = await latestPlanChangeCommand(manager, id);
+      if (previous?.metadata?.command === 'SCHEDULE' && (!termsChange || !previous.metadata.snapshot?.adminChange)) {
+        throw new ConflictException('Resolve the existing scheduled subscription change first');
+      }
+      const patch: Partial<Subscription> = { billingCatalog: dto.catalog };
+      let effectiveAt: string | null = null;
+      if (termsChange) {
+        if (sub.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL ||
+          ![SubscriptionStatus.ACTIVE, SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status)) {
+          throw new ConflictException('Subscription status does not allow a plan or price change');
+        }
+        const planId = dto.planId ?? sub.planId;
+        const target = planId ? await manager.findOne(SubscriptionPlan, {
+          where: { id: planId, isActive: true }, lock: { mode: 'pessimistic_read' },
+        }) : null;
+        if (!target || !isPlanInCatalog(dto.catalog, target) || target.currency !== 'ILS') {
+          throw new BadRequestException('Select an active ILS plan from the new subscription catalog');
+        }
+        const fixedPrice = dto.fixedPrice ? { planId: target.id, ...dto.fixedPrice, startDate: null, endDate: null } : undefined;
+        const customPlanPrices = fixedPrice
+          ? [...(sub.customPlanPrices ?? []).filter(price => price.planId !== target.id), fixedPrice]
+          : sub.customPlanPrices;
+        if ((customPlanPrices?.length ?? 0) > 100) throw new BadRequestException('Too many personal prices');
+
+        if (sub.status === SubscriptionStatus.ACTIVE) {
+          const next = sub.nextBillingDate;
+          if (!sub.planId || !sub.currentPeriodStart || !sub.currentPeriodEnd || !next ||
+            next <= new Date() || next.getTime() !== sub.currentPeriodEnd.getTime() ||
+            sub.canceledAt || sub.endedAt || sub.renewalAttempts > 0 ||
+            await manager.findOne(BillingObligation, { where: { subscriptionId: id, status: BillingObligationStatus.OPEN } })) {
+            throw new ConflictException('Resolve the existing billing state before scheduling renewal changes');
+          }
+          const licensed = await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } });
+          const projected = { ...sub, ...await frozenPricePlanPatch(manager, sub, target.id), planId: target.id, customPlanPrices };
+          const renewal = this.pricingService.resolveMonthlyPrice(target, projected, licensed ? 'LICENSED' : 'EXEMPT', next);
+          effectiveAt = next.toISOString();
+          const snapshot: PlanChangeSnapshot = {
+            policy: PLAN_CHANGE_POLICY, action: 'RENEWAL', sourcePlanId: sub.planId, targetPlanId: target.id,
+            sourcePeriodStart: sub.currentPeriodStart.toISOString(), sourcePeriodEnd: effectiveAt,
+            quotedAt: new Date().toISOString(), scheduleEventId: previous?.id ?? null,
+            sourceMonthlyNetAgorot: 0, targetMonthlyNetAgorot: renewal.amountBeforeVatAgorot,
+            renewalAmountAgorot: renewal.amountIncludingVatAgorot,
+            amountBeforeVatAgorot: 0, vatAmountAgorot: 0, finalAmountAgorot: 0, currency: 'ILS',
+            adminChange: { actorFirebaseId: actor, fixedPrice },
+          };
+          await manager.save(BillingEvent, manager.create(BillingEvent, {
+            firebaseId: sub.firebaseId, subscriptionId: id, eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+            metadata: { policy: PLAN_CHANGE_POLICY, command: 'SCHEDULE', snapshot },
+          }));
+        } else {
+          Object.assign(patch, { planId: target.id, ...await frozenPricePlanPatch(manager, sub, target.id) });
+          if (fixedPrice) patch.customPlanPrices = customPlanPrices;
+        }
+      }
+      await manager.update(Subscription, id, patch);
+      await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_CATALOG',
+        { catalog: sub.billingCatalog, planId: sub.planId },
+        { ...patch, requestedPlanId: dto.planId, fixedPrice: dto.fixedPrice, effectiveAt }, sub);
+      return { effectiveAt };
+    });
+  }
+
+  async updateSubscriptionPricing(id: number, dto: UpdateSubscriptionPricingDto, actor: string) {
+    return this.dataSource.transaction(async manager => {
+      const sub = await manager.findOne(Subscription, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!sub) throw new NotFoundException('המנוי לא נמצא');
+      await this.assertPricingMutable(manager, sub);
+      const validDate = (value: string | null | undefined) => !value || (/^\d{4}-\d{2}-\d{2}$/.test(value) &&
+        Number.isFinite(new Date(value).getTime()) && new Date(value).toISOString().slice(0, 10) === value);
+      if (!['LIVE', 'FROZEN'].includes(dto.pricePolicy) || !Array.isArray(dto.customPlanPrices) ||
+        dto.customPlanPrices.length > 100 || new Set(dto.customPlanPrices.map(p => p?.planId)).size !== dto.customPlanPrices.length) {
+        throw new BadRequestException('יש להגדיר מחיר אחד לכל תוכנית ומדיניות מחיר תקינה');
+      }
+      const planPrices = dto.customPlanPrices;
+      for (const price of planPrices) {
+        if (!price || !Number.isSafeInteger(price.planId) || price.planId < 1 ||
+          !Number.isSafeInteger(price.amountAgorot) || price.amountAgorot < 0 || price.amountAgorot > 100000000 ||
+          !['INCLUSIVE', 'EXCLUSIVE'].includes(price.vatBasis) ||
+          !validDate(price.startDate) || !validDate(price.endDate) ||
+          (price.startDate && price.endDate && price.startDate > price.endDate)) {
+          throw new BadRequestException('מחיר התוכנית או טווח התאריכים אינו תקין');
+        }
+        if (!await manager.findOne(SubscriptionPlan, { where: { id: price.planId }, lock: { mode: 'pessimistic_read' } })) {
+          throw new BadRequestException('התוכנית למחיר האישי לא נמצאה');
+        }
+      }
+      const before = this.pricingSettings(sub);
+      let frozen = { frozenPlanId: null as number | null, frozenMonthlyPriceAgorot: null as number | null };
+      if (dto.pricePolicy === 'FROZEN') {
+        if (!sub.planId) throw new BadRequestException('יש לבחור תוכנית לפני שמירת המחיר');
+        if (sub.pricePolicy === 'FROZEN' && sub.frozenPlanId === sub.planId && sub.frozenMonthlyPriceAgorot != null) {
+          frozen = { frozenPlanId: sub.frozenPlanId, frozenMonthlyPriceAgorot: sub.frozenMonthlyPriceAgorot };
+        } else {
+          const plan = await manager.findOne(SubscriptionPlan, { where: { id: sub.planId }, lock: { mode: 'pessimistic_read' } });
+          if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
+          const licensed = await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } });
+          frozen = { frozenPlanId: plan.id, frozenMonthlyPriceAgorot: this.pricingService.resolveEffectivePlanPrice(plan, licensed ? 'LICENSED' : 'EXEMPT') };
+        }
+      }
+      const patch = { customPlanPrices: planPrices.map(p => ({ planId: p.planId, amountAgorot: p.amountAgorot,
+        vatBasis: p.vatBasis, startDate: p.startDate ?? null, endDate: p.endDate ?? null })), pricePolicy: dto.pricePolicy, ...frozen };
+      await manager.update(Subscription, id, patch);
+      Object.assign(sub, patch);
+      await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_PRICING', before, this.pricingSettings(sub), sub);
+      return this.pricingContext(manager, sub);
+    });
+  }
+
+  async planImpact(id: number) {
+    const plan = await this.planRepo.findOneBy({ id });
+    if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
+    const subscriptions = await this.subscriptionRepo.find({ where: { planId: id } });
+    const today = jerusalemDate(new Date());
+    const custom = (s: Subscription) => s.customPlanPrices?.some(p => p.planId === id &&
+      (!p.startDate || today >= p.startDate) && (!p.endDate || today <= p.endDate)) ?? false;
+    return { totalSubscribers: subscriptions.length, customPrice: subscriptions.filter(custom).length,
+      frozenPrice: subscriptions.filter(s => !custom(s) && s.pricePolicy === 'FROZEN' && s.frozenPlanId === id).length,
+      followsPlan: subscriptions.filter(s => !custom(s) && !(s.pricePolicy === 'FROZEN' && s.frozenPlanId === id)).length };
+  }
+
+  async deletePlan(id: number, actor: string) {
+    return this.dataSource.transaction(async manager => {
+      const plan = await manager.findOne(SubscriptionPlan, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!plan) throw new NotFoundException('התוכנית לא נמצאה');
+      if (await manager.count(Subscription, { where: { planId: id } }) ||
+        await manager.count(BillingObligation, { where: { planId: id, status: 'OPEN' as any } }) ||
+        await manager.count(BillingAttempt, { where: { planId: id, status: In(UNRESOLVED_ATTEMPT_STATUSES) } })) {
+        throw new ConflictException('לא ניתן למחוק תוכנית עם מנויים או חיובים פתוחים. אפשר להפסיק הצטרפות אליה.');
+      }
+      if (await manager.count(Subscription, { where: { customPlanPrices: Raw(alias =>
+        `JSON_CONTAINS(${alias}, :personalPricePlan)`, { personalPricePlan: JSON.stringify({ planId: id }) }) } })) {
+        throw new ConflictException('לא ניתן למחוק תוכנית שיש עבורה מחירים אישיים. יש להסיר אותם תחילה או להפסיק הצטרפות לתוכנית.');
+      }
+      const events = await manager.find(BillingEvent, { where: { eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
+      const seen = new Set<string>();
+      for (const event of events) {
+        const policy = event.metadata?.policy;
+        if (!['PRORATED_V1', 'OPEN_BANKING_TRIAL_V1'].includes(policy)) continue;
+        const key = `${event.subscriptionId}:${policy}`;
+        if (seen.has(key)) continue;
+        if (policy === 'PRORATED_V1' && !['SCHEDULE', 'CANCEL', 'APPLY'].includes(event.metadata?.command)) continue;
+        seen.add(key);
+        if (['SCHEDULE', 'PREPARE', 'READY'].includes(event.metadata?.command) &&
+          (event.metadata?.snapshot?.targetPlanId === id || event.metadata?.planId === id)) {
+          throw new ConflictException('קיימת הצטרפות או החלפת תוכנית עתידית שתלויה בתוכנית זו');
+        }
+      }
+      await manager.softDelete(SubscriptionPlan, id);
+      await this.audit(manager, actor, 'DELETE_PLAN', plan, null);
+      return { deleted: true };
+    });
+  }
 
   // ─── Plans ──────────────────────────────────────────────────────────────────
 
@@ -204,7 +649,8 @@ export class AdminBillingService {
     return this.planRepo.find({ order: { displayOrder: 'ASC', id: 'ASC' } });
   }
 
-  async createPlan(dto: CreatePlanDto): Promise<SubscriptionPlan> {
+  async createPlan(dto: CreatePlanDto, actor = 'system'): Promise<SubscriptionPlan> {
+    if (dto.currency && dto.currency !== 'ILS') throw new BadRequestException('מטבע החיוב הנתמך הוא ILS');
     const plan = this.planRepo.create({
       ...dto,
       currency: dto.currency ?? 'ILS',
@@ -213,35 +659,45 @@ export class AdminBillingService {
       isPublic: dto.isPublic ?? true,
       displayOrder: dto.displayOrder ?? 0,
     });
-    return this.planRepo.save(plan);
+    return this.dataSource.transaction(async manager => {
+      if (plan.currency !== 'ILS') throw new BadRequestException('מטבע החיוב הנתמך הוא ILS');
+      if (plan.recommended) await manager.update(SubscriptionPlan, { recommended: true }, { recommended: false });
+      const saved = await manager.save(SubscriptionPlan, plan);
+      await this.audit(manager, actor, 'CREATE_PLAN', null, saved);
+      return saved;
+    });
   }
 
-  async updatePlan(id: number, dto: UpdatePlanDto): Promise<SubscriptionPlan> {
-    const plan = await this.planRepo.findOneBy({ id });
-    if (!plan) throw new NotFoundException(`תוכנית ${id} לא נמצאה`);
-    Object.assign(plan, dto);
-    return this.planRepo.save(plan);
+  async updatePlan(id: number, dto: UpdatePlanDto, actor = 'system'): Promise<SubscriptionPlan> {
+    return this.dataSource.transaction(async manager => {
+      const plan = await manager.findOne(SubscriptionPlan, { where: { id }, lock: { mode: 'pessimistic_write' } });
+      if (!plan) throw new NotFoundException(`תוכנית ${id} לא נמצאה`);
+      const before = { ...plan };
+      if (dto.currency && dto.currency !== plan.currency && await manager.count(Subscription, { where: { planId: id } })) {
+        throw new ConflictException('לא ניתן לשנות מטבע של תוכנית עם מנויים');
+      }
+      Object.assign(plan, dto);
+      if (plan.currency !== 'ILS') throw new BadRequestException('מטבע החיוב הנתמך הוא ILS');
+      if (plan.recommended) await manager.update(SubscriptionPlan, { recommended: true }, { recommended: false });
+      const saved = await manager.save(SubscriptionPlan, plan);
+      await this.audit(manager, actor, 'UPDATE_PLAN', before, saved);
+      return saved;
+    });
   }
 
   /** Deactivates the plan by setting isActive=false. Record is kept intact. */
-  async deactivatePlan(id: number): Promise<SubscriptionPlan> {
-    const plan = await this.planRepo.findOneBy({ id });
-    if (!plan) throw new NotFoundException(`תוכנית ${id} לא נמצאה`);
-    plan.isActive = false;
-    return this.planRepo.save(plan);
+  async deactivatePlan(id: number, actor = 'system'): Promise<SubscriptionPlan> {
+    return this.updatePlan(id, { isActive: false }, actor);
   }
 
   /** Re-activates a previously deactivated plan. */
-  async activatePlan(id: number): Promise<SubscriptionPlan> {
-    const plan = await this.planRepo.findOneBy({ id });
-    if (!plan) throw new NotFoundException(`תוכנית ${id} לא נמצאה`);
-    plan.isActive = true;
-    return this.planRepo.save(plan);
+  async activatePlan(id: number, actor = 'system'): Promise<SubscriptionPlan> {
+    return this.updatePlan(id, { isActive: true }, actor);
   }
 
   // ─── Subscriptions ───────────────────────────────────────────────────────────
 
-  async findAllSubscriptions(): Promise<AdminSubscriptionResponse[]> {
+  async findAllSubscriptions(includeDemo = false): Promise<AdminSubscriptionResponse[]> {
     // Q1: subscriptions + plan + payment method
     const raw: any[] = await this.dataSource
       .createQueryBuilder()
@@ -250,6 +706,7 @@ export class AdminBillingService {
       .addSelect('s.planId',              'planId')
       .addSelect('s.status',              'status')
       .addSelect('s.billingAccessMode',   'billingAccessMode')
+      .addSelect('s.billingCatalog',      'billingCatalog')
       .addSelect('s.trialEnd',            'trialEnd')
       .addSelect('s.currentPeriodStart',  'currentPeriodStart')
       .addSelect('s.currentPeriodEnd',    'currentPeriodEnd')
@@ -258,6 +715,11 @@ export class AdminBillingService {
       .addSelect('s.canceledAt',          'canceledAt')
       .addSelect('s.endedAt',             'endedAt')
       .addSelect('s.createdAt',           'createdAt')
+      .addSelect('s.pricePolicy', 'pricePolicy')
+      .addSelect('s.frozenPlanId', 'frozenPlanId')
+      .addSelect('s.frozenMonthlyPriceAgorot', 'frozenMonthlyPriceAgorot')
+      .addSelect('s.customPlanPrices', 'customPlanPrices')
+      .addSelect('p.licensedDealerPriceMonthlyAgorot', 'licensedDealerPriceMonthlyAgorot')
       .addSelect('s.discountPercent',     'discountPercent')
       .addSelect('s.discountAmountAgorot', 'discountAmountAgorot')
       .addSelect('s.discountStartDate',   'discountStartDate')
@@ -305,6 +767,7 @@ export class AdminBillingService {
     }
 
     // Q3: businesses keyed by firebaseId (latest per user)
+    const licensedOwners = new Set<string>();
     const businessMap = new Map<string, { id: number; businessName: string | null }>();
     if (firebaseIds.length > 0) {
       const businesses: any[] = await this.dataSource
@@ -312,48 +775,103 @@ export class AdminBillingService {
         .select('b.id',            'id')
         .addSelect('b.firebaseId', 'firebaseId')
         .addSelect('b.businessName', 'businessName')
+        .addSelect('b.businessType', 'businessType')
         .from(Business, 'b')
         .where('b.firebaseId IN (:...ids)', { ids: firebaseIds })
         .orderBy('b.id', 'ASC')
         .getRawMany();
-      for (const b of businesses) businessMap.set(b.firebaseId, { id: Number(b.id), businessName: b.businessName });
+      for (const b of businesses) {
+        businessMap.set(b.firebaseId, { id: Number(b.id), businessName: b.businessName });
+        if (b.businessType === BusinessType.LICENSED) licensedOwners.add(b.firebaseId);
+      }
     }
 
     // Q4: one grouped query for every subscription's unresolved-attempt indicator
     const indicatorMap = await this.loadUnresolvedAttemptIndicators();
 
-    const nonDemoSubscriptions = raw.filter(r => !isDemoEmail(userMap.get(r.firebaseId)?.email));
+    // Demo profiles are hidden by default. Admins may explicitly reveal them;
+    // only the dedicated billing-QA profile may expose manual charge actions.
+    // Orphaned subscription history has no account to administer and therefore
+    // stays out of this user-facing table in both modes.
+    const visibleSubscriptions = raw.filter(r => {
+      const user = userMap.get(r.firebaseId);
+      return !!user && (includeDemo || !isDemoEmail(user.email));
+    });
 
-    return nonDemoSubscriptions.map((r): AdminSubscriptionResponse => {
+    if (!visibleSubscriptions.length) return [];
+    const ids = visibleSubscriptions.map(r => Number(r.subscriptionId));
+    // Use the saved success amounts; historical VAT must never be recalculated.
+    const payments = await this.dataSource.createQueryBuilder()
+      .select('e.subscriptionId', 'subscriptionId')
+      .addSelect('COALESCE(a.capturedAt, e.createdAt)', 'paidAt')
+      .addSelect('e.amountBeforeVatAgorot', 'net')
+      .addSelect('e.amountAgorot', 'gross')
+      .from(BillingEvent, 'e')
+      .leftJoin(BillingAttempt, 'a', 'a.id = e.billingAttemptId')
+      .where(`e.subscription_id IN (:...ids) AND e.id = (
+        SELECT MAX(previous.id) FROM billing_event previous
+        WHERE previous.subscription_id = e.subscription_id
+          AND previous.event_type IN (:...successTypes))`, {
+        ids, successTypes: [BillingEventType.PAYMENT_SUCCESS, BillingEventType.RENEWAL_SUCCESS],
+      }).getRawMany();
+    const paymentMap = new Map(payments.map(p => [Number(p.subscriptionId), p]));
+    const nextIds = visibleSubscriptions.filter(r => r.nextBillingDate && !r.canceledAt && !r.endedAt &&
+      r.status !== SubscriptionStatus.CANCELED && r.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL)
+      .map(r => Number(r.subscriptionId));
+    // Batch the pricing context, including pending administrator changes. No per-row queries.
+    const [events, debts] = nextIds.length ? await Promise.all([
+      this.dataSource.manager.find(BillingEvent, { where: {
+        subscriptionId: In(nextIds), eventType: BillingEventType.PLAN_CHANGE_REQUESTED,
+      }, order: { id: 'DESC' } }),
+      this.dataSource.manager.find(BillingObligation, { where: {
+        subscriptionId: In(nextIds), status: BillingObligationStatus.OPEN,
+      }, order: { periodStart: 'ASC' } }),
+    ]) : [[], []];
+    const planIds = [...new Set([
+      ...visibleSubscriptions.filter(r => nextIds.includes(Number(r.subscriptionId))).map(r => Number(r.planId)),
+      ...events.map(e => Number(e.metadata?.snapshot?.targetPlanId)),
+    ].filter(id => Number.isSafeInteger(id) && id > 0))];
+    const plans = planIds.length ? await this.dataSource.manager.find(SubscriptionPlan, { where: { id: In(planIds) } }) : [];
+    const planMap = new Map(plans.map(p => [p.id, p]));
+
+    return Promise.all(visibleSubscriptions.map(async (r): Promise<AdminSubscriptionResponse> => {
       const user = userMap.get(r.firebaseId);
       const biz  = businessMap.get(r.firebaseId);
       const sid  = Number(r.subscriptionId);
+      const demo = isDemoEmail(user?.email);
       const planPriceAgorot = r.planPriceAgorot != null ? Number(r.planPriceAgorot) : null;
 
-      // Approximation only — see AdminSubscriptionResponse.nextBillingAmountAgorot doc comment.
-      let nextBillingAmountAgorot: number | null = null;
-      if (planPriceAgorot != null && r.nextBillingDate) {
-        const nextBillingDateString = new Date(r.nextBillingDate).toISOString().slice(0, 10);
-        nextBillingAmountAgorot = this.pricingService.applySubscriptionDiscount(
-          planPriceAgorot,
-          {
-            discountPercent: r.discountPercent != null ? Number(r.discountPercent) : null,
-            discountAmountAgorot: r.discountAmountAgorot != null ? Number(r.discountAmountAgorot) : null,
-            discountStartDate: r.discountStartDate ?? null,
-            discountEndDate: r.discountEndDate ?? null,
-          },
-          nextBillingDateString,
-        ).finalAmountAgorot;
-      }
+      const priceSub = { ...r, customPlanPrices: typeof r.customPlanPrices === 'string' ? JSON.parse(r.customPlanPrices) : r.customPlanPrices, planId: r.planId == null ? null : Number(r.planId),
+        frozenPlanId: r.frozenPlanId == null ? null : Number(r.frozenPlanId),
+        frozenMonthlyPriceAgorot: r.frozenMonthlyPriceAgorot == null ? null : Number(r.frozenMonthlyPriceAgorot),
+        discountPercent: r.discountPercent == null ? null : Number(r.discountPercent),
+        discountAmountAgorot: r.discountAmountAgorot == null ? null : Number(r.discountAmountAgorot) };
+      const pricePlan = { id: priceSub.planId, priceMonthlyAgorot: planPriceAgorot,
+        licensedDealerPriceMonthlyAgorot: r.licensedDealerPriceMonthlyAgorot == null ? null : Number(r.licensedDealerPriceMonthlyAgorot) } as SubscriptionPlan;
+      const currentPrice = planPriceAgorot == null ? null : this.pricingService.resolveMonthlyPrice(pricePlan, priceSub, licensedOwners.has(r.firebaseId) ? 'LICENSED' : 'EXEMPT');
+      const nextContext = nextIds.includes(sid) ? await this.pricingContext(this.dataSource.manager, {
+        ...priceSub, id: sid,
+        currentPeriodStart: r.currentPeriodStart ? new Date(r.currentPeriodStart) : null,
+        currentPeriodEnd: r.currentPeriodEnd ? new Date(r.currentPeriodEnd) : null,
+        nextBillingDate: new Date(r.nextBillingDate),
+      } as Subscription, {
+        plans: planMap, licensed: licensedOwners.has(r.firebaseId),
+        debts: debts.filter(d => d.subscriptionId === sid), events: events.filter(e => e.subscriptionId === sid),
+      }) : null;
+      const payment = paymentMap.get(sid);
 
       return {
         subscriptionId:     sid,
         firebaseId:         r.firebaseId,
         status:             r.status,
         billingAccessMode:  r.billingAccessMode,
+        billingCatalog:     r.billingCatalog,
         userId:             user ? Number(user.userId) : null,
         userName:           user ? `${user.fName ?? ''} ${user.lName ?? ''}`.trim() || null : null,
         userEmail:          user?.email ?? null,
+        isDemo:             demo,
+        manualBillingActionsAllowed: !demo ||
+          user?.email?.toLowerCase() === BILLING_QA_PROFILE.email.toLowerCase(),
         hasOpenBanking:     Number(user?.hasOpenBanking ?? 0) === 1,
         lastLoginAt:        user?.lastLoginAt ?? null,
         businessId:         biz ? Number(biz.id) : null,
@@ -362,7 +880,14 @@ export class AdminBillingService {
         planName:           r.planName ?? null,
         planSlug:           r.planSlug ?? null,
         planPriceAgorot,
-        nextBillingAmountAgorot,
+        pricePolicy: r.pricePolicy ?? 'LIVE', frozenMonthlyPriceAgorot: priceSub.frozenMonthlyPriceAgorot,
+        priceSource: currentPrice?.source ?? 'PLAN',
+        effectiveMonthlyPriceBeforeVatAgorot: currentPrice?.amountBeforeVatAgorot ?? null,
+        nextBillingAmountAgorot: nextContext?.next?.amountBeforeVatAgorot ?? null,
+        nextBillingAmountIncludingVatAgorot: nextContext?.next?.amountIncludingVatAgorot ?? null,
+        lastBillingDate: payment?.paidAt ?? null,
+        lastBillingAmountAgorot: payment?.net == null ? null : Number(payment.net),
+        lastBillingAmountIncludingVatAgorot: payment?.gross == null ? null : Number(payment.gross),
         trialEnd:           r.trialEnd ?? null,
         currentPeriodStart: r.currentPeriodStart ?? null,
         currentPeriodEnd:   r.currentPeriodEnd ?? null,
@@ -383,7 +908,7 @@ export class AdminBillingService {
         unresolvedBillingAttemptCount: indicatorMap.get(sid)?.count ?? 0,
         mostSevereUnresolvedAttemptStatus: indicatorMap.get(sid)?.mostSevere ?? null,
       };
-    });
+    }));
   }
 
   /**
@@ -460,6 +985,8 @@ export class AdminBillingService {
       .addSelect('a.reconciliationAttempts', 'reconciliationAttempts')
       .addSelect('a.lastReconciledAt', 'lastReconciledAt')
       .addSelect('a.nextActionAt', 'nextActionAt')
+      .addSelect('a.providerResponseCode', 'providerResponseCode')
+      .addSelect('a.providerDescription', 'providerDescription')
       .addSelect('a.failureCategory', 'failureCategory')
       .addSelect('a.cardcomTransactionId', 'cardcomTransactionId')
       .addSelect('a.cardcomLowProfileId', 'cardcomLowProfileId')
@@ -516,6 +1043,9 @@ export class AdminBillingService {
         reconciliationAttempts: Number(r.reconciliationAttempts),
         lastReconciledAt: r.lastReconciledAt ?? null,
         nextActionAt: r.nextActionAt ?? null,
+        providerResponseCode:
+          r.providerResponseCode == null ? null : Number(r.providerResponseCode),
+        providerDescription: r.providerDescription ?? null,
         failureCategory,
         requiredAction,
         cardcomTransactionId: r.cardcomTransactionId ?? null,
@@ -535,47 +1065,58 @@ export class AdminBillingService {
   async updateSubscriptionDiscount(
     subscriptionId: number,
     dto: UpdateSubscriptionDiscountDto,
+    actor?: string,
   ): Promise<AdminSubscriptionDiscountResponse> {
-    const subscription = await this.subscriptionRepo.findOneBy({ id: subscriptionId });
-    if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
+    return this.dataSource.transaction(async manager => {
+      const subscription = await manager.findOne(Subscription, { where: { id: subscriptionId }, lock: { mode: 'pessimistic_write' } });
+      if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
 
-    const nextPercent = dto.discountPercent !== undefined ? dto.discountPercent : subscription.discountPercent;
-    const nextAmount = dto.discountAmountAgorot !== undefined ? dto.discountAmountAgorot : subscription.discountAmountAgorot;
-    const nextStart = dto.discountStartDate !== undefined
-      ? (dto.discountStartDate ? new Date(dto.discountStartDate) : null)
-      : subscription.discountStartDate;
-    const nextEnd = dto.discountEndDate !== undefined
-      ? (dto.discountEndDate ? new Date(dto.discountEndDate) : null)
-      : subscription.discountEndDate;
+      const before = { discountPercent: subscription.discountPercent, discountAmountAgorot: subscription.discountAmountAgorot, discountStartDate: subscription.discountStartDate, discountEndDate: subscription.discountEndDate };
+      const nextPercent = dto.discountPercent !== undefined ? dto.discountPercent : subscription.discountPercent;
+      const nextAmount = dto.discountAmountAgorot !== undefined ? dto.discountAmountAgorot : subscription.discountAmountAgorot;
+      const nextStart = dto.discountStartDate !== undefined
+        ? (dto.discountStartDate ? new Date(dto.discountStartDate) : null)
+        : subscription.discountStartDate;
+      const nextEnd = dto.discountEndDate !== undefined
+        ? (dto.discountEndDate ? new Date(dto.discountEndDate) : null)
+        : subscription.discountEndDate;
 
-    if (nextPercent != null && nextAmount != null) {
-      throw new BadRequestException('ניתן להגדיר אחוז הנחה או סכום הנחה, לא את שניהם');
-    }
-    if (nextStart != null && nextEnd != null && nextStart > nextEnd) {
-      throw new BadRequestException('תאריך התחלת ההנחה חייב להיות לפני או שווה לתאריך הסיום');
-    }
+      if (nextPercent != null && nextAmount != null) {
+        throw new BadRequestException('ניתן להגדיר אחוז הנחה או סכום הנחה, לא את שניהם');
+      }
+      if (nextStart != null && nextEnd != null && nextStart > nextEnd) {
+        throw new BadRequestException('תאריך התחלת ההנחה חייב להיות לפני או שווה לתאריך הסיום');
+      }
 
-    const discountPercent = nextPercent ?? null;
-    const discountAmountAgorot = nextAmount ?? null;
-    const discountStartDate = nextStart ?? null;
-    const discountEndDate = nextEnd ?? null;
+      const discountPercent = nextPercent ?? null;
+      const discountAmountAgorot = nextAmount ?? null;
+      const discountStartDate = nextStart ?? null;
+      const discountEndDate = nextEnd ?? null;
 
-    // A narrow UPDATE prevents a stale entity loaded before an access-mode
-    // change from writing STANDARD back over COMPLIMENTARY_FULL.
-    await this.subscriptionRepo.update(subscription.id, {
-      discountPercent,
-      discountAmountAgorot,
-      discountStartDate,
-      discountEndDate,
+      if ((subscription.discountPercent ?? null) === discountPercent && (subscription.discountAmountAgorot ?? null) === discountAmountAgorot &&
+        dateOnly(subscription.discountStartDate) === dateOnly(discountStartDate) && dateOnly(subscription.discountEndDate) === dateOnly(discountEndDate)) {
+        return { subscriptionId, discountPercent, discountAmountAgorot, discountStartDate, discountEndDate };
+      }
+      await this.assertPricingMutable(manager, subscription);
+
+      // A narrow UPDATE prevents a stale entity loaded before an access-mode
+      // change from writing STANDARD back over COMPLIMENTARY_FULL.
+      await manager.update(Subscription, subscription.id, {
+        discountPercent,
+        discountAmountAgorot,
+        discountStartDate,
+        discountEndDate,
+      });
+
+      if (actor) await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_DISCOUNT', before, { discountPercent, discountAmountAgorot, discountStartDate, discountEndDate }, subscription);
+      return {
+        subscriptionId: subscription.id,
+        discountPercent,
+        discountAmountAgorot,
+        discountStartDate,
+        discountEndDate,
+      };
     });
-
-    return {
-      subscriptionId: subscription.id,
-      discountPercent,
-      discountAmountAgorot,
-      discountStartDate,
-      discountEndDate,
-    };
   }
 
   /**
@@ -586,6 +1127,7 @@ export class AdminBillingService {
   async updateSubscriptionTrialEnd(
     subscriptionId: number,
     dto: UpdateSubscriptionTrialEndDto,
+    actor?: string,
   ): Promise<AdminSubscriptionTrialEndResponse> {
     return this.dataSource.transaction(async manager => {
       const subscription = await manager.findOne(Subscription, {
@@ -608,6 +1150,8 @@ export class AdminBillingService {
           : { trialEnd },
       );
 
+      if (actor) await this.audit(manager, actor, 'UPDATE_TRIAL_END', { trialEnd: subscription.trialEnd, status: subscription.status },
+        { trialEnd, status: restoresExpiredTrial ? SubscriptionStatus.TRIAL : subscription.status }, subscription);
       return {
         subscriptionId: subscription.id,
         trialEnd,
@@ -623,6 +1167,7 @@ export class AdminBillingService {
   async updateSubscriptionPlan(
     subscriptionId: number,
     dto: UpdateSubscriptionPlanDto,
+    actor = 'system',
   ): Promise<AdminSubscriptionPlanResponse> {
     let plan: SubscriptionPlan | null = null;
     if (dto.planId != null) {
@@ -640,7 +1185,21 @@ export class AdminBillingService {
         throw new BadRequestException('לא ניתן לשייך תוכנית למשתמש עם גישה מלאה ללא חיוב');
       }
 
-      await manager.update(Subscription, subscription.id, { planId: dto.planId ?? null });
+      if (subscription.planId === (dto.planId ?? null)) return;
+      if (subscription.status === SubscriptionStatus.ACTIVE) {
+        throw new ConflictException('Use the catalog endpoint to schedule paid plan changes at renewal');
+      }
+      await this.assertPricingMutable(manager, subscription);
+      if (dto.planId != null) {
+        const target = await manager.findOne(SubscriptionPlan, { where: { id: dto.planId }, lock: { mode: 'pessimistic_read' } });
+        if (target && !isPlanInCatalog(subscription.billingCatalog, target)) {
+          throw new BadRequestException('Select an active plan from the subscription catalog');
+        }
+        if (!target || !target.isActive) throw new BadRequestException('התוכנית אינה פתוחה להצטרפות');
+      }
+      const patch = { planId: dto.planId ?? null, ...await frozenPricePlanPatch(manager, subscription, dto.planId ?? null) };
+      await manager.update(Subscription, subscription.id, patch);
+      await this.audit(manager, actor, 'UPDATE_SUBSCRIPTION_PLAN', { planId: subscription.planId }, patch, subscription);
     });
 
     return {
@@ -735,7 +1294,7 @@ export class AdminBillingService {
     const subscription = await this.subscriptionRepo.findOneBy({ id: subscriptionId });
     if (!subscription) throw new NotFoundException(`מנוי ${subscriptionId} לא נמצא`);
 
-    return this.subscriptionRenewalService.processSubscriptionById(subscriptionId);
+    return this.subscriptionRenewalService.processSubscriptionById(subscriptionId, true);
   }
 
   /**
@@ -753,15 +1312,16 @@ export class AdminBillingService {
 
   /**
    * Lists every successful charge (PAYMENT_SUCCESS / RENEWAL_SUCCESS) that
-   * still has no receiptDocId — i.e. receipt generation failed and was never
-   * resolved. A subscription with one of these is blocked from further
-   * payments (see BillingEventService.getUnresolvedReceiptFailure) until an
-   * admin generates the receipt via generateReceiptForEvent().
+   * has no receiptDocId or has an invoice email not marked sent. Only a missing
+   * receipt link participates in getUnresolvedReceiptFailure; email failures do
+   * not change subscription state or authorize another charge.
    */
   async findPendingReceiptFailures(): Promise<PendingReceiptFailure[]> {
     const raw: any[] = await this.dataSource
       .createQueryBuilder()
       .select('e.id', 'billingEventId')
+      .addSelect('e.receiptDocId', 'receiptDocId')
+      .addSelect('e.receiptEmailSent', 'receiptEmailSent')
       .addSelect('e.eventType', 'eventType')
       .addSelect('e.subscriptionId', 'subscriptionId')
       .addSelect('e.firebaseId', 'firebaseId')
@@ -776,7 +1336,7 @@ export class AdminBillingService {
       .where('e.eventType IN (:...types)', {
         types: [BillingEventType.PAYMENT_SUCCESS, BillingEventType.RENEWAL_SUCCESS],
       })
-      .andWhere('e.receiptDocId IS NULL')
+      .andWhere('(e.receiptDocId IS NULL OR e.receiptEmailSent = false)')
       .orderBy('e.createdAt', 'DESC')
       .getRawMany();
 
@@ -801,6 +1361,8 @@ export class AdminBillingService {
       const user = userMap.get(r.firebaseId);
       return {
         billingEventId: Number(r.billingEventId),
+        receiptDocId: r.receiptDocId == null ? null : Number(r.receiptDocId),
+        receiptEmailSent: !!Number(r.receiptEmailSent),
         eventType: r.eventType,
         subscriptionId: r.subscriptionId != null ? Number(r.subscriptionId) : null,
         firebaseId: r.firebaseId,
@@ -813,6 +1375,24 @@ export class AdminBillingService {
         createdAt: r.createdAt,
       };
     });
+  }
+
+  /** Email only: never enters receipt generation, activation or provider submission. */
+  async resendReceiptEmail(billingEventId: number, actor: string): Promise<{ sent: boolean; error?: string }> {
+    const event = await this.billingEventService.findPaymentEventById(billingEventId);
+    if (!event) throw new NotFoundException('אירוע חיוב לא נמצא');
+    if (![BillingEventType.PAYMENT_SUCCESS, BillingEventType.RENEWAL_SUCCESS].includes(event.eventType)) {
+      throw new BadRequestException('ניתן לשלוח חשבונית רק עבור תשלום או חידוש מוצלח');
+    }
+    if (!event.receiptDocId) throw new BadRequestException('אין חשבונית קיימת לשליחה');
+    const issuer = await this.billingIssuerConfigService.getKeepintaxIssuer();
+    const doc = await this.dataSource.manager.findOne(Documents, { where: { id: event.receiptDocId } });
+    if (!doc || !doc.file?.trim() || doc.issuerBusinessNumber !== issuer.issuerBusinessNumber ||
+      doc.docType !== DocumentType.TAX_INVOICE_RECEIPT ||
+      (event.billingAttemptId != null && doc.billingAttemptId != null && doc.billingAttemptId !== event.billingAttemptId)) {
+      throw new BadRequestException('החשבונית המקושרת אינה זמינה או אינה מתאימה לאירוע');
+    }
+    return this.billingReceiptService.sendReceiptEmailForPaymentEvent(event.id, issuer.issuerName, { manual: true, actor });
   }
 
   /**
@@ -848,7 +1428,9 @@ export class AdminBillingService {
     const subscription = await this.subscriptionRepo.findOneBy({ id: event.subscriptionId });
     if (!subscription) throw new NotFoundException(`מנוי ${event.subscriptionId} לא נמצא`);
 
-    const plan = subscription.planId ? await this.planRepo.findOneBy({ id: subscription.planId }) : null;
+    const originalPlanId = Number.isSafeInteger(event.metadata?.planId) && event.metadata!.planId > 0
+      ? event.metadata!.planId as number : subscription.planId;
+    const plan = originalPlanId ? await this.planRepo.findOne({ where: { id: originalPlanId }, withDeleted: true }) : null;
     if (!plan) throw new BadRequestException('לא נמצאה תוכנית עבור המנוי — לא ניתן להפיק קבלה');
 
     const issuer = await this.billingIssuerConfigService.getKeepintaxIssuer();

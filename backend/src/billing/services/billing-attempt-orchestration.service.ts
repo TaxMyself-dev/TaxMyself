@@ -1,3 +1,5 @@
+import { BillingTasksService } from './billing-tasks.service';
+import { HOSTED_PAGE_REPLACED, isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
 import {
   BadRequestException,
   ConflictException,
@@ -40,8 +42,11 @@ import { billingDebtQuote } from '../domain/billing-debt-quote';
 import { billingDate } from '../domain/billing-debt-periods';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { PaymentMethod } from '../entities/payment-method.entity';
+import { assertPricingFingerprint } from '../domain/subscription-pricing';
 import { Subscription } from '../entities/subscription.entity';
 import { BillingEvent } from '../entities/billing-event.entity';
+import { Documents } from '../../documents/documents.entity';
+import { BillingPayerProfile } from '../entities/billing-payer-profile.entity';
 import { BillingEventType } from '../enums/billing.enums';
 import { ResolveBillingAttemptDto } from '../dtos/admin/resolve-billing-attempt.dto';
 import {
@@ -56,6 +61,16 @@ import {
 const DEFAULT_LEASE_MS = 30_000;
 /** Post-capture receipt/PDF/email work is slower than a provider call. */
 const FINALIZATION_LEASE_MS = 5 * 60_000;
+const COMPLETION_DELAYS_MS = [60_000, 5 * 60_000, 15 * 60_000, 30 * 60_000];
+
+// Completion retries have their own counter in the existing local failure tag;
+// provider reconciliation counters and provider response data remain untouched.
+function completionRunCount(category: string | null): number {
+  return Number(/^POST_CAPTURE:[A-Z_]+:(\d+)$/.exec(category ?? '')?.[1] ?? 0);
+}
+function completionDelay(run: number): number {
+  return COMPLETION_DELAYS_MS[Math.max(0, run - 1)] ?? 60 * 60_000;
+}
 const MAX_EXTERNAL_KEY_ATTEMPTS = 5;
 const RECONCILIATION_DELAYS_MS = [
   60_000,
@@ -164,6 +179,7 @@ export class BillingRenewalDeferredError extends Error {
 }
 
 export interface OpenBillingAttemptInput {
+  pricingFingerprint?: string;
   actor: BillingMutationActorContext;
   subscriptionId: number;
   kind: BillingObligationKind;
@@ -189,6 +205,10 @@ export interface OpenBillingAttemptInput {
   enforceInitialPurchase?: boolean;
   enforceUpgrade?: boolean;
   planChangeSnapshot?: PlanChangeSnapshot;
+  obligationKeyOverride?: string;
+  requestId?: string;
+  requestedByFirebaseId?: string;
+  auditMetadata?: Record<string, unknown>;
 }
 
 export interface ApplyNormalizedOutcomeOptions {
@@ -215,7 +235,7 @@ export interface AttemptLeaseResult {
 export interface FinalizationLeaseResult {
   claimed: boolean;
   attempt: BillingAttempt;
-  reason?: 'ALREADY_COMPLETED' | 'NOT_CAPTURED' | 'ALREADY_CLAIMED';
+  reason?: 'ALREADY_COMPLETED' | 'NOT_CAPTURED' | 'ALREADY_CLAIMED' | 'NOT_DUE';
 }
 
 /** An attempt selected by a reconciliation sweep, with its owner context. */
@@ -239,15 +259,18 @@ export type NormalizedChargeOutcome =
       cardcomTransactionId: string;
       providerTerminalRef?: string | null;
       providerResponseCode?: number | null;
+      providerDescription?: string | null;
     }
   | {
       kind: 'DECLINED';
       providerResponseCode?: number | null;
+      providerDescription?: string | null;
       failureCategory?: string | null;
     }
   | {
       kind: 'UNKNOWN';
       providerResponseCode?: number | null;
+      providerDescription?: string | null;
       failureCategory?: string | null;
     };
 
@@ -266,9 +289,37 @@ export class BillingAttemptOrchestrationService {
     @Optional()
     @Inject(BILLING_EXTERNAL_KEY_FACTORY)
     externalKeyFactory?: () => string,
+    @Optional() private readonly tasks?: BillingTasksService,
   ) {
     this.externalKeyFactory =
       externalKeyFactory ?? (() => `b${randomBytes(16).toString('base64url')}`);
+  }
+
+  private async enqueueCompletion(attempt?: BillingAttempt): Promise<void> {
+    if (attempt?.operation !== 'CHARGE' || attempt.status !== BillingAttemptStatus.CAPTURED) return;
+    const due = attempt.nextActionAt ?? new Date((attempt.capturedAt?.getTime() ?? Date.now()) + 60000);
+    await this.tasks?.enqueue('CAPTURE', attempt.id, due, String(attempt.stateVersion)).catch(() => undefined);
+  }
+
+  private async enqueueRenewalRetry(attempt?: BillingAttempt): Promise<void> {
+    if (!this.tasks || attempt?.operation !== 'CHARGE' ||
+      attempt.status !== BillingAttemptStatus.DECLINED ||
+      attempt.trigger !== BillingAttemptTrigger.RENEWAL) return;
+    const obligation = await this.dataSource.manager.findOne(BillingObligation, {
+      where: { id: attempt.obligationId! },
+    });
+    if (!obligation) return;
+    const subscription = await this.dataSource.manager.findOne(Subscription, {
+      where: { id: obligation.subscriptionId },
+    });
+    if (!subscription || subscription.status !== SubscriptionStatus.ACTIVE ||
+      subscription.renewalAttempts < 1 || subscription.renewalAttempts >= 3 ||
+      !subscription.nextBillingDate) return;
+    await this.tasks.enqueueCharge(
+      subscription.id,
+      subscription.nextBillingDate,
+      `${obligation.id}:${subscription.renewalAttempts}`,
+    ).catch(() => undefined);
   }
 
   assertOwnerMutation(context: BillingMutationActorContext): void {
@@ -277,7 +328,9 @@ export class BillingAttemptOrchestrationService {
 
   /** Reserve the entire reviewed balance before any hosted provider I/O. */
   async createRecoveryCollection(actor: BillingMutationActorContext, subscriptionId: number,
-    expectedIds: number[], expectedQuote?: string): Promise<OpenBillingAttemptResult> {
+    expectedIds: number[], expectedQuote?: string,
+    chargeMode: BillingChargeMode = BillingChargeMode.LOW_PROFILE_HOSTED,
+    requestedByFirebaseId: string | null = null): Promise<OpenBillingAttemptResult> {
     this.assertOwnerMutation(actor);
     return this.inTransaction(async manager => {
       const subscription = await manager.findOne(Subscription, {
@@ -291,7 +344,8 @@ export class BillingAttemptOrchestrationService {
         throw new ConflictException('Recovery state changed; refresh before paying');
       }
       const debts = await manager.find(BillingObligation, {
-        where: { subscriptionId, status: BillingObligationStatus.OPEN },
+        where: { subscriptionId, status: BillingObligationStatus.OPEN,
+          kind: BillingObligationKind.RECURRING_PERIOD },
         order: { id: 'ASC' }, lock: { mode: 'pessimistic_write' },
       });
       const ids = debts.map(debt => debt.id);
@@ -300,6 +354,9 @@ export class BillingAttemptOrchestrationService {
         throw new ConflictException('Debt balance changed; refresh before paying');
       }
       const first = debts[0];
+      if (chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED) {
+        await this.releaseUnpaidHostedPages(manager, subscription, debts);
+      }
       for (const debt of debts) {
         if (debt.subscriptionId !== subscriptionId || debt.firebaseIdSnapshot !== actor.subjectFirebaseId || debt.currency !== first.currency ||
           debt.kind !== BillingObligationKind.RECURRING_PERIOD || debt.satisfiedAttemptId != null ||
@@ -314,14 +371,17 @@ export class BillingAttemptOrchestrationService {
         debts.reduce((total, debt) => total + debt[key], 0);
       const input: OpenBillingAttemptInput = {
         actor, subscriptionId, kind: first.kind, planId: first.planId,
-        trigger: BillingAttemptTrigger.RECOVERY, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
+        trigger: BillingAttemptTrigger.RECOVERY, chargeMode,
         periodStart: first.periodStart, periodEnd: first.periodEnd, currency: first.currency,
         amountAgorot: sum('amountAgorot'), amountBeforeVatAgorot: sum('amountBeforeVatAgorot'),
         vatAmountAgorot: sum('vatAmountAgorot'),
       };
       this.validateOpenInput(input);
+      const paymentMethodId = await this.resolvePaymentMethodId(manager, subscription, input);
       const attempt = await this.saveAttemptWithUniqueProviderKey(manager, first,
-        (latest?.attemptNumber ?? 0) + 1, input, null);
+        (latest?.attemptNumber ?? 0) + 1, input, paymentMethodId);
+      attempt.requestedByFirebaseId = requestedByFirebaseId;
+      if (requestedByFirebaseId) await manager.save(BillingAttempt, attempt);
       for (const debt of debts) {
         await manager.save(BillingAttemptObligation, manager.create(BillingAttemptObligation, {
           attemptId: attempt.id, obligationId: debt.id,
@@ -338,10 +398,136 @@ export class BillingAttemptOrchestrationService {
     return this.loadAttemptObligations(this.dataSource.manager, attempt, false);
   }
 
+  /** Under the subscription lock: abandon local page reservations, never money. */
+  private async releaseUnpaidHostedPages(manager: EntityManager, subscription: Subscription,
+    debts: BillingObligation[], now = new Date()): Promise<void> {
+    const ids = [...new Set(debts.flatMap(debt => debt.activeAttemptId == null ? [] : [debt.activeAttemptId]))];
+    for (const id of ids) {
+      const attempt = await manager.findOne(BillingAttempt, {
+        where: { id }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!isUnpaidHostedPage(attempt)) continue;
+      if (this.hasLiveLease(attempt!, now) ||
+          (attempt!.status === BillingAttemptStatus.CREATED &&
+            now.getTime() - new Date(attempt!.createdAt).getTime() < DEFAULT_LEASE_MS)) {
+        throw new ConflictException('עמוד התשלום עדיין נוצר. יש להמתין רגע ולנסות שוב.');
+      }
+      const members = await this.loadAttemptObligations(manager, attempt!, true);
+      if (members.some(debt => debt.subscriptionId !== subscription.id ||
+          debt.firebaseIdSnapshot !== subscription.firebaseId || debt.satisfiedAttemptId != null ||
+          debt.status !== BillingObligationStatus.OPEN || debt.activeAttemptId !== id)) {
+        throw new ConflictException('Payment reservation changed; refresh before paying');
+      }
+      // CANCELED is local abandonment only. A verified late payment is still
+      // recorded by recordVerifiedHostedCapture, even for this older page.
+      attempt!.status = BillingAttemptStatus.CANCELED;
+      attempt!.failureCategory = HOSTED_PAGE_REPLACED;
+      attempt!.nextActionAt = null;
+      attempt!.completedAt = now;
+      attempt!.stateVersion += 1;
+      await manager.save(BillingAttempt, attempt!);
+      for (const member of members) {
+        member.activeAttemptId = null;
+        member.version += 1;
+        await manager.save(BillingObligation, member);
+        const loaded = debts.find(debt => debt.id === member.id);
+        if (loaded) Object.assign(loaded, member);
+      }
+    }
+  }
+
+  /** Only for independently verified hosted captures; never called for page status. */
+  async recordVerifiedHostedCapture(attemptId: number, subjectFirebaseId: string,
+    transactionId: string, now = new Date()): Promise<BillingAttempt> {
+    if (!transactionId || !/^[1-9]\d*$/.test(transactionId)) throw new BadRequestException('Invalid capture identity');
+    const result = await this.inTransaction(async manager => {
+      const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
+      const attempt = await this.lockAttempt(manager, attemptId);
+      const debts = await this.loadAttemptObligations(manager, attempt, true);
+      if (!sub || !debts.length || sub.firebaseId !== subjectFirebaseId || attempt.operation !== 'CHARGE' ||
+          attempt.chargeMode !== BillingChargeMode.LOW_PROFILE_HOSTED ||
+          debts.some(debt => debt.subscriptionId !== sub.id || debt.firebaseIdSnapshot !== subjectFirebaseId)) {
+        throw new ForbiddenException('Hosted capture ownership mismatch');
+      }
+      if (attempt.cardcomTransactionId) {
+        if (attempt.cardcomTransactionId !== transactionId) throw new ConflictException('Capture identity changed');
+        return attempt;
+      }
+      let needsReview = debts.some(debt => debt.status !== BillingObligationStatus.OPEN ||
+        (debt.satisfiedAttemptId != null && debt.satisfiedAttemptId !== attempt.id));
+      // Initial pages opened for different plans/dates may have distinct debts.
+      // Once an initial purchase has activated, another genuine payment must be
+      // retained for review, never activate a second subscription period.
+      if (debts.some(debt => debt.obligationKey.includes(':checkout:')) &&
+          ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status)) needsReview = true;
+      for (const debt of debts) {
+        if (debt.activeAttemptId == null || debt.activeAttemptId === attempt.id) continue;
+        const active = await manager.findOne(BillingAttempt, {
+          where: { id: debt.activeAttemptId }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!isUnpaidHostedPage(active)) {
+          needsReview = true;
+        } else {
+          const members = await this.loadAttemptObligations(manager, active!, true);
+          if (members.some(member => member.subscriptionId !== sub.id ||
+              member.firebaseIdSnapshot !== subjectFirebaseId ||
+              member.status !== BillingObligationStatus.OPEN || member.satisfiedAttemptId != null ||
+              member.activeAttemptId !== active!.id)) needsReview = true;
+        }
+      }
+      if (!needsReview) {
+        const released = new Set<number>();
+        for (const debt of debts) {
+          if (debt.activeAttemptId != null && debt.activeAttemptId !== attempt.id && !released.has(debt.activeAttemptId)) {
+            const active = await manager.findOne(BillingAttempt, {
+              where: { id: debt.activeAttemptId }, lock: { mode: 'pessimistic_write' },
+            });
+            released.add(active!.id);
+            // A newer collection can include additional periods. Release all
+            // of its local reservations; only the actually paid debts below
+            // belong to the older capture.
+            const members = await this.loadAttemptObligations(manager, active!, true);
+            for (const member of members) {
+              if (member.activeAttemptId !== active!.id) continue;
+              member.activeAttemptId = null;
+              member.version += 1;
+              await manager.save(BillingObligation, member);
+            }
+            active!.status = BillingAttemptStatus.CANCELED;
+            active!.failureCategory = HOSTED_PAGE_REPLACED;
+            active!.nextActionAt = null;
+            active!.leaseOwner = null;
+            active!.leaseExpiresAt = null;
+            active!.stateVersion += 1;
+            await manager.save(BillingAttempt, active!);
+          }
+          debt.activeAttemptId = attempt.id;
+          debt.version += 1;
+          await manager.save(BillingObligation, debt);
+        }
+      }
+      attempt.cardcomTransactionId = transactionId;
+      attempt.capturedAt = now;
+      attempt.completedAt = null;
+      attempt.status = needsReview ? BillingAttemptStatus.MANUAL_REVIEW : BillingAttemptStatus.CAPTURED;
+      attempt.failureCategory = needsReview ? 'ADDITIONAL_HOSTED_PAYMENT' : null;
+      attempt.providerResponseCode = 0;
+      attempt.providerDescription = null;
+      attempt.nextActionAt = null;
+      attempt.leaseOwner = null;
+      attempt.leaseExpiresAt = null;
+      attempt.stateVersion += 1;
+      await manager.save(BillingAttempt, attempt);
+      return attempt;
+    });
+    await this.enqueueCompletion(result);
+    return result;
+  }
+
   /** Called only behind the controller's real-caller admin gate. No provider I/O. */
   async prepareAdminResolution(subscriptionId: number, attemptId: number,
     actorFirebaseId: string, dto: ResolveBillingAttemptDto, now = new Date()): Promise<BillingAttempt> {
-    return this.inTransaction(async manager => {
+    const result: BillingAttempt = await this.inTransaction<BillingAttempt>(async manager => {
       const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
       if (!sub || sub.id !== subscriptionId) throw new ForbiddenException('Attempt does not belong to subscription');
       const attempt = await this.lockAttempt(manager, attemptId);
@@ -414,6 +600,9 @@ export class BillingAttemptOrchestrationService {
       }));
       return attempt;
     });
+    await this.enqueueCompletion(result);
+    await this.enqueueRenewalRetry(result);
+    return result;
   }
 
   async recordHostedCreationFailure(attemptId: number, definiteRejection: boolean): Promise<void> {
@@ -486,6 +675,9 @@ export class BillingAttemptOrchestrationService {
           'Billing mutation subject does not own the subscription',
         );
       }
+      await assertPricingFingerprint(manager, subscription, input.planId,
+        input.pricingFingerprint ?? input.planChangeSnapshot?.pricingFingerprint,
+        input.enforceInitialPurchase || input.enforceUpgrade);
       if (input.enforceRenewalSchedule) {
         this.assertRenewalDue(subscription, input.periodStart, new Date());
       }
@@ -531,6 +723,9 @@ export class BillingAttemptOrchestrationService {
             status: BillingObligationStatus.OPEN },
           lock: { mode: 'pessimistic_write' },
         });
+        if (input.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED) {
+          await this.releaseUnpaidHostedPages(manager, subscription, pending ?? []);
+        }
         for (const purchase of pending ?? []) {
           if (input.enforceRenewalSchedule && purchase.kind !== BillingObligationKind.CHECKOUT) continue;
           if (purchase.activeAttemptId != null) {
@@ -556,7 +751,7 @@ export class BillingAttemptOrchestrationService {
         input,
       );
 
-      const obligationKey = input.planChangeSnapshot
+      const obligationKey = input.obligationKeyOverride ?? (input.planChangeSnapshot
         ? `subscription:${input.subscriptionId}:prorated:${input.planChangeSnapshot.sourcePlanId}:${new Date(input.planChangeSnapshot.sourcePeriodStart).getTime()}:${new Date(input.planChangeSnapshot.sourcePeriodEnd).getTime()}:to:${input.planId}:at:${new Date(input.planChangeSnapshot.quotedAt).getTime()}`
         : input.enforceUpgrade
         ? upgradeKey(subscription, input.planId, input.amountAgorot)
@@ -565,7 +760,7 @@ export class BillingAttemptOrchestrationService {
         : this.buildObligationKey(
         input.subscriptionId,
         input.periodStart,
-      );
+      ));
       const obligation = await this.createOrLockObligation(
         manager,
         obligationKey,
@@ -573,6 +768,10 @@ export class BillingAttemptOrchestrationService {
         input,
       );
       this.assertMatchingObligation(obligation, input);
+
+      if (input.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED && input.enforceRecoverySchedule) {
+        await this.releaseUnpaidHostedPages(manager, subscription, [obligation]);
+      }
 
       if (obligation.status !== BillingObligationStatus.OPEN) {
         throw new ConflictException(
@@ -617,6 +816,20 @@ export class BillingAttemptOrchestrationService {
       await manager.save(BillingAttemptObligation, manager.create(BillingAttemptObligation, {
         attemptId: attempt.id, obligationId: obligation.id,
       }));
+      if (input.auditMetadata) {
+        await manager.save(BillingEvent, manager.create(BillingEvent, {
+          firebaseId: subscription.firebaseId,
+          subscriptionId: subscription.id,
+          billingAttemptId: attempt.id,
+          billingObligationId: obligation.id,
+          eventType: BillingEventType.MANUAL_CHARGE_REQUESTED,
+          amountAgorot: attempt.amountAgorot,
+          amountBeforeVatAgorot: attempt.amountBeforeVatAgorot,
+          vatAmountAgorot: attempt.vatAmountAgorot,
+          currency: attempt.currency,
+          metadata: input.auditMetadata,
+        }));
+      }
       if (input.planChangeSnapshot) {
         await manager.save(BillingEvent, manager.create(BillingEvent, {
           firebaseId: subscription.firebaseId, subscriptionId: subscription.id,
@@ -741,7 +954,7 @@ export class BillingAttemptOrchestrationService {
     now = new Date(),
     options: ApplyNormalizedOutcomeOptions = {},
   ): Promise<BillingAttempt> {
-    return this.inTransaction(async (manager) => {
+    const result: BillingAttempt = await this.inTransaction<BillingAttempt>(async (manager) => {
       await this.lockCollectionSubscription(manager, attemptId);
       // Lock order matches createOrGetAttempt (subscription first), so a
       // concurrent opener and a decline can never deadlock each other.
@@ -774,7 +987,14 @@ export class BillingAttemptOrchestrationService {
       const targetStatus = BillingAttemptStatus[outcome.kind];
       assertBillingAttemptTransition(attempt.status, targetStatus);
       attempt.status = targetStatus;
-      attempt.providerResponseCode = outcome.providerResponseCode ?? null;
+      // A later transport failure must not erase the last bounded CardCom
+      // diagnostic we successfully received for an unresolved attempt.
+      attempt.providerResponseCode =
+        outcome.providerResponseCode ??
+        (outcome.kind === 'UNKNOWN' ? attempt.providerResponseCode : null);
+      attempt.providerDescription =
+        outcome.providerDescription ??
+        (outcome.kind === 'UNKNOWN' ? attempt.providerDescription : null);
       attempt.failureCategory =
         outcome.kind === 'CAPTURED' ? null : outcome.failureCategory ?? null;
       attempt.lastReconciledAt = wasReconciliation
@@ -830,13 +1050,15 @@ export class BillingAttemptOrchestrationService {
       attempt.stateVersion += 1;
       return manager.save(BillingAttempt, attempt);
     });
+    await this.enqueueCompletion(result);
+    return result;
   }
 
   /**
    * Terminates a claimed token attempt whose local pre-flight failed BEFORE any
    * provider request, in one transaction. No charge can have been made, so it
-   * is never UNKNOWN, never reconciled and never consumes the 3/7-day
-   * provider-decline policy (`renewalAttempts` is not touched).
+   * is never UNKNOWN, never reconciled and never consumes the provider-decline
+   * policy's two retries at 30-minute intervals (`renewalAttempts` is not touched).
    * - CUSTOMER_ACTION: PROCESSING -> DECLINED (sanitized local category), the
    *   obligation's active pointer is cleared so the hosted recovery flow may
    *   open a new attempt, and an ACTIVE subscription still collecting this
@@ -1026,6 +1248,7 @@ export class BillingAttemptOrchestrationService {
             status: BillingAttemptStatus.PROCESSING,
             operation: 'CHARGE',
             leaseExpiresAt: LessThanOrEqual(now),
+            chargeMode: Not(BillingChargeMode.LOW_PROFILE_HOSTED),
           },
           order: { leaseExpiresAt: 'ASC' },
           take: limit,
@@ -1051,6 +1274,7 @@ export class BillingAttemptOrchestrationService {
             status: BillingAttemptStatus.UNKNOWN,
             operation: 'CHARGE',
             nextActionAt: Or(IsNull(), LessThanOrEqual(now)),
+            chargeMode: Not(BillingChargeMode.LOW_PROFILE_HOSTED),
             failureCategory: Or(IsNull(), Not(PRE_SUBMISSION_LOCAL_FAILURE)),
           },
           order: { nextActionAt: 'ASC' },
@@ -1158,8 +1382,9 @@ export class BillingAttemptOrchestrationService {
     subjectFirebaseId: string,
     now = new Date(),
     leaseMs = FINALIZATION_LEASE_MS,
+    scheduledOnly = false,
   ): Promise<FinalizationLeaseResult> {
-    return this.inTransaction(async (manager) => {
+    const result: FinalizationLeaseResult = await this.inTransaction<FinalizationLeaseResult>(async (manager) => {
       await this.lockCollectionSubscription(manager, attemptId);
       const attempt = await this.lockAttempt(manager, attemptId);
       const obligation = await this.lockObligation(
@@ -1174,29 +1399,42 @@ export class BillingAttemptOrchestrationService {
       if (attempt.status === BillingAttemptStatus.COMPLETED) {
         return { claimed: false, attempt, reason: 'ALREADY_COMPLETED' };
       }
-      if (attempt.status !== BillingAttemptStatus.CAPTURED) {
+      if (attempt.status !== BillingAttemptStatus.CAPTURED || attempt.operation === 'REFUND') {
         return { claimed: false, attempt, reason: 'NOT_CAPTURED' };
       }
       if (this.hasLiveLease(attempt, now)) {
         return { claimed: false, attempt, reason: 'ALREADY_CLAIMED' };
       }
+      // Recheck under the row lock: another instance may have failed and
+      // rescheduled this row after our read-only candidate scan.
+      if (scheduledOnly && attempt.nextActionAt && attempt.nextActionAt > now) {
+        return { claimed: false, attempt, reason: 'NOT_DUE' };
+      }
       this.assignLease(attempt, leaseOwner, now, leaseMs);
+      const run = completionRunCount(attempt.failureCategory) + 1;
+      attempt.failureCategory = `POST_CAPTURE:IN_PROGRESS:${run}`;
+      // Persist a wake-up before I/O, including process death without a catch.
+      attempt.nextActionAt = new Date(now.getTime() + leaseMs + completionDelay(run));
       await manager.save(BillingAttempt, attempt);
       return { claimed: true, attempt };
     });
+    if (result.claimed) await this.enqueueCompletion(result.attempt);
+    return result;
   }
 
   /**
    * Releases a finalization lease after a failed post-capture step so the next
-   * run can retry immediately. `expectedStateVersion` (the version returned by
-   * the claim) stops a stale run from releasing a newer holder's lease. The
+   * run can retry after the persisted backoff. `expectedStateVersion` (returned
+   * by the claim) stops a stale run from releasing a newer holder's lease. The
    * attempt stays CAPTURED.
    */
   async releaseFinalizationLease(
     attemptId: number,
     expectedStateVersion: number,
+    failureCategory = 'RECEIPT_STEP_FAILED',
+    now = new Date(),
   ): Promise<void> {
-    await this.inTransaction(async (manager) => {
+    const result = await this.inTransaction(async (manager) => {
       const attempt = await this.lockAttempt(manager, attemptId);
       if (
         attempt.status !== BillingAttemptStatus.CAPTURED ||
@@ -1205,7 +1443,45 @@ export class BillingAttemptOrchestrationService {
         return;
       }
       this.clearLease(attempt);
+      const run = Math.max(1, completionRunCount(attempt.failureCategory));
+      attempt.failureCategory = `POST_CAPTURE:${failureCategory}:${run}`;
+      attempt.nextActionAt = new Date(now.getTime() + completionDelay(run));
+      return manager.save(BillingAttempt, attempt);
+    });
+    await this.enqueueCompletion(result);
+  }
+
+  /** Link the already-created canonical document before slow PDF/signing I/O. */
+  async recordCapturedReceipt(attemptId: number, receiptDocId: number): Promise<void> {
+    await this.inTransaction(async manager => {
+      const attempt = await this.lockAttempt(manager, attemptId);
+      const document = await manager.findOne(Documents, {
+        where: { id: receiptDocId, billingAttemptId: attemptId },
+      });
+      if (!document || attempt.operation === 'REFUND' ||
+        ![BillingAttemptStatus.CAPTURED, BillingAttemptStatus.COMPLETED].includes(attempt.status) ||
+        (attempt.receiptDocId != null && attempt.receiptDocId !== receiptDocId)) {
+        throw new ConflictException('Canonical receipt provenance does not match the captured attempt');
+      }
+      attempt.receiptDocId = receiptDocId;
+      // Keep the claimed version: recording this pointer must not invalidate
+      // the holder's guarded lease release if PDF generation subsequently fails.
       await manager.save(BillingAttempt, attempt);
+    });
+  }
+
+  async findDueCapturedAttempts(now = new Date(), limit = 20) {
+    return this.inTransaction(async manager => {
+      const attempts = await manager.find(BillingAttempt, {
+        where: {
+          operation: 'CHARGE', status: BillingAttemptStatus.CAPTURED,
+          capturedAt: LessThanOrEqual(new Date(now.getTime() - 60_000)),
+          nextActionAt: Or(IsNull(), LessThanOrEqual(now)),
+          leaseExpiresAt: Or(IsNull(), LessThanOrEqual(now)),
+        },
+        order: { nextActionAt: 'ASC', capturedAt: 'ASC', id: 'ASC' }, take: limit,
+      });
+      return this.withOwners(manager, attempts);
     });
   }
 
@@ -1265,6 +1541,8 @@ export class BillingAttemptOrchestrationService {
       attempt.completedAt = now;
       attempt.stateVersion += 1;
       attempt.status = BillingAttemptStatus.COMPLETED;
+      attempt.nextActionAt = null;
+      attempt.failureCategory = null;
       this.clearLease(attempt);
       for (const debt of obligations) {
         debt.satisfiedAttemptId = attempt.id;
@@ -1448,6 +1726,9 @@ export class BillingAttemptOrchestrationService {
     input: OpenBillingAttemptInput,
     paymentMethodId: number | null,
   ): Promise<BillingAttempt> {
+    const payerProfile = await manager.findOne(BillingPayerProfile, {
+      where: { subscriptionId: obligation.subscriptionId },
+    });
     let lastCollision: unknown;
     for (
       let keyAttempt = 0;
@@ -1468,6 +1749,17 @@ export class BillingAttemptOrchestrationService {
         providerTerminalRef: null,
         cardcomTransactionId: null,
         providerResponseCode: null,
+        providerDescription: null,
+        payerProfileVersion: payerProfile?.version ?? null,
+        payerProfileSnapshot: payerProfile
+          ? {
+              fullName: payerProfile.fullName,
+              identityNumber: payerProfile.identityNumber,
+              email: payerProfile.email,
+              phone: payerProfile.phone,
+              businessNumber: payerProfile.businessNumber,
+            }
+          : null,
         failureCategory: null,
         planId: input.planId,
         amountAgorot: input.amountAgorot,
@@ -1475,6 +1767,8 @@ export class BillingAttemptOrchestrationService {
         vatAmountAgorot: input.vatAmountAgorot,
         currency: input.currency ?? 'ILS',
         receiptDocId: null,
+        requestId: input.requestId ?? null,
+        requestedByFirebaseId: input.requestedByFirebaseId ?? null,
         leaseOwner: null,
         leaseExpiresAt: null,
         stateVersion: 0,
@@ -1553,6 +1847,11 @@ export class BillingAttemptOrchestrationService {
   }
 
   private validateOpenInput(input: OpenBillingAttemptInput): void {
+    if (input.obligationKeyOverride &&
+      (!/^subscription:\d+:manual:[0-9a-f-]{36}$/.test(input.obligationKeyOverride) ||
+        input.obligationKeyOverride.length > 191)) {
+      throw new BadRequestException('Invalid manual billing obligation key');
+    }
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(input.periodStart) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(input.periodEnd)

@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { TransactionCacheService } from '../../services/transaction-cache.service';
 
 import { Business, IUserData } from '../interface';
 
@@ -134,8 +135,25 @@ export class IdentitySessionStore {
 
 @Injectable({ providedIn: 'root' })
 export class IdentitySessionStorageService extends IdentitySessionStore {
-  constructor() {
+  constructor(private readonly transactionCache: TransactionCacheService) {
     super(sessionStorage, localStorage);
     this.purgeLegacySharedCache();
+  }
+
+  override setAuthenticatedUid(uid: string | null): void {
+    if (uid !== this.getAuthenticatedUid()) this.transactionCache.clear();
+    super.setAuthenticatedUid(uid);
+  }
+
+  override setUserData(userData: IUserData): boolean {
+    const previous = this.getUserData();
+    const saved = super.setUserData(userData);
+    if (saved && previous && previous.hasOpenBanking !== userData.hasOpenBanking) this.transactionCache.clear();
+    return saved;
+  }
+
+  override clearIdentityCache(): void {
+    this.transactionCache.clear();
+    super.clearIdentityCache();
   }
 }

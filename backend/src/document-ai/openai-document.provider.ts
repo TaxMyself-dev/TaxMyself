@@ -1,0 +1,99 @@
+import { unpaidAdmission } from '../ai-quota/unpaid-admission';
+import { retryAfterSeconds } from '../ai-quota/retry-after';
+import { Injectable } from '@nestjs/common';
+import { loadAgentBundle } from '../agent-harness/agent-bundle-loader';
+import { modelId, openAiProfile } from '../ai-quota/ai-config';
+import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
+import { documentExecution } from './document-ai.execution';
+import {
+  AnalysisInput,
+  AnalysisOutcome,
+  DocumentAiProvider,
+  ProviderRejectedError,
+  ProviderUnknownError,
+} from './document-ai.types';
+
+interface DocumentAgentBundle {
+  documentAnalysisProtocolVersion: number;
+  analyzeDocument(
+    input: AnalysisInput & {
+      model: string;
+      images: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<AnalysisOutcome>;
+}
+
+/** Host-invoked agent tool, under the existing durable worker's ownership. */
+@Injectable()
+export class OpenAiDocumentProvider implements DocumentAiProvider {
+  readonly id = 'openai';
+
+  async analyze(input: AnalysisInput, model: string): Promise<AnalysisOutcome> {
+    try {
+      modelId(model, 'OCR model');
+      const profile = openAiProfile(model);
+      if (input.quotaGroup && input.quotaGroup !== profile.group)
+        throw new Error('AI_CONFIG_FROZEN_QUOTA_GROUP_MISMATCH');
+    } catch (error) {
+      throw new ProviderRejectedError(error.message);
+    }
+    if (!process.env.OPENAI_API_KEY)
+      throw new ProviderRejectedError('AI_CONFIG_REQUIRED: OPENAI_API_KEY');
+    if (!Number.isSafeInteger(input.images) || input.images < 1)
+      throw new ProviderRejectedError(
+        'OPENAI_DOCUMENT_MEDIA_ESTIMATE_REQUIRED',
+      );
+    let bundle: DocumentAgentBundle;
+    try {
+      bundle = (await loadAgentBundle()) as DocumentAgentBundle;
+      if (typeof bundle.analyzeDocument !== 'function')
+        throw new Error('Missing tool');
+    } catch {
+      throw new ProviderRejectedError('OPENAI_DOCUMENT_UNAVAILABLE');
+    }
+    if (bundle.documentAnalysisProtocolVersion !== 2)
+      throw new ProviderRejectedError('OPENAI_DOCUMENT_PROTOCOL_MISMATCH');
+    if (input.beforeAnalyze) {
+      try {
+        await input.beforeAnalyze();
+      } catch (error) {
+        throw new ProviderRejectedError(
+          error?.message === 'EMAIL_SENDER_BLOCKED'
+            ? 'EMAIL_SENDER_BLOCKED'
+            : 'EMAIL_RULE_CHECK_UNAVAILABLE',
+        );
+      }
+    }
+    try {
+      const result = await bundle.analyzeDocument({
+        ...input,
+        model,
+        images: input.images,
+        signal: documentExecution.getStore(),
+      });
+      if (!input.gmailPolicy || result.technicalCode) return result;
+      const parsed = parseEmailAiOutcome(result.rawResponse, true);
+      return {
+        ...result,
+        invoices: parsed.invoices,
+        intakeDecision: parsed.decision,
+      };
+    } catch (error) {
+      const unpaid = unpaidAdmission(error);
+      if (unpaid)
+        throw new ProviderRejectedError(
+          unpaid.retryable ? 'RATE_LIMIT' : unpaid.code,
+          5,
+        );
+      const status = Number((error as { statusCode?: number })?.statusCode);
+      if ([400, 401, 403, 404, 413, 422, 429].includes(status)) {
+        throw new ProviderRejectedError(
+          status === 429 ? 'RATE_LIMIT' : 'PROVIDER_REJECTED_' + status,
+          retryAfterSeconds(error?.responseHeaders),
+        );
+      }
+      throw new ProviderUnknownError();
+    }
+  }
+}

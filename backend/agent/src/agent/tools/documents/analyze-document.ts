@@ -1,0 +1,171 @@
+// KeepInTax background tool. The document worker supplies scoped bytes/catalog.
+// No conversation, user memory or chat tool loop is loaded for extraction.
+import { createOpenAI } from "@ai-sdk/openai";
+import { generateText, Output } from "ai";
+import type { LanguageModel } from "ai";
+import { Schema } from "effect";
+
+import { modelId } from "../../../../../src/ai-quota/ai-config";
+import { createQuotaFetch } from "../../../../../src/ai-quota/openai-fetch";
+import { GMAIL_POLICY_PROMPT } from "../../../../../src/documents/gmail-document-policy";
+import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
+import {
+  documentAnalysisInstructions,
+  documentAnalysisVersion,
+} from "./document-analysis-instructions";
+import {
+  documentAnalysisSchema,
+  validateDocumentAnalysis,
+} from "./document-analysis-schema";
+
+/**
+ * Scoped file and accounting catalog supplied by the durable document worker.
+ */
+export const documentAnalysisProtocolVersion = 2;
+
+/** Scoped document bytes, frozen model and admission estimates supplied by the host. */
+export interface DocumentAnalysisInput {
+  model: string;
+  estimatedInput: number;
+  /** PDF page/image count supplied by scoped preparation, also used for IPM admission. */
+  images: number;
+  beforeAnalyze?: () => Promise<void>;
+  bytes: Uint8Array;
+  mimeType: string;
+  catalog: readonly {
+    categoryName: string;
+    subCategoryName: string;
+    taxPercent: number;
+    vatPercent: number;
+    isEquipment: boolean;
+  }[];
+  gmailPolicy: boolean;
+  maxOutputTokens: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Single paid generation under the worker's retry and persistence lifecycle.
+ * @param input - Scoped file and reserved output budget.
+ * @param model - Host-provided model, replaceable by an offline test provider.
+ * @returns Validated extraction or retained unresolved evidence.
+ */
+export const analyzeDocument = async (
+  input: DocumentAnalysisInput,
+  model: LanguageModel = createOpenAI({
+    apiKey: process.env.OPENAI_API_KEY,
+    fetch: createQuotaFetch("background", {
+      beforeSend: input.beforeAnalyze,
+      estimate: { inputTokens: input.estimatedInput, images: input.images },
+    }),
+  })(modelId(input.model, "frozen OCR model"))
+) => {
+  if (
+    !Number.isSafeInteger(input.maxOutputTokens) ||
+    input.maxOutputTokens < 1
+  ) {
+    throw new Error("INVALID_OUTPUT_BUDGET");
+  }
+
+  const catalog = input.catalog.toSorted((a, b) =>
+    `${a.categoryName}\0${a.subCategoryName}`.localeCompare(
+      `${b.categoryName}\0${b.subCategoryName}`
+    )
+  );
+
+  const response = await generateText({
+    model,
+    maxRetries: 0,
+    maxOutputTokens: input.maxOutputTokens,
+    abortSignal: AbortSignal.any([
+      AbortSignal.timeout(45_000),
+      ...(input.signal ? [input.signal] : []),
+    ]),
+    providerOptions: { openai: { store: false, reasoningEffort: "low" } },
+    instructions:
+      documentAnalysisInstructions +
+      (input.gmailPolicy ? GMAIL_POLICY_PROMPT : ""),
+    output: Output.object({ schema: toStandardSchema(documentAnalysisSchema) }),
+    messages: [
+      {
+        role: "user",
+        content: [
+          {
+            type: "text",
+            text: JSON.stringify(
+              catalog.map((entry, index) => [
+                index,
+                entry.categoryName,
+                entry.subCategoryName,
+              ])
+            ),
+          },
+          { type: "file", data: input.bytes, mediaType: input.mimeType },
+        ],
+      },
+    ],
+  });
+
+  const result = Schema.decodeUnknownSync(documentAnalysisSchema)(
+    response.output
+  );
+
+  const providerRequestId =
+    response.finalStep.response.headers?.["x-request-id"] ??
+    response.finalStep.response.id;
+
+  const usage = {
+    input: response.usage.inputTokens ?? 0,
+    output: response.usage.outputTokens ?? 0,
+    cacheRead: response.usage.inputTokenDetails?.cacheReadTokens ?? 0,
+  };
+
+  try {
+    validateDocumentAnalysis(result, catalog.length);
+  } catch (error) {
+    return {
+      invoices: null,
+      intakeDecision: "uncertain" as const,
+      rawResponse: JSON.stringify(result),
+      usage,
+      providerRequestId,
+      technicalCode:
+        error instanceof Error ? error.message : "DOCUMENT_ANALYSIS_INVALID",
+      analysisVersion: documentAnalysisVersion,
+    };
+  }
+
+  if (result.decision === "uncertain") {
+    return {
+      invoices: null,
+      intakeDecision: "uncertain" as const,
+      rawResponse: JSON.stringify(result),
+      usage,
+      providerRequestId,
+      technicalCode: "DOCUMENT_ANALYSIS_UNCERTAIN",
+      analysisVersion: documentAnalysisVersion,
+    };
+  }
+
+  const invoices = result.invoices.map(({ catalog_index, ...row }) => {
+    const entry = catalog_index === null ? undefined : catalog[catalog_index];
+
+    return {
+      ...row,
+      category: entry?.categoryName ?? null,
+      sub_category: entry?.subCategoryName ?? null,
+      tax_percent: entry?.taxPercent ?? null,
+      vat_percent: entry?.vatPercent ?? null,
+      is_equipment: entry?.isEquipment ?? null,
+    };
+  });
+
+  return {
+    invoices,
+    rawResponse: JSON.stringify({ decision: result.decision, invoices }),
+    intakeDecision: result.decision,
+    usage,
+    providerRequestId,
+    analysisVersion: documentAnalysisVersion,
+  };
+};

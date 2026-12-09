@@ -3,7 +3,7 @@ import { NgTemplateOutlet } from '@angular/common';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { ConfirmationService, MessageService } from 'primeng/api';
-import { of } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { GenericTableComponent } from 'src/app/components/generic-table/generic-table.component';
 import { InputDateComponent } from 'src/app/components/input-date/input-date.component';
@@ -12,6 +12,7 @@ import { InputTextComponent } from 'src/app/components/input-text/input-text.com
 import {
   AdminBillingService,
   AdminSubscription,
+  AdminSubscriptionPricing,
   AdminUnresolvedBillingAttempt,
 } from 'src/app/services/admin-billing.service';
 import { BillingSubscriptionsComponent } from './billing-subscriptions.component';
@@ -44,6 +45,8 @@ const subscription = (id: number, overrides: Partial<AdminSubscription> = {}): A
   userId: id,
   userName: `לקוח ${id}`,
   userEmail: null,
+  isDemo: false,
+  manualBillingActionsAllowed: true,
   hasOpenBanking: false,
   lastLoginAt: null,
   businessId: null,
@@ -91,6 +94,8 @@ const attempt = (
   reconciliationAttempts: 5,
   lastReconciledAt: '2026-09-02T08:05:00.000Z',
   nextActionAt: null,
+  providerResponseCode: null,
+  providerDescription: null,
   failureCategory: 'RECONCILIATION_EXHAUSTED',
   requiredAction: 'INTERNAL_REVIEW',
   cardcomTransactionId: null,
@@ -117,6 +122,8 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
 
   beforeEach(async () => {
     api = jasmine.createSpyObj<AdminBillingService>('AdminBillingService', [
+      'getSubscriptionPricing',
+      'updateSubscriptionPricing',
       'getSubscriptions',
       'getPlans',
       'getUnresolvedBillingAttempts',
@@ -127,6 +134,7 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
       'updateSubscriptionTrialEnd',
       'updateSubscriptionDiscount',
     ]);
+    api.getSubscriptionPricing.and.callFake(id => of(pricingContext(id)));
     await TestBed.configureTestingModule({
       imports: [BillingSubscriptionsComponent, NoopAnimationsModule],
       providers: [{ provide: AdminBillingService, useValue: api }, MessageService, ConfirmationService],
@@ -144,6 +152,84 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
         add: { imports: [GenericTableStubComponent], schemas: [NO_ERRORS_SCHEMA] },
       })
       .compileComponents();
+  });
+
+  it('edits separate plan prices, accepts zero and rejects duplicate plans', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.editForm.patchValue({ pricePolicy: 'LIVE' });
+    component.planPriceRows.push(component.newPlanPriceRow(7, 79));
+    component.planPriceRows.push(component.newPlanPriceRow(8, 0));
+    expect(component.pricingPayload()).toEqual({ pricePolicy: 'LIVE', customPlanPrices: [
+      { planId: 7, amountAgorot: 7900, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }, { planId: 8, amountAgorot: 0, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }] });
+    component.planPriceRows.at(1).patchValue({ planId: 7 });
+    expect(component.pricingPayload()).toBeNull();
+    component.planPriceRows.at(1).patchValue({ planId: 8, amount: null });
+    expect(component.pricingPayload()).toBeNull();
+    component.planPriceRows.clear();
+    expect(component.pricingPayload()?.customPlanPrices).toEqual([]);
+  });
+  it('loads saved plan prices and saves an edited amount without changing the other plan', async () => {
+    await render([subscription(7)]);
+    api.getSubscriptionPricing.and.returnValue(of({ ...pricingContext(7), customPlanPrices: [
+      { planId: 7, amountAgorot: 7900, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }, { planId: 8, amountAgorot: 9900, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }] }));
+    component.openEdit(7);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-p-button[buttonText="הוספת מחיר לתוכנית"]')).not.toBeNull();
+    expect(component.pricingChanged()).toBeFalse();
+    component.planPriceRows.at(0).patchValue({ amount: 80.03 });
+    api.updateSubscriptionPlan.and.returnValue(of({} as any));
+    api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
+    api.updateSubscriptionDiscount.and.returnValue(of({} as any));
+    api.updateSubscriptionPricing.and.returnValue(of(pricingContext(7)));
+    component.saveEdit();
+    expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, jasmine.objectContaining({ customPlanPrices: [
+      { planId: 7, amountAgorot: 8003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }, { planId: 8, amountAgorot: 9900, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }] }));
+  });
+  it('requests demo subscriptions only after the admin enables the checkbox', async () => {
+    await render([]);
+    expect(api.getSubscriptions).toHaveBeenCalledWith(false);
+
+    const checkbox = fixture.nativeElement.querySelector('#showDemoUsers') as HTMLInputElement;
+    checkbox.checked = true;
+    checkbox.dispatchEvent(new Event('change'));
+
+    expect(api.getSubscriptions).toHaveBeenCalledWith(true);
+  });
+
+  it('renders saved net/gross charges, including a free next period and missing history', async () => {
+    await render([
+      subscription(1, {
+        lastBillingDate: '2026-12-01T09:00:00Z', lastBillingAmountAgorot: 2000,
+        lastBillingAmountIncludingVatAgorot: 2340,
+        nextBillingDate: '2027-01-01T09:00:00Z', nextBillingAmountAgorot: 0,
+        nextBillingAmountIncludingVatAgorot: 0,
+      }),
+      subscription(2),
+    ]);
+    const rows: HTMLElement[] = Array.from(fixture.nativeElement.querySelectorAll('.stub-row'));
+    const cells = rows[0].querySelectorAll('.billing-charge-cell');
+    expect(cells[0].textContent).toContain('01/12/2026');
+    expect(cells[0].textContent).toContain('₪20.00 לפני מע״מ');
+    expect(cells[0].textContent).toContain('(₪23.40 כולל מע״מ)');
+    expect(cells[1].textContent).toContain('01/01/2027');
+    expect(cells[1].textContent).toContain('(₪0.00 כולל מע״מ)');
+    expect(rows[1].querySelectorAll('.billing-charge-cell small').length).toBe(0);
+  });
+
+  it('keeps manual charge actions hidden for ordinary demo profiles', async () => {
+    await render([]);
+    const charge = component.rowActions.find(action => action.name === 'chargeNow')!;
+    const oneOff = component.rowActions.find(action => action.name === 'oneOffCharge')!;
+    const demoRow = subscription(7, {
+      isDemo: true,
+      manualBillingActionsAllowed: false,
+      status: 'PAST_DUE',
+      cardTokenExists: true,
+    }) as any;
+
+    expect(charge.showWhen?.(demoRow)).toBeFalse();
+    expect(oneOff.showWhen?.(demoRow)).toBeFalse();
   });
 
   it('shows the warning indicator only for subscriptions with unresolved attempts', async () => {
@@ -320,4 +406,93 @@ describe('BillingSubscriptionsComponent billing exceptions', () => {
     expect(rendered).toContain('ניסיון #5');
     expect(rendered).not.toMatch(/SECRET|4580000011112222|ECONNRESET|ResponseCode/);
   });
+  const pricingContext = (id = 7): AdminSubscriptionPricing => ({
+    subscriptionId: id, planId: null, pricePolicy: 'LIVE', frozenPlanId: null,
+    frozenMonthlyPriceAgorot: null, customPlanPrices: [], nextBillingDate: null,
+    current: { source: 'PLAN', baseAmountAgorot: 10000, amountBeforeVatAgorot: 10000,
+      amountIncludingVatAgorot: 11800, vatAmountAgorot: 1800, vatRate: 18 }, next: null,
+  });
+
+  it('preserves net basis and date-only boundaries when loading and saving', async () => {
+    await render([subscription(7)]);
+    // MySQL JSON returns object keys in its own order.
+    const saved = { amountAgorot: 0, endDate: '2026-12-31', planId: 7, startDate: '2026-12-20', vatBasis: 'EXCLUSIVE' as const };
+    api.getSubscriptionPricing.and.returnValue(of({ ...pricingContext(7), customPlanPrices: [saved] }));
+    component.openEdit(7);
+    expect(component.pricingPayload()).toEqual({ pricePolicy: 'LIVE', customPlanPrices: [saved] });
+    expect(component.pricingChanged()).toBeFalse();
+    component.planPriceRows.at(0).patchValue({ endDate: null });
+    expect(component.pricingPayload()?.customPlanPrices[0].endDate).toBeNull();
+  });
+
+  it('rejects missing amount and reversed dates, accepts inclusive same-day window', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    const row = component.newPlanPriceRow(7);
+    component.planPriceRows.push(row);
+    expect(component.pricingPayload()).toBeNull();
+    row.patchValue({ amount: 79, startDate: new Date(2026, 11, 20), endDate: new Date(2026, 11, 10) });
+    expect(component.pricingPayload()).toBeNull();
+    row.patchValue({ endDate: new Date(2026, 11, 20) });
+    expect(component.pricingPayload()?.customPlanPrices[0]).toEqual({ planId: 7, amountAgorot: 7900, vatBasis: 'INCLUSIVE', startDate: '2026-12-20', endDate: '2026-12-20' });
+  });
+
+  it('blocks all ordinary writes if authoritative pricing failed to load', async () => {
+    await render([subscription(7)]);
+    api.getSubscriptionPricing.and.returnValue(throwError(() => new Error('offline')));
+    component.openEdit(7);
+    component.saveEdit();
+    expect(component.pricingFailed()).toBeTrue();
+    expect(api.updateSubscriptionPlan).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
+  });
+
+  it('saves pricing only after trial and discount writes finish, without changing the plan', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.planPriceRows.push(component.newPlanPriceRow(3, 100.03));
+    const trialSaved = new Subject<any>();
+    const discountSaved = new Subject<any>();
+    api.updateSubscriptionTrialEnd.and.returnValue(trialSaved);
+    api.updateSubscriptionDiscount.and.returnValue(discountSaved);
+    api.updateSubscriptionPricing.and.returnValue(of(pricingContext()));
+    component.saveEdit();
+    expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
+    trialSaved.next({}); trialSaved.complete();
+    expect(api.updateSubscriptionPricing).not.toHaveBeenCalled();
+    discountSaved.next({}); discountSaved.complete();
+    expect(api.updateSubscriptionPlan).not.toHaveBeenCalled();
+    expect(api.updateSubscriptionPricing).toHaveBeenCalledWith(7, {
+      pricePolicy: 'LIVE', customPlanPrices: [{ planId: 3, amountAgorot: 10003, vatBasis: 'INCLUSIVE', startDate: null, endDate: null }],
+    });
+  });
+
+  it('cancels stale pricing requests when switching or closing the drawer', async () => {
+    await render([subscription(7), subscription(8)]);
+    const old = new Subject<AdminSubscriptionPricing>();
+    api.getSubscriptionPricing.and.returnValue(old);
+    component.openEdit(7);
+    api.getSubscriptionPricing.and.returnValue(of(pricingContext(8)));
+    component.openEdit(8);
+    old.next({ ...pricingContext(7), customPlanPrices: [] });
+    expect(component.pricing()?.subscriptionId).toBe(8);
+    component.onDrawerHide();
+    expect(component.pricing()).toBeNull();
+  });
+
+  it('closes stale drawer state and reports partial writes when the pricing save fails', async () => {
+    await render([subscription(7)]);
+    component.openEdit(7);
+    component.planPriceRows.push(component.newPlanPriceRow(7, 79));
+    api.updateSubscriptionPlan.and.returnValue(of({} as any));
+    api.updateSubscriptionTrialEnd.and.returnValue(of({} as any));
+    api.updateSubscriptionDiscount.and.returnValue(of({} as any));
+    api.updateSubscriptionPricing.and.returnValue(throwError(() => new Error('offline')));
+    const toast = spyOn(TestBed.inject(MessageService), 'add');
+    component.saveEdit();
+    expect(component.showDrawer()).toBeFalse();
+    expect(component.selectedSub()).toBeNull();
+    expect(toast).toHaveBeenCalledWith(jasmine.objectContaining({ detail: jasmine.stringMatching('ייתכן שחלק מהשינויים נשמרו') }));
+  });
+
 });

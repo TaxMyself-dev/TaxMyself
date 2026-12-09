@@ -14,6 +14,11 @@ import { ClassificationType } from './enums/classification-type.enum';
 @Index('IDX_slim_userId', ['userId'])
 @Index('IDX_slim_archive_pending', ['userId', 'businessNumber', 'isRecognized', 'confirmed', 'matchedDocumentId'])
 export class SlimTransaction {
+  @Column({ type: 'varchar', length: 10, nullable: true })
+  classificationSource: 'USER' | 'SYSTEM' | null;
+  @Column({ type: 'int', nullable: true })
+  sourceRecordId: number | null;
+
 
   @PrimaryGeneratedColumn()
   id: number;
@@ -53,6 +58,22 @@ export class SlimTransaction {
 
   @Column({ type: 'boolean', default: false })
   confirmed: boolean;
+
+  /** Explicit user decision; classification and bank sync must never reset it. */
+  @Column({ type: 'boolean', default: false })
+  isRejected: boolean;
+
+  /** Explicit review routing, independent of automatically refreshed classification. */
+  @Column({ type: 'varchar', length: 16, nullable: true, default: null })
+  reviewDisposition: 'deferred' | 'annual' | null;
+
+  /** Origin document lets explicit archive reclassification release its payment. */
+  @Column({ type: 'int', nullable: true, default: null })
+  reviewDispositionDocumentId: number | null;
+
+  /** User declaration for an unmatched expense; never overwritten by bank sync. */
+  @Column({ type: 'boolean', default: false })
+  hasPhysicalDocument: boolean;
 
   @Column({ type: 'int', default: 0 })
   taxPercent: number;
@@ -104,28 +125,6 @@ export class SlimTransaction {
 
   @Column({ type: 'varchar', nullable: true, default: null })
   businessNumber: string | null;
-
-  /**
-   * Durable display snapshot copied from FullTransactionCache when the
-   * transaction is classified. The cache is intentionally cleared nightly;
-   * pending archive rows must remain understandable and approvable without it.
-   */
-  @Column({ type: 'varchar', nullable: true, default: null })
-  merchantNameSnapshot: string | null;
-
-  @Column({ type: 'date', nullable: true, default: null })
-  transactionDateSnapshot: Date | null;
-
-  /** Signed source amount exactly as received from the bank/card feed. */
-  @Column('decimal', { precision: 10, scale: 2, nullable: true, default: null })
-  amountSnapshot: number | null;
-
-  @Column({ type: 'varchar', length: 3, nullable: true, default: null })
-  currencySnapshot: string | null;
-
-  /** Pre-converted absolute ILS value for foreign-currency transactions. */
-  @Column('decimal', { precision: 12, scale: 2, nullable: true, default: null })
-  ilsAmountSnapshot: number | null;
 
   /**
    * Set when the unified review-modal matcher pairs this transaction with

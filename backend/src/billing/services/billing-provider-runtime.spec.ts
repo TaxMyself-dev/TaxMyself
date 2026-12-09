@@ -2,6 +2,7 @@ import { BillingAttemptStatus } from '../enums/billing.enums';
 import {
   BillingProviderRuntimeService,
   normalizeCardComCharge,
+  normalizeCardComReconciliation,
 } from './billing-provider-runtime.service';
 
 describe('BillingProviderRuntimeService', () => {
@@ -24,6 +25,7 @@ describe('BillingProviderRuntimeService', () => {
         cardcomTransactionId: 'tx-4',
         providerTerminalRef: null,
         providerResponseCode: 0,
+        providerDescription: null,
       },
     ],
     [
@@ -32,11 +34,41 @@ describe('BillingProviderRuntimeService', () => {
       {
         kind: 'DECLINED',
         providerResponseCode: 51,
+        providerDescription: null,
         failureCategory: 'PROVIDER_DECLINED',
       },
     ],
   ])('normalizes %s deterministically', (_name, response, expected) => {
     expect(normalizeCardComCharge(response as any)).toEqual(expected);
+  });
+
+  it('keeps unverified hosted failures unknown with their sanitized diagnostics', () => {
+    expect(normalizeCardComReconciliation({
+      success: false,
+      responseCode: 603,
+      providerDescription: 'Invalid API credentials',
+      failureCategory: 'HOSTED_RESULT_NOT_SUCCESSFUL',
+    })).toEqual({
+      kind: 'UNKNOWN',
+      providerResponseCode: 603,
+      providerDescription: 'Invalid API credentials',
+      failureCategory: 'HOSTED_RESULT_NOT_SUCCESSFUL',
+    });
+  });
+
+  it('accepts only executor-proven hosted no-charge results as declined', () => {
+    expect(normalizeCardComReconciliation({
+      success: false,
+      responseCode: 10,
+      providerDescription: 'Payment page expired',
+      failureCategory: 'HOSTED_NOT_SUCCESSFUL',
+      definitiveDecline: true,
+    })).toEqual({
+      kind: 'DECLINED',
+      providerResponseCode: 10,
+      providerDescription: 'Payment page expired',
+      failureCategory: 'HOSTED_NOT_SUCCESSFUL',
+    });
   });
 
   it('maps executor transport failure to UNKNOWN and never retries the charge', async () => {
@@ -146,4 +178,6 @@ describe('BillingProviderRuntimeService', () => {
     expect(result.kind).toBe('NOT_CLAIMED');
     expect(executor.executeCharge).not.toHaveBeenCalled();
   });
+
+
 });

@@ -11,6 +11,22 @@ import { IClient } from './doc-create.interface';
 })
 export class DocCreateService {
 
+  createDocumentDraft(body: any): Observable<any> {
+    return this.http.post<any>(`${environment.apiUrl}documents/drafts`, body);
+  }
+  updateDocumentDraft(id: number, body: any): Observable<any> {
+    return this.http.patch<any>(`${environment.apiUrl}documents/drafts/${id}`, body);
+  }
+  listDocumentDrafts(businessNumber: string): Observable<any[]> {
+    return this.http.get<any[]>(`${environment.apiUrl}documents/drafts`, {params: {businessNumber}});
+  }
+  getDocumentDraft(id: number, businessNumber: string): Observable<any> {
+    return this.http.get<any>(`${environment.apiUrl}documents/drafts/${id}`, {params: {businessNumber}});
+  }
+  removeDocumentDraft(id: number, businessNumber: string, version: number): Observable<any> {
+    return this.http.delete(`${environment.apiUrl}documents/drafts/${id}`, {params: {businessNumber, version}});
+  }
+
   token: string;
 
 
@@ -38,8 +54,8 @@ export class DocCreateService {
     return this.http.post<any>(url, { initialIndex, issuerBusinessNumber });
   }
 
-  getClients(businessNumber: string): Observable<IClient[]> {
-    const url = `${environment.apiUrl}clients/get-clients/${businessNumber}`;
+  getClients(_legacyBusinessNumber?: string): Observable<IClient[]> {
+    const url = `${environment.apiUrl}clients/get-clients`;
     return this.http.get<IClient[]>(url);
   }
 
@@ -60,6 +76,10 @@ export class DocCreateService {
     return this.http.post<any>(url, dataFile);
   }
 
+
+  preloadPdf(issuerBusinessNumber: string): Observable<unknown> {
+    return this.http.post(`${environment.apiUrl}documents/preload-pdf`, { issuerBusinessNumber });
+  }
 
   previewDoc(dataFile: any): Observable<Blob> {
     const url = `${environment.apiUrl}documents/preview-doc`;

@@ -1,0 +1,33 @@
+<section dir="rtl" class="costs">
+ <header><h2>עלויות AI</h2><p>עלות שימוש מחושבת בשקלים. חיוב סופי עשוי לכלול הנחות, קרדיטים ועמלות המרה.</p></header>
+ <div class="filters">
+  <app-input-text [parentForm]="form" controlName="from" labelText="מתאריך — YYYY-MM-DD" />
+  <app-input-text [parentForm]="form" controlName="to" labelText="עד תאריך — YYYY-MM-DD" />
+  <app-input-select [parentForm]="form" controlName="owner" [items]="users" labelText="משתמש" placeholder="הכול" [filter]="true" [showClear]="false" [disabled]="usersLoading" emptyFilterMessage="לא נמצאו משתמשים בשם זה" />
+  <app-input-select [parentForm]="form" controlName="feature" [items]="features" placeholder="הכול" [showClear]="false" labelText="פיצ׳ר" />
+  <app-input-select [parentForm]="form" controlName="service" [items]="services" placeholder="הכול" [showClear]="false" labelText="סוג שירות" />
+  <app-input-text [parentForm]="form" controlName="provider" labelText="ספק" />
+  <app-input-text [parentForm]="form" controlName="model" labelText="מודל" />
+  <app-input-select [parentForm]="form" controlName="environment" [items]="environments" labelText="סביבה" [showClear]="false" />
+  <app-p-button buttonText="הצגת עלויות" [isLoading]="loading" (onButtonClicked)="load()" />
+ </div>
+ <p class="filter-help">המסננים מצטברים: מוצגות רק קריאות שמתאימות לכל הבחירות.</p>
+ <p *ngIf="form.controls.service.value === 'document_analysis'" class="filter-help">OCR של מסמכים ממיילים משויך לפיצ׳ר „קליטת מיילים”. כדי לראות את כל קריאות ה־OCR, בחרו „הכול” בפיצ׳ר.</p>
+ <p *ngIf="usersError" role="alert">{{usersError}} <app-p-button buttonText="טעינת משתמשים מחדש" variant="text" (onButtonClicked)="loadUsers()" /></p>
+ <p *ngIf="error" role="alert">{{error}}</p>
+ <p *ngIf="loading" role="status">טוען נתוני שימוש…</p>
+ <ng-container *ngIf="data && !loading">
+  <div class="summary"><article><span>עלות מחושבת ידועה</span><strong>{{costLabel(data.totals)}}</strong></article><article><span>קריאות שירות</span><strong>{{data.totals.events}}</strong></article><article><span>קריאות עם מידע חסר</span><strong>{{data.totals.incomplete}}</strong></article></div>
+  <p *ngIf="+data.totals.incomplete" class="notice">הסכום חלקי: שימוש חסר {{data.totals.missingUsage}}, עלות חסרה {{data.totals.missingPrice}}, שער חסר {{data.totals.missingFx}}. הקלטה שטרם הופיעה ביומן הספק אינה עלות אפס.</p>
+  <p *ngIf="+data.totals.estimatedFx" class="notice" role="status">הסכום כולל {{data.totals.estimatedFx}} קריאות בעלות משוערת לפי שער זמין קודם, עד שבעה ימים לאחור. תאריך השער מופיע בפירוט הקריאה. לאחר השלמת השער היומי העלות תקובע.</p>
+  <p *ngIf="!+data.totals.events">אין שימוש מתועד בתקופה ובמסננים שנבחרו. נתונים שלא נאספו בעבר אינם כלולים.</p>
+  <details><summary>עדכון מקורות עלות</summary><p>הפעולות חלות על התקופה שנבחרה בכל האפליקציה. סנכרון תמלול מוגבל ל־31 ימים בכל פעם.</p><div class="paging"><app-p-button buttonText="טעינת שערי בנק ישראל" [disabled]="operationLoading" (onButtonClicked)="sync('fx-sync')" /><app-p-button buttonText="התאמת תמלול מול הספק" [disabled]="operationLoading" (onButtonClicked)="sync('soniox-sync')" /><app-p-button buttonText="השלמת תמחור חסר" [disabled]="operationLoading" (onButtonClicked)="sync('reprice')" /></div><p role="status">{{operationMessage}}</p></details>
+  <h3>לפי פיצ׳ר וסוג שירות</h3><div class="table-wrap"><table><thead><tr><th>פיצ׳ר</th><th>שירות</th><th>קריאות</th><th>עלות ידועה</th><th>ממוצע לקריאת שירות</th><th>מידע חסר</th></tr></thead><tbody><tr *ngFor="let row of data.features"><td>{{label(row.feature)}}</td><td>{{label(row.service)}}</td><td>{{row.events}}</td><td>{{costLabel(row)}}</td><td>{{average(row)}}</td><td>{{row.incomplete}}</td></tr></tbody></table></div>
+  <h3>לפי משתמש</h3><div class="table-wrap"><table><thead><tr><th>משתמש</th><th>קריאות</th><th>עלות ידועה</th><th>מידע חסר</th><th>פירוט</th></tr></thead><tbody><tr *ngFor="let row of data.users"><td>{{row.name || row.owner_id || 'ללא שיוך למשתמש'}}</td><td>{{row.events}}</td><td>{{costLabel(row)}}</td><td>{{row.incomplete}}</td><td><app-p-button *ngIf="row.owner_id" buttonText="הצגת משתמש" variant="text" (onButtonClicked)="user(row.owner_id)" /></td></tr></tbody></table></div>
+  <h3>מגמה יומית</h3><div class="table-wrap"><table><thead><tr><th>יום</th><th>קריאות</th><th>עלות ידועה</th><th>מידע חסר</th></tr></thead><tbody><tr *ngFor="let row of data.daily"><td>{{row.day | date:'dd/MM/yyyy'}}</td><td>{{row.events}}</td><td>{{costLabel(row)}}</td><td>{{row.incomplete}}</td></tr></tbody></table></div>
+  <ng-container *ngIf="data.bills?.length"><h3>התאמה לחיובי ספק לתקופה המלאה</h3><p>הפרשים אינם מחולקים אוטומטית בין משתמשים. יש לבדוק נתונים חסרים, הנחות וקרדיטים.</p><div class="table-wrap"><table><thead><tr><th>ספק</th><th>חיוב סופי בשקלים</th><th>חיוב בדולר</th><th>שימוש מחושב בדולר</th><th>הפרש בדולר</th></tr></thead><tbody><tr *ngFor="let bill of data.bills"><td>{{bill.provider}}</td><td>{{money(bill.billed_ils)}}</td><td>{{bill.cost_usd}}</td><td>{{bill.measured_usd ?? 'חסר נתון'}}</td><td>{{bill.difference_usd ?? 'חסר נתון'}}</td></tr></tbody></table></div></ng-container>
+  <h3>קריאות שירות</h3><div class="table-wrap"><table><thead><tr><th>מועד</th><th>פיצ׳ר / פעולה</th><th>ספק / מודל</th><th>מצב</th><th>עלות</th><th>פירוט</th></tr></thead><tbody><tr *ngFor="let row of data.events"><td>{{row.created_at | date:'dd/MM/yyyy HH:mm'}}</td><td>{{label(row.feature)}} / {{label(row.operation)}}</td><td>{{row.provider}} / {{row.model}}</td><td>{{label(row.status)}}</td><td>{{costLabel(row)}}</td><td><app-p-button buttonText="רכיבי שימוש" variant="text" (onButtonClicked)="selected=row" /></td></tr></tbody></table></div>
+  <div class="paging"><app-p-button buttonText="הקודם" [disabled]="offset===0" (onButtonClicked)="load(offset-100)" /><app-p-button buttonText="הבא" [disabled]="data.nextOffset===null" (onButtonClicked)="load(data.nextOffset)" /></div>
+  <article *ngIf="selected" class="details"><h3>פירוט קריאה</h3><p>מזהה פעולה: {{selected.parent_id || selected.id}}</p><p>בעל החשבון: {{selected.owner_id || 'מערכת'}} · מבצע: {{selected.actor_id || 'מערכת'}}</p><p>שימוש: {{selected.units_json | json}}</p><p>עלות מקור בדולר: {{selected.cost_usd ?? 'חסר נתון'}} · שער: {{selected.display_fx_rate ?? selected.fx_rate ?? 'חסר נתון'}} {{+selected.estimated_fx ? '(משוער)' : ''}}</p><p>תמחור: {{selected.pricing_json | json}}</p><p>מקור השער: {{(selected.display_fx_json ?? selected.fx_json) | json}}</p></article>
+ </ng-container>
+</section>

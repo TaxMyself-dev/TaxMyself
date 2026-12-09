@@ -1,3 +1,4 @@
+import { vatBreakdownError } from '../../services/expense-vat-breakdown';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import {
   Component,
@@ -10,7 +11,6 @@ import {
   ViewChild,
 } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
-import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { MessageService } from 'primeng/api';
 import { EMPTY, catchError, finalize, forkJoin, of } from 'rxjs';
 
@@ -18,7 +18,7 @@ import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { GenericService } from 'src/app/services/generic.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { ExpenseDataService } from 'src/app/services/expense-data.service';
-import { VATReportingType } from 'src/app/shared/enums';
+import { isExemptBusinessType, VATReportingType } from 'src/app/shared/enums';
 import { IColumnDataTable, IGetSupplier, IRowDataTable } from 'src/app/shared/interface';
 import {
   CatalogRow,
@@ -32,6 +32,7 @@ import {
 import { ExpenseEditFieldValues } from 'src/app/components/report-review-edit-dialog/report-review-edit-dialog.component';
 import { SupplierDraft } from 'src/app/components/supplier-management-dialog/supplier-management-dialog.component';
 import { reportFilterQueryFromParamMap } from 'src/app/shared/report-filter-navigation';
+import { reviewRecognizedTotals } from './report-review-recognized-totals';
 import {
   canUseProfessionalReviewView,
   resolveReviewViewMode,
@@ -67,6 +68,11 @@ interface CardOption {
  * in-cell ride along in the approve call's `overrides`.
  */
 interface EditableReviewRow {
+  /** A manually linked row still displays the bank amount; accounting/edit uses the document. */
+  documentAmounts?: Pick<EditableReviewRow, 'amount' | 'currency' | 'ilsAmount' | 'fxRateToIls' | 'documentVatAmount' | 'vatTaxableBase' | 'vatExemptAmount'>;
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;
   /** Stable key for trackBy; not a DB id (multi-invoice files share
    *  documentId, so we compose). */
   rowKey: string;
@@ -111,6 +117,7 @@ interface EditableReviewRow {
    *  etc.). Empty for tx_only. Derived once in toEditableRow so the
    *  template doesn't have to re-map every change-detection cycle. */
   documentTypeLabel: string;
+  routingNote?: string | null;
   /** Raw documentType enum value from the backend ("invoice", "receipt",
    *  "invoice_receipt_pair", ...). Used by the template to decide whether
    *  to show the "פצל" (unpair) action — only invoice_receipt_pair rows
@@ -125,6 +132,11 @@ interface EditableReviewRow {
    *  PENDING_REVIEW query this table is sourced from) — the badge must not
    *  claim the doc is already saved before תייק is actually clicked. */
   documentKind: string | null;
+  extractionStatus?: 'complete' | 'issue';
+  hasPhysicalDocument: boolean;
+  physicalDocumentSaving?: boolean;
+  sourceAmountMissing?: boolean;
+  transactionIlsConversionMissing?: boolean;
 
   // Display fields used by the read-only columns.
   supplier: string;
@@ -231,7 +243,6 @@ export class ReportReviewPage implements OnInit {
   private expenseDataService = inject(ExpenseDataService);
   private messageService = inject(MessageService);
   private genericService = inject(GenericService);
-  private sanitizer = inject(DomSanitizer);
 
   @ViewChild('uploadInput') uploadInputRef?: ElementRef<HTMLInputElement>;
   /** Row a tx_only "upload" hover action was triggered on — read by
@@ -246,6 +257,7 @@ export class ReportReviewPage implements OnInit {
   isActioning = signal<boolean>(false);
   mode = signal<'documents_only' | 'with_banking' | null>(null);
   canManageExpenses = signal<boolean>(false);
+  private vatRatesByYear = signal<Readonly<Record<number, number>>>({});
   rows = signal<EditableReviewRow[]>([]);
   /** Counts from the preview, kept in sync as rows leave. */
   counts = signal<{ matched: number; docOnly: number; txOnly: number }>({
@@ -354,7 +366,7 @@ export class ReportReviewPage implements OnInit {
     this.rows().find(r => r.rowKey === this.triagingRowKey()) ?? null,
   );
 
-  /** Optional-reason dialog state for rejecting a document-side row. */
+  /** One confirmation for the entire review row; document rows allow a reason. */
   rejectingRow = signal<EditableReviewRow | null>(null);
   rejectionReason = signal<string>('');
 
@@ -370,10 +382,11 @@ export class ReportReviewPage implements OnInit {
   private highlightedSupplierIds = signal<Set<string>>(new Set<string>());
 
   /** Drive file currently shown in the side preview panel, or null when
-   *  the panel is closed. Setting this slides a Drive iframe in on the
+   *  the panel is closed. Setting this opens an authenticated preview on the
    *  RTL-right of the dialog body and compresses the table to share
    *  space. Cleared by closePreview() or onClose(). */
   previewDriveFileId = signal<string | null>(null);
+  previewDocumentId = signal<number | null>(null);
   previewDriveFileName = signal<string>('');
 
   // Custom-period entry dialog state. Replaces the browser's native
@@ -385,27 +398,17 @@ export class ReportReviewPage implements OnInit {
   customPeriodVisible = signal<boolean>(false);
   customPeriodValue = signal<string>('');
 
-  /** SafeResourceUrl for the iframe — Angular's default sanitizer refuses
-   *  to render any src on <iframe> without explicit trust. Recomputes
-   *  only when previewDriveFileId() changes. */
-  previewUrl = computed<SafeResourceUrl | null>(() => {
-    const fid = this.previewDriveFileId();
-    if (!fid) return null;
-    return this.sanitizer.bypassSecurityTrustResourceUrl(
-      `https://drive.google.com/file/d/${fid}/preview`,
-    );
-  });
 
   // ---- Derived ---------------------------------------------------------
   hasAnyRows = computed<boolean>(() => this.rows().length > 0);
 
   /** Business's VAT cadence — drives the period dropdown's option set
    *  (12 monthly options vs 6 bi-monthly options per year). */
-  private vatReportingType = computed<VATReportingType>(() => {
-    const bn = this.businessNumber();
-    const biz = this.genericService.businesses().find(b => b.businessNumber === bn);
-    return biz?.vatReportingType ?? VATReportingType.MONTHLY_REPORT;
-  });
+  private reviewBusiness = computed(() =>
+    this.genericService.businesses().find(b => b.businessNumber === this.businessNumber()));
+  readonly isExemptBusiness = computed(() => isExemptBusinessType(this.reviewBusiness()?.businessType));
+  private vatReportingType = computed<VATReportingType>(() =>
+    this.reviewBusiness()?.vatReportingType ?? VATReportingType.MONTHLY_REPORT);
 
   /** Unique sorted category names from the catalog. */
   categoryOptions = computed<string[]>(() => {
@@ -554,11 +557,13 @@ export class ReportReviewPage implements OnInit {
   openPreview(row: EditableReviewRow): void {
     if (!row.driveFileId) return;
     this.previewDriveFileId.set(row.driveFileId);
+    this.previewDocumentId.set(row.documentId);
     this.previewDriveFileName.set(row.driveFileName ?? '');
   }
 
   closePreview(): void {
     this.previewDriveFileId.set(null);
+    this.previewDocumentId.set(null);
     this.previewDriveFileName.set('');
   }
 
@@ -606,6 +611,7 @@ export class ReportReviewPage implements OnInit {
       .subscribe(preview => {
         this.mode.set(preview.mode);
         this.canManageExpenses.set(preview.canManageExpenses === true);
+        this.vatRatesByYear.set(preview.vatRatesByYear ?? {});
         this.counts.set(preview.counts);
 
         // Non-blocking notice: the inbox scan auto-rejected byte-identical
@@ -689,7 +695,7 @@ export class ReportReviewPage implements OnInit {
       sumLabel = `${this.currencySymbol(docCurrency!)}${amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
       currency = docCurrency!;
       ilsAmount = docSide?.ilsAmount ?? null;
-    } else if (txIsNonIls) {
+    } else if (txIsNonIls && !docSide) {
       // Bank tx in non-ILS — tx.amount is already the pre-converted ILS
       // value; tx.originalAmount is the foreign amount.
       sumLabel = `${this.currencySymbol(txSide!.originalCurrency!)}${(txSide!.originalAmount ?? 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -697,7 +703,7 @@ export class ReportReviewPage implements OnInit {
       ilsAmount = amount;
     } else {
       // Plain ILS — just append the suffix.
-      sumLabel = `${amount.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ש״ח`;
+      sumLabel = `₪${amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
       currency = 'ILS';
       ilsAmount = null;
     }
@@ -732,6 +738,8 @@ export class ReportReviewPage implements OnInit {
       // be approved, so they never enter the bulk queue pre-checked).
       selected:
         (c.status === 'READY' || c.status === 'PRIVATE') &&
+        (r.type !== 'tx_only' || txSide?.hasPhysicalDocument === true) &&
+        docSide?.extractionStatus !== 'issue' &&
         docSide?.documentKind !== 'ANNUAL_DOCUMENT' &&
         docSide?.documentKind !== 'UNIDENTIFIED' &&
         supplierKnown,
@@ -741,9 +749,18 @@ export class ReportReviewPage implements OnInit {
       driveFileName: docSide?.driveFileName ?? '',
       invoiceNumber: docSide?.invoiceNumber ?? '',
       allocationNumber: docSide?.allocationNumber ?? '',
+      documentVatAmount: docSide?.documentVatAmount ?? null,
+      vatTaxableBase: docSide?.vatTaxableBase ?? null,
+      vatExemptAmount: docSide?.vatExemptAmount ?? null,
       documentTypeLabel: this.documentTypeLabel(docSide?.documentType ?? null),
+      routingNote: docSide?.routingNote ?? null,
       documentType: docSide?.documentType ?? null,
       documentKind: docSide?.documentKind ?? null,
+      extractionStatus: docSide?.extractionStatus,
+      hasPhysicalDocument: txSide?.hasPhysicalDocument === true,
+      sourceAmountMissing: docSide?.amount == null && txSide?.amount == null,
+      transactionIlsConversionMissing: !docIsNonIls && txIsNonIls &&
+        docSide?.amount == null && txSide?.ilsConversionRecorded !== true,
       supplier,
       supplierId: docSide?.supplierId ?? '',
       date,
@@ -823,7 +840,11 @@ export class ReportReviewPage implements OnInit {
   /** "ערוך הוצאה" — open the popup with a fresh draft seeded from the row. */
   openEditDialog(row: EditableReviewRow): void {
     this.editDialogRow.set(row);
+    const amounts = row.documentAmounts ?? row;
     this.editDraft.set({
+      documentVatAmount: amounts.documentVatAmount,
+      vatTaxableBase: amounts.vatTaxableBase,
+      vatExemptAmount: amounts.vatExemptAmount,
       category: row.category,
       subCategory: row.subCategory,
       subCategoryId: row.subCategoryId,
@@ -833,10 +854,10 @@ export class ReportReviewPage implements OnInit {
       reductionPercent: row.reductionPercent,
       isEquipment: row.isEquipment,
       date: row.date,
-      amount: row.amount,
-      currency: row.currency,
-      ilsAmount: row.ilsAmount,
-      fxRateToIls: row.fxRateToIls,
+      amount: amounts.amount,
+      currency: amounts.currency,
+      ilsAmount: amounts.ilsAmount,
+      fxRateToIls: amounts.fxRateToIls,
       supplierId: row.supplierId,
       supplier: row.supplier,
       reportPeriod: row.reportPeriod,
@@ -893,7 +914,7 @@ export class ReportReviewPage implements OnInit {
   onEditDialogSave(): void {
     const row = this.editDialogRow();
     const draft = this.editDraft();
-    if (!row || !draft || this.editDialogSaving()) return;
+    if (!row || !draft || this.editDialogSaving() || (row.documentId && vatBreakdownError(draft.amount, draft))) return;
 
     const entry = draft.subCategoryId != null
       ? this.catalog().find(c => c.subCategoryId === draft.subCategoryId)
@@ -901,6 +922,10 @@ export class ReportReviewPage implements OnInit {
     if (entry) this.applyCatalogRow(row, entry);
     else this.clearClassification(row, draft.category);
 
+    row.documentAmounts = undefined;
+    row.documentVatAmount = draft.documentVatAmount;
+    row.vatTaxableBase = draft.vatTaxableBase;
+    row.vatExemptAmount = draft.vatExemptAmount;
     row.vatPercent = draft.vatPercent;
     row.taxPercent = draft.taxPercent;
     row.reductionPercent = draft.reductionPercent;
@@ -942,6 +967,9 @@ export class ReportReviewPage implements OnInit {
           isEquipment: row.isEquipment,
           date: row.date,
           amount: row.amount,
+          documentVatAmount: row.documentVatAmount,
+          vatTaxableBase: row.vatTaxableBase,
+          vatExemptAmount: row.vatExemptAmount,
           currency: row.currency,
           supplierId: row.supplierId,
           supplier: row.supplier,
@@ -983,10 +1011,14 @@ export class ReportReviewPage implements OnInit {
             currency: string;
             ilsAmount: number | null;
             fxRateToIls: number | null;
+            extractionStatus?: EditableReviewRow['extractionStatus'];
           };
           row.currency = result.currency;
           row.ilsAmount = result.ilsAmount;
           row.fxRateToIls = result.fxRateToIls;
+          row.transactionIlsConversionMissing = false;
+          row.extractionStatus = result.extractionStatus ?? row.extractionStatus;
+          if (result.amount != null) row.sourceAmountMissing = false;
           this.onAmountChange(row, Number(result.amount ?? row.amount));
           this.bumpRows();
         }
@@ -1135,6 +1167,7 @@ export class ReportReviewPage implements OnInit {
    *  hidden file input (see #uploadInput in the template) since the
    *  trigger now lives in the hover panel, not inside the row itself. */
   triggerUpload(row: EditableReviewRow): void {
+    if (!this.canManageExpenses() || this.isActioning() || this.mode() !== 'with_banking') return;
     this.pendingUploadRow = row;
     this.uploadInputRef?.nativeElement.click();
   }
@@ -1601,6 +1634,20 @@ export class ReportReviewPage implements OnInit {
    *  hidden for annual rows) stay off annual rows. */
   readonly reviewRowActions: IGenericTableAction[] = [
     {
+      name: 'physical-document', icon: 'pi pi-file', title: 'סמן שיש ברשותך מסמך פיזי',
+      isLoading: () => this.isActioning(),
+      showWhen: row => this.viewMode() === 'professional' && this.mode() === 'with_banking' &&
+        this.canManageExpenses() && row['type'] === 'tx_only' && !row['hasPhysicalDocument'],
+      action: (_event, row) => this.setPhysicalDocument(row as unknown as EditableReviewRow, true),
+    },
+    {
+      name: 'clear-physical-document', icon: 'pi pi-times', title: 'בטל סימון מסמך פיזי',
+      isLoading: () => this.isActioning(),
+      showWhen: row => this.viewMode() === 'professional' && this.mode() === 'with_banking' &&
+        this.canManageExpenses() && row['type'] === 'tx_only' && !!row['hasPhysicalDocument'],
+      action: (_event, row) => this.setPhysicalDocument(row as unknown as EditableReviewRow, false),
+    },
+    {
       name: 'edit',
       icon: 'pi pi-pencil',
       title: 'ערוך הוצאה',
@@ -1652,18 +1699,18 @@ export class ReportReviewPage implements OnInit {
       title: 'קשר מסמך',
       showWhen: (row) => {
         const r = row as unknown as EditableReviewRow;
-        return this.canManageExpenses() && !r.isDetailRow && r.type === 'tx_only';
+        return this.mode() === 'with_banking' && this.canManageExpenses() && !r.isDetailRow && r.type === 'tx_only';
       },
       action: (_event, row) => this.startLink(row as unknown as EditableReviewRow),
     },
     {
       name: 'classify-document',
       icon: 'pi pi-tag',
-      title: 'סווג מסמך',
+      title: 'סיווג',
       isLoading: () => this.isActioning(),
       showWhen: (row) => {
         const r = row as unknown as EditableReviewRow;
-        return this.canManageExpenses() && !r.isDetailRow && r.type !== 'tx_only';
+        return this.canManageExpenses() && !r.isDetailRow;
       },
       action: (_event, row) => this.startClassification(row as unknown as EditableReviewRow),
     },
@@ -1674,23 +1721,9 @@ export class ReportReviewPage implements OnInit {
       isLoading: () => this.isActioning(),
       showWhen: (row) => {
         const r = row as unknown as EditableReviewRow;
-        return this.canManageExpenses() && !r.isDetailRow && r.type !== 'tx_only';
+        return this.canManageExpenses() && !r.isDetailRow;
       },
       action: (_event, row) => this.startReject(row as unknown as EditableReviewRow),
-    },
-    {
-      // A transaction-only row has no document or archive record on which
-      // to retain a document rejection reason; keep its existing action
-      // semantically separate.
-      name: 'delete-transaction',
-      icon: 'pi pi-trash',
-      title: 'מחק',
-      isLoading: () => this.isActioning(),
-      showWhen: (row) => {
-        const r = row as unknown as EditableReviewRow;
-        return this.canManageExpenses() && !r.isDetailRow && r.type === 'tx_only';
-      },
-      action: (_event, row) => this.rejectTx(row as unknown as EditableReviewRow),
     },
   ];
 
@@ -1814,7 +1847,7 @@ export class ReportReviewPage implements OnInit {
     const amt = Number(value) || 0;
     row.sumLabel = row.currency !== 'ILS'
       ? `${this.currencySymbol(row.currency)}${amt.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`
-      : `${amt.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })} ש״ח`;
+      : `₪${amt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     if (row.currency !== 'ILS' && row.fxRateToIls != null) {
       row.ilsAmount = Number((amt * row.fxRateToIls).toFixed(2));
     } else if (row.currency === 'ILS') {
@@ -1891,8 +1924,77 @@ export class ReportReviewPage implements OnInit {
    *  unidentified rows are not expenses. Only READY and PRIVATE rows pass. */
   canApprove(row: EditableReviewRow): boolean {
     if (!this.canManageExpenses()) return false;
+    if (this.reviewIssue(row)) return false;
+    if (row.physicalDocumentSaving || row.extractionStatus === 'issue') return false;
+    if (row.type === 'tx_only' && !row.hasPhysicalDocument) return false;
     if (this.isAnnualRow(row) || this.isUnidentifiedRow(row)) return false;
     return row.mappingStatus === 'READY' || row.mappingStatus === 'PRIVATE';
+  }
+
+  hasClassification(row: EditableReviewRow): boolean {
+    return row.mappingStatus === 'READY' || row.mappingStatus === 'PRIVATE';
+  }
+
+  /** Status explains readiness of the whole row, not just successful OCR. */
+  reviewIssue(row: EditableReviewRow): string | null {
+    if (this.isAnnualRow(row)) return 'מסמך שנתי — אינו הוצאה';
+    if (this.isUnidentifiedRow(row)) return 'סוג המסמך לא זוהה';
+    if (row.sourceAmountMissing) return 'חסר סכום';
+    const vatError = row.documentId ? vatBreakdownError((row.documentAmounts ?? row).amount, row.documentAmounts ?? row) : null;
+    if (vatError) return vatError;
+    if (row.extractionStatus === 'issue') {
+      if (!row.supplier?.trim()) return 'שם הספק לא זוהה במסמך';
+      if (!row.date) return 'תאריך המסמך לא זוהה';
+      return 'חילוץ נתוני המסמך אינו תקין — יש לפתוח את המסמך ולבדוק את הפרטים';
+    }
+    if (row.mappingStatus === 'MISSING_MAPPING') return 'חסר מיפוי חשבונאי';
+    if (!this.hasClassification(row)) return 'חסר סיווג';
+    if (row.type === 'tx_only' && !row.hasPhysicalDocument) return 'חסר מסמך';
+    return null;
+  }
+
+  reviewStatusMessage(row: EditableReviewRow): string | null {
+    // Server-reported failures/conflicts take precedence without blocking explicit retries.
+    return row.saveError || (row.duplicateWarning ? 'ייתכן שזו הוצאה כפולה' : null) || this.reviewIssue(row);
+  }
+
+  onPhysicalDocumentChange(row: EditableReviewRow, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const checked = input.checked;
+    // Keep the persisted value until the server acknowledges; errors need no optimistic rollback.
+    input.checked = row.hasPhysicalDocument;
+    this.setPhysicalDocument(row, checked);
+  }
+
+  setPhysicalDocument(row: EditableReviewRow, checked: boolean): void {
+    if (!this.canManageExpenses() || this.isActioning() || row.physicalDocumentSaving ||
+        row.type !== 'tx_only' || !row.slimTransactionId || this.mode() !== 'with_banking') return;
+    const businessNumber = this.businessNumber();
+    row.physicalDocumentSaving = true;
+    row.selected = false;
+    this.isActioning.set(true);
+    this.bumpRows();
+    this.reviewService.setPhysicalDocument(businessNumber, row.slimTransactionId, checked).pipe(
+      finalize(() => {
+        row.physicalDocumentSaving = false;
+        this.isActioning.set(false);
+        if (this.businessNumber() === businessNumber) this.bumpRows();
+      }),
+    ).subscribe({
+      next: result => {
+        if (this.businessNumber() !== businessNumber) return;
+        // Also update a fresh row object if a preview finished during the request.
+        this.rows.update(rows => rows.map(current => current.rowKey === row.rowKey ? {
+          ...current, hasPhysicalDocument: result.hasPhysicalDocument,
+          physicalDocumentSaving: false, selected: false,
+        } : current));
+      },
+      error: () => {
+        if (this.businessNumber() !== businessNumber) return;
+        this.messageService.add({ key: 'br', severity: 'error', summary: 'הסימון לא נשמר',
+          detail: 'לא הצלחנו לעדכן את המסמך הפיזי. יש לרענן ולנסות שוב.' });
+      },
+    });
   }
 
   /** The approve observable for a row per its type — shared by the bulk
@@ -2071,7 +2173,7 @@ export class ReportReviewPage implements OnInit {
   }
 
   startClassification(row: EditableReviewRow): void {
-    if (!row.documentId || this.isActioning()) return;
+    if ((!row.documentId && !row.slimTransactionId) || this.isActioning() || !this.canManageExpenses()) return;
     this.classifyingRow.set(row);
   }
 
@@ -2082,20 +2184,28 @@ export class ReportReviewPage implements OnInit {
 
   classifyForAnnualReport(): void {
     const row = this.classifyingRow();
-    if (!row?.documentId) return;
+    if (!row || this.isActioning() || !this.canManageExpenses()) return;
     this.classifyingRow.set(null);
-    this.runAction(row, this.reviewService.fileDoc(row.documentId), 'שיוך המסמך לדוח השנתי נכשל');
+    const request = row.type === 'tx_only'
+      ? this.reviewService.routeTx(this.businessNumber(), row.slimTransactionId!, 'annual')
+      : this.reviewService.fileDoc(row.documentId!);
+    this.runAction(row, request, 'השיוך לדוח השנתי נכשל');
   }
 
   classifyForLater(): void {
     const row = this.classifyingRow();
-    if (!row?.documentId) return;
+    if (!row || this.isActioning() || !this.canManageExpenses()) return;
     this.classifyingRow.set(null);
-    this.runAction(row, this.reviewService.archiveDoc(row.documentId), 'העברת המסמך לטיפול בהמשך נכשלה');
+    const request = row.type === 'tx_only'
+      ? this.reviewService.routeTx(this.businessNumber(), row.slimTransactionId!, 'deferred')
+      : this.reviewService.archiveDoc(row.documentId!);
+    this.runAction(row, request, 'העברה לטיפול בהמשך נכשלה');
   }
 
   startReject(row: EditableReviewRow): void {
-    if (!row.documentId || this.isActioning()) return;
+    if (this.isActioning() || this.isLoading() || !this.canManageExpenses()) return;
+    if (row.type !== 'tx_only' && !row.documentId) return;
+    if (row.type !== 'doc_only' && !row.slimTransactionId) return;
     this.rejectionReason.set('');
     this.rejectingRow.set(row);
   }
@@ -2108,12 +2218,19 @@ export class ReportReviewPage implements OnInit {
 
   confirmReject(): void {
     const row = this.rejectingRow();
-    if (!row?.documentId) return;
+    if (!row || this.isActioning() || !this.canManageExpenses()) return;
+    if (row.type !== 'tx_only' && !row.documentId) return;
+    if (row.type !== 'doc_only' && !row.slimTransactionId) return;
     const reason = this.rejectionReason().trim() || null;
+    const request = row.type === 'matched'
+      ? this.reviewService.rejectMatched(this.businessNumber(), row.documentId!, row.slimTransactionId!, reason)
+      : row.type === 'tx_only'
+        ? this.reviewService.rejectTx(this.businessNumber(), row.slimTransactionId!)
+        : this.reviewService.deleteDoc(row.documentId!, reason);
     this.runAction(
       row,
-      this.reviewService.deleteDoc(row.documentId, reason),
-      'דחיית המסמך נכשלה',
+      request,
+      'דחיית ההוצאה נכשלה',
       () => {
         this.rejectingRow.set(null);
         this.rejectionReason.set('');
@@ -2137,13 +2254,6 @@ export class ReportReviewPage implements OnInit {
     );
   }
 
-  rejectTx(row: EditableReviewRow): void {
-    if (!row.slimTransactionId) return;
-    this.runAction(row, this.reviewService.rejectTx(
-      this.businessNumber(), row.slimTransactionId,
-    ), 'דחיית התנועה נכשלה');
-  }
-
   /**
    * "העלה מסמך" on a tx_only row — the hidden file input fires this on
    * change. We POST the file to the backend which uploads to Drive, runs
@@ -2163,11 +2273,12 @@ export class ReportReviewPage implements OnInit {
       input.value = '';
       return;
     }
+    const targetBusiness=this.businessNumber();
     this.runAction(
       row,
-      this.reviewService.uploadDocToTx(this.businessNumber(), row.slimTransactionId, file),
+      this.reviewService.uploadDocToTx(targetBusiness, row.slimTransactionId, file),
       'העלאת המסמך וקישורו לתנועה נכשלה',
-      (doc) => this.mergeUploadedDocIntoRow(row, doc as UploadDocToTxResponse),
+      (doc) => {if(this.businessNumber()===targetBusiness)this.mergeUploadedDocIntoRow(row, doc as UploadDocToTxResponse);},
     );
     // Clear so a re-pick of the same filename still fires `change`.
     input.value = '';
@@ -2191,11 +2302,18 @@ export class ReportReviewPage implements OnInit {
       rowKey: `matched:${doc.documentId}:${txRow.slimTransactionId}`,
       displaySource: 'tx',
       documentId: doc.documentId,
+      documentAmounts: {
+            amount: Number(doc.amount ?? 0), currency: doc.currency ?? 'ILS',
+            ilsAmount: doc.ilsAmount ?? null, fxRateToIls: doc.fxRateToIls ?? null,
+            documentVatAmount: doc.documentVatAmount ?? null,
+            vatTaxableBase: doc.vatTaxableBase ?? null, vatExemptAmount: doc.vatExemptAmount ?? null,
+          },
       driveFileId: doc.driveFileId,
       driveFileName: doc.driveFileName,
       invoiceNumber: doc.invoiceNumber ?? '',
       allocationNumber: doc.allocationNumber ?? '',
       documentType: doc.documentType,
+      extractionStatus: doc.extractionStatus,
       documentTypeLabel: this.documentTypeLabel(doc.documentType),
     });
     // Replace in place at txRow's own index — see confirmLink for why
@@ -2350,11 +2468,18 @@ export class ReportReviewPage implements OnInit {
           slimTransactionId: txRow.slimTransactionId,
           displaySource: 'tx',
           documentId: docRow.documentId,
+          documentAmounts: {
+            amount: Number(docRow.amount ?? 0), currency: docRow.currency ?? 'ILS',
+            ilsAmount: docRow.ilsAmount ?? null, fxRateToIls: docRow.fxRateToIls ?? null,
+            documentVatAmount: docRow.documentVatAmount ?? null,
+            vatTaxableBase: docRow.vatTaxableBase ?? null, vatExemptAmount: docRow.vatExemptAmount ?? null,
+          },
           driveFileId: docRow.driveFileId,
           driveFileName: docRow.driveFileName,
           invoiceNumber: docRow.invoiceNumber,
           allocationNumber: docRow.allocationNumber,
           documentType: docRow.documentType,
+          extractionStatus: docRow.extractionStatus,
           documentTypeLabel: docRow.documentTypeLabel,
         });
         // Replace in place at txRow's own index (not filter+concat, which
@@ -2421,6 +2546,7 @@ export class ReportReviewPage implements OnInit {
   // ---- Helpers ---------------------------------------------------------
 
   private overridesFromRow(row: EditableReviewRow): ReviewOverrides {
+    const amounts = row.documentAmounts ?? row;
     return {
       // D1/Phase 6.1: the id wins over the name pair in the backend's
       // resolution — sent whenever the row's classification is a concrete
@@ -2441,8 +2567,13 @@ export class ReportReviewPage implements OnInit {
       supplier: row.supplier || undefined,
       documentType: row.documentType || undefined,
       date: row.date || undefined,
-      amount: row.amount,
-      currency: row.currency,
+      amount: amounts.amount,
+      currency: amounts.currency,
+      ...(row.documentId ? {
+        documentVatAmount: amounts.documentVatAmount,
+        vatTaxableBase: amounts.vatTaxableBase,
+        vatExemptAmount: amounts.vatExemptAmount,
+      } : {}),
     };
   }
 
@@ -2461,7 +2592,7 @@ export class ReportReviewPage implements OnInit {
   }
 
   private maybeAutoClose(): void {
-    if (this.hasAnyRows()) return;
+    if (this.isLoading() || this.hasAnyRows()) return;
     this.onClose();
   }
 
@@ -2500,9 +2631,34 @@ export class ReportReviewPage implements OnInit {
    *  the D9 toggle swaps the whole column set. */
   private columnsCache: {
     mode: ReviewViewMode;
+    exempt: boolean;
     tpls: TemplateRef<any>[];
     cols: IColumnDataTable<string, string>[];
   } | null = null;
+
+  recognizedTotals(row: EditableReviewRow) {
+    const classified = this.hasClassification(row);
+    const amounts = row.documentAmounts ?? row;
+    const grossIls = !classified || row.sourceAmountMissing ? null : amounts.currency === 'ILS' ? amounts.amount
+      : row.transactionIlsConversionMissing ? null : amounts.ilsAmount;
+    return reviewRecognizedTotals(
+      grossIls, row.vatPercent, row.taxPercent,
+      this.vatRatesByYear()[Number(row.date.slice(0, 4))],
+      isExemptBusinessType(this.reviewBusiness()?.businessType),
+      amounts.documentVatAmount == null ? null : amounts.currency === 'ILS' ? amounts.documentVatAmount
+        : amounts.ilsAmount == null || !amounts.amount ? null
+          : Math.round(amounts.documentVatAmount * amounts.ilsAmount / amounts.amount * 100) / 100,
+    );
+  }
+
+  reviewMenuActions(row: IRowDataTable): IGenericTableAction[] {
+    return this.reviewRowActions.filter(action => !action.showWhen || action.showWhen(row));
+  }
+
+  runReviewMenuAction(action: IGenericTableAction, row: IRowDataTable): void {
+    if (action.isLoading?.() || (action.showWhen && !action.showWhen(row))) return;
+    action.action(null, row);
+  }
 
   /**
    * D9 column sets — one screen, two view modes.
@@ -2510,15 +2666,8 @@ export class ReportReviewPage implements OnInit {
    * Regular (client language): checkbox · supplier · doc-type/source
    *   ("סוג" — folds in what used to be a separate source icon: "תנועה"
    *   for tx_only, the OCR'd document type otherwise) · date · sum ·
-   *   category · sub-category · vat% · tax% · period. No status/mapping
-   *   badge column — the D9 mapping-status pill and its accountant
-   *   "השלם מיפוי"/client "למה ההוצאה שייכת?" flows were removed entirely
-   *   (product decision — not just relocated). The failure icon / soft-
-   *   duplicate prompt now live in the supplier cell; the tx_only link
-   *   picker and D8 triage picker are their own p-dialogs, opened from
-   *   the row-actions hover strip. Supplier-id/invoice-number/allocation-
-   *   number are edit-dialog-only fields — not worth a column in the
-   *   client's day-to-day table view.
+   *   classification · recognized percentages · period · document status.
+   *   Approval errors and duplicate warnings are displayed in the supplier cell.
    *
    * Professional (accountant language): checkbox · supplier · doc-type ·
    *   doc-number · date · DESCRIPTION (single D7 column replacing the
@@ -2529,8 +2678,10 @@ export class ReportReviewPage implements OnInit {
    */
   buildColumns(
     selectCellTpl: TemplateRef<any>,
-    categoryCellTpl: TemplateRef<any>,
-    subCategoryCellTpl: TemplateRef<any>,
+    classificationCellTpl: TemplateRef<any>,
+    recognizedPercentCellTpl: TemplateRef<any>,
+    rowActionsCellTpl: TemplateRef<any>,
+    documentStatusCellTpl: TemplateRef<any>,
     cardCellTpl: TemplateRef<any>,
     periodCellTpl: TemplateRef<any>,
     supplierCellTpl: TemplateRef<any>,
@@ -2542,8 +2693,9 @@ export class ReportReviewPage implements OnInit {
     docTypeCellTpl: TemplateRef<any>,
   ): IColumnDataTable<string, string>[] {
     const mode = this.viewMode();
+    const exempt = this.isExemptBusiness();
     const tpls = [
-      selectCellTpl, categoryCellTpl, subCategoryCellTpl, cardCellTpl, periodCellTpl,
+      selectCellTpl, classificationCellTpl, recognizedPercentCellTpl, rowActionsCellTpl, documentStatusCellTpl, cardCellTpl, periodCellTpl,
       supplierCellTpl,
       vatPercentCellTpl, taxPercentCellTpl, dateCellTpl, amountCellTpl,
       invoiceNumberCellTpl, docTypeCellTpl,
@@ -2551,6 +2703,7 @@ export class ReportReviewPage implements OnInit {
     if (
       this.columnsCache &&
       this.columnsCache.mode === mode &&
+      this.columnsCache.exempt === exempt &&
       tpls.every((t, i) => this.columnsCache!.tpls[i] === t)
     ) {
       return this.columnsCache.cols;
@@ -2574,16 +2727,17 @@ export class ReportReviewPage implements OnInit {
     const cols: IColumnDataTable<string, string>[] =
       mode === 'regular'
         ? [
-            shared.select,
-            shared.supplier,
-            shared.docType,
-            shared.date,
-            shared.sum,
-            { name: 'category', value: 'קטגוריה', cellTemplate: categoryCellTpl, width: '150px' },
-            { name: 'subCategory', value: 'תת קטגוריה', cellTemplate: subCategoryCellTpl, width: '170px' },
-            shared.vatPercent,
-            shared.taxPercent,
-            shared.period,
+            { ...shared.select, width: '84px' },
+            // Exempt view keeps its left-hand controls at fixed widths. Only
+            // descriptive columns share the remaining space on wide screens.
+            { ...shared.supplier, width: exempt ? 'calc((100% - 460px) * .46)' : '260px' },
+            { ...shared.date, width: exempt ? 'calc((100% - 460px) * .18)' : '120px' },
+            { ...shared.sum, width: exempt ? 'calc((100% - 460px) * .16)' : '116px' },
+            { name: 'category', value: 'סיווג', cellTemplate: classificationCellTpl, width: exempt ? 'calc((100% - 460px) * .20)' : '126px' },
+            { name: 'vatPercent', value: exempt ? 'מוכר למס' : 'סה״כ מוכר', cellTemplate: recognizedPercentCellTpl, width: exempt ? '136px' : '172px' },
+            ...(!exempt ? [{ ...shared.period, width: '108px' }] : []),
+            { name: 'documentStatus', value: 'סטטוס', cellTemplate: documentStatusCellTpl, width: '180px' },
+            { name: 'rowActions', value: '', cellTemplate: rowActionsCellTpl, width: '60px' },
           ]
         : [
             shared.select,
@@ -2601,15 +2755,15 @@ export class ReportReviewPage implements OnInit {
             // whichever card is picked (see accountLabel below); showing
             // it as its own column implied it was separately editable.
             { name: 'accountLabel', value: 'כרטיס', cellTemplate: cardCellTpl, width: '220px' },
-            shared.vatPercent,
+            ...(!exempt ? [shared.vatPercent] : []),
             shared.taxPercent,
             // Read-only — derived from the chosen card/sub_category's
             // accounting law (D1); the backend has no override slot for it.
             { name: 'reductionPercent', value: '% פחת', width: '80px' },
-            shared.period,
+            ...(!exempt ? [shared.period] : []),
           ];
 
-    this.columnsCache = { mode, tpls, cols };
+    this.columnsCache = { mode, exempt, tpls, cols };
     return cols;
   }
 

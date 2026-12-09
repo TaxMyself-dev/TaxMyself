@@ -29,6 +29,17 @@
   [size]="isMobile() ? inputSize.MOBILE : inputSize.BETWEEN">
 </app-input-select>
 
+@if (!isExemptBusiness()) {
+<app-input-text [customStyle]="'rounded-border'" [controlName]="'vatTaxableBase'" [labelText]="'סכום חייב לפני מע״מ'"
+  [placeholder]="'לא זוהה'" [parentForm]="mannualExpenseForm" [size]="isMobile() ? inputSize.MOBILE : inputSize.BETWEEN" [type]="'number'"></app-input-text>
+<app-input-text [customStyle]="'rounded-border'" [controlName]="'vatExemptAmount'" [labelText]="'סכום פטור ממע״מ'"
+  [placeholder]="'לא זוהה'" [parentForm]="mannualExpenseForm" [size]="isMobile() ? inputSize.MOBILE : inputSize.BETWEEN" [type]="'number'"></app-input-text>
+<app-input-text [customStyle]="'rounded-border'" [controlName]="'documentVatAmount'" [labelText]="'סכום המע״מ במסמך'"
+  [placeholder]="'לא זוהה'" [parentForm]="mannualExpenseForm" [size]="isMobile() ? inputSize.MOBILE : inputSize.BETWEEN" [type]="'number'"></app-input-text>
+<small>סכומי הפירוט במטבע המסמך, לפני אחוזי ההכרה.</small>
+@if (vatError) { <p role="alert" style="color: #b42318">{{ vatError }}</p> }
+}
+
 <app-input-autocomplete 
   [customStyle]="'rounded-border'" 
   [controlName]="'supplier'" 
@@ -160,7 +171,7 @@
   @if (isOcrLoading()) {
     <div class="ocr-loading" role="status" aria-live="polite">
       <p-progressSpinner strokeWidth="4" styleClass="ocr-loading__spinner"></p-progressSpinner>
-      <span class="ocr-loading__text">מחלצים נתונים מהקובץ, רגע אחד…</span>
+      <span class="ocr-loading__text">{{ocrState()==='IN_FLIGHT' ? 'מנתחים את המסמך…' : 'המסמך בתור לניתוח; אפשר להמשיך למלא ידנית'}}</span>
     </div>
   }
 
@@ -198,7 +209,7 @@
 </div>
 
 <div class="wrap-add-button">
-  <app-p-button [disabled]="mannualExpenseForm.invalid" (onButtonClicked)="addExpense()"
+  <app-p-button [disabled]="mannualExpenseForm.invalid || !!vatError" (onButtonClicked)="addExpense()"
     [isLoading]="isLoadingAddExpense()" [buttonText]="editMode ? 'עדכן' : 'הוסף'" [buttonSize]="buttonSize.SMALL"
     [buttonColor]="buttonColor.BLACK"></app-p-button>
 </div>

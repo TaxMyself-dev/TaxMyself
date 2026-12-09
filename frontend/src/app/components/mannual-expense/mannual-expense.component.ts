@@ -1,3 +1,4 @@
+import { vatBreakdownError } from '../../services/expense-vat-breakdown';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, OnDestroy, signal } from "@angular/core";
 import { FormBuilder, FormsModule, ReactiveFormsModule, Validators } from "@angular/forms";
 import { DynamicDialogConfig, DialogService, DynamicDialogRef } from "primeng/dynamicdialog";
@@ -25,6 +26,7 @@ import { CheckboxModule } from "primeng/checkbox";
 import { ProgressSpinnerModule } from "primeng/progressspinner";
 import { DialogModule } from "primeng/dialog";
 import { expenseCurrencyFormValue, expenseCurrencyPayload } from "./expense-currency.util";
+import { safeAnalysisPatch } from 'src/app/services/document-analysis-patch';
 
 @Component({
     selector: 'app-mannual-expense',
@@ -65,6 +67,9 @@ export class MannualExpenseComponent implements OnDestroy {
     isDirty = signal<boolean>(false);
     isLoadingAddExpense = signal<boolean>(false);
     isOcrLoading = signal<boolean>(false);
+    ocrState=signal('READY');
+    private ocrGeneration=0;
+    private ocrSubscription?:{unsubscribe():void};
     previewFileUrl = signal<string | null>(null);
     previewFileType = signal<'pdf' | 'image' | null>(null);
     safePreviewUrl = signal<SafeResourceUrl | null>(null);
@@ -178,6 +183,9 @@ export class MannualExpenseComponent implements OnDestroy {
         vatReportingDate: [null as string | null],
         // UI-only toggle: "ללא מע״מ" forces vatPercent to 0. Never sent to backend.
         noVat: [false],
+        documentVatAmount: [null as number | null],
+        vatTaxableBase: [null as number | null],
+        vatExemptAmount: [null as number | null],
     })
 
     /** Report-scope dropdown options (ISelectItem shape: { name, value }). */
@@ -359,6 +367,9 @@ export class MannualExpenseComponent implements OnDestroy {
                 activationDate: activationDateValue ?? dateValue ?? '',
                 sum: currencyValue.sum != null ? String(currencyValue.sum) : '',
                 currency: currencyValue.currency,
+                documentVatAmount: this.documentAmountForEdit(row, 'documentVatAmount'),
+                vatTaxableBase: this.documentAmountForEdit(row, 'vatTaxableBase'),
+                vatExemptAmount: this.documentAmountForEdit(row, 'vatExemptAmount'),
                 supplier: row.supplier ?? '',
                 supplierId: row.supplierID ?? row.supplierId ?? '',
                 expenseNumber: row.expenseNumber ?? '',
@@ -436,6 +447,9 @@ export class MannualExpenseComponent implements OnDestroy {
     }
 
     selectedFiles(event: File[]): void {
+        this.ocrGeneration++;
+        this.ocrSubscription?.unsubscribe();
+        this.isOcrLoading.set(false);
         this.files.set(event);
 
         // Clean up previous preview URL
@@ -467,6 +481,9 @@ export class MannualExpenseComponent implements OnDestroy {
      * soft toast so the user can still fill the form manually.
      */
     private runOcrAutoFill(file: File): void {
+        const generation=++this.ocrGeneration;
+        this.ocrSubscription?.unsubscribe();
+        const snapshot=this.mannualExpenseForm.getRawValue();
         const businessNumber =
             this.mannualExpenseService.$selectedBusinessNumber() ??
             this.authService.getActiveBusinessNumber() ?? '';
@@ -477,9 +494,10 @@ export class MannualExpenseComponent implements OnDestroy {
             return;
         }
         this.isOcrLoading.set(true);
-        this.driveDocsService.ocrSingleFile(file, businessNumber)
+        this.ocrSubscription=this.driveDocsService.ocrSingleFile(file, businessNumber,state=>{if(generation===this.ocrGeneration)this.ocrState.set(state);})
             .pipe(
                 catchError((err) => {
+                    if(generation!==this.ocrGeneration)return EMPTY;
                     console.error('[MannualExpense] OCR failed:', err);
                     this.showToast({
                         severity: 'warn',
@@ -489,9 +507,11 @@ export class MannualExpenseComponent implements OnDestroy {
                     });
                     return EMPTY;
                 }),
-                finalize(() => this.isOcrLoading.set(false)),
+                finalize(() => {if(generation===this.ocrGeneration)this.isOcrLoading.set(false);}),
             )
             .subscribe((res) => {
+                const activeBusiness=this.mannualExpenseService.$selectedBusinessNumber()??this.authService.getActiveBusinessNumber()??'';
+                if(generation!==this.ocrGeneration||this.files()[0]!==file||activeBusiness!==businessNumber)return;
                 if (!res?.invoice) {
                     this.showToast({
                         severity: 'info',
@@ -501,7 +521,7 @@ export class MannualExpenseComponent implements OnDestroy {
                     });
                     return;
                 }
-                this.applyOcrResult(res.invoice);
+                this.applyOcrResult(res.invoice,snapshot);
                 this.showToast({
                     severity: 'success',
                     summary: 'הצלחה',
@@ -511,7 +531,7 @@ export class MannualExpenseComponent implements OnDestroy {
             });
     }
 
-    private applyOcrResult(inv: OcrInvoiceFields): void {
+    private applyOcrResult(inv: OcrInvoiceFields,snapshot?:Record<string,any>): void {
         const dateValue = this.apiDateToDateObject(inv.date);
         const patch: Record<string, any> = {};
         if (inv.supplier) patch['supplier'] = inv.supplier;
@@ -519,6 +539,10 @@ export class MannualExpenseComponent implements OnDestroy {
         if (dateValue) patch['date'] = dateValue;
         if (inv.invoice_number) patch['expenseNumber'] = inv.invoice_number;
         if (inv.amount != null) patch['sum'] = String(inv.amount);
+        if (inv.vat != null) patch['documentVatAmount'] = Number(inv.vat);
+        if (inv.vat_taxable_base != null) patch['vatTaxableBase'] = Number(inv.vat_taxable_base);
+        if (inv.vat_exempt_amount != null) patch['vatExemptAmount'] = Number(inv.vat_exempt_amount);
+        if (inv.currency) patch['currency'] = inv.currency;
         if (inv.category) patch['category'] = inv.category;
         if (inv.sub_category) patch['subCategory'] = inv.sub_category;
         if (inv.vat_percent != null) patch['vatPercent'] = Number(inv.vat_percent);
@@ -526,12 +550,15 @@ export class MannualExpenseComponent implements OnDestroy {
         if (typeof inv.is_equipment === 'boolean') patch['isEquipment'] = inv.is_equipment;
         // emitEvent: false — skip the isEquipment valueChanges subscription so
         // it doesn't overwrite category/taxPercent we just set from OCR.
-        this.mannualExpenseForm.patchValue(patch, { emitEvent: false });
+        const current=this.mannualExpenseForm.getRawValue();
+        const dirty=new Set(Object.keys(this.mannualExpenseForm.controls).filter(key=>this.mannualExpenseForm.get(key)?.dirty));
+        const safe=safeAnalysisPatch(patch,snapshot||current,current,dirty);
+        this.mannualExpenseForm.patchValue(safe, { emitEvent: false });
         this.isEquipmentChecked.set(this.mannualExpenseForm.get('isEquipment')?.value === true);
         // Populate the subcategory dropdown options for the chosen category
         // without clearing the subCategory we just patched in.
-        if (inv.category) {
-            this.getSubCategory(inv.category, true);
+        if (safe['category']) {
+            this.getSubCategory(safe['category'], true);
         }
         this.isDirty.set(true);
     }
@@ -578,7 +605,7 @@ export class MannualExpenseComponent implements OnDestroy {
             return;
         }
 
-        if (this.mannualExpenseForm.invalid) {
+        if (this.mannualExpenseForm.invalid || this.vatError) {
             this.mannualExpenseForm.markAllAsTouched();
             return;
         }
@@ -874,6 +901,18 @@ export class MannualExpenseComponent implements OnDestroy {
         this.customVatPeriodValue.set('');
     }
 
+    private documentAmountForEdit(row: any, key: string): number | null {
+        if (row[key] == null) return null;
+        const factor = row.originalCurrency && row.originalCurrency !== 'ILS' && Number(row.sumRaw ?? row.sum)
+            ? Number(row.originalSum) / Number(row.sumRaw ?? row.sum) : 1;
+        return Math.round(Number(row[key]) * factor * 100) / 100;
+    }
+
+    get vatError(): string | null {
+        const raw = this.mannualExpenseForm.getRawValue();
+        return vatBreakdownError(Number(raw.sum), raw);
+    }
+
     private buildExpensePayload(filePath: string | null): any {
         // getRawValue (not .value) so disabled controls are included. The
         // category control is disabled via UI when "רכוש קבוע" is checked, and
@@ -890,6 +929,9 @@ export class MannualExpenseComponent implements OnDestroy {
         // authoritative inputs and the server ignores the placeholder.
         const payload: any = {
             ...raw,
+            documentVatAmount: this.toNumberOrNull(raw.documentVatAmount),
+            vatTaxableBase: this.toNumberOrNull(raw.vatTaxableBase),
+            vatExemptAmount: this.toNumberOrNull(raw.vatExemptAmount),
             date: dateForApi,
             activationDate: raw.isEquipment ? activationDateForApi : null,
             file: filePath,
@@ -1129,6 +1171,8 @@ export class MannualExpenseComponent implements OnDestroy {
     }
 
     ngOnDestroy(): void {
+        this.ocrGeneration++;
+        this.ocrSubscription?.unsubscribe();
         // Clean up blob URL to prevent memory leaks
         if (this.previewFileUrl()) {
             const url = this.previewFileUrl();

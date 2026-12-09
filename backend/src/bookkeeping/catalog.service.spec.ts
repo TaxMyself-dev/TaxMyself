@@ -8,7 +8,6 @@
  *    rule (corrected in the Phase 2.4 plan review)
  *  - createSubCategory: isPrivate / ANNUAL bypass the law-resolution path
  *    entirely; a law with no resolvable section lands MISSING_ACCOUNTING_MAPPING
- *  - getCategoryNamesForUser (Phase 4.6 — replaced the legacy-table merge)
  */
 import { ConflictException } from '@nestjs/common';
 import { Category } from './category.entity';
@@ -114,7 +113,7 @@ describe('CatalogService', () => {
       [BookingAccount, accountRepo],
       [AccountingSection, sectionRepo],
     ]);
-    const mockManager = { getRepository: (entity: any) => reposByEntity.get(entity) };
+    const mockManager = { getRepository: (entity: any) => reposByEntity.get(entity) ?? { find: async () => [], metadata: { tableName: entity.name } }, connection: { driver: { escape: (v: string) => v } } };
     const dataSource = {
       transaction: jest.fn().mockImplementation((cb: (m: any) => Promise<any>) => cb(mockManager)),
     };
@@ -146,6 +145,22 @@ describe('CatalogService', () => {
       userRepo as any,
       businessRepo as any,
     );
+  });
+
+  it('resolves personal subcategory law across same-named parent ids and retains other defaults', async () => {
+    categoryRepo.rows.push({ id: 2, name: 'רכב ותחבורה', type: CategoryType.EXPENSE, chartOwnerKey: CLIENT, isActive: true });
+    const parent = categoryRepo.rows[0];
+    subCategoryRepo.rows.push(
+      { id: 10, name: 'דלק', categoryId: 1, category: parent, chartOwnerKey: SYS, isActive: true, account: { vatPercent: 66 } },
+      { id: 11, name: 'דלק', categoryId: 2, category: categoryRepo.rows[1], chartOwnerKey: CLIENT, isActive: true, account: { vatPercent: 100 } },
+      { id: 12, name: 'חניה', categoryId: 1, category: parent, chartOwnerKey: SYS, isActive: true, account: null },
+    );
+    const ctx = { businessNumber: '123456789' };
+    const resolved = await service.resolveByName('רכב ותחבורה', 'דלק', ctx);
+    expect(resolved.subCategory.id).toBe(11);
+    expect(resolved.vatPercent).toBe(100);
+    expect((await service.getMergedSubCategories(ctx, 2)).map(s => s.id).sort()).toEqual([11,12]);
+    expect((await service.getMergedSubCategories({ businessNumber: 'other' }, 1)).map(s => s.id).sort()).toEqual([10,12]);
   });
 
   describe('getEffectiveAccounts', () => {
@@ -823,26 +838,6 @@ describe('CatalogService', () => {
       const queue = await service.getPendingApprovals([]);
       expect(queue).toEqual([]);
       expect(expenseRepo.createQueryBuilder).not.toHaveBeenCalled();
-    });
-  });
-
-  // ── getCategoryNamesForUser (Phase 4.6 — replaced the legacy-table merge) ──
-
-  describe('getCategoryNamesForUser', () => {
-    it('returns SYSTEM + the user-owned category names, deduplicated', async () => {
-      categoryRepo.rows.push(
-        { id: 30, name: 'רכב ותחבורה', chartOwnerKey: SYS, isActive: true, userId: null },
-        { id: 31, name: 'קטגוריה שלי', chartOwnerKey: 'CLIENT_111', isActive: true, userId: 'uid-1' },
-        { id: 32, name: 'רכב ותחבורה', chartOwnerKey: 'CLIENT_111', isActive: true, userId: 'uid-1' },
-        { id: 33, name: 'של מישהו אחר', chartOwnerKey: 'CLIENT_222', isActive: true, userId: 'uid-2' },
-      );
-
-      const names = await service.getCategoryNamesForUser('uid-1');
-
-      expect(names).toContain('רכב ותחבורה');
-      expect(names).toContain('קטגוריה שלי');
-      expect(names).not.toContain('של מישהו אחר');
-      expect(names.filter((n) => n === 'רכב ותחבורה')).toHaveLength(1);
     });
   });
 

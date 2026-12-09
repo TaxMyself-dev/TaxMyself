@@ -32,6 +32,7 @@ export class OauthStateService {
     firebaseId: string,
     provider: IntegrationProvider,
     redirectAfterSuccess: string | null = null,
+    businessNumber: string | null = null,
   ): Promise<string> {
     await this.deleteExpired();
 
@@ -41,6 +42,7 @@ export class OauthStateService {
       firebaseId,
       provider,
       redirectAfterSuccess,
+      businessNumber,
       expiresAt: new Date(Date.now() + STATE_TTL_MS),
     });
     return state;
@@ -83,5 +85,13 @@ export class OauthStateService {
       // Cleanup failure must not block a connect attempt; rows expire anyway.
       this.logger.warn(`Expired oauth_states cleanup failed: ${(error as Error)?.message ?? error}`);
     }
+  }
+
+  async bindConnection(state: string, connectedAccountId: string, targetIntegrationId?: number): Promise<void> {
+    const result = await this.oauthStateRepo.update({ state }, {
+      connectedAccountId,
+      targetIntegrationId: targetIntegrationId ?? null,
+    });
+    if (result.affected !== 1) throw new BadRequestException('Invalid connection attempt');
   }
 }

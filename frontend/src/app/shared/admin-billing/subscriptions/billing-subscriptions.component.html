@@ -1,4 +1,32 @@
 <div class="billing-subscriptions">
+  <p-dialog header="חיוב נוסף חד־פעמי" [visible]="oneOffSubscriptionId() !== null" [modal]="true"
+    [draggable]="false" [resizable]="false" [style]="{ width: 'min(520px, 95vw)' }"
+    (onHide)="closeOneOffCharge()">
+    <div class="one-off-charge-form" dir="rtl">
+      <p>הסכום שיוזן כולל מע״מ. החיוב אינו משנה סטטוס, תוכנית או מועדי מנוי.</p>
+      <label>סכום כולל מע״מ (₪)
+        <input type="number" min="1" step="0.01" [value]="oneOffAmountShekels()"
+          (input)="oneOffAmountShekels.set($any($event.target).value)" />
+      </label>
+      <label>תיאור שיופיע באסמכתה
+        <input type="text" maxlength="200" [value]="oneOffDescription()"
+          (input)="oneOffDescription.set($any($event.target).value)" />
+      </label>
+      <label>אסמכתת הסכמת הלקוח
+        <textarea rows="4" maxlength="500" [value]="oneOffConsentEvidence()"
+          placeholder="למשל: אישור במייל מתאריך..."
+          (input)="oneOffConsentEvidence.set($any($event.target).value)"></textarea>
+      </label>
+      <small>אין להזין מספר כרטיס, CVV או מידע סודי.</small>
+    </div>
+    <ng-template pTemplate="footer">
+      <app-p-button [buttonText]="'ביטול'" [buttonSize]="buttonSize.SMALL"
+        [disabled]="chargingSubscriptionId() !== null" (onButtonClicked)="closeOneOffCharge()" />
+      <app-p-button [buttonText]="'ביצוע חיוב חד־פעמי'" [buttonSize]="buttonSize.SMALL"
+        [isLoading]="chargingSubscriptionId() !== null" [disabled]="chargingSubscriptionId() !== null"
+        (onButtonClicked)="submitOneOffCharge()" />
+    </ng-template>
+  </p-dialog>
   @if (refundSub(); as sub) {
     <app-billing-refund-dialog [subscriptionId]="sub.subscriptionId" [userName]="sub.userName ?? sub.userEmail ?? ''"
       (closed)="refundSub.set(null)" />
@@ -14,6 +42,14 @@
     </app-p-button>
     <div class="table-title-and-filter">
       <p class="table-title">מנויים</p>
+      <label class="status-filter">
+        <input
+          id="showDemoUsers"
+          type="checkbox"
+          [checked]="showDemoUsers()"
+          (change)="onShowDemoUsersChange($event)" />
+        <span>הצג משתמשי דמו</span>
+      </label>
       <label class="status-filter">
         <span>סטטוס</span>
         <select
@@ -34,6 +70,9 @@
     <span class="sub-status-badge sub-status-badge--{{ row['status'] }}">
       {{ statusLabels[row['status']] ?? row['status'] }}
     </span>
+    @if (row['isDemo']) {
+      <span class="demo-badge">דמו</span>
+    }
     @if (row['unresolvedBillingAttemptCount'] > 0) {
       <i class="pi pi-exclamation-triangle billing-exception-flag"
          role="img"
@@ -43,14 +82,34 @@
     }
   </ng-template>
 
+  <ng-template #lastBillingTpl let-row>
+    <div class="billing-charge-cell">
+      <span>{{ formatDate(row['lastBillingDate']) }}</span>
+      @if (row['lastBillingDate']) {
+        <small>{{ formatAmount(row['lastBillingAmountAgorot']) }} לפני מע״מ</small>
+        <small>({{ formatAmount(row['lastBillingAmountIncludingVatAgorot']) }} כולל מע״מ)</small>
+      }
+    </div>
+  </ng-template>
+
+  <ng-template #nextBillingTpl let-row>
+    <div class="billing-charge-cell">
+      <span>{{ formatDate(row['nextBillingDate']) }}</span>
+      @if (row['nextBillingAmountAgorot'] != null) {
+        <small>{{ formatAmount(row['nextBillingAmountAgorot']) }} לפני מע״מ</small>
+        <small>({{ formatAmount(row['nextBillingAmountIncludingVatAgorot']) }} כולל מע״מ)</small>
+      }
+    </div>
+  </ng-template>
+
   <app-generic-table
     [title]="''"
     [columnsTitle]="columnsTitle()"
     [dataTable]="tableRows()"
     [actions]="rowActions"
     [isLoadingState]="isLoading()"
-    [placeholderSearch]="'חיפוש לפי שם משתמש'"
-    columnSearch="userName"
+    [placeholderSearch]="'חיפוש לפי שם, אימייל או עסק'"
+    columnSearch="searchText"
     tableHeight="520px">
   </app-generic-table>
 
@@ -212,6 +271,18 @@
               <span class="detail-label">סיבה</span>
                 <span class="detail-value">{{ failureCategoryLabels[attempt.failureCategory] }}</span>
                 }
+              @if (attempt.status === 'DECLINED') {
+                <span class="detail-label">סיבת כשל</span>
+                <span class="detail-value">{{ failureCategoryLabels[attempt.failureCategory] }}</span>
+              }
+              @if (attempt.providerResponseCode != null) {
+                <span class="detail-label">קוד תשובת קארדקום</span>
+                <span class="detail-value">{{ attempt.providerResponseCode }}</span>
+              }
+              @if (attempt.providerDescription) {
+                <span class="detail-label">תשובת קארדקום</span>
+                <span class="detail-value">{{ attempt.providerDescription }}</span>
+              }
               @if (attempt.cardcomTransactionId) {
                 <span class="detail-label">מזהה עסקה</span>
                 <span class="detail-value detail-value--mono">{{ attempt.cardcomTransactionId }}</span>
@@ -264,7 +335,31 @@
       }
     </section>
 
-    <!-- Edit: plan / trial end / discount -->
+    <section class="detail-section">
+      <h3 class="section-title">שיוך ותוכנית לחיוב הבא</h3>
+      <div [formGroup]="catalogForm" class="discount-form">
+        <app-input-select [parentForm]="catalogForm" controlName="catalog" [items]="catalogOptions"
+          labelText="שיוך למסלולי רו״ח" [showClear]="false" [filter]="false" />
+        @if (sub.billingAccessMode === 'STANDARD') {
+          <app-input-select [parentForm]="catalogForm" controlName="planId" [items]="catalogPlanOptions()"
+            labelText="תוכנית חדשה או תוכנית לעדכון מחיר" placeholder="ללא שינוי תוכנית" [showClear]="true" />
+          @if (catalogForm.controls.planId.value != null) {
+            <app-input-text [parentForm]="catalogForm" controlName="fixedAmount" type="number" [min]="0" [max]="1000000"
+              [step]="0.01" labelText="מחיר חודשי קבוע (₪, אופציונלי)" />
+            <app-input-select [parentForm]="catalogForm" controlName="vatBasis" [items]="vatBasisOptions"
+              labelText="מע״מ" [showClear]="false" />
+          }
+        }
+        <p>השיוך לקבוצת התוכניות מתעדכן מיד. במנוי משלם, שינוי תוכנית או מחיר יחול בחידוש הבא.</p>
+        @if (pricing()?.scheduledPlanName; as scheduledPlanName) {
+          <p>התוכנית המתוזמנת לחידוש הבא היא {{ scheduledPlanName }}.</p>
+        }
+        <app-p-button buttonText="שמירת שיוך ותנאי חיוב" [disabled]="savingCatalog() || savingEdit() || catalogForm.invalid"
+          (onButtonClicked)="saveCatalog()" />
+      </div>
+    </section>
+
+    <!-- Edit: trial end / discount -->
     <section class="detail-section">
       <h3 class="section-title">עריכת מנוי</h3>
       <form [formGroup]="editForm" class="discount-form">
@@ -280,22 +375,59 @@
         </app-input-select>
 
         @if (editForm.get('billingAccessMode')?.value === 'STANDARD') {
-        <app-input-select
-          [parentForm]="editForm"
-          controlName="planId"
-          labelText="תוכנית"
-          placeholder="בחר תוכנית"
-          [items]="planOptions()"
-          [showClear]="true"
-          [filter]="false">
-        </app-input-select>
-
         <app-input-date
           [parentForm]="editForm"
           controlName="trialEnd"
           labelText="תאריך סיום ניסיון"
           placeholder="dd/mm/yyyy">
         </app-input-date>
+
+        <fieldset class="pricing-settings" [disabled]="pricingLoading() || pricingFailed() || savingEdit()">
+          <legend>מחיר המשתמש</legend>
+          @if (pricingLoading()) { <p role="status">טוען את הגדרות המחיר…</p> }
+          @if (pricing(); as context) {
+            <div class="pricing-summary">
+              <strong>המחיר הנוכחי לפני מע״מ: {{ formatAmount(context.current?.amountBeforeVatAgorot) }}</strong>
+              <span>כולל מע״מ: {{ formatAmount(context.current?.amountIncludingVatAgorot) }}</span>
+              @if (context.current) { <span>מקור: {{ priceSourceLabels[context.current.source] }}</span> }
+              <span>מחיר חודשי לפי ההגדרות לחיוב הבא: {{ formatAmount(context.next?.amountBeforeVatAgorot) }} לפני מע״מ
+                ({{ formatAmount(context.next?.amountIncludingVatAgorot) }} כולל מע״מ)</span>
+              @if (context.next) { <span>מקור החיוב הבא: {{ priceSourceLabels[context.next.source] }}</span> }
+              <small>מועד חיוב: {{ formatDate(context.nextBillingDate) }}. חובות קיימים נשארים בסכום המקורי.</small>
+            </div>
+            <label for="subscriptionPricePolicy">בעת שינוי מחיר התוכנית</label>
+            <select id="subscriptionPricePolicy" formControlName="pricePolicy">
+              <option value="LIVE">עדכון המחיר לפי התוכנית</option>
+              <option value="FROZEN">שמירת מחיר התוכנית בעת הפעלת האפשרות</option>
+            </select>
+            @if (editForm.get('pricePolicy')?.value === 'FROZEN') {
+              <small>המחיר השמור: {{ formatAmount(context.frozenMonthlyPriceAgorot) }} לפני מע״מ.
+                בשינוי תוכנית יישמר המחיר של התוכנית החדשה. היכולות תמיד יתעדכנו לפי התוכנית.</small>
+            }
+            <small>מחיר אישי חל רק על התוכנית שנבחרה וגובר על הנחות. לתוכנית ללא מחיר אישי בתוקף יחול המחיר הרגיל לפי מדיניות המחיר וההנחות.</small>
+            @for (row of planPriceRows.controls; track row; let i = $index) {
+              <div class="form-row">
+                <app-input-select [parentForm]="row" controlName="planId" [items]="planOptions()" labelText="תוכנית למחיר האישי" />
+                <app-input-text [parentForm]="row" controlName="amount" type="number" [min]="0" [max]="1000000" [step]="0.01" labelText="מחיר חודשי אישי (₪)" />
+                <app-input-select [parentForm]="row" controlName="vatBasis" [items]="vatBasisOptions" [showClear]="false" labelText="מע״מ" />
+                <app-input-date [parentForm]="row" controlName="startDate" labelText="תחילת תוקף (ריק = מיד)" />
+                <app-input-date [parentForm]="row" controlName="endDate" labelText="סיום תוקף כולל (ריק = ללא הגבלה)" />
+                <app-p-button buttonText="הסרת מחיר" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="planPriceRows.removeAt(i)" />
+              </div>
+            }
+            <app-p-button buttonText="הוספת מחיר לתוכנית" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="addPlanPrice()" />
+            @if (!pricingPayload()) { <p role="alert">יש לבחור תוכנית שונה בכל שורה ולהזין מחיר וטווח תאריכים תקינים.</p> }
+            @if (pricingChanged() || editForm.get('planId')?.value !== context.planId) {
+              <p class="pricing-pending">השינויים טרם נשמרו. הסכומים למעלה משקפים את ההגדרות השמורות.
+                השינוי יחול על חיובים עתידיים.</p>
+            }
+          }
+        </fieldset>
+        @if (pricingFailed()) {
+          <div class="pricing-error" role="alert">לא ניתן לטעון את הגדרות המחיר. השמירה חסומה כדי למנוע שינוי לא מכוון.
+            <button type="button" (click)="loadPricing(sub.subscriptionId)">נסה שוב</button>
+          </div>
+        }
 
         <app-input-select
           [parentForm]="editForm"
@@ -355,6 +487,7 @@
             [buttonSize]="buttonSize.SMALL"
             [buttonColor]="saveButtonColor"
             [isLoading]="savingEdit()"
+            [disabled]="editForm.get('billingAccessMode')?.value === 'STANDARD' && (pricingLoading() || pricingFailed() || !pricing())"
             (onButtonClicked)="saveEdit()">
           </app-p-button>
         </div>

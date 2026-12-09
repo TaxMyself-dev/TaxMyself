@@ -18,8 +18,10 @@ import {
   TaxReportingType,
   UnitOfMeasure,
   UserRole,
+  OwnerType,
   VatOptions,
   VATReportingType,
+  VAT_RATES,
 } from 'src/enum';
 import { DocumentsService } from 'src/documents/documents.service';
 import { ExpensesService } from 'src/expenses/expenses.service';
@@ -33,7 +35,6 @@ import { FullTransactionCache } from 'src/transactions/full-transaction-cache.en
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { UserSyncState } from 'src/transactions/user-sync-state.entity';
 import { ClassifiedTransactions } from 'src/transactions/classified-transactions.entity';
-import { Transactions } from 'src/transactions/transactions.entity';
 import { UserTransactionCacheState } from 'src/transactions/user-transaction-cache-state.entity';
 import {
   SourceSyncStatus,
@@ -60,6 +61,8 @@ import { AccountantTask } from 'src/accountant-tasks/accountant-task.entity';
 import { ReportWorkflow } from 'src/report-workflow/report-workflow.entity';
 import { AnnualReport } from 'src/annual-report/annual-report.entity';
 import { DEMO_PROFILES, findDemoProfileByEmail } from './profiles';
+import { reviewFileName, reviewSamplePdf, seedOcrReviewRows } from './ocr-review-demo.fixture';
+import { expenseReviewSamples } from './expense-review-scenarios';
 import {
   DemoClient,
   DemoLegacyDuplicateScenario,
@@ -69,6 +72,44 @@ import {
 } from './demo-profile.types';
 import { GoogleDriveService, ServiceAccountQuotaError } from 'src/google-drive/google-drive.service';
 import { FxRateService } from 'src/shared/fx-rate.service';
+import { Subscription } from 'src/billing/entities/subscription.entity';
+import { SubscriptionPlan } from 'src/billing/entities/subscription-plan.entity';
+import { PaymentMethod } from 'src/billing/entities/payment-method.entity';
+import { BillingPayerProfile } from 'src/billing/entities/billing-payer-profile.entity';
+import { BillingObligation } from 'src/billing/entities/billing-obligation.entity';
+import { BillingAttempt } from 'src/billing/entities/billing-attempt.entity';
+import {
+  BillingAccessMode,
+  BillingAttemptStatus,
+  BillingAttemptTrigger,
+  BillingChargeMode,
+  BillingObligationKind,
+  BillingObligationStatus,
+  SubscriptionStatus,
+} from 'src/billing/enums/billing.enums';
+import { encryptCardcomToken } from 'src/billing/utils/billing-token-encryption.util';
+import { cardcomQaUnavailableReason, isBillingQaDevelopment } from 'src/billing/domain/cardcom-qa-sandbox';
+import { isPlanInCatalog } from 'src/billing/domain/plan-catalog';
+
+const BILLING_QA_TRIALS = {
+  PUBLIC_TRIAL_SUCCESS: { catalog: 'PUBLIC', amountAgorot: null },
+  PUBLIC_TRIAL_DECLINE: { catalog: 'PUBLIC', amountAgorot: 500100 },
+  PUBLIC_TRIAL_ABANDON: { catalog: 'PUBLIC', amountAgorot: null },
+  REFERRAL_TRIAL_SUCCESS: { catalog: 'REFERRAL', amountAgorot: null },
+  REFERRAL_TRIAL_DECLINE: { catalog: 'REFERRAL', amountAgorot: 500100 },
+  REFERRAL_TRIAL_ABANDON: { catalog: 'REFERRAL', amountAgorot: null },
+} as const;
+
+function isBillingQaTrial(state: string): state is keyof typeof BILLING_QA_TRIALS {
+  return Object.prototype.hasOwnProperty.call(BILLING_QA_TRIALS, state);
+}
+
+export type BillingQaScenarioState =
+  | keyof typeof BILLING_QA_TRIALS
+  | 'RESET_TRIAL'
+  | 'ACTIVE_OVERDUE'
+  | 'PAST_DUE'
+  | 'DECLINED';
 
 export interface DemoSubUser {
   firebaseId?: string;
@@ -95,6 +136,10 @@ export interface DemoProfileListItem {
    * be pointed at an unrelated demo user.
    */
   supportsDirectCardScenario: boolean;
+  /** True only for the dedicated local billing QA profile. */
+  supportsBillingQaScenario: boolean;
+  cardcomQaUnavailableReason?: string | null;
+  canResetBillingQaTrial?: boolean;
 }
 
 export interface DemoSeedResult {
@@ -132,6 +177,17 @@ export interface DemoScenarioResult {
   cardIsDirect: boolean | null;
   /** Value written to the card's `user_source_sync_state.status`. */
   cardStatus: SourceSyncStatus;
+}
+
+export interface DemoBillingQaScenarioResult {
+  state: BillingQaScenarioState;
+  checkoutPlan?: { name: string; amountAgorot: number | null };
+  firebaseId: string;
+  seededUser: boolean;
+  subscriptionId: number;
+  obligationId: number | null;
+  attemptId: number | null;
+  providerCalled: false;
 }
 
 export interface DemoTestResetResult {
@@ -179,6 +235,7 @@ export class DemoDataService {
     const userRepo = this.dataSource.getRepository(User);
     const out: DemoProfileListItem[] = [];
     for (const p of DEMO_PROFILES) {
+      if (p.id === 'onboarding-exempt' || p.id === 'onboarding-licensed') continue; // private CLI-only fixtures
       const existing = await userRepo.findOne({ where: { email: p.email } });
 
       // Look up firebaseId for each delegated client so the frontend can use
@@ -209,6 +266,11 @@ export class DemoDataService {
         firebaseId: existing?.firebaseId,
         clients,
         supportsDirectCardScenario: !!p.legacyDuplicateScenario,
+        supportsBillingQaScenario: p.billingQaScenario === true,
+        ...(p.billingQaScenario === true ? {
+          cardcomQaUnavailableReason: cardcomQaUnavailableReason(),
+          canResetBillingQaTrial: isBillingQaDevelopment(),
+        } : {}),
       });
     }
     return out;
@@ -303,6 +365,26 @@ export class DemoDataService {
       throw dbErr;
     }
 
+    // The billing QA fixture is strict and provider-free. It starts in the
+    // stale ACTIVE state that reproduces the original wrong-upgrade prompt.
+    if (profile.billingQaScenario) {
+      try {
+        await this.applyBillingQaScenarioForUser(
+          primaryFirebaseId,
+          profile,
+          'ACTIVE_OVERDUE',
+        );
+      } catch (billingErr) {
+        this.logger.error(
+          `[demo-data] billing QA seed failed for ${profile.id}: ${
+            (billingErr as Error)?.message ?? billingErr
+          }`,
+        );
+        await this.resetProfile(profile.id).catch(() => undefined);
+        throw billingErr;
+      }
+    }
+
     // 3.5 Documents + Expenses (opt-in per profile). Runs OUTSIDE the seed
     //     transaction because DocumentsService.createDoc() and
     //     ExpensesService.addExpense() each open their OWN transaction / use
@@ -354,6 +436,10 @@ export class DemoDataService {
             }`,
           (driveErr as Error)?.stack,
         );
+        if (profile.expenseReviewScenario) {
+          await this.resetProfile(profile.id);
+          throw driveErr;
+        }
       }
     }
 
@@ -935,6 +1021,7 @@ export class DemoDataService {
       bankRows = bank.length;
       cardRows = duplicates.length;
 
+      await m.update(User, { firebaseId }, { excludeDirectCardBankTransactionsFromCashflow: false });
       await this.rebuildTransactionCache(m, firebaseId, [...bank, ...duplicates]);
 
       // The card looks like any other credit card: undetected (isDirect NULL,
@@ -986,6 +1073,7 @@ export class DemoDataService {
     const { firebaseId, seededUser } = await this.ensureProfileUser(profile);
 
     let bankRows = 0;
+    let cardRows = 0;
     await this.dataSource.transaction(async (m) => {
       const bank = await this.buildCacheRowsFromProfile(m, firebaseId, profile);
       bankRows = bank.length;
@@ -1001,22 +1089,23 @@ export class DemoDataService {
         { userId: firebaseId, sourceName: scenario.cardSourceName },
         { isDirect: true },
       );
-      await this.applyProfileSourceState(m, firebaseId, profile, bank);
+      await this.applyProfileSourceState(m, firebaseId, profile, bank, true);
+      cardRows = bank.filter(row => row.paymentIdentifier === scenario.cardSourceName).length;
       await this.markUserSyncCompleted(m, firebaseId, bank.length);
     });
 
     this.logger.log(
       `[demo-data][scenario] ${profile.id} → direct-card-fixed | ` +
-        `bankRows=${bankRows} cardRows=0 seededUser=${seededUser}`,
+        `bankRows=${bankRows} cardRows=${cardRows} seededUser=${seededUser}`,
     );
     return {
       state: 'direct-card-fixed',
       firebaseId,
       seededUser,
       bankRows,
-      cardRows: 0,
+      cardRows,
       cardIsDirect: true,
-      cardStatus: 'skipped_direct',
+      cardStatus: 'success',
     };
   }
 
@@ -1033,6 +1122,293 @@ export class DemoDataService {
       );
     }
     return { profile, scenario };
+  }
+
+  private async applyBillingQaScenarioForUser(
+    firebaseId: string,
+    profile: DemoProfile,
+    state: BillingQaScenarioState,
+  ): Promise<Omit<DemoBillingQaScenarioResult, 'seededUser'>> {
+    return this.dataSource.transaction(async (m) => {
+      const subscription = await m.findOne(Subscription, {
+        where: { firebaseId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!subscription) throw new Error('Billing QA subscription was not created');
+
+      const checkout = isBillingQaTrial(state) ? BILLING_QA_TRIALS[state] : null;
+      if (checkout || state === 'RESET_TRIAL') {
+        const catalog = checkout?.catalog ?? subscription.billingCatalog ?? 'PUBLIC';
+        let trialPlan: SubscriptionPlan | undefined;
+        if (checkout) {
+          const plans = await m.find(SubscriptionPlan, {
+            where: { isActive: true, isPublic: catalog === 'PUBLIC', currency: 'ILS' },
+            order: { displayOrder: 'ASC', id: 'ASC' },
+          });
+          trialPlan = plans.find(candidate => isPlanInCatalog(catalog, candidate));
+          if (!trialPlan) throw new ConflictException('אין תוכנית בדיקה פעילה בקטלוג שנבחר');
+        }
+        await this.clearBillingQaFixture(m, firebaseId, subscription.id);
+        const now = new Date();
+        const trialEnd = new Date(now);
+        trialEnd.setUTCDate(trialEnd.getUTCDate() + (checkout ? -1 : 14));
+        const trialStart = new Date(now);
+        if (checkout) trialStart.setUTCDate(trialStart.getUTCDate() - 15);
+        await m.update(Subscription, subscription.id, {
+          billingCatalog: catalog, billingAccessMode: BillingAccessMode.STANDARD,
+          status: checkout ? SubscriptionStatus.TRIAL_EXPIRED : SubscriptionStatus.TRIAL, trialStart, trialEnd,
+          planId: null, paymentMethodId: null, activePaymentMethodUpdateAttemptId: null,
+          currentPeriodStart: null, currentPeriodEnd: null, nextBillingDate: null,
+          billingAnchorDay: null, gracePeriodEndsAt: null, renewalAttempts: 0,
+          canceledAt: null, endedAt: null, pricePolicy: 'LIVE', frozenPlanId: null,
+          frozenMonthlyPriceAgorot: null, discountPercent: null, discountAmountAgorot: null,
+          discountStartDate: null, discountEndDate: null,
+          customPlanPrices: checkout?.amountAgorot != null && trialPlan ? [
+            { planId: trialPlan.id, amountAgorot: checkout.amountAgorot, vatBasis: 'INCLUSIVE', startDate: null, endDate: null },
+          ] : null,
+        });
+        await this.saveBillingQaPayer(m, profile, subscription.id);
+        return { state, firebaseId, subscriptionId: subscription.id, obligationId: null, attemptId: null,
+          providerCalled: false,
+          ...(checkout && trialPlan ? { checkoutPlan: { name: trialPlan.name, amountAgorot: checkout.amountAgorot } } : {}),
+        };
+      }
+
+      const plan = await m.findOne(SubscriptionPlan, {
+        where: { isActive: true, isPublic: true },
+        order: { displayOrder: 'ASC', id: 'ASC' },
+      });
+      if (!plan) {
+        throw new Error('Billing QA requires at least one active public plan');
+      }
+
+      await this.clearBillingQaFixture(m, firebaseId, subscription.id);
+
+      const now = new Date();
+      const dueAt = new Date(now);
+      dueAt.setUTCDate(dueAt.getUTCDate() - 4);
+      dueAt.setUTCHours(9, 0, 0, 0);
+      const periodStartAt = new Date(dueAt);
+      periodStartAt.setUTCMonth(periodStartAt.getUTCMonth() - 1);
+      const unpaidPeriodEndAt = new Date(dueAt);
+      unpaidPeriodEndAt.setUTCMonth(unpaidPeriodEndAt.getUTCMonth() + 1);
+
+      // Deliberately invalid, encrypted demo token. Merely creating/switching
+      // the fixture never submits it. An explicit admin charge can safely
+      // exercise the configured CardCom test terminal's decline path.
+      const paymentMethod = await m.save(
+        m.create(PaymentMethod, {
+          firebaseId,
+          cardcomToken: encryptCardcomToken('billing-qa-invalid-test-token'),
+          last4: '0000',
+          cardBrand: 'DEMO',
+          cardExpiryMonth: 12,
+          cardExpiryYear: 2030,
+          sourceUpdateAttemptId: null,
+          cardcomTokenDeleteAt: null,
+        }),
+      );
+
+      const payerSnapshot = {
+        fullName: `${profile.user.fName} ${profile.user.lName}`,
+        identityNumber: profile.user.id,
+        email: profile.email,
+        phone: profile.user.phone,
+        businessNumber: profile.businesses[0]?.businessNumber ?? profile.user.id,
+      };
+      await m.save(
+        m.create(BillingPayerProfile, {
+          subscriptionId: subscription.id,
+          ...payerSnapshot,
+          version: 1,
+          verifiedAt: now,
+        }),
+      );
+
+      subscription.planId = plan.id;
+      if (isBillingQaDevelopment()) {
+        subscription.billingCatalog = 'PUBLIC';
+        subscription.customPlanPrices = null;
+      }
+      subscription.paymentMethodId = paymentMethod.id;
+      subscription.activePaymentMethodUpdateAttemptId = null;
+      subscription.status =
+        state === 'ACTIVE_OVERDUE'
+          ? SubscriptionStatus.ACTIVE
+          : SubscriptionStatus.PAST_DUE;
+      subscription.billingAccessMode = BillingAccessMode.STANDARD;
+      subscription.trialStart = null;
+      subscription.trialEnd = null;
+      subscription.currentPeriodStart = periodStartAt;
+      subscription.currentPeriodEnd = dueAt;
+      subscription.nextBillingDate = dueAt;
+      subscription.billingAnchorDay = dueAt.getUTCDate();
+      subscription.gracePeriodEndsAt = null;
+      subscription.renewalAttempts = state === 'ACTIVE_OVERDUE' ? 0 : 3;
+      subscription.canceledAt = null;
+      subscription.endedAt = null;
+      await m.save(Subscription, subscription);
+
+      let obligation: BillingObligation | null = null;
+      let attempt: BillingAttempt | null = null;
+      if (state !== 'ACTIVE_OVERDUE') {
+        const amountAgorot =
+          plan.licensedDealerPriceMonthlyAgorot ?? plan.priceMonthlyAgorot;
+        const vatRate = VAT_RATES[now.getFullYear()] ?? 0.18;
+        const amountBeforeVatAgorot = Math.round(amountAgorot / (1 + vatRate));
+        const vatAmountAgorot = amountAgorot - amountBeforeVatAgorot;
+        const periodStart = dueAt.toISOString().slice(0, 10);
+        const periodEnd = unpaidPeriodEndAt.toISOString().slice(0, 10);
+        obligation = await m.save(
+          m.create(BillingObligation, {
+            subscriptionId: subscription.id,
+            firebaseIdSnapshot: firebaseId,
+            obligationKey: `demo:billing-qa:${subscription.id}:${periodStart}`,
+            kind: BillingObligationKind.RECURRING_PERIOD,
+            status: BillingObligationStatus.OPEN,
+            planId: plan.id,
+            periodStart,
+            periodEnd,
+            amountAgorot,
+            amountBeforeVatAgorot,
+            vatAmountAgorot,
+            currency: 'ILS',
+            activeAttemptId: null,
+            satisfiedAttemptId: null,
+            satisfiedAt: null,
+            version: 0,
+          }),
+        );
+
+        if (state === 'DECLINED') {
+          attempt = await m.save(
+            m.create(BillingAttempt, {
+              operation: 'CHARGE',
+              sourcePaymentEventId: null,
+              requestId: null,
+              requestedByFirebaseId: null,
+              refundReason: null,
+              obligationId: obligation.id,
+              attemptNumber: 1,
+              trigger: BillingAttemptTrigger.RENEWAL,
+              chargeMode: BillingChargeMode.TOKEN_TRANSACTION,
+              status: BillingAttemptStatus.DECLINED,
+              paymentMethodId: paymentMethod.id,
+              cardcomExternalUniqTranId: `demo-billing-${subscription.id}`.slice(0, 25),
+              cardcomLowProfileId: null,
+              providerTerminalRef: 'DEMO',
+              cardcomTransactionId: null,
+              providerResponseCode: 4,
+              providerDescription: 'עסקת דמו נדחתה - כרטיס בדיקה',
+              payerProfileVersion: 1,
+              payerProfileSnapshot: payerSnapshot,
+              failureCategory: 'PROVIDER_DECLINED',
+              planId: plan.id,
+              amountAgorot,
+              amountBeforeVatAgorot,
+              vatAmountAgorot,
+              currency: 'ILS',
+              receiptDocId: null,
+              leaseOwner: null,
+              leaseExpiresAt: null,
+              stateVersion: 1,
+              nextActionAt: null,
+              unknownSince: null,
+              submittedAt: now,
+              capturedAt: null,
+              completedAt: null,
+              reconciliationAttempts: 0,
+              lastReconciledAt: null,
+            }),
+          );
+        }
+      }
+
+      this.logger.log(
+        `[demo-data][billing-qa] state=${state} subscription=${subscription.id} providerCalled=false`,
+      );
+      return {
+        state,
+        firebaseId,
+        subscriptionId: subscription.id,
+        obligationId: obligation?.id ?? null,
+        attemptId: attempt?.id ?? null,
+        providerCalled: false as const,
+      };
+    });
+  }
+
+  private async saveBillingQaPayer(m: EntityManager, profile: DemoProfile, subscriptionId: number) {
+    const payer = {
+      fullName: `${profile.user.fName} ${profile.user.lName}`, identityNumber: profile.user.id,
+      email: profile.email, phone: profile.user.phone, businessNumber: profile.businesses[0]?.businessNumber ?? null,
+    };
+    await m.save(m.create(BillingPayerProfile, { ...payer, subscriptionId, version: 1, verifiedAt: new Date() }));
+  }
+
+  private async clearBillingQaFixture(
+    m: EntityManager,
+    firebaseId: string,
+    subscriptionId: number,
+  ): Promise<void> {
+    await m.query(
+      `UPDATE documents d
+         JOIN billing_attempt a ON a.id = d.billing_attempt_id
+         JOIN billing_obligation o ON o.id = a.obligation_id
+          SET d.billing_attempt_id = NULL
+        WHERE o.subscription_id = ?`,
+      [subscriptionId],
+    );
+    await m.query(
+      'DELETE FROM billing_event WHERE subscription_id = ? OR firebase_id = ?',
+      [subscriptionId, firebaseId],
+    );
+    await m.query(
+      `DELETE l FROM billing_attempt_obligation l
+        JOIN billing_obligation o ON o.id = l.obligation_id
+       WHERE o.subscription_id = ?`,
+      [subscriptionId],
+    );
+    await m.query(
+      'UPDATE billing_obligation SET active_attempt_id = NULL, satisfied_attempt_id = NULL WHERE subscription_id = ?',
+      [subscriptionId],
+    );
+    await m.query(
+      `DELETE a FROM billing_attempt a
+        JOIN billing_obligation o ON o.id = a.obligation_id
+       WHERE o.subscription_id = ?`,
+      [subscriptionId],
+    );
+    await m.query('DELETE FROM billing_obligation WHERE subscription_id = ?', [subscriptionId]);
+    await m.query('DELETE FROM billing_payer_profile WHERE subscription_id = ?', [subscriptionId]);
+    await m.query('DELETE FROM cardcom_webhook_log WHERE subscription_id = ? OR firebase_id = ?', [subscriptionId, firebaseId]);
+    await m.query(
+      'UPDATE subscription SET payment_method_id = NULL, active_payment_method_update_attempt_id = NULL WHERE id = ?',
+      [subscriptionId],
+    );
+    await m.query(
+      'UPDATE payment_method SET source_update_attempt_id = NULL WHERE firebase_id = ?',
+      [firebaseId],
+    );
+    await m.query(
+      'UPDATE payment_method_update_attempt SET previous_payment_method_id = NULL, result_payment_method_id = NULL WHERE subscription_id = ?',
+      [subscriptionId],
+    );
+    await m.query('DELETE FROM payment_method_update_attempt WHERE subscription_id = ?', [subscriptionId]);
+    await m.query('DELETE FROM payment_method WHERE firebase_id = ?', [firebaseId]);
+  }
+
+  private async purgeBillingQaUser(
+    m: EntityManager,
+    firebaseId: string,
+    deleted: Record<string, number>,
+  ): Promise<void> {
+    const subscription = await m.findOne(Subscription, { where: { firebaseId } });
+    if (!subscription) return;
+    await this.clearBillingQaFixture(m, firebaseId, subscription.id);
+    const result = await m.delete(Subscription, { id: subscription.id });
+    deleted.billingSubscriptions =
+      (deleted.billingSubscriptions ?? 0) + (result.affected ?? 0);
   }
 
   /**
@@ -1084,9 +1460,11 @@ export class DemoDataService {
     const wanted = new Set(scenario.duplicateMerchants);
     return eligible
       .filter((r) => wanted.has(r.merchantName!))
-      .map((r) => ({
-        ...r,
-        externalTransactionId: `${r.externalTransactionId}-dup`,
+      .map(({ id: _bankRowId, ...row }) => ({
+        // TypeORM insert populates generated IDs on the original bank rows.
+        // Card twins are new records and must receive their own generated IDs.
+        ...row,
+        externalTransactionId: `${row.externalTransactionId}-dup`,
         paymentIdentifier: scenario.cardSourceName,
       }));
   }
@@ -1103,6 +1481,11 @@ export class DemoDataService {
     firebaseId: string,
     rows: Array<Partial<FullTransactionCache>>,
   ): Promise<void> {
+    if (rows.length > 0) {
+      const sourceIds = [...new Set(rows.map(row => row.paymentIdentifier).filter((name): name is string => !!name))];
+      const records = await this.resolveSourceRecordIds(m, firebaseId, sourceIds);
+      rows.forEach(row => { row.sourceRecordId = records.get(row.paymentIdentifier!) ?? null; });
+    }
     await m.delete(SlimTransaction, { userId: firebaseId });
     await m.delete(FullTransactionCache, { userId: firebaseId });
     if (rows.length > 0) {
@@ -1254,6 +1637,9 @@ export class DemoDataService {
         for (const cu of clientUsers) {
           await this.purgeUserData(m, cu.firebaseId, deleted);
         }
+        if (profile.billingQaScenario) {
+          await this.purgeBillingQaUser(m, primary.firebaseId, deleted);
+        }
         await this.purgeUserData(m, primary.firebaseId, deleted);
       } finally {
         await m.query('SET FOREIGN_KEY_CHECKS = 1');
@@ -1284,9 +1670,44 @@ export class DemoDataService {
     return { existed: true, deletedRows: deleted };
   }
 
+  async applyBillingQaScenario(
+    profileId: string,
+    state: BillingQaScenarioState,
+  ): Promise<DemoBillingQaScenarioResult> {
+    const profile = this.findProfile(profileId);
+    if (!profile.billingQaScenario) {
+      throw new NotFoundException(
+        `Demo profile "${profileId}" does not declare a billingQaScenario`,
+      );
+    }
+    if (isBillingQaTrial(state)) {
+      const reason = cardcomQaUnavailableReason();
+      if (reason) throw new ForbiddenException(reason);
+    }
+    if (state === 'RESET_TRIAL' && !isBillingQaDevelopment()) {
+      throw new ForbiddenException('איפוס ניסיון דמו זמין רק בסביבת הפיתוח');
+    }
+    if (!isBillingQaTrial(state) && !['RESET_TRIAL', 'ACTIVE_OVERDUE', 'PAST_DUE', 'DECLINED'].includes(state)) {
+      throw new ConflictException(`Unsupported billing QA state: ${state}`);
+    }
+    if (state === 'RESET_TRIAL') {
+      const demo = await this.dataSource.getRepository(User).findOne({ where: { email: profile.email } });
+      if (!demo) throw new NotFoundException('יש ליצור את משתמש הדמו לפני שמאפסים את החיוב');
+      return { ...await this.applyBillingQaScenarioForUser(demo.firebaseId, profile, state), seededUser: false };
+    }
+    const { firebaseId, seededUser } = await this.ensureProfileUser(profile);
+    const result = await this.applyBillingQaScenarioForUser(
+      firebaseId,
+      profile,
+      state,
+    );
+    return { ...result, seededUser };
+  }
+
   // ---------------- Internals ----------------
 
   private findProfile(id: string): DemoProfile {
+    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') throw new ForbiddenException('Use the private DEV onboarding CLI; generic seed/reset is forbidden');
     const profile = DEMO_PROFILES.find((p) => p.id === id);
     if (!profile) {
       throw new NotFoundException(`Demo profile "${id}" not found`);
@@ -1493,7 +1914,7 @@ export class DemoDataService {
     const cacheRows: Array<Partial<FullTransactionCache>> = [];
     for (let i = 0; i < data.transactions.length; i++) {
       const t = data.transactions[i];
-      const txDate = this.resolveDemoTransactionDate(t, todayUtc);
+      const txDate = this.resolveDemoTransactionDate(t, todayUtc, profile.expenseReviewScenario === true);
 
       // billKey omitted → unassigned transaction (billId/billName null).
       // billKey set → pre-associate to that bill. The transaction's own
@@ -1592,7 +2013,41 @@ export class DemoDataService {
     firebaseId: string,
     data: DemoSeedable,
     cacheRows: Array<Partial<FullTransactionCache>>,
+    enableDirectExclusion = false,
   ): Promise<number> {
+    const scenario = (data as DemoProfile).legacyDuplicateScenario;
+    if (scenario) {
+      const sub = await m.findOne(SubCategory, { where: { systemKey: 'DIRECT_CARD_BANK_PAYMENT', ownerType: OwnerType.SYSTEM }, relations: ['category'] });
+      if (!sub) throw new Error('Apply direct-card-cashflow.sql before seeding the Direct-card demo');
+      const sourceNames = [...new Set([
+        scenario.cardSourceName,
+        ...cacheRows.map(row => row.paymentIdentifier).filter((name): name is string => !!name),
+      ])];
+      const ids = await this.resolveSourceRecordIds(m, firebaseId, sourceNames);
+      // Initial seed/reset inserts bank rows before reaching this helper.
+      // Exclusion requires permanent bank provenance, just like real imports.
+      for (const row of cacheRows) {
+        if (row.sourceRecordId != null || !row.paymentIdentifier) continue;
+        row.sourceRecordId = ids.get(row.paymentIdentifier)!;
+        await m.update(FullTransactionCache,
+          { userId: firebaseId, externalTransactionId: row.externalTransactionId },
+          { sourceRecordId: row.sourceRecordId });
+      }
+      if (!cacheRows.some(row => row.paymentIdentifier === scenario.cardSourceName)) {
+        const cards = this.buildLegacyDuplicateRows(data as DemoProfile, scenario, cacheRows).map(row => ({ ...row, sourceRecordId: ids.get(scenario.cardSourceName), subCategoryId: null }));
+        if (cards.length) await m.insert(FullTransactionCache, cards);
+        cacheRows.push(...cards);
+      }
+      for (const row of cacheRows) {
+        if (row.paymentIdentifier === scenario.cardSourceName || !scenario.duplicateMerchants.includes(row.merchantName!)) continue;
+        Object.assign(row, { category: sub.category.name, subCategory: sub.name, subCategoryId: sub.id, merchantName: 'כרטיס דיירקט', isRecognized: false });
+        await m.update(FullTransactionCache, { userId: firebaseId, externalTransactionId: row.externalTransactionId }, { category: row.category, subCategory: row.subCategory, subCategoryId: sub.id, merchantName: row.merchantName, isRecognized: false });
+      }
+      // Fresh seed/reset lets the owner discover and enable the preference.
+      // Only the explicit admin "apply fix" action starts with exclusion on.
+      await m.update(User, { firebaseId }, { excludeDirectCardBankTransactionsFromCashflow: enableDirectExclusion });
+      await m.update(UserSyncState, { userId: firebaseId }, { fullRowsWritten: cacheRows.length });
+    }
     const states = data.sourceSyncStates ?? [];
     if (states.length === 0) return 0;
 
@@ -1717,13 +2172,10 @@ export class DemoDataService {
     await inc('userTxCacheState', this.deleteAndCount(m, UserTransactionCacheState, { userId: firebaseId }));
     await inc('userSyncState', this.deleteAndCount(m, UserSyncState, { userId: firebaseId }));
     await inc('userSourceSyncState', this.deleteAndCount(m, UserSourceSyncState, { userId: firebaseId }));
-    await inc('legacyTransactions', this.deleteAndCount(m, Transactions, { userId: firebaseId }));
     await inc('sources', this.deleteAndCount(m, Source, { userId: firebaseId }));
     await inc('bills', this.deleteAndCount(m, Bill, { userId: firebaseId }));
 
-    // User-scoped catalog rows — the NEW model (Phase 4.6: the old
-    // user_category/user_sub_category wipes are gone; those tables are
-    // frozen and nothing writes them since Phase 2.5). Order respects FKs:
+    // User-scoped catalog rows. Delete in foreign-key order:
     // sub_category → category / booking_account → accounting_section.
     await inc('catalogSubCategories', this.deleteAndCount(m, SubCategory, { userId: firebaseId }));
     await inc('catalogCategories', this.deleteAndCount(m, Category, { userId: firebaseId }));
@@ -1883,6 +2335,7 @@ export class DemoDataService {
 
     // ── Step 4: per-business folder + inbox/processed sub-folders. ──
     let firstInboxFolderId: string | null = null;
+    const processedFolders = new Map<string, string>();
     for (const b of businesses) {
       this.logger.log(
         `[demo-data][drive] step 4: ensureBusinessFolder biz=${b.businessNumber} name="${b.businessName}" under userFolderId=${userFolderId} ${tag}`,
@@ -1915,7 +2368,10 @@ export class DemoDataService {
         },
       );
 
-      if (firstInboxFolderId == null) firstInboxFolderId = folders.inboxFolderId;
+      if (firstInboxFolderId == null) {
+        firstInboxFolderId = folders.inboxFolderId;
+      }
+      processedFolders.set(b.businessNumber, folders.processedFolderId);
     }
 
     if (!firstInboxFolderId) {
@@ -1928,10 +2384,33 @@ export class DemoDataService {
     this.logger.log(
       `[demo-data][drive] step 5: uploadSampleFiles inbox=${firstInboxFolderId} sourceDir=${profile.seedDriveFiles.sourceDir} ${tag}`,
     );
-    const result = await this.uploadSampleFiles(
-      firstInboxFolderId,
-      profile.seedDriveFiles.sourceDir,
-    );
+    if (profile.expenseReviewScenario) {
+      const files = new Map<string, string>();
+      try {
+        // Wait for every upload in a batch before cleanup; no late uploads can leak.
+        for (const business of businesses) {
+          const samples = expenseReviewSamples(user.hasOpenBanking, business.businessType).filter(s => s.document);
+          for (let i = 0; i < samples.length; i += 4) {
+            const results = await Promise.allSettled(samples.slice(i, i + 4).map(async sample => {
+              const name = reviewFileName(business.businessNumber, sample);
+              const bytes = await reviewSamplePdf(business.businessNumber, sample);
+              const id = await this.driveService.uploadFile(processedFolders.get(business.businessNumber)!, name, bytes, 'application/pdf');
+              files.set(name, id);
+            }));
+            const failure = results.find(r => r.status === 'rejected');
+            if (failure?.status === 'rejected') throw failure.reason;
+          }
+        }
+        await this.dataSource.transaction(async manager => {
+          for (const business of businesses) await seedOcrReviewRows(manager, user, business, files);
+        });
+      } catch (error) {
+        await Promise.allSettled(Array.from(files.values(), id => this.driveService.deleteFile(id)));
+        throw error;
+      }
+      return { inboxFolderId: firstInboxFolderId, inboxFolderUrl: this.driveService.getFolderUrl(firstInboxFolderId), filesUploaded: files.size, needsManualUpload: false };
+    }
+    const result = await this.uploadSampleFiles(firstInboxFolderId, profile.seedDriveFiles.sourceDir);
     this.logger.log(
       `[demo-data][drive] step 5 OK uploaded=${result.uploaded} quotaBlocked=${result.quotaBlocked} ${tag}`,
     );
@@ -1954,7 +2433,9 @@ export class DemoDataService {
   private async uploadSampleFiles(
     inboxFolderId: string,
     sourceDir: string,
-  ): Promise<{ uploaded: number; quotaBlocked: boolean }> {
+    onlyFiles?: ReadonlySet<string>,
+  ): Promise<{ uploaded: number; quotaBlocked: boolean; files: Map<string, string> }> {
+    const uploadedFiles = new Map<string, string>();
     const candidates = [
       path.resolve(process.cwd(), sourceDir),
       path.resolve(process.cwd(), '..', sourceDir),
@@ -1975,7 +2456,7 @@ export class DemoDataService {
       this.logger.warn(
         `[demo-data] sample dir not found at any of: ${candidates.join(' | ')}`,
       );
-      return { uploaded: 0, quotaBlocked: false };
+      return { uploaded: 0, quotaBlocked: false, files: uploadedFiles };
     }
 
     const files = await fs.readdir(resolvedDir);
@@ -1983,9 +2464,11 @@ export class DemoDataService {
     let quotaBlocked = false;
     for (const name of files) {
       if (!name.toLowerCase().endsWith('.pdf')) continue;
+      if (onlyFiles && !onlyFiles.has(name)) continue;
       try {
         const buf = await fs.readFile(path.join(resolvedDir, name));
-        await this.driveService.uploadFile(inboxFolderId, name, buf, 'application/pdf');
+        const id = await this.driveService.uploadFile(inboxFolderId, name, buf, 'application/pdf');
+        uploadedFiles.set(name, id);
         uploaded++;
       } catch (e) {
         if (e instanceof ServiceAccountQuotaError) {
@@ -2007,12 +2490,12 @@ export class DemoDataService {
           `Open the inbox folder in your Drive UI and drag the PDFs from ${resolvedDir} ` +
           `manually. (Folder id: ${inboxFolderId})`,
       );
-      return { uploaded: 0, quotaBlocked: true };
+      return { uploaded: 0, quotaBlocked: true, files: uploadedFiles };
     }
     this.logger.log(
       `[demo-data] uploaded ${uploaded} sample file(s) from ${resolvedDir} → ${inboxFolderId}`,
     );
-    return { uploaded, quotaBlocked: false };
+    return { uploaded, quotaBlocked: false, files: uploadedFiles };
   }
 
   /**
@@ -2063,7 +2546,7 @@ export class DemoDataService {
     const out: Array<Partial<FullTransactionCache>> = [];
     for (let i = 0; i < profile.transactions.length; i++) {
       const t = profile.transactions[i];
-      const txDate = this.resolveDemoTransactionDate(t, todayUtc);
+      const txDate = this.resolveDemoTransactionDate(t, todayUtc, profile.expenseReviewScenario === true);
       const currency = t.currency ?? 'ILS';
       const fxRate =
         currency === 'ILS' ? null : await this.fxRateService.getRate(txDate, currency);
@@ -2111,6 +2594,7 @@ export class DemoDataService {
   private resolveDemoTransactionDate(
     transaction: Pick<DemoTransactionTemplate, 'daysAgo' | 'transactionDate'>,
     todayUtc: Date,
+    allowReviewCalendar2026 = false,
   ): Date {
     const hasRelativeDate = transaction.daysAgo !== undefined;
     const hasFixedDate = transaction.transactionDate !== undefined;
@@ -2127,7 +2611,9 @@ export class DemoDataService {
       if (Number.isNaN(fixedDate.getTime()) || fixedDate.toISOString().slice(0, 10) !== value) {
         throw new Error(`Invalid demo transactionDate "${value}"; expected a real calendar date`);
       }
-      if (fixedDate > todayUtc) {
+      // The approval fixture deliberately covers the complete 2026 calendar,
+      // even when seeded before December. Other profiles keep the past-only guard.
+      if (fixedDate > todayUtc && !(allowReviewCalendar2026 && value.startsWith('2026-'))) {
         throw new Error(`Demo transactionDate "${value}" cannot be in the future`);
       }
       return fixedDate;

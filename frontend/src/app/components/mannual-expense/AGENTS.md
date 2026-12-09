@@ -13,6 +13,14 @@ supplier defaults, equipment, VAT periods, files and foreign currency.
 
 ## Main flows
 
+- Actual document VAT and optional taxable/exempt split are editable in source
+  currency for licensed businesses. Hydrate from persisted ILS values with the
+  expense's historical conversion, not a new FX lookup. OCR fills these fields
+  only while untouched; amount/currency edits invalidate late OCR prefill of
+  dependent amounts. Validate the split before uploading/saving.
+Autofill uses the shared durable analysis queue. Changing the selected file or destroying the component cancels polling only. Ignore results for an obsolete file/business and preserve controls edited after submission, including dependent supplier/category choices. Temporary analysis must not create an expense or archive document.
+
+
 - Edit hydration must preserve the original foreign currency and original
   amount. `sum`/ILS conversion and `originalSum` are not interchangeable.
 - Currency/date/original-amount changes must recompute or fetch conversion

@@ -1,0 +1,32 @@
+<main class="status-shell" dir="rtl">
+  <section class="status-card" aria-live="polite">
+    <span class="status-icon" aria-hidden="true">₪</span>
+    @if (terminal() === 'UNPAID') {
+      <h1>התשלום לא הושלם</h1>
+      <p>לא התקבל אישור תשלום לעמוד הזה. אפשר לחזור ולפתוח עמוד תשלום חדש.</p>
+      <app-p-button [buttonText]="'חזרה לתשלום'" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="continueToPayment()" />
+    } @else if (terminal() === 'UNAVAILABLE') {
+      <h1>לא ניתן לאמת את התשלום כרגע</h1>
+      <p>אפשר לבדוק שוב. אם לא השלמת תשלום, ניתן לחזור ולפתוח עמוד חדש.</p>
+      <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
+      <app-p-button [buttonText]="'חזרה לתשלום'" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="continueToPayment()" />
+    } @else if (terminal() === 'REVIEW') {
+      <h1>התשלום נמצא בבדיקה</h1>
+      <p>לא ניתן לקבוע כרגע אם התשלום הושלם. אין לבצע תשלום נוסף. יש לפנות לתמיכה.</p>
+      <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
+    } @else if (terminal() === 'SUCCESS_BLOCKED') {
+      <h1>התשלום הושלם</h1>
+      <p>התשלום אומת, אך עדיין נדרשת השלמה של מצב המנוי. אין לבצע תשלום נוסף.</p>
+      <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
+    } @else {
+      <h1>מאמתים את התשלום</h1>
+      @if (delayed()) {
+        <p>התשלום התקבל והשלמת המנוי מתעכבת. אפשר לבדוק שוב. אין צורך בתשלום נוסף.</p>
+        <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
+      } @else {
+        <p>יש להמתין בזמן שאנחנו מאמתים את התשלום ומשלימים את הפעלת המנוי.</p>
+        <div class="spinner" aria-label="טוען"></div>
+      }
+    }
+  </section>
+</main>

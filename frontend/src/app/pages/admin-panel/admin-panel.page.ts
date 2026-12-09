@@ -1,7 +1,9 @@
+import { AdminAiCostsComponent } from './admin-ai-costs.component';
 import { CommonModule } from '@angular/common';
 import { Component, OnInit } from '@angular/core';
 import { FormBuilder, FormControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
+import { ActivatedRoute, Router } from '@angular/router';
 import { AdminPanelService } from 'src/app/services/admin-panel.service';
 import { ButtonClass, ButtonSize } from 'src/app/shared/button/button.enum';
 import { CategoryManagementComponent } from 'src/app/shared/category-management/category-management.component';
@@ -18,6 +20,7 @@ import { SharedModule } from '../../shared/shared.module';
 import { AdminTaxFileComponent } from './admin-tax-file.component';
 import { AdminContentComponent } from './admin-content.component';
 import { AdminShaamAllocationsComponent } from './admin-shaam-allocations.component';
+import { AdminFeezbackComponent } from './admin-feezback.component';
 
 
 @Component({
@@ -27,6 +30,7 @@ import { AdminShaamAllocationsComponent } from './admin-shaam-allocations.compon
     standalone: true,
     imports: [
       CommonModule,
+      AdminAiCostsComponent,
       FormsModule,
       ReactiveFormsModule,
       IonicModule,
@@ -39,12 +43,14 @@ import { AdminShaamAllocationsComponent } from './admin-shaam-allocations.compon
       AdminContentComponent,
       AdminTaxFileComponent,
       AdminShaamAllocationsComponent,
+      AdminFeezbackComponent,
     ],
     providers: [ConfirmationService],
 })
 export class AdminPanelPage implements OnInit {
 
   tabs = [
+    { label: 'עלויות AI', value: 'ai-costs', component: AdminAiCostsComponent },
     { label: 'הקצאות שע״מ', value: 'shaam-allocations', component: AdminShaamAllocationsComponent },
     //{ label: 'סטטוס תשלומים', value: 'status-payments', component: StatusPaymentsComponent },
     { label: 'לוח בקרה - לקוחות', value: 'clients-dashboard', component: ClientsDashboardComponent },
@@ -53,6 +59,7 @@ export class AdminPanelPage implements OnInit {
     { label: 'ניהול תנועות', value: 'trans-management', component: TransManagementComponent },
     { label: 'נתוני דמו', value: 'demo-data', component: DemoDataComponent },
     { label: 'קארדקום / מנויים', value: 'billing', component: AdminBillingComponent },
+    { label: 'פיזבק', value: 'feezback', component: AdminFeezbackComponent },
     { label: 'תוכן', value: 'content', component: AdminContentComponent },
     { label: 'דוקומנטציה', value: 'documentation', component: AdminDocumentationComponent },
   ];
@@ -73,6 +80,8 @@ export class AdminPanelPage implements OnInit {
   constructor(
     private formBuilder: FormBuilder, 
     private adminPanelService: AdminPanelService,
+    private router: Router,
+    private route: ActivatedRoute,
   ) { }
 
   ngOnInit() {}

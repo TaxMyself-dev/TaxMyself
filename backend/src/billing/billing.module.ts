@@ -1,3 +1,5 @@
+import { BillingTaskController, BillingTaskGuard, BillingChargeTaskGuard } from './billing-task.controller';
+import { BillingTasksService } from './services/billing-tasks.service';
 import { forwardRef, Module } from '@nestjs/common';
 import { HttpModule } from '@nestjs/axios';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -16,6 +18,8 @@ import { BillingObligation } from './entities/billing-obligation.entity';
 import { BillingAttempt } from './entities/billing-attempt.entity';
 import { BillingAttemptObligation } from './entities/billing-attempt-obligation.entity';
 import { PaymentMethodUpdateAttempt } from './entities/payment-method-update-attempt.entity';
+import { BillingPayerProfile } from './entities/billing-payer-profile.entity';
+import { Business } from 'src/business/business.entity';
 
 // Guards
 import { FirebaseAuthGuard } from 'src/guards/firebase-auth.guard';
@@ -46,12 +50,15 @@ import { SubscriptionRenewalService } from './services/subscription-renewal.serv
 import { BillingAttemptOrchestrationService } from './services/billing-attempt-orchestration.service';
 import { BillingLifecycleService } from './services/billing-lifecycle.service';
 import { BillingHostedCompletionService } from './services/billing-hosted-completion.service';
+import { BillingCompletionRecoveryService } from './services/billing-completion-recovery.service';
 import { BillingReconciliationService } from './services/billing-reconciliation.service';
 import {
   BILLING_CARD_COM_EXECUTOR,
   BillingProviderRuntimeService,
 } from './services/billing-provider-runtime.service';
 import { BillingCardcomExecutorService } from './services/billing-cardcom-executor.service';
+import { BillingPayerProfileService } from './services/billing-payer-profile.service';
+import { BillingOverdueRecoveryService } from './services/billing-overdue-recovery.service';
 
 // Modules
 import { UsersModule } from 'src/users/users.module';
@@ -78,17 +85,23 @@ import { BusinessModule } from 'src/business/business.module';
       BillingAttempt,
       BillingAttemptObligation,
       PaymentMethodUpdateAttempt,
+      BillingPayerProfile,
+      Business,
       // External entities required by FirebaseAuthGuard
       User,
       Delegation,
     ]),
   ],
   controllers: [
+    BillingTaskController,
     BillingController,
     CardcomWebhookController,
     AdminBillingController,
   ],
   providers: [
+    BillingTasksService,
+    BillingTaskGuard,
+    BillingChargeTaskGuard,
     BillingRefundService,
     FirebaseAuthGuard,
     BillingService,
@@ -109,9 +122,12 @@ import { BusinessModule } from 'src/business/business.module';
     BillingAttemptOrchestrationService,
     BillingLifecycleService,
     BillingHostedCompletionService,
+    BillingCompletionRecoveryService,
     BillingReconciliationService,
     BillingProviderRuntimeService,
     BillingCardcomExecutorService,
+    BillingPayerProfileService,
+    BillingOverdueRecoveryService,
     {
       provide: BILLING_CARD_COM_EXECUTOR,
       useExisting: BillingCardcomExecutorService,

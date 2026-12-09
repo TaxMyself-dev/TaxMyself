@@ -155,7 +155,6 @@ describe('BillingReconciliationService — read-only reconciliation of UNKNOWN a
     const service = new BillingReconciliationService(
       orchestration,
       runtime,
-      hostedCompletion as any,
     );
     return {
       service,
@@ -208,37 +207,6 @@ describe('BillingReconciliationService — read-only reconciliation of UNKNOWN a
       BillingAttemptStatus.CAPTURED,
       { tx: '777', lookup: 'getTransactionByExternalUniqTran', arg: 'ext-1' },
     ],
-    [
-      'a hosted result that matches the attempt (capture)',
-      {
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-        trigger: BillingAttemptTrigger.RECOVERY,
-        cardcomLowProfileId: 'lp-1',
-        paymentMethodId: null,
-      },
-      (c: any) => c.getLowProfileResult.mockResolvedValue(hostedResult()),
-      BillingAttemptStatus.CAPTURED,
-      { tx: '555', lookup: 'getLowProfileResult', arg: 'lp-1', hosted: true },
-    ],
-    [
-      'a hosted result that is a verified decline of the attempt',
-      {
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-        trigger: BillingAttemptTrigger.RECOVERY,
-        cardcomLowProfileId: 'lp-1',
-        paymentMethodId: null,
-      },
-      (c: any) =>
-        c.getLowProfileResult.mockResolvedValue(
-          hostedResult({
-            ResponseCode: 5033,
-            TranzactionId: undefined,
-            TranzactionInfo: { ResponseCode: 5033 },
-          }),
-        ),
-      BillingAttemptStatus.DECLINED,
-      { tx: null, lookup: 'getLowProfileResult', arg: 'lp-1' },
-    ],
   ])(
     '%s is applied once through the state machine, resumes completion and never charges',
     async (_name, overrides, arrange, status, expected: any) => {
@@ -261,6 +229,14 @@ describe('BillingReconciliationService — read-only reconciliation of UNKNOWN a
       );
       if (status === BillingAttemptStatus.DECLINED) {
         expect(obligation.activeAttemptId).toBeNull();
+        expect(attempts[0].nextActionAt).toBeNull();
+        if (expected.responseCode !== undefined) {
+          expect(attempts[0]).toEqual(expect.objectContaining({
+            providerResponseCode: expected.responseCode,
+            failureCategory: expected.failureCategory,
+            leaseOwner: null,
+          }));
+        }
       }
       expect(cardcom[expected.lookup]).toHaveBeenCalledWith(expected.arg);
       // Hosted captures resume the shared completion path; a token renewal is
@@ -305,34 +281,6 @@ describe('BillingReconciliationService — read-only reconciliation of UNKNOWN a
           new CardcomApiError('timeout ApiPassword=SECRET'),
         ),
     ],
-    [
-      'hosted result belongs to another attempt',
-      {
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-        cardcomLowProfileId: 'lp-1',
-        paymentMethodId: null,
-      },
-      (c: any) =>
-        c.getLowProfileResult.mockResolvedValue(
-          hostedResult({ ReturnValue: RETURN_VALUE({ billingAttemptId: 2 }) }),
-        ),
-    ],
-    [
-      'hosted result is still pending (no transaction)',
-      {
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-        cardcomLowProfileId: 'lp-1',
-        paymentMethodId: null,
-      },
-      (c: any) =>
-        c.getLowProfileResult.mockResolvedValue(
-          hostedResult({
-            ResponseCode: 500,
-            TranzactionId: undefined,
-            TranzactionInfo: undefined,
-          }),
-        ),
-    ],
   ])(
     'stays UNKNOWN, advances the backoff and never charges when the %s',
     async (_name, overrides, arrange) => {
@@ -362,6 +310,17 @@ describe('BillingReconciliationService — read-only reconciliation of UNKNOWN a
       neverCharged(cardcom);
     },
   );
+
+  it.each([BillingAttemptStatus.AWAITING_CUSTOMER, BillingAttemptStatus.UNKNOWN, BillingAttemptStatus.MANUAL_REVIEW])(
+    'does not poll or escalate abandoned hosted pages in %s', async status => {
+      const { service, cardcom, attempts } = build([attempt({ status,
+        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: 'lp-1' })]);
+      await service.reconcileDueAttempts();
+      expect(attempts[0].status).toBe(status);
+      expect(attempts[0].reconciliationAttempts).toBe(0);
+      expect(cardcom.getLowProfileResult).not.toHaveBeenCalled();
+      neverCharged(cardcom);
+    });
 
   it('walks the 1m/5m/30m/2h/24h ladder and then escalates to MANUAL_REVIEW without charging', async () => {
     const { service, cardcom, attempts } = build([attempt()]);

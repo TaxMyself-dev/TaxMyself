@@ -1,5 +1,5 @@
 import { Component, DestroyRef, OnInit, computed, inject, signal } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormGroup } from '@angular/forms';
 import { Workbook, Worksheet } from 'exceljs';
 import { ExpenseDataService } from 'src/app/services/expense-data.service';
@@ -8,6 +8,7 @@ import { ConfirmationService, MessageService } from 'primeng/api';
 import { ButtonSize, ButtonColor } from 'src/app/components/button/button.enum';
 import { FilterField } from 'src/app/components/filter-tab/filter-fields-model.component';
 import { finalize } from 'rxjs/operators';
+import { BusinessFieldTypeLabels } from 'src/app/shared/enums';
 
 const NECESSITY_LABELS: Record<string, string> = {
   MANDATORY: 'הכרחי',
@@ -153,7 +154,40 @@ export class CategoryManagementComponent implements OnInit {
   // endpoint stays alive for this picker even though the old card-management
   // screen that used to be its other caller is gone.
   systemAccounts = signal<IBookingAccountRow[]>([]);
+  loadingAccounts = signal(true);
+  accountsLoadFailed = signal(false);
   accountPickerForm: FormGroup = this.fb.group({ accountId: [null] });
+  readonly selectedEditAccountId = toSignal(this.accountPickerForm.get('accountId')!.valueChanges, { initialValue: null });
+  readonly selectedEditAccount = computed(() => {
+    const id = this.selectedEditAccountId();
+    return id == null ? null : this.systemAccounts().find(account => account.id === Number(id)) ?? null;
+  });
+
+  /** Display only: never copied into editForm or the sub-category PATCH. */
+  readonly editAccountDetails = computed(() => {
+    const account = this.selectedEditAccount();
+    if (!account) return [];
+    const percent = (value: number | null) => value == null ? '—' : `${Number(value)}%`;
+    const types = account.visibleBusinessTypes;
+    return [
+      { label: 'שם הכרטיס', value: account.name },
+      { label: 'קוד מערכת', value: account.code },
+      { label: 'אחוז הכרה למס הכנסה', value: percent(account.taxPercent) },
+      { label: 'אחוז הכרה במע״מ', value: percent(account.vatPercent) },
+      { label: 'אחוז פחת', value: percent(account.reductionPercent) },
+      { label: 'ציוד', value: account.isEquipment == null ? '—' : account.isEquipment ? 'כן' : 'לא' },
+      { label: 'הכרה', value: ({ RECOGNIZED: 'מוכר', NOT_RECOGNIZED: 'לא מוכר', NOT_APPLICABLE: 'לא רלוונטי' } as Record<string, string>)[account.recognitionType ?? ''] ?? '—' },
+      { label: 'סוג כרטיס', value: ({ expense: 'הוצאה', income: 'הכנסה', asset: 'נכס', liability: 'התחייבות', equity: 'הון' } as Record<string, string>)[account.type ?? ''] ?? '—' },
+      { label: 'חתך', value: account.sectionName || '—' },
+      { label: 'סוג דוח', value: REPORT_SCOPE_LABELS[account.reportScope] ?? '—' },
+      { label: 'קוד 6111', value: account.code6111 || '—' },
+      { label: 'חלק בטופס 6111', value: ({ A: 'רווח והפסד', B: 'התאמה למס', C: 'מאזן' } as Record<string, string>)[account.formPart ?? ''] ?? '—' },
+      { label: 'קטגוריה (6111)', value: account.category6111 || '—' },
+      { label: 'תת־קטגוריה (6111)', value: account.subCategory6111 || '—' },
+      { label: 'סטטוס הכרטיס', value: account.isActive ? 'פעיל' : 'לא פעיל' },
+      { label: 'נראה לסוגי עסק', value: types == null ? '—' : types.length ? types.map(type => BusinessFieldTypeLabels[type] ?? type).join(', ') : 'לא נראה לאף עסק' },
+    ];
+  });
 
   accountPickerItems = computed(() => {
     const bySection = new Map<string, { name: string; value: number }[]>();
@@ -173,10 +207,13 @@ export class CategoryManagementComponent implements OnInit {
     this.loadSubCategories();
     this.bookkeepingCatalogService
       .listAccounts('SYSTEM')
-      .pipe(takeUntilDestroyed(this.destroyRef))
+      .pipe(finalize(() => this.loadingAccounts.set(false)), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (accounts) => this.systemAccounts.set(Array.isArray(accounts) ? accounts : []),
-        error: () => this.systemAccounts.set([]),
+        error: () => {
+          this.systemAccounts.set([]);
+          this.accountsLoadFailed.set(true);
+        },
       });
   }
 

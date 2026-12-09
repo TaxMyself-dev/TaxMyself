@@ -1,8 +1,13 @@
+import { AgentDocumentOperation } from './agent-harness/agent-document-operation.entity';
+import { DocumentDraft } from './documents/document-draft.entity';
+import { assertDevCompletionEnvironment, devCompletionScheduleOptions } from './billing/domain/dev-completion-mode';
 import { Module, Logger } from '@nestjs/common';
+import { FeezbackLifecycle } from './feezback/lifecycle/feezback-lifecycle.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { ReadinessService } from './readiness.service';
 //Modules
 import { HttpModule } from '@nestjs/axios';
 import { ClientsModule } from './clients/clients.module';
@@ -19,12 +24,16 @@ import { ShaamModule } from './shaam/shaam.module';
 import { AccountantTasksModule } from './accountant-tasks/accountant-tasks.module';
 import { AnnualReportModule } from './annual-report/annual-report.module';
 import { ReportWorkflowModule } from './report-workflow/report-workflow.module';
+import { AiCostsModule } from './ai-costs/ai-costs.module';
+import { AgentHarnessModule } from './agent-harness/agent-harness.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { DemoDataModule } from './demo-data/demo-data.module';
 import { GoogleDriveModule } from './google-drive/google-drive.module';
 import { BillingModule } from './billing/billing.module';
 import { IntegrationsModule } from './integrations/integrations.module';
 import { DocumentImportModule } from './document-import/document-import.module';
+import { WhatsappDevelopmentModule } from './whatsapp/whatsapp-development.module';
+import { LycheeModule } from './whatsapp/lychee.module';
 import { InboundEmailModule } from './inbound-email/inbound-email.module';
 import { InboundEmailAddress } from './inbound-email/inbound-email-address.entity';
 //Integrations entities
@@ -42,16 +51,13 @@ import { BillingObligation } from './billing/entities/billing-obligation.entity'
 import { BillingAttempt } from './billing/entities/billing-attempt.entity';
 import { BillingAttemptObligation } from './billing/entities/billing-attempt-obligation.entity';
 import { PaymentMethodUpdateAttempt } from './billing/entities/payment-method-update-attempt.entity';
+import { BillingPayerProfile } from './billing/entities/billing-payer-profile.entity';
 //Entities
 import { Expense } from './expenses/expenses.entity';
 import { Income } from './expenses/incomes.entity';
 import { Supplier } from './expenses/suppliers.entity';
-// TODO_FINTAX_REMOVE_LEGACY_TRANSACTIONS: legacy entity still registered in root TypeORM config and global forFeature. Remove from entities array, from forFeature, and delete this import when legacy table is dropped.
-import { Transactions } from './transactions/transactions.entity';
 import { DefaultCategory } from './expenses/default-categories.entity';
-import { DefaultSubCategory } from './expenses/default-sub-categories.entity';
 import { UserCategory } from './expenses/user-categories.entity';
-import { UserSubCategory } from './expenses/user-sub-categories.entity';
 import { User } from './users/user.entity';
 import { Child } from './users/child.entity';
 import { Bill } from './transactions/bill.entity';
@@ -144,6 +150,7 @@ import { ShaamInvoiceAllocationAttempt } from './shaam/entities/shaam-invoice-al
 // npm's default script-shell doesn't support `VAR=value command` syntax —
 // run that line from Git Bash, or set the env var as a separate PowerShell
 // statement first: `$env:DISABLE_SYNCHRONIZE='false'`.)
+assertDevCompletionEnvironment();
 const isSynchronizeEnabled = process.env.NODE_ENV !== 'production' && process.env.DISABLE_SYNCHRONIZE !== 'true';
 if (isSynchronizeEnabled && /prod/i.test(process.env.DB_DATABASE || '')) {
   throw new Error(
@@ -163,6 +170,7 @@ new Logger('Bootstrap').log(
 
 @Module({
   imports: [
+    AiCostsModule,
     TypeOrmModule.forRoot({
       type: 'mysql',
       host: process.env.DB_HOST,
@@ -170,16 +178,17 @@ new Logger('Bootstrap').log(
       username: process.env.DB_USERNAME,
       password: process.env.DB_PASSWORD,
       database: process.env.DB_DATABASE,
-      entities: [User, Child, , Business, Expense, Income, Supplier, Transactions, ClassifiedTransactions,
+      entities: [User, Child, , Business, Expense, Income, Supplier, ClassifiedTransactions,
         SlimTransaction, FullTransactionCache, UserTransactionCacheState, UserSyncState, UserSourceSyncState,
         Bill, Source,
-        DefaultCategory, DefaultSubCategory, UserCategory, UserSubCategory, Delegation, SettingDocuments,
-        Clients, Documents, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
+        DefaultCategory, UserCategory, Delegation, SettingDocuments,
+        Clients, Documents, DocumentDraft, AgentDocumentOperation, DocLines, DocPayments, ExtractedDocument, JournalEntry, JournalLine, BookingAccount,
         AccountingSection, AccountCodeMigration, Category, SubCategory,
-        FeezbackWebhookEvent, UserModuleSubscription, AccountantTask, AnnualReport, AnnualReportFile, ReportWorkflow,
+        FeezbackLifecycle, FeezbackWebhookEvent, UserModuleSubscription, AccountantTask, AnnualReport, AnnualReportFile, ReportWorkflow,
         FxRate,
         SubscriptionPlan, Subscription, PaymentMethod, CardcomWebhookLog, BillingEvent,
         BillingObligation, BillingAttempt, BillingAttemptObligation, PaymentMethodUpdateAttempt,
+        BillingPayerProfile,
         UserIntegration, OauthState, ImportedDocument, InboundEmailAddress,
         AssetDepreciationPosting,
         ShaamConnection, ShaamOauthState, UniformFileSubmission, ShaamInvoiceAllocationAttempt,
@@ -192,7 +201,6 @@ new Logger('Bootstrap').log(
       User,
       Business,
       Supplier,
-      Transactions,
       ClassifiedTransactions,
       SlimTransaction,
       FullTransactionCache,
@@ -200,10 +208,6 @@ new Logger('Bootstrap').log(
       Bill,
       Source,
       Expense,
-      // (Phase 4.6: the four legacy catalog entities left this forFeature —
-      // no provided service injects their repos anymore. They stay in the
-      // forRoot entities list above only so the frozen tables remain
-      // schema-managed for rollback until the Phase 7 drop.)
       Delegation,
       SettingDocuments,
       Clients,
@@ -219,10 +223,12 @@ new Logger('Bootstrap').log(
       ImportedDocument,
       ReportWorkflow,
     ]),
-    ScheduleModule.forRoot(),
-    HttpModule, UsersModule, ReportsModule, ExpensesModule, TransactionsModule, BusinessModule, SharedModule, MailModule, DelegationModule, DocumentsModule, ClientsModule, BookkeepingModule, FeezbackModule, ShaamModule, FeezbackWebhookModule, AccountantTasksModule, AnnualReportModule, ReportWorkflowModule, NotificationsModule, DemoDataModule, GoogleDriveModule, BillingModule, IntegrationsModule, DocumentImportModule, InboundEmailModule, DepreciationModule],
+    ScheduleModule.forRoot(devCompletionScheduleOptions()),
+    LycheeModule,
+    ...(process.env.NODE_ENV !== 'production' && process.env.WHATSAPP_DEV_ENABLED === 'true' ? [WhatsappDevelopmentModule] : []),
+    HttpModule, UsersModule, ReportsModule, ExpensesModule, TransactionsModule, BusinessModule, SharedModule, MailModule, DelegationModule, DocumentsModule, ClientsModule, BookkeepingModule, FeezbackModule, ShaamModule, FeezbackWebhookModule, AccountantTasksModule, AnnualReportModule, ReportWorkflowModule, NotificationsModule, DemoDataModule, GoogleDriveModule, BillingModule, IntegrationsModule, DocumentImportModule, InboundEmailModule, DepreciationModule, AgentHarnessModule],
   controllers: [AppController],
-  providers: [AppService, MailService, ClientsService, BookkeepingService, BusinessService],
+  providers: [AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
 })
 export class AppModule {
 

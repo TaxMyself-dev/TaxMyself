@@ -1,10 +1,28 @@
 ## Purpose
+
+Mixed-VAT expenses store nullable `documentVatAmount`, `vatTaxableBase`, and
+`vatExemptAmount` in ILS. Create/update DTOs supply these in the entered original
+currency; normalize them with the same conversion as the total. Recognition
+changes preserve the evidence fields. `totalVatPayable` remains the deductible
+result, now based on actual document VAT when known (including explicit zero).
+Unknown/null actual VAT recognizes zero on creation/recalculation; never infer
+VAT from the gross total. Null stays null in evidence fields so unknown remains
+distinct from explicit zero. There is no historical backfill. Validate the component sum before persistence, include
+breakdown edits in period locks/journal synchronization, and keep previews in
+agreement. Apply `docs/features/expense-vat-breakdown.sql` before boot (dev applied).
+Different classifications per document line and depreciation-basis changes are
+outside this change.
+
+`hasPhysicalDocumentSnapshot` defaults false and is frozen true by report review
+when approving an unmatched transaction with a persisted physical-document
+declaration. It is separate from `file`; later edits to the source declaration
+must not rewrite the evidence snapshot. Existing expense values are not inferred.
 Manages business expenses (and legacy incomes), the category/sub-category taxonomy (default + per-user overrides) that classifies them, and suppliers — including posting journal entries for each expense into bookkeeping.
 
 ## Key entities/files
 - `expenses.entity.ts` — `Expense`: supplier, category/subCategory, sum, tax/VAT/reduction percents, business/user linkage, file attachment, `externalTransactionId`/`sourceDocumentId` (links back to a bank transaction or `ExtractedDocument`), original-currency fields, `reportScope` (PNL vs annual), `pnlCategory` override, `journalEntryNumber`.
 - `incomes.entity.ts` — `Income`: legacy income record (supplier, sum, date, incomeNumber) — simpler, no VAT/tax breakdown fields.
-- `default-categories.entity.ts` / `default-sub-categories.entity.ts` / `user-categories.entity.ts` / `user-sub-categories.entity.ts` — the OLD four-table taxonomy. **Frozen read-only since Phase 2.5, fully UNREFERENCED at runtime since Phase 4.6** — no service injects their repos anymore; they remain only in `app.module.ts`'s `forRoot` entities list so the tables stay schema-managed for rollback until the Phase 7 drop. Replaced by `bookkeeping`'s `Category`/`SubCategory`/`BookingAccount`/`AccountingSection`.
+- `default-categories.entity.ts` / `user-categories.entity.ts` — frozen legacy parent-category entities retained for rollback. The legacy `default_sub_category` and `user_sub_category` entities have been removed. The active catalog is `bookkeeping`'s `Category`/`SubCategory`/`BookingAccount`/`AccountingSection`.
 - `suppliers.entity.ts` — `Supplier`: per-business supplier records (unique per `businessNumber`+`supplierID`), used to prefill category/tax/VAT defaults on new expenses.
 - `expenses.service.ts` — `ExpensesService`: expense CRUD on the NEW catalog model (Phase 4.1: every write path funnels through `resolveExpenseClassification`/`applyClassificationToExpense` — subCategoryId preferred, name-pair fallback — writing FK + section/account/6111 snapshots + D7 `description` + `approvalStatus` together; `addExpense` posts the journal entry in the same transaction only when journalable; `deleteExpense` removes the journal entry in the same transaction, Phase 4.3b; the D10 period lock `assertExpensePeriodUnlocked` throws 423 `expense_period_locked` on edits/reclassifications/deletes of reported periods). Currency normalization is shared by create/update: `sum` is always ILS; unchanged foreign originals (including VAT-only/date-only edits) preserve the historical ILS amount without a rate lookup, changing `originalSum`/`originalCurrency` converts once before persistence, and an explicit ILS transition clears both original fields. Reclassification endpoints (`reclassifyExpense`/`overrideExpenseMapping`, Phase 4.2, stamping `classificationOverrideByUserId`), category/sub-category CRUD (ported to `CatalogService` in Phase 2.4; response shapes mapped back to the legacy `categoryName`/`subCategoryName` field names via `toLegacyCategory`/`toLegacySubCategory`), supplier CRUD, VAT-report/reduction-report queries, drive-review bulk confirm + duplicate-check flows. The old `resolveAccountCode` adapter and `getPnlCategoryMap` are DELETED (Phase 4.6/4.4) — unmappable classifications are rejected with 400, never silently posted to 60000.
 - `expenses.controller.ts` — `ExpensesController` at route `expenses`, gated by `RequireModule(EXPENSES)` + `FirebaseAuthGuard`/`SubscriptionGuard`. The SYSTEM-catalog admin endpoints (`get-all-default-sub-categories`, `update/add/delete-default-sub-category`) check `isAdmin` against `actorFirebaseId` (the caller's OWN identity — Phase 5.1): an admin browsing while impersonating a client passes, an accountant impersonating a client is refused (D11: only platform admins edit SYSTEM rows).
@@ -41,3 +59,19 @@ Manages business expenses (and legacy incomes), the category/sub-category taxono
 - shared (`SharedModule` — date parsing helpers used by controller)
 - cloud (queries `Expense` directly for the "my cloud" search endpoint)
 - demo-data (depends on this module: `ExpensesService.addExpense` used to seed demo expenses)
+
+
+## Direct-card cashflow update (2026-11-04)
+
+This section supersedes earlier bank-only / skipped_direct descriptions. Direct
+cards now import through the ordinary card feed and retain readiness/consent/error
+checks. New outcomes are success/failed, with legacy skipped outcomes retried.
+The owner's persisted opt-in preference excludes only owned bank-source rows
+classified to the immutable SYSTEM subcategory identified by
+DIRECT_CARD_BANK_PAYMENT; no per-row visibility flag or name matching. One SQL
+predicate serves cashflow lists/charts, pending archives/previews and approval
+guards. Existing approved expenses/journals are preserved. Settings stores the
+preference on the server; the cashflow list follows it without a show-excluded toggle.
+Apply docs/features/direct-card-cashflow.sql manually before booting this version.
+The script is also appended to cutover.sql and was applied only to keepintax-dev.
+See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.

@@ -3,6 +3,22 @@
   flex-direction: column;
 }
 
+.billing-charge-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.one-off-charge-form {
+  display: grid;
+  gap: 14px;
+
+  label { display: grid; gap: 6px; font-weight: 600; }
+  input, textarea { border: 1px solid #d0d5dd; border-radius: 8px; padding: 9px 11px; font: inherit; }
+  small { color: #667085; }
+}
+
 .table-header-row {
   display: flex;
   align-items: center;
@@ -74,6 +90,17 @@
   &--PAST_DUE      { background: #ffedd5; color: #c2410c; }
   &--TRIAL_EXPIRED { background: #fee2e2; color: #b91c1c; }
   &--CANCELED      { background: #f3f4f6; color: #6b7280; }
+}
+
+.demo-badge {
+  display: inline-block;
+  margin-inline-start: 6px;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #f3e8ff;
+  color: #7e22ce;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 // ── Drawer ────────────────────────────────────────────────────────────────────
@@ -248,3 +275,17 @@
 
   .billing-exceptions .detail-label { margin-top: 6px; }
 }
+
+.pricing-settings {
+  display: flex; flex-direction: column; gap: 10px; border: 1px solid #d1d5db;
+  border-radius: 8px; padding: 16px; margin: 8px 0 20px; min-width: 0;
+  legend { font-weight: 600; padding: 0 6px; }
+  select, input[type="number"], input[type="date"] {
+    width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; font: inherit;
+  }
+  small { color: #4b5563; line-height: 1.6; }
+}
+.pricing-summary { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #f3f4f6; border-radius: 6px; }
+.pricing-checkbox { display: flex; gap: 8px; align-items: center; }
+.pricing-error { color: #b91c1c; line-height: 1.6; }
+.pricing-pending { padding: 10px; background: #fffbeb; color: #92400e; line-height: 1.6; border-radius: 6px; }

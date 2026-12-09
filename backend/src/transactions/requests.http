@@ -16,17 +16,6 @@ POST  http://localhost:3000/transactions/get-trans
 content-type: application/json
 
 ###
-POST http://localhost:3000/transactions/load-file
-Content-Type: multipart/form-data; boundary=your-boundary
-
---your-boundary
-Content-Disposition: form-data; name="file"; filename="transactions.xlsx"
-Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
-
-< transactions.xlsx
---your-boundary--
-
-###
 GET http://localhost:3000/excel/get_by_userID?userId=N0rQ3GHjlmMEfKHUPmTUn2Tv3Y72
 
 

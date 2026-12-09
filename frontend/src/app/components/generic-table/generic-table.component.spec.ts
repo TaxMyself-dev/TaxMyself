@@ -1,4 +1,7 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Table } from 'primeng/table';
+import { providePrimeNG } from 'primeng/config';
+import Aura from '@primeng/themes/aura';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
@@ -21,7 +24,7 @@ describe('GenericTable unified row actions', () => {
     mobile.set(false);
     await TestBed.configureTestingModule({
       imports: [GenericTableComponent, NoopAnimationsModule],
-      providers: [provideRouter([]), { provide: GenericService, useValue: { isMobile: () => mobile() } }],
+      providers: [provideRouter([]), providePrimeNG({ theme: { preset: Aura } }), { provide: GenericService, useValue: { isMobile: () => mobile() } }],
     }).compileComponents();
     fixture = TestBed.createComponent(GenericTableComponent);
     component = fixture.componentInstance;
@@ -32,6 +35,152 @@ describe('GenericTable unified row actions', () => {
     fixture.componentRef.setInput('actions', [action]);
     fixture.detectChanges();
   });
+
+  it('renders only a desktop window and can scroll to rows outside it when opted in', fakeAsync(() => {
+    // Ionic hides the body before hydration; layout tests model a rendered app.
+    const wasHydrated = document.documentElement.classList.contains('hydrated');
+    document.documentElement.classList.add('hydrated');
+    try {
+      const rows = Array.from({ length: 160 }, (_, id) => ({ id, name: 'row ' + id }));
+      fixture.componentRef.setInput('virtualRows', true);
+      fixture.componentRef.setInput('dataTable', rows);
+      fixture.componentRef.setInput('tableHeight', '380px');
+      fixture.detectChanges(); tick(1100); fixture.detectChanges();
+      const table = fixture.debugElement.query(By.directive(Table)).componentInstance as Table;
+      expect(table.virtualScroll).toBeTrue();
+      expect(fixture.nativeElement.querySelectorAll('tr.table-row').length).toBeGreaterThan(0);
+      expect(fixture.nativeElement.querySelectorAll('tr.table-row').length).toBeLessThan(40);
+      table.scrollToVirtualIndex(120);
+      const viewport: HTMLElement = fixture.nativeElement.querySelector('.p-virtualscroller');
+      expect(viewport.clientHeight).toBeGreaterThan(0);
+      expect(viewport.scrollHeight).toBeGreaterThan(viewport.clientHeight);
+      expect(viewport.scrollTop).toBeGreaterThan(0);
+      viewport.dispatchEvent(new Event('scroll'));
+      tick(1100); fixture.detectChanges(); tick(1000); fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('row 120');
+    } finally {
+      if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+    }
+  }));
+
+  it('mounts nearby mobile cards and recycles them as their groups leave the viewport', fakeAsync(() => {
+    const observers: IntersectionObserverCallback[] = [];
+    const disconnect = jasmine.createSpy('disconnect');
+    spyOn(window, 'IntersectionObserver').and.callFake(function (callback) {
+      observers.push(callback);
+      return { observe: () => {}, disconnect } as unknown as IntersectionObserver;
+    });
+    mobile.set(true);
+    fixture.componentRef.setInput('virtualRows', true);
+    fixture.componentRef.setInput('mobileCardConfig', { primaryFields: ['name'], hiddenFields: [] });
+    fixture.componentRef.setInput('columnsTitle', ['name', 'sum', 'date', 'note'].map(name => ({ name, value: name })));
+    fixture.componentRef.setInput('dataTable',
+      Array.from({ length: 36 }, (_, id) => ({ id, name: 'row ' + id })));
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    expect(observers.length).toBe(6);
+    const showGroup = (index: number, isIntersecting: boolean) =>
+      observers[index]([{ isIntersecting } as IntersectionObserverEntry], null as unknown as IntersectionObserver);
+    showGroup(0, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-mobile-row-card').length).toBe(6);
+    expect(fixture.nativeElement.textContent).toContain('row 0');
+    fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').textContent).toContain('פחות');
+    showGroup(0, false); showGroup(5, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('app-mobile-row-card').length).toBe(6);
+    expect(fixture.nativeElement.textContent).not.toContain('row 0');
+    expect(fixture.nativeElement.textContent).toContain('row 35');
+    showGroup(5, false); showGroup(0, true); fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-mobile-row-card .mrc__expand-btn').textContent).toContain('פחות');
+    fixture.destroy();
+    expect(disconnect).toHaveBeenCalledTimes(6);
+  }));
+
+  it('keeps a known empty snapshot visible during a background refresh', () => {
+    fixture.componentRef.setInput('dataTable', []);
+    fixture.componentRef.setInput('snapshotReady', true);
+    fixture.componentRef.setInput('isLoadingState', true);
+    fixture.componentRef.setInput('useSyncState', true);
+    fixture.componentRef.setInput('processStatus', 'running');
+    expect(component.effectiveIsLoading()).toBeFalse();
+  });
+
+  it('uses composite archive identities for mobile checkbox selection',()=>{
+    const a:any={id:7,archiveSelectionKey:'DOCUMENT-7'},b:any={id:7,archiveSelectionKey:'EXPENSE-7'};
+    fixture.componentRef.setInput('selectionKey','archiveSelectionKey');
+    component.onMobileRowChecked(a,true);expect(component.isMobileRowChecked(b)).toBeFalse();
+    component.onMobileRowChecked(b,true);expect(component.mobileSelectedRows().length).toBe(2);
+    component.onMobileRowChecked(a,false);expect(component.mobileSelectedRows()).toEqual([b]);
+  });
+  it('keeps desktop checkbox selection independent for equal numeric ids',()=>{
+    const a:any={id:7,archiveSelectionKey:'DOCUMENT-7',name:'מסמך'},b:any={id:7,archiveSelectionKey:'EXPENSE-7',name:'הוצאה'};
+    fixture.componentRef.setInput('selectionKey','archiveSelectionKey');fixture.componentRef.setInput('dataTable',[a,b]);fixture.componentRef.setInput('showCheckbox',true);fixture.componentRef.setInput('selectionModeCheckBox','multiple');fixture.detectChanges();
+    const table=fixture.debugElement.query(By.directive(Table)).componentInstance as Table;
+    table.toggleRowWithCheckbox({originalEvent:new MouseEvent('click'),rowIndex:0},a);table.toggleRowWithCheckbox({originalEvent:new MouseEvent('click'),rowIndex:1},b);
+    expect(component.selectedTrans.length).toBe(2);
+  });
+  it('keeps opted-in hover actions inside a narrow table and aligned with its row', fakeAsync(() => {
+    fixture.componentRef.setInput('rowActionsWithinTable', true);
+    fixture.detectChanges();
+    const table: HTMLElement = fixture.nativeElement.querySelector('.table');
+    table.style.width='320px';table.style.marginLeft='180px';
+    const tr: HTMLElement = table.querySelector('tbody tr')!;
+    component.onRowEnter(0,row,{currentTarget:tr} as unknown as MouseEvent);
+    tick(100);fixture.detectChanges();tick(500);fixture.detectChanges();
+    const actions: HTMLElement=table.querySelector('.floating-buttons')!;
+    const bounds=table.getBoundingClientRect(),buttons=actions.getBoundingClientRect(),rowBounds=tr.getBoundingClientRect();
+    expect(getComputedStyle(actions).position).toBe('absolute');
+    expect(buttons.left).toBeGreaterThanOrEqual(bounds.left-1);
+    expect(buttons.right).toBeLessThanOrEqual(bounds.right+1);
+    expect(Math.abs(buttons.top-rowBounds.top)).toBeLessThan(2);
+    actions.querySelector('button')!.click();
+    expect(callback).toHaveBeenCalledOnceWith(null,row);
+    component.onRowLeave();tick(400);fixture.detectChanges();
+  }));
+  it('retains viewport positioning for consumers that do not opt in', fakeAsync(() => {
+    const tr=fixture.nativeElement.querySelector('tbody tr');
+    component.onRowEnter(0,row,{currentTarget:tr} as unknown as MouseEvent);
+    tick(100);fixture.detectChanges();tick(500);
+    expect(component.rowActionsWithinTable()).toBeFalse();
+    expect(getComputedStyle(fixture.nativeElement.querySelector('.floating-buttons')).position).toBe('fixed');
+    component.onRowLeave();tick(400);
+  }));
+
+  for (const mobileView of [false,true]) {
+    it(`keeps retained rows visible during a background pull and after failure (mobile=${mobileView})`, () => {
+      mobile.set(mobileView);
+      if (mobileView) fixture.componentRef.setInput('mobileCardConfig',{primaryFields:['name']});
+      fixture.componentRef.setInput('useSyncState',true);
+      fixture.componentRef.setInput('preserveRowsDuringSync',true);
+      fixture.componentRef.setInput('processStatus','running');
+      fixture.detectChanges();
+      expect(component.effectiveIsLoading()).toBeFalse();
+      expect(component.dataTable()).toEqual([row]);
+      expect(fixture.nativeElement.textContent).toContain('מסמך');
+      expect(fixture.nativeElement.querySelector('.pi-spinner-dotted')).toBeNull();
+      expect(fixture.nativeElement.textContent).toContain('נתונים נמשכים מהבנק');
+      expect(fixture.nativeElement.querySelector('.table-container').getAttribute('aria-busy')).toBe('false');
+      fixture.componentRef.setInput('processStatus','failed');fixture.detectChanges();
+      expect(component.effectiveIsLoading()).toBeFalse();
+      expect(fixture.nativeElement.textContent).toContain('מסמך');
+      expect(fixture.nativeElement.querySelector('.sync-error-text')).toBeNull();
+      expect(fixture.nativeElement.querySelector('.pi-spinner-dotted')).toBeNull();
+    });
+    it(`keeps retained rows readable until refreshed table data arrives (mobile=${mobileView})`, () => {
+      mobile.set(mobileView);
+      if (mobileView) fixture.componentRef.setInput('mobileCardConfig',{primaryFields:['name']});
+      fixture.componentRef.setInput('useSyncState',true);
+      fixture.componentRef.setInput('preserveRowsDuringSync',true);
+      fixture.componentRef.setInput('processStatus','completed');
+      fixture.componentRef.setInput('isLoadingState',true);fixture.detectChanges();
+      expect(component.effectiveIsLoading()).toBeFalse();
+      expect(component.dataTable()).toEqual([row]);
+      fixture.componentRef.setInput('isLoadingState',false);fixture.detectChanges();
+      expect(component.effectiveIsLoading()).toBeFalse();
+      expect(fixture.nativeElement.textContent).toContain('מסמך');
+      expect(fixture.nativeElement.querySelector('.table-container').getAttribute('aria-busy')).toBe('false');
+    });
+  }
 
   function menu(): TableRowActionsMenuComponent {
     return fixture.debugElement.query(By.directive(TableRowActionsMenuComponent)).componentInstance;
@@ -211,4 +360,28 @@ describe('GenericTable unified row actions', () => {
     expect(component.showAttachButton({ id: 7, sourceDocumentId: 42 })).toBeFalse();
     expect(component.getActionsForRow({ id: 7, sourceDocumentId: 42 }).map(a => a.name)).toEqual(['preview']);
   });
+
+  it('keeps unchanged action inputs stable without caching mutable row visibility', () => {
+    const mutableRow = { id: 80, allowed: true };
+    const conditional = { ...action, fileRequirement: undefined, showWhen: (target: IRowDataTable) => !!target['allowed'] };
+    fixture.componentRef.setInput('actions', [conditional]);
+    const first = component.getActionsForRow(mutableRow);
+    expect(component.getActionsForRow(mutableRow)).toBe(first);
+    fixture.componentRef.setInput('dataTable', [mutableRow]);
+    const refreshed = component.getActionsForRow(mutableRow);
+    expect(refreshed).not.toBe(first);
+    expect(component.getActionsForRow(mutableRow)).toBe(refreshed);
+    mutableRow.allowed = false;
+    expect(component.getActionsForRow(mutableRow)).toEqual([]);
+    component.executeAction(conditional, mutableRow);
+    expect(callback).not.toHaveBeenCalled();
+    mutableRow.allowed = true;
+    expect(component.getActionsForRow(mutableRow)).toEqual([conditional]);
+    const replacement = { ...conditional, action: jasmine.createSpy('replacement') };
+    fixture.componentRef.setInput('actions', [replacement]);
+    expect(component.getActionsForRow(mutableRow)[0]).toBe(replacement);
+    component.executeAction(conditional, mutableRow);
+    expect(replacement.action).toHaveBeenCalledOnceWith(null, mutableRow);
+  });
+
 });

@@ -8,6 +8,15 @@ record externally confirmed non-acceptance or a verified allocation number,
 together with a bounded evidence reference.
 
 ## Key entities/files
+- `admin-feezback.component.*` / `admin-feezback.presentation.ts` — Feezback tab:
+  provider permissions, local connection/demo data and one plain-language explanation.
+  Detailed consent, identity-count, date and subscription fields stay behind Details.
+  A missing subscription without provider permissions does not inflate the review counter.
+  Row actions expose sending/queued/result feedback locally and in a fixed notice;
+  dialog X controls use visibleChange to clear their parent signals immediately.
+  See ../../../../../docs/features/feezback-lifecycle.md for activation and limits.
+- AI chat and onboarding are ordinary AI-module screens under `/ai`, not admin
+  tabs. The plan editor retains the administrative AI included-module option.
 - `admin-panel.page.ts` — `AdminPanelPage`; holds the top-level tab list (`tabs`), the nested catalog tabs (`catalogTabs`: categories/cards), and drives which shared management component is shown.
 - `admin-panel.module.ts` — declares the page and imports the five embedded feature components (`ClientsDashboardComponent`, `CategoryManagementComponent`, `TransManagementComponent`, `DemoDataComponent`, `AdminBillingComponent`).
 - `admin-panel-routing.module.ts` — single root route rendering `AdminPanelPage`.
@@ -100,6 +109,16 @@ together with a bounded evidence reference.
 
 - Business-registration slide uses the user-approved title `סוגי רישום העסקים בישראל` as a native heading over the original artwork heading; all other artwork remains unchanged.
 - Switch between top-level tabs; categories and booking cards share one catalog-management tab with a second nested tab bar.
+- `צ׳אט AI` tab (local development and explicit dev-cloud builds): not a panel. It navigates to the
+  existing agent chat at `/dev/agent?from=admin-panel` (its own `AuthGuard`
+  and Firebase token; actor/owner isolation stays in the backend) and keeps
+  the previous tab selected. A local `?api=` override on `/admin-panel` is
+  passed on (only `http://localhost|127.0.0.1:<port>/`), e.g.
+  `/admin-panel?api=http://localhost:3011/`; the chat's back button returns
+  here with it. The tab and the route share one flag,
+  `devAgentRouteEnabled()` in `pages/dev-agent/dev-agent.route.ts`
+  (`environment.agentDevPage`), so the tab is absent wherever the route is.
+  Focused specs: `tsconfig.admin-ai-chat.spec.json`.
 - `/admin-panel` is protected by `AuthGuard` plus `AdminRouteGuard`; API
   endpoints still require server-side `AdminGuard`/persisted-role checks.
 - In the nested Cards tab, administer SYSTEM cards and create a new SYSTEM card (plus its paired SYSTEM sub-category unless marked technical-only).
@@ -118,3 +137,8 @@ together with a bounded evidence reference.
   supported by calculation tests but not selectable in this user-requested UI.
 - Frontend shared: `clients-dashboard`, `category-management`, `booking-account-catalog`, `trans-management`, `demo-data`, `admin-billing`.
 - Backend: `shaam` (invoice approval dialog), `billing` (Cardcom/subscriptions tab), `clients`, `expenses`/`transactions` (via the embedded management components).
+
+- Both admin tab bars enable Ionic scrollable segments for horizontal touch
+  scrolling on mobile; other tab-bar consumers retain their default. The dev
+  chat uses the available route height, a separately scrolling message area,
+  wrapping actions and safe-area padding.

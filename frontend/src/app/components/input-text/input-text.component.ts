@@ -25,6 +25,7 @@ export class InputTextComponent {
   value = input<string>("");
   min = input<number>(null);
   max = input<number>(null);
+  step = input<number>(null);
   disabled = input<boolean>(false);
   type = input<FormType>('text');
   onInputText = output<string>();

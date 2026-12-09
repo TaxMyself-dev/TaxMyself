@@ -1,5 +1,6 @@
 import {
   Body,
+  Delete,
   Controller,
   ForbiddenException,
   Get,
@@ -9,6 +10,7 @@ import {
   ParseIntPipe,
   Patch,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -20,6 +22,8 @@ import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.inter
 import { UsersService } from 'src/users/users.service';
 import { AdminBillingService } from './services/admin-billing.service';
 import { CreatePlanDto } from './dtos/admin/create-plan.dto';
+import { UpdateSubscriptionPricingDto } from './dtos/admin/update-subscription-pricing.dto';
+import { UpdateSubscriptionCatalogDto } from './dtos/admin/update-subscription-catalog.dto';
 import { UpdatePlanDto } from './dtos/admin/update-plan.dto';
 import { UpdateSubscriptionDiscountDto } from './dtos/admin/update-subscription-discount.dto';
 import { UpdateSubscriptionTrialEndDto } from './dtos/admin/update-subscription-trial-end.dto';
@@ -31,6 +35,8 @@ import { Optional } from '@nestjs/common';
 import { BillingRefundService } from './services/billing-refund.service';
 import { CreateRefundDto, ResolveRefundDto } from './dtos/admin/refund.dto';
 import { Response } from 'express';
+import { SettleDebtDto } from './dtos/admin/settle-debt.dto';
+import { OneOffChargeDto } from './dtos/admin/one-off-charge.dto';
 
 @Controller('admin/billing')
 @UseGuards(FirebaseAuthGuard)
@@ -41,6 +47,48 @@ export class AdminBillingController {
     @Optional() private readonly resolution?: AdminBillingResolutionService,
     @Optional() private readonly refunds?: BillingRefundService,
   ) {}
+
+  @Get('subscriptions/:id/debt-settlement')
+  async debtSettlementPreview(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.previewDebtSettlement(id);
+  }
+
+  @Post('subscriptions/:id/debt-settlement/saved-card')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  async settleDebtWithSavedCard(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: SettleDebtDto,
+  ) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.settleDebtWithSavedCard(
+      id,
+      request.user?.actorFirebaseId ?? request.user!.firebaseId,
+      dto.obligationIds,
+      dto.recoveryQuote,
+    );
+  }
+
+  @Post('subscriptions/:id/one-off-charge')
+  @HttpCode(HttpStatus.OK)
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  async oneOffCharge(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: OneOffChargeDto,
+  ) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.createOneOffCharge(
+      id,
+      request.user?.actorFirebaseId ?? request.user!.firebaseId,
+      dto,
+    );
+  }
 
   @Get('subscriptions/:id/refunds')
   async refundContext(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
@@ -100,7 +148,7 @@ export class AdminBillingController {
     @Body() dto: CreatePlanDto,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.createPlan(dto);
+    return this.adminBillingService.createPlan(dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('plans/:id')
@@ -111,7 +159,7 @@ export class AdminBillingController {
     @Body() dto: UpdatePlanDto,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.updatePlan(id, dto);
+    return this.adminBillingService.updatePlan(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('plans/:id/deactivate')
@@ -121,7 +169,7 @@ export class AdminBillingController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.deactivatePlan(id);
+    return this.adminBillingService.deactivatePlan(id, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('plans/:id/activate')
@@ -131,15 +179,54 @@ export class AdminBillingController {
     @Param('id', ParseIntPipe) id: number,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.activatePlan(id);
+    return this.adminBillingService.activatePlan(id, request.user?.actorFirebaseId ?? request.user!.firebaseId);
+  }
+
+  @Get('plans/:id/impact')
+  async planImpact(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.planImpact(id);
+  }
+
+  @Delete('plans/:id')
+  async deletePlan(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.deletePlan(id, request.user?.actorFirebaseId ?? request.user!.firebaseId);
+  }
+
+  @Patch('subscriptions/:id/catalog')
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  async updateSubscriptionCatalog(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSubscriptionCatalogDto,
+  ) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.updateSubscriptionCatalog(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
+  }
+
+  @Get('subscriptions/:id/pricing')
+  async subscriptionPricing(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.getSubscriptionPricing(id);
+  }
+
+  @Patch('subscriptions/:id/pricing')
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  async updatePricing(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number, @Body() dto: UpdateSubscriptionPricingDto) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.updateSubscriptionPricing(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   // ─── Subscriptions ───────────────────────────────────────────────────────────
 
   @Get('subscriptions')
-  async getSubscriptions(@Req() request: AuthenticatedRequest) {
+  async getSubscriptions(
+    @Req() request: AuthenticatedRequest,
+    @Query('includeDemo') includeDemo?: string,
+  ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.findAllSubscriptions();
+    return this.adminBillingService.findAllSubscriptions(includeDemo === 'true');
   }
 
   /**
@@ -176,7 +263,7 @@ export class AdminBillingController {
     @Body() dto: UpdateSubscriptionDiscountDto,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.updateSubscriptionDiscount(id, dto);
+    return this.adminBillingService.updateSubscriptionDiscount(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('subscriptions/:id/trial-end')
@@ -187,7 +274,7 @@ export class AdminBillingController {
     @Body() dto: UpdateSubscriptionTrialEndDto,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.updateSubscriptionTrialEnd(id, dto);
+    return this.adminBillingService.updateSubscriptionTrialEnd(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('subscriptions/:id/plan')
@@ -198,7 +285,7 @@ export class AdminBillingController {
     @Body() dto: UpdateSubscriptionPlanDto,
   ) {
     await this.assertAdmin(request);
-    return this.adminBillingService.updateSubscriptionPlan(id, dto);
+    return this.adminBillingService.updateSubscriptionPlan(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Patch('subscriptions/:id/access-mode')
@@ -252,14 +339,16 @@ export class AdminBillingController {
 
   // ─── Receipt failures (manual resolution) ────────────────────────────────────
 
-  /**
-   * GET /admin/billing/receipts/pending
-   *
-   * Lists every successful charge whose automatic receipt generation failed
-   * and was never resolved. Each one blocks its subscription from further
-   * payments (see BillingEventService.getUnresolvedReceiptFailure) until
-   * resolved via POST .../:billingEventId/generate.
-   */
+  /** Admin-only delivery of an existing payment/renewal invoice PDF. */
+  @Post('receipts/:billingEventId/resend-email')
+  @HttpCode(HttpStatus.OK)
+  async resendReceiptEmail(@Req() request: AuthenticatedRequest,
+    @Param('billingEventId', ParseIntPipe) eventId: number) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.resendReceiptEmail(eventId, request.user?.actorFirebaseId ?? request.user!.firebaseId);
+  }
+
+  /** Missing invoices and existing invoices whose email is not marked sent. */
   @Get('receipts/pending')
   async getPendingReceiptFailures(@Req() request: AuthenticatedRequest) {
     await this.assertAdmin(request);

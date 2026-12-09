@@ -16,6 +16,14 @@ export class AdminPanelService {
     this.token = localStorage.getItem('token');
   }
 
+  getEmailAccounts(firebaseId: string): Observable<AdminEmailAccounts> {
+    return this.http.get<AdminEmailAccounts>(`${environment.apiUrl}integrations/admin/users/${encodeURIComponent(firebaseId)}/email-accounts`);
+  }
+
+  importEmailHistory(firebaseId: string, integrationId: number, fromDate: string, toDate: string): Observable<{ started: boolean }> {
+    return this.http.post<{ started: boolean }>(`${environment.apiUrl}integrations/admin/users/${encodeURIComponent(firebaseId)}/email-import`, { integrationId, fromDate, toDate });
+  }
+
   getAllUsers(): Observable<any> {
     const url = `${environment.apiUrl}auth/all-users`;
     return this.http.get<any>(url);
@@ -168,6 +176,16 @@ export class AdminPanelService {
   applyDemoDirectCardFix(id: string): Observable<DemoScenarioResult> {
     return this.http.post<DemoScenarioResult>(
       `${environment.apiUrl}demo-data/profiles/${id}/apply-direct-card-fix`,
+      {},
+    );
+  }
+
+  applyDemoBillingScenario(
+    id: string,
+    state: BillingQaScenarioState,
+  ): Observable<DemoBillingQaScenarioResult> {
+    return this.http.post<DemoBillingQaScenarioResult>(
+      `${environment.apiUrl}demo-data/profiles/${id}/billing-scenario/${state}`,
       {},
     );
   }
@@ -332,6 +350,33 @@ export interface DemoProfileListItem {
   clients?: DemoSubUser[];
   /** True when this profile exposes the two Direct-card scenario actions. */
   supportsDirectCardScenario?: boolean;
+  /** True only for the dedicated provider-free billing QA profile. */
+  supportsBillingQaScenario?: boolean;
+  cardcomQaUnavailableReason?: string | null;
+  canResetBillingQaTrial?: boolean;
+}
+
+export type BillingQaScenarioState =
+  | 'RESET_TRIAL'
+  | 'PUBLIC_TRIAL_SUCCESS'
+  | 'PUBLIC_TRIAL_DECLINE'
+  | 'PUBLIC_TRIAL_ABANDON'
+  | 'REFERRAL_TRIAL_SUCCESS'
+  | 'REFERRAL_TRIAL_DECLINE'
+  | 'REFERRAL_TRIAL_ABANDON'
+  | 'ACTIVE_OVERDUE'
+  | 'PAST_DUE'
+  | 'DECLINED';
+
+export interface DemoBillingQaScenarioResult {
+  state: BillingQaScenarioState;
+  checkoutPlan?: { name: string; amountAgorot: number | null };
+  firebaseId: string;
+  seededUser: boolean;
+  subscriptionId: number;
+  obligationId: number | null;
+  attemptId: number | null;
+  providerCalled: false;
 }
 
 /** Result of the two Direct-card scenario actions. */
@@ -403,3 +448,9 @@ export interface ExtractedDocRow {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface AdminEmailAccount {
+  id: number; accountEmail: string | null; provider: string;
+  connected: boolean; lastSyncStatus: string | null;
+}
+export interface AdminEmailAccounts { maxToDate: string; accounts: AdminEmailAccount[]; }

@@ -1,3 +1,4 @@
+import type { TransferDetails } from '../documents/transfer-details';
 import { Entity, Column, PrimaryGeneratedColumn, CreateDateColumn, Index } from 'typeorm';
 import { BusinessType, BusinessFieldType, BusinessProprietorRole, TaxReportingType, VATReportingType } from 'src/enum';
 
@@ -7,6 +8,9 @@ import { BusinessType, BusinessFieldType, BusinessProprietorRole, TaxReportingTy
 @Entity('business')
 @Index('ux_business_number', ['businessNumber'], { unique: true })
 export class Business {
+  @Column({ type: 'json', nullable: true })
+  transferDetails: TransferDetails | null;
+
   @Column({ type: 'varchar', length: 255, nullable: true, default: null })
   logoPath: string | null;
 
@@ -146,7 +150,7 @@ export class Business {
   // Two fixed sub-folders under driveFolderId. Populated by
   // UsersService.provisionDriveStructure() on signup/business-create, and by
   // the admin backfill endpoint for existing businesses. Files dropped into
-  // `inbox/` get OCR'd on the next report-page visit; OK files move to
+  // `inbox/` are picked up by the automatic OCR sweep; OK files move to
   // `processed/`.
   @Column({ name: 'drive_inbox_folder_id', type: 'varchar', length: 255, nullable: true, default: null })
   driveInboxFolderId: string | null;

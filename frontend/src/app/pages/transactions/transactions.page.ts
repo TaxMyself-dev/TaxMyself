@@ -3,7 +3,8 @@ import { Component, DestroyRef, ElementRef, HostListener, OnInit, Signal, ViewCh
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MessageService } from 'primeng/api';
 import { TransactionsService } from './transactions.page.service';
-import { BehaviorSubject, EMPTY, catchError, from, map, switchMap, tap, zip, Subject, take, takeUntil, takeWhile, finalize, forkJoin } from 'rxjs';
+import { EMPTY, catchError, from, map, Observable, switchMap, tap, Subject, Subscription, take, takeUntil, takeWhile, finalize, forkJoin } from 'rxjs';
+import { isEqual } from 'lodash';
 import { IColumnDataTable, IMobileCardConfig, IRowDataTable, ISelectItem, ISubCategory, ITableRowAction, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { bunnerImagePosition, BusinessStatus, TransactionsOutcomesColumns, TransactionsOutcomesHebrewColumns } from 'src/app/shared/enums';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
@@ -18,7 +19,8 @@ import { GenericService } from 'src/app/services/generic.service';
 import { ReportingPeriodType } from 'src/app/shared/enums';
 import { AuthService } from 'src/app/services/auth.service';
 import { ButtonClass } from 'src/app/shared/button/button.enum';
-import { SyncStatusService } from 'src/app/services/sync-status.service';
+import { SyncStatusService, isPreviousPullResult } from 'src/app/services/sync-status.service';
+import { BankingSupportError, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { ClientPanelService } from 'src/app/services/clients-panel.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature } from 'src/app/shared/access-control';
@@ -31,10 +33,37 @@ import { AppFeature } from 'src/app/shared/access-control';
 })
 
 export class TransactionsPage implements OnInit {
+  readonly bankingError = signal<BankingSupportError | null>(null);
+  private readonly fullSyncRetryStarting=signal(false);
+  readonly bankingFullSyncRetry={
+    enabled:()=>this.hasOpenBanking()===true && !this.isDelegatedClientView(),
+    busy:()=>this.fullSyncRetryStarting() || this.syncProcessStatus()==='running',
+    run:()=>this.retryBankingSync(),
+  };
+
+  retryBankingSync():void {
+    if(!this.bankingFullSyncRetry.enabled() || this.bankingFullSyncRetry.busy())return;
+    this.fullSyncRetryStarting.set(true);
+    this.syncProcessStatus.set('running');
+    this.restartPolling$.next();
+    this.syncStatusService.triggerFreshFullSync(()=>this.bankingFullSyncRetry.enabled()).pipe(
+      take(1),takeUntilDestroyed(this.destroyRef),takeUntil(this.disconnectedReads$),
+      finalize(()=>{this.fullSyncRetryStarting.set(false);if(!this.bankingFullSyncRetry.enabled())this.syncProcessStatus.set(null);}),
+    ).subscribe({
+      next:({previousRunId})=>{if(this.bankingFullSyncRetry.enabled())this.startSyncStatusPolling(0,previousRunId);},
+      error:error=>{
+        if(!this.bankingFullSyncRetry.enabled())return;
+        this.syncProcessStatus.set('failed');
+        this.bankingError.set(bankingRequestError(error,'OB-03'));
+      },
+    });
+  }
   readonly hasOpenBanking = signal<boolean | null>(null);
   readonly consentDialogVisible = signal(false);
   readonly consentChecked = signal(false);
-  readonly transactionsLoadFailed = signal(false);
+  readonly incomeLoadFailed = signal(false);
+  readonly expenseLoadFailed = signal(false);
+  readonly transactionsLoadFailed = computed(() => this.incomeLoadFailed() || this.expenseLoadFailed());
   private readonly clientPanel = inject(ClientPanelService);
   private readonly accessHandler = inject(AccessHandlerService);
   isDelegatedClientView(): boolean { return !!this.clientPanel.getSelectedClientId() || this.authService.isViewingAsClient(); }
@@ -49,15 +78,19 @@ export class TransactionsPage implements OnInit {
     if (connected === false) {
       // A retained Ionic page can still hold rows from before cancellation.
       this.restartPolling$.next(); this.disconnectedReads$.next();
-      this.syncProcessStatus.set(null); this.isLoadingStateTable.set(false);
-      this.transactionsLoadFailed.set(false);
-      this.incomesData = []; this.expensesData = [];
-      this.filteredIncomesData.set([]); this.filteredExpensesData.set([]);
+      this.transactionReads = undefined;
+      this.syncProcessStatus.set(null);
+      this.incomeLoading.set(false); this.expenseLoading.set(false);
+      this.incomeLoadFailed.set(false); this.expenseLoadFailed.set(false);
+      this.activeTransactionFilters = null;
+      this.transactionQueryKey = undefined;
+      this.clearTransactionSnapshots();
       this.filterData.set(null); this.selectedValue = ['classification', 'notClassification'];
     } else if (connected === true && previous === false) this.startSyncStatusPolling();
   }
   ionViewWillEnter(): void { this.readConnectionState(); }
-  tableEmptyText(): string {
+  tableEmptyText(readFailed = false): string {
+    if (readFailed) return 'לא הצלחנו לטעון את התנועות. אפשר לנסות שוב.';
     return this.hasOpenBanking() === false && !this.isLoadingStateTable() && !this.syncProcessStatus() &&
       !this.transactionsLoadFailed()
       ? 'אין נתונים כי אין חיבור לבנקאות פתוחה' : 'אויש, לא מצאנו את מה שחיפשת';
@@ -113,8 +146,6 @@ export class TransactionsPage implements OnInit {
   }
 
   equipmentList: ISelectItem[] = [{ name: "לא", value: 0 }, { name: "כן", value: 1 }];
-  incomesData$ = new BehaviorSubject<IRowDataTable[]>(null);
-  expensesData$ = new BehaviorSubject<IRowDataTable[]>(null);
   destroy$ = new Subject<void>();
   reportingPeriodType = ReportingPeriodType;
   bussinesesList: ISelectItem[] = [];
@@ -133,12 +164,25 @@ export class TransactionsPage implements OnInit {
   /** Emitting on this Subject cancels the current polling session so a new one can start cleanly. */
   private readonly restartPolling$ = new Subject<void>();
   private readonly disconnectedReads$ = new Subject<void>();
+  private transactionReads?: Subscription;
+  private activeTransactionFilters: any = null;
+  private transactionQueryKey?: string;
+  private lastIncomeRows?: ITransactionData[];
+  private lastExpenseRows?: ITransactionData[];
+  readonly incomeSnapshotReady = signal(false);
+  readonly expenseSnapshotReady = signal(false);
 
   // ─── Row-level action loading state ─────────────────────────────────────────
   isLoadingQuickClassify = signal<boolean>(false);
 
   // ─── Row actions: expenses (incomeMode = false) ──────────────────────────────
   expenseRowActions: IGenericTableAction[] = [
+    {
+      name: 'restoreRejected', icon: 'pi pi-undo', title: 'בטל דחייה',
+      showWhen: row => row['isRejected'] === true && row['canManageExpenses'] !== false && !row['confirmed'] && !row['isLocked'],
+      isLoading: () => this.restoringRejectedTransaction(),
+      action: (_, row) => this.restoreRejectedTransaction(row),
+    },
     {
       name: 'associate',
       icon: 'pi pi-link',
@@ -162,6 +206,26 @@ export class TransactionsPage implements OnInit {
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
+
+  readonly restoringRejectedTransaction = signal(false);
+
+  restoreRejectedTransaction(row: IRowDataTable): void {
+    const businessNumber = row['__businessNumberRaw'];
+    const transactionId = row['slimTransactionId'];
+    if (!businessNumber || !transactionId || row['canManageExpenses'] === false || this.restoringRejectedTransaction()) return;
+    this.restoringRejectedTransaction.set(true);
+    this.transactionService.restoreRejectedTransaction(String(businessNumber), Number(transactionId)).subscribe({
+      next: () => {
+        this.restoringRejectedTransaction.set(false);
+        this.getTransactions(this.filterData());
+        this.messageService.add({ severity: 'success', summary: 'הדחייה בוטלה', detail: 'התנועה תיבדק שוב לאישור בהתאם לסיווג שלה', key: 'br' });
+      },
+      error: err => {
+        this.restoringRejectedTransaction.set(false);
+        this.messageService.add({ severity: 'error', summary: 'ביטול הדחייה נכשל', detail: err?.error?.message ?? 'נסה שוב', key: 'br' });
+      },
+    });
+  }
 
   // ─── Row actions: incomes (incomeMode = true) ────────────────────────────────
   incomeRowActions: IGenericTableAction[] = [
@@ -231,7 +295,9 @@ export class TransactionsPage implements OnInit {
   visibleAddCategory: WritableSignal<boolean> = signal<boolean>(false);
   subCategoryMode = signal<boolean>(false);
   categoryName = signal<string>("");
-  isLoadingStateTable = signal<boolean>(false);
+  readonly incomeLoading = signal(false);
+  readonly expenseLoading = signal(false);
+  readonly isLoadingStateTable = computed(() => this.incomeLoading() || this.expenseLoading());
   filteredExpensesData = signal<IRowDataTable[]>(null);
   filteredIncomesData = signal<IRowDataTable[]>(null);
   visibleFilterPannel = signal(false);
@@ -254,7 +320,7 @@ export class TransactionsPage implements OnInit {
   editRowIncomeForm: FormGroup;
   isOpen: boolean = false;
   incomesData: IRowDataTable[] = [];
-  expensesData: IRowDataTable[];
+  expensesData: IRowDataTable[] = [];
   addPayment: boolean = false;
   selectBill: string;
   accountsList = signal<ISelectItem[]>([]);
@@ -262,13 +328,13 @@ export class TransactionsPage implements OnInit {
   incomeMode = signal<boolean>(false);
   sourcesList: string[] = [];
   selectedFile: File = null;
-  dateForUpdate = { 'startDate': "", 'endDate': "" };
   checkClassifyBill: boolean = true;
   listCategory: ISelectItem[];
   listFilterCategory: ISelectItem[] = [{ value: null, name: 'הכל' }];
   originalSubCategoryList: ISubCategory[];
   expenseDataService = inject(ExpenseDataService);
   myIcon: string;
+
   filterByExpense: string = "";
   filterByIncome: string = "";
   userData: IUserData;
@@ -280,6 +346,12 @@ export class TransactionsPage implements OnInit {
   private messageService = inject(MessageService);
 
   constructor(private router: Router, private formBuilder: FormBuilder, private modalController: ModalController, private dateService: DateService, private transactionService: TransactionsService, private authService: AuthService, private genericService: GenericService) {
+    this.transactionService.classificationsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(owner => {
+      if (!this.isDelegatedClientView() && this.authService.getCurrentAuthUser()?.uid === owner) this.getTransactions(this.filterData());
+    });
+    this.transactionService.cashflowPreferencesChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.hasOpenBanking() !== false) this.getTransactions(this.filterData());
+    });
     this.clientPanel.selectedClientId$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.readConnectionState());
     this.authService.ownerProfileUpdates$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(profile => {
       if (profile && !this.isDelegatedClientView() && this.authService.getCurrentAuthUser()?.uid === profile.firebaseId)
@@ -394,11 +466,13 @@ export class TransactionsPage implements OnInit {
    * takeWhile(..., inclusive=true) ensures the terminal emission is processed before
    * the stream completes.
    */
-  private startSyncStatusPolling(timeoutRetryCount = 0): void {
+  private startSyncStatusPolling(timeoutRetryCount = 0, previousRunId?:string|null): void {
     // Cancels any previous polling session before starting a new one.
     // takeUntil(restartPolling$) in the pipe completes the old stream on this signal.
     this.restartPolling$.next();
     if (this.hasOpenBanking() === false) return;
+
+    if (!this.transactionReads) this.getTransactions(this.activeTransactionFilters);
 
     let hasFetched = false;
 
@@ -407,7 +481,7 @@ export class TransactionsPage implements OnInit {
         takeUntilDestroyed(this.destroyRef),
         takeUntil(this.restartPolling$),
         takeWhile(
-          ({ stageState }) => !stageState || stageState.processStatus === 'running',
+          ({ stageState }) => !stageState || stageState.processStatus === 'running' || isPreviousPullResult(stageState,previousRunId),
           /* inclusive */ true,
         ),
         catchError(err => {
@@ -419,7 +493,7 @@ export class TransactionsPage implements OnInit {
           if (timeoutRetryCount === 0) {
             console.warn('[Transactions] Sync status poll timed out — retrying once before giving up', err);
             this.syncProcessStatus.set('running');
-            setTimeout(() => this.startSyncStatusPolling(timeoutRetryCount + 1), 3000);
+            setTimeout(() => this.startSyncStatusPolling(timeoutRetryCount + 1,previousRunId), 3000);
           } else {
             console.warn('[Transactions] Sync status poll timed out again — giving up without clearing data', err);
             this.messageService.add({
@@ -434,12 +508,14 @@ export class TransactionsPage implements OnInit {
         }),
       )
       .subscribe(({ stageState }) => {
+        if(isPreviousPullResult(stageState,previousRunId))return;
         if (!stageState) {
           // null = transient HTTP error during polling — keep current state, don't fail
           return;
         }
 
         const status = stageState.processStatus;
+        this.bankingError.set(stageState.supportError ?? null);
 
         if (status === 'running') {
           this.syncProcessStatus.set('running');
@@ -447,12 +523,11 @@ export class TransactionsPage implements OnInit {
           this.syncProcessStatus.set(null);
           if (!hasFetched) {
             hasFetched = true;
-            this.getTransactions(null);
+            this.getTransactions(this.activeTransactionFilters);
           }
         } else if (status === 'failed') {
           this.syncProcessStatus.set('failed');
-          this.filteredExpensesData.set(null);
-          this.filteredIncomesData.set(null);
+          // Preserve existing data when a refresh fails.
         }
       });
   }
@@ -476,8 +551,7 @@ export class TransactionsPage implements OnInit {
           if (this.hasOpenBanking() === false) return;
           console.error('[Transactions] triggerSync failed during retry:', err);
           this.syncProcessStatus.set('failed');
-          this.filteredExpensesData.set(null);
-          this.filteredIncomesData.set(null);
+          // Keep readable rows when starting a refresh fails.
         },
       });
   }
@@ -550,8 +624,9 @@ export class TransactionsPage implements OnInit {
     if (this.hasOpenBanking() === false) return;
     console.log("filters: ", filters);
 
-    this.isLoadingStateTable.set(true);
-    this.transactionsLoadFailed.set(false);
+    this.transactionReads?.unsubscribe();
+    this.transactionReads = new Subscription();
+    this.activeTransactionFilters = filters;
     const periodType = filters?.periodType;
     let accounts: ISelectItem[] = filters?.account || null;
     let categories: ISelectItem[] = filters?.category;
@@ -614,40 +689,62 @@ export class TransactionsPage implements OnInit {
     categoriesName = categoriesName?.length ? categoriesName : null;
     sourcesName = sourcesName?.length ? sourcesName : null;
 
+    const queryKey = JSON.stringify([this.authService.getCurrentAuthUser()?.uid,
+      this.clientPanel.getSelectedClientId(), this.authService.getActiveBusinessNumber(),
+      startDate, endDate, accountsNames, categoriesName, sourcesName]);
+    if (this.transactionQueryKey !== queryKey) {
+      this.transactionQueryKey = queryKey;
+      this.clearTransactionSnapshots();
+    }
+
     const incomeData$ = this.transactionService.getIncomeTransactionsData(startDate, endDate, accountsNames, categoriesName, sourcesName);
 
     const expensesData$ = this.transactionService.getExpenseTransactionsData(startDate, endDate, accountsNames, categoriesName, sourcesName);
 
-    zip(incomeData$, expensesData$)
-      .pipe(
-        takeUntil(this.disconnectedReads$),
-        catchError(() => { this.transactionsLoadFailed.set(true); return EMPTY; }),
-        finalize(() => this.isLoadingStateTable.set(false))
-        , map(([incomeData, expenseData]) => {
-          const incomeDataRows = this.handleTableData(incomeData);
-          const expenseeDataRows = this.handleTableData(expenseData);
-          return { incomes: incomeDataRows, expenses: expenseeDataRows };
-        }
-        )
-      )
-      .subscribe((data: { incomes: IRowDataTable[]; expenses: IRowDataTable[] }) => {
-        if (this.hasOpenBanking() === false) return;
-        this.incomesData = data.incomes;
-        this.expensesData = data.expenses;
-        this.classifyDataFilter();
-      });
+    this.readTransactionTable(incomeData$, this.incomeLoading, this.incomeLoadFailed, rows => {
+      this.incomeSnapshotReady.set(true);
+      if (isEqual(this.lastIncomeRows, rows)) return;
+      this.lastIncomeRows = rows;
+      this.incomesData = this.handleTableData(rows);
+      this.filteredIncomesData.set(this.filterClassifiedRows(this.incomesData));
+    });
+    this.readTransactionTable(expensesData$, this.expenseLoading, this.expenseLoadFailed, rows => {
+      this.expenseSnapshotReady.set(true);
+      if (isEqual(this.lastExpenseRows, rows)) return;
+      this.lastExpenseRows = rows;
+      this.expensesData = this.handleTableData(rows);
+      this.filteredExpensesData.set(this.filterClassifiedRows(this.expensesData));
+    });
   }
 
+  private clearTransactionSnapshots(): void {
+    this.lastIncomeRows = undefined;
+    this.lastExpenseRows = undefined;
+    this.incomeSnapshotReady.set(false);
+    this.expenseSnapshotReady.set(false);
+    this.incomesData = [];
+    this.expensesData = [];
+    this.filteredIncomesData.set([]);
+    this.filteredExpensesData.set([]);
+  }
 
-  getExpensesData(): void {
-    const formData = this.transactionsForm.value;
-    const { startDate, endDate } = this.dateService.getStartAndEndDates(formData.reportingPeriodType, formData.year, formData.month, null, null);
-    this.dateForUpdate.startDate = startDate;
-    this.dateForUpdate.endDate = endDate;
-
-    this.transactionService.getExpenseTransactionsData(startDate, endDate, formData.accounts, null, null).subscribe((res) => {
-      this.expensesData$.next(this.handleTableData(res));
-    });
+  private readTransactionTable(
+    source: Observable<ITransactionData[]>, loading: WritableSignal<boolean>,
+    failed: WritableSignal<boolean>, publish: (rows: ITransactionData[]) => void,
+  ): void {
+    loading.set(true);
+    failed.set(false);
+    this.transactionReads!.add(source.pipe(
+      takeUntilDestroyed(this.destroyRef),
+      takeUntil(this.disconnectedReads$),
+      finalize(() => loading.set(false)),
+    ).subscribe({
+      next: rows => {
+        loading.set(false);
+        publish(rows);
+      },
+      error: () => failed.set(true),
+    }));
   }
 
   columnsOrderByFunc(a, b): number {
@@ -697,6 +794,9 @@ export class TransactionsPage implements OnInit {
 
       data.forEach((row: ITransactionData) => {
         const { userId, ...data } = row;
+        data.classificationSourceLabel=row.classificationSource==='SYSTEM'?'המערכת':row.classificationSource==='USER'?'המשתמש':row.category?'מקור לא ידוע':'—';
+        if ((row as any).excludedFromCashflow) data.name = String(data.name ?? '') + ' · מוחרג מהתזרים';
+        if ((row as any).isRejected) data.name = String(data.name ?? '') + ' · נדחתה כהוצאה';
         data.billName ? null : (data.billName = "לא שוייך", this.checkClassifyBill = false);
         data.category ? null : data.category = "טרם סווג";
         data.subCategory ? null : data.subCategory = "טרם סווג";
@@ -949,27 +1049,15 @@ export class TransactionsPage implements OnInit {
   }
 
   classifyDataFilter(): void {
-    this.filteredExpensesData.set(this.expensesData.filter(row => {
-      const hasClassification = this.selectedValue.includes('classification');
-      const hasNotClassification = this.selectedValue.includes('notClassification');
+    this.filteredExpensesData.set(this.filterClassifiedRows(this.expensesData));
+    this.filteredIncomesData.set(this.filterClassifiedRows(this.incomesData));
+  }
 
-      if (hasClassification && hasNotClassification) return true; // show all
-      if (!hasClassification && !hasNotClassification) return false; // hide all
-      if (hasClassification) return row.category !== 'טרם סווג';
-      if (hasNotClassification) return row.category === 'טרם סווג';
-      return true; // default is display all
-    }));
-
-    this.filteredIncomesData.set(this.incomesData.filter(row => {
-      const hasClassification = this.selectedValue.includes('classification');
-      const hasNotClassification = this.selectedValue.includes('notClassification');
-
-      if (hasClassification && hasNotClassification) return true; // show all
-      if (hasClassification) return row.category !== 'טרם סווג';
-      if (hasNotClassification) return row.category === 'טרם סווג';
-      return true; // default is display all
-    }));
-
+  private filterClassifiedRows(rows: IRowDataTable[]): IRowDataTable[] {
+    const classified = this.selectedValue.includes('classification');
+    const unclassified = this.selectedValue.includes('notClassification');
+    if (classified && unclassified) return rows;
+    return rows.filter(row => row.category === 'טרם סווג' ? unclassified : classified);
   }
 
   private getCurrencySymbol(currency: string | null | undefined): string {

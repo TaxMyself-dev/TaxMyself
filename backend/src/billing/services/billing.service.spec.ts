@@ -8,15 +8,15 @@
  * override logic is covered by subscription-access.service.spec.ts; this
  * test only verifies BillingService correctly forwards the flag end-to-end.
  */
-import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
+import { BillingAccessMode, BillingAttemptStatus, SubscriptionStatus } from '../enums/billing.enums';
 import { BillingService } from './billing.service';
 import { CardcomApiError } from './cardcom.service';
 import { ModuleName } from 'src/enum';
 
 describe('BillingService.getMyBillingState — professional-access overrides', () => {
   let service: BillingService;
-  let subscriptionRepo: { findOne: jest.Mock };
-  let subscriptionAccessService: { resolveModulesAccess: jest.Mock; isTrialActive: jest.Mock; isPaymentRequired: jest.Mock; gracePeriodActive: jest.Mock };
+  let subscriptionRepo: { findOne: jest.Mock; manager: any };
+  let subscriptionAccessService: { resolveModulesAccess: jest.Mock; isTrialActive: jest.Mock; isPaymentRequired: jest.Mock; paymentBlockReason: jest.Mock; gracePeriodActive: jest.Mock };
   let pricingService: { resolveUserBillingBusinessType: jest.Mock; resolveSubscriptionDiscount: jest.Mock };
   let billingEventService: { findLatestPaymentResultEvent: jest.Mock; findLatestPaymentMethodUpdateResultEvent: jest.Mock };
 
@@ -37,11 +37,26 @@ describe('BillingService.getMyBillingState — professional-access overrides', (
   };
 
   beforeEach(() => {
-    subscriptionRepo = { findOne: jest.fn().mockResolvedValue({ ...SUBSCRIPTION }) };
+    const attemptQuery = {
+      innerJoinAndSelect: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    subscriptionRepo = {
+      findOne: jest.fn().mockResolvedValue({ ...SUBSCRIPTION }),
+      manager: {
+        getRepository: jest.fn().mockReturnValue({
+          createQueryBuilder: jest.fn().mockReturnValue(attemptQuery),
+        }),
+      },
+    };
     subscriptionAccessService = {
       resolveModulesAccess: jest.fn().mockReturnValue(['EXPENSES', 'ACCOUNTANT']),
       isTrialActive: jest.fn().mockReturnValue(false),
       isPaymentRequired: jest.fn().mockReturnValue(true),
+      paymentBlockReason: jest.fn().mockReturnValue('TRIAL_EXPIRED'),
       gracePeriodActive: jest.fn().mockReturnValue(false),
     };
     pricingService = {
@@ -194,7 +209,7 @@ describe('BillingService.getPlans — exclusivity for non-public assigned plans'
   let planRepo: { find: jest.Mock; findOne: jest.Mock };
   let subscriptionRepo: { findOne: jest.Mock };
   let userRepo: { findOne: jest.Mock };
-  let pricingService: { resolveUserBillingBusinessType: jest.Mock; resolveEffectivePlanPrice: jest.Mock };
+  let pricingService: { resolveUserBillingBusinessType: jest.Mock; resolveMonthlyPrice: jest.Mock };
 
   const PUBLIC_PLANS = [
     { id: 1, slug: 'consumer-basic', displayOrder: 0, isPublic: true },
@@ -218,7 +233,7 @@ describe('BillingService.getPlans — exclusivity for non-public assigned plans'
     userRepo = { findOne: jest.fn().mockResolvedValue({ hasOpenBanking: false }) };
     pricingService = {
       resolveUserBillingBusinessType: jest.fn().mockResolvedValue('EXEMPT'),
-      resolveEffectivePlanPrice: jest.fn().mockReturnValue(0),
+      resolveMonthlyPrice: jest.fn().mockReturnValue({ baseAmountAgorot: 0 }),
     };
 
     service = new BillingService(
@@ -249,29 +264,29 @@ describe('BillingService.getPlans — exclusivity for non-public assigned plans'
     subscriptionRepo.findOne.mockResolvedValue({ planId: 1 }); // consumer-basic, already public
     const result = await service.getPlans('client-1');
     expect(result.map(p => p.slug)).toEqual(['consumer-basic', 'consumer-plus']);
-    expect(planRepo.findOne).toHaveBeenCalledWith({ where: { id: 1 } });
+    expect(planRepo.findOne).not.toHaveBeenCalled();
     expect(userRepo.findOne).not.toHaveBeenCalled();
   });
 
   it.each([false, true])('shows both referral plans with hasOpenBanking=%s', async hasOpenBanking => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: null, billingCatalog: 'REFERRAL' });
     userRepo.findOne.mockResolvedValue({ hasOpenBanking });
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
     expect(userRepo.findOne).not.toHaveBeenCalled();
     expect(planRepo.find).toHaveBeenCalledWith({ where: { isActive: true, isPublic: false }, order: { displayOrder: 'ASC' } });
   });
   it('offers basic to banking subscribers for downgrade', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 100 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 100, billingCatalog: 'REFERRAL' });
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
   });
   it('keeps the referral catalog when the assigned plan is inactive', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 99, billingCatalog: 'REFERRAL' });
     planRepo.findOne.mockResolvedValue({ ...REFERRAL_BASIC, isActive: false });
     planRepo.find.mockResolvedValue([REFERRAL_OPEN_BANKING]);
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-open-banking']);
   });
   it('excludes unrelated private plans', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ planId: 99 });
+    subscriptionRepo.findOne.mockResolvedValue({ planId: 99, billingCatalog: 'REFERRAL' });
     planRepo.find.mockResolvedValue([REFERRAL_BASIC, REFERRAL_OPEN_BANKING, { id: 200, slug: 'custom-private', isPublic: false }]);
     expect((await service.getPlans('client-1')).map(p => p.slug)).toEqual(['referral-basic', 'referral-open-banking']);
   });
@@ -291,6 +306,7 @@ describe('BillingService.createCheckout — catalog selection', () => {
     id: 500,
     firebaseId: 'client-1',
     planId: 99,
+    billingCatalog: 'REFERRAL',
     billingAccessMode: BillingAccessMode.STANDARD,
   };
   const OWNER_ACTOR = { actorFirebaseId: 'client-1', subjectFirebaseId: 'client-1' };
@@ -352,12 +368,12 @@ describe('BillingService.createCheckout — catalog selection', () => {
     expect(value.planId).toBe(planId);
   });
   it('allows public checkout for a public subscriber', async () => {
-    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 1 });
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 1, billingCatalog: 'PUBLIC' });
     await service.createCheckout(OWNER_ACTOR, { planId: 1 } as any);
     expect(pricingService.calculateCheckoutPrice).toHaveBeenCalledWith('client-1', 1);
   });
   it.each([[1, 99], [99, 1]])('rejects switching catalogs from %s to %s', async (currentId, targetId) => {
-    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: currentId });
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: currentId, billingCatalog: currentId === 99 ? 'REFERRAL' : 'PUBLIC' });
     await expect(service.createCheckout(OWNER_ACTOR, { planId: targetId } as any)).rejects.toThrow('התוכנית אינה זמינה במסלול שלך.');
     expect(pricingService.calculateCheckoutPrice).not.toHaveBeenCalled();
     expect(cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
@@ -436,6 +452,7 @@ describe('BillingService — owner-mutation authorization', () => {
       recordHostedLowProfileId: jest.fn().mockResolvedValue({
         recorded: true,
       }),
+      inspectHostedCheckout: jest.fn(),
       recordHostedCreationFailure: jest.fn().mockResolvedValue(undefined),
     };
     const planChangeService = {
@@ -480,7 +497,8 @@ describe('BillingService — owner-mutation authorization', () => {
     it.each([true, false])('uses the same paid upgrade and downgrade paths for public=%s', async isPublic => {
       const f = makeService();
       const prefix = isPublic ? 'consumer' : 'referral';
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'ACTIVE', planId: 2 });
+      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'ACTIVE', planId: 2,
+        billingCatalog: isPublic ? 'PUBLIC' : 'REFERRAL' });
       f.planRepo.findOne.mockImplementation(async ({ where }) => ({ id: where.id,
         slug: `${prefix}-${where.id}`, name: 'Plan', isPublic, isActive: true }));
       f.cardcomService.createLowProfileCheckout.mockResolvedValue({ lowProfileId: 'lp-upgrade', paymentUrl: 'https://example.test/pay' });
@@ -623,14 +641,14 @@ describe('BillingService — owner-mutation authorization', () => {
       });
       cardcomService.createLowProfileCheckout.mockResolvedValue({
         lowProfileId: 'lp-1',
-        paymentUrl: 'https://cardcom.example/pay',
+        paymentUrl: 'https://secure.cardcom.solutions/pay',
         rawResponse: {},
       });
 
       const result = await service.createCheckout(OWNER, { planId: 1 } as any);
 
       expect(subscriptionRepo.findOne).toHaveBeenCalled();
-      expect(result.paymentUrl).toBe('https://cardcom.example/pay');
+      expect(result.paymentUrl).toBe('https://secure.cardcom.solutions/pay');
     });
 
     it('opens the initial canonical attempt before provider I/O and returns its checkout identity', async () => {
@@ -696,14 +714,34 @@ describe('BillingService — owner-mutation authorization', () => {
       expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
     });
 
-    it('does not create another provider checkout when the initial purchase is already pending', async () => {
+    it('creates a fresh page for each admitted initial purchase without inspecting an old page', async () => {
       const f = makeService();
-      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL' });
+      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL_EXPIRED' });
+      f.planRepo.findOne.mockResolvedValue({ id: 1, name: 'Basic', isPublic: true });
+      f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
+        amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
+      f.billingLifecycleService.openInitialPurchase
+        .mockResolvedValueOnce({ created: true, attempt: { id: 81 } })
+        .mockResolvedValueOnce({ created: true, attempt: { id: 82 } });
+      f.cardcomService.createLowProfileCheckout
+        .mockResolvedValueOnce({ lowProfileId: 'lp-81', paymentUrl: 'https://secure.cardcom.solutions/pay/81' })
+        .mockResolvedValueOnce({ lowProfileId: 'lp-82', paymentUrl: 'https://secure.cardcom.solutions/pay/82' });
+      expect((await f.service.createCheckout(OWNER, { planId: 1 })).lowProfileId).toBe('lp-81');
+      expect((await f.service.createCheckout(OWNER, { planId: 1 })).lowProfileId).toBe('lp-82');
+      expect(f.billingLifecycleService.inspectHostedCheckout).not.toHaveBeenCalled();
+      expect(f.cardcomService.createLowProfileCheckout).toHaveBeenCalledTimes(2);
+      expect(JSON.parse(f.cardcomService.createLowProfileCheckout.mock.calls[1][0].returnValue).billingAttemptId).toBe(82);
+    });
+
+    it('does not create a page while a captured purchase is being completed', async () => {
+      const f = makeService();
+      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: 'TRIAL_EXPIRED' });
       f.planRepo.findOne.mockResolvedValue({ id: 1, isPublic: true });
       f.pricingService.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 11800,
         amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800, currency: 'ILS' });
-      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false, attempt: { id: 81 } });
-      await expect(f.service.createCheckout(OWNER, { planId: 1 })).rejects.toThrow('תהליך תשלום קודם');
+      f.billingLifecycleService.openInitialPurchase.mockResolvedValue({ created: false,
+        attempt: { id: 81, status: BillingAttemptStatus.CAPTURED, cardcomTransactionId: '123' } });
+      await expect(f.service.createCheckout(OWNER, { planId: 1 })).rejects.toThrow();
       expect(f.cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
     });
 
@@ -758,7 +796,7 @@ describe('BillingService — owner-mutation authorization', () => {
       });
       cardcomService.createLowProfileCheckout.mockResolvedValue({
         lowProfileId: 'lp-1',
-        paymentUrl: 'https://cardcom.example/pay',
+        paymentUrl: 'https://secure.cardcom.solutions/pay',
         rawResponse: {},
       });
 
@@ -850,6 +888,17 @@ describe('BillingService — owner-mutation authorization', () => {
       expect(billingLifecycleService.openPastDueRecovery).toHaveBeenCalledWith(expect.objectContaining({
         periodStart: '2026-09-01', periodEnd: '2026-10-01', amountAgorot: 11800 }), expect.anything());
       expect(cardcomService.createLowProfileCheckout).toHaveBeenCalledWith(expect.objectContaining({ amountAgorot: 11800, operation: 'ChargeAndCreateToken' }));
+    });
+  });
+
+  describe('legacy recovery continuation', () => {
+    it('uses the current debt quote and opens a fresh page', async () => {
+      const debtService = { preview: jest.fn().mockResolvedValue({ planId: 3, recoveryQuote: 'q'.repeat(64) }) };
+      const f = makeService({ debtService });
+      f.subscriptionRepo.findOne.mockResolvedValue({ id: 1, firebaseId: 'client-1', status: SubscriptionStatus.PAST_DUE });
+      jest.spyOn(f.service, 'createCheckout').mockResolvedValue({ paymentUrl: 'https://secure.cardcom.solutions/pay/new' });
+      await expect(f.service.continueRecoveryCheckout(OWNER)).resolves.toEqual({ status: 'REDIRECT', paymentUrl: 'https://secure.cardcom.solutions/pay/new' });
+      expect(f.service.createCheckout).toHaveBeenCalledWith(OWNER, expect.objectContaining({ recoveryOnly: true, recoveryQuote: 'q'.repeat(64) }));
     });
   });
 

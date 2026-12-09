@@ -1,9 +1,11 @@
 <app-report-review-edit-dialog
   [visible]="visible && draft() !== null"
   [hasDocument]="true"
-  [driveFileId]="document()?.driveFileId ?? null"
+  [documentId]="document()?.documentId ?? null"
+  [businessNumber]="businessNumber"
   [driveFileName]="document()?.driveFileName ?? ''"
   [titleLabel]="titleLabel()"
+  [routingNote]="document()?.routingNote ?? null"
   [viewMode]="viewMode()"
   [fields]="draft()"
   [categoryOptions]="categoryOptions()"

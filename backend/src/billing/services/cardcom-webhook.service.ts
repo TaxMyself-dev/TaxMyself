@@ -32,8 +32,10 @@ import { BillingIssuerConfigService } from './billing-issuer-config.service';
 import { ModuleName } from 'src/enum';
 import { BillingLifecycleService } from './billing-lifecycle.service';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
+import { frozenPricePlanPatch } from '../domain/subscription-pricing';
 import { recoverySubscriptionPatch } from '../domain/billing-recovery-state';
 import { billingDate, nextBillingInstant } from '../domain/billing-debt-periods';
+import { BillingPayerProfileService } from './billing-payer-profile.service';
 
 /**
  * Routing context echoed back from CardCom in ReturnValue.
@@ -76,6 +78,8 @@ export class CardcomWebhookService implements OnModuleInit {
     private readonly billingLifecycleService?: BillingLifecycleService,
     @Optional()
     private readonly hostedCompletion?: BillingHostedCompletionService,
+    @Optional()
+    private readonly payerProfiles?: BillingPayerProfileService,
   ) {}
 
   // ─── Startup validation ───────────────────────────────────────────────────
@@ -259,6 +263,10 @@ export class CardcomWebhookService implements OnModuleInit {
       topLevelOk && txOk && verifiedReturnMatch && transactionId == null;
 
     if (topLevelOk && txOk && verifiedReturnMatch && transactionId != null) {
+      await this.payerProfiles?.saveVerified(
+        subscriptionId,
+        verified.UIValues ?? verified.TranzactionInfo,
+      );
       if (parsedReturn.billingAttemptId && this.billingLifecycleService) {
         const attempt = await this.dataSource.manager.findOne(BillingAttempt, {
           where: { id: parsedReturn.billingAttemptId },
@@ -280,12 +288,17 @@ export class CardcomWebhookService implements OnModuleInit {
           await this.markWebhookStatus(webhookLog.id, WebhookLogStatus.FAILED, 'Hosted payment requires review');
           return;
         }
-        await this.billingLifecycleService.applyHostedWebhookOutcome(
+        const capturedAttempt = await this.billingLifecycleService.applyHostedWebhookOutcome(
           { actorFirebaseId: firebaseId, subjectFirebaseId: firebaseId },
           parsedReturn.billingAttemptId,
           { kind: 'CAPTURED', cardcomTransactionId: String(transactionId) },
           `webhook-${webhookLog.id}`,
         );
+        if (capturedAttempt.status === 'MANUAL_REVIEW') {
+          await this.markWebhookStatus(webhookLog.id, WebhookLogStatus.PROCESSED,
+            'Verified additional payment retained for manual review');
+          return;
+        }
         if (debts.length === 1 && debts[0].kind === BillingObligationKind.CHECKOUT) {
           if (!this.hostedCompletion) throw new Error('Canonical hosted completion is not configured');
           const completion = await this.hostedCompletion.completeCapturedHostedAttempt({
@@ -530,6 +543,7 @@ export class CardcomWebhookService implements OnModuleInit {
         canceledAt: null,
         endedAt: null,
         ...(recoveryPatch ?? {}),
+        ...await frozenPricePlanPatch(qr.manager, subscription, recoveryPatch?.planId ?? planId),
         billingAnchorDay: subscription.billingAnchorDay ?? (members
           ? Number(billingDate(subscription.currentPeriodStart ?? now).slice(8)) : anchor),
       });

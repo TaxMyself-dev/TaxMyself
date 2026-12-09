@@ -1,6 +1,7 @@
 import { Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable } from 'rxjs';
+import { Observable, switchMap } from 'rxjs';
+import { DocumentAnalysisService, AnalysisReceipt } from './document-analysis.service';
 import { environment } from 'src/environments/environment';
 
 /**
@@ -12,6 +13,7 @@ import { environment } from 'src/environments/environment';
  */
 
 export interface ReviewDocSummary {
+  routingNote?: string | null;
   documentId: number;
   driveFileId: string;
   driveFileName: string;
@@ -23,6 +25,9 @@ export interface ReviewDocSummary {
    *  Number). Required on tax invoices above the threshold; null otherwise. */
   allocationNumber: string | null;
   amount: number | null;
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;
   category: string | null;
   subCategory: string | null;
   vatPercent: number | null;
@@ -35,6 +40,7 @@ export interface ReviewDocSummary {
    *  + "תייק" action and the unidentified triage from it. Null for legacy
    *  rows — treated as EXPENSE_INVOICE. */
   documentKind: string | null;
+  extractionStatus?: 'complete' | 'issue';
   /** ISO-4217 currency code (e.g. "ILS", "USD"). Drives the
    *  foreign-currency sumLabel in the review modal — non-ILS docs show
    *  "$50" on top with "(₪185.40)" underneath via the SUM_WITH_FX
@@ -52,6 +58,7 @@ export interface ReviewDocSummary {
 }
 
 export interface ReviewTxSummary {
+  hasPhysicalDocument: boolean;
   slimTransactionId: number;
   externalTransactionId: string;
   date: string;
@@ -68,6 +75,8 @@ export interface ReviewTxSummary {
   isEquipment: boolean;
   originalAmount: number | null;
   originalCurrency: string | null;
+  /** Whether the server recorded a conversion to ILS for this transaction. */
+  ilsConversionRecorded?: boolean;
   /** True when the transaction's merchant name matches (case-insensitive,
    *  trimmed) a row in the user's Supplier table — the tx_only equivalent
    *  of ReviewDocSummary.matchedSupplierKnown (which matches by tax ID
@@ -115,6 +124,7 @@ export type ReviewRow =
   | { type: 'tx_only'; transaction: ReviewTxSummary; classification: ReviewClassification };
 
 export interface ReportPreviewResponse {
+  vatRatesByYear?: Readonly<Record<number, number>>;
   /** Request-specific UI capability; write endpoints remain authoritative. */
   canManageExpenses?: boolean;
   mode: 'documents_only' | 'with_banking';
@@ -164,6 +174,10 @@ export interface CatalogRow {
  * instead of computing from the date + business cadence.
  */
 export interface ReviewOverrides {
+  /** Actual document amounts, in source currency; independent of recognition. */
+  documentVatAmount?: number | null;
+  vatTaxableBase?: number | null;
+  vatExemptAmount?: number | null;
   /** D1/Phase 6.1: direct sub_category pointer — wins over the name pair
    *  in the backend's resolution. Sent whenever the picker knows the id. */
   subCategoryId?: number;
@@ -215,7 +229,7 @@ export type UpdateDocFields = Pick<ReviewOverrides,
   | 'category' | 'subCategory' | 'subCategoryId'
   | 'vatPercent' | 'taxPercent' | 'isEquipment'
   | 'date' | 'amount' | 'supplierId' | 'supplier'
-  | 'currency'
+  | 'currency' | 'documentVatAmount' | 'vatTaxableBase' | 'vatExemptAmount'
   | 'invoiceNumber' | 'allocationNumber' | 'documentType'
   | 'reportPeriod'
 >;
@@ -250,7 +264,14 @@ export interface ReportPreviewCheck {
 
 @Injectable({ providedIn: 'root' })
 export class ReportReviewService {
-  constructor(private http: HttpClient) {}
+  setPhysicalDocument(businessNumber: string, transactionId: number, hasPhysicalDocument: boolean): Observable<{ hasPhysicalDocument: boolean }> {
+    return this.http.patch<{ hasPhysicalDocument: boolean }>(
+      `${environment.apiUrl}reports/me/review/physical-document/${transactionId}`,
+      { businessNumber, hasPhysicalDocument },
+    );
+  }
+  private readonly analysis:DocumentAnalysisService;
+  constructor(private http: HttpClient,analysis?:DocumentAnalysisService) {this.analysis=analysis||new DocumentAnalysisService(http);}
 
   /** Pre-flight call from the VAT/P&L report page — kicks off inbox
    *  processing + auto-matching, returns the unified review rows. */
@@ -350,6 +371,22 @@ export class ReportReviewService {
     );
   }
 
+  routeTx(businessNumber: string, transactionId: number, disposition: 'deferred' | 'annual'): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(`${environment.apiUrl}reports/me/review/route-tx`, { businessNumber, transactionId, disposition });
+  }
+
+  rejectMatched(
+    businessNumber: string,
+    documentId: number,
+    transactionId: number,
+    rejectionReason?: string | null,
+  ): Observable<{ ok: true }> {
+    return this.http.post<{ ok: true }>(
+      `${environment.apiUrl}reports/me/review/reject-matched`,
+      { businessNumber, documentId, transactionId, rejectionReason: rejectionReason?.trim() || null },
+    );
+  }
+
   rejectTx(
     businessNumber: string,
     transactionId: number,
@@ -436,8 +473,8 @@ export class ReportReviewService {
     businessNumber: string,
     documentId: number,
     fields: UpdateDocFields,
-  ): Observable<{ ok: true } & FxAmountPreview> {
-    return this.http.patch<{ ok: true } & FxAmountPreview>(
+  ): Observable<{ ok: true; extractionStatus?: ReviewDocSummary['extractionStatus'] } & FxAmountPreview> {
+    return this.http.patch<{ ok: true; extractionStatus?: ReviewDocSummary['extractionStatus'] } & FxAmountPreview>(
       `${environment.apiUrl}reports/me/review/update-doc/${documentId}`,
       { businessNumber, fields },
     );
@@ -473,8 +510,8 @@ export class ReportReviewService {
   }
 
   /** Upload a new PDF/image as the source doc for a tx_only row and let
-   *  the backend OCR + auto-link it. multipart/form-data — synchronous on
-   *  the backend (Claude call inline), so the UI must show a spinner. */
+   *  the shared queue analyze and link it. Polling waits for a durable
+   *  completion; the backend revalidates both targets after analysis. */
   uploadDocToTx(
     businessNumber: string,
     transactionId: number,
@@ -483,10 +520,10 @@ export class ReportReviewService {
     const fd = new FormData();
     fd.append('file', file);
     fd.append('businessNumber', businessNumber);
-    return this.http.post<UploadDocToTxResponse>(
+    return this.http.post<AnalysisReceipt>(
       `${environment.apiUrl}reports/me/review/upload-doc-to-tx/${transactionId}`,
       fd,
-    );
+    ).pipe(switchMap(receipt=>this.analysis.waitFor<UploadDocToTxResponse>(receipt,businessNumber)));
   }
 }
 
@@ -496,5 +533,6 @@ export class ReportReviewService {
  *  from the doc_only row it's linking to). */
 export type UploadDocToTxResponse = { ok: true } & Pick<
   ReviewDocSummary,
-  'documentId' | 'driveFileId' | 'driveFileName' | 'invoiceNumber' | 'allocationNumber' | 'documentType'
+  'documentId' | 'driveFileId' | 'driveFileName' | 'invoiceNumber' | 'allocationNumber' | 'documentType' | 'extractionStatus'
+  | 'amount' | 'currency' | 'ilsAmount' | 'fxRateToIls' | 'documentVatAmount' | 'vatTaxableBase' | 'vatExemptAmount'
 >;

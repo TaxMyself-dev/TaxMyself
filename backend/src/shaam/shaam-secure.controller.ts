@@ -2,10 +2,12 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   HttpException,
   HttpStatus,
   Inject,
+  Logger,
   Param,
   ParseIntPipe,
   Post,
@@ -42,9 +44,12 @@ import {
 import { UniformFileOauthService } from './uniform-file/uniform-file-oauth.service';
 import { CreateUniformFileSubmissionDto } from './dto/uniform-file-submission.dto';
 import { UniformFileSubmissionService } from './services/uniform-file-submission.service';
+import { isShaamAuthorizationRejection } from './utils/shaam-authorization-error.util';
 
 @Controller('shaam')
 export class ShaamSecureController {
+  private readonly logger = new Logger(ShaamSecureController.name);
+
   constructor(
     private readonly businessService: BusinessService,
     private readonly states: ShaamOauthStateService,
@@ -63,6 +68,7 @@ export class ShaamSecureController {
     @Req() request: any,
     @Body() body: { businessNumber: string; product: ShaamProduct },
   ): Promise<{ url: string }> {
+    this.assertOwnerOnlyShaamOperation(request, 'oauth_authorize');
     const business = await this.resolveBusiness(request, body.businessNumber);
     if (
       body.product === ShaamProduct.UNIFORM_FILE &&
@@ -96,8 +102,49 @@ export class ShaamSecureController {
     @Res() response: Response,
     @Query('code') code: string,
     @Query('state') state: string,
+    @Query('error') authorizationError?: unknown,
   ) {
     const intent = await this.states.consume(state);
+    const business = await this.businessService.getBusinessById(intent.businessId);
+    if (!business || business.firebaseId !== intent.actorFirebaseId) {
+      this.logSecurityEvent('shaam_oauth_callback_owner_mismatch', 'ERROR', {
+        product: intent.product,
+        environment: intent.environment,
+      });
+      throw new ForbiddenException('Only the business owner may connect to SHAAM');
+    }
+    if (
+      intent.product === ShaamProduct.UNIFORM_FILE &&
+      (authorizationError !== undefined || typeof code !== 'string' || !code.trim())
+    ) {
+      // Never echo provider descriptions or arbitrary query values. Validate and
+      // consume state, including owner revalidation, before reporting a result.
+      const messages = new Map([
+        ['access_denied', 'ההרשאה לא ניתנה באתר רשות המסים.'],
+        ['invalid_scope', 'רשות המסים דחתה את ההרשאות המבוקשות (invalid_scope). יש לבדוק את ה-scopes ואת הרשמות המוצרים.'],
+        ['invalid_request', 'רשות המסים דחתה את בקשת החיבור (invalid_request).'],
+        ['unauthorized_client', 'האפליקציה אינה מורשית לחיבור המבוקש (unauthorized_client).'],
+        ['unsupported_response_type', 'רשות המסים אינה תומכת בסוג בקשת החיבור (unsupported_response_type).'],
+        ['server_error', 'אירעה שגיאה בשירות ההזדהות של רשות המסים.'],
+        ['temporarily_unavailable', 'שירות ההזדהות של רשות המסים אינו זמין זמנית.'],
+      ]);
+      const error = authorizationError === undefined
+        ? 'missing_authorization_code'
+        : typeof authorizationError === 'string' && messages.has(authorizationError)
+        ? authorizationError
+        : 'authorization_failed';
+      const params = new URLSearchParams({
+        connected: 'false',
+        product: intent.product,
+        error,
+        error_description: messages.get(error) ??
+          (error === 'missing_authorization_code'
+            ? 'לא התקבל קוד הרשאה מרשות המסים. יש להתחיל חיבור חדש.'
+            : 'החיבור לרשות המסים לא אושר. יש לבדוק את הגדרות החיבור ולנסות מחדש.'),
+      });
+      const frontend = process.env.FRONTEND_URL || 'http://localhost:4200';
+      return response.redirect(`${frontend}/shaam/callback?${params.toString()}`);
+    }
     const token =
       intent.product === ShaamProduct.UNIFORM_FILE
         ? await this.uniformOauth.exchangeCodeForDailyToken(code)
@@ -137,6 +184,7 @@ export class ShaamSecureController {
     @Query('businessNumber') businessNumber: string,
     @Query('product') product: ShaamProduct,
   ) {
+    this.assertOwnerOnlyShaamOperation(request, 'connection_status');
     const business = await this.resolveBusiness(request, businessNumber);
     const environment = this.environmentFor(product);
     this.assertSandboxInvoiceBusinessAllowed(
@@ -155,6 +203,7 @@ export class ShaamSecureController {
     @Query('businessNumber') businessNumber: string,
     @Body() dto: ShaamDocumentAllocationDto,
   ) {
+    this.assertOwnerOnlyShaamOperation(request, 'invoice_allocation');
     const business = await this.resolveBusiness(request, businessNumber);
     const environment = this.environmentFor(ShaamProduct.INVOICE_ALLOCATION);
     this.assertSandboxInvoiceBusinessAllowed(
@@ -173,13 +222,19 @@ export class ShaamSecureController {
         HttpStatus.PRECONDITION_REQUIRED,
       );
     }
-    return this.documentAllocation.requestAndFinalize(
-      token,
-      request.user.firebaseId,
-      request.user.actorFirebaseId ?? request.user.firebaseId,
-      business.businessNumber,
-      dto.docNumber,
-      dto.docType,
+    return this.executeWithConnectionState(
+      business.id,
+      ShaamProduct.INVOICE_ALLOCATION,
+      environment,
+      () =>
+        this.documentAllocation.requestAndFinalize(
+          token,
+          request.user.firebaseId,
+          request.user.actorFirebaseId ?? request.user.firebaseId,
+          business.businessNumber,
+          dto.docNumber,
+          dto.docType,
+        ),
     );
   }
 
@@ -207,6 +262,7 @@ export class ShaamSecureController {
     @Query('businessNumber') businessNumber: string,
     @Body() dto: CreateUniformFileSubmissionDto,
   ) {
+    this.assertOwnerOnlyShaamOperation(request, 'uniform_file_submission');
     const business = await this.resolveBusiness(request, businessNumber);
     return this.uniformSubmissions.submit(
       request.user.firebaseId,
@@ -236,6 +292,7 @@ export class ShaamSecureController {
     @Query('businessNumber') businessNumber: string,
     @Param('submissionId', ParseIntPipe) submissionId: number,
   ) {
+    this.assertOwnerOnlyShaamOperation(request, 'uniform_file_poll');
     const business = await this.resolveBusiness(request, businessNumber);
     return this.uniformSubmissions.poll(submissionId, business.id);
   }
@@ -271,6 +328,77 @@ export class ShaamSecureController {
     if (!business)
       throw new BadRequestException('Business not found or not authorized');
     return business;
+  }
+
+  private async executeWithConnectionState<T>(
+    businessId: number,
+    product: ShaamProduct,
+    environment: ShaamEnvironment,
+    operation: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await operation();
+    } catch (error: unknown) {
+      if (isShaamAuthorizationRejection(error)) {
+        this.logSecurityEvent(
+          'shaam_connection_reauthorization_required',
+          'WARNING',
+          { product, environment },
+        );
+        try {
+          await this.connections.markReauthorizationRequired(
+            businessId,
+            product,
+            environment,
+          );
+        } catch (stateError: unknown) {
+          this.logger.error(
+            JSON.stringify({
+              event: 'security_event',
+              securityEvent: 'shaam_reauthorization_state_update_failed',
+              severity: 'ERROR',
+              product,
+              environment,
+              errorType:
+                stateError instanceof Error
+                  ? stateError.constructor.name
+                  : typeof stateError,
+            }),
+          );
+        }
+      }
+      throw error;
+    }
+  }
+
+  private assertOwnerOnlyShaamOperation(request: any, operation: string): void {
+    const actorFirebaseId = request.user?.actorFirebaseId;
+    const effectiveFirebaseId = request.user?.firebaseId;
+    if (
+      !actorFirebaseId ||
+      !effectiveFirebaseId ||
+      actorFirebaseId !== effectiveFirebaseId ||
+      request.isDelegatedAccess === true ||
+      request.isAdminImpersonation === true
+    ) {
+      this.logSecurityEvent('shaam_owner_only_denied', 'ERROR', { operation });
+      throw new ForbiddenException('רק בעל העסק רשאי לבצע פעולות מול שע״מ');
+    }
+  }
+
+  private logSecurityEvent(
+    securityEvent: string,
+    severity: 'WARNING' | 'ERROR',
+    details: Record<string, string>,
+  ): void {
+    const payload = JSON.stringify({
+      event: 'security_event',
+      securityEvent,
+      severity,
+      ...details,
+    });
+    if (severity === 'ERROR') this.logger.error(payload);
+    else this.logger.warn(payload);
   }
 
   private environmentFor(product: ShaamProduct): ShaamEnvironment {

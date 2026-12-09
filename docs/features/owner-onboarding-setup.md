@@ -1,0 +1,137 @@
+# Structured owner onboarding
+
+Status: implementation candidate on `codex/onboarding-setup`. Elazar explicitly approved the two schema additions on 2026-12-02; they were applied and verified on `keepintax-dev` only. No main integration, push or production action was performed.
+
+## Experience
+
+`/agent/setup` opens the global owner-only modal. The four top steps cover the business, connections, named accounts/source assignments and explicit automation consent. Registration business name/type are read-only. Existing `/agent/onboarding` conversations remain available; ordinary entry points use the new setup.
+
+Five structured business answers are mandatory: activity, workplace, vehicle/main use, materials/details, and employees. Partial answers persist through the canonical profile memory service, including version checks, history and corrections. Existing facts that cannot be projected into a choice are preserved rather than silently overwritten. There is no parallel profile store. A separate explicit preview action can invoke the shared configured model for analysis; its derived facts are not committed or used by automation.
+
+Banking and mailbox connections retain owner/business/initiating route context. Only safe local return paths are accepted. A callback message is presentation only: server state determines whether connection succeeded. Existing provider handlers remain responsible for callbacks, and bounded polling reconciles delayed data. Existing settings connections retain their original destinations. Mail initial import uses the existing bounded-date API.
+
+Accounts use the existing Bill domain and permanent Source IDs. Names are suggested from business/owner/spouse data and confirmed by the user. Purpose is explicit business/home/mixed; legacy accounts default to unknown and names never imply purpose. Creation is scoped and retry-safe, editing checks duplicates, assignment checks ownership. Unassigned sources cannot enable automation and remain visible in exit warnings. Readiness and consent are server-enforced; source/account context is rechecked before classification writes.
+
+Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs, tax planning and VAT estimates remain outside this setup.
+
+## Approved development schema
+
+[Migration](../../backend/scripts/migrations/2026-12-02_onboarding_setup.sql) adds `agent_onboarding_profiles.materials` (nullable TEXT) and `bill.usageType` (VARCHAR(16), default `unknown`). Both were absent before execution and both exact definitions were verified afterward on `keepintax-dev`. It is idempotent and is not appended to shared production cutover SQL. Production activation is outside the local approval. Do not start this candidate against an old schema.
+
+## Verification and limits
+
+The prepared DEV demo backend is now integrated into onboarding's normal connection
+buttons through an authenticated provider-page host. The synthetic API validates
+the pinned owner, fixture authority, generation and business on every action; its
+display hint is not authorization. Ordinary owners keep their normal providers.
+Both demo HTTP-stack journeys passed with real Firebase tokens, actual canonical
+profile/account/source persistence, cancel/pending/failure/retry outcomes and
+consent activation. Consent is disabled again after proof to avoid paid background
+work. Authenticated browser checks now cover exempt bank cancel/reconnect and Gmail collection/return, and licensed bank pending/verify, Outlook collection/return, source reassignment persistence and consent activation. A select event timing defect discovered by the licensed walkthrough was fixed by submitting the emitted value; a regression test uses a stale form value.
+Settings-host wiring and ordinary synthetic PDF preview remain separate gaps;
+the settings-origin server enum was tested without claiming settings browser E2E.
+
+See [task evidence](../tasks/active/onboarding-setup.md). Focused server tests and real Angular dialog rendering cover owner isolation, required/conditional answers, canonical persistence, assignments, callback-state separation, and responsive bounds. An authenticated DEV walkthrough verified the modal, conditional fields, two-business switching, incomplete-state warnings, named-account creation/editing and narrow layout. Duplicate masked sources show their explicit connection holder and source type. The empty temporary account was removed after reference checks. Fresh OAuth, actual reassignment and complete activation remain unverified with the existing-data user. The approved development migration passed initial and repeat execution. Fresh DEV demo fixtures are a separately scoped task.
+
+## Connection-only onboarding and deferred collection — 2026-12-03
+
+The connection step lists saved bank/card source identities and verified mailbox
+state, with additional-connection labels for existing mail providers. It presents
+an explicit banking notice/checkbox before opening the existing plan/card
+enrollment route; no billing prerequisite is bypassed. The Feezback dashboard
+callback detects an owner-bound safe onboarding return marker and opens setup
+without the ordinary post-consent celebration/pull dialog. Other origins retain
+their prior behavior. Provider verification/source discovery remains independent
+of transaction import so users can assign sources before collecting transactions.
+
+No manual mail import action is rendered inside the onboarding connections step.
+The final explicit automation action starts collection through the existing bank
+trigger and mailbox date-bounded import APIs. The summary discloses the server
+date range. A root collection service tracks each source independently, preserves
+progress in owner-scoped tab session storage, ignores stale bank run results,
+and shows running/success/partial/failure/unconfirmed states after the modal
+closes. Status-read failures never prove collection failure or success; polling
+is bounded and users can explicitly check again. It does not introduce a new
+server queue, provider contract or schema. Existing scheduled imports and already
+running jobs are not canceled by onboarding.
+
+The synthetic onboarding bank flow now creates/verifies source metadata without
+transaction insertion. A separately owner/fixture/generation-gated collection
+endpoint performs the existing idempotent import at the final action. Settings
+origin demo behavior retains its original import contract.
+
+An incomplete-setup reminder with a reopen action remains visible outside the
+modal on eligible owner pages; metadata/status refreshes continue after closing.
+The agent settings section always exposes the setup entry point, including after
+setup completion. Incomplete owners still receive the modal on a fresh login.
+
+## Source activity display — 2026-12-03
+
+Onboarding shows source type/number without the connection-holder name. Permanent
+source IDs still distinguish identical masked numbers internally. Connections
+show all saved sources with active/inactive labels; assignment and unassigned
+readiness include only active sources. The shared predicate requires the stored
+owner banking flag and a matching owned source permission/resource pointer.
+A failed transaction pull alone does not make a source inactive. This is saved
+connection state, not a new live provider probe or entitlement bypass. Existing
+historical sources and mappings are preserved.
+
+## Optional business narrative and VAT cadence — 2026-12-03
+
+At the end of the business questions, owners can add up to 2000 characters of
+free business context or dictate through the existing AgentVoice/Soniox path.
+Dictation reads the existing authenticated agent session and obtains the normal
+short-lived dictation key; no new provider/scopes or permanent key in the browser.
+The transcript is appended to the editable draft, never automatically submitted.
+Microphone activity is canceled on owner change, dismissal and component teardown;
+recording must end/cancel before saving or moving between businesses/steps.
+Narrative is optional and uses a dated, replaceable field-null business fact in
+the existing canonical onboarding memory, with a distinct setup-narrative prefix.
+Read/correct/clear preserve history and unrelated narrative. Older clients omitting
+the field preserve it. No new profile column or alternate storage was introduced.
+
+Non-exempt businesses must provide monthly/bimonthly VAT reporting
+cadence, prefilled from their registered Business.vatReportingType. EXEMPT and
+EXEMPT_PARTNERSHIP hide it and server submissions are refused. Saving uses the
+existing owner-scoped BusinessService update path, preserving its open-period
+rebucketing and validation. The narrative remains optional. VAT cadence is an additional mandatory readiness
+condition for non-exempt businesses; the five existing questions remain required. No database schema change is required.
+
+## Required reporting cadence — 2026-12-03
+
+Per Elazar's explicit follow-up, missing/NOT_REQUIRED VAT cadence blocks readiness
+for non-exempt businesses. Setup missing fields and automation status share the
+same check against the existing Business registration. Enabling owner-wide consent
+rejects a missing cadence in any owned non-exempt business even if another is ready.
+The classification profile also reads the registration through its manager, locks
+it during final revalidation, and includes business type/cadence in its fingerprint.
+Exempt businesses and exempt partnerships do not require it. Partial setup can
+still be saved; free narrative and voice remain optional. No schema change.
+
+## Custom answers for fixed business questions — 2026-12-05
+
+Workplace, vehicle availability, primary vehicle use, materials purchasing and employees each offer an Other choice, opening a shared app-input-text control. Activity, material details and the optional narrative already accept free text. Registration identity and mandatory monthly/bimonthly reporting cadence retain their existing contracts.
+
+Selected Other answers require nonblank details before understanding preview or automatic-classification readiness; partial profile saves remain allowed. Detail inputs are validated as strings up to 1500 characters server-side. Inactive detail drafts are ignored when a preset is selected; vehicle-use detail is inactive unless a vehicle is explicitly selected Yes.
+
+The existing canonical text fields store the exact trimmed custom text with an Other prefix. Projection restores both choice and text for edits; corrections/history use the existing memory/version path. Preview sources use the same canonical projection so a workplace description such as home/client sites is not coerced to the preset office choice. No schema, model prompt, classification policy, account assignment or provider-connection changes.
+
+## AI-only onboarding host — 2026-12-05
+
+The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.
+
+## Dismissible incomplete-setup reminder — 2026-12-05
+
+The small completion reminder has an accessible shared icon-only X button. Dismissal is owner-scoped in sessionStorage for the current browser tab, with in-memory fallback if storage is unavailable. It survives normal navigation/status refresh/reload in that tab and does not carry to another owner. It does not complete onboarding, alter readiness/consent, hide collection progress or remove manual setup access. Closing the main dialog and initial-login prompting retain their existing behavior.
+
+
+## Confirmed understanding to persisted classification — 2026-12-08
+The four steps are now: business introduction, banking/accounts/payment assignments, mailboxes, and recognized expense results. Development navigation remains unrestricted as explicitly requested; incomplete navigation does not satisfy write/consent/readiness gates.
+Continue on a complete introduction saves its fixed/free-form answers, runs understanding and opens a review dialog. Ready output offers explicit confirmation and correction; clarification output offers its question and editable reply. Correction always re-runs analysis, never mutates model output locally. Confirmation verifies the signed owner/business/profile version, ready/no-dispute output and stores approved summary+supported facts through the existing proposal/fact commit. Accepted summaries cannot be forged by the client; source replies retained in signed continuation. Form changes invalidate approval. Explicit new approval requeues only older unresolved items without slim classifications. Existing schemas suffice; continuation remains short-lived/process-bound and requires re-analysis after expiry/restart.
+Bank step includes actual connected source activity, default business/home management accounts named after the user, create/edit account and active-source assignment. Defaults are idempotent/owner-serialized, existing accounts preserved. The bank notice covers standing automatic classification. Authorize can precede connection, but actual work waits for verified banking/source, AI/banking modules, required answers/reporting and approval. Verified return plus assignment starts bank-only collection; mail connects on a separate step and returns there. Mail import starts at finish, queued behind an already-active bank collector without re-pulling a successful bank job. Explicit stop/close does not cancel committed import/worker work.
+The durable existing automation worker now uses shared purpose/map/catalog batches for approved profiles, and persists per-transaction category/subcategory through the protected existing write pipeline. Decisions are ONE_TIME/SYSTEM with real catalog accounting law, not new merchant rules or expense/journal approvals. Existing rules are respected. Each job is bounded; later ticks reach remaining imported work rather than stopping at the first300. The results step shows only current recognized PNL business rows classified by SYSTEM, with no private/uncertain rows. Clarifications remain in My Agent settings. No estimated VAT amount is invented without supporting document evidence. No schema/env migration, production deployment or main integration included.
+Live DEV acceptance and exact limits/evidence are in docs/tasks/active/onboarding-persisted-flow.md.
+
+Live progress follow-up: spinner follows bank collection and pending eligible classification, stopping on completed/clarification/failed outcomes rather than treating waiting questions as active. All popup entries/actions poll results; current-owner table caches are invalidated and mounted dashboard/cashflow pages refresh when results change. No manual results button or top-right collection popup. Accepted unchanged profiles bypass new inference; corrections can be canceled locally. Default account behavior stays unchanged; redundant name chips removed. DEV exact-two-demo-only reset has inline confirmation, worker lock, protected-row refusal and atomic owner-scoped clearing with automation disabled until explicitly restarted.
+
+Required supplemental questions (2026-12-08): paid business premises, business travel abroad, freelancers/subcontractors, imports and expenses deducted directly from receipts. Yes/no/other supported; nonblank detail for other. Store each in existing business facts with stable question-key prefix and validated choice/detail JSON, preserving source history and old-client omissions; no new schema. Full question text plus answer enters understanding. Changes invalidate previous approved profile through the existing fact-change path. API readiness and worker readiness enforce the same five answers, including legacy profiles. Home/workplace and paid premises remain separate facts.

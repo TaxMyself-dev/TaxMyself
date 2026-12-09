@@ -26,8 +26,18 @@ UI states, not retry prompts.
   recalculate the payment total before the restored document can be issued.
 - An allocation request is never sent for a mutable draft. The page first
   creates a `PENDING_ALLOCATION` document and receives its reserved final
-  number; it then sends only that persisted identity to the backend. The
-  backend saves the allocation before completing PDF/journal issuance.
+  number and journal entry; it then sends only that persisted identity to the
+  backend. The backend saves the allocation before completing PDF issuance.
+  Choosing "הפק מספר הקצאה מאוחר יותר" records that pending document and
+journal now, without generating a PDF. White actions in the allocation decision
+dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
+  Choosing "הפק מספר הקצאה באופן ידני" persists the same pending document,
+  then navigates to the incomes page with `autoOpenAllocationFor` so the existing
+  populated manual dialog opens immediately.
+  Automatic allocation immediately shows a continuous loading dialog. Its
+  first phase says the Tax Authority connection is being checked; after a usable
+  connection is confirmed it switches to allocation issuance and remains open
+  while the pending document is saved and the SHAAM request completes.
 - Select document type and issuing business; auto-fill/select recipient client (create/update/delete clients).
 - Build line items with VAT/discount calculation, running totals.
 - Configure payment details per method (bank transfer, credit card, check, cash, app). The desktop selector uses the current PrimeNG `Tabs` API; do not reintroduce deprecated `TabMenu`, whose PrimeNG 19 dynamic styles conflict with `Tabs`/legacy `TabView` based on load order.
@@ -37,6 +47,9 @@ UI states, not retry prompts.
   Preview rendering is platform-split: desktop browsers open a normal browser tab
   (`FilesService.previewFile3`), while mobile viewports and installed PWAs render
   the same Blob in-app via `components/pdf-preview-dialog` (pdf.js → canvas),
+  with explicit `dir="ltr"` on each PDF canvas while the surrounding dialog stays
+  RTL. Inherited RTL canvas direction corrupts glyph placement, including Hebrew,
+  Latin, dates and amounts; PDF coordinates already define the text positions.
   because Chrome on Android never displays an embedded PDF inline.
   Desktop preview does not request a fixed-size popup. It uses the available
   browser window area; browser full-screen/F11 remains user-controlled.
@@ -75,7 +88,7 @@ Frontend pages: my-account (entry point via "create document" dashboard card)
 Frontend components: add-client (`AddClientComponent` — opened via PrimeNG `DialogService` for "add new client", in both create and edit mode), input-autoComplete (`app-input-autocomplete` — the recipient picker that selects an existing client)
 
 ## Profile avatar
-- The document-page header uses the application profile image with a fallback through `AccountImageComponent`. This image is separate from the issuing business logo used in PDF generation; document and payment editing flows are unchanged.
+- The document-page header uses the currently selected business logo through `AccountImageComponent` with its business ID. Without a valid selection it falls back to the effective user’s primary business number, then PRIMARY proprietor/first available business. A selected business without a logo shows the existing placeholder, never another business or the user profile image. The component reloads/cancels on business/context changes; issuance and payment flows are unchanged.
 
 ## Discount calculation
 
@@ -86,3 +99,80 @@ discount / 18% therefore produces a net discount of 100 and matching line and
 document totals of 1062. EXCLUDE/WITHOUT continue to use the entered discount
 unchanged. `doc-create-discount-audit.spec.ts` covers all three paths;
 `tsconfig.doc-discount.spec.json` isolates its ChromeHeadless tests.
+
+## Bank transfer instructions
+
+Only transaction invoices and tax invoices allow optional `transferDetails`
+(bank, branch, accountNumber, beneficiary). This is a nullable document snapshot,
+separate from received payments; it never affects accounting or payment totals.
+The four fields are always visible on supported document forms. They must be all
+blank or all complete; blank forms send null and omit the PDF section. Text
+preserves leading zeros. Drafts
+and pending-allocation finalization retain the snapshot. Business/type changes reload business defaults; reset clears the form.
+Draft restoration retains its own snapshot. See `docs/features/business-bank-defaults.md`
+from repository root for the explicit pre-issuance save decision and schema rollout. PDF output escapes values and isolates account
+and branch identifiers LTR. Apply the additive nullable JSON column SQL before
+boot/deployment; see `docs/features/document-bank-details.md` from repository root.
+
+
+## Partial workspace and explicit drafts
+
+The tab-local DocumentWorkspaceStore preserves business/type selection, partial
+forms, uncommitted item/payment inputs, expanded fields and editing positions.
+Snapshots are keyed by authenticated actor and effective owner, and logout clears
+the namespace. Restore uses currently available businesses and fresh server indexes;
+it does not trust saved official numbering/allocation. Explicit Save as Draft clears
+the whole page only on successful server confirmation. The standalone Clear action
+was removed on 2026-11-26; automatic document reset remains. A committed pending
+allocation also clears the mutable workspace to prevent a second issuance.
+
+Durable drafts use /documents/drafts with id/version. Opening replaces work only
+after explicit confirmation. Conflict responses preserve the local work and expose
+Save as Separate Draft. The agent adapter uses the
+shared backend contract in docs/features/document-drafts.md from repository root.
+
+Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
+--ts-config=tsconfig.document-workspace.spec.json
+--include=src/app/pages/doc-create/document-workspace.spec.ts
+--include=src/app/pages/doc-create/doc-create-request.spec.ts --progress=false.
+
+## Business-owned transfer defaults (2026-11-25)
+Supported new document forms fill the selected business's saved transferDetails;
+draft snapshots take precedence. Before issuance, new/changed/cleared defaults
+require an explicit permanent vs document-only vs return-to-edit choice.
+Preview does not save defaults. Existing issued snapshots are unchanged.
+See docs/features/business-bank-defaults.md from repository root.
+
+Bank transfer fields use app-input-select with the existing document bank list.
+Store bank names in transfer snapshots; retain legacy saved values as a visible
+choice until explicitly replaced. Local preview requires the configured PDF
+renderer (currently loopback 8082) as well as backend/frontend. See
+docs/features/business-bank-defaults.md from repository root for repair evidence.
+
+Desktop Saved Drafts lives in the upper-left header and appears only for confirmed
+saved drafts in any available business. The availability scan is identity-scoped,
+bounded to four concurrent existing business-list requests and refreshed on scope
+changes and draft mutations. Keep it independent of the selected editor business.
+Mobile retains the shared draft menu with no Clear action.
+
+## Advisory PDF entry preload
+
+`setSelectedBusiness` starts the selected issuer preload once per business
+selection/page entry, including draft/opposite context restoration. It sends
+only issuer number, does not join documentRequestBusy, and silently tolerates
+failure. Subscription cancels on business change/destruction; backend current
+ownership remains authoritative. See docs/features/pdf-entry-logo-2026-11-26.md.
+
+## Document action placement (2026-11-29)
+
+Desktop create/preview/Save as Draft and conflict-only separate-save share the
+bottom action group. The desktop page uses a full-height flex column to keep
+actions at the bottom even before document fields appear, while long forms push
+them below the content. Do not add a desktop fixed banner, shadow or border.
+Only Saved Drafts remains in the top-left header, conditional on hasSavedDrafts().
+Save remains visible without existing drafts; preserve its disabled predicates.
+Mobile (<=768px) retains its fixed 50px action row plus safe-area inset/menu.
+Use the application's shared app-p-button for desktop draft actions.
+
+## Chat draft entry
+Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup is owner-wide, independently of issuing business. See docs/features/agent-document-drafts.md.

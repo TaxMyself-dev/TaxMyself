@@ -1,7 +1,8 @@
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
+import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { CommonModule } from '@angular/common';
-import { Component, computed, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
+import { Component, computed, effect, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -10,7 +11,8 @@ import { AvatarModule } from 'primeng/avatar';
 import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
-import { catchError, EMPTY, finalize, map, Observable, of, Subject, take, takeUntil, takeWhile } from 'rxjs';
+import { isEqual } from 'lodash';
+import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -32,23 +34,26 @@ import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enum
 import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
+import { ownerSetupReturn } from '../../services/owner-setup-return';
+import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
 import { FeezbackService } from 'src/app/services/feezback.service';
-import { SourceResult, SyncStatusService } from 'src/app/services/sync-status.service';
+import { SourceResult, SyncStatusService, isPreviousPullResult } from 'src/app/services/sync-status.service';
 import { MessageService } from 'primeng/api';
 import { BillingStateService } from 'src/app/services/billing-state.service';
 import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature } from 'src/app/shared/access-control';
 import { AdminPanelService } from 'src/app/services/admin-panel.service';
+import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
 
 @Component({
   selector: 'app-my-account',
   templateUrl: './my-account.page.html',
   styleUrls: ['./my-account.page.scss'],
   standalone: true,
-  imports: [AccountImageComponent,
+  imports: [AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
     CommonModule,
     FormsModule,
     IonicModule,
@@ -68,6 +73,35 @@ import { AdminPanelService } from 'src/app/services/admin-panel.service';
   providers: [DialogService]
 })
 export class MyAccountPage implements OnInit {
+  // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
+  readonly directNoticeActive = signal(true);
+  readonly agentConsentReturn=signal(false);
+  readonly directNoticeRefresh = signal(0);
+  readonly bankingError = signal<BankingSupportError | null>(null);
+  private readonly fullSyncRetryStarting=signal(false);
+  readonly bankingFullSyncRetry={
+    enabled:()=>this.hasOpenBanking()===true && !this.isDelegatedClientView(),
+    busy:()=>this.fullSyncRetryStarting() || this.syncProcessStatus()==='running',
+    run:()=>this.retryBankingSync(),
+  };
+
+  retryBankingSync():void {
+    if(!this.bankingFullSyncRetry.enabled() || this.bankingFullSyncRetry.busy())return;
+    this.fullSyncRetryStarting.set(true);
+    this.syncProcessStatus.set('running');
+    this.restartPolling$.next();
+    this.syncStatusService.triggerFreshFullSync(()=>this.bankingFullSyncRetry.enabled()).pipe(
+      take(1),takeUntilDestroyed(this.destroyRef),
+      finalize(()=>{this.fullSyncRetryStarting.set(false);if(!this.bankingFullSyncRetry.enabled())this.syncProcessStatus.set(null);}),
+    ).subscribe({
+      next:({previousRunId})=>{if(this.bankingFullSyncRetry.enabled())this.startSyncStatusPolling(true,0,previousRunId);},
+      error:error=>{
+        if(!this.bankingFullSyncRetry.enabled())return;
+        this.syncProcessStatus.set('failed');
+        this.bankingError.set(bankingRequestError(error,'OB-03'));
+      },
+    });
+  }
 
   transactionService = inject(TransactionsService);
   genericService = inject(GenericService);
@@ -133,6 +167,10 @@ export class MyAccountPage implements OnInit {
   userData: IUserData;
   readonly isResettingDemoData = signal(false);
   transToClassify: Observable<ITransactionData[]>;
+  private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
+  private transactionRead?: Subscription;
+  private lastTransactionRows?: IRowDataTable[];
+  readonly transactionSnapshotReady = signal(false);
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
@@ -503,6 +541,13 @@ export class MyAccountPage implements OnInit {
     private router: Router,
   ) {
     this.observeOwnerProfile();
+    this.observeClassificationChanges();
+  }
+
+  private observeClassificationChanges(): void {
+    this.transactionService.classificationsChanged$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(owner => {
+      if (!this.isDelegatedClientView() && !this.authService.isViewingAsClient() && this.authService.getCurrentAuthUser()?.uid === owner) this.getTransToClassify();
+    });
   }
 
   private observeOwnerProfile(): void {
@@ -511,15 +556,35 @@ export class MyAccountPage implements OnInit {
         this.authService.getCurrentAuthUser()?.uid === profile.firebaseId) {
         this.userData = profile;
         this.hasOpenBanking.set(!!profile.hasOpenBanking);
+        if (this.transToClassify) this.getTransToClassify();
       }
     });
   }
 
   ionViewWillEnter(): void {
+    this.directNoticeActive.set(true);
+    this.directNoticeRefresh.update(value => value + 1);
     // Ionic may retain this page while Settings updates the owner's profile.
     const profile = this.authService.getUserDataFromLocalStorage();
     if (profile) { this.userData = profile; this.hasOpenBanking.set(!!profile.hasOpenBanking); }
+    if (this.transToClassify) this.getTransToClassify();
   }
+
+  ionViewWillLeave(): void {
+    this.directNoticeActive.set(false);
+  }
+
+  private readonly bankingTracePage = Math.random().toString(36).slice(2, 12);
+
+  private traceBanking(event: string, details: Record<string, unknown> = {}): void {
+    console.info('[BankingFlow] ' + JSON.stringify({ at: new Date().toISOString(),
+      pageTrace: this.bankingTracePage, event, dialogStatus: this.feezbackDialogStatus(),
+      dialogVisible: this.feezbackDialogVisible(), ...details }));
+  }
+
+  private readonly bankingDialogTrace = effect(() => {
+    this.traceBanking('dialog_state', { syncStatus: this.syncProcessStatus() });
+  });
 
   ngOnInit() {
     console.log("MyAccountPage initialized");
@@ -541,13 +606,8 @@ export class MyAccountPage implements OnInit {
     this.accountsList = this.transactionService.accountsList;
 
     if (this.hasOpenBanking()) {
-      // Show the loader synchronously, before the first poll response comes
-      // back — otherwise the table renders its default "no data" empty state
-      // for the brief gap between mount and that first network round-trip,
-      // which is exactly the flash the user is not supposed to see. Whichever
-      // branch below runs will correct this shortly (to null/failed) once we
-      // actually know the sync state.
-      this.syncProcessStatus.set('running');
+      // Read cached rows while polling determines whether a job is running.
+      this.syncProcessStatus.set(null);
 
       if (this.consumeDemoBankLoaderFlag()) {
         // Demo entrance: hold the "נתונים נמשכים מהבנק" loader for 5s
@@ -555,12 +615,8 @@ export class MyAccountPage implements OnInit {
         // instantly flip to 'completed' for seeded demo data).
         setTimeout(() => this.startSyncStatusPolling(), 5000);
       } else {
-        // requireRunningFirst=true only right after a fresh login: the
-        // backend's post-login sync starts a moment after /auth/signin
-        // resolves (it runs a Drive provisioning check first), so polling
-        // immediately can otherwise see "nothing running yet" and treat it
-        // as already-completed with zero data. Ordinary page loads/navigation
-        // (flag absent) keep acting on whatever the current state already is.
+        // A fresh login gets a bounded scheduling grace period. Ordinary
+        // navigation immediately uses the persisted job state.
         this.startSyncStatusPolling(this.consumeFreshLoginFlag());
       }
     }
@@ -600,10 +656,17 @@ export class MyAccountPage implements OnInit {
     const simulate = this.route.snapshot.queryParamMap.get('simulate') === 'true';
     const scenario = this.route.snapshot.queryParamMap.get('scenario') ?? 'success';
     if (status !== 'success' && status !== 'failure') return;
+    // Onboarding only discovers metadata now; its final step owns transaction import.
+    if (ownerSetupReturn(this.authService?.getCurrentAuthUser?.()?.uid)) {
+      this.openBankingNavigation.clear();
+      void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
+      return;
+    }
     if (status === 'failure') {
       void this.openBankingNavigation.returnToOrigin();
       return;
     }
+    this.traceBanking('consent_browser_return', { status, simulate });
     this.openBankingNavigation.clear();
     this.pendingPostConsentScenario = scenario;
 
@@ -829,16 +892,27 @@ export class MyAccountPage implements OnInit {
 
     const tick = (): void => {
       attempt++;
+      const requestStartedAt = Date.now();
+      this.traceBanking('readiness_request', {attempt});
       this.syncStatusService.triggerPostConsentSync()
         .pipe(take(1), takeUntil(this.stopWebhookPoll$), takeUntilDestroyed(this.destroyRef))
         .subscribe({
           next: (res) => {
+            this.traceBanking('readiness_response', {attempt, status:res.status, durationMs:Date.now()-requestStartedAt, supportCode:res.supportError?.code, errorId:res.supportError?.errorId});
             if (this.feezbackDialogStatus() !== 'awaiting-webhook') return; // dialog moved on
+            if (res.status === 'failed') {
+              this.bankingError.set(res.supportError ?? null);
+              this.feezbackDialogStatus.set('failure');
+              this.feezbackDialogTitle.set('לא הצלחנו להשלים את בדיקת החיבור. פרטי השגיאה מופיעים במסך.');
+              return;
+            }
             if (res.status === 'completed') {
               this.authService.restoreUserData().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: user => {
+                  this.traceBanking('readiness_profile', {hasOpenBanking:!!user?.hasOpenBanking});
                   this.hasOpenBanking.set(!!user?.hasOpenBanking);
                   this.feezbackDialogStatus.set(user?.hasOpenBanking ? 'prompt' : 'failure');
+                  if(user?.hasOpenBanking && !this.isDelegatedClientView())this.agentConsentReturn.set(true);
                   if (!user?.hasOpenBanking) this.feezbackDialogTitle.set('לא נמצא חיבור פעיל לבנקאות הפתוחה.');
                 },
                 error: () => {
@@ -849,6 +923,7 @@ export class MyAccountPage implements OnInit {
               return;
             }
             if (attempt >= MAX_ATTEMPTS) {
+              this.traceBanking('readiness_exhausted', {attempt, lastStatus:res.status});
               this.feezbackDialogStatus.set('failure');
               this.feezbackDialogIcon.set('error');
               this.feezbackDialogTitle.set('משיכת הנתונים מתעכבת. נסה לרענן בעוד מספר דקות.');
@@ -856,7 +931,8 @@ export class MyAccountPage implements OnInit {
             }
             setTimeout(tick, INTERVAL_MS);
           },
-          error: () => {
+          error: (err) => {
+            this.traceBanking('readiness_http_error', {attempt, httpStatus:err?.status, durationMs:Date.now()-requestStartedAt, exhausted:attempt>=MAX_ATTEMPTS});
             // Transient — keep polling within the attempt budget.
             if (attempt >= MAX_ATTEMPTS || this.feezbackDialogStatus() !== 'awaiting-webhook') {
               return;
@@ -875,6 +951,9 @@ export class MyAccountPage implements OnInit {
    * fires POST /transactions/trigger-sync, then polls /sync-status until terminal.
    */
   onPullTransactionsClick(): void {
+    this.traceBanking('pull_clicked');
+    this.restartPolling$.next();
+    this.syncSourceResults.set([]);
     this.feezbackDialogStatus.set('loading');
     this.feezbackDialogTitle.set('שמחים שהצטרפת לבנקאות הפתוחה!');
     this.feezbackDialogIcon.set(null);
@@ -896,15 +975,21 @@ export class MyAccountPage implements OnInit {
       return;
     }
 
-    this.syncStatusService.triggerSync()
+    this.syncStatusService.getSyncResponse().pipe(
+      switchMap(before=>before ? this.syncStatusService.triggerSync().pipe(map(result=>({
+        ...result, previousRunId:result.status==='started' ? before.fullSync.runId ?? null : undefined,
+      }))) : throwError(()=>new Error('Cannot establish pull baseline'))),
+    )
       .pipe(take(1))
       .subscribe({
-        next: () => {
+        next: result => {
+          this.traceBanking('pull_trigger_response', {status:result.status, previousRunId:result.previousRunId});
           // 'started' or 'running' — either way poll /sync-status until terminal.
-          this.startSyncStatusPolling(true);
+          this.startSyncStatusPolling(true,0,result.previousRunId);
         },
         error: (err) => {
           console.error('[MyAccount] post-consent triggerSync failed:', err);
+          this.bankingError.set(bankingRequestError(err,'OB-03'));
           // Cancel any background polling so it can't race and override 'failure'.
           this.restartPolling$.next();
           const code = err?.error?.code;
@@ -920,6 +1005,7 @@ export class MyAccountPage implements OnInit {
   }
 
   closeFeezbackDialog(): void {
+    this.traceBanking('dialog_close_requested');
     if (this.feezbackDialogStatus() === 'loading') return;
     this.stopWebhookPoll$.next(); // stop the awaiting-webhook poll if active
     this.feezbackDialogVisible.set(false);
@@ -937,6 +1023,14 @@ export class MyAccountPage implements OnInit {
    *   - no sources       → generic success ("הפעולה הסתיימה בהצלחה")
    */
   private applyTerminalDialogState(): void {
+    // A persistence failure can exist even when provider source reads succeeded.
+    const issue = this.bankingError();
+    if (issue) {
+      this.feezbackDialogStatus.set('failure');
+      this.feezbackDialogTitle.set(issue.message);
+      this.feezbackDialogIcon.set(issue.partial === false ? 'error' : 'warning');
+      return;
+    }
     const rows = this.syncSourceResults();
     if (rows.length === 0) {
       this.feezbackDialogStatus.set('success');
@@ -1009,12 +1103,15 @@ export class MyAccountPage implements OnInit {
    *   on stale terminal state left over from a previous sync.
    *   When false (page load / navigation back), act on whatever the current state is.
    */
-  private startSyncStatusPolling(requireRunningFirst = false, timeoutRetryCount = 0): void {
+  private startSyncStatusPolling(requireRunningFirst = false, timeoutRetryCount = 0, previousRunId?: string | null): void {
+    this.traceBanking('sync_poll_started', {requireRunningFirst, timeoutRetryCount, previousRunId});
     // Cancels any previous polling session before starting a new one.
     this.restartPolling$.next();
 
     let hasFetched = false;
     let seenRunning = false;
+    const waitForStartUntil = Date.now() + 10_000;
+    if (!this.transToClassify) this.getTransToClassify();
 
     // A terminal state whose finishedAt is within 15 min is considered "this session".
     // This handles the case where the webhook sync completes before the user returns
@@ -1031,7 +1128,8 @@ export class MyAccountPage implements OnInit {
           ({ stageState }) =>
             !stageState ||
             stageState.processStatus === 'running' ||
-            (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt)),
+            (requireRunningFirst && isPreviousPullResult(stageState,previousRunId)) ||
+            (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil),
           /* inclusive */ true,
         ),
         catchError(err => {
@@ -1044,7 +1142,7 @@ export class MyAccountPage implements OnInit {
           if (timeoutRetryCount === 0) {
             console.warn('[MyAccount] Sync status poll timed out — retrying once before giving up', err);
             this.syncProcessStatus.set('running');
-            setTimeout(() => this.startSyncStatusPolling(requireRunningFirst, timeoutRetryCount + 1), 3000);
+            setTimeout(() => this.startSyncStatusPolling(requireRunningFirst, timeoutRetryCount + 1, previousRunId), 3000);
           } else {
             console.warn('[MyAccount] Sync status poll timed out again — giving up without clearing data', err);
             this.messageService.add({
@@ -1064,6 +1162,16 @@ export class MyAccountPage implements OnInit {
         }),
       )
       .subscribe(({ stageState, sourceResults }) => {
+        this.traceBanking('sync_poll_response', {runId:stageState?.runId, status:stageState?.processStatus,
+          resultStatus:stageState?.resultStatus, finishedAt:stageState?.finishedAt, rowsWritten:stageState?.rowsWritten,
+          supportCode:stageState?.supportError?.code, errorId:stageState?.supportError?.errorId, sourceCount:sourceResults.length,
+          requireRunningFirst, seenRunning, previousRunId,
+          ignoredPreviousRun:requireRunningFirst && isPreviousPullResult(stageState,previousRunId),
+          terminalDialogEligible:this.feezbackDialogStatus()==='loading'||this.feezbackDialogStatus()==='failure'});
+        if (requireRunningFirst && isPreviousPullResult(stageState,previousRunId)) {
+          this.syncSourceResults.set([]);
+          return;
+        }
         this.syncSourceResults.set(sourceResults);
         if (!stageState) {
           // null = transient HTTP error during polling — keep current state, don't fail
@@ -1071,6 +1179,7 @@ export class MyAccountPage implements OnInit {
         }
 
         const status = stageState.processStatus;
+        this.bankingError.set(stageState.supportError ?? null);
         console.log(`[MyAccount] poll status=${status} skipReason=${stageState.skipReason} hasFetched=${hasFetched}`);
 
         if (status === 'running') {
@@ -1080,7 +1189,7 @@ export class MyAccountPage implements OnInit {
           this.syncSourceResults.set([]);
           this.syncRanThisSession.set(true);
         } else if (status === 'completed') {
-          if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt)) return; // stale — keep polling
+          if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil) return;
           this.syncProcessStatus.set(null);
           if (this.feezbackDialogVisible() &&
               (this.feezbackDialogStatus() === 'loading' || this.feezbackDialogStatus() === 'failure')) {
@@ -1100,9 +1209,9 @@ export class MyAccountPage implements OnInit {
             });
           }
         } else if (status === 'failed') {
-          if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt)) return; // stale — keep polling
+          if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil) return;
           this.syncProcessStatus.set('failed');
-          this.transToClassify = of([]);
+          // Retain the last readable data while the failed refresh is reported separately.
           if (this.feezbackDialogVisible() && this.feezbackDialogStatus() === 'loading') {
             this.applyTerminalDialogState();
             // Restart polling (without requireRunningFirst) to catch the subsequent login sync
@@ -1139,7 +1248,7 @@ export class MyAccountPage implements OnInit {
         error: (err) => {
           console.error('[MyAccount] triggerSync failed during retry:', err);
           this.syncProcessStatus.set('failed');
-          this.transToClassify = of([]);
+          // A failed refresh must not erase the last readable rows.
         },
       });
   }
@@ -1258,10 +1367,29 @@ export class MyAccountPage implements OnInit {
 
   getTransToClassify(): void {
     console.log("Fetching transactions to classify...");
+    if (!this.transToClassify) this.transToClassify = this.transactionRows.asObservable();
+    this.transactionRead?.unsubscribe();
+    if (this.hasOpenBanking() === false) {
+      this.lastTransactionRows = undefined;
+      this.transactionSnapshotReady.set(false);
+      this.transactionRows.next([]);
+      this.isLoadingDataTable.set(false);
+      return;
+    }
     this.isLoadingDataTable.set(true);
-    this.transToClassify = this.transactionService
+    this.transactionRead = this.transactionService
       .getTransToClassify()
       .pipe(
+        takeUntilDestroyed(this.destroyRef),
+        tap(() => {
+          this.isLoadingDataTable.set(false);
+          this.transactionSnapshotReady.set(true);
+        }),
+        filter(rows => {
+          if (isEqual(this.lastTransactionRows, rows)) return false;
+          this.lastTransactionRows = rows;
+          return true;
+        }),
         catchError(err => {
           console.error('Error in getTransToClassify:', err);
           return EMPTY;
@@ -1286,7 +1414,7 @@ export class MyAccountPage implements OnInit {
               };
             }) as unknown as ITransactionData[]
         )
-      );
+      ).subscribe(rows => this.transactionRows.next(rows));
   }
 
   private getCurrencySymbol(currency: string | null | undefined): string {

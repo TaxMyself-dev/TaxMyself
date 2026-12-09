@@ -1,14 +1,18 @@
 import { CommonModule } from '@angular/common';
+import { FormControl, FormGroup } from '@angular/forms';
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { MessageService } from 'primeng/api';
 import { catchError, EMPTY, finalize } from 'rxjs';
 import { ButtonComponent } from 'src/app/components/button/button.component';
+import { InputSelectComponent } from 'src/app/components/input-select/input-select.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
 import { AuthService } from 'src/app/services/auth.service';
 import { ClientPanelService } from 'src/app/services/clients-panel.service';
 import {
   AdminPanelService,
+  BillingQaScenarioState,
+  DemoBillingQaScenarioResult,
   DemoProfileListItem,
   DemoResetResult,
   DemoScenarioResult,
@@ -21,7 +25,7 @@ import {
   templateUrl: './demo-data.component.html',
   styleUrls: ['./demo-data.component.scss'],
   standalone: true,
-  imports: [CommonModule, ButtonComponent],
+  imports: [CommonModule, ButtonComponent, InputSelectComponent],
 })
 export class DemoDataComponent implements OnInit {
   private readonly adminPanelService = inject(AdminPanelService);
@@ -37,6 +41,23 @@ export class DemoDataComponent implements OnInit {
   readonly loading = signal<boolean>(false);
   /** id of the profile currently mid-request, if any. */
   readonly busyProfileId = signal<string | null>(null);
+  readonly checkoutForm = new FormGroup({
+    catalog: new FormControl<'PUBLIC' | 'REFERRAL'>('PUBLIC', { nonNullable: true }),
+    outcome: new FormControl<'SUCCESS' | 'DECLINE' | 'ABANDON'>('SUCCESS', { nonNullable: true }),
+  });
+  readonly catalogOptions = [{ value: 'PUBLIC', name: 'לקוח רגיל' }, { value: 'REFERRAL', name: 'לקוח רו״ח' }];
+  readonly outcomeOptions = [
+    { value: 'SUCCESS', name: 'תשלום מוצלח' },
+    { value: 'DECLINE', name: 'תשלום שנדחה' },
+    { value: 'ABANDON', name: 'נטישת תשלום' },
+  ];
+  readonly preparedCheckout = signal<DemoBillingQaScenarioResult | null>(null);
+
+  prepareCheckout(profile: DemoProfileListItem): void {
+    if (profile.cardcomQaUnavailableReason !== null) return;
+    const { catalog, outcome } = this.checkoutForm.getRawValue();
+    this.onApplyBillingScenario(profile, `${catalog}_TRIAL_${outcome}`);
+  }
 
   ngOnInit(): void {
     this.refresh();
@@ -135,7 +156,7 @@ export class DemoDataComponent implements OnInit {
     if (this.busyProfileId()) return;
     const ok = window.confirm(
       `להפעיל את תיקון כרטיס הדיירקט עבור "${profile.label}"?\n` +
-        'הכרטיס יסומן כדיירקט (skipped_direct), ומטמון התנועות ייבנה מחדש מפיד הבנק בלבד — ' +
+        'פירוט העסקאות יופיע בכרטיס הדיירקט וחיובי הבנק המקבילים יסווגו ויוחרגו מהתזרים — ' +
         'הכפילויות ייעלמו.\n' +
         'סיווגים קיימים של המשתמש יימחקו.',
     );
@@ -164,6 +185,64 @@ export class DemoDataComponent implements OnInit {
         `${result.bankRows} תנועות בנק, ${result.cardRows} תנועות כרטיס` +
         (isLegacy ? '' : ' (הכפילויות הוסרו)') +
         (result.seededUser ? ' • המשתמש נוצר כעת' : ''),
+      life: 8000,
+      key: 'br',
+    });
+  }
+
+  onApplyBillingScenario(
+    profile: DemoProfileListItem,
+    state: BillingQaScenarioState,
+  ): void {
+    if (this.busyProfileId()) return;
+    const labels: Record<BillingQaScenarioState, string> = {
+      RESET_TRIAL: 'ניסיון פעיל ל־14 יום',
+      PUBLIC_TRIAL_SUCCESS: 'ניסיון ציבורי לתשלום מוצלח',
+      PUBLIC_TRIAL_DECLINE: 'ניסיון ציבורי לתשלום שנדחה',
+      PUBLIC_TRIAL_ABANDON: 'ניסיון ציבורי לנטישת תשלום',
+      REFERRAL_TRIAL_SUCCESS: 'ניסיון רו״ח לתשלום מוצלח',
+      REFERRAL_TRIAL_DECLINE: 'ניסיון רו״ח לתשלום שנדחה',
+      REFERRAL_TRIAL_ABANDON: 'ניסיון רו״ח לנטישת תשלום',
+      ACTIVE_OVERDUE: 'פעיל שמועד החיוב שלו עבר',
+      PAST_DUE: 'חוב בפיגור',
+      DECLINED: 'חיוב שנדחה עם סיבת כישלון',
+    };
+    const ok = window.confirm(state === 'RESET_TRIAL'
+      ? 'לחזור לניסיון פעיל ל־14 יום? סגרו קודם עמודי תשלום ישנים ב־CardCom. נתוני החיוב המקומיים של הדמו יאופסו.'
+      : `להעביר את "${profile.label}" למצב "${labels[state]}"?\n` +
+        'הפעולה מחליפה רק נתוני דמו מקומיים ואינה פונה לקארדקום.');
+    if (!ok) return;
+
+    this.busyProfileId.set(profile.id);
+    this.adminPanelService
+      .applyDemoBillingScenario(profile.id, state)
+      .pipe(
+        finalize(() => this.busyProfileId.set(null)),
+        catchError((err) => {
+          this.toastError(err, 'החלפת תרחיש החיוב נכשלה');
+          return EMPTY;
+        }),
+      )
+      .subscribe((result) => this.onBillingScenarioSuccess(result));
+  }
+
+  private onBillingScenarioSuccess(result: DemoBillingQaScenarioResult): void {
+    this.preparedCheckout.set(result.checkoutPlan ? result : null);
+    this.refresh();
+    this.messageService.add({
+      severity: 'success',
+      summary: result.state === 'RESET_TRIAL' ? 'הדמו חזר לניסיון פעיל' : 'תרחיש החיוב הוכן',
+      detail: result.state === 'RESET_TRIAL'
+        ? 'רעננו את דף הבית בחלון של משתמש הדמו.'
+        :
+        (result.checkoutPlan
+          ? (result.checkoutPlan.amountAgorot == null
+            ? 'בחרו תוכנית מהקטלוג במחיר המוגדר שלה • '
+            : `בחרו בתוכנית "${result.checkoutPlan.name}" (₪${result.checkoutPlan.amountAgorot / 100} כולל מע״מ) • `)
+          : '') +
+        `${result.state} • מנוי ${result.subscriptionId}` +
+        (result.attemptId ? ` • ניסיון ${result.attemptId}` : '') +
+        ' • לא בוצעה פנייה לקארדקום',
       life: 8000,
       key: 'br',
     });
@@ -227,6 +306,7 @@ export class DemoDataComponent implements OnInit {
     profile: DemoProfileListItem,
     result: DemoResetResult,
   ): void {
+    if (profile.supportsBillingQaScenario) this.preparedCheckout.set(null);
     this.refresh();
     const totalRows = Object.values(result.deletedRows ?? {}).reduce(
       (a, b) => a + b,
