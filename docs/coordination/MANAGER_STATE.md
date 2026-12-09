@@ -1,4 +1,13 @@
 # Primary manager state
+## Release verification and development speed — 2026-12-09
+
+Verified local-only release mode shares deployment's local gates and caches.
+Passing backend/smoke tests survive later build failures for matching inputs.
+Development compilation now follows explicit focused-coverage rules; full release
+tests/builds remain release gates. Offline verify/cache and real Git/npm fixtures
+passed. No app suite/build rerun, production access, schema or deployment.
+Task: docs/tasks/active/release-verification-development-speed.md.
+
 ## AI menu admin/demo visibility — 2026-12-09
 
 PUSHED (23635e0d9): shared desktop/mobile AI menu now requires the existing admin/demo

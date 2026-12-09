@@ -26,6 +26,7 @@ function Invoke-NativeCapture {
     if ($Arguments[0] -eq 'rev-parse') {
       if ($Arguments[1] -eq 'HEAD:backend') { return $script:mockBackendTree }
       if ($Arguments[1] -eq 'HEAD:frontend') { return $script:mockFrontendTree }
+      if ($Arguments[1] -eq 'HEAD:smoke-tests') { return 'smoke-a' }
       return $script:mockCommit
     }
     if ($Arguments[0] -eq 'ls-tree') { return $script:mockShared }
@@ -88,6 +89,7 @@ try {
   $backendOutput = Join-Path $backendDirectory 'dist'
   $frontendOutput = Join-Path $frontendDirectory 'dist/app'
   New-Item -ItemType Directory -Path $backendOutput, $frontendOutput | Out-Null
+  New-Item -ItemType Directory -Path (Join-Path $tempRoot 'smoke-tests') | Out-Null
   $script:BuildCacheDirectory = Join-Path $tempRoot 'cache'
   $script:GitCommand = 'git-stub'
   $script:NpmCommand = 'npm-stub'
@@ -104,6 +106,19 @@ try {
   $script:calls.Clear()
   & $backendStage
   Assert-CacheTest ($script:calls.Count -eq 0) 'A completed backend stage must not rebuild on retry'
+  # A build failure after green tests must retain their independent success.
+  Clear-CachedBuild 'backend'
+  $script:failCommand = 'run'
+  $failed = $false
+  try { & $backendStage } catch { $failed = $true }
+  Assert-CacheTest $failed 'Simulated backend build failure must abort'
+  Assert-CacheTest ($null -ne (Read-BuildCache 'backend-tests')) 'Build failure must preserve green tests'
+  $script:failCommand = ''
+  $script:calls.Clear()
+  & $backendStage
+  Assert-CacheTest ($script:calls.Count -eq 2) 'Retry must only recheck source context and build'
+  Assert-CacheTest (!@($script:calls | Where-Object { $_[0] -eq 'test' }).Count) 'Retry repeated already passing tests'
+  $script:calls.Clear()
   $frontendStage = Get-BuildStage 'Frontend dependencies and production build'
   & $frontendStage
   Assert-CacheTest ($script:calls.Count -eq 2) 'Frontend must build independently'
@@ -136,6 +151,7 @@ try {
   $script:mockCommit = 'commit-new-backend'
   $script:mockBackendTree = 'backend-b'
   Assert-CacheTest ((Get-BuildInputKey 'backend') -ne $backendKey) 'Backend source edits must invalidate backend'
+  Assert-CacheTest ($null -eq (Read-BuildCache 'backend-tests')) 'Backend edits must invalidate test success'
   Assert-CacheTest ((Get-BuildInputKey 'frontend') -eq $frontendKey) 'Backend edits must preserve frontend cache'
   $script:mockBackendTree = 'backend-a'
   $script:mockFrontendTree = 'frontend-b'
@@ -147,6 +163,17 @@ try {
   Assert-CacheTest ((Get-BuildInputKey 'frontend') -ne $frontendKey) 'Shared config edits must invalidate frontend'
   $script:mockShared = '100644 blob shared-a`tpackage.json'
   $script:mockCommit = 'commit-a'
+  $script:testRuns = 0
+  Invoke-CachedLocalTests 'smoke-tests-checks' { $script:testRuns++ }
+  Invoke-CachedLocalTests 'smoke-tests-checks' { $script:testRuns++ }
+  Assert-CacheTest ($script:testRuns -eq 1) 'Smoke checks should reuse success'
+  $Rebuild = $true
+  $failed = $false
+  try { Invoke-CachedLocalTests 'smoke-tests-checks' { throw 'fixture failure' } } catch { $failed = $true }
+  $Rebuild = $false
+  Assert-CacheTest ($failed -and $null -eq (Read-BuildCache 'smoke-tests-checks')) 'Failed tests must erase old success'
+  Invoke-CachedLocalTests 'smoke-tests-checks' { $script:testRuns++ }
+  Assert-CacheTest ($script:testRuns -eq 2) 'Failed tests must execute on retry'
   # Replay real stage bodies across a commit change, preserving frontend evidence.
   & $frontendStage
   $script:calls.Clear()

@@ -18,6 +18,29 @@ across the backend Cloud Run service, private smoke jobs, and Firebase Hosting.
 
 ## Main flow
 
+`scripts/verify-release [full|backend|frontend]` (or deploy -VerifyOnly) runs the
+same local gate function as deployment from a clean committed checkout, before
+any cloud tool discovery/authentication/fetch/service lookup. It can run on a
+feature branch; deployment still requires clean main matching refreshed origin/main.
+It rejects SkipLocalTests. Success means local release checks only: Docker shared
+source dependencies, tests and package builds; actual image/readiness/live smoke
+remain deployment gates. It uses the same caches in the same checkout, never
+shares node_modules between worktrees, and leaves production untouched.
+
+Backend tests and smoke configuration tests have independent success records.
+A later compilation failure does not erase their success for identical inputs;
+changed inputs, corrupt records, failures or Rebuild force execution. Dependency
+installation uses npm ci --no-audit --no-fund; this does not change dependencies
+or the release tests. Dependency vulnerability auditing is not repeated by npm ci.
+
+Operator sequence from the repository root:
+`scripts\verify-release` then `scripts\deploy` without changing source/configuration
+between them. Use the same target (`backend` or `frontend`) for scoped releases.
+Run verification once per release candidate, not after each small development edit.
+The normal deploy command still performs missing/invalid local checks automatically.
+The verification/cache fixtures run offline; do not launch the full application
+suite or an actual deployment merely to test these PowerShell orchestration changes.
+
 1. Require a clean `main` exactly matching `origin/main` and authenticated
    deployment sessions.
 2. Allocate `rYYYYMMDD-HHmmss-NNNN` from prior script-created Cloud Run
