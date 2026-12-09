@@ -406,3 +406,59 @@ Supersedes the earlier CLI DB-preflight blocker for this support worktree.
 - Backend already running must be restarted by its operator to read new env.
   Full app not started here because document background jobs remain unisolated.
   Support intake/send/email flags remain false. No main integration or push.
+
+## Native Lychee feasibility investigation — 2026-12-09
+
+Goal: replace duplicate support orchestration where native behavior meets the
+agreed requirements; do not remove existing code/tables based on documentation
+alone. No live messages, automation drafts, assignment, closure or field changes
+were performed in this investigation.
+
+Evidence sources:
+- Public https://lychee-ltd.com/docs and read-only live MCP tool manifest.
+- The desktop exposes eight Lychee tools, while the server manifest exposes 40,
+  including lychee_guide. Read-only direct MCP calls using the existing configured
+  header successfully read guides: triggers, steps, automations, variables,
+  contacts, limits and examples. No new key or privilege change was needed.
+- Browser and Windows UI tool initialization both failed locally with
+  'failed to write kernel assets'; no UI verification was possible.
+
+### Inactivity: native primitive exists, required semantics unverified
+
+FlowCondition.kind includes since_last_inbound and since_field, with amount,
+unit and op. any_message trigger exists, so checking elapsed time only after
+inbound is structurally possible. This is NOT proof that since_last_inbound
+uses the previous inbound before the current event updates the contact. It also
+is not a measure of the most recent message from either side: agent outbound
+activity must be included for the agreed 'last message' requirement. Do not
+confuse WhatsApp's send window, a question timeout or a wait node with this
+requirement. Must test: old inbound/new agent response/new customer message;
+previous inbound over/under 24h; no proactive message when nobody writes.
+
+### Closure/reopening: no native lifecycle trigger found
+
+Live trigger catalogue: keyword, first_message, any_message, field_changed,
+tag_added, contact_created, daily, monthly, manual, webhook, facebook_lead.
+No conversation_closed/reopened trigger or built-in conversation-status condition
+was present in this catalogue. first_message explicitly runs only on a contact's
+first message, so it is not demonstrated to restart intake after closure.
+Native fields/tags and their triggers could represent a deliberate manual
+'closed/open' workflow. This is an alternative UX requiring agreement, not a
+verified integration with Lychee's ordinary close/reopen control.
+
+### Visibility after assignment: still requires real permission check
+
+Current team metadata has three admins. The public API description says assigned
+conversations are visible only to the assignee, but does not document admin
+exceptions. Current support search returned three conversations, all unassigned;
+no assigned-to-other conversation was available for a read-only visibility check.
+Do not infer shared visibility from admin role alone or from unassigned access.
+Need a designated test conversation assigned to one admin and viewed from both
+personal logins, plus transfer back. Do not alter customer conversations merely
+to test this or create/change logins without an explicit user action.
+
+Decision: native menu/category/description/tag/ack/handoff are documented; the
+three acceptance gaps above are not all closed. No claim that complete native
+migration is validated. Retain disabled backend workflow and development tables
+until a replacement passes these checks. OTP against Keepintax remains a separate
+account-integration need. No main integration/push or application source changes.

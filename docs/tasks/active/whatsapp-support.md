@@ -80,3 +80,10 @@ private verified backup. Diagnostic exit 0: 3 connections/9 SELECTs passed;
 minimal TypeORM initialize and support-table metadata passed. Proxy remains
 running; local restart helper and limitations recorded in feature document.
 No backend worker boot, schema mutation, production change or support activation.
+
+Native Lychee feasibility check: live MCP guide read directly with existing key
+(no permission/key change). since_last_inbound condition exists, but prior-message
+and agent-outbound semantics need runtime checks. No close/reopen trigger in live
+catalogue. All three support chats unassigned, so shared visibility after assignment
+still unverified. UI tools failed to initialize. No account mutation or migration;
+full evidence and acceptance cases recorded in feature document.
