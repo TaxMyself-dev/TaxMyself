@@ -8,6 +8,25 @@ an entitled signed-in owner in the main navigation. It links to chat
 Chat and onboarding no longer appear as admin-panel tabs. Each screen returns
 to AI; notification deep links and existing personal-settings links remain valid.
 
+## Chat panel
+
+The top-navigation “עוזר ה-AI” button opens the existing streaming chat in a
+421px right panel. The arrow switches to full content width below navigation;
+X or Escape closes the panel. Resize and close/reopen retain the same live chat
+and typed draft, without adding a chat query parameter to the underlying page.
+Closing cancels microphone capture. Losing eligibility or changing owner destroys
+the panel and its session. Narrow viewports use the full available content width.
+
+This entry follows the existing main-menu rollout (AI-entitled owners who are
+admins or registered demos), through MyAgentService.onboardingContext(). It does
+not widen access or change direct-route/backend authorization. The ordinary chat,
+diagnostic chat and onboarding routes retain their existing behavior.
+
+Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
+[Keep-In-Tax](https://www.figma.com/design/E6ehoDZ8fwDpKd1eSbbGB6/Keep-In-Tax?node-id=3174-82887).
+Original assistant, trigger, send, microphone and command SVGs are stored in
+frontend/src/assets/ai-chat; runtime code uses no expiring Figma URLs.
+
 ## Authorization
 
 All AI routes use authentication, billing and ModuleAccessGuard. Users without

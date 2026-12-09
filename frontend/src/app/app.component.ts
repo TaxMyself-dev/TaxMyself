@@ -1,3 +1,4 @@
+import { AiChatService } from './components/ai-chat/ai-chat.service';
 import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
 import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
@@ -32,6 +33,7 @@ import { StartupService } from './services/startup.service';
 
 })
 export class AppComponent implements OnInit {
+  readonly aiChat = inject(AiChatService);
 
   protected genericService = inject(GenericService);
   protected billingStateService = inject(BillingStateService);

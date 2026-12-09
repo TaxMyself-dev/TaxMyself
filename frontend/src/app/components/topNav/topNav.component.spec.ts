@@ -18,7 +18,7 @@ describe('settings navigation entry', () => {
   let refresh: jasmine.Spy;
   beforeEach(() => {
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
-    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,unread:signal(0)}},
+    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:false})}},
       {provide:AccessHandlerService,useValue:{}},
       {provide:RuntimeContextService,useValue:{isInstalledPwa:installed}},

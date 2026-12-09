@@ -1,6 +1,13 @@
 <p-menubar [model]="menuItems()">
     <ng-template pTemplate="start">
-      <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">
+      <div class="top-nav-brand">
+        <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">
+        @if (aiChat.owner()) {
+          <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
+            iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
+            [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+        }
+      </div>
     </ng-template>
     <ng-template pTemplate="end" >
         <div class="top-nav-buttons"><app-agent-bell />

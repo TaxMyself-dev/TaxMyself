@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/app/components/ai-chat/ai-chat.spec.ts",
+    "src/app/components/topNav/topNav.component.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-startup.spec.ts",
+    "src/app/pages/ai/ai-menu.spec.ts",
+    "src/app/components/button/button.component.spec.ts"
+  ],
+  "files": [
+    "src/test.ts",
+    "src/polyfills.ts"
+  ]
+}

@@ -1,0 +1,11 @@
+<section id="ai-chat-panel" class="ai-chat-panel" aria-label="עוזר ה־AI" dir="rtl">
+  <div class="panel-commands">
+    <img [src]="state.expanded() ? 'assets/ai-chat/collapse-close.svg' : 'assets/ai-chat/expand-close.svg'" alt="" />
+    <app-p-button class="resize-chat" [buttonText]="state.expanded() ? 'הקטנת הצ׳אט' : 'הרחבת הצ׳אט'"
+      [iconOnly]="true" [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO"
+      variant="text" (onButtonClicked)="state.toggleSize()" />
+    <app-p-button class="close-chat" buttonText="סגירת הצ׳אט" [iconOnly]="true"
+      [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO" variant="text" (onButtonClicked)="close()" />
+  </div>
+  <app-dev-agent [assistantPanel]="true" [assistantExpanded]="state.expanded()" />
+</section>

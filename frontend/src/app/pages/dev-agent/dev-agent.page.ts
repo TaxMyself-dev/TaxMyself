@@ -1,3 +1,4 @@
+import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { ButtonComponent } from '../../components/button/button.component';
 import { AgentVoice } from './agent-voice';
 import { Subscription } from 'rxjs';
@@ -87,6 +88,10 @@ const examplePrompts = [
   styleUrls: ['./dev-agent.page.scss'],
 })
 export class DevAgentPage implements OnInit, OnDestroy {
+  readonly buttonColor = ButtonColor;
+  readonly buttonSize = ButtonSize;
+  @Input() assistantPanel = false;
+  @Input() assistantExpanded = false;
   @Input() onboardingBusiness: string | null = null;
   @Input() onboardingOpening = '';
   @Output() turnCompleted = new EventEmitter<{isError: boolean; isAbort: boolean; isDisconnect: boolean; text: string}>();
@@ -163,7 +168,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.voiceContextSubscription = this.clientPanelService.selectedClientId$.subscribe(() => this.voice.cancel());
     this.voiceAuthSubscription = this.afAuth.authState.subscribe(() => this.voice.cancel());
     await this.startSession();
-    if (this.onboardingBusiness) return;
+    if (this.onboardingBusiness || this.assistantPanel) return;
     const id=this.query.get('classificationNotice');
     if(id && uuidPattern.test(id) && this.automation.context()) {
       try {
@@ -208,7 +213,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
       if (!this.onboardingBusiness) void this.refreshConversations();
       const stored = this.onboardingBusiness
         ? localStorage.getItem(this.onboardingStorageKey(body.userId))
-        : this.query.get('chat');
+        : this.assistantPanel ? null : this.query.get('chat');
 
       if (stored && uuidPattern.test(stored)) {
         await this.openChat(stored);
@@ -223,7 +228,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
       }
       this.loading.set(null);
       this.setupError.set(
-        `The agent did not answer readAgentSession (${error instanceof Error ? error.message : String(error)}). ` +
+        this.assistantPanel ? 'לא ניתן להתחבר לצ׳אט כרגע. אפשר לנסות שוב.' : `The agent did not answer readAgentSession (${error instanceof Error ? error.message : String(error)}). ` +
           'Is the backend running with the agent built (npm run build in backend/agent) and its tables applied?',
       );
     }
@@ -379,7 +384,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     // The conversation in the URL, so a reload reopens it.
     if (this.onboardingBusiness) {
       localStorage.setItem(this.onboardingStorageKey(context.agentUserId), conversationId);
-    } else {
+    } else if (!this.assistantPanel) {
       void this.router.navigate([], {
         queryParams: { chat: conversationId },
         queryParamsHandling: 'merge',

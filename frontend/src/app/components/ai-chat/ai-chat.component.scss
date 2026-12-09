@@ -1,0 +1,7 @@
+:host { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+.ai-chat-panel { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; background: #fff; border-left: 1px solid #ebebeb; }
+.panel-commands { position: absolute; z-index: 1; right: 25px; top: 15px; width: 52px; height: 44px; direction: ltr; display: flex; }
+.panel-commands img { position: absolute; width: 51.9px; height: 20px; top: 12px; pointer-events: none; }
+.panel-commands app-p-button { display: flex; width: 26px; }
+:host ::ng-deep .panel-commands .p-button { width: 26px; min-width: 26px; height: 44px; padding: 0; border: 0; background: transparent; }
+:host ::ng-deep .panel-commands .p-button:focus-visible { outline: 2px solid #204f56; outline-offset: 1px; }

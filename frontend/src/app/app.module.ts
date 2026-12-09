@@ -1,3 +1,4 @@
+import { AiChatComponent } from './components/ai-chat/ai-chat.component';
 import { BankingToastContentComponent } from './components/open-banking-management/banking-toast-content.component';
 import { SetupHostComponent } from './pages/agent-setup/setup-host.component';
 import { NgModule } from '@angular/core';
@@ -66,6 +67,7 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
     PwaBannersComponent,
     BankingToastContentComponent,
     SetupHostComponent,
+    AiChatComponent,
 ],
   providers: [
     providePrimeNG({theme: {preset: Aura}}),

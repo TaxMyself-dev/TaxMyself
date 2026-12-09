@@ -1,3 +1,4 @@
+import { AiChatService } from '../ai-chat/ai-chat.service';
 import { AgentBellComponent } from '../my-agent/agent-bell.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, ViewChild } from '@angular/core';
 import { Menubar, MenubarModule } from 'primeng/menubar';
@@ -24,6 +25,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
+    readonly aiChat = inject(AiChatService);
     @ViewChild(Menubar) menubar!: Menubar;
 
     menuItems = input<IMenuItem[]>([]);

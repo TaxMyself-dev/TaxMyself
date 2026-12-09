@@ -288,3 +288,14 @@ ion-item.selected {
 .app-content:has(> app-dev-agent) > app-upgrade-required-dialog {
   flex: 0 0 auto;
 }
+
+// The panel participates in layout so the page remains usable beside it.
+.app-workspace { position: relative; display: flex; flex: 1 1 0; min-height: 0; width: 100%; }
+.app-workspace > .app-content { min-width: 0; }
+.workspace-chat { flex: 0 0 421px; width: 421px; order: -1; }
+.workspace-chat[hidden] { display: none; }
+.app-workspace.chat-expanded > .workspace-chat { position: absolute; inset: 0; z-index: 10; width: 100%; }
+@media (max-width: 900px) {
+  .app-workspace.chat-open > .workspace-chat { position: absolute; inset: 0; z-index: 10; width: 100%; }
+  .app-workspace.chat-open > .app-content { visibility: hidden; }
+}

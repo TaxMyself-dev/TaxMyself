@@ -1,5 +1,5 @@
-<div class="dev-agent" [class.embedded]="!!onboardingBusiness">
-  @if (!onboardingBusiness) {
+<div class="dev-agent" [class.embedded]="!!onboardingBusiness" [class.assistant-panel]="assistantPanel" [class.assistant-expanded]="assistantExpanded">
+  @if (!onboardingBusiness && !assistantPanel) {
   <header class="bar">
     <div>
       <h1>צ׳אט AI</h1>
@@ -23,7 +23,9 @@
   }
 
   @if (setupError(); as error) {
-    <div class="setup-error">{{ error }}</div>
+    <div class="setup-error" role="alert">{{ error }}
+      @if (assistantPanel) { <app-p-button buttonText="נסה שוב" (onButtonClicked)="startSession()" /> }
+    </div>
   }
 
   @if (contextChanged) {
@@ -34,7 +36,7 @@
     </div>
   }
 
-  @if (!onboardingBusiness && conversations().length > 0) {
+  @if (!onboardingBusiness && !assistantPanel && conversations().length > 0) {
     <details class="conversations">
       <summary>Recent chats ({{ conversations().length }})</summary>
       @for (row of conversations(); track row.id) {
@@ -45,6 +47,14 @@
     </details>
   }
 
+  @if (assistantPanel && !chat()?.messages?.length && !setupError()) {
+    <div class="assistant-welcome">
+      <img src="assets/ai-chat/assistant.svg" alt="" />
+      <h2>{{ assistantExpanded ? 'היי נעים להכיר' : 'איך אני יכול לעזור לך?' }}</h2>
+      <p>{{ assistantExpanded ? 'אני כאן כדי להכיר אותך ואת העסק שלך ולהבין איך אוכל לעזור.' : 'אני עוזר ה-AI שלך לכל מה שנוגע לחשבון שלך, המיסים וההוצאות והכל במקום אחד' }}</p>
+      @if (assistantExpanded) { <p>ספר לי בחופשיות מה אתה עושה ומה חשוב לך ואם תרצה הכוונה, אני כאן.</p> }
+    </div>
+  }
   @if (loading(); as stage) {
     <div class="messages loading" role="status" aria-live="polite" dir="rtl">
       <p>{{ stage === 'session' ? 'מתחבר לצ׳אט…' : 'טוען את השיחה…' }}</p>
@@ -54,7 +64,7 @@
 
   @if (chat(); as c) {
     <div class="messages" #scroller role="log" aria-label="הודעות השיחה" aria-live="polite">
-      @if (c.messages.length === 0) {
+      @if (c.messages.length === 0 && !assistantPanel) {
         <div class="empty">
           @if (onboardingBusiness) {<p>{{onboardingOpening || 'בואו נכיר. ספרו לי קצת עליכם ועל העסק, או בקשו ממני להכווין את השיחה.'}}</p>}
           @else {
@@ -223,14 +233,34 @@
       }
     </div>
 
-    <div class="status">status: {{ c.status }} · chat <code>{{ c.id }}</code></div>
+    @if (!assistantPanel) { <div class="status">status: {{ c.status }} · chat <code>{{ c.id }}</code></div> }
   }
 
   @if (voice.error(); as error) {
     <div class="voice-error" role="alert" dir="rtl">{{ error }}</div>
   }
-  <footer class="composer">
-    @if (voice.active) {
+  @if (assistantPanel && !assistantExpanded && chat(); as c) {
+    @if (c.messages.length === 0) {
+      <div class="assistant-suggestions">
+        @for (prompt of ['כמה הוצאתי על דלק השנה?', 'כמה אני מוציא על טלפון?', 'על מה הוצאתי הכי הרבה השנה?', 'תראה לי פילוח הוצאות חודשי עפ״י ספק']; track prompt) {
+          <app-p-button [buttonText]="prompt" [buttonSize]="buttonSize.AUTO" [disabled]="isBusy(c) || contextChanged" (onButtonClicked)="send(prompt)" />
+        }
+      </div>
+    }
+  }
+  <footer class="composer" [class.assistant-composer]="assistantPanel">
+    @if (assistantPanel && !voice.active) {
+      <app-p-button class="assistant-send" [icon]="chat() && isBusy(chat()!) ? 'pi pi-stop' : 'assistant-send-icon'"
+        [buttonText]="chat() && isBusy(chat()!) ? 'עצירת התשובה' : 'שליחת הודעה'" [iconOnly]="true"
+        [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.BLACK"
+        [disabled]="!chat() || contextChanged || !!loading() || (!isBusy(chat()!) && !draft.trim())"
+        (onButtonClicked)="isBusy(chat()!) ? stop() : send()" />
+      <textarea [(ngModel)]="draft" (keydown)="onComposerKey($event)" dir="rtl" rows="1"
+        aria-label="הודעה לעוזר ה־AI" [disabled]="contextChanged" placeholder="תשאל אותי הכל..."></textarea>
+      <app-p-button class="assistant-microphone" icon="assistant-microphone-icon" buttonText="הקלטת הודעה קולית"
+        [iconOnly]="true" [buttonSize]="buttonSize.AUTO" [buttonColor]="buttonColor.WHITE_BORDER_LIGHT"
+        [disabled]="!chat() || !!loading() || contextChanged || isBusy(chat()!)" (onButtonClicked)="startVoice()" />
+    } @else if (voice.active) {
       <div class="voice-status" role="status" aria-live="polite" dir="rtl">
         @switch (voice.state()) {
           @case ('connecting') { <span>מכין הקלטה…</span> }

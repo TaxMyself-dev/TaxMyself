@@ -23,7 +23,8 @@
 @if (showTopNav()) {
   <app-p-topNav [menuItems]="menuItems()" [isAdmin]="realUserIsAdmin()" contentId="main-content"></app-p-topNav>
 }
-<div class="app-content">
+<div class="app-workspace" [class.chat-open]="showTopNav() && aiChat.isOpen()" [class.chat-expanded]="aiChat.expanded()">
+<div class="app-content" [attr.inert]="showTopNav() && aiChat.expanded() ? '' : null">
   <p-confirmdialog></p-confirmdialog>
 
   <app-upgrade-required-dialog />
@@ -59,5 +60,13 @@
   <router-outlet id="main-content"></router-outlet>
 </div>
 
+  @if (showTopNav() && aiChat.owner()) {
+    @for (owner of [aiChat.owner()]; track owner) {
+      @defer (when aiChat.mounted()) {
+        <app-ai-chat class="workspace-chat" [hidden]="!aiChat.isOpen()" />
+      }
+    }
+  }
+</div>
 <app-pwa-banners />
 <app-owner-setup-host />

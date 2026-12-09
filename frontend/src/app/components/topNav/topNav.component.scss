@@ -27,3 +27,10 @@
 :host ::ng-deep .top-nav-buttons app-menu-button .p-button .pi {
     font-size:24px; color:inherit !important;
 }
+
+.top-nav-brand { display: flex; align-items: center; gap: 12px; }
+.top-nav-brand .top-nav-logo { margin-left: 0; }
+:host ::ng-deep .ai-chat-trigger .p-button { width: 110px; min-width: 110px; height: 28px; padding: 4px 6px 4px 16px; gap: 3px; font-family: 'Simpler', Arial, sans-serif; white-space: nowrap; border: 1px solid #ebebeb; background: #fff; color: #1a2641; font-size: 16px; font-weight: 400; }
+:host ::ng-deep .ai-chat-spark { width: 18px; height: 18px; background: url('/assets/ai-chat/trigger.svg') center no-repeat; flex-shrink: 0; }
+
+:host ::ng-deep .ai-chat-trigger .p-button-label { white-space: nowrap; font-weight: 400; }
