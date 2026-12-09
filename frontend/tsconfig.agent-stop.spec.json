@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/app/pages/dev-agent/dev-agent-stop.spec.ts"
+  ],
+  "files": [
+    "src/test.ts",
+    "src/polyfills.ts"
+  ]
+}

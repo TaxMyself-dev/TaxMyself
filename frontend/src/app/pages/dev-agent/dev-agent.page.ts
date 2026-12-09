@@ -437,9 +437,14 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.newChat();
   }
 
+  private pendingStop?: { chat: Chat<UIMessage>; done: Promise<boolean> };
+
   async send(text = this.draft) {
     const chat = this.chat();
     const message = text.trim();
+    const stopping = this.pendingStop;
+    if (stopping?.chat === chat && !(await stopping.done)) return;
+    if (this.chat() !== chat) return;
 
     if (!chat || !message || this.isBusy(chat) || this.contextChanged) {
       return;
@@ -560,7 +565,28 @@ export class DevAgentPage implements OnInit, OnDestroy {
   }
 
   stop() {
-    void this.chat()?.stop();
+    const chat = this.chat();
+    const context = this.context();
+    if (!chat || !context || this.pendingStop?.chat === chat) return;
+    const auth = fixedContextAuth(this.auth, context);
+    const done = (async () => {
+      try {
+        // Disconnect locally now; the next send waits for server cancellation.
+        await chat.stop();
+        const response = await fetch(
+          this.apiUrl + 'api/agent/chats/' + encodeURIComponent(chat.id) + '/stop',
+          { method: 'POST', headers: await devAgentHeaders(auth) },
+        );
+        if (!response.ok) throw new Error('Stop failed: ' + response.status);
+        return true;
+      } catch {
+        if (this.chat() === chat) this.setupError.set('לא הצלחנו לעצור את התשובה בשרת. נסה לעצור שוב.');
+        return false;
+      }
+    })();
+    const pending = { chat, done };
+    this.pendingStop = pending;
+    void done.then(() => { if (this.pendingStop === pending) this.pendingStop = undefined; });
   }
 
   readonly classificationModes = signal<Record<string, boolean>>({});
