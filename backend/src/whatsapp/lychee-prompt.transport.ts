@@ -1,4 +1,3 @@
-import { lycheeSender } from './lychee-sender';
 import { Injectable } from '@nestjs/common';
 import axios from 'axios';
 import { DataSource } from 'typeorm';
@@ -284,51 +283,6 @@ export class ConfiguredLycheeTransport extends LycheePromptTransport {
     )
       return null;
     return { environment, database };
-  }
-
-  async sendSupport(
-    request: BusinessQuestionRequest,
-    operationId: string,
-  ): Promise<string> {
-    const scope = this.scope();
-    const channel = process.env.LYCHEE_SUPPORT_CHANNEL_ID;
-    const key = process.env.LYCHEE_API_KEY;
-    const testPhones = process.env.LYCHEE_SUPPORT_TEST_PHONES;
-    const allowed = (testPhones || '')
-      .split(',')
-      .map((contact_phone) =>
-        lycheeSender({ contact_phone: contact_phone.trim() }),
-      )
-      .filter(Boolean);
-    if (
-      scope?.environment === 'development' &&
-      !allowed.includes(lycheeSender({ contact_phone: request.phone }))
-    )
-      throw new Error('Support development recipient is not allowlisted');
-    if (
-      !scope ||
-      !channel ||
-      channel === process.env.LYCHEE_CHANNEL_ID ||
-      request.channel_id !== channel ||
-      process.env.SUPPORT_SEND_ENABLED !== 'true'
-    )
-      throw new Error('Support sending is disabled or misconfigured');
-    const rows = await this.db.query('SELECT DATABASE() AS db');
-    if (
-      rows.length !== 1 ||
-      rows[0].db !== scope.database ||
-      this.scope()?.environment !== scope.environment ||
-      process.env.LYCHEE_SUPPORT_CHANNEL_ID !== channel ||
-      process.env.LYCHEE_API_KEY !== key ||
-      process.env.SUPPORT_SEND_ENABLED !== 'true' ||
-      process.env.LYCHEE_SUPPORT_TEST_PHONES !== testPhones
-    )
-      throw new Error('Support delivery scope changed');
-    // The same text endpoint enforces the actual WhatsApp customer window. Never switch to templates here.
-    return new LycheeHttpPromptTransport(scope).send(
-      request,
-      'support:' + operationId,
-    );
   }
 
   async send(

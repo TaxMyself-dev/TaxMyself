@@ -1,5 +1,3 @@
-import { SupportModule } from '../support/support.module';
-import { LycheeSupportService } from '../support/lychee-support.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../users/user.entity';
@@ -23,17 +21,10 @@ import {
 } from './lychee-prompt.transport';
 
 @Module({
-  imports: [
-    SupportModule,
-    TypeOrmModule.forFeature([User, Business]),
-    DocumentImportModule,
-    DocumentsModule,
-  ],
+  imports: [TypeOrmModule.forFeature([User, Business]), DocumentImportModule, DocumentsModule],
   controllers: [LycheeWebhookController],
   providers: [
     LycheeClient,
-    ConfiguredLycheeTransport,
-    LycheeSupportService,
     LycheeEventStore,
     LycheeIntakeService,
     LycheePromptStore,

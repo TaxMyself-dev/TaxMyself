@@ -13,11 +13,6 @@ Sends transactional email (plain or with a PDF attachment) via the Brevo (Sendin
 ## Related topics
 No dependencies on other backend topics (reads only `BREVO_API_KEY`/`BREVO_SENDER` env vars). Consumed by: documents, billing, delegation (each injects `MailService` to send notifications/receipts/invites), and Feezback (best-effort provider-duplicate operational alerts containing transient response timestamps).
 
-## Sensitive authentication mail
-- sendSensitiveMail reuses the existing Brevo client but does not log responses,
-  errors, recipient or body. Support OTP must use this path, not sendMail, whose
-  existing diagnostic logging can include provider payloads. The support service
-  catches failures without logging codes or provider bodies.
 ## Queued document attachments
 
 `sendMailWithAttachment` accepts optional `{ timeoutMs, sanitizedLogs }` after

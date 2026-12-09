@@ -32,17 +32,8 @@ function configuration(env) {
   const prodUrl = destination(env.LYCHEE_PROD_WEBHOOK_URL);
   const devUrl = normalized.length ? destination(env.LYCHEE_DEV_WEBHOOK_URL) : null;
   if (prodUrl === devUrl) throw new Error('Lychee dev and production destinations must differ');
-  const supportChannelId = env.LYCHEE_SUPPORT_CHANNEL_ID?.trim() || null;
-  if (supportChannelId && supportChannelId === env.LYCHEE_CHANNEL_ID) throw new Error('Support and documents require distinct channels');
-  const supportPhones = (env.LYCHEE_SUPPORT_TEST_PHONES || '').split(',').map(x => x.trim()).filter(Boolean).map(phone);
-  if (supportPhones.some(x => !x)) throw new Error('Invalid support test phone');
-  const supportProdUrl = supportChannelId ? destination(env.LYCHEE_SUPPORT_PROD_WEBHOOK_URL || env.LYCHEE_PROD_WEBHOOK_URL) : null;
-  const supportDevUrl = supportChannelId && supportPhones.length ? destination(env.LYCHEE_SUPPORT_DEV_WEBHOOK_URL) : null;
-  if (supportDevUrl && supportDevUrl === supportProdUrl) throw new Error('Support development and production targets must differ');
   return { secret: env.LYCHEE_WEBHOOK_SECRET, channelId: env.LYCHEE_CHANNEL_ID,
-    testPhones: new Set(normalized), prodUrl, devUrl, supportChannelId,
-    supportSecret: env.LYCHEE_SUPPORT_WEBHOOK_SECRET || env.LYCHEE_WEBHOOK_SECRET,
-    supportTestPhones: new Set(supportPhones), supportProdUrl, supportDevUrl };
+    testPhones: new Set(normalized), prodUrl, devUrl };
 }
 
 function createHandler(config, fetchImpl = fetch, routingStore) {
@@ -90,10 +81,7 @@ function createHandler(config, fetchImpl = fetch, routingStore) {
       return res.status(400).json({ error: 'Raw JSON required' });
     }
     const header = req.headers['x-lychee-signature'];
-    let claimedChannel;
-    try { claimedChannel = JSON.parse(raw.toString('utf8')).channel_id; } catch { /* No routing before HMAC verification. */ }
-    const isSupport = !!config.supportChannelId && claimedChannel === config.supportChannelId;
-    const expected = 'sha256=' + createHmac('sha256', isSupport ? config.supportSecret : config.secret).update(raw).digest('hex');
+    const expected = 'sha256=' + createHmac('sha256', config.secret).update(raw).digest('hex');
     if (typeof header !== 'string' || !/^sha256=[a-f0-9]{64}$/.test(header) ||
         !timingSafeEqual(Buffer.from(header), Buffer.from(expected))) {
       audit(undefined, 'webhook.signature', 'blocked', 'חתימה חסרה או שגויה; האירוע לא יועבר');
@@ -106,8 +94,8 @@ function createHandler(config, fetchImpl = fetch, routingStore) {
       return res.status(400).json({ error: 'Invalid JSON' });
     }
     if (!event || event.event !== 'message.received' ||
-        typeof event.event_id !== 'string' || !event.event_id || typeof event.channel_id !== 'string' || !event.channel_id ||
-        (event.channel_id !== config.channelId && event.channel_id !== config.supportChannelId)) {
+        typeof event.event_id !== 'string' || !event.event_id ||
+        event.channel_id !== config.channelId) {
       audit(event?.event_id, 'webhook.event', 'blocked', event?.channel_id !== config.channelId ?
         'מזהה הערוץ אינו תואם לערוץ המוגדר בפרוקסי' : 'סוג האירוע או מזהה האירוע אינם תקינים');
       return res.status(400).json({ error: 'Invalid event or channel' });
@@ -119,19 +107,6 @@ function createHandler(config, fetchImpl = fetch, routingStore) {
     if (!sender || !contact || sender !== contact) {
       audit(event.event_id, 'sender.resolve', 'blocked', 'מספר איש הקשר אינו תקין או שיש סתירה עם מספר השולח');
       return res.status(400).json({ error: 'Invalid or ambiguous sender' });
-    }
-    if (isSupport) {
-      // Separate number: support quotes/buttons never enter document reply-owner or accounting routing.
-      const target = config.supportTestPhones.has(sender) ? config.supportDevUrl : config.supportProdUrl;
-      if (!target) return res.status(503).json({ error: 'Support destination is not configured' });
-      try {
-        const response = await fetchImpl(target, { method: 'POST', redirect: 'error',
-          headers: { 'content-type': 'application/json', 'x-lychee-signature': header },
-          body: raw, signal: AbortSignal.timeout(15000) });
-        if (response.body) await response.body.cancel();
-        if (!response.ok) return res.status(502).json({ error: 'Support destination unavailable' });
-        return res.status(200).json({ received: true });
-      } catch { return res.status(502).json({ error: 'Support destination unavailable' }); }
     }
     let target = config.prodUrl;
     let activeStage = 'reply.resolve';

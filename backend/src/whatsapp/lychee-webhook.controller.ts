@@ -1,5 +1,3 @@
-import { Optional } from '@nestjs/common';
-import { LycheeSupportService } from '../support/lychee-support.service';
 import {
   Controller,
   Post,
@@ -19,7 +17,6 @@ import { customButtonId } from './lychee-button';
 
 export interface LycheeEvent {
   event: 'message.received';
-  occurred_at?: string;
   event_id: string;
   channel_id: string;
   message_id: string;
@@ -83,7 +80,6 @@ export class LycheeWebhookController {
   constructor(
     private readonly intake: LycheeIntakeService,
     private readonly events: LycheeEventStore,
-    @Optional() private readonly support?: LycheeSupportService,
   ) {}
 
   @Post('reply-owner')
@@ -92,10 +88,6 @@ export class LycheeWebhookController {
     const event = this.verifiedEvent(req);
     if (!event.reply_to_whatsapp_message_id && !customButtonId(event))
       throw new BadRequestException('Quoted reply required');
-    if (event.channel_id === process.env.LYCHEE_SUPPORT_CHANNEL_ID)
-      throw new BadRequestException(
-        'Support does not use document reply ownership',
-      );
     const ownsReply = await this.events.ownsReply(event);
     lycheeLog(
       event.event_id,
@@ -107,25 +99,8 @@ export class LycheeWebhookController {
   }
 
   private verifiedEvent(req: Request & { rawBody?: Buffer }): LycheeEvent {
-    let requestedChannel: unknown;
-    try {
-      requestedChannel = JSON.parse(
-        req.rawBody?.toString('utf8') || '{}',
-      ).channel_id;
-    } catch {
-      /* Signature/format checks below remain authoritative. */
-    }
-    const supportChannel = process.env.LYCHEE_SUPPORT_CHANNEL_ID;
-    if (supportChannel && supportChannel === process.env.LYCHEE_CHANNEL_ID)
-      throw new ServiceUnavailableException(
-        'Distinct WhatsApp channels required',
-      );
-    const isSupport = !!supportChannel && requestedChannel === supportChannel;
-    const secret = isSupport
-      ? process.env.LYCHEE_SUPPORT_WEBHOOK_SECRET ||
-        process.env.LYCHEE_WEBHOOK_SECRET
-      : process.env.LYCHEE_WEBHOOK_SECRET;
-    const channel = isSupport ? supportChannel : process.env.LYCHEE_CHANNEL_ID;
+    const secret = process.env.LYCHEE_WEBHOOK_SECRET;
+    const channel = process.env.LYCHEE_CHANNEL_ID;
     if (!secret || !channel) {
       lycheeLog(
         undefined,
@@ -166,13 +141,7 @@ export class LycheeWebhookController {
       'completed',
       'התקבלה הודעה חתומה, הערוץ והשולח אושרו; מתחילה שמירה בתור',
     );
-    if (event.channel_id === process.env.LYCHEE_SUPPORT_CHANNEL_ID) {
-      if (!this.support)
-        throw new ServiceUnavailableException(
-          'Support integration unavailable',
-        );
-      await this.support.accept(event);
-    } else await this.intake.accept(event);
+    await this.intake.accept(event);
     return { received: true };
   }
 }

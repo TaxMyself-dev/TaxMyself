@@ -1,0 +1,431 @@
+{
+  "id": "3dfbaf92-c4d5-48cc-8de3-27fa0214f06b",
+  "channel_id": "6402498a-34e2-4edf-a147-42713760915f",
+  "name": "תמיכת Keepintax — קליטת פנייה והעברה לנציג",
+  "enabled": false,
+  "trigger_type": "any_message",
+  "trigger_config": {},
+  "steps": [
+    {
+      "x": 0,
+      "y": 0,
+      "key": "start",
+      "kind": "trigger"
+    },
+    {
+      "x": 0,
+      "y": 160,
+      "key": "collecting_guard",
+      "tag": "תמיכה: באיסוף פרטים",
+      "kind": "stop_if_tag"
+    },
+    {
+      "x": 0,
+      "y": 320,
+      "key": "is_new",
+      "kind": "condition",
+      "condition": {
+        "op": "empty",
+        "kind": "field",
+        "field_key": "support_status"
+      }
+    },
+    {
+      "x": 400,
+      "y": 320,
+      "key": "is_closed",
+      "kind": "condition",
+      "condition": {
+        "kind": "field_equals",
+        "value": "סגור",
+        "field_key": "support_status"
+      }
+    },
+    {
+      "x": 800,
+      "y": 320,
+      "key": "idle",
+      "kind": "condition",
+      "note": "לפני פרסום חובה לבדוק הודעה נכנסת חדשה אחרי 24 שעות, ולבדוק מה קורה אחרי תשובת נציג. התנאי המובנה מודד הודעות לקוח, ולא הוכח שהוא כולל פעילות נציג.",
+      "condition": {
+        "op": "gte",
+        "kind": "since_last_inbound",
+        "unit": "hours",
+        "amount": 24
+      }
+    },
+    {
+      "x": 1200,
+      "y": 320,
+      "key": "continue_or_new",
+      "kind": "send_buttons",
+      "text": "האם זו שאלת המשך לפנייה הקודמת או פנייה חדשה?",
+      "buttons": [
+        "שאלת המשך",
+        "פנייה חדשה"
+      ],
+      "answer_timeout_seconds": 86400
+    },
+    {
+      "x": 0,
+      "y": 650,
+      "key": "claim",
+      "tag": "תמיכה: באיסוף פרטים",
+      "kind": "stop_if_tag",
+      "claim": true
+    },
+    {
+      "x": 400,
+      "y": 650,
+      "key": "begin",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_status",
+          "field_value": "באיסוף פרטים"
+        },
+        {
+          "key": "action_2",
+          "kind": "set_field",
+          "field_key": "support_description",
+          "field_value": "{{message}}"
+        },
+        {
+          "key": "action_3",
+          "tag": "תמיכה: תקלה",
+          "kind": "remove_tag"
+        },
+        {
+          "key": "action_4",
+          "tag": "תמיכה: שימוש",
+          "kind": "remove_tag"
+        },
+        {
+          "key": "action_5",
+          "tag": "תמיכה: מקצועי",
+          "kind": "remove_tag"
+        },
+        {
+          "key": "action_6",
+          "kind": "set_field",
+          "field_key": "support_category",
+          "field_value": ""
+        },
+        {
+          "key": "action_7",
+          "tag": "תמיכה: ממתין לנציג",
+          "kind": "remove_tag"
+        }
+      ]
+    },
+    {
+      "x": 800,
+      "y": 650,
+      "key": "category",
+      "kind": "send_buttons",
+      "text": "ברוכים הבאים לתמיכת Keepintax. במה אפשר לעזור?",
+      "buttons": [
+        "תקלה",
+        "עזרה בשימוש",
+        "שאלה מקצועית"
+      ],
+      "answer_timeout_seconds": 86400
+    },
+    {
+      "x": 1200,
+      "y": 500,
+      "key": "bug",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_category",
+          "field_value": "תקלה"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: תקלה",
+          "kind": "add_tag"
+        }
+      ]
+    },
+    {
+      "x": 1200,
+      "y": 700,
+      "key": "usage",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_category",
+          "field_value": "עזרה בשימוש"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: שימוש",
+          "kind": "add_tag"
+        }
+      ]
+    },
+    {
+      "x": 1200,
+      "y": 900,
+      "key": "professional",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_category",
+          "field_value": "שאלה מקצועית"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: מקצועי",
+          "kind": "add_tag"
+        }
+      ]
+    },
+    {
+      "x": 1600,
+      "y": 650,
+      "key": "description",
+      "kind": "ask_field",
+      "text": "תארו בקצרה את השאלה או התקלה. אפשר לצרף צילום מסך בשיחה. אם כבר פירטתם, אפשר לכתוב ״התיאור למעלה״ — ההודעות הקודמות נשמרות לנציג.",
+      "field_key": "support_description",
+      "answer_validation": "any",
+      "answer_max_attempts": 3,
+      "answer_timeout_seconds": 86400
+    },
+    {
+      "x": 2000,
+      "y": 650,
+      "key": "ready",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_status",
+          "field_value": "ממתין לנציג"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: באיסוף פרטים",
+          "kind": "remove_tag"
+        },
+        {
+          "key": "action_3",
+          "tag": "תמיכה: ממתין לנציג",
+          "kind": "add_tag"
+        }
+      ]
+    },
+    {
+      "x": 2400,
+      "y": 650,
+      "key": "ack",
+      "kind": "send_text",
+      "text": "קיבלנו את פנייתך לתמיכת Keepintax. נחזור אליך בתוך יום עסקים אחד. ימי העסקים הם א׳–ה׳, למעט חגים."
+    },
+    {
+      "x": 2800,
+      "y": 650,
+      "key": "handoff",
+      "kind": "handoff",
+      "note": "ללא שיוך אוטומטי; בדיקת צפייה משני חשבונות לאחר שיוך היא תנאי לפרסום.",
+      "title": "תמיכה: {{field.support_category}}"
+    },
+    {
+      "x": 2000,
+      "y": 320,
+      "key": "resume",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_status",
+          "field_value": "ממתין לנציג"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: ממתין לנציג",
+          "kind": "add_tag"
+        }
+      ]
+    },
+    {
+      "x": 2000,
+      "y": 1000,
+      "key": "expired",
+      "kind": "actions",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_status",
+          "field_value": ""
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: באיסוף פרטים",
+          "kind": "remove_tag"
+        }
+      ]
+    },
+    {
+      "x": 2800,
+      "y": 1000,
+      "key": "end",
+      "kind": "stop"
+    }
+  ],
+  "edges": [
+    {
+      "to": "collecting_guard",
+      "from": "start",
+      "port": "next"
+    },
+    {
+      "to": "is_new",
+      "from": "collecting_guard",
+      "port": "next"
+    },
+    {
+      "to": "claim",
+      "from": "is_new",
+      "port": "yes"
+    },
+    {
+      "to": "is_closed",
+      "from": "is_new",
+      "port": "no"
+    },
+    {
+      "to": "continue_or_new",
+      "from": "is_closed",
+      "port": "yes"
+    },
+    {
+      "to": "idle",
+      "from": "is_closed",
+      "port": "no"
+    },
+    {
+      "to": "continue_or_new",
+      "from": "idle",
+      "port": "yes"
+    },
+    {
+      "to": "end",
+      "from": "idle",
+      "port": "no"
+    },
+    {
+      "to": "resume",
+      "from": "continue_or_new",
+      "port": "btn:שאלת המשך"
+    },
+    {
+      "to": "claim",
+      "from": "continue_or_new",
+      "port": "btn:פנייה חדשה"
+    },
+    {
+      "to": "resume",
+      "from": "continue_or_new",
+      "port": "else"
+    },
+    {
+      "to": "end",
+      "from": "continue_or_new",
+      "port": "timeout"
+    },
+    {
+      "to": "begin",
+      "from": "claim",
+      "port": "next"
+    },
+    {
+      "to": "category",
+      "from": "begin",
+      "port": "next"
+    },
+    {
+      "to": "bug",
+      "from": "category",
+      "port": "btn:תקלה"
+    },
+    {
+      "to": "description",
+      "from": "bug",
+      "port": "next"
+    },
+    {
+      "to": "usage",
+      "from": "category",
+      "port": "btn:עזרה בשימוש"
+    },
+    {
+      "to": "description",
+      "from": "usage",
+      "port": "next"
+    },
+    {
+      "to": "professional",
+      "from": "category",
+      "port": "btn:שאלה מקצועית"
+    },
+    {
+      "to": "description",
+      "from": "professional",
+      "port": "next"
+    },
+    {
+      "to": "description",
+      "from": "category",
+      "port": "else"
+    },
+    {
+      "to": "expired",
+      "from": "category",
+      "port": "timeout"
+    },
+    {
+      "to": "ready",
+      "from": "description",
+      "port": "text"
+    },
+    {
+      "to": "expired",
+      "from": "description",
+      "port": "timeout"
+    },
+    {
+      "to": "ack",
+      "from": "ready",
+      "port": "next"
+    },
+    {
+      "to": "handoff",
+      "from": "ack",
+      "port": "next"
+    },
+    {
+      "to": "handoff",
+      "from": "resume",
+      "port": "next"
+    },
+    {
+      "to": "end",
+      "from": "expired",
+      "port": "next"
+    }
+  ],
+  "content_hash": "861c651139bce932e5d052b01b46e5d38a80669d7bc989a02ca2d729efc425c2"
+}
