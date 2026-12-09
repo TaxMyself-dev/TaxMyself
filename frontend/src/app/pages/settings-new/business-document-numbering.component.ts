@@ -29,7 +29,7 @@ const maximum = 2_147_483_646;
         <h4>מספור מסמכים</h4>
         @if (!editing() && rows().length) {
           <app-p-button buttonText="עריכת מספור מסמכים" icon="pi pi-pen-to-square" [iconOnly]="true"
-            [variant]="'text'" [buttonSize]="iconSize" [disabled]="loading() || !hasEditableRows()"
+            [variant]="'text'" [severity]="'info'" [buttonSize]="iconSize" [disabled]="loading() || !hasEditableRows()"
             (onButtonClicked)="beginEdit()" />
         }
       </header>

@@ -143,8 +143,8 @@
                   <button type="button" aria-label="מחיקת העסק" [disabled]="bankEditingId() !== null || savingBankId() !== null" (click)="requestDeleteBusiness(biz)"><i class="pi pi-trash" aria-hidden="true"></i></button>
                 </div>
               </header>
-              @if (canPreviewClassification(biz)) {<div class="actions"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="previewButtonColor" [buttonSize]="previewButtonSize" (onButtonClicked)="openClassificationPreview(biz)" /></div>}
-              <fieldset [disabled]="savingBusinessId() === biz?.id">
+              <fieldset class="business-profile" [disabled]="savingBusinessId() === biz?.id">
+                @if (canPreviewClassification(biz)) {<div class="actions"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="previewButtonColor" [buttonSize]="previewButtonSize" (onButtonClicked)="openClassificationPreview(biz)" /></div>}
                 <div class="business-fields">
                   @for (field of fieldsForBusiness(group, false, editing); track field.key) {
                     <app-new-settings-field [group]="group" [disabled]="savingBusinessId() === biz?.id" [field]="field" [readonly]="!editing" (valueChanged)="businessFieldChanged(group, field)" />
@@ -158,17 +158,17 @@
               @if (biz) {
                 @let bankEditing = bankEditingId() !== null && bankEditingId() === biz.id;
                 @let bankSaving = savingBankId() !== null && savingBankId() === biz.id;
-                <section class="business-detail-section" aria-label="פרטי חשבון הבנק של העסק">
+                <section class="business-detail-section business-bank-details" aria-label="פרטי חשבון הבנק של העסק">
                   <header class="business-detail-heading">
                     <h4>פרטי חשבון הבנק של העסק</h4>
                     @if (!bankEditing) {
                       <div class="business-detail-actions">
                         <app-p-button buttonText="עריכת פרטי חשבון הבנק" icon="pi pi-pen-to-square"
-                          [iconOnly]="true" [variant]="'text'" [buttonSize]="sectionIconSize"
+                          [iconOnly]="true" [variant]="'text'" [severity]="'info'" [buttonSize]="sectionIconSize"
                           [disabled]="!canChangeBankDetails(biz)" (onButtonClicked)="beginBankDetails(biz)" />
                         @if (biz.transferDetails) {
                           <app-p-button buttonText="מחיקת פרטי חשבון הבנק" icon="pi pi-trash"
-                            [iconOnly]="true" [variant]="'text'" [buttonSize]="sectionIconSize"
+                            [iconOnly]="true" [variant]="'text'" [severity]="'info'" [buttonSize]="sectionIconSize"
                             [disabled]="!canChangeBankDetails(biz)" (onButtonClicked)="confirmDeleteBankDetails(group, biz)" />
                         }
                       </div>

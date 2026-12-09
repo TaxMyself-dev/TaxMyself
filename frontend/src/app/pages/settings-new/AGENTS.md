@@ -108,3 +108,9 @@ account section for owners with the Invoices module. It shows the starting
 numbers for the business's supported document types in standard settings fields.
 One edit/save action updates the changed unused types together. Used types show
 a lock and remain read-only throughout editing.
+
+On two-column layouts, adjacent business cards share row heights for the card
+header, profile, bank details and document numbering. Keep these sections as
+direct card children so their headings stay aligned as content height changes.
+The single-column layout uses each card's natural height. Section edit/delete
+icons use the shared info button variant.
