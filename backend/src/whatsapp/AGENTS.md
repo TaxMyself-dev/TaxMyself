@@ -99,3 +99,12 @@ The sandbox uses DocumentImportService with fake repository and Drive boundaries
 Only the normal application's development module uses real DocumentImportModule.
 Event dedup is bounded in-memory state for this checkpoint, not a production queue.
 Failed imports are not cached as completed. Reply text is a preview, never sent.
+
+## Separate support channel (2026-12-09)
+The existing controller may route the explicit LYCHEE_SUPPORT_CHANNEL_ID to
+LycheeSupportService after shared raw HMAC and sender validation. The support HMAC
+can use LYCHEE_SUPPORT_WEBHOOK_SECRET; otherwise the shared secret is used. Never
+enqueue support media in lychee_intake_events. sendSupport uses the common HTTP
+transport but separate channel/enable checks and a support-prefixed idempotency
+identity. Document send() still requires its quote. Disabled/missing support OTP
+configuration must not break document startup. No agent live-send verification.

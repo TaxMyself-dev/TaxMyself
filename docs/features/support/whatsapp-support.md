@@ -1,6 +1,6 @@
 # WhatsApp support implementation
 
-Status: IN_PROGRESS. Not connected to Lychee delivery, not ready for production.
+Status: IN_PROGRESS. Support-channel ingress and common transport are wired in the feature branch; live delivery remains disabled pending a controlled phone pilot. Not released to production.
 
 ## Workspace
 
@@ -256,3 +256,85 @@ Final backend npm run build passed (exit 0) after exporting the adapter; git dif
 --check passed. Current live blockers are shared ingress/sender composition and
 missing local API credentials, not failing automated tests. No outbound/live test
 was executed. Existing Lychee automation was not changed in this checkpoint.
+
+## Separate support number integration — 2026-12-09
+
+Verified via the Lychee MCP: support is 0552610838, channel
+6402498a-34e2-4edf-a147-42713760915f. Documents remain on channel
+73971d88-8e11-4f58-958c-7472129063e7. No automations or approved templates were
+returned for the support channel. No account mutation or messages were performed.
+
+Current local main snapshot 88f1e8afc57e46e78dfddaded31d7f3feaaaedf5 was merged INTO
+the support branch in merge commit 762347ee. Main was not integrated/updated by
+this task. Navigation conflicts preserved current agent bell/settings/PWA controls
+and added the support entry. Mail documentation retains both independent sections.
+Dependencies were installed with npm ci separately in this worktree, no sharing.
+
+Implemented:
+- The existing signed webhook controller selects the configured support channel
+  and support-specific HMAC secret (or the existing common secret), validates all
+  original identity/signature invariants, and invokes LycheeSupportService instead
+  of the document queue. Equal support/document channels are rejected. Unknown
+  channels still fail validation. No second controller/client/importer exists.
+- SupportModule is imported by LycheeModule. Its optional OTP provider can be null
+  when no pepper exists, so disabled support cannot break document startup.
+- Incoming support data is committed before HTTP acknowledgement. Attachment IDs
+  are kept as references, never downloaded/imported as accounting documents.
+  Provider occurred_at is required for stable retry fingerprints. For OTP stages,
+  the original event key goes directly to the existing scoped verifier.
+- The support worker wakes after commit and retains ten-second polling. Both
+  SUPPORT_ENABLED and SUPPORT_SEND_ENABLED are off by default. Human handoff marks
+  the support case queued for staff and preserves the native Lychee assignee.
+- ConfiguredLycheeTransport.sendSupport reuses the existing environment/actual-DB
+  checks, HTTP implementation, provider receipt resolution and idempotency. It
+  accepts an unquoted support text while document send() still requires a quote.
+  The free-text endpoint enforces the real WhatsApp window; there is no automatic
+  template fallback. Development intake and sends require a configured test-phone
+  allowlist. The sender rechecks that allowlist after its async environment check.
+- Proxy configuration can allow the separate support channel and signing secret.
+  Support media/quoted replies never query document ownership or routing journals.
+  Explicit support test phones go to the support dev URL without prod fallback;
+  others use the configured production endpoint. Existing document behavior is
+  unchanged. These proxy changes have NOT been deployed.
+- Website navigation uses the shared app-p-button and opens 972552610838. Existing
+  navigation is retained. No sensitive account data is embedded in the link.
+
+Local ignored environment preparation added only missing names, preserving the
+entire original prefix and every existing value: existing shared API/HMAC/channel
+settings, support channel ID and two approved test-phone candidates. Generated one
+local OTP pepper without exposing it. Intake/WhatsApp/email flags all remain false.
+This is local preparation, not proof of the API key's access to the new channel.
+No environment file or credential is staged or committed.
+
+Verification evidence (mixed snapshots stated explicitly):
+- First consolidated backend run, before the final dev-allowlist guard:
+  npm.cmd test -- --runInBand support-conversation.spec.ts support-flow.spec.ts
+  support-otp.service.spec.ts support.module.spec.ts lychee-support.service.spec.ts
+  lychee-support.transport.spec.ts lychee-webhook.controller.spec.ts
+  lychee-prompt.transport.spec.ts: 8 suites, 106 tests passed, exit 0, 87.143s.
+- Final affected allowlist tests: npm.cmd test -- --runInBand --silent
+  lychee-support.service.spec.ts lychee-support.transport.spec.ts: 2 suites,
+  15 tests passed, exit 0, 38.226s. Prior unaffected evidence was reused.
+- Real Nest composition (raw signed HTTP -> actual support module/service/adapter;
+  storage/transport mocked): npm.cmd test -- --runInBand --silent
+  support-channel.composition.spec.ts: 1 passed, exit 0, 57.276s. No full app boot.
+- Final proxy code: node --test proxy/lychee-webhook.test.js
+  proxy/lychee-support.test.js: 29 passed, exit 0. No network or database access.
+- Final backend npm.cmd run build passed, exit 0. Frontend npm.cmd run build
+  passed, exit 0, 3.33MB initial bundle with budget/CommonJS warnings. Node 24.13.0
+  satisfies backend >=22.22.3; frontend's existing Node 20 engine warning remains.
+- No production connectivity, real sends, database mutation or live webhook change.
+  Visual browser verification and phone end-to-end delivery are not claimed.
+
+Pilot and remaining limits are documented in live-test.md. Native agent closure,
+manual outbound activity synchronization, and a usable agent action to request
+account verification still need acceptance checks/integration; backend core events
+alone do not prove those Lychee UI behaviors. This checkpoint is for a controlled
+basic support pilot, not unrestricted customer rollout.
+
+Development metadata preflight on 2026-12-09 failed with ECONNRESET before the
+table-presence check completed. The DB target was verified by local config to be
+keepintax-dev. Host/port/database/user/password equality with primary and document
+development files was checked without exposing values; all match. No environment
+DB value was changed and no migration was run. Live phone testing remains blocked
+until development connectivity and the account callback setup are verified.

@@ -17,9 +17,9 @@ support in Lychee without interfering with accounting document intake.
 - [x] Add accessible support navigation without exposing account information.
 - [x] Implement/test intake, optional verification boundary, acknowledgement timing,
   continuation after inactivity, explicit new topic and workflow separation rules.
-- [ ] Integrate durable support routing with the existing shared Lychee ingress.
+- [x] Integrate durable support routing with the existing shared Lychee ingress (feature branch; disabled by default).
 - [x] Implement registered-email OTP with durable limited single-use challenges (internal module; live adapter pending).
-- [ ] Prepare unpublished Lychee configuration and validate shared visibility.
+- [ ] Configure the support-only incoming webhook for the approved pilot and validate shared visibility.
 - [ ] Test end-to-end using an explicitly authorized phone and test environment.
 
 ## Scope and constraints
@@ -31,7 +31,7 @@ No AI agent. Existing document worktree is read-only to this task.
 ## Handoff
 
 - Result: persistence and OTP checkpoint complete; remaining live integration
-  require shared ingress/sender integration and authorized end-to-end test delivery.
+  require approved support-channel webhook setup, phone-pilot verification and native agent-action checks.
 - Validation: recorded in docs/features/support/whatsapp-support.md after final checks.
 - Schema / production / security / accounting / external impact: approved development-only schema executed,
   no runtime security change, no accounting change, no external account mutation.
@@ -54,3 +54,16 @@ and disabled injected-port outbox dispatch. Forty-two support tests passed inclu
 synthetic end-to-end conversation/DB tests and OTP provider redelivery. Concrete
 shared sender and ingress registration remain pending; no API key is configured in
 either local .env. Public outbound contract verified, no live requests executed.
+
+## Separate number checkpoint — 2026-12-09
+
+Support number 0552610838 and channel 6402498a-34e2-4edf-a147-42713760915f
+verified via MCP. Shared main snapshot 88f1e8af merged into feature only (762347ee).
+Shared ingress, transport, proxy isolation and correct website number implemented.
+No production deployment or main integration. Ignored local settings prepared with
+all enable flags false. Exact split-revision checks and remaining acceptance gaps
+are in docs/features/support/whatsapp-support.md and live-test.md.
+
+Live pilot preflight: CLI development DB connection returned ECONNRESET. Static
+DB settings match primary/documents; no schema mutation or production query.
+Account callback activation, real messages and native agent lifecycle remain open.

@@ -13,7 +13,7 @@ export interface BusinessQuestionRequest {
   text: string;
   buttons?: { text: string; id?: string }[];
   list_button?: string;
-  reply_to_whatsapp_message_id: string;
+  reply_to_whatsapp_message_id?: string;
 }
 
 /** Render the saved snapshot, never re-label an already staged question. */

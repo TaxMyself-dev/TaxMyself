@@ -27,15 +27,17 @@ import { SupportOtpService } from './support-otp.service';
       provide: SupportOtpService,
       inject: [SupportCaseStore, MailService],
       useFactory: (store: SupportCaseStore, mail: MailService) =>
-        new SupportOtpService(
-          store,
-          {
-            sendMail: (to, subject, text) =>
-              mail.sendSensitiveMail(to, subject, text),
-          },
-          process.env.SUPPORT_OTP_PEPPER,
-          process.env.SUPPORT_EMAIL_ENABLED === 'true',
-        ),
+        process.env.SUPPORT_OTP_PEPPER
+          ? new SupportOtpService(
+              store,
+              {
+                sendMail: (to, subject, text) =>
+                  mail.sendSensitiveMail(to, subject, text),
+              },
+              process.env.SUPPORT_OTP_PEPPER,
+              process.env.SUPPORT_EMAIL_ENABLED === 'true',
+            )
+          : null,
     },
   ],
   exports: [SupportCaseStore, SupportOtpService, SupportConversationAdapter],
