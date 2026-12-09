@@ -125,3 +125,11 @@ it('reports child CPU and stage timings without changing the public inspection r
     d.child.timings.documentOpenedMs,
   );
 });
+
+it('rejects later-page content damage even when document and every page can open', async () => {
+  overrideProgram(source => source.replace(
+    'const pdfjs = require(process.argv[1]);',
+    "const pdfjs = {PDFJS:{}, NativeImageDecoding:{NONE:'none'}, getDocument:()=>({promise:Promise.resolve({numPages:2,getPage:async i=>({getOperatorList:async()=>{if(i===2)throw Error('broken content stream on later page');return {}},cleanup:()=>{}})})})};",
+  ));
+  expect(await runIsolatedPdfParser(Buffer.from('%PDF-test'), 'inspect')).toEqual({kind:'invalid'});
+});
