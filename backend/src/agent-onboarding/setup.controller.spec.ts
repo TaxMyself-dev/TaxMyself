@@ -1,7 +1,7 @@
 import { VATReportingType } from '../enum';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
-import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
+import { OnboardingAiGuard } from './onboarding.controller';
 import { SetupController } from './setup.controller';
 import { emptySetup } from './setup.domain';
 import { Bill } from '../transactions/bill.entity';
@@ -103,10 +103,10 @@ describe('owner setup API', () => {
       else process.env.DB_DATABASE = prior;
     }
   });
-  it('requires both authentication and real actor AI entitlement', () =>
+  it('requires authentication and the admin/demo onboarding AI guard', () =>
     expect(Reflect.getMetadata(GUARDS_METADATA, SetupController)).toEqual([
       FirebaseAuthGuard,
-      AgentAiGuard,
+      OnboardingAiGuard,
     ]));
   it('preserves connection identity for equal masked source names', async () => {
     const f = fixture();

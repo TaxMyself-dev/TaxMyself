@@ -195,7 +195,10 @@ const CAPTURE = {
 
 function build() {
   const db = new MemoryDb();
-  const dataSource = { createQueryRunner: () => db.createQueryRunner() };
+  const dataSource = {
+    createQueryRunner: () => db.createQueryRunner(),
+    manager: db.createQueryRunner().manager,
+  };
   let keySequence = 0;
   const orchestration = new BillingAttemptOrchestrationService(
     dataSource as any,
@@ -268,6 +271,7 @@ function build() {
 
   const pricing = { current: 11700 };
   const pricingService = {
+    calculateBillingAmounts: jest.fn(() => ({ vatRate: 17 })),
     calculateCheckoutPrice: jest.fn(async () => ({
       finalAmountAgorot: pricing.current,
       amountBeforeVatAgorot: Math.round(pricing.current / 1.17),
@@ -309,7 +313,7 @@ function build() {
     } as any,
     pricingService as any,
     lifecycle,
-    {} as any,
+    dataSource as any,
     hostedCompletion as any,
   );
 
