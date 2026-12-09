@@ -74,3 +74,10 @@ is retained; no unknown user process was stopped. The branch is preserved and
 all four unique ignored files have a SHA-256 verified private backup outside Git.
 Storage recovery was not measured. Native Lychee acceptance/publication remains
 separate, with both automations disabled. No push or deployment performed.
+
+Cleanup follow-up: the Windows lock had released by the next requested check.
+The verified empty leftover directory was removed non-recursively, without force
+and without stopping any process. Its previous lock owner cannot be established
+after release. Final path-absence and clean-main checks passed; no application
+code or main server process was changed. No application tests/builds repeated
+for this documentation-only update; no push performed.
