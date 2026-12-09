@@ -33,3 +33,29 @@ Existing development support tables remain unused; no schema/data mutation.
 Removed obsolete ignored local support settings with a verified private backup;
 shared document credentials/config and local development DB proxy preserved.
 No messages, publication, production callback/deploy, main integration or push.
+
+## Local integration checkpoint — 2026-12-09
+
+Elazar explicitly approved local main integration in this chat. Prepared code
+candidate 2a505593 includes GitHub main ad0efa33, verified with the GitHub
+connector after two CLI fetch attempts failed with ECONNRESET. The original
+pre-update frontend build was cancelled; it is not passing evidence.
+
+Final combined candidate: `npm.cmd run build` in frontend passed (exit 0),
+with existing 3.33 MB initial-budget and CommonJS/style warnings. No source
+changes after that build; this checkpoint is documentation only. Static button
+contract/number checks passed; browser visual acceptance remains pending.
+
+Backend source, dependencies and document proxy match origin/main exactly, so
+unrelated backend/billing suites were not rerun. The earlier 157 document tests,
+25 proxy tests and backend build belong to the earlier removal revision, not a
+full test run of newly inherited main changes. Diagnostic script `node --check`
+and `git diff --check` passed on the integration candidate.
+
+Primary local launch settings verified before integration: frontend 4200,
+backend 3000, frontend API http://localhost:3000/. Feature-only 4201/3001 settings
+are ignored local files and excluded from Git. Both checkouts were clean.
+Four unique ignored files (env, local port/generated environment, local log)
+were copied to a private backup outside Git and SHA-256 verified. Worktree
+cleanup follows the explicitly authorized integration; branch/commits preserved.
+No push, deployment or Lychee activation is part of this operation.
