@@ -8,6 +8,7 @@ Verified on b39fa3aee plus the isolated change: 15 backend tests, 23 frontend
 checks, Nest build and Angular production build passed. Main ports 4200/3000
 and API http://localhost:3000/ verified; ignored worktree overrides excluded.
 No schema, production access, deployment or changes to existing automation jobs.
+PUSHED: 35bd44b80, verified local main/origin/main/codex/integration equality.
 Delivery record: docs/tasks/active/onboarding-admin-demo-rollout.md.
 
 ## Billing/proration/history — main delivery 2026-12-09

@@ -1,6 +1,6 @@
 # Onboarding: admin/demo rollout restriction
 
-Status: VERIFIED. User requests onboarding only for administrators and registered demo users.
+Status: PUSHED. User requests onboarding only for administrators and registered demo users.
 Base: b39fa3aee. Worktree: .test-tmp/clean-hosted-checkout, codex/integration.
 Acceptance: ordinary owners with AI see no automatic modal/reminder or setup entry links;
 direct new/legacy onboarding routes and setup/profile HTTP endpoints refuse them.
@@ -42,3 +42,6 @@ its new presentation predicate; its unrelated model/flow suites were not run.
 Nest npm run build and Angular npm run build -- --configuration production passed.
 Reviewed diff and CRLF-aware diff check passed. No dependencies, env, caches or
 ignored validation logs staged. No live-account browser test or deployment.
+
+Delivered 35bd44b80 by fast-forward to main and atomic push of main and
+codex/integration. All three refs matched after push. No deployment.
