@@ -236,3 +236,6 @@ for fixed local/Cloud Run address resolution and local verification.
 
 ## Company and partnership onboarding identifiers
 Consent JWTs omit optional userIdentifier and corporateIdentifier for isCompany accounts (including partnerships). Individual primary/spouse identities prefill userIdentifier only when an ID is present; never send null or empty IDs. SUB and userWasAuthenticated are unchanged. Feezback support confirmed these fields are optional.
+
+## Opt-in DEV timing experiment
+DEV_ONBOARDING_TIMING bounds explicit onboarding pulls/retries to the persisted November-2026-through-run-day window, suppresses automatic login/webhook pulls and filters out-of-range provider rows before storage. It is disabled outside keepintax-dev/non-production. No yearly second pass. See ../../../docs/features/dev-onboarding-timing.md. Existing consent/module/identity/owner fences remain.

@@ -51,3 +51,6 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+## DEV timing experiment
+With DEV_ONBOARDING_TIMING enabled in DEV only, approved classification waits for its bounded pull, filters dates before preview pagination, rechecks dates at write time and scopes result/pending counts. No UID allowlist or privilege bypass. Numeric local measurement metadata is not accounting truth. See ../../../docs/features/dev-onboarding-timing.md.

@@ -843,3 +843,14 @@ it('keeps the HTTP preview DEV-only while the internal automation read is owner/
     process.env.DB_DATABASE = before;
   }
 });
+
+it('constrains automation dates in SQL before the pending-row LIMIT', async()=>{
+  const saved={...process.env};
+  Object.assign(process.env,{NODE_ENV:'test',DB_DATABASE:'keepintax-dev',DEV_ONBOARDING_TIMING:'true'});
+  try {
+    const f=fixture(); await f.service.readForAutomation(user,'999410012');
+    const sql=f.db.query.mock.calls.find(c=>c[0].includes('FROM full_transactions_cache'))[0];
+    expect(sql).toContain("c.transactionDate >= '2026-11-01'");
+    expect(sql.indexOf("c.transactionDate >= '2026-11-01'")).toBeLessThan(sql.indexOf('LIMIT 300'));
+  } finally {process.env=saved;}
+});

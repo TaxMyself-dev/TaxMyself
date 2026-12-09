@@ -1,3 +1,4 @@
+import { beginExperiment, devExperimentEnabled, experimentReport, experimentWindow } from '../shared/dev-onboarding-experiment';
 import { setupAdditionalFromFacts, setupAdditionalMissing } from './setup.domain';
 import {
   UnderstandingPreviewService,
@@ -191,6 +192,8 @@ export class SetupController {
     await this.domain.assertAiAccess(user);
     const answers = {...setupFromFields(snapshot.fields),...setupAdditionalFromFacts(snapshot.facts)};
     return {
+      devExperiment: devExperimentEnabled(),
+      experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
       businesses: scope.directory.map((b) => ({
@@ -238,6 +241,25 @@ export class SetupController {
         .filter((src) => activeIds.has(src.id) && !src.bill)
         .map((src) => src.id),
     };
+  }
+
+  @Post('experiment/start') async startExperiment(@Req() req: AuthenticatedRequest, @Body() body: {businessNumber:string}) {
+    if (!devExperimentEnabled()) throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
+    const user=identity(req); assertSelf(user);
+    const [{db}]=await this.db.query('SELECT DATABASE() db');
+    if(db!=='keepintax-dev') throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
+    const state=await this.read(req,body.businessNumber);
+    if(!state.businessUnderstood || state.missing.length || state.unassigned.length) throw new ConflictException('נדרשת היכרות מאושרת ושיוך האמצעים לפני הניסוי');
+    const runner=this.db.createQueryRunner(); await runner.connect(); let locked=false;
+    try {
+      locked=Number((await runner.query('SELECT GET_LOCK(?,0) acquired',['keepintax:auto-classification:v1']))[0]?.acquired)===1;
+      if(!locked) throw new ConflictException('הסיווג עדיין מתבצע. אפשר לנסות שוב לאחר סיומו.');
+      const [sync]=await runner.query('SELECT fullProcessStatus FROM user_sync_state WHERE userId=?',[user.firebaseId]);
+      if(sync?.fullProcessStatus==='running') throw new ConflictException('BANK_PULL_ALREADY_RUNNING');
+      await experimentReport(this.db,user.firebaseId,state.businessNumber);
+      beginExperiment(user.firebaseId,state.businessNumber);
+      return experimentReport(this.db,user.firebaseId,state.businessNumber);
+    } finally { if(locked) await runner.query('SELECT RELEASE_LOCK(?)',['keepintax:auto-classification:v1']); await runner.release(); }
   }
 
   @Post('profile') async save(
