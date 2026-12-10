@@ -89,6 +89,9 @@ export class GoogleDriveService {
     const result = await this.getSystemDrive().files.get({fileId,supportsAllDrives:true,fields:'id,name,mimeType,size,md5Checksum,createdTime,parents,trashed,appProperties'},{timeout:30000,retry:false,...documentTransportOptions()});
     return result.data;
   }
+  async setIntakeFileTrashed(fileId: string, trashed: boolean): Promise<void> {
+    await this.getSystemDrive().files.update({fileId,supportsAllDrives:true,requestBody:{trashed},fields:'id,trashed'},{timeout:30000,retry:false,...documentTransportOptions()});
+  }
   /** Unlike the legacy delete wrapper, a 404 is NOT confirmed deletion. */
   async deleteIntakeFile(fileId: string): Promise<'DELETED'|'UNCONFIRMED'> {
     try { await this.getSystemDrive().files.delete({fileId,supportsAllDrives:true},{timeout:30000,retry:false,...documentTransportOptions()}); return 'DELETED'; }

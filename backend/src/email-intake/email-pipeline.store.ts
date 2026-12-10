@@ -60,13 +60,27 @@ export class EmailPipelineStore {
   async report(id: string, owner: string, after?: number) {
     const run = await this.owned(id, owner);
     if (after !== undefined && (!Number.isSafeInteger(after) || after < 0)) throw new ConflictException('Invalid event cursor');
-    const stages = await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs FROM email_pipeline_events WHERE run_id=? GROUP BY stage", [id]);
+    const [saved] = await this.query("SELECT details_json FROM email_pipeline_events WHERE run_id=? AND outcome='REPORT_SNAPSHOT' ORDER BY id LIMIT 1", [id]);
+    const archived = saved ? jsonValue(saved.details_json).report : null;
+    const [clock] = await this.query("SELECT TIMESTAMPDIFF(MICROSECOND,p.started_at,IF(p.state='RUNNING',UTC_TIMESTAMP(3),COALESCE((SELECT MAX(e.at) FROM email_pipeline_events e WHERE e.run_id=p.id AND e.stage<>'RESET'),p.updated_at)))/1000 elapsedMs,(p.lease_token IS NOT NULL AND p.lease_expires_at>UTC_TIMESTAMP(3)) leaseActive,DATE_FORMAT(r.from_date,'%Y-%m-%d') fromDate,DATE_FORMAT(r.to_date,'%Y-%m-%d') toDate FROM email_pipeline_runs p LEFT JOIN email_import_runs r ON r.id=p.id AND r.firebase_id=p.owner WHERE p.id=? AND p.owner=?", [id, owner]);
     const events = await this.query('SELECT id,stage,item_id itemId,outcome,elapsed_ms elapsedMs,wait_ms waitMs,details_json details,at FROM email_pipeline_events WHERE run_id=?' + (after === undefined ? ' ORDER BY id DESC LIMIT 100' : ' AND id>? ORDER BY id LIMIT 100'), after === undefined ? [id] : [id, after]);
     if (after === undefined) events.reverse();
+    const tail = { events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
+    if (archived && ['RESET','RESETTING','RESET_FAILED'].includes(run.state)) return {
+      ...archived,
+      run: { ...archived.run, originalState: archived.run.state, state: run.state, resetAt: run.updated_at, leaseActive: !!Number(clock.leaseActive) },
+      ...tail,
+    };
+    const stages = await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET' GROUP BY stage", [id]);
     const counts = await this.query('SELECT kind,state,COUNT(*) count FROM email_pipeline_artifacts WHERE run_id=? GROUP BY kind,state', [id]);
-    const [clock] = await this.query("SELECT TIMESTAMPDIFF(MICROSECOND,started_at,IF(state='RUNNING',UTC_TIMESTAMP(3),updated_at))/1000 elapsedMs FROM email_pipeline_runs WHERE id=? AND owner=?", [id, owner]);
     const [progress] = await this.query("SELECT MAX(at) lastProgressAt FROM email_pipeline_events WHERE run_id=? AND outcome IN ('SUCCEEDED','SKIPPED','STAGE_FINISHED','BYTES')", [id]);
-    return { run: { id: run.id, state: run.state, stageIndex: run.stage_index, options: run.options_json, startedAt: run.started_at, updatedAt: run.updated_at, expiresAt: run.expires_at, elapsedMs: Number(clock.elapsedMs), lastProgressAt: progress.lastProgressAt }, stages, counts,
-      events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
+    return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,...tail };
   }
+  async comparisons(owner: string, integrationId: number) {
+    const rows = await this.query('SELECT id FROM email_pipeline_runs WHERE owner=? AND integration_id=? ORDER BY started_at DESC LIMIT 10', [owner,integrationId]);
+    const reports = [];
+    for (const row of rows) {const {run,stages,counts}=await this.report(row.id,owner);reports.push({run,stages,counts});}
+    return reports;
+  }
+
 }

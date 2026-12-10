@@ -24,6 +24,19 @@ function fixture(stage = 0) {
   return {service,store,reader,integrations,routing,storage,intake,ai,pdf,links,run,query};
 }
 describe('staged email boundaries (offline)',()=>{
+  it('never resets a previous trial implicitly when starting another',async()=>{
+    const f=fixture();f.query.mockImplementation(async sql=>sql.includes("state<>'RESET'")?[{id:'previous'}]:[]);
+    await expect(f.service.start('owner',1,{fromDate:'2026-01-01',toDate:'2026-01-01',options:{stopAfter:'READ',sources:'attachments',concurrency:2}})).rejects.toThrow('RESET_PREVIOUS_TEST_REQUIRED');
+    expect(f.query.mock.calls.some(([sql])=>/^(INSERT|UPDATE|DELETE)/.test(sql))).toBe(false);
+    expect(f.reader.durablePage).not.toHaveBeenCalled();
+  });
+  it('creates a fresh trial with exactly the manually selected boundary',async()=>{
+    const f=fixture();const options={stopAfter:'READ',sources:'attachments',concurrency:2};
+    const result=await f.service.start('owner',1,{fromDate:'2026-01-01',toDate:'2026-01-01',options});
+    expect(result.id).not.toBe('run');const insert=f.query.mock.calls.find(([sql])=>sql.startsWith('INSERT INTO email_pipeline_runs'))!;
+    expect(JSON.parse(insert[1][5])).toEqual(options);expect(insert[0]).not.toContain('stage_index');
+    expect(f.query.mock.calls.some(([sql])=>sql.startsWith('DELETE'))).toBe(false);
+  });
   it.each(EMAIL_STAGES)('accepts the explicit %s boundary',stopAfter=>expect(pipelineOptions({stopAfter,sources:'attachments',concurrency:2}).stopAfter).toBe(stopAfter));
   it.each([null,{}, {stopAfter:'UNKNOWN',sources:'both',concurrency:2},{stopAfter:'READ',sources:'both',concurrency:0},{stopAfter:'READ',sources:'both',concurrency:5},{stopAfter:'READ',sources:'both',concurrency:2,apiKey:'secret'}])('rejects invalid or extra settings %p',value=>expect(()=>pipelineOptions(value)).toThrow());
   it('does not select linked sources for attachments-only',()=>expect(selectedSource(pipelineOptions({stopAfter:'COMPLETE',sources:'attachments',concurrency:2}),'link:abc')).toBe(false));
@@ -67,7 +80,7 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.storage.accept).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.any(Buffer),{hold:true});expect(f.ai.enqueue).not.toHaveBeenCalled();
   });
   it('fences work before all remote operations',async()=>{const f=fixture();f.store.measured.mockImplementation(async()=>{await f.store.fence();});f.store.fence.mockRejectedValue(Error('PIPELINE_LEASE_LOST'));await expect(f.service.step(f.run)).rejects.toThrow('PIPELINE_LEASE_LOST');expect(f.reader.durablePage).not.toHaveBeenCalled();});
-  it('rejects changes to sources on continuation',async()=>{const f=fixture();f.query.mockResolvedValue([{state:'PAUSED',stage_index:2,options_json:{sources:'attachments',concurrency:2}}]);await expect(f.service.resume('owner','run',{options:{stopAfter:'STORE',sources:'both',concurrency:2}})).rejects.toThrow();});
+  it('rejects legacy continuation without changing the previous trial',async()=>{const f=fixture();f.query.mockResolvedValue([{state:'PAUSED',stage_index:2,options_json:{sources:'attachments',concurrency:2}}]);await expect(f.service.resume('owner','run',{options:{stopAfter:'STORE',sources:'both',concurrency:2}})).rejects.toThrow();});
   it('cancel targets held jobs, never cancels/replays paid in-flight work',async()=>{const f=fixture();f.store.owned=jest.fn().mockResolvedValue(f.run);await f.service.cancel('owner','run');const sql=f.query.mock.calls.map(([s])=>s).join('\n');expect(sql).toContain("state='PAUSED'");expect(sql).not.toContain('DELETE');expect(sql).not.toContain("state='IN_FLIGHT'");});
 });
 describe('held work and transaction safety',()=>{

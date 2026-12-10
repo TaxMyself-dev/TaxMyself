@@ -21,13 +21,21 @@ export class EmailPipelineController {
     const owner = this.owner(request);
     await this.pipeline.store.requireAvailable();
     await this.pipeline.integrations.findOwnedByIdOrThrow(id, owner);
-    return this.pipeline.store.query('SELECT id,state,stage_index stageIndex,started_at startedAt FROM email_pipeline_runs WHERE owner=? AND integration_id=? ORDER BY started_at DESC LIMIT 10', [owner, id]);
+    return this.pipeline.store.query("SELECT id,state,stage_index stageIndex,started_at startedAt FROM email_pipeline_runs WHERE owner=? AND integration_id=? ORDER BY (state<>'RESET') DESC,started_at DESC LIMIT 10", [owner, id]);
   }
   @Get('email-pipeline/:runId')
   async report(@Req() request: any, @Param('runId') id: string, @Query('after') after?: string) {
     await this.pipeline.store.requireAvailable();
     return this.pipeline.store.report(id, this.owner(request), after === undefined ? undefined : Number(after));
   }
+  @Get('email/:integrationId/pipeline-comparisons')
+  async comparisons(@Req() request: any, @Param('integrationId', ParseIntPipe) id: number) {
+    const owner=this.owner(request); await this.pipeline.store.requireAvailable();
+    await this.pipeline.integrations.findOwnedByIdOrThrow(id,owner);
+    return this.pipeline.store.comparisons(owner,id);
+  }
+  @Post('email-pipeline/:runId/reset')
+  reset(@Req() request: any, @Param('runId') id: string, @Body() body: any) {return this.pipeline.reset(this.owner(request),id,body);}
   @Post('email-pipeline/:runId/continue')
   async resume(@Req() request: any, @Param('runId') id: string, @Body() body: any) {
     await this.pipeline.store.requireAvailable(); return this.pipeline.resume(this.owner(request), id, body);

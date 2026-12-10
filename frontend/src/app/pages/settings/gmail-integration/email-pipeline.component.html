@@ -2,26 +2,27 @@
   <summary>הגדרות משיכה בשלבים ודוח אבחון</summary>
   @if (!available()) {<p>המשיכה בשלבים אינה זמינה כרגע בסביבה זו.</p>}
   @else {
-    <p>בחרו עד איזה שלב לפעול. ריצה שנעצרת בשלב שנבחר נשמרת להמשך, ללא סריקה חוזרת. הבחירה אינה משנה ריצה שכבר התחילה.</p>
+    <p>כל בדיקה חדשה מתחילה מהשלב הראשון ומגיעה רק עד השלב שבחרתם. אין מעבר אוטומטי לרמת בדיקה גבוהה יותר. בין ניסיונות מאפסים רק בלחיצה יזומה; דוחות הזמנים נשמרים.</p>
     <div class="pipeline-fields" [formGroup]="form">
-      <app-input-date [parentForm]="form" controlName="fromDate" labelText="מתאריך" [minDate]="minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="active()||busy()" />
-      <app-input-date [parentForm]="form" controlName="toDate" labelText="עד תאריך" [minDate]="form.controls.fromDate.value||minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="active()||busy()" />
-      <app-input-select [parentForm]="form" controlName="stopAfter" labelText="נקודת עצירה למשיכה הקרובה או להמשך" [items]="stages" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||busy()" />
-      <app-input-select [parentForm]="form" controlName="sources" labelText="מקורות להורדה" [items]="sources" [size]="size" [filter]="false" [showClear]="false" [disabled]="active()||busy()" />
-      <app-input-select [parentForm]="form" controlName="concurrency" labelText="פעולות משיכה במקביל" [items]="concurrency" [size]="size" [filter]="false" [showClear]="false" [disabled]="active()||busy()" />
+      <app-input-date [parentForm]="form" controlName="fromDate" labelText="מתאריך" [minDate]="minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-date [parentForm]="form" controlName="toDate" labelText="עד תאריך" [minDate]="form.controls.fromDate.value||minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="stopAfter" labelText="עד איזה שלב להפעיל בבדיקה החדשה" [items]="stages" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="sources" labelText="מקורות להורדה" [items]="sources" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="concurrency" labelText="פעולות משיכה במקביל" [items]="concurrency" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
     </div>
     <p class="pipeline-note">איתור וקריאה אינם מורידים קבצים. קישורים עשויים להשתמש בבורר AI בתשלום. בחירה בניתוח או בהשלמה מפעילה ניתוח מסמכים בתשלום. שמירת תשובת AI מתבצעת יחד עם הניתוח כדי לא לאבד תוצאה.</p>
     <div class="pipeline-actions">
-      <app-p-button buttonText="התחל משיכה לפי ההגדרות" [disabled]="form.invalid||active()||busy()" [isLoading]="busy()" (onButtonClicked)="start()" />
-      @if (report()?.run.state==='PAUSED') {<app-p-button buttonText="המשך מאותם נתונים עד השלב שנבחר" [disabled]="busy()" (onButtonClicked)="resume()" />}
-      @if (active()) {<app-p-button buttonText="בטל המשך ריצה" [disabled]="busy()" (onButtonClicked)="cancel()" />}
+      <app-p-button buttonText="התחל משיכה לפי ההגדרות" [disabled]="form.invalid||hasUnreset()||busy()" [isLoading]="busy()" (onButtonClicked)="start()" />
+      @if (report() && report()?.run.state!=='RESET') {<app-p-button buttonText="אפס נתוני הבדיקה ושמור דוח" [disabled]="busy()||report()?.run.state==='RUNNING'||report()?.run.leaseActive" (onButtonClicked)="openReset()" />}
+      @if (report()?.run.state==='RUNNING') {<app-p-button buttonText="בטל המשך ריצה" [disabled]="busy()" (onButtonClicked)="cancel()" />}
     </div>
     @if (runs().length) {<div class="pipeline-actions">@for (r of runs(); track r.id) {<app-p-button [buttonText]="(r.startedAt|date:'dd/MM HH:mm')+' · '+stateLabel(r.state)" [disabled]="busy()" (onButtonClicked)="selectRun(r.id)" />}</div>}
     @if (disconnected()) {<p role="alert">הקשר לשרת אבד. לא ניתן לקבוע אם הריצה ממשיכה. מוצג העדכון האחרון שהתקבל.</p>}
     @if (report(); as r) {
       <section aria-label="התקדמות משיכה בשלבים" aria-live="polite">
         <h4>{{stateLabel(r.run.state)}}</h4>
-        <p>התחלה: {{r.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}} · עדכון אחרון: {{r.run.updatedAt|date:'HH:mm:ss'}} · קבצים זמניים נשמרים עד {{r.run.expiresAt|date:'dd/MM HH:mm'}}</p>
+        <p>התחלה: {{r.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}} · עדכון אחרון: {{r.run.updatedAt|date:'HH:mm:ss'}} · תוקף הפעלת הבדיקה עד {{r.run.expiresAt|date:'dd/MM HH:mm'}}</p>
+        @if (r.run.state==='RESET') {<p>נתוני העבודה נמחקו באיפוס יזום. הזמנים, הכמויות והשגיאות של הריצה המקורית נשמרו להשוואה.</p>}
         <p>זמן שחלף בריצה: {{(r.run.elapsedMs||0)/1000|number:'1.1-1'}} שניות. @if (r.run.lastProgressAt) { התקדמות אחרונה: {{r.run.lastProgressAt|date:'HH:mm:ss'}} }</p>
         @if (r.run.state==='RUNNING') {<p>שלב נוכחי: {{label(stages[r.run.stageIndex]?.value||'COMPLETE')}}</p>}
         <p>זמן פעולות מצטבר עשוי להיות גדול מהזמן שחלף, בגלל מקביליות. זמן בקשת מסד או ספק כולל תקשורת ועבודה מרחוק; הוא אינו מדידה של המתנה בלבד.</p>
@@ -41,5 +42,21 @@
       </section>
     }
   }
+    @if (comparisons().length) {
+      <section aria-label="השוואת זמני בדיקות">
+        <h4>השוואת בדיקות קודמות</h4><p>השוו אותו טווח תאריכים, אותם מקורות ואותה מקביליות. הכמויות עשויות להשתנות אם תיבת המייל השתנתה. בחירה בדוח אינה משנה את השלבים שתפעילו בבדיקה הבאה.</p>
+        <div class="pipeline-table"><table><thead><tr><th>ריצה</th><th>עד שלב</th><th>טווח</th><th>מקורות</th><th>מקביליות</th><th>הודעות</th><th>מצורפים</th><th>זמן כולל</th></tr></thead><tbody>
+        @for (row of comparisons(); track row.run.id) {<tr><td><app-p-button [buttonText]="row.run.id.slice(0,8)" (onButtonClicked)="selectRun(row.run.id)" /></td><td>{{label(row.run.options.stopAfter)}}</td><td>{{row.run.fromDate}}–{{row.run.toDate}}</td><td>{{row.run.options.sources==='attachments'?'מצורפים':row.run.options.sources==='links'?'קישורים':'שניהם'}}</td><td>{{row.run.options.concurrency}}</td><td>{{comparisonCount(row,'message')}}</td><td>{{comparisonCount(row,'attachment')}}</td><td>{{(row.run.elapsedMs||0)/1000|number:'1.1-1'}} שנ׳</td></tr>}
+        </tbody></table></div><app-p-button buttonText="הורד דוחות להשוואה" (onButtonClicked)="downloadComparisons()" />
+      </section>
+    }
+    @if (comparisonError()) {<p role="status">{{comparisonError()}}</p>}
+    <p-dialog header="איפוס נתוני הבדיקה" [visible]="resetVisible()" (visibleChange)="resetVisible.set($event)" [modal]="true" [draggable]="false" [style]="{width:'min(32rem,95vw)'}" appendTo="body">
+      <p>ריצה {{report()?.run.id?.slice(0,8)}} · {{report()?.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}}</p><p>האיפוס יסיר את נתוני העבודה, רישומי המסמכים ותוצאות הניתוח שנוצרו בבדיקה שנבחרה בלבד. דוח הזמנים יישמר. נתונים קודמים ורישומים כספיים מוגנים ממחיקה.</p>
+      <p>הבדיקה הבאה תתחיל מהתחלה. בחרו בעצמכם את השלב הרצוי; שום שלב לא יעלה אוטומטית. ניתוח נוסף עשוי להיות כרוך בתשלום חדש.</p>
+      <div [formGroup]="resetForm"><p-checkbox formControlName="trashDrive" [binary]="true" [inputId]="'pipeline-reset-drive-'+integrationId()" /><label [for]="'pipeline-reset-drive-'+integrationId()">העבר לאשפה גם קבצי Drive שנוצרו בבדיקה ואומתה שייכותם</label></div>
+      <p>ללא בחירה באפשרות זו, קבצי Drive נשארים למחיקה ידנית. אם האימות נכשל, האיפוס לא ימחק את רשומות המסמכים.</p>
+      <div class="pipeline-actions"><app-p-button buttonText="אשר איפוס ושמור דוח" [disabled]="busy()" (onButtonClicked)="reset()" /><app-p-button buttonText="חזור ללא איפוס" (onButtonClicked)="resetVisible.set(false)" /></div>
+    </p-dialog>
   @if (error()) {<p role="alert">{{error()}}</p>}
 </details>

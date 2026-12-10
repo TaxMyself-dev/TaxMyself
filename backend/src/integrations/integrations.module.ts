@@ -1,3 +1,5 @@
+import { EmailPipelineResetService } from '../email-intake/email-pipeline-reset.service';
+import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { EmailPipelineStore } from '../email-intake/email-pipeline.store';
 import { EmailPipelineService } from '../email-intake/email-pipeline.service';
 import { EmailPipelineController } from '../email-intake/email-pipeline.controller';
@@ -49,6 +51,7 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
   imports: [
     UsersModule,
     DocumentAiModule,
+    GoogleDriveModule,
     ProtectedPdfModule,
     EmailIntakeModule,
     TypeOrmModule.forFeature([
@@ -62,7 +65,7 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
     DocumentImportModule,
   ],
   controllers: [IntegrationsController, LinkManualController, EmailPipelineController],
-  providers: [EmailPipelineStore, EmailPipelineService, LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
+  providers: [EmailPipelineResetService, EmailPipelineStore, EmailPipelineService, LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
   exports: [UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
 })
 export class IntegrationsModule {}

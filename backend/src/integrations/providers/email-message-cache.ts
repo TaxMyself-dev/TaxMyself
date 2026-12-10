@@ -1,15 +1,27 @@
+import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailMessage } from './email-provider';
 
 /** Process-local MIME only. Never retains attachment bytes, credentials or signed URLs. */
 export class EmailMessageCache {
+  // Providers own two process-lifetime caches. New run IDs also isolate caches on other instances.
+  private static readonly instances = new Set<EmailMessageCache>();
+  static clearRun(runId: string) {
+    const prefix='@pipeline:'+runId+':';
+    for (const cache of this.instances) {
+      for (const key of cache.entries.keys()) if(key.startsWith(prefix))cache.remove(key);
+      for (const key of cache.pending.keys()) if(key.startsWith(prefix))cache.pending.delete(key);
+    }
+  }
   private readonly entries = new Map<string, { value: EmailMessage; bytes: number; expires: number }>();
   private readonly pending = new Map<string, Promise<EmailMessage>>();
   private bytes = 0;
   readonly stats = { hits: 0, misses: 0, coalesced: 0, evictions: 0 };
   constructor(private readonly ttlMs = 120_000, private readonly maxEntries = 64,
-    private readonly maxBytes = 16 * 1024 * 1024, private readonly now = () => Date.now()) {}
+    private readonly maxBytes = 16 * 1024 * 1024, private readonly now = () => Date.now()) { EmailMessageCache.instances.add(this); }
 
   async get(key: string, load: () => Promise<EmailMessage>, fresh = false): Promise<EmailMessage> {
+    const runId=pipelineTrace.getStore()?.runId;
+    if(runId)key='@pipeline:'+runId+':'+key;
     this.prune();
     if (fresh) this.remove(key);
     const cached = this.entries.get(key);

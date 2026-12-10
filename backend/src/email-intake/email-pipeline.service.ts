@@ -1,3 +1,5 @@
+import { EmailPipelineResetService } from './email-pipeline-reset.service';
+import { Optional } from '@nestjs/common';
 import { Injectable, ConflictException, BadRequestException, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
@@ -21,7 +23,7 @@ export class EmailPipelineService {
   constructor(readonly store: EmailPipelineStore, readonly reader: GmailReaderService,
     readonly integrations: UserIntegrationsService, readonly routing: EmailRoutingService,
     readonly storage: EmailIntakeStorage, readonly intake: EmailIntakeStore,
-    readonly ai: DocumentAiStore, readonly pdf: PdfInspectionService, readonly links: LinkDownloader) {}
+    readonly ai: DocumentAiStore, readonly pdf: PdfInspectionService, readonly links: LinkDownloader, @Optional() readonly resetter?: EmailPipelineResetService) {}
 
   async start(owner: string, integrationId: number, body: any) {
     await this.store.requireAvailable();
@@ -36,6 +38,8 @@ export class EmailPipelineService {
     const id = randomUUID();
     await this.store.db.transaction(async manager => {
       await this.store.query('SELECT id FROM user_integrations WHERE id=? AND firebase_id=? FOR UPDATE', [integrationId, owner], manager);
+      const previous = await this.store.query("SELECT id FROM email_pipeline_runs WHERE owner=? AND integration_id=? AND state<>'RESET' LIMIT 1", [owner, integrationId], manager);
+      if (previous.length) throw new ConflictException('RESET_PREVIOUS_TEST_REQUIRED');
       const active = await this.store.query("SELECT id FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC') LIMIT 1", [integrationId, owner], manager);
       if (active.length) throw new ConflictException('Mailbox has an active or paused run');
       // Legacy workers cannot select DIAGNOSTIC. No ordinary cursor is advanced by these runs.
@@ -45,22 +49,18 @@ export class EmailPipelineService {
     });
     return { id };
   }
-  async resume(owner: string, id: string, body: any) {
-    const options = pipelineOptions(body?.options);
-    return this.store.db.transaction(async manager => {
-      const [raw] = await this.store.query('SELECT *,expires_at<=UTC_TIMESTAMP(3) expired FROM email_pipeline_runs WHERE id=? AND owner=? FOR UPDATE', [id, owner], manager);
-      if (!raw) throw new BadRequestException('Run unavailable');
-      const previous = jsonValue(raw.options_json);
-      if (raw.state !== 'PAUSED' || Number(raw.expired)) throw new ConflictException('Run is not resumable');
-      if (options.sources !== previous.sources || options.concurrency !== previous.concurrency || EMAIL_STAGES.indexOf(options.stopAfter) < Number(raw.stage_index)) throw new BadRequestException('Continuation must retain source and concurrency and advance the stop stage');
-      await this.store.query("UPDATE email_pipeline_runs SET state='RUNNING',options_json=? WHERE id=? AND owner=? AND state='PAUSED'", [JSON.stringify(options), id, owner], manager);
-      return { id };
-    });
+  async resume(_owner: string, _id: string, _body: any) {
+    throw new BadRequestException('CUMULATIVE_TEST_START_NEW_RUN');
+  }
+  async reset(owner: string, id: string, body: any) {
+    await this.store.requireAvailable();
+    if (!this.resetter) throw new BadRequestException('RESET_UNAVAILABLE');
+    return this.resetter.reset(owner, id, body);
   }
   async cancel(owner: string, id: string) {
     await this.store.owned(id, owner);
     await this.store.db.transaction(async manager => {
-      await this.store.query("UPDATE email_pipeline_runs SET state='CANCELLED',lease_token=NULL,lease_expires_at=NULL WHERE id=? AND owner=? AND state IN ('RUNNING','PAUSED','FAILED','EXPIRED')", [id, owner], manager);
+      await this.store.query("UPDATE email_pipeline_runs SET state='CANCELLED' WHERE id=? AND owner=? AND state IN ('RUNNING','PAUSED','FAILED','EXPIRED')", [id, owner], manager);
       await this.store.query("UPDATE email_import_runs SET pull_state='DIAGNOSTIC_END',processing_state='ATTENTION',error_code='USER_CANCELLED',pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [id, owner], manager);
       // Paid in-flight work is never deleted/replayed. Only unreleased, explicitly held work is cancelled.
       await this.store.query("UPDATE document_processing_jobs SET state='BLOCKED',error_code='USER_CANCELLED' WHERE owner=? AND state='PAUSED' AND JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.pipelineRunId'))=?", [owner, id], manager);
@@ -73,8 +73,7 @@ export class EmailPipelineService {
     this.ticking = true;
     try {
       if (!(await this.store.available())) return;
-      await this.store.query("UPDATE email_pipeline_artifacts a JOIN email_pipeline_runs r ON r.id=a.run_id SET a.content=NULL WHERE r.expires_at<=UTC_TIMESTAMP(3) AND a.content IS NOT NULL");
-      await this.store.query("UPDATE email_pipeline_runs SET state='EXPIRED',lease_token=NULL,lease_expires_at=NULL WHERE expires_at<=UTC_TIMESTAMP(3) AND state IN ('RUNNING','PAUSED')");
+      await this.store.query("UPDATE email_pipeline_runs SET state='EXPIRED' WHERE expires_at<=UTC_TIMESTAMP(3) AND state IN ('RUNNING','PAUSED')");
       const runs = await this.store.query("SELECT id,owner,TIMESTAMPDIFF(MICROSECOND,updated_at,UTC_TIMESTAMP(3))/1000 dispatchWaitMs FROM email_pipeline_runs WHERE state='RUNNING' AND expires_at>UTC_TIMESTAMP(3) AND worker_scope<=>? ORDER BY updated_at LIMIT 4", [this.intake.workerScope || null]);
       for (const row of runs) {
         const token = await this.store.lease(row.id); if (!token) continue;
