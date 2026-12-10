@@ -1,3 +1,4 @@
+import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
 import { TransactionsService } from '../transactions/transactions.page.service';
@@ -628,6 +629,10 @@ export class SetupComponent implements OnDestroy {
   private prompted = false;
   private subscriptions = new Subscription();
   private observer?: MutationObserver;
+  private readonly connectionUpdates = inject(SetupConnectionUpdates);
+  private connectionSubscription?: Subscription;
+  private connectionRead: number | null = null;
+  private connectionPending = false;
   private poll?: ReturnType<typeof setInterval>;
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
@@ -793,6 +798,10 @@ export class SetupComponent implements OnDestroy {
       );
       this.openWhenClear();
       this.awaitingBankReturn = !!marker && (marker.step ?? 1) === 1;
+      if (this.awaitingBankReturn && !this.connectionFeedback())
+        this.connectionFeedback.set(this.status()?.connected
+          ? "החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה."
+          : "חזרת מתהליך החיבור. ממתינים לאימות ולעדכון אמצעי התשלום מהבנק.");
       if (
         this.awaitingBankReturn &&
         this.state()?.businessUnderstood &&
@@ -849,7 +858,8 @@ export class SetupComponent implements OnDestroy {
   private async load(
     business?: string,
     owner = this.owner,
-    generation = this.generation
+    generation = this.generation,
+    connectionsOnly = false
   ) {
     if (!owner) return;
     const serial = ++this.readSerial;
@@ -873,7 +883,18 @@ export class SetupComponent implements OnDestroy {
     this.demoConnections.set(demoState);
     this.status.set(status);
     this.mailStatus.set(mail);
-    if (this.dirty) return;
+    if (this.dirty || connectionsOnly) {
+      // Keep unsaved answers while accepting server-owned connection metadata.
+      this.state.update(current => current?.businessNumber === state.businessNumber
+        ? { ...current, bills: state.bills, sources: state.sources, unassigned: state.unassigned }
+        : current);
+      for (const src of state.sources) {
+        if (!this.assignmentForm.controls[String(src.id)])
+          this.assignmentForm.addControl(String(src.id), new FormControl(
+            src.billId === null ? "" : String(src.billId), {nonNullable:true}));
+      }
+      return;
+    }
     if (
       this.state()?.businessNumber !== state.businessNumber ||
       JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
@@ -1107,6 +1128,8 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
+    this.connectionSubscription?.unsubscribe();
+    this.connectionSubscription = undefined;
     if (!this.classificationActive()) this.stopPolling();
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
@@ -1404,8 +1427,31 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
+  private async refreshConnectionUpdate(owner: string, generation: number) {
+    this.connectionPending = true;
+    if (this.connectionRead === generation) return;
+    this.connectionRead = generation;
+    try {
+      while (this.connectionPending && this.valid(owner, generation) && this.visible()) {
+        this.connectionPending = false;
+        await this.load(this.state()?.businessNumber, owner, generation, true);
+        if (this.valid(owner, generation) && this.awaitingBankReturn && this.status()?.connected && !this.connectionFeedback().startsWith("החיבור לא הושלם"))
+          this.connectionFeedback.set("החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה.");
+      }
+    } catch { /* Existing polling reconciles transient read failures. */ }
+    finally { if (this.connectionRead === generation) this.connectionRead = null; }
+  }
   private startPolling() {
     this.stopPolling();
+    if (this.owner && !this.state()?.syntheticConnections) {
+      const owner = this.owner, generation = this.generation;
+      this.zone.runOutsideAngular(() => {
+        this.connectionSubscription = this.connectionUpdates.watch().subscribe(() => {
+          if (this.valid(owner, generation) && this.visible())
+            void this.zone.run(() => this.refreshConnectionUpdate(owner, generation));
+        });
+      });
+    }
     let reading = false;
     this.zone.runOutsideAngular(() => { this.poll = setInterval(() => { void this.zone.run(async () => {
       if (!this.owner || (!this.visible() && !this.classificationActive())) { this.stopPolling(); return; }
@@ -1421,6 +1467,9 @@ export class SetupComponent implements OnDestroy {
   }
 
   private stopPolling() {
+    this.connectionSubscription?.unsubscribe();
+    this.connectionSubscription = undefined;
+    this.connectionPending = false;
     if (this.poll) clearInterval(this.poll);
     this.poll = undefined;
   }
