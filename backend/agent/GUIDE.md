@@ -355,3 +355,16 @@ generation saves a readable fallback instead of repeatedly paying for retries.
 No schema, authorization, tools or accounting behavior changes. The frontend
 requests titles only for new successful ordinary chats; historical entries and
 onboarding do not trigger naming. See ../../docs/features/ai-module.md.
+
+## Missing settings after data deletion
+
+resolveAgentUserId in backend/shared/mysql/mysql-agent-clients.ts checks the
+settings row in its existing actor/owner lookup using a LEFT JOIN. When the
+identity exists but settings are missing, the same owner-scoped idempotent
+initializer used at signup inserts only user_id; MySQL supplies the defaults.
+Existing settings take the read-only fast path. A concurrent settings insert or
+manual save is preserved by the duplicate-key no-op. New identities and their
+settings remain transactional; failed repairs propagate instead of hiding the
+failure. Ordinary settings reads remain read-only. No deleted conversations,
+memories or profile facts are restored, and no schema or authorization changes.
+The running backend must reload the rebuilt agent bundle before this takes effect.
