@@ -1,3 +1,4 @@
+import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
 import { feezbackDiagnosticContext } from './core/feezback-diagnostic-context';
@@ -727,7 +728,9 @@ export class FeezbackService {
    * /transactions/post-consent-sync endpoint. Does NOT trigger transaction sync.
    */
   async refreshUserSources(firebaseId: string, eventLabel: string, readiness?: DirectCardReadiness): Promise<DisconnectionTargets> {
-    return connectionOperation(firebaseId, () => this.refreshUserSourcesUnlocked(firebaseId, eventLabel, readiness));
+    const result = await connectionOperation(firebaseId, () => this.refreshUserSourcesUnlocked(firebaseId, eventLabel, readiness));
+    publishBankingSources(firebaseId);
+    return result;
   }
 
   private async refreshUserSourcesUnlocked(firebaseId: string, eventLabel: string, readiness?: DirectCardReadiness): Promise<DisconnectionTargets> {

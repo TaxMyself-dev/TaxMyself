@@ -148,3 +148,23 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+
+## Immediate provider discovery updates — 2026-12-10
+
+Successful `refreshUserSources` publishes an owner-scoped revision only after
+discovery/source persistence finishes. The guarded self-owner setup API offers
+an authenticated, cancellable 25-second long-poll. It responds immediately to a
+new revision; idle expiry is not reported as a source change. Initial/reconnected
+requests reconcile current state, including an event arriving before subscription.
+The popup listens while open and merges sources/accounts without discarding
+unsaved profile answers. Closing/destroying/changing owner cancels the request.
+Provider-return feedback distinguishes waiting from verified connection state;
+neither a browser return nor a notification proves a connection by itself.
+
+Delivery is process-local: the webhook must reach the same backend instance as
+the long-poll for immediate notification. Existing four-second state reconciliation
+remains the fallback for replicas, lost events and transport failures. There is
+no database migration, new transaction import, provider polling, or classification
+write in this notification path. Local real-provider tests require an accessible
+ngrok webhook target; without it, no event can be delivered to the local backend.

@@ -1,3 +1,4 @@
+import { waitForBankingSources } from '../feezback/banking-source-updates';
 import { beginExperiment, devExperimentEnabled, experimentReport, experimentWindow } from '../shared/dev-onboarding-experiment';
 import { setupAdditionalFromFacts, setupAdditionalMissing } from './setup.domain';
 import {
@@ -101,6 +102,23 @@ export class SetupController {
     private readonly businesses: BusinessService,
     private readonly understanding?: UnderstandingPreviewService,
   ) {}
+
+  @Get('connection-updates')
+  async connectionUpdates(@Req() req: AuthenticatedRequest, @Query('after') after?: string) {
+    const user = identity(req);
+    assertSelf(user);
+    if (after !== undefined && (typeof after !== 'string' || after.length > 80))
+      throw new BadRequestException('Invalid connection revision');
+    await this.domain.assertAiAccess(user);
+    const abort = new AbortController();
+    const close = () => abort.abort();
+    req.res?.once('close', close);
+    try {
+      const revision = await waitForBankingSources(user.firebaseId, after, abort.signal);
+      if (!abort.signal.aborted) await this.domain.assertAiAccess(user);
+      return { revision };
+    } finally { req.res?.off('close', close); }
+  }
 
   @Post('understanding') preview(
     @Req() req: AuthenticatedRequest,

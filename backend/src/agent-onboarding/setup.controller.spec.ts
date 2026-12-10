@@ -91,6 +91,13 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('exposes only an authenticated self-owned connection revision',async()=>{
+    const f=fixture();const result=await f.service.connectionUpdates(req);
+    expect(result).toEqual({revision:expect.any(String)});
+    expect(f.domain.assertAiAccess).toHaveBeenCalledTimes(2);
+    await expect(f.service.connectionUpdates({user:{firebaseId:'client',actorFirebaseId:'owner'}} as any)).rejects.toThrow();
+    await expect(f.service.connectionUpdates(req,'x'.repeat(81))).rejects.toThrow();
+  });
   it('advertises preview for a non-demo DEV owner independently of synthetic connectors', async () => {
     const prior = process.env.DB_DATABASE;
     try {

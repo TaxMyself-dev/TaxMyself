@@ -1,3 +1,5 @@
+import { SetupConnectionUpdates } from './setup-connection-updates.service';
+import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
@@ -30,6 +32,7 @@ describe("owner setup actual modal composition", () => {
   });
   it("renders five questions, read-only registration and four top steps within the viewport", async () => {
     sessionStorage.removeItem("keepintax.setup.return");
+    TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
     TestBed.configureTestingModule({
       imports: [SetupComponent],
       providers: [

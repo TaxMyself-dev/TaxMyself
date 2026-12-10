@@ -1,3 +1,5 @@
+import { SetupConnectionUpdates } from './setup-connection-updates.service';
+import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { Component, OnDestroy, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -33,6 +35,7 @@ describe('AI-authorized onboarding host', () => {
     uid=signal<{uid:string}|null>({uid:'owner'});
     client=new BehaviorSubject<string|null>(null);
     profile=signal<any>({firebaseId:'owner',role:['ADMIN'],isDemo:false});
+    TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
     TestBed.configureTestingModule({
       imports:[SetupHostComponent],
       providers:[
