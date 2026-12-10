@@ -3365,3 +3365,8 @@ ALTER TABLE subscription
     custom_monthly_price_including_vat_agorot IS NULL OR
     (custom_monthly_price_including_vat_agorot BETWEEN 0 AND 100000000 AND custom_monthly_price_agorot IS NULL)
   );
+
+-- 2026-12-10: Optional staged email diagnostics: three additive tables.
+-- Reviewed DEV-only precheck/addition/postcheck: docs/features/email-staged-pipeline.schema.sql.
+-- Prepared only; do not apply to production through this historical cutover.
+-- A separately reviewed target-specific production addition is required before enabling EMAIL_PIPELINE_ENABLED there.

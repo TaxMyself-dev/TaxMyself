@@ -1,3 +1,4 @@
+import { pipelineTimed } from '../email-intake/email-pipeline.telemetry';
 import { EmailProcessingWake } from './email-processing-wake';
 import { EmailWorkFailure } from './email-work-failure';
 import {
@@ -99,7 +100,8 @@ export class EmailIntakeStore implements OnModuleInit {
     if (!this.enabled())
       throw new ServiceUnavailableException('Durable Gmail intake disabled');
     try {
-      return await (manager || this.db).query(sql, params);
+      if (manager) return await manager.query(sql, params);
+      return await pipelineTimed('DATABASE_ROUND_TRIP', () => this.db.query(sql, params));
     } catch (cause) {
       throw new ServiceUnavailableException(
         'Durable Gmail storage unavailable', {cause},
@@ -134,11 +136,13 @@ export class EmailIntakeStore implements OnModuleInit {
       const active = await this.query(
         'SELECT id' +
           (this.workerScope ? ',worker_scope' : '') +
-          " FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY') LIMIT 1",
+          " FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC') LIMIT 1",
         [input.integrationId, input.owner],
         m,
       );
       if (active.length) {
+        const [diagnostic] = await this.query("SELECT id FROM email_import_runs WHERE id=? AND pull_state='DIAGNOSTIC'", [active[0].id], m);
+        if (diagnostic) throw new ConflictException('Mailbox has a staged run; continue or cancel it first');
         if (this.workerScope && active[0].worker_scope !== this.workerScope)
           throw new ConflictException(
             'Mailbox work belongs to another worker scope',
@@ -173,7 +177,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const scope = emailRunScope(this.workerScope);
     return this.query(
       owner
-        ? `SELECT r.* FROM email_import_runs r WHERE r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
+        ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
           r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR
           r.id=(SELECT latest.id FROM email_import_runs latest
             WHERE latest.firebase_id=r.firebase_id AND latest.integration_id=r.integration_id${emailRunScope(this.workerScope,'latest.worker_scope').sql}

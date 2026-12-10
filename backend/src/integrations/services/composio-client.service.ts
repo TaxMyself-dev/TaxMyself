@@ -1,3 +1,4 @@
+import { pipelineTimed } from '../../email-intake/email-pipeline.telemetry';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { EmailAccountContext, EmailToolkit } from '../providers/email-provider';
@@ -125,7 +126,7 @@ export class ComposioClientService {
   }
 
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
-    return this.measured(tool, () => this.executeRead(account, tool, args));
+    return pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args)));
   }
   private async executeRead(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     const toolkit = account.toolkit || 'gmail';

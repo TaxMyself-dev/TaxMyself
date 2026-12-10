@@ -54,3 +54,7 @@ The scan worker drains ready leased steps within bounded bursts (100 steps or
 30 seconds between step starts), retaining existing advisory/run/item locks,
 worker scope and due-time checks. The 10-second cron is an idle wake-up, not a
 mandatory gap after each ready step. No-progress work ends a burst immediately.
+
+## Staged diagnostics
+
+See docs/features/email-staged-pipeline.md. Staged runs are opt-in and use DIAGNOSTIC cursor rows, held imports and PAUSED analysis jobs. Preserve scope, ownership, paid-attempt reservations and exact-hash inspection reuse. Never persist telemetry through a second connection while holding the run row lock. The schema script is preparation only.

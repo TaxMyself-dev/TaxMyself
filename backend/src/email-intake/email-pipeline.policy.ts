@@ -1,0 +1,48 @@
+import { BadRequestException } from '@nestjs/common';
+
+export const EMAIL_STAGES = ['LIST', 'READ', 'FILTER', 'ATTACHMENTS', 'LINKS', 'INSPECT', 'STORE', 'QUEUE', 'ANALYZE', 'COMPLETE'] as const;
+export type EmailStage = typeof EMAIL_STAGES[number];
+export interface EmailPipelineOptions {
+  stopAfter: EmailStage;
+  sources: 'attachments' | 'links' | 'both';
+  concurrency: number;
+}
+export function pipelineOptions(value: unknown): EmailPipelineOptions {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Invalid pipeline settings');
+  const v = value as Record<string, unknown>;
+  if (Object.keys(v).some(k => !['stopAfter', 'sources', 'concurrency'].includes(k)) ||
+      !EMAIL_STAGES.includes(v.stopAfter as EmailStage) || !['attachments', 'links', 'both'].includes(String(v.sources)) ||
+      !Number.isInteger(v.concurrency) || Number(v.concurrency) < 1 || Number(v.concurrency) > 4)
+    throw new BadRequestException('Invalid pipeline settings');
+  return { stopAfter: v.stopAfter as EmailStage, sources: v.sources as EmailPipelineOptions['sources'], concurrency: Number(v.concurrency) };
+}
+export function selectedSource(options: EmailPipelineOptions, path: string): boolean {
+  return options.sources === 'both' || (path.startsWith('link:') ? options.sources === 'links' : options.sources === 'attachments');
+}
+export function savedEmailPipelineState(context: Record<string, any>, importRunId: string, existing: boolean): string {
+  if (context.pipelineRunId && context.pipelineRunId !== importRunId) throw new Error('PIPELINE_ORIGIN_CHANGED');
+  if (context.pipelineRunId) return existing ? 'PIPELINE_MOVE_HELD' : 'PIPELINE_RESULT_HELD';
+  return existing ? 'MOVE_PROCESSED' : 'RESULT_SAVED';
+}
+export function safePipelineError(error: any): { code: string; causeCode?: string } {
+  const cause = error?.cause?.driverError || error?.cause || error?.driverError || error;
+  const codedMessage = typeof error?.message === 'string' ? error.message.split(':')[0] : undefined;
+  const code = error?.code || error?.category || cause?.code || codedMessage || 'OPERATION_FAILED';
+  const safe = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,100}$/.test(v) ? v : undefined;
+  return { code: safe(code) || 'OPERATION_FAILED', ...(safe(cause?.code) ? { causeCode: safe(cause.code) } : {}) };
+}
+export function validatePipelineDates(from: string, to: string, today: string) {
+  const valid = (s: string) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;
+  if (!valid(from) || !valid(to) || from > to || to > today || from < today.slice(0, 4) + '-01-01')
+    throw new BadRequestException('Invalid date range');
+}
+
+/** Bounded pool; settles every admitted operation before the stage can finish. */
+export async function pipelinePool<T>(values: T[], cap: number, operation: (item: T) => Promise<void>) {
+  let next = 0;
+  const results = await Promise.allSettled(Array.from({ length: Math.min(cap, values.length) }, async () => {
+    while (next < values.length) { const value = values[next++]; await operation(value); }
+  }));
+  const failed = results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined;
+  if (failed) throw failed.reason;
+}

@@ -1,0 +1,133 @@
+import { EmailPipelineService } from './email-pipeline.service';
+import { EmailPipelineStore } from './email-pipeline.store';
+import { EmailPipelineController } from './email-pipeline.controller';
+import { EMAIL_STAGES, pipelineOptions, pipelinePool, selectedSource, safePipelineError, validatePipelineDates } from './email-pipeline.policy';
+import { pipelineTrace, pipelineTimed } from './email-pipeline.telemetry';
+import * as capacity from '../document-ai/document-ai.capacity';
+import { DocumentAiStore } from '../document-ai/document-ai.store';
+import { EmailIntakeStorage } from './email-intake.storage';
+import { EmailIntakeStore } from './email-intake.store';
+
+function fixture(stage = 0) {
+  const query = jest.fn().mockResolvedValue([]);
+  const store: any = { query, db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
+  const reader: any = { durablePage: jest.fn().mockResolvedValue({ ids: ['m1','m2'] }), durableParts: jest.fn().mockResolvedValue([]), durableDownload: jest.fn().mockResolvedValue(Buffer.from('file')), assertLinkedSource: jest.fn().mockResolvedValue('https://example.org/file') };
+  const integrations: any = { findOwnedByIdOrThrow: jest.fn().mockResolvedValue({ status:'ACTIVE', connectionBackend:'COMPOSIO' }) };
+  const routing: any = { initial: jest.fn().mockResolvedValue({ initialBusiness:'b' }), assertImportedAllowed:jest.fn() };
+  const storage: any = { accept: jest.fn().mockResolvedValue({id:42,duplicate:false}) };
+  const intake: any = { query: jest.fn().mockResolvedValue([{id:'run'}]) };
+  const ai: any = { enqueue:jest.fn(),dispatch:jest.fn() };
+  const pdf: any = { inspect: jest.fn().mockResolvedValue({kind:'readable',pages:1}) };
+  const links: any = { download:jest.fn().mockResolvedValue({bytes:Buffer.from('pdf')}) };
+  const service = new EmailPipelineService(store,reader,integrations,routing,storage,intake,ai,pdf,links);
+  const run: any = { id:'run',owner:'owner',integration_id:1,business:'b',query_text:'after:2026/10/01',stage_index:stage,lease_token:'lease',options_json:{stopAfter:EMAIL_STAGES[stage],sources:'attachments',concurrency:2} };
+  return {service,store,reader,integrations,routing,storage,intake,ai,pdf,links,run,query};
+}
+describe('staged email boundaries (offline)',()=>{
+  it.each(EMAIL_STAGES)('accepts the explicit %s boundary',stopAfter=>expect(pipelineOptions({stopAfter,sources:'attachments',concurrency:2}).stopAfter).toBe(stopAfter));
+  it.each([null,{}, {stopAfter:'UNKNOWN',sources:'both',concurrency:2},{stopAfter:'READ',sources:'both',concurrency:0},{stopAfter:'READ',sources:'both',concurrency:5},{stopAfter:'READ',sources:'both',concurrency:2,apiKey:'secret'}])('rejects invalid or extra settings %p',value=>expect(()=>pipelineOptions(value)).toThrow());
+  it('does not select linked sources for attachments-only',()=>expect(selectedSource(pipelineOptions({stopAfter:'COMPLETE',sources:'attachments',concurrency:2}),'link:abc')).toBe(false));
+  it.each([['2026-02-30','2026-03-01'],['2025-12-31','2026-01-01'],['2026-12-11','2026-12-12'],['2026-11-10','2026-10-01']])('rejects invalid dates %s..%s',(from,to)=>expect(()=>validatePipelineDates(from,to,'2026-12-10')).toThrow());
+  it('retains only safe error codes and original driver cause',()=>{expect(safePipelineError({message:'secret SQL and token',cause:{code:'ER_LOCK_WAIT_TIMEOUT',sql:'secret'}})).toEqual({code:'ER_LOCK_WAIT_TIMEOUT',causeCode:'ER_LOCK_WAIT_TIMEOUT'});expect(safePipelineError(new Error('MAILBOX_INACTIVE')).code).toBe('MAILBOX_INACTIVE');});
+  it('caps concurrency and drains admitted operations before rejecting',async()=>{
+    let active=0,peak=0,finished=false;
+    await expect(pipelinePool([1,2],2,async n=>{active++;peak=Math.max(peak,active);if(n===1){active--;throw Error('failure');}await new Promise(r=>setTimeout(r,10));finished=true;active--;})).rejects.toThrow('failure');
+    expect(finished).toBe(true);expect(peak).toBeLessThanOrEqual(2);
+  });
+  it('LIST only reads IDs and pauses; no message reads, downloads, storage or AI',async()=>{
+    const f=fixture();await f.service.step(f.run);
+    expect(f.reader.durablePage).toHaveBeenCalledTimes(1);expect(f.reader.durableParts).not.toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[1,'PAUSED','run','lease']);
+  });
+  it('keeps pagination on the same stage until the last page',async()=>{const f=fixture();f.reader.durablePage.mockResolvedValue({ids:['m'],nextPageToken:'next'});await f.service.step(f.run);expect(f.query.mock.calls.some(([s])=>s.includes('SET stage_index=?'))).toBe(false);});
+  it('rejects a repeated provider cursor instead of looping',async()=>{const f=fixture();f.run.cursor='same';f.reader.durablePage.mockResolvedValue({ids:[],nextPageToken:'same'});await expect(f.service.step(f.run)).rejects.toThrow('REPEATED_PAGE_CURSOR');});
+  it('READ discovers attachment metadata without downloading or selecting links',async()=>{
+    const f=fixture(1);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'m',message_id:'m'}]:[]);f.reader.durableParts.mockResolvedValue([{path:'root.1',filename:'x.pdf',mimeType:'application/pdf'}]);
+    await f.service.step(f.run);expect(f.reader.durableParts).toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.links.download).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+  });
+  it('FILTER records a disabled link as skipped',async()=>{
+    const f=fixture(2);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'link',part_path:'link:x',metadata_json:{}}]:[]);await f.service.step(f.run);
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'FILTER','SKIPPED',{itemId:'link',reason:'SOURCE_DISABLED'});expect(f.links.download).not.toHaveBeenCalled();
+  });
+  it('downloads attachments into bounded temporary storage without Drive/PDF/AI',async()=>{
+    const f=fixture(3);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',message_id:'m',part_path:'root.1'}]:s.includes('SUM(size_bytes)')?[{bytes:0}]:[]);await f.service.step(f.run);
+    expect(f.reader.durableDownload).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.pdf.inspect).not.toHaveBeenCalled();expect(f.links.download).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+  });
+  it('makes no link call when links were filtered out',async()=>{const f=fixture(4);await f.service.step(f.run);expect(f.links.download).not.toHaveBeenCalled();});
+  it('reserves a link attempt durably before opening the URL',async()=>{
+    const f=fixture(4);f.run.options_json.sources='links';f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',message_id:'m',part_path:'link:x'}]:s.includes('SUM(size_bytes)')?[{bytes:0}]:[]);await f.service.step(f.run);
+    const reservation=f.query.mock.invocationCallOrder[f.query.mock.calls.findIndex(([s,p])=>s.startsWith('UPDATE email_pipeline_artifacts SET state=')&&p[0]==='LINK_ATTEMPT_RESERVED')];
+    expect(reservation).toBeLessThan(f.links.download.mock.invocationCallOrder[0]);
+  });
+  it('INSPECT performs only lightweight inspection and no Drive work',async()=>{
+    const f=fixture(5);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',mime_type:'application/pdf'}]:s.includes('SELECT content')?[{content:Buffer.from('%PDF-')}]:[]);await f.service.step(f.run);expect(f.pdf.inspect).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+  });
+  it('STORE holds imported work so background workers cannot start AI',async()=>{
+    const f=fixture(6);f.query.mockImplementation(async(s,p)=>s.startsWith('SELECT id,message_id')?(p[1]==='INSPECTED'?[{id:'a',message_id:'m',part_path:'root.1',metadata_json:{}}]:[]):s.includes('SELECT content')?[{content:Buffer.from('pdf')}]:s.includes('SELECT email_work_state')?[{email_work_state:'PIPELINE_HELD'}]:[]);await f.service.step(f.run);
+    expect(f.storage.accept).toHaveBeenCalledWith(expect.anything(),expect.anything(),expect.any(Buffer),{hold:true});expect(f.ai.enqueue).not.toHaveBeenCalled();
+  });
+  it('fences work before all remote operations',async()=>{const f=fixture();f.store.measured.mockImplementation(async()=>{await f.store.fence();});f.store.fence.mockRejectedValue(Error('PIPELINE_LEASE_LOST'));await expect(f.service.step(f.run)).rejects.toThrow('PIPELINE_LEASE_LOST');expect(f.reader.durablePage).not.toHaveBeenCalled();});
+  it('rejects changes to sources on continuation',async()=>{const f=fixture();f.query.mockResolvedValue([{state:'PAUSED',stage_index:2,options_json:{sources:'attachments',concurrency:2}}]);await expect(f.service.resume('owner','run',{options:{stopAfter:'STORE',sources:'both',concurrency:2}})).rejects.toThrow();});
+  it('cancel targets held jobs, never cancels/replays paid in-flight work',async()=>{const f=fixture();f.store.owned=jest.fn().mockResolvedValue(f.run);await f.service.cancel('owner','run');const sql=f.query.mock.calls.map(([s])=>s).join('\n');expect(sql).toContain("state='PAUSED'");expect(sql).not.toContain('DELETE');expect(sql).not.toContain("state='IN_FLIGHT'");});
+});
+describe('held work and transaction safety',()=>{
+  it('keeps cancelled diagnostics outside legacy status recomputation',async()=>{
+    const f=fixture();f.store.owned=jest.fn().mockResolvedValue(f.run);await f.service.cancel('owner','run');
+    const sql=f.query.mock.calls.find(([s])=>s.startsWith('UPDATE email_import_runs'))![0];const marker=/pull_state='([^']+)'/.exec(sql)![1];
+    const db:any={query:jest.fn().mockResolvedValue([])};await new EmailIntakeStore(db).runs('owner');
+    expect(marker.length).toBeLessThanOrEqual(16);expect(marker.startsWith('DIAGNOSTIC')).toBe(true);expect(db.query.mock.calls[0][0]).toContain("NOT LIKE 'DIAGNOSTIC%'");
+  });
+  it('ANALYZE can pause with the saved result without releasing finalization',async()=>{
+    const f=fixture(8);f.query.mockImplementation(async s=>s.startsWith('SELECT COUNT')?[{n:0}]:[]);await f.service.step(f.run);
+    expect(f.query.mock.calls.some(([s])=>s.includes("IF(email_work_state='PIPELINE_RESULT_HELD'"))).toBe(false);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[9,'PAUSED','run','lease']);
+  });
+  it('COMPLETE moves the retained file before releasing its saved result',async()=>{
+    const f=fixture(9);f.storage.businesses={findOneBy:jest.fn().mockResolvedValue({driveInboxFolderId:'inbox',driveProcessedFolderId:'processed'})};f.storage.drive={getIntakeFileMetadata:jest.fn().mockResolvedValue({parents:['staging']}),moveFile:jest.fn().mockResolvedValue(undefined)};
+    f.query.mockImplementation(async s=>s.startsWith('SELECT a.id artifact_id')?[{artifact_id:'a',id:42,business_number:'b',drive_file_id:'file',drive_folder_id:'staging'}]:s.startsWith('SELECT COUNT')?[{n:0}]:[]);
+    await f.service.step(f.run);const release=f.query.mock.calls.findIndex(([s])=>s.startsWith('UPDATE imported_documents SET drive_folder_id='));
+    expect(release).toBeGreaterThanOrEqual(0);expect(f.storage.drive.moveFile.mock.invocationCallOrder[0]).toBeLessThan(f.query.mock.invocationCallOrder[release]);
+    expect(f.query.mock.calls[release][1]).toEqual(['inbox',42,'run','owner']);
+  });
+  it.each([true,false])('reuses PDF inspection only for exact matching bytes (match=%s)',async matching=>{
+    const bytes=Buffer.from('%PDF-trusted');const hash=require('crypto').createHash('sha256').update(bytes).digest('hex');
+    const store:any={enabled:()=>true,query:jest.fn().mockRejectedValue(Error('STORAGE_BOUNDARY'))};
+    const business:any={findOneBy:jest.fn().mockResolvedValue({firebaseId:'u',businessNumber:'b',driveFolderId:'f',driveInboxFolderId:'i'})};
+    const pdf:any={inspect:jest.fn().mockRejectedValue(Error('INSPECTION_REQUIRED'))};
+    const storage=new EmailIntakeStorage(store,business,{findOneBy:jest.fn().mockResolvedValue(null)} as any,{} as any,{} as any,pdf);
+    await expect(storage.accept({id:'run',firebase_id:'u',business_number:'b'} as any,{mime_type:'application/pdf',source_metadata_json:{}} as any,bytes,{inspection:{hash:matching?hash:'b'.repeat(64),result:{kind:'readable',pages:1}}})).rejects.toThrow(matching?'STORAGE_BOUNDARY':'INSPECTION_REQUIRED');
+    expect(pdf.inspect).toHaveBeenCalledTimes(matching?0:1);
+  });
+  it('QUEUE creates a paused job without a dispatch or provider call',async()=>{
+    const f=fixture(7);const profile=jest.spyOn(capacity,'capacityProfile').mockReturnValue({key:'test',provider:'anthropic'} as any);
+    f.query.mockImplementation(async(s)=>s.startsWith('SELECT id,message_id')?[{id:'a',import_id:42}]:s.startsWith('SELECT * FROM imported_documents')?[{id:42,business_number:'b',content_hash:'a'.repeat(64),drive_file_id:'drive',drive_folder_id:'folder'}]:[]);f.ai.enqueue.mockResolvedValue({id:'job'});
+    try{await f.service.step(f.run);expect(f.ai.enqueue.mock.calls[0][0]).toEqual(expect.objectContaining({paused:true,context:{importId:42,pipelineRunId:'run'}}));expect(f.ai.dispatch).not.toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();}finally{profile.mockRestore();}
+  });
+  it('writes PAUSED into the real queue reservation contract',async()=>{
+    const manager:any={query:jest.fn().mockResolvedValueOnce({affectedRows:1}).mockResolvedValueOnce([{id:'j',state:'PAUSED'}])};
+    const db:any={query:jest.fn()};const store=new DocumentAiStore(db);
+    await store.enqueue({owner:'u',business:'b',hash:'a'.repeat(64),purpose:'GMAIL',source:'GMAIL',filename:'x.pdf',mimeType:'application/pdf',size:10,policy:'v',fileId:'file',paused:true},{provider:'anthropic',model:'model',key:'key'} as any,manager);
+    expect(manager.query.mock.calls[0][1]).toContain('PAUSED');expect(db.query).not.toHaveBeenCalled();
+  });
+  it('recovers a same-run held import without uploading or treating it as an older duplicate',async()=>{
+    const work={id:42,email_work_state:'PIPELINE_HELD',email_run_id:'run'};
+    const store:any={enabled:()=>true,work:jest.fn().mockResolvedValue(work)};
+    const businesses:any={findOneBy:jest.fn().mockResolvedValue({firebaseId:'u',businessNumber:'b',driveFolderId:'f',driveInboxFolderId:'i'})};
+    const imports:any={findOneBy:jest.fn().mockResolvedValue({id:42})};const drive:any={uploadProtectedFile:jest.fn()};
+    const storage=new EmailIntakeStorage(store,businesses,imports,drive,{} as any,{} as any);
+    const result=await storage.accept({id:'run',firebase_id:'u',business_number:'b'} as any,{mime_type:'application/pdf',source_metadata_json:{}} as any,Buffer.from('%PDF-x'),{hold:true});
+    expect(result).toEqual({id:42,duplicate:false});expect(drive.uploadProtectedFile).not.toHaveBeenCalled();
+  });
+  it('does not acquire a second connection for telemetry inside a fenced transaction',async()=>{
+    const db:any={query:jest.fn()},manager:any={query:jest.fn().mockResolvedValue([])},record=jest.fn();
+    const store=new EmailPipelineStore(db);
+    await pipelineTrace.run({runId:'r',stage:'QUEUE',record},()=>store.query('SELECT id FROM email_pipeline_runs FOR UPDATE',[],manager));
+    expect(manager.query).toHaveBeenCalledTimes(1);expect(db.query).not.toHaveBeenCalled();expect(record).not.toHaveBeenCalled();
+  });
+});
+describe('diagnostic access and telemetry',()=>{
+  it.each([{user:{firebaseId:'u',actorFirebaseId:'v'}},{user:{firebaseId:'u'},isDelegatedAccess:true},{user:{firebaseId:'u'},isAdminImpersonation:true},{}])('rejects non-owner access',async request=>{const p:any={store:{available:jest.fn()}};await expect(new EmailPipelineController(p).capabilities(request)).rejects.toThrow();expect(p.store.available).not.toHaveBeenCalled();});
+  it('records dependency failure without leaking the provider message',async()=>{const record=jest.fn().mockResolvedValue(undefined);await expect(pipelineTrace.run({runId:'r',stage:'READ',record},()=>pipelineTimed('MAIL_PROVIDER',async()=>{throw Object.assign(Error('secret'),{code:'ECONNRESET'});}))).rejects.toThrow('secret');expect(record).toHaveBeenCalledWith('DEPENDENCY_FAILED',expect.objectContaining({code:'ECONNRESET',reason:'MAIL_PROVIDER'}));expect(JSON.stringify(record.mock.calls)).not.toContain('secret');});
+  it('does not access schema when diagnostics are disabled',async()=>{const original=process.env.EMAIL_PIPELINE_ENABLED;delete process.env.EMAIL_PIPELINE_ENABLED;const db:any={query:jest.fn()};try{expect(await new EmailPipelineStore(db).available()).toBe(false);expect(db.query).not.toHaveBeenCalled();}finally{if(original===undefined)delete process.env.EMAIL_PIPELINE_ENABLED;else process.env.EMAIL_PIPELINE_ENABLED=original;}});
+  it('clamps event times and allowlists fields',async()=>{const db:any={query:jest.fn().mockResolvedValue([])};const store=new EmailPipelineStore(db);await store.event({id:'r'} as any,'LIST','SUCCEEDED',{elapsedMs:-1,waitMs:-2,secret:'must not leak'} as any);expect(db.query.mock.calls[0][1].slice(4,6)).toEqual([0,0]);expect(JSON.stringify(db.query.mock.calls)).not.toContain('must not leak');});
+});

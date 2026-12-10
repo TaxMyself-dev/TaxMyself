@@ -1,3 +1,4 @@
+import { pipelineTimed } from '../email-intake/email-pipeline.telemetry';
 import { isDeepStrictEqual } from 'node:util';
 import {
   emailWorkerScope,
@@ -32,6 +33,7 @@ import { DocumentAiTasks } from './document-ai-tasks.service';
 import { taskGeneration, taskEligible } from './document-ai-task-generation';
 
 export interface EnqueueAnalysis {
+  paused?: boolean;
   owner: string;
   business: string;
   actor?: string;
@@ -139,7 +141,8 @@ export class DocumentAiStore {
     manager?: EntityManager,
   ): Promise<any> {
     try {
-      return await (manager || this.db).query(sql, params);
+      if (manager) return await manager.query(sql, params);
+      return await pipelineTimed('DATABASE_ROUND_TRIP', () => this.db.query(sql, params));
     } catch (cause) {
       throw new ServiceUnavailableException(
         'Document analysis storage unavailable; reviewed schema is required',
@@ -195,7 +198,7 @@ export class DocumentAiStore {
         profile.key,
         ['FORM_FILL', 'TRANSACTION_LINK'].includes(input.purpose) ? 1 : 0,
         JSON.stringify(input.context || {}),
-        input.fileId ? 'READY' : 'UPLOADING',
+        input.paused ? 'PAUSED' : input.fileId ? 'READY' : 'UPLOADING',
         input.fileId || null,
         input.folderId || null,
         input.expiresAt || null,

@@ -1,3 +1,4 @@
+import { savedEmailPipelineState } from '../email-intake/email-pipeline.policy';
 import { DocumentDraftsService } from './document-drafts.service';
 
 import { DocumentEmailQueue } from './document-email-queue.service';
@@ -3390,11 +3391,12 @@ export class DocumentsService {
         if(current.lease_token!==job.lease_token)throw new Error('Analysis completion lease changed');
         const [row]=await this.emailStore.query('SELECT * FROM imported_documents WHERE id=? AND firebase_id=? AND business_number=? FOR UPDATE',[context.importId,job.owner,job.business],manager);
         if(!row||row.content_hash!==job.content_hash||(row.drive_file_id!==job.drive_file_id&&row.email_work_state!=='DELETED'))throw new AnalysisInputError('GMAIL_ORIGIN_CHANGED');
+        const savedState=savedEmailPipelineState(context,row.email_run_id,outcome.technicalCode==='EXISTING_RESULT');
         if(row.email_work_state==='AI_QUEUED'){
-          if(outcome.technicalCode==='EXISTING_RESULT')await this.emailStore.query("UPDATE imported_documents SET email_claim_id=?,email_work_state='MOVE_PROCESSED',email_ai_state='EXISTING_RESULT',email_decision='UNCERTAIN',email_error_code='EXISTING_RESULT_ADOPTED' WHERE id=? AND email_work_state='AI_QUEUED'",[job.claim_id,row.id],manager);
-          else await this.emailStore.query("UPDATE imported_documents SET email_claim_id=?,email_work_state='RESULT_SAVED',email_ai_state='RESULT_SAVED',email_result_json=?,email_policy_version=? WHERE id=? AND email_work_state='AI_QUEUED'",[job.claim_id,JSON.stringify(outcome),job.policy_version,row.id],manager);
+          if(outcome.technicalCode==='EXISTING_RESULT')await this.emailStore.query(`UPDATE imported_documents SET email_claim_id=?,email_work_state='${savedState}',email_ai_state='EXISTING_RESULT',email_decision='UNCERTAIN',email_error_code='EXISTING_RESULT_ADOPTED' WHERE id=? AND email_work_state='AI_QUEUED'`,[job.claim_id,row.id],manager);
+          else await this.emailStore.query(`UPDATE imported_documents SET email_claim_id=?,email_work_state='${savedState}',email_ai_state='RESULT_SAVED',email_result_json=?,email_policy_version=? WHERE id=? AND email_work_state='AI_QUEUED'`,[job.claim_id,JSON.stringify(outcome),job.policy_version,row.id],manager);
         }
-        else if(row.email_claim_id!==job.claim_id||!['RESULT_SAVED','MOVE_PROCESSED','AWAITING_APPROVAL','DELETE_PENDING','DELETE_RETRY','DELETED'].includes(row.email_work_state))throw new AnalysisInputError('GMAIL_COMPLETION_CONFLICT');
+        else if(row.email_claim_id!==job.claim_id||!['PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD','RESULT_SAVED','MOVE_PROCESSED','AWAITING_APPROVAL','DELETE_PENDING','DELETE_RETRY','DELETED'].includes(row.email_work_state))throw new AnalysisInputError('GMAIL_COMPLETION_CONFLICT');
       });
       return {importedDocumentId:context.importId,analysisComplete:true};
     }

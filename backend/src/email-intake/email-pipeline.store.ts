@@ -1,0 +1,72 @@
+import { Injectable, NotFoundException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
+import { DataSource, EntityManager } from 'typeorm';
+import { randomUUID } from 'crypto';
+import { EmailPipelineOptions, EmailStage, safePipelineError } from './email-pipeline.policy';
+import { pipelineTrace, pipelineTimed } from './email-pipeline.telemetry';
+
+export interface PipelineRun {
+  id: string; owner: string; integration_id: number; business: string; query_text: string;
+  options_json: EmailPipelineOptions; state: string; stage_index: number; cursor: string | null;
+  lease_token: string | null; expires_at: Date; started_at: Date; updated_at: Date;
+}
+export const jsonValue = <T = any>(value: any): T => typeof value === 'string' ? JSON.parse(value) : value;
+@Injectable()
+export class EmailPipelineStore {
+  constructor(readonly db: DataSource) {}
+  enabled() { return process.env.EMAIL_PIPELINE_ENABLED === 'true'; }
+  async query(sql: string, params: any[] = [], manager?: EntityManager) {
+    // Never write a telemetry event on a second connection while holding the run's X lock.
+    if (manager) return manager.query(sql, params);
+    return pipelineTimed('DATABASE_ROUND_TRIP', () => this.db.query(sql, params));
+  }
+  async available() {
+    if (!this.enabled()) return false;
+    const rows = await this.query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ('email_pipeline_runs','email_pipeline_artifacts','email_pipeline_events')");
+    return rows.length === 3;
+  }
+  async requireAvailable() { if (!(await this.available())) throw new ServiceUnavailableException('EMAIL_PIPELINE_SCHEMA_OR_CONFIGURATION_REQUIRED'); }
+  async owned(id: string, owner: string): Promise<PipelineRun> {
+    const [run] = await this.query('SELECT * FROM email_pipeline_runs WHERE id=? AND owner=?', [id, owner]);
+    if (!run) throw new NotFoundException('Run unavailable');
+    run.options_json = jsonValue(run.options_json); return run;
+  }
+  async lease(id: string): Promise<string | null> {
+    const token = randomUUID();
+    const result = await this.query("UPDATE email_pipeline_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND state='RUNNING' AND expires_at>UTC_TIMESTAMP(3) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))", [token, id]);
+    return result.affectedRows === 1 ? token : null;
+  }
+  async fence(run: PipelineRun, manager?: EntityManager) {
+    const [current] = await this.query("SELECT id FROM email_pipeline_runs WHERE id=? AND owner=? AND state='RUNNING' AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)" + (manager ? ' FOR UPDATE' : ''), [run.id, run.owner, run.lease_token], manager);
+    if (!current) throw new ConflictException('PIPELINE_LEASE_LOST');
+  }
+  async event(run: PipelineRun, stage: EmailStage, outcome: string, input: { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number } = {}) {
+    // Explicit allowlist: never persist provider messages, SQL, filenames, mail content or URLs.
+    const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes } = input;
+    await this.db.query('INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json) VALUES (?,?,?,?,?,?,?)', [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes })]);
+  }
+  async measured<T>(run: PipelineRun, stage: EmailStage, operation: () => Promise<T>, itemId?: string, reason?: string): Promise<T> {
+    await this.fence(run);
+    const start = performance.now();
+    await this.event(run, stage, 'STARTED', { itemId, reason });
+    try {
+      const result = await pipelineTrace.run({ runId: run.id, itemId, stage, record: (outcome, input) => this.event(run, stage, outcome, { ...input, itemId }) }, operation);
+      await this.event(run, stage, 'SUCCEEDED', { itemId, reason, elapsedMs: performance.now() - start });
+      return result;
+    } catch (error) {
+      await this.event(run, stage, 'FAILED', { itemId, reason, elapsedMs: performance.now() - start, ...safePipelineError(error) });
+      throw error;
+    }
+  }
+  async report(id: string, owner: string, after?: number) {
+    const run = await this.owned(id, owner);
+    if (after !== undefined && (!Number.isSafeInteger(after) || after < 0)) throw new ConflictException('Invalid event cursor');
+    const stages = await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs FROM email_pipeline_events WHERE run_id=? GROUP BY stage", [id]);
+    const events = await this.query('SELECT id,stage,item_id itemId,outcome,elapsed_ms elapsedMs,wait_ms waitMs,details_json details,at FROM email_pipeline_events WHERE run_id=?' + (after === undefined ? ' ORDER BY id DESC LIMIT 100' : ' AND id>? ORDER BY id LIMIT 100'), after === undefined ? [id] : [id, after]);
+    if (after === undefined) events.reverse();
+    const counts = await this.query('SELECT kind,state,COUNT(*) count FROM email_pipeline_artifacts WHERE run_id=? GROUP BY kind,state', [id]);
+    const [clock] = await this.query("SELECT TIMESTAMPDIFF(MICROSECOND,started_at,IF(state='RUNNING',UTC_TIMESTAMP(3),updated_at))/1000 elapsedMs FROM email_pipeline_runs WHERE id=? AND owner=?", [id, owner]);
+    const [progress] = await this.query("SELECT MAX(at) lastProgressAt FROM email_pipeline_events WHERE run_id=? AND outcome IN ('SUCCEEDED','SKIPPED','STAGE_FINISHED','BYTES')", [id]);
+    return { run: { id: run.id, state: run.state, stageIndex: run.stage_index, options: run.options_json, startedAt: run.started_at, updatedAt: run.updated_at, expiresAt: run.expires_at, elapsedMs: Number(clock.elapsedMs), lastProgressAt: progress.lastProgressAt }, stages, counts,
+      events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
+  }
+}

@@ -1,0 +1,279 @@
+import { Injectable, ConflictException, BadRequestException, Logger } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { randomUUID, createHash } from 'crypto';
+import { EmailPipelineStore, PipelineRun, jsonValue } from './email-pipeline.store';
+import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
+import { GmailReaderService } from '../integrations/services/gmail-reader.service';
+import { UserIntegrationsService } from '../integrations/services/user-integrations.service';
+import { EmailRoutingService } from './email-routing.service';
+import { EmailIntakeStorage } from './email-intake.storage';
+import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
+import { DocumentAiStore } from '../document-ai/document-ai.store';
+import { capacityProfile } from '../document-ai/document-ai.capacity';
+import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
+import { LinkDownloader } from './links/link-downloader.service';
+import { GMAIL_POLICY_VERSION } from '../documents/gmail-document-policy';
+
+@Injectable()
+export class EmailPipelineService {
+  private ticking = false;
+  private readonly logger = new Logger(EmailPipelineService.name);
+  constructor(readonly store: EmailPipelineStore, readonly reader: GmailReaderService,
+    readonly integrations: UserIntegrationsService, readonly routing: EmailRoutingService,
+    readonly storage: EmailIntakeStorage, readonly intake: EmailIntakeStore,
+    readonly ai: DocumentAiStore, readonly pdf: PdfInspectionService, readonly links: LinkDownloader) {}
+
+  async start(owner: string, integrationId: number, body: any) {
+    await this.store.requireAvailable();
+    const options = pipelineOptions(body?.options);
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    validatePipelineDates(body?.fromDate, body?.toDate, today);
+    const integration = await this.integrations.findOwnedByIdOrThrow(integrationId, owner);
+    if (integration.status !== 'ACTIVE' || integration.connectionBackend !== 'COMPOSIO') throw new BadRequestException('Mailbox unavailable');
+    const { initialBusiness: business } = await this.routing.initial(owner, integrationId);
+    const end = new Date(body.toDate + 'T00:00:00Z'); end.setUTCDate(end.getUTCDate() + 1);
+    const query = `after:${body.fromDate.replace(/-/g, '/')} before:${end.toISOString().slice(0, 10).replace(/-/g, '/')}`;
+    const id = randomUUID();
+    await this.store.db.transaction(async manager => {
+      await this.store.query('SELECT id FROM user_integrations WHERE id=? AND firebase_id=? FOR UPDATE', [integrationId, owner], manager);
+      const active = await this.store.query("SELECT id FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC') LIMIT 1", [integrationId, owner], manager);
+      if (active.length) throw new ConflictException('Mailbox has an active or paused run');
+      // Legacy workers cannot select DIAGNOSTIC. No ordinary cursor is advanced by these runs.
+      const scope = this.intake.workerScope;
+      await this.store.query("INSERT INTO email_import_runs (id,firebase_id,business_number,integration_id,sync_type,query_text,from_date,to_date,scan_state,pull_state,processing_state,integration_finalized_at" + (scope ? ',worker_scope' : '') + ") VALUES (?,?,?,?,'MANUAL',?,?,?,'DONE','DIAGNOSTIC','WAITING',UTC_TIMESTAMP(3)" + (scope ? ',?' : '') + ')', [id, owner, business, integrationId, query, body.fromDate, body.toDate, ...(scope ? [scope] : [])], manager);
+      await this.store.query("INSERT INTO email_pipeline_runs (id,owner,integration_id,business,query_text,options_json,worker_scope,state,expires_at) VALUES (?,?,?,?,?,?,?,'RUNNING',DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 24 HOUR))", [id, owner, integrationId, business, query, JSON.stringify(options), scope || null], manager);
+    });
+    return { id };
+  }
+  async resume(owner: string, id: string, body: any) {
+    const options = pipelineOptions(body?.options);
+    return this.store.db.transaction(async manager => {
+      const [raw] = await this.store.query('SELECT *,expires_at<=UTC_TIMESTAMP(3) expired FROM email_pipeline_runs WHERE id=? AND owner=? FOR UPDATE', [id, owner], manager);
+      if (!raw) throw new BadRequestException('Run unavailable');
+      const previous = jsonValue(raw.options_json);
+      if (raw.state !== 'PAUSED' || Number(raw.expired)) throw new ConflictException('Run is not resumable');
+      if (options.sources !== previous.sources || options.concurrency !== previous.concurrency || EMAIL_STAGES.indexOf(options.stopAfter) < Number(raw.stage_index)) throw new BadRequestException('Continuation must retain source and concurrency and advance the stop stage');
+      await this.store.query("UPDATE email_pipeline_runs SET state='RUNNING',options_json=? WHERE id=? AND owner=? AND state='PAUSED'", [JSON.stringify(options), id, owner], manager);
+      return { id };
+    });
+  }
+  async cancel(owner: string, id: string) {
+    await this.store.owned(id, owner);
+    await this.store.db.transaction(async manager => {
+      await this.store.query("UPDATE email_pipeline_runs SET state='CANCELLED',lease_token=NULL,lease_expires_at=NULL WHERE id=? AND owner=? AND state IN ('RUNNING','PAUSED','FAILED','EXPIRED')", [id, owner], manager);
+      await this.store.query("UPDATE email_import_runs SET pull_state='DIAGNOSTIC_END',processing_state='ATTENTION',error_code='USER_CANCELLED',pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [id, owner], manager);
+      // Paid in-flight work is never deleted/replayed. Only unreleased, explicitly held work is cancelled.
+      await this.store.query("UPDATE document_processing_jobs SET state='BLOCKED',error_code='USER_CANCELLED' WHERE owner=? AND state='PAUSED' AND JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.pipelineRunId'))=?", [owner, id], manager);
+    });
+    return { id };
+  }
+  @Cron('*/2 * * * * *', { name: 'emailPipelineStages' })
+  async tick() {
+    if (this.ticking || !this.store.enabled()) return;
+    this.ticking = true;
+    try {
+      if (!(await this.store.available())) return;
+      await this.store.query("UPDATE email_pipeline_artifacts a JOIN email_pipeline_runs r ON r.id=a.run_id SET a.content=NULL WHERE r.expires_at<=UTC_TIMESTAMP(3) AND a.content IS NOT NULL");
+      await this.store.query("UPDATE email_pipeline_runs SET state='EXPIRED',lease_token=NULL,lease_expires_at=NULL WHERE expires_at<=UTC_TIMESTAMP(3) AND state IN ('RUNNING','PAUSED')");
+      const runs = await this.store.query("SELECT id,owner,TIMESTAMPDIFF(MICROSECOND,updated_at,UTC_TIMESTAMP(3))/1000 dispatchWaitMs FROM email_pipeline_runs WHERE state='RUNNING' AND expires_at>UTC_TIMESTAMP(3) AND worker_scope<=>? ORDER BY updated_at LIMIT 4", [this.intake.workerScope || null]);
+      for (const row of runs) {
+        const token = await this.store.lease(row.id); if (!token) continue;
+        const run = await this.store.owned(row.id, row.owner); run.lease_token = token;
+        await this.store.event(run, EMAIL_STAGES[run.stage_index], 'WAIT_FINISHED', { reason: 'WORKER_DISPATCH_OR_LEASE_WAIT', waitMs: Number(row.dispatchWaitMs || 0) });
+        let leaseError: unknown;
+        let heartbeat: Promise<unknown> | undefined;
+        const timer = setInterval(() => {
+          if (heartbeat) return;
+          heartbeat = this.store.query("UPDATE email_pipeline_runs SET lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND lease_token=? AND state='RUNNING'", [run.id, token])
+            .then(r => { if (r.affectedRows !== 1) throw new Error('PIPELINE_LEASE_LOST'); }).catch(e => { leaseError = e; }).finally(() => { heartbeat = undefined; });
+        }, 20000); timer.unref();
+        try {
+          const interrupted = await this.store.query("SELECT id FROM email_pipeline_artifacts WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
+          for (const item of interrupted) await this.store.event(run, 'LINKS', 'FAILED', { itemId: item.id, code: 'LINK_ATTEMPT_INTERRUPTED', reason: 'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION' });
+          await this.store.query("UPDATE email_pipeline_artifacts SET state='FAILED' WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
+          await this.step(run); if (leaseError) throw leaseError;
+        }
+        catch (error) {
+          await this.store.event(run, EMAIL_STAGES[run.stage_index], 'FAILED', safePipelineError(error));
+          await this.store.query("UPDATE email_pipeline_runs SET state='FAILED' WHERE id=? AND lease_token=?", [run.id, token]);
+          this.logger.warn(JSON.stringify({ event: 'email.pipeline.failure', runId: run.id, stage: EMAIL_STAGES[run.stage_index], ...safePipelineError(error) }));
+        } finally {
+          clearInterval(timer); if (heartbeat) await heartbeat;
+          await this.store.query('UPDATE email_pipeline_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?', [run.id, token]);
+        }
+      }
+    } catch (error) { this.logger.warn(JSON.stringify({ event: 'email.pipeline.dispatch_failure', ...safePipelineError(error) })); }
+    finally { this.ticking = false; }
+  }
+  private async advance(run: PipelineRun) {
+    await this.store.fence(run);
+    const next = run.stage_index + 1;
+    const [errors] = next >= EMAIL_STAGES.length ? await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]) : [];
+    const state = next >= EMAIL_STAGES.length ? Number(errors?.n || 0) ? 'ATTENTION' : 'COMPLETE' : next > EMAIL_STAGES.indexOf(run.options_json.stopAfter) ? 'PAUSED' : 'RUNNING';
+    await this.store.event(run, EMAIL_STAGES[run.stage_index], 'STAGE_FINISHED');
+    await this.store.query('UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=?', [next, state, run.id, run.lease_token]);
+  }
+  private async rows(run: PipelineRun, state: string, kind?: string) {
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT 20', kind ? [run.id, state, kind] : [run.id, state]);
+  }
+  private async change(run: PipelineRun, id: string, state: string) {
+    await this.store.fence(run);
+    await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
+  }
+  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>) {
+    const stage = EMAIL_STAGES[run.stage_index]; const admitted = performance.now();
+    await pipelinePool(rows, run.options_json.concurrency, async row => {
+      await this.store.event(run, stage, 'WAIT_FINISHED', { itemId: row.id, waitMs: performance.now() - admitted, reason: 'LOCAL_CONCURRENCY_SLOT' });
+      try { await this.store.measured(run, stage, () => operation(row), row.id); }
+      catch (error) { await this.change(run, row.id, 'FAILED'); }
+    });
+  }
+  async step(run: PipelineRun) {
+    const stage = EMAIL_STAGES[run.stage_index];
+    const integration = await this.integrations.findOwnedByIdOrThrow(run.integration_id, run.owner);
+    if (integration.status !== 'ACTIVE') throw new Error('MAILBOX_INACTIVE');
+    if (stage === 'LIST') {
+      const page = await this.store.measured(run, stage, () => this.reader.durablePage(integration, run.query_text, run.cursor || undefined), undefined, 'MAIL_PROVIDER_REQUEST');
+      if (page.nextPageToken && page.nextPageToken === run.cursor) throw new Error('REPEATED_PAGE_CURSOR');
+      await this.store.db.transaction(async manager => {
+        await this.store.fence(run, manager);
+        for (const messageId of page.ids) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES (?,?,?,'@message','message','DISCOVERED')", [randomUUID(), run.id, messageId], manager);
+        await this.store.query('UPDATE email_pipeline_runs SET `cursor`=? WHERE id=? AND lease_token=?', [page.nextPageToken || null, run.id, run.lease_token], manager);
+      });
+      await this.store.event(run, stage, 'COUNT', { count: page.ids.length });
+      if (!page.nextPageToken) await this.advance(run);
+      return;
+    }
+    if (stage === 'READ') {
+      const rows = await this.rows(run, 'DISCOVERED', 'message');
+      if (!rows.length) return this.advance(run);
+      await this.itemOperations(run, rows, async row => {
+        const parts = await this.reader.durableParts(integration, row.message_id);
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
+          await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
+        });
+      }); return;
+    }
+    if (stage === 'FILTER') {
+      const rows = await this.rows(run, 'FOUND'); if (!rows.length) return this.advance(run);
+      await this.itemOperations(run, rows, async row => {
+        const metadata = jsonValue(row.metadata_json) || {};
+        const skip = metadata.skip || (!selectedSource(run.options_json, row.part_path) ? 'SOURCE_DISABLED' : null);
+        if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
+        else await this.change(run, row.id, 'SELECTED');
+      }); return;
+    }
+    if (stage === 'ATTACHMENTS' || stage === 'LINKS') {
+      const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
+      if (!rows.length) return this.advance(run);
+      await this.itemOperations(run, rows, async row => {
+        let bytes: Buffer;
+        if (stage === 'LINKS') {
+          // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
+          await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
+          const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
+          const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
+          const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          bytes = result.bytes;
+        } else bytes = await this.reader.durableDownload(integration, row.message_id, row.part_path);
+        if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
+          if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
+          await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
+        });
+        await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
+      }); return;
+    }
+    if (stage === 'INSPECT') {
+      const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return this.advance(run);
+      await this.itemOperations(run, rows, async row => {
+        const [file] = await this.store.query('SELECT content FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
+        const result = row.mime_type === 'application/pdf' ? await this.pdf.inspect(file.content) : { kind: 'readable' };
+        await this.store.query('UPDATE email_pipeline_artifacts SET inspection_json=? WHERE id=? AND run_id=?', [JSON.stringify({ hash: createHash('sha256').update(file.content).digest('hex'), result }), row.id, run.id]);
+        await this.change(run, row.id, result.kind === 'readable' ? 'INSPECTED' : result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : 'INVALID');
+        if (result.kind !== 'readable') await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: result.kind.toUpperCase() });
+      }); return;
+    }
+    if (stage === 'STORE') {
+      const rows = [...await this.rows(run, 'INSPECTED'), ...await this.rows(run, 'PASSWORD_REQUIRED')]; if (!rows.length) return this.advance(run);
+      await this.itemOperations(run, rows, async row => {
+        const [file] = await this.store.query('SELECT content,inspection_json FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
+        const [legacy] = await this.intake.query('SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?', [run.id, run.owner]);
+        const item = { id: row.id, run_id: run.id, message_id: row.message_id, part_path: row.part_path, filename: row.filename, mime_type: row.mime_type, source_metadata_json: jsonValue(row.metadata_json) } as EmailItem;
+        const result = await this.storage.accept(legacy as EmailRun, item, file.content, { hold: true, ...(file.inspection_json ? { inspection: jsonValue(file.inspection_json) } : {}) });
+        await this.store.fence(run);
+        const [retained] = await this.store.query('SELECT email_work_state FROM imported_documents WHERE id=? AND firebase_id=?', [result.id, run.owner]);
+        await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?', [result.id, result.duplicate ? 'DUPLICATE' : retained?.email_work_state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED_STORED' : 'STORED', row.id, run.id]);
+      }); return;
+    }
+    if (stage === 'QUEUE') {
+      const rows = await this.rows(run, 'STORED'); if (!rows.length) return this.advance(run);
+      const profile = capacityProfile();
+      await this.itemOperations(run, rows, async row => {
+        await this.routing.assertImportedAllowed(run.owner, row.import_id);
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          const [work] = await this.store.query("SELECT * FROM imported_documents WHERE id=? AND firebase_id=? AND email_run_id=? AND email_work_state='PIPELINE_HELD' FOR UPDATE", [row.import_id, run.owner, run.id], manager);
+          if (!work) throw new Error('PIPELINE_IMPORT_UNAVAILABLE');
+          const job = await this.ai.enqueue({ owner: run.owner, business: work.business_number, purpose: 'GMAIL', source: 'GMAIL', hash: work.content_hash, filename: work.filename, mimeType: work.mime_type, size: work.size, policy: GMAIL_POLICY_VERSION, context: { importId: work.id, pipelineRunId: run.id }, contextKey: String(work.id), fileId: work.drive_file_id, folderId: work.drive_folder_id, paused: true }, profile, manager);
+          await this.store.query("UPDATE email_pipeline_artifacts SET job_id=?,state='QUEUED' WHERE id=? AND run_id=?", [job.id, row.id, run.id], manager);
+        });
+      }); return;
+    }
+    if (stage === 'ANALYZE') {
+      const queued = await this.rows(run, 'QUEUED');
+      for (const row of queued) {
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          await this.store.query("UPDATE imported_documents SET email_work_state='AI_QUEUED',email_ai_state='NOT_SENT',email_policy_version=? WHERE id=? AND firebase_id=? AND email_run_id=? AND email_work_state='PIPELINE_HELD'", [GMAIL_POLICY_VERSION, row.import_id, run.owner, run.id], manager);
+          await this.store.query("UPDATE document_processing_jobs SET state='READY' WHERE id=? AND owner=? AND state='PAUSED'", [row.job_id, run.owner], manager);
+          await this.store.query("UPDATE email_pipeline_artifacts SET state='ANALYZING' WHERE id=? AND run_id=?", [row.id, run.id], manager);
+        });
+        await this.ai.dispatch(row.job_id);
+      }
+      const jobs = await this.store.query("SELECT a.id,j.state,j.error_code,j.timings_json,j.created_at,j.started_at FROM email_pipeline_artifacts a JOIN document_processing_jobs j ON j.id=a.job_id AND j.owner=? WHERE a.run_id=? AND a.state='ANALYZING'", [run.owner, run.id]);
+      for (const job of jobs) {
+        if (['COMPLETED','BLOCKED','UNKNOWN','FAILED','PASSWORD_REQUIRED'].includes(job.state)) {
+          const timings = jsonValue(job.timings_json) || {};
+          await this.change(run, job.id, job.state === 'COMPLETED' ? 'ANALYZED' : 'FAILED');
+          await this.store.event(run, stage, job.state === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', { itemId: job.id, code: job.error_code || undefined, elapsedMs: Number(timings.aiMs || 0), waitMs: job.started_at ? Math.max(0, new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) : 0, reason: 'DOCUMENT_AI_INCLUDING_DURABLE_RESULT_SAVE' });
+        }
+      }
+      const [pending] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('QUEUED','ANALYZING')", [run.id]);
+      if (!Number(pending.n)) await this.advance(run);
+      else await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_AI_QUEUE_OR_PROVIDER', count: Number(pending.n) });
+      return;
+    }
+    if (stage === 'COMPLETE') {
+      await this.store.fence(run);
+      const held = await this.store.query("SELECT a.id artifact_id,d.* FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND d.email_run_id=? AND d.email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') LIMIT 20", [run.owner, run.id, run.id]);
+      for (const work of held) await this.store.measured(run, stage, async () => {
+        const business = await this.storage.businesses.findOneBy({ firebaseId: run.owner, businessNumber: work.business_number });
+        if (!business?.driveInboxFolderId || !business.driveProcessedFolderId) throw new Error('BUSINESS_FOLDERS_UNAVAILABLE');
+        const metadata = await this.storage.drive.getIntakeFileMetadata(work.drive_file_id);
+        if (metadata.trashed || metadata.parents?.length !== 1 || ![work.drive_folder_id, business.driveInboxFolderId, business.driveProcessedFolderId].includes(metadata.parents[0])) throw new Error('DOCUMENT_LOCATION_CHANGED');
+        let folder = metadata.parents[0];
+        if (![business.driveInboxFolderId,business.driveProcessedFolderId].includes(folder)) {
+          await this.storage.drive.moveFile(work.drive_file_id, folder, business.driveInboxFolderId);
+          folder = business.driveInboxFolderId;
+        }
+        await this.store.fence(run);
+        await this.store.query("UPDATE imported_documents SET drive_folder_id=?,email_work_state=IF(email_work_state='PIPELINE_RESULT_HELD','RESULT_SAVED','MOVE_PROCESSED') WHERE id=? AND email_run_id=? AND firebase_id=? AND email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD')", [folder, work.id, run.id, run.owner]);
+      }, work.artifact_id, 'RELEASE_RETAINED_RESULT_FOR_FINALIZATION');
+      const failures = await this.store.query("SELECT a.id,d.email_error_code FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_work_state IN ('WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED')", [run.owner, run.id]);
+      for (const failure of failures) {
+        await this.change(run, failure.id, 'FAILED');
+        await this.store.event(run, stage, 'FAILED', { itemId: failure.id, ...safePipelineError({ code: failure.email_error_code || 'DOCUMENT_FINALIZATION_FAILED' }) });
+      }
+      const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents WHERE email_run_id=? AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id]);
+      if (Number(pending.n)) { await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_FINALIZATION', count: Number(pending.n) }); return; }
+      const [failed] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]);
+      await this.store.query("UPDATE email_import_runs SET pull_state='COMPLETE',processing_state=?,pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [Number(failed.n) ? 'ATTENTION' : 'COMPLETE', run.id, run.owner]);
+      await this.advance(run);
+    }
+  }
+}

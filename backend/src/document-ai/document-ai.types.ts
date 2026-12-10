@@ -4,6 +4,7 @@ export type AnalysisPurpose =
   | 'TRANSACTION_LINK'
   | 'FORM_FILL';
 export type AnalysisState =
+  | 'PAUSED'
   | 'UPLOADING'
   | 'READY'
   | 'PREPARING'

@@ -8,7 +8,7 @@ import { Business } from '../business/business.entity';
 import { ImportedDocument } from '../document-import/entities/imported-document.entity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
-import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
+import { PdfInspection, PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
 import { DocumentImportSource } from '../document-import/enums/document-import.enums';
 import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
 @Injectable()
@@ -34,7 +34,7 @@ export class EmailIntakeStorage {
     readonly pdf: PdfInspectionService,
     @Optional() readonly routing?: EmailRoutingService,
   ) {}
-  async accept(run: EmailRun, item: EmailItem, bytes: Buffer) {
+  async accept(run: EmailRun, item: EmailItem, bytes: Buffer, options: { hold?: boolean; inspection?: { hash: string; result: PdfInspection } } = {}) {
     if (!this.store.enabled()) throw new Error('Durable intake disabled');
     const metadata = typeof item.source_metadata_json==='string'?JSON.parse(item.source_metadata_json):item.source_metadata_json||{};
     const decision = this.routing ? await this.routing.initial(run.firebase_id,run.integration_id,metadata.gmailFrom) : null;
@@ -70,11 +70,12 @@ export class EmailIntakeStorage {
         run.business_number,
       );
       if (work.email_work_state !== 'STAGING')
-        return { id: work.id, duplicate: true };
+        return { id: work.id, duplicate: !(options.hold && work.email_run_id === run.id && work.email_work_state === 'PIPELINE_HELD') };
     }
+    const retainedInspection = options.inspection?.hash === hash ? options.inspection.result : undefined;
     const inspection =
       item.mime_type === 'application/pdf'
-        ? await this.pdf.inspect(bytes)
+        ? retainedInspection || await this.pdf.inspect(bytes)
         : { kind: 'readable' };
     if (inspection.kind === 'password_required') {
       if (!this.protectedPdf.enabled())
@@ -145,7 +146,7 @@ export class EmailIntakeStorage {
     );
     const work = rows[0];
     if (work.email_work_state !== 'STAGING')
-      return { id: work.id, duplicate: true };
+      return { id: work.id, duplicate: !(options.hold && work.email_run_id === run.id && work.email_work_state === 'PIPELINE_HELD') };
     const token = await this.store.claimWork(work);
     if (!token) throw new Error('Content intake busy');
     try {
@@ -183,7 +184,7 @@ export class EmailIntakeStorage {
         drive_folder_id: folder,
         email_work_state:
           inspection.kind === 'readable'
-            ? 'MOVE_PENDING'
+            ? options.hold ? 'PIPELINE_HELD' : 'MOVE_PENDING'
             : inspection.kind === 'limit'
               ? 'BLOCKED_LIMIT'
               : 'BLOCKED_INVALID',

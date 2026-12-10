@@ -1,3 +1,4 @@
+import { safePipelineError } from '../email-intake/email-pipeline.policy';
 import { documentAiFailure } from './document-ai.failure';
 import { AnalysisResultFenceError } from './document-ai.types';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
@@ -67,7 +68,8 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           .finally(() => this.active.delete(task));
         this.active.add(task);
       }
-    } catch {
+    } catch (error) {
+      this.logger.warn(JSON.stringify({ event: 'document.ai.dispatch_failure', ...safePipelineError(error) }));
       if (!this.configurationError)
         this.logger.warn(
           'Document AI requires reviewed schema, measured capacity and a configured provider; no dispatch performed',
