@@ -388,8 +388,9 @@ export interface ClientQuery {
 
 /** A business's own customers. */
 export interface ClientListResult {
-  readonly business: BusinessView;
+  readonly business: BusinessView | null;
   readonly clients: readonly {
+    readonly clientRowId?: number;
     readonly name: string;
     readonly taxId: string | null;
     readonly phone: string | null;
@@ -616,6 +617,20 @@ export interface ClassificationResult {
 
 /** Request-bound books reads and optional Phase A classification actions. */
 export interface KeepInTaxBooks {
+  createClient?: BooksRead<Record<string, unknown>, Record<string, unknown>>;
+  updateClient?: BooksRead<Record<string, unknown>, Record<string, unknown>>;
+  prepareDocumentDraft?: BooksRead<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >;
+  saveDocumentDraft?: BooksRead<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >;
+  readDocumentDraft?: BooksRead<
+    Record<string, unknown>,
+    Record<string, unknown>
+  >;
   startAutomaticClassification?: BooksRead<
     Record<string, never>,
     { readonly queued: boolean; readonly message: string }

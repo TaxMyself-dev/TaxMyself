@@ -12,6 +12,8 @@ import {
 import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
 import { PaymentMethodUpdateAttempt } from './payment-method-update-attempt.entity';
 
+export type BillingCatalog = 'PUBLIC' | 'REFERRAL';
+
 export interface SubscriptionPlanPrice {
   planId: number;
   amountAgorot: number;
@@ -69,6 +71,9 @@ export class Subscription {
     default: BillingAccessMode.STANDARD,
   })
   billingAccessMode: BillingAccessMode;
+
+  @Column({ name: 'billing_catalog', type: 'enum', enum: ['PUBLIC', 'REFERRAL'], default: 'PUBLIC' })
+  billingCatalog?: BillingCatalog;
 
   @Column({ name: 'trial_start', type: 'datetime', nullable: true, default: null })
   trialStart: Date | null;

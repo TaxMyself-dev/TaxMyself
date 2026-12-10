@@ -128,7 +128,7 @@ allocation also clears the mutable workspace to prevent a second issuance.
 
 Durable drafts use /documents/drafts with id/version. Opening replaces work only
 after explicit confirmation. Conflict responses preserve the local work and expose
-Save as Separate Draft. The agent is unchanged; its future adapter can use the
+Save as Separate Draft. The agent adapter uses the
 shared backend contract in docs/features/document-drafts.md from repository root.
 
 Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
@@ -173,3 +173,6 @@ Only Saved Drafts remains in the top-left header, conditional on hasSavedDrafts(
 Save remains visible without existing drafts; preserve its disabled predicates.
 Mobile (<=768px) retains its fixed 50px action row plus safe-area inset/menu.
 Use the application's shared app-p-button for desktop draft actions.
+
+## Chat draft entry
+Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup is owner-wide, independently of issuing business. See docs/features/agent-document-drafts.md.

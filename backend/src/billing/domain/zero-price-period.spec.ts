@@ -6,7 +6,8 @@ import { BillingEvent } from '../entities/billing-event.entity';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { BillingAccessMode, SubscriptionStatus } from '../enums/billing.enums';
-import { BillingPlanChangeService } from '../services/billing-plan-change.service';
+import { paidMonthlyNet } from './paid-monthly-terms';
+import { deferredProrationQuote, DEFERRED_PRORATION_POLICY } from './deferred-plan-proration';
 describe('zero-price service periods', () => {
   const now = new Date('2026-11-05T10:00:00Z'), start = new Date('2026-10-01T09:00:00Z'), end = new Date('2026-11-01T09:00:00Z');
   let sub: any, plan: any, manager: any;
@@ -33,6 +34,21 @@ describe('zero-price service periods', () => {
     await expect(applyZeroPricePeriod(manager, request)).resolves.toBe(false);
     expect(manager.update).not.toHaveBeenCalled();
   });
+  it('consumes credit atomically while retaining the monthly service price for later upgrades', async () => {
+    sub.customPlanPrices = [{ planId: 7, amountAgorot: 1000, vatBasis: 'EXCLUSIVE', startDate: null, endDate: null }];
+    const events: any[] = [{ id: 1, metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE',
+      change: { deltaNetAgorot: -2500 } } }];
+    manager.find.mockResolvedValue(events);
+    const quote = deferredProrationQuote(events, { amountBeforeVatAgorot: 1000, amountIncludingVatAgorot: 1180,
+      vatAmountAgorot: 180, vatRate: 18 })!;
+    await expect(applyZeroPricePeriod(manager, { ...input(), deferredProration: quote })).resolves.toBe(true);
+    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
+      metadata: expect.objectContaining({ command: 'ALLOCATE', quote: expect.objectContaining({ carryNetAgorot: -1500 }) }),
+    }));
+    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
+      metadata: expect.objectContaining({ policy: 'ZERO_PRICE_PERIOD_V1', monthlyNetAgorot: 1000 }),
+    }));
+  });
   it.each(['PREPARE', 'READY'])('cannot bypass %s enrollment for an initial free period', async command => {
     Object.assign(sub, { status: SubscriptionStatus.TRIAL, currentPeriodStart: null, currentPeriodEnd: null });
     manager.find.mockResolvedValue([{ metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command } }]);
@@ -53,7 +69,6 @@ describe('zero-price service periods', () => {
   it('uses durable zero-period evidence for a subsequent prorated upgrade', async () => {
     const event = { metadata: { policy: 'ZERO_PRICE_PERIOD_V1', monthlyNetAgorot: 0 } };
     manager.findOne.mockImplementation(async entity => entity === BillingEvent ? event : null);
-    const service = new BillingPlanChangeService({ manager } as any, {} as any);
-    expect(await (service as any).paidMonthlyNet(manager, sub)).toBe(0);
+    expect(await paidMonthlyNet(manager, sub)).toBe(0);
   });
 });

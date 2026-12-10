@@ -9,11 +9,14 @@ import { GenericService } from '../../services/generic.service';
 import { StartupService } from '../../services/startup.service';
 import { NetworkStatusService } from '../../services/pwa/network-status.service';
 import { AppRefreshService } from '../../services/pwa/app-refresh.service';
+import { DocumentRetryMonitor } from '../../services/document-retry-monitor.service';
 describe('main AI menu',()=>{
-  it('reacts to AI owner eligibility independently of the admin menu',()=>{
+  it('requires admin/demo rollout eligibility even when ordinary AI access is present',()=>{
     const owner=signal<string|null>(null);
+    const rolloutOwner=signal<string|null>(null);
     TestBed.configureTestingModule({providers:[
-      {provide:MyAgentService,useValue:{context:owner}},
+      {provide:DocumentRetryMonitor,useValue:{}},
+      {provide:MyAgentService,useValue:{context:owner,onboardingContext:rolloutOwner}},
       {provide:GenericService,useValue:{businesses:signal([])}},
       {provide:BillingStateService,useValue:{billingState:signal(null),isLoading:signal(false),error:signal(null)}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:true})}},
@@ -23,8 +26,10 @@ describe('main AI menu',()=>{
     ]});
     const app=TestBed.runInInjectionContext(()=>new AppComponent({} as any,{events:NEVER} as any,{} as any,{} as any,{} as any,{} as any));
     expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeFalse();
-    owner.set('entitled-regular');expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeTrue();
+    owner.set('entitled-regular');expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeFalse();
+    rolloutOwner.set('entitled-admin');expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeTrue();
+    rolloutOwner.set('entitled-demo');expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeTrue();
     expect(app.menuItems().some(item=>item.routerLink==='/admin-panel')).toBeFalse();
-    owner.set(null);expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeFalse();
+    rolloutOwner.set(null);expect(app.menuItems().some(item=>item.routerLink==='/ai')).toBeFalse();
   });
 });

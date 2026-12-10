@@ -137,5 +137,19 @@ Live progress follow-up: spinner follows bank collection and pending eligible cl
 Required supplemental questions (2026-12-08): paid business premises, business travel abroad, freelancers/subcontractors, imports and expenses deducted directly from receipts. Yes/no/other supported; nonblank detail for other. Store each in existing business facts with stable question-key prefix and validated choice/detail JSON, preserving source history and old-client omissions; no new schema. Full question text plus answer enters understanding. Changes invalidate previous approved profile through the existing fact-change path. API readiness and worker readiness enforce the same five answers, including legacy profiles. Home/workplace and paid premises remain separate facts.
 
 
+
 ## Explicit clarification corrections and narrative — 2026-12-09
 Understanding emits evidence-backed questionnaire patches only for explicit clarification replies. The signed ready confirmation applies these patches and approved summary/facts in one canonical proposal/transaction with existing history and version checks; preview/cancel writes nothing. Preset and Other values use existing questionnaire projection; independent paid premises and workplace are not conflated. The existing post-accept reload shows saved answers. Original free narrative and unrelated answers are preserved. Summary prose now tells the business story in second person from supplied evidence, without requiring every negative answer in prose. The complete dry facts and their rendering are unchanged. No schema migration.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

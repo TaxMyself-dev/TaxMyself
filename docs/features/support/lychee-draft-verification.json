@@ -1,0 +1,33 @@
+{
+  "mode": "dry_run",
+  "no_messages_sent": true,
+  "no_contact_values_changed": true,
+  "intake": {
+    "structural_blockers": [],
+    "structural_warnings": [],
+    "reached": [
+      "collecting_guard",
+      "is_new",
+      "claim",
+      "begin",
+      "category"
+    ],
+    "awaiting": "category",
+    "limitation": "Simulator did not apply answers with string, port or type/value shapes. Later branches are not runtime-verified."
+  },
+  "closure": {
+    "structural_blockers": [],
+    "structural_warnings": [],
+    "simulated": [
+      "close",
+      "end"
+    ],
+    "warnings": []
+  },
+  "unverified": [
+    "24h condition prior-message and agent-outbound semantics",
+    "ordinary close/reopen control integration",
+    "shared visibility after assignment",
+    "button/description continuations and media-only response behavior"
+  ]
+}

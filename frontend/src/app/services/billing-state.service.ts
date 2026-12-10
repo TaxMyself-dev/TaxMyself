@@ -104,8 +104,25 @@ export interface BillingDiscount {
   isActiveNow: boolean;
 }
 
+export interface PaymentHistoryChange {
+  sourcePlanName: string; targetPlanName: string; changedAt: string; periodEnd: string;
+  unusedSourceNetAgorot?: number; remainingTargetNetAgorot?: number;
+  sourceMonthlyNetAgorot?: number; targetMonthlyNetAgorot?: number;
+}
+export interface PaymentHistoryPeriod {
+  periodStart: string; periodEnd: string; planName: string;
+  baseNetAgorot?: number; adjustmentNetAgorot: number; carryNetAgorot?: number;
+  changes: PaymentHistoryChange[];
+}
+export interface PaymentHistoryBreakdown {
+  amountBeforeVatAgorot: number; vatAmountAgorot: number; amountIncludingVatAgorot: number;
+  periods: PaymentHistoryPeriod[];
+}
+
+
 /** One row of the payment-history table (GET /billing/payments). */
 export interface PaymentHistoryRow {
+  breakdown?: PaymentHistoryBreakdown;
   eventId: number;
   date: string;
   planName: string | null;
@@ -163,7 +180,7 @@ export interface ChangePaymentMethodStatus {
 }
 
 export interface CheckoutResolutionStatus {
-  status: 'NONE' | 'PENDING' | 'COMPLETED' | 'DECLINED' | 'REVIEW';
+  status: 'NONE' | 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW';
   flow: 'PLANS' | 'RECOVERY';
   lowProfileId: string | null;
 }
@@ -173,7 +190,7 @@ export interface BillingStateResponse {
   openBankingEnrollment?: { eventId: number; planId: number; status: 'PREPARE' | 'READY'; firstBillingAt: string } | null;
   pendingCancellation?: { eventId: number; effectiveAt: string } | null;
   pendingPlanChange?: { eventId: number; planId: number; planName: string;
-    effectiveAt: string; estimatedRenewalAmountAgorot: number } | null;
+    effectiveAt: string; estimatedRenewalAmountAgorot: number; managedByAdmin?: boolean } | null;
   hasSubscription: boolean;
   /**
    * Present (always 'SUBSCRIPTION_MISSING') only when hasSubscription is

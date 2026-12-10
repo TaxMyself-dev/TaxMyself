@@ -74,6 +74,7 @@ interface Answers {
 interface SetupState {
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
+  devExperiment?: boolean;
   classificationPreviewEnabled?: boolean;
   businessNumber: string;
   businesses: {
@@ -298,8 +299,9 @@ export class SetupComponent implements OnDestroy {
   private readonly transactions = inject(TransactionsService);
   private resultSignature: string | null = null;
   readonly resetConfirm = signal(false);
-  classificationActive() { return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
+  classificationActive() { if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing(); return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
   readonly results = signal<any>(null);
+  duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
   readonly processing = signal(false);
   private bankCollectionStarted = false;
@@ -494,11 +496,16 @@ export class SetupComponent implements OnDestroy {
     this.processing.set(true);
     this.error.set("");
     try {
+      let shouldCollect = !this.bankCollectionStarted;
+      if (s.devExperiment) {
+        const experiment:any = await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-setup/experiment/start',{businessNumber:s.businessNumber}));
+        shouldCollect = !experiment.run?.pullStatus;
+      }
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       this.classificationRequested.set(true);
       this.startPolling();
-      if (!this.bankCollectionStarted) {
+      if (shouldCollect) {
         this.bankCollectionStarted = true;
         await this.collection.start(owner, !!s.syntheticConnections, true);
       }

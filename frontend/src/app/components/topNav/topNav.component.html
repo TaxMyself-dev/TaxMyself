@@ -3,7 +3,7 @@
       <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">
     </ng-template>
     <ng-template pTemplate="end" >
-        <div class="top-nav-buttons"><app-agent-bell />
+        <div class="top-nav-buttons"><app-whatsapp-support /><app-agent-bell />
             @if (isInstalledPwa()) {
                 <app-p-button icon="pi pi-refresh" buttonText="רענון" [iconOnly]="true" variant="text"
                     [buttonSize]="ButtonSize.SMALL" [disabled]="isRefreshing()" (onButtonClicked)="refreshApp()" />

@@ -352,15 +352,25 @@ export interface DemoProfileListItem {
   supportsDirectCardScenario?: boolean;
   /** True only for the dedicated provider-free billing QA profile. */
   supportsBillingQaScenario?: boolean;
+  cardcomQaUnavailableReason?: string | null;
+  canResetBillingQaTrial?: boolean;
 }
 
 export type BillingQaScenarioState =
+  | 'RESET_TRIAL'
+  | 'PUBLIC_TRIAL_SUCCESS'
+  | 'PUBLIC_TRIAL_DECLINE'
+  | 'PUBLIC_TRIAL_ABANDON'
+  | 'REFERRAL_TRIAL_SUCCESS'
+  | 'REFERRAL_TRIAL_DECLINE'
+  | 'REFERRAL_TRIAL_ABANDON'
   | 'ACTIVE_OVERDUE'
   | 'PAST_DUE'
   | 'DECLINED';
 
 export interface DemoBillingQaScenarioResult {
   state: BillingQaScenarioState;
+  checkoutPlan?: { name: string; amountAgorot: number | null };
   firebaseId: string;
   seededUser: boolean;
   subscriptionId: number;

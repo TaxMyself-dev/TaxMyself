@@ -59,7 +59,7 @@
 
 .profile-info {
   flex: 1 1 280px;
-  min-width: 220px;
+  min-width: 0;
 }
 
 .profile-label {
@@ -127,17 +127,49 @@
 .profile-actions {
   display: flex;
   gap: 8px;
-  flex-shrink: 0;
   flex-wrap: wrap;
+  max-width: 100%;
 }
 
 .billing-qa-note {
-  flex-basis: 100%;
   margin: 0;
-  max-width: 360px;
   color: #6b7280;
   font-size: 0.82rem;
   line-height: 1.45;
+}
+
+.billing-qa {
+  display: grid;
+  gap: 12px;
+  flex: 1 1 100%;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid #e8e8e8;
+}
+
+.billing-qa-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+
+  h4 { margin: 0; font-size: 0.95rem; }
+}
+
+.billing-qa-row {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+
+  app-input-select { flex: 0 1 180px; max-width: 100%; }
+}
+
+.billing-qa-result {
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+
+  p { margin: 4px 0 0; }
 }
 
 .profile-clients {

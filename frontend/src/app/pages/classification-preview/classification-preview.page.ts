@@ -135,7 +135,7 @@ interface TrialResult {
 })
 export class ClassificationPreviewPage implements OnDestroy {
   private readonly http = inject(HttpClient);
-  private readonly agent = inject(MyAgentService);
+  readonly agent = inject(MyAgentService);
   private readonly router = inject(Router);
   private readonly params = toSignal(inject(ActivatedRoute).queryParamMap);
   private readonly base =
@@ -528,6 +528,7 @@ export class ClassificationPreviewPage implements OnDestroy {
     return Object.keys(this.results()).length;
   }
   editProfile() {
+    if (!this.agent.onboardingContext()) return;
     void this.router.navigate(["/agent/setup"], {
       queryParams: { businessNumber: this.data()?.businessNumber },
     });

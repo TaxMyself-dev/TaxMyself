@@ -49,3 +49,6 @@ card-full-*.json
 card-simple-*.json
 # DEBUG ONLY: local dumps of Gmail attachments (gmail-reader.service.ts debugSaveToDisk)
 debug-imports/
+
+# Private local DEV experiment measurements
+/.local-ai-dev/

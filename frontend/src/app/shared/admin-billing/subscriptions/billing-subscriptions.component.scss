@@ -3,6 +3,13 @@
   flex-direction: column;
 }
 
+.billing-charge-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .one-off-charge-form {
   display: grid;
   gap: 14px;
@@ -186,6 +193,7 @@
 }
 
 .discount-save-row {
+  direction: rtl;
   flex-direction: row;
   justify-content: flex-start;
   margin-top: 4px;
@@ -270,15 +278,23 @@
 }
 
 .pricing-settings {
-  display: flex; flex-direction: column; gap: 10px; border: 1px solid #d1d5db;
-  border-radius: 8px; padding: 16px; margin: 8px 0 20px; min-width: 0;
-  legend { font-weight: 600; padding: 0 6px; }
-  select, input[type="number"], input[type="date"] {
-    width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; font: inherit;
-  }
+  display: flex; flex-direction: column; gap: 10px;
+  border: 0; padding: 0; margin: 0; min-width: 0;
   small { color: #4b5563; line-height: 1.6; }
 }
 .pricing-summary { display: flex; flex-direction: column; gap: 6px; padding: 12px; background: #f3f4f6; border-radius: 6px; }
 .pricing-checkbox { display: flex; gap: 8px; align-items: center; }
 .pricing-error { color: #b91c1c; line-height: 1.6; }
 .pricing-pending { padding: 10px; background: #fffbeb; color: #92400e; line-height: 1.6; border-radius: 6px; }
+.catalog-plan-warning {
+  font-weight: 600;
+}
+
+.next-billing-breakdown {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 6px;
+  max-width: 100%;
+  white-space: normal;
+}

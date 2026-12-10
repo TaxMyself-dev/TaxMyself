@@ -288,12 +288,17 @@ export class CardcomWebhookService implements OnModuleInit {
           await this.markWebhookStatus(webhookLog.id, WebhookLogStatus.FAILED, 'Hosted payment requires review');
           return;
         }
-        await this.billingLifecycleService.applyHostedWebhookOutcome(
+        const capturedAttempt = await this.billingLifecycleService.applyHostedWebhookOutcome(
           { actorFirebaseId: firebaseId, subjectFirebaseId: firebaseId },
           parsedReturn.billingAttemptId,
           { kind: 'CAPTURED', cardcomTransactionId: String(transactionId) },
           `webhook-${webhookLog.id}`,
         );
+        if (capturedAttempt.status === 'MANUAL_REVIEW') {
+          await this.markWebhookStatus(webhookLog.id, WebhookLogStatus.PROCESSED,
+            'Verified additional payment retained for manual review');
+          return;
+        }
         if (debts.length === 1 && debts[0].kind === BillingObligationKind.CHECKOUT) {
           if (!this.hostedCompletion) throw new Error('Canonical hosted completion is not configured');
           const completion = await this.hostedCompletion.completeCapturedHostedAttempt({

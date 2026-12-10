@@ -23,6 +23,7 @@ import { UsersService } from 'src/users/users.service';
 import { AdminBillingService } from './services/admin-billing.service';
 import { CreatePlanDto } from './dtos/admin/create-plan.dto';
 import { UpdateSubscriptionPricingDto } from './dtos/admin/update-subscription-pricing.dto';
+import { UpdateSubscriptionCatalogDto } from './dtos/admin/update-subscription-catalog.dto';
 import { UpdatePlanDto } from './dtos/admin/update-plan.dto';
 import { UpdateSubscriptionDiscountDto } from './dtos/admin/update-subscription-discount.dto';
 import { UpdateSubscriptionTrialEndDto } from './dtos/admin/update-subscription-trial-end.dto';
@@ -191,6 +192,17 @@ export class AdminBillingController {
   async deletePlan(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number) {
     await this.assertAdmin(request);
     return this.adminBillingService.deletePlan(id, request.user?.actorFirebaseId ?? request.user!.firebaseId);
+  }
+
+  @Patch('subscriptions/:id/catalog')
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  async updateSubscriptionCatalog(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+    @Body() dto: UpdateSubscriptionCatalogDto,
+  ) {
+    await this.assertAdmin(request);
+    return this.adminBillingService.updateSubscriptionCatalog(id, dto, request.user?.actorFirebaseId ?? request.user!.firebaseId);
   }
 
   @Get('subscriptions/:id/pricing')

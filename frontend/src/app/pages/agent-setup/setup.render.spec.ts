@@ -129,6 +129,15 @@ describe("owner setup actual modal composition", () => {
     expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
     expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
     component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('ניסוי DEV');
+    expect(modal.textContent).toContain('2026-11-01');
+    expect(modal.textContent).toContain('1.5 שניות');
+    expect(modal.textContent).toContain('ללא משיכה שנתית');
+    expect(component.duration(null)).toBe('טרם הסתיים');
+    component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
+    expect(component.classificationActive()).toBeFalse();
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
     expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();

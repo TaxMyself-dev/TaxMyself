@@ -1,5 +1,5 @@
 <div class="agent" dir="rtl">
- <header><app-p-button buttonText="הגדרת העסק והאוטומציה" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.AUTO" routerLink="/agent/setup" /><h2>הסוכן שלי</h2><p>סיווג התנועות שלך, עם ההיכרות של הסוכן איתך ועם העסק.</p></header>
+ <header>@if(api.onboardingContext()){<app-p-button buttonText="הגדרת העסק והאוטומציה" [buttonColor]="buttonColor.WHITE_BORDER" [buttonSize]="buttonSize.AUTO" routerLink="/agent/setup" />}<h2>הסוכן שלי</h2><p>סיווג התנועות שלך, עם ההיכרות של הסוכן איתך ועם העסק.</p></header>
  @if(error()){<p class="error" role="alert">{{error()}}</p><button type="button" (click)="refresh()">נסה שוב</button>}
  @if(loading()){<p role="status">טוען את הסוכן שלך…</p>}
  @if(status();as s){
@@ -10,7 +10,7 @@
    </div>
    @if(s.enabled){<p class="status" role="status">{{ready()?'הסוכן מטפל בתנועות הזכאיות בהדרגה. כשיש ספק הוא משאיר הודעה.':'ההרשאה שמורה. הסיווג ממתין להשלמת התנאים.'}}</p>}
    @if(!s.connected){<p>נדרש חיבור פעיל לבנקאות פתוחה. <a routerLink="/billing/open-banking">לחיבור</a></p>}
-   @for(b of s.businesses;track b.number){@if(b.missing.length){<p><strong>{{b.name}}:</strong> ההיכרות עדיין חסרה. <a routerLink="/agent/setup" [queryParams]="{businessNumber:b.number}">להשלמת ההיכרות</a></p><ul>@for(f of b.missing;track f.key){<li>{{f.label}}</li>}</ul>}}
+   @for(b of s.businesses;track b.number){@if(b.missing.length){<p><strong>{{b.name}}:</strong> ההיכרות עדיין חסרה. @if(api.onboardingContext()){<a routerLink="/agent/setup" [queryParams]="{businessNumber:b.number}">להשלמת ההיכרות</a>}</p><ul>@for(f of b.missing;track f.key){<li>{{f.label}}</li>}</ul>}}
    @if(s.unlinked.length){<section class="sources"><h3>אמצעי תשלום שעדיין לא משויכים</h3><p>אפשר לסווג רק תנועות שאמצעי התשלום שלהן משויך לחשבון.</p>
     @for(source of s.unlinked;track source.id){<div class="source"><span>{{source.sourceName}}{{source.connectionRole==='spouse'?' · בן/בת הזוג':''}}</span><app-p-button [buttonText]="'שייך לחשבון'" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.AUTO" [disabled]="busy()" (onButtonClicked)="associate(source)" /></div>}
    </section>}

@@ -8,6 +8,9 @@ import { OnboardingService } from '../agent-onboarding/onboarding.service';
 import { SetupController } from '../agent-onboarding/setup.controller';
 import { AgentMediaEstimate } from './agent-media-estimate';
 import { ProtectedPdfModule } from '../protected-pdf/protected-pdf.module';
+
+import { AgentDocumentsService } from './agent-documents.service';
+import { AgentDocumentOperation } from './agent-document-operation.entity';
 import { Module } from '@nestjs/common';
 import { AgentAiGuard } from './agent-ai.guard';
 import { AutoClassificationService } from '../auto-classification/auto-classification.service';
@@ -40,7 +43,7 @@ import { AgentHarnessService } from './agent-harness.service';
 // documents, categories, clients and reports).
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Delegation, User]),
+    TypeOrmModule.forFeature([Delegation, User, AgentDocumentOperation]),
     ExpensesModule,
     BusinessModule,
     TransactionsModule,
@@ -65,6 +68,7 @@ import { AgentHarnessService } from './agent-harness.service';
     AgentDomainService,
     AgentBooksService,
     AgentClassificationService,
+    AgentDocumentsService,
   ],
 })
 export class AgentHarnessModule {}

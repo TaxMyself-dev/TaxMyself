@@ -107,7 +107,7 @@ export class AddClientComponent {
       return;
     }
 
-    clientData.businessNumber = this.dialogConfig.data?.businessNumber;
+    // Customers belong to the effective user, across all their businesses.
     this.addClientService.saveClientDetails(clientData)
       .pipe(
         catchError((err) => {

@@ -134,6 +134,12 @@
                     <pre>{{ json(tool.output) }}</pre>
                   }
                 </details>
+                @if (documentDraft(part); as draft) {
+                  <div class="saved-memory" dir="rtl">
+                    <span>נשמרה טיוטה עבור {{ draft.recipientName }}. יש לבדוק ולהפיק במסך ההפקה.</span>
+                    <app-p-button [buttonText]="'פתיחת הטיוטה לבדיקה'" [disabled]="contextChanged" (onButtonClicked)="openDocumentDraft(draft)" />
+                  </div>
+                }
                 @if (savedMemory(part); as memory) {
                   <div class="saved-memory" dir="auto">
                     @if (undoneMemories().has(memory.memoryId)) {

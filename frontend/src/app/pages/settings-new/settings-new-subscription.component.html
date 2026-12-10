@@ -1,3 +1,53 @@
+<ng-template #historyAmountTpl let-row>
+  <div class="history-payment-amount">
+    <span>{{ row['amount'] }}</span>
+    <small>עבור {{ row['planName'] }}</small>
+    @if (row['hasBreakdown']) {
+      <app-p-button buttonText="פירוט" [buttonSize]="buttonSize.X_SMALL" variant="text"
+        (onButtonClicked)="paymentDetailsEventId.set(row['eventId']); $event.stopPropagation()" />
+    }
+  </div>
+</ng-template>
+@if (selectedHistoryPayment(); as payment) {
+  @if (payment.breakdown; as details) {
+    <p-dialog header="פירוט החיוב" [visible]="true" [modal]="true" [draggable]="false" [resizable]="false"
+      [style]="{ width: 'min(520px, 95vw)' }" (visibleChange)="!$event && paymentDetailsEventId.set(null)">
+      <div class="history-payment-details" dir="rtl">
+        <p>תשלום מ־{{ payment.date | date:'dd/MM/yyyy' }}</p>
+        <p>פירוט לפני מע״מ:</p>
+        @for (period of details.periods; track $index) {
+          <section>
+            <strong>{{ period.planName }}</strong>
+            <p>{{ period.periodStart | date:'dd/MM/yyyy' }} – {{ period.periodEnd | date:'dd/MM/yyyy' }}</p>
+            @if (period.baseNetAgorot != null) {
+              <p>מחיר התקופה: {{ period.baseNetAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+            }
+            @for (change of period.changes; track $index) {
+              <div class="history-price-change">
+                <p>שינוי מ־{{ change.changedAt | date:'dd/MM/yyyy' }} עד {{ change.periodEnd | date:'dd/MM/yyyy' }}</p>
+                @if (change.unusedSourceNetAgorot != null) {
+                  <p>זיכוי יתרת {{ change.sourcePlanName }}: {{ -change.unusedSourceNetAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+                  <p>עלות יתרת {{ change.targetPlanName }}: {{ (change.remainingTargetNetAgorot ?? 0) / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+                } @else {
+                  <p>מחיר חודשי קודם — {{ change.sourcePlanName }}: {{ (change.sourceMonthlyNetAgorot ?? 0) / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+                  <p>מחיר חודשי חדש — {{ change.targetPlanName }}: {{ (change.targetMonthlyNetAgorot ?? 0) / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+                }
+              </div>
+            }
+            <p>הפרש יחסי שנכלל בחיוב: {{ period.adjustmentNetAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+            @if ((period.carryNetAgorot ?? 0) < 0) {
+              <p>זיכוי שהועבר לחיובים הבאים: {{ -(period.carryNetAgorot ?? 0) / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+            }
+          </section>
+        }
+        <p>סה״כ לפני מע״מ: {{ details.amountBeforeVatAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+        <p>מע״מ: {{ details.vatAmountAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</p>
+        <strong>סה״כ שולם כולל מע״מ: {{ details.amountIncludingVatAgorot / 100 | currency:'ILS':'symbol':'1.2-2' }}</strong>
+      </div>
+    </p-dialog>
+  }
+}
+
 <div class="subscription-tab" data-settings-section="subscription" id="new-subscription">
 
   <!-- ─── 1. Subscription status ─── -->
@@ -252,9 +302,9 @@
       </div>
     } @else {
       <app-generic-table [rowActionsWithinTable]="true"
-        [dataTable]="historyRows()"
-        [columnsTitle]="$any(historyColumns)"
-        [actions]="historyRowActions"
+        [dataTable]="detailedHistoryRows()"
+        [columnsTitle]="$any(historyTableColumns())"
+        [actions]="detailedHistoryActions"
         [mobileCardConfig]="historyMobileCardConfig" [tableHeight]="'auto'">
       </app-generic-table>
     }

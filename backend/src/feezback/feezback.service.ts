@@ -1,3 +1,4 @@
+import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
 import { feezbackDiagnosticContext } from './core/feezback-diagnostic-context';
 import { DirectCardReadiness, canClassifyDirectCard } from './consent/direct-card-readiness';
@@ -1243,6 +1244,7 @@ export class FeezbackService {
     dateTo?: string,
     cardResourceIds?: string | string[],
   ): Promise<any> {
+    const bounded = experimentWindow(userId); if(bounded){ dateFrom=bounded.from; dateTo=bounded.to; }
     const tCard = Date.now();
 
     const cardsResponse = await this.feezbackApiService.getUserCards(sub, {
@@ -1636,6 +1638,7 @@ export class FeezbackService {
     context: string,
   ): Promise<any> {
     return this.withConnectedUserLock(firebaseId, async () => {
+      transactions = transactions.filter(tx => experimentIncludes(firebaseId,tx.transactionDate));
       const runId = this.pullRunScope?.getStore();
       if (runId && (await this.userSyncStateService.getSyncState(firebaseId))?.fullRunId !== runId)
         throw new BankingBatchError([bankingIssue(this.logger,'transaction_save',firebaseId,'pull_run_superseded')]);
@@ -1779,6 +1782,7 @@ export class FeezbackService {
    * Moves orchestration that was previously in the controller into the service.
    */
   async getAndSaveBankTransactions(firebaseId: string, sub: string, bookingStatus = 'booked', dateFrom?: string, dateTo?: string, accountResourceIds?: string[]): Promise<any> {
+    const bounded = experimentWindow(firebaseId); if(bounded){ dateFrom=bounded.from; dateTo=bounded.to; }
     return this.identityScope.run(sub, async () => {
       const response = await this.getAndSaveBankTransactionsForIdentity(firebaseId, sub, bookingStatus, dateFrom, dateTo, accountResourceIds);
       return { ...await this.attachSourceRecords(firebaseId, sub, 'bank', response), __sub: sub };
@@ -2665,7 +2669,9 @@ export class FeezbackService {
     }
   }
 
-  private getSyncWindow(): { from: string; to: string } {
+  private getSyncWindow(owner?: string): { from: string; to: string } {
+    const bounded = owner && experimentWindow(owner);
+    if (bounded) return bounded;
     const today = new Date();
     const fmt = (d: Date) => d.toISOString().slice(0, 10);
     const yearBack = fmt(new Date(today.getFullYear() - 1, today.getMonth(), today.getDate()));
@@ -2676,6 +2682,9 @@ export class FeezbackService {
   async triggerFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual'): Promise<void> {
     const masked = firebaseId?.length >= 8 ? firebaseId.substring(0, 8) + '...' : (firebaseId ?? '?');
 
+
+    const timingRun=experimentRun(firebaseId);
+    if (devExperimentEnabled() && (triggeredBy !== 'manual' || !timingRun || timingRun.pullStatus)) return;
 
     // Dev-only gate — FEEZBACK_MANUAL_SYNC_ONLY=true disables automatic syncs (login/webhook) in non-production.
     // Admin-panel pulls use getAndSaveBankTransactions directly and are not affected.
@@ -2725,6 +2734,7 @@ export class FeezbackService {
       return;
     }
 
+    if (devExperimentEnabled()) changeExperiment(firebaseId, {pullStartedAt:Date.now(), pullStatus:'running', pullRunId:lockResult.runId});
     const promise = this.pullRunScope.run(lockResult.runId,()=>this.doFullSync(firebaseId, triggeredBy, masked, preSyncState, lockResult.runId)).finally(() => {
       this.runningFullSyncByUser.delete(firebaseId);
     });
@@ -3056,6 +3066,7 @@ export class FeezbackService {
       const hasPlanAccess = await this.billingService.hasModuleAccess(firebaseId, ModuleName.OPEN_BANKING);
       if (!hasPlanAccess || !user?.hasOpenBanking) {
         console.log(`⏭️  [FullSync] Skipped — no OPEN_BANKING access | planAccess=${hasPlanAccess} | hasOpenBanking=${user?.hasOpenBanking} | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`);
+        if (devExperimentEnabled()) changeExperiment(firebaseId,{pullStatus:'failed',pullFinishedAt:Date.now()});
         await this.withConnectedUserLock(firebaseId, () => this.userSyncStateService.markSyncSkipped(firebaseId, 'no_access'), async () => undefined).catch(err => {
           this.logger.error(`[FullSync] Failed to write skipped(no_access) state | firebaseId=${masked} | error=${err?.message}`);
         });
@@ -3113,7 +3124,7 @@ export class FeezbackService {
       const userName = [user?.fName, user?.lName].filter(Boolean).join(' ') || masked;
       const tTotal = Date.now();
 
-      const window = this.getSyncWindow();
+      const window = this.getSyncWindow(firebaseId);
 
       // Inner helper — fetch bank + cards for one date window, process, persist source results.
       const runPass = async (from: string, to: string, label: string) => {
@@ -3131,7 +3142,9 @@ export class FeezbackService {
         const cardRes = this.combineIdentityPulls(pulls.map(p => p[1]), 'card');
         console.log(`  Pull — bank=${((bankRes?.__durationMs ?? 0) / 1000).toFixed(2)}s card=${((cardRes?.__durationMs ?? 0) / 1000).toFixed(2)}s total=${((Date.now() - tPull) / 1000).toFixed(2)}s\n`);
 
+        experimentSample(firebaseId,'provider.pull',Date.now()-tPull);
         const phase = this.computePhaseStatus(bankRes, cardRes);
+        if (devExperimentEnabled()) phase.normalizedTransactions = phase.normalizedTransactions.filter(tx=>experimentIncludes(firebaseId,tx.transactionDate));
         let rowsWritten = 0;
         let handledTransactions = 0;
         const sourceFailures = new Map<number,BankingIssue>();
@@ -3148,6 +3161,7 @@ export class FeezbackService {
             phase.normalizedTransactions,
             `${triggeredBy} full sync`,
           );
+          experimentSample(firebaseId,'database.ingest',Date.now()-tDb);
           rowsWritten = pr.newlySavedToCache;
           handledTransactions = (pr.newlySavedToCache ?? 0) + (pr.alreadyExistingInCache ?? 0) + (pr.deduplicatedCount ?? 0);
           for (const failure of pr.sourceFailures ?? []) sourceFailures.set(failure.sourceRecordId,failure.issue);
@@ -3246,6 +3260,7 @@ export class FeezbackService {
         }
       }
 
+      if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(), pullStatus:finalResultStatus});
       console.log(`  DONE | ${result.rowsWritten} saved | total=${((Date.now() - tTotal) / 1000).toFixed(2)}s\n`);
       await this.markConnectedSyncFinished(
         firebaseId, finalProcessStatus, finalResultStatus, result.rowsWritten,
@@ -3253,6 +3268,7 @@ export class FeezbackService {
       );
 
     } catch (err: any) {
+      if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(),pullStatus:'failed'});
       console.error(`\n❌ [FullSync] FAILED | triggeredBy=${triggeredBy} | firebaseId=${masked} | error=${err?.message ?? err}\n`);
       this.logger.error(`[FullSync] Failed | triggeredBy=${triggeredBy} | firebaseId=${masked} | error=${err?.message ?? err}`, err?.stack);
       const issue = err instanceof BankingBatchError ? err.issues[0]
@@ -3404,7 +3420,7 @@ export class FeezbackService {
   }
 
   private async pullOneSourceForIdentity(firebaseId: string, type: 'bank' | 'card', sourceId: string, sub: string, sourceRecordId?: number): Promise<SourceResult> {
-    const { from: dateFrom, to: dateTo } = this.getSyncWindow();
+    const { from: dateFrom, to: dateTo } = this.getSyncWindow(firebaseId);
 
     // Card: reuse the proven single-card path (resourceId-based, no re-pull-all).
     if (type === 'card') {
@@ -3513,7 +3529,7 @@ export class FeezbackService {
   }
 
   private async retrySourceForIdentity(firebaseId: string, type: 'bank' | 'card', sourceId: string, sub: string, sourceRecordId?: number): Promise<SourceResult> {
-    const { from: dateFrom, to: dateTo } = this.getSyncWindow();
+    const { from: dateFrom, to: dateTo } = this.getSyncWindow(firebaseId);
 
     if (type === 'card') {
       const userName = await this.resolveUserLabel(firebaseId);

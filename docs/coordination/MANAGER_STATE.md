@@ -1,4 +1,62 @@
 # Primary manager state
+## AI menu admin/demo visibility — 2026-12-09
+
+PUSHED (23635e0d9): shared desktop/mobile AI menu now requires the existing admin/demo
+onboarding eligibility in addition to own AI access. Direct chat/API unchanged.
+One focused menu regression and frontend production build passed; existing
+build warnings remain. Main ports 4200/3000/API localhost:3000 verified.
+No backend/schema/production access or deployment. Delivery record:
+docs/tasks/active/ai-menu-admin-demo.md.
+
+## Admin/demo onboarding rollout — 2026-12-09
+
+User approved limiting onboarding to administrators and registered demos.
+Own AI entitlement remains required; ordinary chat AI access is unchanged.
+UI host/links/routes and server onboarding endpoints enforce the rollout.
+Verified on b39fa3aee plus the isolated change: 15 backend tests, 23 frontend
+checks, Nest build and Angular production build passed. Main ports 4200/3000
+and API http://localhost:3000/ verified; ignored worktree overrides excluded.
+No schema, production access, deployment or changes to existing automation jobs.
+PUSHED: 35bd44b80, verified local main/origin/main/codex/integration equality.
+Delivery record: docs/tasks/active/onboarding-admin-demo-rollout.md.
+
+## Billing/proration/history — main delivery 2026-12-09
+
+Elazar explicitly authorized commit and push of the accumulated local work.
+Source commit d0b9e1b59 preserves all 51 reviewed paths from main b81230cf7.
+Origin/main had advanced to 88f1e8afc (67 commits); its changes were merged
+without conflicts into codex/integration, preserving all upstream work.
+No schema migration, production access, payment or deployment is authorized by
+this delivery. Existing demo correction and diagnostics are documented in their
+task records. Final verification and delivery status are recorded in
+docs/tasks/active/billing-dec09-main-delivery.md.
+
+PUSHED: 22f73d096 was fast-forwarded to main and pushed atomically with
+codex/integration. Combined verification passed: 248 focused backend tests,
+32 focused UI tests, Nest build and Angular production build. Local ports
+remain 4200/3000, API http://localhost:3000/. No production deployment.
+
+## Chat customers and document drafts — local integration 2026-12-08
+
+Elazar explicitly authorized local main integration. Clean main 071a8d2c was
+fast-forwarded to tested integration e4b0258a after merging current main into
+codex/agent-document-drafts and resolving additive ports/services, onboarding,
+catalog entity registration and appended regression tests. Owner-wide customers,
+approved createClient/updateClient, seven draft types, editor handoff and default
+recipient email policy are included. Existing manual issuance boundaries remain.
+Verification: 117 backend tests and 101 frontend tests passed; 43 focused agent
+tests passed with explicit AGENT_MODEL; Nest/agent/Angular production builds and
+JavaScript TypeScript noEmit passed. Native typecheck executable was unavailable.
+A nonexistent backend test selector contributed an explicit ENOENT failure and
+was not counted. Broader cost/stream/question tests reproduced 10 failures on
+unchanged main; broad agent suite is not green. Full evidence and commands:
+docs/tasks/active/agent-document-drafts.md. Main launch config is 4200/3000 with
+API http://localhost:3000/. Current port-3000 process belongs to onboarding-setup,
+not main; no other task's server was stopped. No fresh live model E2E, SQL
+execution, push or deployment. Main personal testing/push approval remain pending.
+Private backup verified under C:/Users/user/Keepintax/.private-backups/agent-document-drafts-20261208;
+feature branch/commits are retained. Git removed worktree registration; Windows
+long-path leftovers were removed after verifying the exact path and all 12 backup hashes. The directory is absent; about 7.42 GiB volume free-space gain was observed.
 
 ## Personal prices per plan — local integration 2026-12-03
 
@@ -781,3 +839,11 @@ hash-verified backup; an empty root folder remains locked by Windows, with no
 forced deletion/process termination. Branch/commits retained. Task record:
 docs/tasks/active/document-email-cloud-tasks.md.
 Personal current-main verification and explicit push approval remain required.
+
+## Onboarding live progress and demo reset — local integration 2026-12-08
+Explicit local-only approval: main78a67d06 merged feature7866e69d as83ab1302 without conflicts. Integrated source passed15 backend suites/185 tests and Nest build,67 onboarding UI tests,17 dashboard/cashflow consumer tests and Angular production build (310411ms). Existing style/CommonJS/3.33MB initial warnings remain. Main effective local defaults4200/3000/API localhost:3000 verified before merge. Task details and exact commands: docs/tasks/active/onboarding-live-progress-reset.md.
+No push/deploy/DB/model/schema operations. Feature worktree C:/Users/user/Keepintax/TaxMyself-onboarding-setup is clean and fully merged but retained because its Nest watch/backend and frontend development servers remain active; no forced cleanup/process termination. Branch/commits preserved. Personal current-main test and explicit push approval still required before any main push.
+
+## Required onboarding questions — local integration 2026-12-08
+Explicit local-only approval: main4529cfd9 merged source95f4b85d asb1606e54 without conflicts. Integrated verification passed78 backend tests/4 suites,38 setup component/render tests, Nest build and Angular production build (retry99489ms). First Angular build process crashed with exit-1073741819 and no code diagnostic; only the build was retried, successfully. Existing warnings remain. Main local defaults4200/3000/API localhost:3000 verified before merge. No schema/env/DB/model operations, deployment or push. Exact evidence: docs/tasks/active/onboarding-additional-questions.md.
+Feature worktree is clean and fully merged; retained conservatively because an active frontend launcher remains and its checkout ownership has not been conclusively ruled out. No process termination or forced worktree removal; branch/commits preserved. Current local-main manual testing and explicit push approval remain required before any main push.

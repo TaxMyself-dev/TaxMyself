@@ -150,7 +150,7 @@ export class AppComponent implements OnInit {
 
     const items = [
       { label: 'דף הבית', routerLink: '/my-account' },
-      ...(this.aiAccess.context() ? [{ label: 'AI', routerLink: '/ai' }] : []),
+      ...(this.aiAccess.onboardingContext() ? [{ label: 'AI', routerLink: '/ai' }] : []),
       ...(showTransactions ? [{ label: 'תזרים', routerLink: '/transactions' }] : []),
       { label: 'דוחות', routerLink: '/reports' },
       ...(hasBusiness ? [{ label: 'הנהלת חשבונות', routerLink: '/book-keeping' }] : []),

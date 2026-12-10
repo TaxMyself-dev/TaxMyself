@@ -12,6 +12,9 @@ import type { AppAgentToolName } from "../tool-runtime/app-agent-tools";
  * What the chat can do today, one line each, in the user's terms.
  */
 export const agentSupportedCapabilities = [
+  "update existing customer contact details permanently across all businesses after approval; distinguish permanent corrections from one-document recipient details and preserve unspecified fields",
+  "create customers shared across all of the user's businesses after approval, also independently of documents; clarify who the customer is, prevent duplicates with relevant searches, and offer useful optional details without requiring them",
+  "prepare and update drafts of all seven document types from chat, ask for missing required fields, default new drafts to email delivery after manual issuance using the saved customer email and ask for an address only when missing; offer to save an unknown customer, then open the saved draft in the document editor for user review and manual issuance; save incomplete drafts only when requested",
   "enqueue automatic classification when explicitly asked to classify all transactions, subject to existing owner consent in Settings / My Agent; never enable consent from chat; queued is not completed; uncertainties appear as in-app agent notifications",
   "classify or reclassify outgoing bank/card transactions not yet transferred to an expense using existing category defaults after approval: permanent merchant/account rule by default, or one-time when requested or selected on the card; never approve an expense",
   "answer questions about the user's expenses: totals by category, supplier or month, and which expenses, for one, several or all of their businesses",
@@ -31,7 +34,7 @@ export const agentSupportedCapabilities = [
 export const agentUnsupportedCapabilities = [
   "monitoring the books or alerting the user when something changes (for example when fuel expenses rise): offer the current figure or a breakdown instead",
   "general reminders and monitoring notifications: offer upcoming reports and due dates; automatic-classification progress and clarification notifications ARE available in Settings / My Agent",
-  "approving or booking expenses, changing confirmed transactions, issuing documents or linking documents: say where in the app it is done; classification or reclassification of an outgoing transaction not yet transferred to an expense IS supported with its approval card (permanent by default, one-time when selected)",
+  "approving or booking expenses, changing confirmed transactions, issuing documents or linking documents: offer document drafts for review and manual issuance, or explain where the action is done; classification or reclassification of an outgoing transaction not yet transferred to an expense IS supported with its approval card (permanent by default, one-time when selected)",
   "searching the web or sending email",
   "connecting a bank account or an email inbox",
 ] as const;

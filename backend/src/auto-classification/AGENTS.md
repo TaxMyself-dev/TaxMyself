@@ -38,3 +38,19 @@ GET onboarding/result returns current SYSTEM-classified, non-rejected, nonprivat
 POST onboarding/reset-demo is explicit, owner+AI guarded, restricted to keepintax-dev + ONBOARDING_DEMO_ENABLED and the exact two registered synthetic identity/email/role/business matches. It uses the worker advisory lock and one transaction, refuses protected rows or permanent rules, pauses standing consent, clears only those demo classifications/cache mirrors/items, preserving profile/connections/accounts. No production/general-owner reset.
 
 Readiness additionally loads the five supplemental onboarding facts by owner/business, with FOR UPDATE under a write boundary, and incorporates them into the profile fingerprint. Missing/cleared/invalid answers block activation and ongoing batches even if an older profile was approved; no default no inference for legacy users.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.
+
+## DEV timing experiment
+With DEV_ONBOARDING_TIMING enabled in DEV only, approved classification waits for its bounded pull, filters dates before preview pagination, rechecks dates at write time and scopes result/pending counts. No UID allowlist or privilege bypass. Numeric local measurement metadata is not accounting truth. See ../../../docs/features/dev-onboarding-timing.md.

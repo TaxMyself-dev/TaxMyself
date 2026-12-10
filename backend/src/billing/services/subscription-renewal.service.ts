@@ -1,3 +1,4 @@
+import { deferredProrationQuote, prorationEvents } from '../domain/deferred-plan-proration';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -29,6 +30,8 @@ import { BillingCancellationService } from './billing-cancellation.service';
 import { OpenBankingEnrollmentService } from './open-banking-enrollment.service';
 import { billingDate, nextBillingInstant } from '../domain/billing-debt-periods';
 import { applyZeroPricePeriod } from '../domain/zero-price-period';
+import { BILLING_QA_EMAIL, isBillingQaDevelopment } from '../domain/cardcom-qa-sandbox';
+import { User } from 'src/users/user.entity';
 import { BillingHostedCompletionService } from './billing-hosted-completion.service';
 import { BillingReconciliationService } from './billing-reconciliation.service';
 import { BillingAttempt } from '../entities/billing-attempt.entity';
@@ -260,8 +263,17 @@ export class SubscriptionRenewalService {
    */
   async processSubscriptionById(
     subscriptionId: number,
+    allowManualQa = false,
   ): Promise<RenewalResult> {
     try {
+      if (!allowManualQa && isBillingQaDevelopment()) {
+        const demo = await this.dataSource.manager.findOne(User, {
+          where: { email: BILLING_QA_EMAIL }, select: ['firebaseId'],
+        });
+        if (demo && await this.subscriptionRepo.existsBy({ id: subscriptionId, firebaseId: demo.firebaseId })) {
+          return { subscriptionId, outcome: 'skipped', message: 'Billing QA renewals require an explicit single-subscription admin run' };
+        }
+      }
       await this.openBankingEnrollment?.activateDue(subscriptionId);
       return await this.chargeSubscription(subscriptionId);
     } catch (err) {
@@ -362,7 +374,7 @@ export class SubscriptionRenewalService {
         outcome: 'error',
         message: 'Subscription has no plan assigned',
       };
-    const pricing = reuseDebtSnapshot
+    let pricing = reuseDebtSnapshot
       ? {
           finalAmountAgorot: existing.obligation.amountAgorot,
           amountBeforeVatAgorot: existing.obligation.amountBeforeVatAgorot,
@@ -372,12 +384,20 @@ export class SubscriptionRenewalService {
           subscription.firebaseId,
           plan.id,
         );
+    const deferredProration = reuseDebtSnapshot ? undefined : deferredProrationQuote(
+      await prorationEvents(this.dataSource.manager, subscriptionId), {
+        amountBeforeVatAgorot: pricing.amountBeforeVatAgorot, vatAmountAgorot: pricing.vatAmountAgorot,
+        amountIncludingVatAgorot: pricing.finalAmountAgorot,
+        vatRate: this.pricingService.calculateBillingAmounts(0).vatRate,
+      });
+    if (deferredProration) pricing = { ...pricing, ...deferredProration.total,
+      finalAmountAgorot: deferredProration.total.amountIncludingVatAgorot };
     if (!reuseDebtSnapshot && pricing.finalAmountAgorot === 0) {
       const applied = await this.dataSource.transaction(manager => applyZeroPricePeriod(manager, {
         subscriptionId, planId: plan.id, start: periodStart, end: periodEnd, anchor, initial: false,
         fingerprint: 'pricingFingerprint' in pricing ? pricing.pricingFingerprint as string : undefined,
         agreementEventId: 'zeroPriceAgreementEventId' in pricing ? pricing.zeroPriceAgreementEventId as number : undefined,
-        actorFirebaseId: subscription.firebaseId,
+        actorFirebaseId: subscription.firebaseId, deferredProration,
       }));
       return { subscriptionId, outcome: applied ? 'success' : 'skipped', billingPeriod,
         nextBillingDate: periodEnd, message: 'תקופת מנוי ללא חיוב' };
@@ -389,6 +409,7 @@ export class SubscriptionRenewalService {
         subscriptionId,
         planId: plan.id,
         ...('pricingFingerprint' in pricing ? { pricingFingerprint: pricing.pricingFingerprint as string } : {}),
+        deferredProration,
         periodStart: periodStartDate,
         periodEnd: existing?.obligation.periodEnd ?? billingDate(periodEnd),
         amountAgorot: pricing.finalAmountAgorot,
