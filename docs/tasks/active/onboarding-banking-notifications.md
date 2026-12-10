@@ -48,3 +48,14 @@ executable blobs; verify Git merge, file identity, whitespace and preserved chan
 
 Real Feezback/ngrok E2E and latency measurement remain unexecuted. No servers,
 provider/model requests, database writes, deployment, main integration or push.
+
+## SETUP integration checkpoint
+
+Approved integration completed as81f4d782 (source c215c522 onto a99ffc76), with
+no conflicts. Verified all12 changed executable/test blobs are identical to the
+source versions covered by29 backend and78 frontend passing tests. Confirmed
+existing SETUP executable changes from c05f414c remain unchanged. Both worktrees
+were clean after merge; git diff --check passed. Main remains c88953f5, no push.
+No test/build rerun: source inputs match and there is no overlapping executable
+integration. This reuses focused evidence; it is not a full-suite claim on SETUP.
+Future onboarding work continues on codex/onboarding-setup only.
