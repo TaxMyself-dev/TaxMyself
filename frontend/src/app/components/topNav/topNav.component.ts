@@ -1,4 +1,5 @@
 import { AiChatService } from '../ai-chat/ai-chat.service';
+import { WhatsappSupportComponent } from '../whatsapp-support/whatsapp-support.component';
 import { AgentBellComponent } from '../my-agent/agent-bell.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, ViewChild } from '@angular/core';
 import { Menubar, MenubarModule } from 'primeng/menubar';
@@ -21,7 +22,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent],
+    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
