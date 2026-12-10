@@ -1,6 +1,6 @@
 # Local/remote main synchronization — 2026-12-10
 
-Status: VERIFIED, authorized local main integration; no push/deploy.
+Status: INTEGRATED_LOCAL_MAIN; no push/deploy.
 Local base: 487a43ceb21a882d81cbc636514423722ed6c8a2.
 Remote main: b6302e70d75991330b17a8d527029c874e5db022.
 Common base: ad0efa33f9986161b1bf8e405b3411db64b7ee25.
@@ -81,7 +81,7 @@ Build environment failure: first Angular production build on Node24.13.0 used
 violation) at 14:40:12+02 after ~232 seconds, with no compiler diagnostic.
 This is not passing build evidence. Retry only that build with one worker and
 NODE_OPTIONS=--max-old-space-size=6144; product/source/assertions unchanged.
-No duplicate tests or installs. Final result pending.
+No duplicate tests or installs. Final Node22 build passed as recorded below.
 ## Final production build and review
 
 Second Node24 build (one worker, 6144MiB heap) also exited -1073741819 with no
@@ -114,5 +114,28 @@ preserved. Final GitHub branch check still b6302e70.
 
 Backup prepared and environment hash-verified:
 C:/Users/user/.codex/private-backups/TaxMyself-main-sync-dec10-20261210.
-Verification logs/statuses/temporary configs will be retained there before cleanup.
-Worktree removal and main integration results are recorded in the follow-up.
+Verification logs/statuses/temporary configs were copied there and all 24 evidence
+files were hash-verified before cleanup.
+
+## Local delivery and cleanup
+
+Committed merge231e081606c273ae118ac821ae5f5d0fef9910d8 with parents487a43ce
+and b6302e70. Fast-forwarded primary main to that exact tested executable tree
+after checking the original main/index were unchanged. Both original histories
+are ancestors of main. Rechecked launch scripts:4200/3000/API localhost3000,
+synchronizefalse. No second application verification for this exact-tree
+fast-forward or this documentation-only follow-up.
+
+Removed C:/Users/user/Keepintax/TaxMyself-main-sync-dec10 with git worktree remove
+without force. Verified exact path, branch, clean tracked/staged/untracked status,
+HEAD equal to main, no dependent server/process, ignored-file inventory and
+private environment/evidence backups. Pre-removal contents measured3659458385
+bytes (about3.41GiB). Feature branch and merge commit retained. Primary main's
+pre-existing backend/journey-timings.local remains untouched and untracked.
+Removed this task's temporary Git object import payload/helper from primary
+.test-tmp after import; original Git objects and history remain intact.
+
+No push, production access, deployment, schema/data mutation or deletion of
+legacy subscription columns. GitHub main remains b6302e70; local main includes
+it plus the previously local commits and this merge. A future main push requires
+personal testing of current main and separate explicit approval.
