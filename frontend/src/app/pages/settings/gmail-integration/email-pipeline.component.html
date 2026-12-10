@@ -1,0 +1,45 @@
+<details class="pipeline-panel" dir="rtl">
+  <summary>הגדרות משיכה בשלבים ודוח אבחון</summary>
+  @if (!available()) {<p>המשיכה בשלבים אינה זמינה כרגע בסביבה זו.</p>}
+  @else {
+    <p>בחרו עד איזה שלב לפעול. ריצה שנעצרת בשלב שנבחר נשמרת להמשך, ללא סריקה חוזרת. הבחירה אינה משנה ריצה שכבר התחילה.</p>
+    <div class="pipeline-fields" [formGroup]="form">
+      <app-input-date [parentForm]="form" controlName="fromDate" labelText="מתאריך" [minDate]="minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="active()||busy()" />
+      <app-input-date [parentForm]="form" controlName="toDate" labelText="עד תאריך" [minDate]="form.controls.fromDate.value||minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="active()||busy()" />
+      <app-input-select [parentForm]="form" controlName="stopAfter" labelText="נקודת עצירה למשיכה הקרובה או להמשך" [items]="stages" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="sources" labelText="מקורות להורדה" [items]="sources" [size]="size" [filter]="false" [showClear]="false" [disabled]="active()||busy()" />
+      <app-input-select [parentForm]="form" controlName="concurrency" labelText="פעולות משיכה במקביל" [items]="concurrency" [size]="size" [filter]="false" [showClear]="false" [disabled]="active()||busy()" />
+    </div>
+    <p class="pipeline-note">איתור וקריאה אינם מורידים קבצים. קישורים עשויים להשתמש בבורר AI בתשלום. בחירה בניתוח או בהשלמה מפעילה ניתוח מסמכים בתשלום. שמירת תשובת AI מתבצעת יחד עם הניתוח כדי לא לאבד תוצאה.</p>
+    <div class="pipeline-actions">
+      <app-p-button buttonText="התחל משיכה לפי ההגדרות" [disabled]="form.invalid||active()||busy()" [isLoading]="busy()" (onButtonClicked)="start()" />
+      @if (report()?.run.state==='PAUSED') {<app-p-button buttonText="המשך מאותם נתונים עד השלב שנבחר" [disabled]="busy()" (onButtonClicked)="resume()" />}
+      @if (active()) {<app-p-button buttonText="בטל המשך ריצה" [disabled]="busy()" (onButtonClicked)="cancel()" />}
+    </div>
+    @if (runs().length) {<div class="pipeline-actions">@for (r of runs(); track r.id) {<app-p-button [buttonText]="(r.startedAt|date:'dd/MM HH:mm')+' · '+stateLabel(r.state)" [disabled]="busy()" (onButtonClicked)="selectRun(r.id)" />}</div>}
+    @if (disconnected()) {<p role="alert">הקשר לשרת אבד. לא ניתן לקבוע אם הריצה ממשיכה. מוצג העדכון האחרון שהתקבל.</p>}
+    @if (report(); as r) {
+      <section aria-label="התקדמות משיכה בשלבים" aria-live="polite">
+        <h4>{{stateLabel(r.run.state)}}</h4>
+        <p>התחלה: {{r.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}} · עדכון אחרון: {{r.run.updatedAt|date:'HH:mm:ss'}} · קבצים זמניים נשמרים עד {{r.run.expiresAt|date:'dd/MM HH:mm'}}</p>
+        <p>זמן שחלף בריצה: {{(r.run.elapsedMs||0)/1000|number:'1.1-1'}} שניות. @if (r.run.lastProgressAt) { התקדמות אחרונה: {{r.run.lastProgressAt|date:'HH:mm:ss'}} }</p>
+        @if (r.run.state==='RUNNING') {<p>שלב נוכחי: {{label(stages[r.run.stageIndex]?.value||'COMPLETE')}}</p>}
+        <p>זמן פעולות מצטבר עשוי להיות גדול מהזמן שחלף, בגלל מקביליות. זמן בקשת מסד או ספק כולל תקשורת ועבודה מרחוק; הוא אינו מדידה של המתנה בלבד.</p>
+        <div class="pipeline-table"><table><caption>תוצאות לפי שלב</caption><thead><tr><th>שלב</th><th>הצליח</th><th>נכשל</th><th>דולג</th><th>זמן שחלף</th><th>זמן פעולות מצטבר</th><th>המתנה למקום פנוי</th></tr></thead>
+          <tbody>@for (s of stages; track s.value) {@if (metric(s.value); as m) {<tr><th>{{s.name}}</th><td>{{m.succeeded}}</td><td>{{m.failed}}</td><td>{{m.skipped}}</td><td>{{(m.wallMs||0)/1000|number:'1.1-1'}} שנ׳</td><td>{{m.operationMs/1000|number:'1.1-1'}} שנ׳</td><td>{{m.waitMs/1000|number:'1.1-1'}} שנ׳</td></tr>}}</tbody></table></div>
+        <details>
+          <summary>אירועים אחרונים ופירוט שגיאות</summary>
+          <ol>@for (event of r.events; track event.id) {
+            <li>{{event.at|date:'HH:mm:ss'}} · {{label(event.stage)}} · {{outcome(event.outcome)}} · {{event.elapsedMs}} מ״ש
+              @if (event.details['reason']) { <span> · {{event.details['reason']}}</span> }
+              @if (event.details['code']) { <span> · {{event.details['code']}}</span> }
+              @if (event.details['causeCode']) { <span> · {{event.details['causeCode']}}</span> }
+            </li>
+          }</ol>
+        </details>
+        <app-p-button buttonText="הורד דוח אבחון מלא" [disabled]="busy()" (onButtonClicked)="downloadReport()" />
+      </section>
+    }
+  }
+  @if (error()) {<p role="alert">{{error()}}</p>}
+</details>

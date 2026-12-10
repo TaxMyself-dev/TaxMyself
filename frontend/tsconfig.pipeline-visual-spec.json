@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.pipeline-spec.json",
+  "include": [
+    "src/app/pages/settings/gmail-integration/email-pipeline.visual.spec.ts",
+    "src/**/*.d.ts",
+    "src/app/pages/settings/gmail-integration/email-pipeline.component.spec.ts",
+    "src/app/pages/settings/gmail-integration/gmail-integration.component.spec.ts",
+    "src/app/services/gmail-sync-state.spec.ts",
+    "src/app/services/email-sync-messages.spec.ts"
+  ]
+}
