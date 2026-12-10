@@ -85,7 +85,7 @@
         @if (hasVisibleMessageContent(message, c)) {
         <div class="message" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'">
           @if (diagnosticView) { <div class="role">{{ message.role }}</div> }
-          @for (part of message.parts; track $index) {
+          @for (part of messageParts(message, c); track $index) {
             @if (part.type === 'text') {
               <div class="text" dir="auto">{{ text(part) }}</div>
             } @else if (part.type === 'reasoning') {

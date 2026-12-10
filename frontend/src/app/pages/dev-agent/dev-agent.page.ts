@@ -456,11 +456,26 @@ export class DevAgentPage implements OnInit, OnDestroy {
     const message = chat?.messages.filter(message => message.role === 'assistant').at(-1);
     return message?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') ?? '';
   }
+  // Completed tool turns display only the final text step. Keep all action
+  // parts and the stored transcript; interrupted/in-progress text stays visible.
+  messageParts(message: UIMessage, chat: Chat<UIMessage>): MessagePart[] {
+    if (this.diagnosticView || message.role !== 'assistant' ||
+      (this.isLastMessage(chat, message) && (this.isBusy(chat) || chat.status === 'error'))) return message.parts;
+    let boundary = -1;
+    for (let index = message.parts.length - 1; index >= 0; index--) {
+      const part = message.parts[index];
+      if (part.type === 'step-start' || this.isTool(part)) { boundary = index; break; }
+    }
+    if (boundary < 0) return message.parts;
+    const finalText = message.parts.slice(boundary + 1).filter(part => part.type === 'text' && part.text.trim());
+    if (!finalText.length || finalText.some(part => part.type === 'text' && part.state === 'streaming')) return message.parts;
+    return message.parts.filter((part, index) => part.type !== 'text' || index > boundary);
+  }
   // Product chats show answers and user-facing actions, never raw runtime parts.
   // Filter the whole message too, so hidden tool/reasoning parts leave no bubble.
   hasVisibleMessageContent(message: UIMessage, chat: Chat<UIMessage>): boolean {
     if (this.diagnosticView) return true;
-    return message.parts.some(part => {
+    return this.messageParts(message, chat).some(part => {
       if (part.type === 'text') return !!part.text.trim();
       if (part.type === 'data-followUps') return this.isLastMessage(chat, message) && this.followUps(part).length > 0;
       if (!this.isTool(part)) return false;

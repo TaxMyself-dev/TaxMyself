@@ -37,6 +37,14 @@ Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
 Original assistant, trigger, send, microphone and command SVGs are stored in
 frontend/src/assets/ai-chat; runtime code uses no expiring Figma URLs.
 
+Assistant progress text remains visible while a turn is active. Once a final
+text step completes after tool/step boundaries, earlier text in that assistant
+message is omitted from product rendering. All text paragraphs in the final
+step remain. Historical completed turns use the same rule, even while a later
+turn is running. No wording heuristics are used. Turns without final text,
+partial/error responses and ordinary multi-paragraph answers retain their text;
+action cards and the stored transcript are preserved. Diagnostic mode is unchanged.
+
 Product chat rendering (side panel, expanded panel, ordinary route and onboarding)
 omits internal tool names, arguments, results, reasoning and raw runtime metadata
 from the DOM. Messages containing only those parts do not leave empty bubbles.
