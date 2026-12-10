@@ -247,7 +247,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   pdfPreviewVisible = signal(false); // In-app PDF preview (mobile / PWA)
   pdfPreviewBlob = signal<Blob | null>(null);
   showCreateDocErrorDialog = signal(false); // Error dialog when document creation fails
-  documentRequestBusy = computed(() => this.createPDFIsLoading() || this.createPreviewPDFIsLoading() || this.allocationNumberLoading() || this.savingDraft() || this.savingTransferDefaults());
+  documentRequestBusy = computed(() => this.createPDFIsLoading() || this.createPreviewPDFIsLoading() || this.allocationNumberLoading() || this.savingDraft() || this.savingTransferDefaults() || this.savingInitialIndex());
   allocationNumberLoading = signal(false); // Loading state for allocation number request
   allocationFlowLoading = signal(false);
   allocationConnectionCheckLoading = signal(false);
@@ -320,7 +320,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   isDocWithPayments = signal<boolean>(false);
   lineItemsDraft = signal<PartialLineItem[]>([]);
   initiallinesDocFormValues: FormGroup;
-  showInitialIndexDialog = true;
+  showInitialIndexDialog = false;
+  readonly savingInitialIndex = signal(false);
+  numberingError = '';
+  readonly maximumInitialIndex = 2_147_483_646;
+  private docIndexesRequest?: Subscription;
+  private initialIndexSaveRequest?: Subscription;
   editingLineIndex = signal<number | null>(null); // Track which line is being edited
 
   activePaymentMethod: MenuItem = this.paymentMethodOptions.find(m => m.id === 'BANK_TRANSFER') ?? this.paymentMethodOptions[0];
@@ -439,7 +444,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
     this.initialIndexForm = this.formBuilder.group({
       initialIndex: new FormControl(
-        '', [Validators.required, Validators.pattern(/^\d+$/)]
+        '', [Validators.required, Validators.pattern(/^\d+$/), Validators.min(1), Validators.max(this.maximumInitialIndex)]
       ),
     });
 
@@ -536,6 +541,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.workspaceReady = false;
     if (this.oauthRestoreTimer) clearTimeout(this.oauthRestoreTimer);
     this.pdfPreloadSubscription?.unsubscribe();
+    this.docIndexesRequest?.unsubscribe();
+    this.initialIndexSaveRequest?.unsubscribe();
     if (this.dialogRef) {
       this.dialogRef.close();
     }
@@ -971,7 +978,10 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
   setSelectedBusiness(business: Business): void {
-    if (this.selectedBusinessNumber !== business.businessNumber) this.resetTransferDetails();
+    if (this.selectedBusinessNumber !== business.businessNumber) {
+      this.resetTransferDetails();
+      this.resetDocNumbering();
+    }
     this.selectedBusinessNumber = business.businessNumber;
     this.selectedBusinessName = business.businessName;
     this.selectedBusinessAddress = business.businessAddress;
@@ -1069,7 +1079,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     switch (field) {
       case 'docType':
         if (!event) {
-          return
+          this.resetDocNumbering();
+          return;
         }
         this.onSelectedDoc(event);
         break;
@@ -1390,9 +1401,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.filteredClients.set([]);
     this.editingLineIndex.set(null);
     this.sendEmailToRecipient.set(false);
-    this.isInitial = false;
-    this.showInitialIndexDialog = false;
-    this.docIndexes = { docIndex: 0, generalIndex: 0, isInitial: false };
+    this.resetDocNumbering();
     this.fileSelected.set(DocumentType.RECEIPT);
     this.userDetailsForm.reset();
 
@@ -2334,9 +2343,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.generalFormIsValidSignal.set(this.generalDetailsForm.valid);
     this.userFormIsValidSignal.set(this.userDetailsForm.valid);
 
-    // Mark as selected doc type (so UI allows creation)
-    this.isFileSelected.set(!this.isInitial);
-
     return true;
   }
 
@@ -2574,33 +2580,49 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
 
-  onClickInitialIndex(): void {
-
-    const initialIndex = this.initialIndexForm.get('initialIndex')?.value;
-
-    this.docIndexes.docIndex = initialIndex;
-    console.log('Initial index selected:', this.docIndexes);
-    this.setInitialIndex();
+  get documentHeadingNumber(): number | null {
+    if (this.isInitial && this.docIndexes.canEditInitialIndex !== false) {
+      return DocTypeDefaultStart[this.fileSelected()];
+    }
+    return this.docIndexes.docIndex || null;
   }
 
-  setInitialIndex(): void {
-    console.log("🚀 ~ DocCreatePage ~ setInitialIndex ~ this.busoneselectedBusinessNumberss:", this.selectedBusinessNumber)
-    this.docCreateService.setInitialDocDetails(this.fileSelected(), this.docIndexes.docIndex, this.selectedBusinessNumber)
-      .pipe(
-        catchError(err => {
-          console.log('Error setting initial index:', err);
-          alert("אירעה שגיאה בהגדרת מספר התחלתי אנא נסה מאוחר יותר או להפיק מסמך אחר")
-          return EMPTY;
-        })
-      )
-      .subscribe(
-        (res) => {
-          console.log("res in setInitialIndex:", res);
-          this.isInitial = false;
-          this.showInitialIndexDialog = false;
-          this.isFileSelected.set(true);
+  openInitialIndexEditor(): void {
+    if (!this.docIndexes.canEditInitialIndex || this.documentRequestBusy()) return;
+    this.numberingError = '';
+    this.initialIndexForm.reset({ initialIndex: this.documentHeadingNumber });
+    this.showInitialIndexDialog = true;
+  }
+
+  onClickInitialIndex(): void {
+    if (this.initialIndexForm.invalid || this.documentRequestBusy() ||
+        !(this.docIndexes.canEditInitialIndex ?? this.isInitial)) return;
+    const docType = this.fileSelected();
+    const business = this.selectedBusinessNumber;
+    const initialIndex = Number(this.initialIndexForm.get('initialIndex')?.value);
+    this.numberingError = '';
+    this.savingInitialIndex.set(true);
+    const save = this.docIndexes.canEditInitialIndex
+      ? this.docCreateService.updateInitialDocNumber(docType, initialIndex, business)
+      : this.docCreateService.setInitialDocDetails(docType, initialIndex, business).pipe(map(setting => setting.currentIndex));
+    this.initialIndexSaveRequest = save.pipe(finalize(() => this.savingInitialIndex.set(false))).subscribe({
+      next: docIndex => {
+        if (!this.isCurrentDocNumberingContext(docType, business)) return;
+        this.docIndexes = { ...this.docIndexes, docIndex, isInitial: false };
+        this.isInitial = false;
+        this.showInitialIndexDialog = false;
+        this.isFileSelected.set(true);
+      },
+      error: err => {
+        if (!this.isCurrentDocNumberingContext(docType, business)) return;
+        if (err.status === 409) {
+          this.messageService.add({ key: 'br', severity: 'warn', summary: 'המספור כבר שימש להפקה ואינו ניתן לעדכון.' });
+          this.handleDocIndexes(docType);
+        } else {
+          this.numberingError = 'לא ניתן לעדכן את המספור. אפשר לנסות שוב.';
         }
-      )
+      },
+    });
   }
 
   getHebrewNameDoc(typeDoc: DocumentType): string {
@@ -2609,37 +2631,41 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
 
-  handleDocIndexes(docType: DocumentType): void {
-    console.log("selectedBusinessNumber is ", this.selectedBusinessNumber);
-
-    // Reset indexes first to ensure we don't use stale values
-    // This is especially important when creating documents from opposite-doc flow
+  private resetDocNumbering(): void {
+    this.docIndexesRequest?.unsubscribe();
+    this.initialIndexSaveRequest?.unsubscribe();
+    this.isInitial = false;
+    this.showInitialIndexDialog = false;
+    this.numberingError = '';
     this.docIndexes = { docIndex: 0, generalIndex: 0, isInitial: false };
+    this.isFileSelected.set(false);
+  }
 
+  private isCurrentDocNumberingContext(docType: DocumentType, business: string): boolean {
+    return this.selectedBusinessNumber === business && this.generalDetailsForm.get('docType')?.value === docType;
+  }
+
+  handleDocIndexes(docType: DocumentType): void {
+    this.resetDocNumbering();
     const indexBusinessNumber = this.selectedBusinessNumber;
-    this.docCreateService.getDocIndexes(docType, indexBusinessNumber)
-      .pipe(
-        catchError(err => {
-          console.error('Error getting doc indexes:', err);
-          alert("אירעה שגיאה אנא נסה מאוחר יותר")
-          return EMPTY;
-        })
-      )
-      .subscribe(
-        (res) => {
-          if (this.selectedBusinessNumber !== indexBusinessNumber || this.generalDetailsForm.get('docType')?.value !== docType) return;
-          console.log("res in handleDocIndexes:", res);
-          // IMPORTANT: Always use the NEW generalIndex from backend, never from sourceDoc
-          // The backend increments the generalIndex, so this will be a fresh, incremented value
-          this.docIndexes.generalIndex = res.generalIndex;
-          this.docIndexes.docIndex = res.docIndex;
-          const defaultIndex = DocTypeDefaultStart[docType] ?? 100001;
-          this.initialIndexForm.get('initialIndex')?.setValue(defaultIndex);
-          this.isInitial = res.isInitial;
-          this.isFileSelected.set(!res.isInitial); // If this docType is already initilized, display the page
+    if (!indexBusinessNumber) return;
+    this.docIndexesRequest = this.docCreateService.getDocIndexes(docType, indexBusinessNumber).subscribe({
+      next: res => {
+        if (!this.isCurrentDocNumberingContext(docType, indexBusinessNumber)) return;
+        this.docIndexes = res;
+        this.isInitial = res.isInitial;
+        this.isFileSelected.set(!res.isInitial);
+        if (res.isInitial && res.canEditInitialIndex !== false) {
+          this.initialIndexForm.reset({ initialIndex: DocTypeDefaultStart[docType] });
           this.showInitialIndexDialog = true;
         }
-      )
+      },
+      error: () => {
+        if (this.isCurrentDocNumberingContext(docType, indexBusinessNumber)) {
+          this.messageService.add({ key: 'br', severity: 'error', summary: 'לא ניתן לטעון את מספור המסמך.' });
+        }
+      },
+    });
   }
 
   fillClientDetails(client: any) {

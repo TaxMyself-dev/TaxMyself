@@ -85,8 +85,9 @@ Chat, onboarding and automation are also available under the main AI menu;
 their routes use ModuleAccessGuard. Ordinary settings remain available.
 
 ## Business bank transfer defaults (2026-11-25)
-Each existing business card has Payment Details (bank, branch, account number,
-beneficiary), edited through its existing business Save/Cancel flow. All four
+Each existing business card has a separate bank account section (bank, branch,
+account number, beneficiary) with its own edit, save, cancel and confirmed
+delete actions. The business profile uses a separate save. All four fields
 must be blank or complete. Nullable business.transferDetails is business-owned;
 PATCH omission preserves it and null clears it under existing authorization.
 The document form asks explicitly before changing defaults and keeps document
@@ -99,3 +100,23 @@ Store bank names in transfer snapshots; retain legacy saved values as a visible
 choice until explicitly replaced. Local preview requires the configured PDF
 renderer (currently loopback 8082) as well as backend/frontend. See
 docs/features/business-bank-defaults.md from repository root for repair evidence.
+
+## Document starting numbers
+
+Each owned business card shows a document numbering section after the bank
+account section for owners with the Invoices module. It shows the starting
+numbers for the business's supported document types in standard settings fields.
+One edit/save action updates the changed unused types together. Used types show
+a lock and remain read-only throughout editing.
+
+On two-column layouts, adjacent business cards share row heights for the card
+header, profile, bank details and document numbering. Keep these sections as
+direct card children so their headings stay aligned as content height changes.
+The single-column layout uses each card's natural height. Section edit/delete
+icons use the shared info button variant.
+
+## Combined chat and business settings
+The standalone settings page must import both ConversationHistoryComponent and
+BusinessDocumentNumberingComponent. Preserve the existing AI conversation-history
+section alongside the separate business bank/numbering sections and their scoped
+business-settings-section.scss styles when merging feature branches.

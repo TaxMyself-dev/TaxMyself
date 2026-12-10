@@ -188,8 +188,9 @@ See `docs/features/outlook-email.md` for configuration and the verified DEV-only
 The mailbox processing warning offers an owner-only retry for all blocked files in that account, paging through server-selected historical imports. Show partial outcomes and refresh sync status; password replacement remains separate. See ../../../../../docs/features/document-processing-retry.md.
 
 ## Business bank transfer defaults (2026-11-25)
-Each existing business card has Payment Details (bank, branch, account number,
-beneficiary), edited through its existing business Save/Cancel flow. All four
+Each existing business card has a separate bank account editor (bank, branch,
+account number, beneficiary). The shared profile save omits transferDetails;
+the bank section sends its own partial update. All four fields
 must be blank or complete. Nullable business.transferDetails is business-owned;
 PATCH omission preserves it and null clears it under existing authorization.
 The document form asks explicitly before changing defaults and keeps document

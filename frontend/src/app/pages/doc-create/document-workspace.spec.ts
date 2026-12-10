@@ -257,6 +257,53 @@ describe('complete partial document route round trip', () => {
     page.ngOnInit();
     return page;
   }
+  function selectReceipt(page: DocCreatePage): void {
+    page.generalDetailsForm.patchValue({businessNumber: 'b1', docType: DocumentType.RECEIPT});
+    page.onBusinessSelection('b1');
+    page.onSelectedDoc(DocumentType.RECEIPT);
+  }
+  it('reopens numbering with the saved starting number and updates the heading only after save', () => {
+    api.getDocIndexes = () => of({docIndex: 3000, generalIndex: 201, isInitial: false, canEditInitialIndex: true});
+    const saved = new Subject<number>();
+    api.updateInitialDocNumber = jasmine.createSpy().and.returnValue(saved);
+    const page = create();
+    selectReceipt(page);
+    expect(page.documentHeadingNumber).toBe(3000);
+    expect(page.showInitialIndexDialog).toBeFalse();
+    page.openInitialIndexEditor();
+    expect(page.showInitialIndexDialog).toBeTrue();
+    expect(page.initialIndexForm.value.initialIndex).toBe(3000);
+    page.initialIndexForm.setValue({initialIndex: 3001});
+    page.onClickInitialIndex();
+    expect(api.updateInitialDocNumber).toHaveBeenCalledOnceWith(DocumentType.RECEIPT, 3001, 'b1');
+    expect(page.documentHeadingNumber).toBe(3000);
+    saved.next(3001);
+    saved.complete();
+    expect(page.documentHeadingNumber).toBe(3001);
+    expect(page.showInitialIndexDialog).toBeFalse();
+  });
+  it('shows an issued series number but does not open the editor', () => {
+    api.getDocIndexes = () => of({docIndex: 3001, generalIndex: 201, isInitial: false, canEditInitialIndex: false});
+    const page = create();
+    selectReceipt(page);
+    expect(page.documentHeadingNumber).toBe(3001);
+    page.openInitialIndexEditor();
+    expect(page.showInitialIndexDialog).toBeFalse();
+  });
+  it('refreshes the heading and disables editing when issuance wins a race', () => {
+    api.getDocIndexes = jasmine.createSpy().and.returnValues(
+      of({docIndex: 3000, generalIndex: 201, isInitial: false, canEditInitialIndex: true}),
+      of({docIndex: 3001, generalIndex: 202, isInitial: false, canEditInitialIndex: false}),
+    );
+    api.updateInitialDocNumber = () => throwError(() => ({status: 409}));
+    const page = create();
+    selectReceipt(page);
+    page.openInitialIndexEditor();
+    page.onClickInitialIndex();
+    expect(page.documentHeadingNumber).toBe(3001);
+    expect(page.docIndexes.canEditInitialIndex).toBeFalse();
+    expect(page.showInitialIndexDialog).toBeFalse();
+  });
   it('restores business, type, expanded fields, unfinished item and payment inputs', () => {
     const first = create();
     first.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});

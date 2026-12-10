@@ -34,6 +34,7 @@ param(
   [Parameter(Position = 0)]
   [ValidateSet('Full', 'Backend', 'Frontend')]
   [string]$Target = 'Full',
+  [switch]$VerifyOnly,
   [switch]$SkipLocalTests,
   [switch]$Rebuild,
   [Alias('h')]
@@ -54,6 +55,7 @@ KeepInTax production deployment
 
 Usage:
   .\scripts\deploy [full|backend|frontend] [-SkipLocalTests] [-Rebuild]
+  .\scripts\deploy [full|backend|frontend] -VerifyOnly [-Rebuild]
   .\scripts\deploy -Help
 
 Target (optional; default: full):
@@ -62,6 +64,10 @@ Target (optional; default: full):
   frontend   Deploy only the frontend, then run live compatibility smoke.
 
 Options:
+  -VerifyOnly     Run the SAME local release gates without login, cloud access,
+                  deployment or production smoke. Requires a clean checkout.
+                  Saves successful checks/builds for reuse by deployment.
+                  Checks Docker source imports; does not build a Docker image.
   -SkipLocalTests  Skip local backend Jest and smoke configuration tests.
                    Builds and all production safety checks still run.
   -Rebuild         Ignore recorded builds and rebuild locally and in the cloud.
@@ -74,6 +80,10 @@ Examples:
   .\scripts\deploy backend -SkipLocalTests
 '@ | Write-Output
   return
+}
+
+if ($VerifyOnly -and ($SkipLocalTests -or $TestStatePath)) {
+  throw 'VerifyOnly requires all local release checks and cannot use TestStatePath'
 }
 
 $ErrorActionPreference = 'Stop'
@@ -438,6 +448,74 @@ function Remove-ReleaseDirectory {
   Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 
+function Invoke-LocalReleaseVerification {
+  # Install exactly the locked backend dependencies, run the full Jest suite,
+  # and prove the Nest production bundle compiles before touching the cloud.
+  $script:BuildCacheDirectory = Join-Path $logDirectory 'build-cache'
+  $script:BuildCacheKey = Get-BuildInputKey
+  try { Initialize-ReleaseProgress $logDirectory $Target ([bool]$SkipLocalTests) } catch { Write-ReleaseLog 'Progress history unavailable; deployment continues' }
+
+  if ($deployBackend) { Invoke-Stage 'Backend dependencies, tests, and production build' {
+    $output = Join-Path $backendDirectory 'dist'
+    if (Test-CachedBuild 'backend' $output) {
+      Set-ReleaseProgressMode 'reuse'
+      Write-Host 'REUSE: backend dependencies, tests and build already completed for these inputs.'
+      return
+    }
+    Clear-CachedBuild 'backend'
+    Push-Location $backendDirectory
+    try {
+      Install-LockedDependencies 'backend'
+      Invoke-Native (Get-CommandName 'node') @('scripts/check-agent-build-context.cjs')
+      if ($SkipLocalTests) {
+        Write-Output 'Skipping backend Jest suite by explicit operator request'
+      } else {
+        Invoke-CachedLocalTests 'backend-tests' { Invoke-Native $script:NpmCommand @('test', '--', '--runInBand') }
+      }
+      Invoke-Native $script:NpmCommand @('run', 'build')
+      Save-CompletedBuild 'backend' $output
+    } finally { Pop-Location }
+  } }
+
+  # Build the Angular production output that will later be uploaded to a
+  # preview channel and, only after browser verification, cloned to live.
+  if ($deployFrontend) { Invoke-Stage 'Frontend dependencies and production build' {
+    $output = Join-Path $frontendDirectory 'dist/app'
+    if ((Test-Path -LiteralPath (Join-Path $output 'index.html')) -and (Test-CachedBuild 'frontend' $output)) {
+      $script:FrontendBuildHash = Get-BuildTreeHash $output
+      Set-ReleaseProgressMode 'reuse'
+      Write-Host 'REUSE: frontend production build already completed for these inputs.'
+      return
+    }
+    Clear-CachedBuild 'frontend'
+    Push-Location $frontendDirectory
+    try {
+      Install-LockedDependencies 'frontend'
+      Invoke-Native $script:NpmCommand @('run', 'build', '--', '--configuration', 'production')
+      if (!(Test-Path -LiteralPath (Join-Path $frontendDirectory 'dist/app/index.html'))) {
+        throw 'Frontend production build did not create dist/app/index.html'
+      }
+      Save-CompletedBuild 'frontend' $output
+      $script:FrontendBuildHash = Get-BuildTreeHash $output
+    } finally { Pop-Location }
+  } }
+
+  # Validate the external Playwright package and its guarded configuration.
+  # Browser tests against production do not run yet.
+  Invoke-Stage 'Smoke dependencies and local configuration tests' {
+    Push-Location $smokeDirectory
+    try {
+      Install-LockedDependencies 'smoke-tests'
+      if ($SkipLocalTests) {
+        Write-Output 'Skipping smoke configuration unit tests by explicit operator request'
+      } else {
+        Invoke-CachedLocalTests 'smoke-tests-checks' { Invoke-Native $script:NpmCommand @('test') }
+      }
+    } finally { Pop-Location }
+  }
+
+}
+
 $deployBackend = $Target -in @('Full', 'Backend')
 $deployFrontend = $Target -in @('Full', 'Frontend')
 
@@ -482,13 +560,28 @@ $script:LogWriter.AutoFlush = $true
 $script:PowerShellCommand = (Get-Process -Id $PID).Path
 Write-ReleaseLog "KeepInTax production release log"
 Write-ReleaseLog "Started: $((Get-Date).ToString('o'))"
-Write-ReleaseLog 'Mode: Deploy'
+Write-ReleaseLog "Mode: $(if ($VerifyOnly) { 'VerifyOnly' } else { 'Deploy' })"
 Write-ReleaseLog "Target: $Target"
 Write-ReleaseLog "Local tests: $(if ($SkipLocalTests) { 'skipped by operator' } else { 'required' })"
 Write-ReleaseLog "Project: $Project"
 Write-Host "Detailed log: $($script:LogPath)" -ForegroundColor DarkGray
 
 try {
+  if ($VerifyOnly) {
+    Invoke-Stage 'Local release verification preflight' {
+      $script:GitCommand = Get-CommandName 'git'
+      $script:NpmCommand = Get-CommandName 'npm'
+      Set-Location $repositoryRoot
+      $dirty = Invoke-NativeCapture $script:GitCommand @('status', '--porcelain')
+      if ($dirty.Trim()) { throw 'Local release verification requires a clean committed checkout' }
+      $null = Get-CommandName 'node'
+    }
+    Invoke-LocalReleaseVerification
+    Assert-BuildInputsUnchanged
+    Write-ReleaseStatus 'SUCCESS' 'Local release verification passed; no cloud access or deployment. Docker image and live readiness are checked during deployment.' Green
+    Write-ReleaseLog ($script:StageResults | Format-Table -AutoSize | Out-String -Width 4096)
+    return
+  }
   # Reuse valid deployment sessions; interactively authenticate only when needed for the
   # deployment. The CLIs manage their own tokens; this script never receives
   # or stores a password. Fixture-backed regression tests skip cloud access.
@@ -667,70 +760,7 @@ try {
     return
   }
 
-  # Install exactly the locked backend dependencies, run the full Jest suite,
-  # and prove the Nest production bundle compiles before touching the cloud.
-  $script:BuildCacheDirectory = Join-Path $logDirectory 'build-cache'
-  $script:BuildCacheKey = Get-BuildInputKey
-  try { Initialize-ReleaseProgress $logDirectory $Target ([bool]$SkipLocalTests) } catch { Write-ReleaseLog 'Progress history unavailable; deployment continues' }
-
-  if ($deployBackend) { Invoke-Stage 'Backend dependencies, tests, and production build' {
-    $output = Join-Path $backendDirectory 'dist'
-    if (Test-CachedBuild 'backend' $output) {
-      Set-ReleaseProgressMode 'reuse'
-      Write-Host 'REUSE: backend dependencies, tests and build already completed for these inputs.'
-      return
-    }
-    Clear-CachedBuild 'backend'
-    Push-Location $backendDirectory
-    try {
-      Install-LockedDependencies 'backend'
-      Invoke-Native (Get-CommandName 'node') @('scripts/check-agent-build-context.cjs')
-      if ($SkipLocalTests) {
-        Write-Output 'Skipping backend Jest suite by explicit operator request'
-      } else {
-        Invoke-Native $script:NpmCommand @('test', '--', '--runInBand')
-      }
-      Invoke-Native $script:NpmCommand @('run', 'build')
-      Save-CompletedBuild 'backend' $output
-    } finally { Pop-Location }
-  } }
-
-  # Build the Angular production output that will later be uploaded to a
-  # preview channel and, only after browser verification, cloned to live.
-  if ($deployFrontend) { Invoke-Stage 'Frontend dependencies and production build' {
-    $output = Join-Path $frontendDirectory 'dist/app'
-    if ((Test-Path -LiteralPath (Join-Path $output 'index.html')) -and (Test-CachedBuild 'frontend' $output)) {
-      $script:FrontendBuildHash = Get-BuildTreeHash $output
-      Set-ReleaseProgressMode 'reuse'
-      Write-Host 'REUSE: frontend production build already completed for these inputs.'
-      return
-    }
-    Clear-CachedBuild 'frontend'
-    Push-Location $frontendDirectory
-    try {
-      Install-LockedDependencies 'frontend'
-      Invoke-Native $script:NpmCommand @('run', 'build', '--', '--configuration', 'production')
-      if (!(Test-Path -LiteralPath (Join-Path $frontendDirectory 'dist/app/index.html'))) {
-        throw 'Frontend production build did not create dist/app/index.html'
-      }
-      Save-CompletedBuild 'frontend' $output
-      $script:FrontendBuildHash = Get-BuildTreeHash $output
-    } finally { Pop-Location }
-  } }
-
-  # Validate the external Playwright package and its guarded configuration.
-  # Browser tests against production do not run yet.
-  Invoke-Stage 'Smoke dependencies and local configuration tests' {
-    Push-Location $smokeDirectory
-    try {
-      Install-LockedDependencies 'smoke-tests'
-      if ($SkipLocalTests) {
-        Write-Output 'Skipping smoke configuration unit tests by explicit operator request'
-      } else {
-        Invoke-Native $script:NpmCommand @('test')
-      }
-    } finally { Pop-Location }
-  }
+  Invoke-LocalReleaseVerification
 
   # Package backend source from the verified Git commit, never from mutable
   # working-tree files. Secrets, dependencies, and build output are excluded.

@@ -134,13 +134,45 @@ export class DocumentsController {
           throw new BadRequestException('issuerBusinessNumber is required');
         }
       }
-      const { docIndex, generalIndex, isInitial } = await this.documentsService.getCurrentIndexes(userId, typeDoc, issuerBusinessNumber);
-      return { docIndex, generalIndex, isInitial };
+      return await this.documentsService.getCurrentIndexes(
+        userId, typeDoc, issuerBusinessNumber, this.isNumberingOwner(request),
+      );
     } catch (error) {
       throw error;
     }
   }
 
+
+  @Get('initial-number-settings')
+  getInitialNumberSettings(
+    @Req() request: AuthenticatedRequest,
+    @Query('issuerBusinessNumber') businessNumber: string,
+  ) {
+    return this.documentsService.getInitialNumberSettings(this.numberingOwner(request), businessNumber);
+  }
+
+  @Patch('initial-number-settings')
+  saveInitialNumbers(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: { issuerBusinessNumber?: string; changes?: unknown },
+  ) {
+    return this.documentsService.saveInitialNumbers(
+      this.numberingOwner(request), body?.issuerBusinessNumber, body?.changes,
+    );
+  }
+
+  private isNumberingOwner(request: AuthenticatedRequest): boolean {
+    const user = request.user;
+    return !!user?.firebaseId && !request.isDelegatedAccess && !request.isAdminImpersonation &&
+      (!user.actorFirebaseId || user.actorFirebaseId === user.firebaseId);
+  }
+
+  private numberingOwner(request: AuthenticatedRequest): string {
+    if (!this.isNumberingOwner(request)) {
+      throw new ForbiddenException('Only the business owner can manage document numbering');
+    }
+    return request.user.firebaseId;
+  }
 
   @Post('setting-initial-index/:typeDoc')
   async setInitialDocDetails(

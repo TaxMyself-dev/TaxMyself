@@ -3,22 +3,29 @@ import { Component, EventEmitter, Input, Output } from '@angular/core';
 import { FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { InputDateComponent } from '../../components/input-date/input-date.component';
 import { InputSelectComponent } from '../../components/input-select/input-select.component';
+import { InputTextComponent } from '../../components/input-text/input-text.component';
 
 export interface SettingsField {
   key: string;
   label: string;
   type?: string;
+  positiveIntegerMax?: number;
   options?: { name: string | number; value: any }[];
 }
 
 @Component({
   selector: 'app-new-settings-field', standalone: true,
-  imports: [CommonModule, ReactiveFormsModule, InputDateComponent, InputSelectComponent],
+  imports: [CommonModule, ReactiveFormsModule, InputDateComponent, InputSelectComponent, InputTextComponent],
   template: `
     <div class="field" [formGroup]="group">
       @if (readonly) {
-        <span class="label">{{ field.label }}</span>
+        <span class="label">{{ field.label }}
+          @if (locked) { <i class="pi pi-lock field-lock" role="img" aria-label="נעול לעריכה"></i> }
+        </span>
         <span class="value">{{ displayValue() }}</span>
+      } @else if (field.positiveIntegerMax != null) {
+        <app-input-text [parentForm]="group" [controlName]="field.key" [labelText]="field.label"
+          type="number" [min]="1" [max]="field.positiveIntegerMax" [step]="1" />
       } @else if (field.type === 'date') {
         <app-input-date [parentForm]="group" [controlName]="field.key"
           [labelText]="field.label" placeholder="dd/mm/yyyy" size="new-settings-date" />
@@ -33,7 +40,7 @@ export interface SettingsField {
             [placeholder]="'הזן ' + field.label + '...'" [attr.min]="field.type === 'number' ? 0 : null"
             [attr.max]="field.type === 'number' ? 100 : null" />
       }
-      @if (!readonly && group.get(field.key)?.invalid && group.get(field.key)?.touched) {
+      @if (!readonly && field.positiveIntegerMax == null && group.get(field.key)?.invalid && group.get(field.key)?.touched) {
         <small role="alert">{{ group.get(field.key)?.hasError('required') ? 'שדה חובה' : 'יש להזין ערך תקין' }}</small>
       }
     </div>`,
@@ -47,6 +54,10 @@ export interface SettingsField {
     input[type=email],input[type=tel] { direction:ltr; text-align:right; }
     .value { min-height:39px; padding-top:10px; overflow-wrap:anywhere; }
     small { color:#a12626; font-size:13px; }
+    .field-lock { margin-inline-start:4px; color:var(--new-muted); font-size:12px; }
+    :host ::ng-deep app-input-text .input-text-wrapper { gap:4px; }
+    :host ::ng-deep app-input-text .input-label { margin:0; font:inherit; color:var(--new-text); }
+    :host ::ng-deep app-input-text input { width:100%; height:39px; font:inherit; border:0; border-radius:0; border-bottom:1px solid var(--new-stroke); padding:9px 2px; text-align:right; }
     :host ::ng-deep app-input-select { display:block; min-width:0; width:100%; }
     :host ::ng-deep app-input-select .input-select-wrapper { gap:4px; }
     :host ::ng-deep app-input-select .input-label { padding:0; margin:0; font-size:16px; line-height:19px; font-weight:400; color:var(--new-text); }
@@ -64,6 +75,7 @@ export class SettingsNewFieldComponent {
   @Input({ required: true }) group!: FormGroup;
   @Input({ required: true }) field!: SettingsField;
   @Input() readonly = false;
+  @Input() locked = false;
   @Input() disabled = false;
   @Output() valueChanged = new EventEmitter<void>();
   displayValue(): string {

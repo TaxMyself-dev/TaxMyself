@@ -1,4 +1,4 @@
-import { transferFields, transferBankOptions } from '../../shared/transfer-details';
+import { transferFields, transferBankOptions, TransferDetails, trimmedTransferDetails } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { ConversationHistoryComponent } from '../../components/ai-chat/conversation-history.component';
 import { MyAgentComponent } from '../../components/my-agent/my-agent.component';
@@ -26,6 +26,9 @@ import { GmailIntegrationComponent } from '../settings/gmail-integration/gmail-i
 import { InboundEmailComponent } from '../settings/inbound-email/inbound-email.component';
 import { OpenBankingManagementComponent } from '../../components/open-banking-management/open-banking-management.component';
 import { OpenBankingErrorComponent } from '../../components/open-banking-management/open-banking-error.component';
+import { BusinessDocumentNumberingComponent } from './business-document-numbering.component';
+import { AccessService } from '../../services/access.service';
+import { ModuleName } from '../../shared/access-control';
 
 export type PersonalSection = 'account' | 'businesses';
 
@@ -36,8 +39,8 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent],
-  templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss'],
+  imports: [ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
   @ViewChild('scroller', { static: true }) scroller!: ElementRef<HTMLElement>;
@@ -56,6 +59,10 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   }
 
   readonly activeSection = signal<SettingsSection>('account');
+  private readonly numberingAccess = inject(AccessService);
+  canManageDocumentNumbering(): boolean {
+    return !this.authService.isViewingAsClient() && this.numberingAccess.canAccessModule(ModuleName.INVOICES);
+  }
   private readonly agentRoute = inject(ActivatedRoute);
   private agentRouteSubscription?: {unsubscribe():void};
   private readonly navigationCdr = inject(ChangeDetectorRef);
@@ -96,11 +103,65 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
   private savedChild: { group: FormGroup; values: Record<string, unknown>; draft: boolean } | null = null;
   readonly spouseEditing = signal(false);
   readonly businessEditing = signal<number | null>(null);
+  readonly bankEditingId = signal<number | null>(null);
+  readonly savingBankId = signal<number | null>(null);
+  readonly sectionIconSize = ButtonSize.ICON;
+  readonly sectionSaveColor = ButtonColor.BLACK;
   readonly transferFields = transferFields;
   transferBankField(group: FormGroup): SettingsField {
     return {key:'bank',label:'בנק',options:transferBankOptions(this.transferGroup(group).get('bank')?.value)};
   }
   transferGroup(group: FormGroup): FormGroup { return group.get('transferDetails') as FormGroup; }
+  canChangeBankDetails(business: Business | undefined): boolean {
+    return business?.id != null && this.businessEditing() === null &&
+      this.savingBusinessId() === null && this.savingBankId() === null &&
+      (this.bankEditingId() === null || this.bankEditingId() === business.id);
+  }
+  beginBankDetails(business: Business): void {
+    if (this.canChangeBankDetails(business)) this.bankEditingId.set(business.id!);
+  }
+  cancelBankDetails(group: FormGroup, business: Business): void {
+    if (this.savingBankId() !== null) return;
+    this.resetBankDetails(group, business.transferDetails);
+    this.bankEditingId.set(null);
+  }
+  saveBankDetails(group: FormGroup, business: Business): void {
+    const bank = this.transferGroup(group);
+    if (this.bankEditingId() !== business.id || !this.valid(bank)) return;
+    void this.persistBankDetails(group, business, trimmedTransferDetails(bank.getRawValue()));
+  }
+  confirmDeleteBankDetails(group: FormGroup, business: Business): void {
+    if (!business.transferDetails || !this.canChangeBankDetails(business)) return;
+    this.confirmationService.confirm({
+      key: 'settings-bank-details',
+      header: 'מחיקת פרטי חשבון הבנק',
+      message: 'למחוק את פרטי חשבון הבנק השמורים של העסק?',
+      acceptLabel: 'מחיקה',
+      rejectLabel: 'ביטול',
+      defaultFocus: 'reject',
+      accept: () => void this.persistBankDetails(group, business, null),
+    });
+  }
+  private resetBankDetails(group: FormGroup, details: TransferDetails | null | undefined): void {
+    this.transferGroup(group).reset(Object.fromEntries(transferFields.map(({key}) => [key, details?.[key] ?? ''])));
+  }
+  private async persistBankDetails(group: FormGroup, business: Business, transferDetails: TransferDetails | null): Promise<void> {
+    if (!this.canChangeBankDetails(business) || !this.businesses().some(item =>
+      item.id === business.id && item.firebaseId === business.firebaseId)) return;
+    this.savingBankId.set(business.id!);
+    try {
+      const saved = await this.genericService.updateBusiness({ id: business.id, transferDetails });
+      this.businesses.update(items => items.map(item => item.id === saved.id && item.firebaseId === saved.firebaseId
+        ? { ...item, transferDetails: saved.transferDetails } : item));
+      this.resetBankDetails(group, saved.transferDetails);
+      this.bankEditingId.set(null);
+      this.messageService.add({ severity: 'success', summary: transferDetails ? 'פרטי חשבון הבנק נשמרו' : 'פרטי חשבון הבנק נמחקו', key: 'br' });
+    } catch {
+      this.messageService.add({ severity: 'error', summary: 'עדכון פרטי חשבון הבנק נכשל', key: 'br' });
+    } finally {
+      this.savingBankId.set(null);
+    }
+  }
   readonly childEditing = signal<number | null>(null);
   private resizeObserver?: ResizeObserver;
   private savedBusiness: Record<string, unknown> | null = null;

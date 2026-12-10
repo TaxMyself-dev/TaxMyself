@@ -15,6 +15,17 @@
   validation cycles.
 - For documentation-only edits, review the changed text and diff. Do not run
   application tests or builds.
+- Before implementation, select one focused verification pass and its direct
+  consumers. Search affected fixtures when changing guards, constructor dependencies,
+  request contracts or registries; update those fixtures in the same change.
+- Compilation requirements follow docs/coordination/QUALITY_GATES.md. Reuse
+  type/template compilation from focused tests when it covers the change; reserve
+  full production builds for uncovered integration/build risks and release verification.
+- Do not run full release verification for every feature. Before declaring a
+  release locally verified, run scripts/verify-release (or reuse matching recorded
+  success). Report local verification separately from Docker/cloud/live verification.
+- Keep investigation bounded to affected code. Do not repeatedly reread instructions,
+  rerun passed checks after documentation-only changes, or poll quiet tasks in a loop.
 
 ## Reuse application UI components (all frontend work)
 

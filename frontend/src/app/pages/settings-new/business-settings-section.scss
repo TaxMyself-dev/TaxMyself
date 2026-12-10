@@ -1,0 +1,15 @@
+.business-detail-section {
+  margin-top:24px;
+  padding-top:20px;
+  border-top:1px solid var(--new-stroke);
+}
+.business-detail-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
+.business-detail-heading h4 { margin:0; font-size:18px; }
+.business-detail-section p { font-size:14px; line-height:1.6; color:var(--new-muted); }
+.business-detail-section [role=alert] { color:#a12626; }
+.business-detail-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.business-detail-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 30px; margin-top:16px; }
+.business-detail-section .business-detail-fields + .business-detail-actions { margin-top:16px; }
+:host ::ng-deep .business-detail-fields app-new-settings-field .label { font-size:14px; font-weight:700; }
+@media(max-width:700px) { .business-detail-fields { gap:20px 16px; } }
+@media(max-width:420px) { .business-detail-fields { grid-template-columns:1fr; } }
