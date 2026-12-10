@@ -456,10 +456,27 @@ export class DevAgentPage implements OnInit, OnDestroy {
     const message = chat?.messages.filter(message => message.role === 'assistant').at(-1);
     return message?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') ?? '';
   }
+  // Product chats show answers and user-facing actions, never raw runtime parts.
+  // Filter the whole message too, so hidden tool/reasoning parts leave no bubble.
+  hasVisibleMessageContent(message: UIMessage, chat: Chat<UIMessage>): boolean {
+    if (this.diagnosticView) return true;
+    return message.parts.some(part => {
+      if (part.type === 'text') return !!part.text.trim();
+      if (part.type === 'data-followUps') return this.isLastMessage(chat, message) && this.followUps(part).length > 0;
+      if (!this.isTool(part)) return false;
+      const question = this.question(part);
+      if (question) return !!question.question.trim() || question.options.length > 0;
+      if (this.approvalView(part, message, chat) || this.documentDraft(part) || this.savedMemory(part)) return true;
+      if (this.onboardingBusiness) {
+        const tool = this.toolView(part);
+        return tool.name === 'updateUserProfile' && (tool.state === 'output-error' ||
+          (tool.state === 'output-available' && !!this.profileSaveMessage(tool.output)));
+      }
+      return false;
+    });
+  }
   waitingForResponse(chat: Chat<UIMessage>) {
-    if (!this.isBusy(chat)) return false;
-    const last = chat.messages.at(-1);
-    return last?.role !== 'assistant' || !last.parts.some(part => part.type === 'text' && part.text.trim());
+    return this.isBusy(chat);
   }
 
   // The follow-ups an answer gets are written after it ends: fetched when

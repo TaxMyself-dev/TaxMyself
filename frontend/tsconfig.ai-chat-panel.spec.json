@@ -16,7 +16,8 @@
     "src/app/pages/dev-agent/dev-agent-stop.spec.ts",
     "src/app/components/ai-chat/conversation-history.spec.ts",
     "src/app/pages/dev-agent/agent-voice.spec.ts",
-    "src/app/pages/dev-agent/classification-card.spec.ts"
+    "src/app/pages/dev-agent/classification-card.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-presentation.spec.ts"
   ],
   "files": [
     "src/test.ts",

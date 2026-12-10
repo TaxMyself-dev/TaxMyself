@@ -37,6 +37,17 @@ Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
 Original assistant, trigger, send, microphone and command SVGs are stored in
 frontend/src/assets/ai-chat; runtime code uses no expiring Figma URLs.
 
+Product chat rendering (side panel, expanded panel, ordinary route and onboarding)
+omits internal tool names, arguments, results, reasoning and raw runtime metadata
+from the DOM. Messages containing only those parts do not leave empty bubbles.
+A live thinking status remains visible throughout submitted/streaming work,
+including tool execution after introductory text, and disappears when work ends.
+Answers, user questions, approval cards, saved-memory controls, document drafts,
+onboarding save receipts and follow-ups remain visible. Generic approval wording
+does not expose the underlying tool name. The existing dev-only diagnostic route
+retains technical details. This is presentation only; stored messages, tool
+execution, approval enforcement and backend contracts are unchanged.
+
 ## Conversation names and history
 
 The shared chat header displays the saved name, falling back to the first user

@@ -82,13 +82,14 @@
       }
 
       @for (message of c.messages; track message.id) {
+        @if (hasVisibleMessageContent(message, c)) {
         <div class="message" [class.user]="message.role === 'user'" [class.assistant]="message.role === 'assistant'">
-          <div class="role">{{ message.role }}</div>
+          @if (diagnosticView) { <div class="role">{{ message.role }}</div> }
           @for (part of message.parts; track $index) {
             @if (part.type === 'text') {
               <div class="text" dir="auto">{{ text(part) }}</div>
             } @else if (part.type === 'reasoning') {
-              @if (text(part)) {
+              @if (diagnosticView && text(part)) {
                 <details class="reasoning">
                   <summary>reasoning</summary>
                   <div dir="auto">{{ text(part) }}</div>
@@ -134,6 +135,7 @@
                   @if (tool.state === 'output-available') {@if (profileSaveMessage(tool.output); as message) {<p class="profile-save" role="status">{{message}}</p>}}
                   @else if (tool.state === 'output-error') {<p class="profile-save failure" role="alert">לא הצלחנו לשמור את הפרטים. אפשר לנסות שוב.</p>}
                 }
+                @if (diagnosticView) {
                 <details class="tool" [class.error]="tool.state === 'output-error'" [open]="!!tool.approvalId">
                   <summary>
                     🔧 <b>{{ tool.name }}</b>
@@ -149,6 +151,7 @@
                     <pre>{{ json(tool.output) }}</pre>
                   }
                 </details>
+                }
                 @if (documentDraft(part); as draft) {
                   <div class="saved-memory" dir="rtl">
                     <span>נשמרה טיוטה עבור {{ draft.recipientName }}. יש לבדוק ולהפיק במסך ההפקה.</span>
@@ -192,7 +195,8 @@
                           <p>הפעולה אינה מאשרת הוצאה.</p>
                         </div>
                       } @else {
-                        <span>The agent asks to run <b>{{ tool.name }}</b>.</span>
+                        @if (diagnosticView) { <span>The agent asks to run <b>{{ tool.name }}</b>.</span> }
+                        @else { <span dir="rtl">נדרש אישורך לביצוע הפעולה.</span> }
                       }
                     @if (approval.active) {
                       <button type="button" class="approve" [disabled]="isBusy(c) || contextChanged || (tool.name === 'classifyTransaction' && !classificationCard(part, c.messages))" (click)="answerApproval(approvalId, true, classificationCard(part, c.messages), message.id)">Approve</button>
@@ -216,7 +220,7 @@
               }
             } @else if (part.type === 'data-turnOrigin' || part.type === 'data-userContext') {
               <!-- server-written records, never shown -->
-            } @else if (part.type !== 'step-start') {
+            } @else if (diagnosticView && part.type !== 'step-start') {
               <details class="data">
                 <summary>{{ part.type }}</summary>
                 <pre>{{ json(part) }}</pre>
@@ -224,10 +228,11 @@
             }
           }
         </div>
+        }
       }
 
       @if (waitingForResponse(c)) {
-        <div class="thinking">{{locale() === 'he' ? 'חושב על התשובה שלכם…' : 'The agent is working…'}}</div>
+        <div class="thinking" role="status" aria-live="polite">{{locale() === 'he' ? 'חושב על התשובה שלכם…' : 'The agent is working…'}}</div>
       }
       @if (c.error; as error) {
         <div class="chat-error">
@@ -238,7 +243,7 @@
       }
     </div>
 
-    @if (!assistantPanel) { <div class="status">status: {{ c.status }} · chat <code>{{ c.id }}</code></div> }
+    @if (diagnosticView) { <div class="status">status: {{ c.status }} · chat <code>{{ c.id }}</code></div> }
   }
 
   @if (voice.error(); as error) {
