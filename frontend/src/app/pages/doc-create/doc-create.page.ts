@@ -509,9 +509,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.userDetailsForm.get(FieldsCreateDocValue.RECIPIENT_EMAIL)?.valueChanges.subscribe((email: string) => {
       this.canSendEmail.set(!!email && email.trim() !== '' && this.isValidEmail(email));
     });
-    // Load clients for autocomplete
-    this.loadClients();
-
     // Check if returning from SHAAM OAuth and restore draft
     const localState = !prefilled ? this.workspaceStore.read(this.workspaceKey) : null;
     if (localState) {
@@ -651,7 +648,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.workspaceEmpty = false;
     this.generalFormIsValidSignal.set(this.generalDetailsForm.valid);
     this.userFormIsValidSignal.set(this.userDetailsForm.valid);
-    this.loadClients();
     return true;
   }
 
@@ -864,8 +860,15 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       }});
   }
 
+  private clientListRequest = 0;
+
   loadClients(): void {
-    this.docCreateService.getClients()
+    const request = ++this.clientListRequest;
+    const businessNumber = this.selectedBusinessNumber;
+    this.clients.set([]);
+    this.filteredClients.set([]);
+    if (!businessNumber) return;
+    this.docCreateService.getClients(businessNumber)
       .pipe(
         catchError((err) => {
           console.error('Error loading clients:', err);
@@ -874,7 +877,9 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       )
       .subscribe((clients) => {
         console.log("🚀 ~ DocCreatePage ~ loadClients ~ clients:", clients)
-        this.clients.set(clients);
+        if (request === this.clientListRequest && businessNumber === this.selectedBusinessNumber) {
+          this.clients.set(clients);
+        }
       });
   }
 
@@ -898,6 +903,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
   onAddNewClient(name: string): void {
+    const businessNumber = this.selectedBusinessNumber;
+    if (!businessNumber) return;
     // Set the name in the form
     this.userDetailsForm.patchValue({
       [FieldsCreateDocValue.RECIPIENT_NAME]: name
@@ -911,12 +918,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       dismissableMask: true,
       modal: true,
       data: {
-        businessNumber: this.selectedBusinessNumber,
+        businessNumber,
         clients: this.clients()
       }
     });
 
     this.dialogRef.onClose.subscribe((res) => {
+      if (businessNumber !== this.selectedBusinessNumber) return;
       if (res) {
         this.fillClientDetails(res);
       }
@@ -978,11 +986,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
   setSelectedBusiness(business: Business): void {
-    if (this.selectedBusinessNumber !== business.businessNumber) {
+    const changed = this.selectedBusinessNumber !== business.businessNumber;
+    if (changed) {
       this.resetTransferDetails();
       this.resetDocNumbering();
     }
     this.selectedBusinessNumber = business.businessNumber;
+    if (changed) this.loadClients();
     this.selectedBusinessName = business.businessName;
     this.selectedBusinessAddress = business.businessAddress;
     this.selectedBusinessType.set(business.businessType);
@@ -1091,8 +1101,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         this.isFileSelected.set(false);
         this.userDetailsForm.reset();
         this.onBusinessSelection(event);
-        // this.clients.set([]);
-        this.loadClients();
         break;
       default:
         break;
@@ -1391,6 +1399,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     });
 
     this.selectedBusinessNumber = '';
+    this.loadClients();
     this.selectedBusinessName = '';
     this.selectedBusinessAddress = '';
     this.selectedBusinessPhone = '';

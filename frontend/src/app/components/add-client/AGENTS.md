@@ -44,4 +44,4 @@ Creates and edits a business customer's document-issuance contact record.
   two copies identical.
 
 ## Owner scope
-Create no longer sends a businessNumber. Customers are shared across the effective user's businesses; existing duplicate and edit validation remain.
+Create and edit send the business number provided by the opening page. Customer-name uniqueness applies within that business.

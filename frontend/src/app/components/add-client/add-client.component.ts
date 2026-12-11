@@ -107,8 +107,7 @@ export class AddClientComponent {
       return;
     }
 
-    // Customers belong to the effective user, across all their businesses.
-    this.addClientService.saveClientDetails(clientData)
+    this.addClientService.saveClientDetails(clientData, this.dialogConfig.data.businessNumber)
       .pipe(
         catchError((err) => {
           console.log("err in save client: ", err);
@@ -149,7 +148,7 @@ export class AddClientComponent {
 
   private doUpdateClient(clientData: Partial<IClient>): void {
     if (this.clientRowId == null) return;
-    this.addClientService.updateClient(this.clientRowId, clientData)
+    this.addClientService.updateClient(this.clientRowId, clientData, this.dialogConfig.data.businessNumber)
       .pipe(
         catchError((err) => {
           this.messageService.add({

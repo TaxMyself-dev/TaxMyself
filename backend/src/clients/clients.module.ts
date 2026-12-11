@@ -5,10 +5,11 @@ import { ClientsService } from './clients.service';
 import { Clients } from './clients.entity';
 import { Delegation } from 'src/delegation/delegation.entity';
 import { User } from 'src/users/user.entity';
+import { Business } from 'src/business/business.entity';
 
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Clients, Delegation, User])],
+  imports: [TypeOrmModule.forFeature([Clients, Business, Delegation, User])],
   controllers: [ClientsController],
   providers: [
     ClientsService,

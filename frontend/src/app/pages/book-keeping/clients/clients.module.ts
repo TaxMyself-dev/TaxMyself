@@ -12,6 +12,7 @@ import { ConfirmDialog } from 'primeng/confirmdialog';
 import { DialogService } from 'primeng/dynamicdialog';
 import { DynamicDialogModule } from 'primeng/dynamicdialog';
 import { ButtonComponent } from 'src/app/components/button/button.component';
+import { InputSelectComponent } from 'src/app/components/input-select/input-select.component';
 
 @NgModule({
   imports: [
@@ -25,7 +26,8 @@ import { ButtonComponent } from 'src/app/components/button/button.component';
     ToastModule,
     ConfirmDialog,
     DynamicDialogModule,
-    ButtonComponent
+    ButtonComponent,
+    InputSelectComponent
   ],
   declarations: [ClientsPage],
   providers: [DialogService]

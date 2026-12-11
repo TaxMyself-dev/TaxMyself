@@ -180,4 +180,4 @@ Mobile (<=768px) retains its fixed 50px action row plus safe-area inset/menu.
 Use the application's shared app-p-button for desktop draft actions.
 
 ## Chat draft entry
-Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup is owner-wide, independently of issuing business. See docs/features/agent-document-drafts.md.
+Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup uses the selected issuing business and clears the suggestions on business changes. See docs/features/agent-document-drafts.md.

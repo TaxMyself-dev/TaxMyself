@@ -117,6 +117,8 @@ export class AgentDocumentsService {
   }
   async createClient(user: AgentHarnessUser, input: any) {
     await this.authorize(user, true);
+    const { business } = await this.domain.resolveBusiness(user, input.businessNumber);
+    const scope = { userId: user.firebaseId, businessNumber: business.businessNumber };
     const fields: any = {};
     for (const k of ['name', 'id', 'phone', 'email', 'address'])
       if (input[k] != null)
@@ -136,26 +138,28 @@ export class AgentDocumentsService {
       (await validate(dto)).length
     )
       throw new BadRequestException('Invalid customer details');
-    return this.once(user, 'client', input.operationId, fields, async (m) => {
+    return this.once(user, 'client', input.operationId, { ...fields, businessNumber: scope.businessNumber }, async (m) => {
       const repo = m.getRepository(Clients);
       if (
         await repo.findOne({
-          where: { userId: user.firebaseId, name: fields.name },
+          where: { ...scope, name: fields.name },
         })
       )
         throw new ConflictException(
-          'Customer name already exists; search the user customer list',
+          'Customer name already exists in this business',
         );
       await this.authorize(user, true);
-      await this.clients.addClient(dto, user.firebaseId, m);
+      await this.clients.addClient(dto, user.firebaseId, scope.businessNumber, m);
       const client = await repo.findOne({
-        where: { userId: user.firebaseId, name: fields.name },
+        where: { ...scope, name: fields.name },
       });
       return { status: 'created', clientRowId: client.clientRowId, ...fields };
     });
   }
   async updateClient(user: AgentHarnessUser, input: any) {
     await this.authorize(user, true);
+    const { business } = await this.domain.resolveBusiness(user, input.businessNumber);
+    const scope = { userId: user.firebaseId, businessNumber: business.businessNumber };
     const allowed = ['name', 'id', 'phone', 'email', 'address'];
     const changes = input.changes;
     const expected = input.expected;
@@ -179,13 +183,13 @@ export class AgentDocumentsService {
         (await validate(dto)).length)
       throw new BadRequestException('Invalid customer details');
     return this.once(user, 'client-update', input.operationId,
-      {clientRowId: input.clientRowId, changes: fields, expected}, async m => {
+      {businessNumber: scope.businessNumber, clientRowId: input.clientRowId, changes: fields, expected}, async m => {
         const repo = m.getRepository(Clients);
-        const client = await repo.findOne({where: {userId: user.firebaseId, clientRowId: input.clientRowId}, lock: {mode: 'pessimistic_write'}});
+        const client = await repo.findOne({where: {...scope, clientRowId: input.clientRowId}, lock: {mode: 'pessimistic_write'}});
         if (!client) throw new ForbiddenException('Customer not owned');
         for (const k of Object.keys(fields))
           if ((client[k] ?? '') !== expected[k]) throw new ConflictException('Customer changed; reread and request approval again');
-        if (fields.name && fields.name !== client.name && await repo.findOne({where: {userId: user.firebaseId, name: fields.name}}))
+        if (fields.name && fields.name !== client.name && await repo.findOne({where: {...scope, name: fields.name}}))
           throw new ConflictException('Customer name already exists');
         await this.authorize(user, true);
         Object.assign(client, fields);
@@ -203,7 +207,7 @@ export class AgentDocumentsService {
       ? await this.data
           .getRepository(Clients)
           .findOne({
-            where: { userId: user.firebaseId, clientRowId: input.clientRowId },
+            where: { userId: user.firebaseId, businessNumber: business.businessNumber, clientRowId: input.clientRowId },
           })
       : null;
     if (input.clientRowId && !client)

@@ -1,5 +1,7 @@
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
-import { Component, ElementRef, OnInit, signal, inject, ViewChild } from '@angular/core';
+import { Component, computed, effect, ElementRef, OnInit, signal, inject, ViewChild } from '@angular/core';
+import { FormControl, FormGroup } from '@angular/forms';
+import { GenericService } from 'src/app/services/generic.service';
 import { EMPTY, of } from 'rxjs';
 import { catchError, finalize, map } from 'rxjs/operators';
 import { DocCreateService } from 'src/app/pages/doc-create/doc-create.service';
@@ -29,6 +31,19 @@ export class ClientsPage implements OnInit {
   private confirmationService = inject(ConfirmationService);
   private messageService = inject(MessageService);
   private dialogService = inject(DialogService);
+  private readonly genericService = inject(GenericService);
+  readonly businessOptions = computed(() => this.genericService.businessSelectItems().filter(option => !!option.value));
+  readonly businessForm = new FormGroup({ businessNumber: new FormControl('', { nonNullable: true }) });
+
+  constructor() {
+    effect(() => {
+      const options = this.businessOptions();
+      const control = this.businessForm.controls.businessNumber;
+      if (options.some(option => option.value === control.value)) return;
+      control.setValue(options.length === 1 ? String(options[0].value) : '');
+      this.fetchClients();
+    });
+  }
 
   // ===========================
   // Global state
@@ -72,19 +87,22 @@ export class ClientsPage implements OnInit {
   // ===========================
   async ngOnInit() {
     this.setFileActions();
-    this.fetchClients();
   }
 
   // ===========================
   // Fetch clients from server
   // ===========================
-  fetchClients(_legacyBusinessNumber?: string): void {
-
-
-    this.isLoadingDataTable.set(true);
+  fetchClients(): void {
+    const businessNumber = this.businessForm.controls.businessNumber.value;
+    this.rawClientsByRowId.clear();
+    this.isLoadingDataTable.set(!!businessNumber);
+    if (!businessNumber) {
+      this.myClients = of([]);
+      return;
+    }
 
     this.myClients = this.docCreateService
-      .getClients()
+      .getClients(businessNumber)
       .pipe(
         map((clients: any[]) => {
           console.log("👥 Clients fetched:", clients);
@@ -104,7 +122,9 @@ export class ClientsPage implements OnInit {
           // Return empty array as Observable to show empty state
           return of([]);
         }),
-        finalize(() => this.isLoadingDataTable.set(false))
+        finalize(() => {
+          if (businessNumber === this.businessForm.controls.businessNumber.value) this.isLoadingDataTable.set(false);
+        })
       );
   }
 
@@ -137,6 +157,8 @@ export class ClientsPage implements OnInit {
    * recipient dropdown). All form/validation/save/error handling lives there.
    */
   onAddClient(): void {
+    const businessNumber = this.businessForm.controls.businessNumber.value;
+    if (!businessNumber) return;
     const ref = this.dialogService.open(AddClientComponent, {
       header: 'יצירת לקוח חדש',
       width: '90%',
@@ -146,6 +168,7 @@ export class ClientsPage implements OnInit {
       dismissableMask: true,
       modal: true,
       data: {
+        businessNumber,
         clients: []
       }
     });
@@ -177,6 +200,7 @@ export class ClientsPage implements OnInit {
       modal: true,
       data: {
         client,
+        businessNumber: this.businessForm.controls.businessNumber.value,
         clients: [],
         editMode: true
       }
@@ -187,6 +211,7 @@ export class ClientsPage implements OnInit {
   }
 
   onDeleteClient(client: IRowDataTable): void {
+    const businessNumber = this.businessForm.controls.businessNumber.value;
     const clientRowId = (client as any).clientRowId;
     if (!clientRowId) {
       console.error('Client ID not found');
@@ -200,7 +225,7 @@ export class ClientsPage implements OnInit {
       acceptLabel: 'כן, מחק',
       rejectLabel: 'ביטול',
       accept: () => {
-        this.docCreateService.deleteClient(clientRowId)
+        this.docCreateService.deleteClient(clientRowId, businessNumber)
           .pipe(
             catchError(err => {
               console.error('Error deleting client:', err);

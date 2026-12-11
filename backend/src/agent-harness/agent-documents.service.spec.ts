@@ -99,7 +99,7 @@ function setup() {
     data,
     billing,
     drafts,
-    new ClientsService(clientRepo),
+    new ClientsService(clientRepo, { findOneBy: async ({ businessNumber }) => ({ businessNumber }) } as any),
   );
   return {
     service,
@@ -222,7 +222,7 @@ describe('agent document and customer actions', () => {
     });
     expect(s.rows()).toHaveLength(0);
   });
-  it('creates a customer without any business and safely replays its operation', async () => {
+  it('creates a customer in the resolved business and safely replays its operation', async () => {
     const s = setup();
     const req = {
       name: 'New',
@@ -233,7 +233,7 @@ describe('agent document and customer actions', () => {
     expect(created).toMatchObject({ status: 'created', clientRowId: 1 });
     expect(await s.service.createClient(user, req)).toEqual(created);
     expect(s.clients()).toHaveLength(1);
-    expect(s.domain.resolveBusiness).not.toHaveBeenCalled();
+    expect(s.clients()[0]).toMatchObject({ businessNumber: 'b' });
     await expect(
       s.service.createClient(user, { ...req, operationId: 'duplicate' }),
     ).rejects.toMatchObject({ status: 409 });
@@ -265,7 +265,7 @@ describe('customer updates', () => {
     expect(saved).toMatchObject({status:'updated',clientRowId:1,name:'Customer',phone:'0521234567',email:'new@example.com'});
     expect(await s.service.updateClient(user,patch())).toEqual(saved);
     expect(s.clientRepo.save).toHaveBeenCalledTimes(1);
-    expect(s.domain.resolveBusiness).not.toHaveBeenCalled();
+    expect(s.domain.resolveBusiness).toHaveBeenCalled();
     await expect(s.service.updateClient(user,{...patch(),changes:{email:'other@example.com'}})).rejects.toMatchObject({status:409});
   });
   it('rejects stale contact values, foreign ownership and duplicate names',async()=>{

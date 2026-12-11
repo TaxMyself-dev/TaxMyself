@@ -4,8 +4,15 @@
 
     <!-- TABLE ACTIONS -->
     <div class="table-actions">
+        @if (businessOptions().length > 1) {
+            <app-input-select [parentForm]="businessForm" controlName="businessNumber"
+                labelText="עסק" placeholder="בחר עסק" [items]="businessOptions()"
+                (onChangeInputSelect)="fetchClients()">
+            </app-input-select>
+        }
         <app-p-button #addClientBtn [buttonText]="'הוסף לקוח'" [buttonColor]="buttonColor.BLACK"
-            [buttonSize]="buttonSize.AUTO" (onButtonClicked)="onAddClient()">
+            [buttonSize]="buttonSize.AUTO" [disabled]="!businessForm.controls.businessNumber.value"
+            (onButtonClicked)="onAddClient()">
         </app-p-button>
     </div>
 
