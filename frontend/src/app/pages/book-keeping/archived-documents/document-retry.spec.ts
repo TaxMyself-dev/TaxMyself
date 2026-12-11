@@ -44,6 +44,14 @@ describe("archive single and selected retry controls", () => {
     page = TestBed.runInInjectionContext(() => new ArchivedDocumentsPage());
     page.selectedBusinessNumber.set("business");
   });
+  it('preserves the upload date for review when the displayed document date is missing', () => {
+    page.rawItems.set([{id: 17, itemType: 'DOCUMENT', name: 'unprocessed.pdf', status: 'PENDING', source: 'EMAIL', documentDate: null, uploadDate: '2025-12-01T12:00:00Z', canResolve: true}] as any);
+    const row = page.filteredItems()[0];
+    expect(row.documentDate).toBe('-');
+    expect(row.reviewDate).toBe('2025-12-01T12:00:00Z');
+    page.onApproveClicked(row as any);
+    expect((page.approvalDialogItem() as any).reviewDate).toBe('2025-12-01T12:00:00Z');
+  });
   it("single-row action sends the file identity and blocks duplicate clicks", () => {
     (page as any).setFileActions();
     const action = page

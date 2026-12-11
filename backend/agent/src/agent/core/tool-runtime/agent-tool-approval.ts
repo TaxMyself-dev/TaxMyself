@@ -96,7 +96,9 @@ export const agentChatToolApproval = (
 
   if (
     origin === "follow-up" &&
-    (agentToolChangesData(toolName) || toolName === "classifyTransaction")
+    (agentToolChangesData(toolName) ||
+      toolName === "classifyTransaction" ||
+      toolName === "updateClient")
   ) {
     return {
       type: "denied",

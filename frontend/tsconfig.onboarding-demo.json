@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {"outDir":"./.test-tmp/onboarding-demo"},
+  "files": ["src/app/pages/onboarding-demo-provider/onboarding-demo-provider.component.ts", "src/app/pages/onboarding-demo-provider/onboarding-demo-connector.service.ts"],
+  "include": ["src/**/*.d.ts"]
+}

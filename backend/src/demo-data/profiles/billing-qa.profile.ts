@@ -6,6 +6,7 @@ import {
   Gender,
 } from 'src/enum';
 import { DemoProfile } from '../demo-profile.types';
+import { BILLING_QA_EMAIL } from 'src/billing/domain/cardcom-qa-sandbox';
 
 const BILLING_QA_ID = '288888886';
 
@@ -14,7 +15,7 @@ export const BILLING_QA_PROFILE: DemoProfile = {
   label: 'בדיקות חיובים ומנויים',
   description:
     'משתמש דמו ייעודי לבדיקת חסימת תשלום, חוב בפיגור וסיבת סירוב. כל המצבים סינתטיים ואינם פונים לקארדקום בזמן יצירתם.',
-  email: 'demo+billing-qa@taxmyself.local',
+  email: BILLING_QA_EMAIL,
   password: 'test1234',
   billingQaScenario: true,
   hasOpenBanking: false,

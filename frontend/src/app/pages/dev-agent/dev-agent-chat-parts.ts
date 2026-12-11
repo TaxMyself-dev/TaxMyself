@@ -188,3 +188,13 @@ export function devAgentApprovalView(part: MessagePart, messageId: string, messa
   const last = messages.at(-1);
   return {id:tool.approval.id,active:tool.state === 'approval-requested' && last?.role === 'assistant' && last.id === messageId};
 }
+
+/** Only a confirmed server save can render a draft handoff action. */
+export const devAgentDocumentDraft = (part: DevAgentPart): {draftId:number;businessNumber:string;recipientName:string} | null => {
+  const tool=part as unknown as {type:string;state?:string;output?:any};
+  const output=tool.output;
+  return tool.type === 'tool-saveDocumentDraft' && tool.state === 'output-available'
+    && output?.status === 'saved' && output?.issued === false
+    && Number.isSafeInteger(output.draftId) && output.draftId>0 && typeof output.businessNumber === 'string'
+    ? output : null;
+};

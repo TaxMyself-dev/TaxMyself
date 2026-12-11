@@ -50,7 +50,9 @@ describe('agent classification transaction boundary', () => {
           Expense,
         ]);
         expect(
-          f.calls.filter(c => c.entity !== Expense).every((c) => c.options.lock.mode === 'pessimistic_write'),
+          f.calls
+            .filter((c) => c.entity !== Expense)
+            .every((c) => c.options.lock.mode === 'pessimistic_write'),
         ).toBe(true);
         return { result: 'done', dto };
       },
@@ -98,19 +100,33 @@ describe('agent classification transaction boundary', () => {
     const f = setup();
     Object.assign(f.cache, { confirmed: true });
     const preflight = jest.fn();
-    await expect(f.service.classifyPendingForAgent('owner', 'tx', preflight)).rejects.toThrow('agent cannot edit');
+    await expect(
+      f.service.classifyPendingForAgent('owner', 'tx', preflight),
+    ).rejects.toThrow('agent cannot edit');
     expect(preflight).not.toHaveBeenCalled();
   });
-  it.each([true, false])('blocks an approved expense for agent mode single=%s', async single => {
-    const f = setup();
-    (f.service as any).dataSource.transaction = async (work: any) => work({
-      getRepository: (entity: any) => ({ findOne: async () => entity === FullTransactionCache ? f.cache
-        : entity === Expense ? { approvalStatus: 'APPROVED' } : null }),
-    });
-    const preflight = jest.fn();
-    await expect(f.service.classifyPendingForAgent('owner', 'tx', preflight, single)).rejects.toThrow('agent cannot edit');
-    expect(preflight).not.toHaveBeenCalled();
-  });
+  it.each([true, false])(
+    'blocks an approved expense for agent mode single=%s',
+    async (single) => {
+      const f = setup();
+      (f.service as any).dataSource.transaction = async (work: any) =>
+        work({
+          getRepository: (entity: any) => ({
+            findOne: async () =>
+              entity === FullTransactionCache
+                ? f.cache
+                : entity === Expense
+                ? { approvalStatus: 'APPROVED' }
+                : null,
+          }),
+        });
+      const preflight = jest.fn();
+      await expect(
+        f.service.classifyPendingForAgent('owner', 'tx', preflight, single),
+      ).rejects.toThrow('agent cannot edit');
+      expect(preflight).not.toHaveBeenCalled();
+    },
+  );
   it('a rule guard failure propagates out of the shared transaction', async () => {
     const f = setup();
     jest
@@ -164,24 +180,90 @@ describe('agent classification transaction boundary', () => {
       })),
     ).rejects.toThrow('report locked');
   });
+  it('persists a standing-consent one-time decision as SYSTEM without generating any merchant rule', async () => {
+    const f = setup(),
+      single = jest
+        .spyOn(TransactionProcessingService.prototype, 'classifyManually')
+        .mockResolvedValue(),
+      rule = jest
+        .spyOn(TransactionProcessingService.prototype, 'classifyWithRule')
+        .mockResolvedValue({ status: 'applied' } as any);
+    const dto: any = {
+      externalTransactionId: 'tx',
+      subCategoryId: 40,
+      category: 'עסק',
+      subCategory: 'תוכנות',
+    };
+    await f.service.classifyPendingForAgent(
+      'owner',
+      'tx',
+      async () => ({ dto, result: { classified: true } }),
+      true,
+      { oneTime: true },
+    );
+    expect(single).toHaveBeenCalledWith('owner', dto, true, 'SYSTEM');
+    expect(rule).not.toHaveBeenCalled();
+  });
 });
 
 describe('agent rule scope and identity', () => {
   it('restricts backfill to the approved business and excludes confirmed/locked cache rows', async () => {
-    const service:any = Object.create(TransactionProcessingService.prototype);
-    const qb:any = {where:jest.fn().mockReturnThis(),andWhere:jest.fn().mockReturnThis(),getMany:jest.fn().mockResolvedValue([])};
-    Object.assign(service,{cacheRepo:{createQueryBuilder:()=>qb},getEffectiveBackfillStartDate:()=>new Date('2025-11-10')});
-    await service.applyRuleToExistingTransactions('owner',{billId:2,merchantName:'merchant'},{id:5},{externalTransactionId:'tx'},true,'biz');
-    expect(qb.where).toHaveBeenCalledWith('c.userId = :userId',{userId:'owner'});
-    expect(qb.andWhere).toHaveBeenCalledWith('c.businessNumber = :agentBusinessNumber',{agentBusinessNumber:'biz'});
-    expect(qb.andWhere).toHaveBeenCalledWith('c.confirmed = :agentConfirmed AND c.isLocked = :agentLocked',{agentConfirmed:false,agentLocked:false});
+    const service: any = Object.create(TransactionProcessingService.prototype);
+    const qb: any = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    Object.assign(service, {
+      cacheRepo: { createQueryBuilder: () => qb },
+      getEffectiveBackfillStartDate: () => new Date('2025-11-10'),
+    });
+    await service.applyRuleToExistingTransactions(
+      'owner',
+      { billId: 2, merchantName: 'merchant' },
+      { id: 5 },
+      { externalTransactionId: 'tx' },
+      true,
+      'biz',
+    );
+    expect(qb.where).toHaveBeenCalledWith('c.userId = :userId', {
+      userId: 'owner',
+    });
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      'c.businessNumber = :agentBusinessNumber',
+      { agentBusinessNumber: 'biz' },
+    );
+    expect(qb.andWhere).toHaveBeenCalledWith(
+      'c.confirmed = :agentConfirmed AND c.isLocked = :agentLocked',
+      { agentConfirmed: false, agentLocked: false },
+    );
   });
   it('does not select a constrained rule when creating the default unconstrained rule', async () => {
-    const service:any = Object.create(TransactionProcessingService.prototype);
-    const lookup=jest.fn().mockRejectedValue(new Error('stop before writes'));
-    Object.assign(service,{expensesService:{effectiveTransactionClassification:jest.fn().mockResolvedValue({})},cacheRepo:{findOne:jest.fn().mockResolvedValue({billId:2,merchantName:'merchant'})},slimRepo:{findOne:jest.fn().mockResolvedValue(null)},rulesRepo:{findOne:lookup}});
-    await expect(service.classifyWithRule('owner',{externalTransactionId:'tx'})).rejects.toThrow('stop before writes');
-    const where=lookup.mock.calls[0][0].where;
-    for(const field of ['startDate','endDate','minAbsSum','maxAbsSum','commentPattern']) expect(where[field]._type).toBe('isNull');
+    const service: any = Object.create(TransactionProcessingService.prototype);
+    const lookup = jest.fn().mockRejectedValue(new Error('stop before writes'));
+    Object.assign(service, {
+      expensesService: {
+        effectiveTransactionClassification: jest.fn().mockResolvedValue({}),
+      },
+      cacheRepo: {
+        findOne: jest
+          .fn()
+          .mockResolvedValue({ billId: 2, merchantName: 'merchant' }),
+      },
+      slimRepo: { findOne: jest.fn().mockResolvedValue(null) },
+      rulesRepo: { findOne: lookup },
+    });
+    await expect(
+      service.classifyWithRule('owner', { externalTransactionId: 'tx' }),
+    ).rejects.toThrow('stop before writes');
+    const where = lookup.mock.calls[0][0].where;
+    for (const field of [
+      'startDate',
+      'endDate',
+      'minAbsSum',
+      'maxAbsSum',
+      'commentPattern',
+    ])
+      expect(where[field]._type).toBe('isNull');
   });
 });

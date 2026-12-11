@@ -37,3 +37,7 @@ _prod_dump/
 
 # Isolated automatic-classification diagnostics and test compiler cache.
 /backend/.test-tmp/
+
+# Private onboarding-demo identities and verification artifacts
+/.local/onboarding-demo/
+/frontend/.test-tmp/

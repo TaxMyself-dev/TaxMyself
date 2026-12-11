@@ -1,4 +1,10 @@
-import { mysqlQuotaStore } from './quota-mysql';
+import { createPool } from 'mysql2/promise';
+jest.mock('mysql2/promise', () => ({ createPool: jest.fn() }));
+import {
+  mysqlQuotaStore,
+  runtimeQuotaStore,
+  closeQuotaPool,
+} from './quota-mysql';
 describe('durable quota SQL protocol', () => {
   function fake(fail = false) {
     const query = jest.fn(async (sql: any) => {
@@ -35,7 +41,9 @@ describe('durable quota SQL protocol', () => {
     );
     expect(result).toBe(1234);
     expect(connection.query.mock.calls.map((c) => c[0].sql)).toEqual([
-      expect.stringContaining('INSERT IGNORE'),
+      expect.stringContaining(
+        'ON DUPLICATE KEY UPDATE capacity_key=capacity_key',
+      ),
       expect.stringContaining('FOR UPDATE'),
       expect.stringContaining('NOW(3)'),
       expect.stringContaining('UPDATE document_ai_capacity'),
@@ -66,4 +74,38 @@ describe('durable quota SQL protocol', () => {
     expect(connection.commit).not.toHaveBeenCalled();
     expect(connection.release).toHaveBeenCalledTimes(1);
   });
+});
+
+it('creates a lazy bounded pool that keeps one warm connection and closes explicitly', async () => {
+  const keys = ['DB_HOST', 'DB_PORT', 'DB_USERNAME', 'DB_DATABASE'],
+    old = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  const pool = { getConnection: jest.fn(), end: jest.fn(async () => {}) };
+  Object.assign(process.env, {
+    DB_HOST: 'test',
+    DB_PORT: '3306',
+    DB_USERNAME: 'test',
+    DB_DATABASE: 'test',
+  });
+  (createPool as jest.Mock).mockReturnValue(pool);
+  try {
+    runtimeQuotaStore();
+    runtimeQuotaStore();
+    expect(createPool).toHaveBeenCalledTimes(1);
+    expect(createPool).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionLimit: 2,
+        maxIdle: 1,
+        idleTimeout: 30000,
+        database: 'test',
+      }),
+    );
+    expect(pool.getConnection).not.toHaveBeenCalled();
+    await closeQuotaPool();
+    expect(pool.end).toHaveBeenCalledTimes(1);
+  } finally {
+    for (const k of keys) {
+      if (old[k] === undefined) delete process.env[k];
+      else process.env[k] = old[k];
+    }
+  }
 });

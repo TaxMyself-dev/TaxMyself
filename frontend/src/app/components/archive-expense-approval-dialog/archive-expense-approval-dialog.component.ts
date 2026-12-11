@@ -280,7 +280,14 @@ export class ArchiveExpenseApprovalDialogComponent implements OnChanges {
     const businessNumber = this.businessNumber.trim();
     if (!documentId || !businessNumber) return;
     const sequence = ++this.loadSequence;
-    const year = this.documentDate ? Number(this.documentDate.slice(0, 4)) : new Date().getFullYear();
+    // Archive dates are ISO dates/timestamps; never send NaN for missing or
+    // malformed metadata (including legacy table placeholders).
+    const date = this.documentDate?.trim() ?? '';
+    const match = /^(\d{4})-\d{2}-\d{2}(?:T.*)?$/.exec(date)
+      ?? /^\d{2}[/-]\d{2}[/-](\d{4})$/.exec(date);
+    const parsedYear = match ? Number(match[1]) : NaN;
+    const year = Number.isInteger(parsedYear) && parsedYear >= 1000 && parsedYear <= 9999
+      ? parsedYear : new Date().getFullYear();
     this.isBusy.set(true);
     this.acknowledgeDuplicate = false;
     this.draft.set(null);

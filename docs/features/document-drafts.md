@@ -45,12 +45,12 @@ The legacy save/load/delete-draft routes remain isolated for SHAAM OAuth recover
 They target legacy Documents rows and cannot delete new document_draft rows.
 Existing saved OAuth drafts are not migrated or discarded by the schema script.
 
-## Future agent adapter
+## Agent adapter
 
 `DocumentDraftsService` is exported from DocumentsModule as the shared domain API.
-A future authenticated adapter may call create with verified effective owner,
+The authenticated AgentDocumentsService adapter calls create with verified effective owner,
 verified actor, and trusted source AGENT; source and actor are not accepted from
-the HTTP body. No agent runtime/tool changes are part of this feature. Creating
+the HTTP body. The chat integration is documented in agent-document-drafts.md. Creating
 a draft never authorizes issuance. Issuance remains a separate user action.
 
 ## Deployment
@@ -82,8 +82,7 @@ selection, refresh, opening and deletion. Opening a draft warns before replacing
 current work; a stale update keeps work and offers a separate new draft.
 
 Server canonical content wins over editorState when opening drafts, allowing a
-future trusted agent adapter to create payload-only drafts. No agent changes are
-included. Current v1 line payloads use the existing editor line format
+future trusted agent adapter to create payload-only drafts. The chat integration is documented in agent-document-drafts.md. Current v1 line payloads use the existing editor line format
 (description, unitQuantity, sum, discount, vatOpts, vatRate and calculated line
 fields); payment payloads accept the existing editor payment format. Such future
 adapters should use the shared document calculation boundary before marking rows

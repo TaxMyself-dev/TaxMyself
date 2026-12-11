@@ -13,3 +13,10 @@ Landing/hub page listing the available report types (VAT, P&L, advance income ta
 - Frontend pages: vat-report-journal, pnl-report-journal, advance-income-tax-report, uniform-file, depreciation-report, ledger-report (all reached via card navigation; not imported, only routed to).
 - Frontend shared: card-navigate component; `AccessHandlerService` / `AppRoute` from shared access-control.
 - Note: this is a thin navigation hub, not a report itself — little logic beyond routing + access gating.
+
+## Side-panel layout
+
+The page wrapper uses its parent's available width (100%), not viewport width
+(100vw), so opening or resizing the AI side panel reflows the page inside the
+routed content area. This is a presentation invariant; accounting, data and
+authorization behavior are unchanged.

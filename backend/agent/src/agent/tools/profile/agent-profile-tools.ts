@@ -22,6 +22,7 @@ const fact = Schema.Struct({
       "employees",
       "partners",
       "international",
+      "materials",
       // Historical stored tool calls; normalized to field=null.
       "current_need",
     ])

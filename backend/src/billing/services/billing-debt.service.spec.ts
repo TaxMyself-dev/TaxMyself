@@ -1,3 +1,4 @@
+import { BillingEvent } from '../entities/billing-event.entity';
 import { BillingDebtService } from './billing-debt.service';
 import { BillingObligation } from '../entities/billing-obligation.entity';
 import { Subscription } from '../entities/subscription.entity';
@@ -17,8 +18,7 @@ describe('debt accrual without app usage', () => {
       currency: 'ILS', activeAttemptId: null, satisfiedAttemptId: null }];
     const manager = {
       findOne: jest.fn(async (entity: any) => entity === Subscription ? sub
-        : entity === BillingAttempt ? { id: 21, cardcomLowProfileId: 'lp-21',
-          hostedPaymentUrl: 'https://secure.cardcom.solutions/pay' } : null),
+        : entity === BillingAttempt ? { id: 21, cardcomLowProfileId: 'lp-21' } : null),
       find: jest.fn(async () => [...debts]),
       create: jest.fn((_entity: any, value: any) => value),
       save: jest.fn(async (entity: any, value: any) => {
@@ -39,6 +39,17 @@ describe('debt accrual without app usage', () => {
     await service.accrue(7, new Date('2026-11-20'));
     expect(debts).toHaveLength(3);
   });
+  it('does not repeat a one-time deferred adjustment in subsequently accrued periods', async () => {
+    const { service, manager, debts } = make();
+    debts[0].amountAgorot = 14750; debts[0].amountBeforeVatAgorot = 12500; debts[0].vatAmountAgorot = 2250;
+    const original = manager.findOne.getMockImplementation()!;
+    manager.findOne.mockImplementation(async entity => entity === BillingEvent ? { metadata: {
+      policy: 'ADMIN_DEFERRED_PRORATION_V1', quote: { base: { amountIncludingVatAgorot: 11800,
+        amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800 } },
+    } } as any : original(entity));
+    expect((await service.accrue(7, new Date('2026-11-20'))).map(d => d.amountAgorot)).toEqual([14750, 11800, 11800]);
+  });
+
   it('stops at cancellation while keeping previously accrued debts', async () => {
     const { service, sub, debts } = make();
     sub.status = SubscriptionStatus.CANCELED;
@@ -97,7 +108,7 @@ describe('debt accrual without app usage', () => {
     debts[0].activeAttemptId = 21;
     await expect(service.preview({ actorFirebaseId: 'owner', subjectFirebaseId: 'owner' }, 7))
       .rejects.toMatchObject({ response: expect.objectContaining({
-        code: 'BILLING_PAYMENT_PENDING', canResume: true,
+        code: 'BILLING_PAYMENT_PENDING',
       }) });
   });
 });

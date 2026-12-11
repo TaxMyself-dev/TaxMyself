@@ -45,6 +45,18 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 .business-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
 .business-card { border:1px solid var(--new-stroke); border-radius:8px; padding:20px; background:linear-gradient(180deg,rgba(158,184,249,.1),rgba(255,255,255,0)); min-width:0; }
 .business-card.editing,.business-card:focus-within { border-color:#d9d6d6; box-shadow:0 4px 14px #00000015; }
+@media(min-width:1100.01px) {
+  .business-card {
+    display:grid;
+    grid-row:span 4;
+    grid-template-rows:subgrid;
+    row-gap:0;
+  }
+  .business-header { grid-row:1; }
+  .business-profile { grid-row:2; }
+  .business-bank-details { grid-row:3; }
+  .business-card > app-business-document-numbering { grid-row:4; }
+}
 .business-header { display:flex; gap:20px; align-items:center; position:relative; padding-bottom:24px; border-bottom:1px solid var(--new-stroke); margin-bottom:20px; min-height:102px; }
 .business-header h3 { font-size:20px; font-weight:700; margin:0 0 6px; overflow-wrap:anywhere; }
 .business-header p { font-size:14px; color:var(--new-muted); margin:0; }
@@ -87,9 +99,3 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
 
 // Keep the lazy agent anchor reachable before its first activation.
 .agent-panel { margin-top:32px; min-height:300px; }
-
-.business-payment-details { margin-top:24px; padding-top:20px; border-top:1px solid var(--new-stroke); }
-.business-payment-details h4 { margin:0 0 8px; font-size:18px; }
-.business-payment-details p { font-size:14px; line-height:1.6; color:var(--new-muted); }
-.business-payment-details [role=alert] { color:#a12626; }
-@media(max-width:700px) { .business-payment-details .business-fields { grid-template-columns:1fr; } }

@@ -1,0 +1,60 @@
+{
+  "id": "a36a3db9-9e99-435c-9664-8db0f0ccf724",
+  "channel_id": "6402498a-34e2-4edf-a147-42713760915f",
+  "name": "תמיכת Keepintax — סימון פנייה כסגורה",
+  "enabled": false,
+  "trigger_type": "manual",
+  "trigger_config": {},
+  "steps": [
+    {
+      "x": 0,
+      "y": 0,
+      "key": "start",
+      "kind": "trigger"
+    },
+    {
+      "x": 0,
+      "y": 0,
+      "key": "close",
+      "kind": "actions",
+      "note": "פעולה ידנית בליצ׳י. אין כאן חיבור אוטומטי לכפתור סגירת השיחה הרגיל, שלא אומת.",
+      "actions": [
+        {
+          "key": "action_1",
+          "kind": "set_field",
+          "field_key": "support_status",
+          "field_value": "סגור"
+        },
+        {
+          "key": "action_2",
+          "tag": "תמיכה: ממתין לנציג",
+          "kind": "remove_tag"
+        },
+        {
+          "key": "action_3",
+          "tag": "תמיכה: באיסוף פרטים",
+          "kind": "remove_tag"
+        }
+      ]
+    },
+    {
+      "x": 380,
+      "y": 0,
+      "key": "end",
+      "kind": "stop"
+    }
+  ],
+  "edges": [
+    {
+      "to": "close",
+      "from": "start",
+      "port": "next"
+    },
+    {
+      "to": "end",
+      "from": "close",
+      "port": "next"
+    }
+  ],
+  "content_hash": "949f6d3efb7afc7cbe60e6a58cc8f54b3e2bdd17f603aebd0792a892c12e2616"
+}

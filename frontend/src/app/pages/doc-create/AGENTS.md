@@ -39,6 +39,11 @@ dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
   connection is confirmed it switches to allocation issuance and remains open
   while the pending document is saved and the SHAAM request completes.
 - Select document type and issuing business; auto-fill/select recipient client (create/update/delete clients).
+- Above document details, show the type and next number from the selected
+  business/type counter without thousands separators. The initial-number dialog
+  can be reopened only when the server says the owner can edit that unused series. Save through the
+  business numbering endpoint. Conflict refreshes numbering and editability;
+  switching business/type cancels stale reads and saves in the editor state.
 - Build line items with VAT/discount calculation, running totals.
 - Configure payment details per method (bank transfer, credit card, check, cash, app). The desktop selector uses the current PrimeNG `Tabs` API; do not reintroduce deprecated `TabMenu`, whose PrimeNG 19 dynamic styles conflict with `Tabs`/legacy `TabView` based on load order.
   Saved desktop payments can be edited (pencil → "עדכן תשלום"/"ביטול") via `editingPaymentIndex`; mobile edits share `replacePayment`. `paymentLineNumber` is renumbered on delete.
@@ -128,7 +133,7 @@ allocation also clears the mutable workspace to prevent a second issuance.
 
 Durable drafts use /documents/drafts with id/version. Opening replaces work only
 after explicit confirmation. Conflict responses preserve the local work and expose
-Save as Separate Draft. The agent is unchanged; its future adapter can use the
+Save as Separate Draft. The agent adapter uses the
 shared backend contract in docs/features/document-drafts.md from repository root.
 
 Focused checks: npm test -- --watch=false --browsers=ChromeHeadless
@@ -173,3 +178,6 @@ Only Saved Drafts remains in the top-left header, conditional on hasSavedDrafts(
 Save remains visible without existing drafts; preserve its disabled predicates.
 Mobile (<=768px) retains its fixed 50px action row plus safe-area inset/menu.
 Use the application's shared app-p-button for desktop draft actions.
+
+## Chat draft entry
+Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup is owner-wide, independently of issuing business. See docs/features/agent-document-drafts.md.

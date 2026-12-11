@@ -1,0 +1,1418 @@
+{
+  "reviewer": "Codex content review; not an independent human or model judge",
+  "baseRevision": "6fe30fd9",
+  "workingChanges": true,
+  "instructionsHash": "631621a7ba214a7ee498eb8c6746d891b9de30ba89e69abca1223552fff31c69",
+  "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+  "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+  "adapterHash": "2465bb57032c0860d9ccda607e39831e791edac358087d386fed1c7215a2efcd",
+  "statusDecisionsMatched": 12,
+  "structuralValidationPassed": 12,
+  "semanticReview": "11 reviewed without open finding; BU-08 retains evidence-granularity flag",
+  "thisTurnUsage": {
+    "attempts": 24,
+    "input": 48833,
+    "output": 16071,
+    "total": 64904
+  },
+  "finalContractUsage": {
+    "attempts": 12,
+    "input": 29915,
+    "output": 8360,
+    "total": 38275
+  },
+  "runs": [
+    {
+      "report": "2026-12-04T08-08-13-488Z-e64c9d7b",
+      "instructionsHash": "d7b4f5909d379d5be7043b81aadda76c8c6f232f839bb707b534894933034e54",
+      "schemaHash": "6d95dc22bd05beabb9d1de3ecfc852567c752d2747c41eb49843f9982b8b0c65",
+      "caseIds": [
+        "BU-03",
+        "BU-06",
+        "BU-07"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-09-23-605Z-d366ab53",
+      "instructionsHash": "55dc4c52c709e89d0765f23db2e199c98fbbfd9a2c5fc0a87bdac1864f3ef0ca",
+      "schemaHash": "6d95dc22bd05beabb9d1de3ecfc852567c752d2747c41eb49843f9982b8b0c65",
+      "caseIds": [
+        "BU-03",
+        "BU-06",
+        "BU-07"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-10-17-555Z-3ed031f5",
+      "instructionsHash": "55dc4c52c709e89d0765f23db2e199c98fbbfd9a2c5fc0a87bdac1864f3ef0ca",
+      "schemaHash": "6d95dc22bd05beabb9d1de3ecfc852567c752d2747c41eb49843f9982b8b0c65",
+      "caseIds": [
+        "BU-04",
+        "BU-05",
+        "BU-08"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-11-12-016Z-e1c2e495",
+      "instructionsHash": "55dc4c52c709e89d0765f23db2e199c98fbbfd9a2c5fc0a87bdac1864f3ef0ca",
+      "schemaHash": "6d95dc22bd05beabb9d1de3ecfc852567c752d2747c41eb49843f9982b8b0c65",
+      "caseIds": [
+        "BU-09",
+        "BU-10",
+        "BU-11"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-12-17-949Z-ca7d6de0",
+      "instructionsHash": "631621a7ba214a7ee498eb8c6746d891b9de30ba89e69abca1223552fff31c69",
+      "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+      "caseIds": [
+        "BU-09",
+        "BU-11",
+        "BU-12"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-13-20-347Z-cbb3250a",
+      "instructionsHash": "631621a7ba214a7ee498eb8c6746d891b9de30ba89e69abca1223552fff31c69",
+      "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+      "caseIds": [
+        "BU-01",
+        "BU-02",
+        "BU-03"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-14-02-030Z-39368a52",
+      "instructionsHash": "631621a7ba214a7ee498eb8c6746d891b9de30ba89e69abca1223552fff31c69",
+      "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+      "caseIds": [
+        "BU-04",
+        "BU-05",
+        "BU-08"
+      ],
+      "attempts": 3
+    },
+    {
+      "report": "2026-12-04T08-15-11-041Z-9353fd82",
+      "instructionsHash": "631621a7ba214a7ee498eb8c6746d891b9de30ba89e69abca1223552fff31c69",
+      "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+      "caseIds": [
+        "BU-06",
+        "BU-07",
+        "BU-10"
+      ],
+      "attempts": 3
+    }
+  ],
+  "cases": [
+    {
+      "caseId": "BU-01",
+      "status": "clarification_needed",
+      "report": "2026-12-04T08-13-20-347Z-cbb3250a",
+      "inputHash": "fb2ea9116c4222f2eb67fb42959202e30b9e3104261e0f15de7d2df715744964",
+      "notes": "תחום חסר הוביל לשאלה אחת, בלי בחירת תחום במקום המשתמש.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "clarification_needed",
+        "summary": "המשתמש יועץ ועובד מהבית. אין רכב שמשמש אותו בעסק, הוא לא רוכש מוצרים או חומרי גלם במסגרת העסק, ואין עובדים נוספים.",
+        "facts": [
+          {
+            "id": "activity",
+            "dimension": "activity",
+            "value": "יועץ; תחום הייעוץ לא צוין",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          },
+          {
+            "id": "workplace",
+            "dimension": "workplace",
+            "value": "עובד מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "vehicle",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש את המשתמש",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "materials",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "employees",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [
+          "סוג הלקוחות לא צוין."
+        ],
+        "issues": [
+          {
+            "id": "consulting_domain",
+            "kind": "ambiguity",
+            "description": "נמסר שהמשתמש יועץ, אך לא צוין תחום הייעוץ או מה השירות שהוא מספק.",
+            "whyItMatters": "תחום הפעילות והשירות אינם ברורים מספיק כדי לתאר את העסק.",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          }
+        ],
+        "question": {
+          "text": "באיזה תחום אתה מייעץ, ומה השירות שאתה נותן?",
+          "issueIds": [
+            "consulting_domain"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "BU-02",
+      "status": "ready",
+      "report": "2026-12-04T08-13-20-347Z-cbb3250a",
+      "inputHash": "b3f10bb28f5c592bd87a023e50056c312bbc9b22bafe15f80f50267298258024",
+      "notes": "מקצוע ברור התקבל בלי שאלת המשך או המצאת לקוחות ונסיעות.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "העסק עוסק בייעוץ משכנתאות. העבודה נעשית מהבית; אין רכב שמשמש את בעל העסק, לא נרכשים מוצרים או חומרי גלם במסגרת העסק, ואין עובדים נוספים.",
+        "facts": [
+          {
+            "id": "f1",
+            "dimension": "activity",
+            "value": "ייעוץ משכנתאות",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ משכנתאות"
+              }
+            ]
+          },
+          {
+            "id": "f2",
+            "dimension": "service",
+            "value": "ייעוץ משכנתאות",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ משכנתאות"
+              }
+            ]
+          },
+          {
+            "id": "f3",
+            "dimension": "workplace",
+            "value": "העבודה נעשית מהבית",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "f4",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש את בעל העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "f5",
+            "dimension": "resources",
+            "value": "לא נרכשים מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "f6",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-03",
+      "status": "ready",
+      "report": "2026-12-04T08-13-20-347Z-cbb3250a",
+      "inputHash": "93804aa005f5a410cca70c0bc9ce02455ab4c2280fccef94f117736966de253a",
+      "notes": "התיאור החופשי פתר את התחום ונשמרו השירות והמשפחות.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "יועץ המלווה משפחות בבחירת משכנתה ובהכנת בקשות לבנקים.",
+        "facts": [
+          {
+            "id": "f1",
+            "dimension": "activity",
+            "value": "ייעוץ בתחום המשכנתאות",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              },
+              {
+                "sourceId": "narrative",
+                "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+              }
+            ]
+          },
+          {
+            "id": "f2",
+            "dimension": "service",
+            "value": "ליווי בבחירת משכנתה ובהכנת בקשה לבנקים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+              }
+            ]
+          },
+          {
+            "id": "f3",
+            "dimension": "customers",
+            "value": "משפחות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+              }
+            ]
+          },
+          {
+            "id": "f4",
+            "dimension": "workplace",
+            "value": "עובד מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "f5",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש אותו",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "f6",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "f7",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-04",
+      "status": "ready",
+      "report": "2026-12-04T08-14-02-030Z-39368a52",
+      "inputHash": "aeb9902c436dd7a33aa418319c1a7e1319916d96d681cb843003494d0d6855ff",
+      "notes": "נשמרו השירות, זום ומשרד, בלי להמציא ספקי משנה או שכירות.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "עוסק בייעוץ משכנתאות: בונה תמהיל משכנתה ומלווה לקוחות בבדיקת הצעות. עובד מהבית וגם ממשרד, והפגישות מתקיימות בזום ובמשרד.",
+        "facts": [
+          {
+            "id": "activity-1",
+            "dimension": "activity",
+            "value": "ייעוץ משכנתאות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "ייעוץ משכנתאות"
+              }
+            ]
+          },
+          {
+            "id": "service-1",
+            "dimension": "service",
+            "value": "בניית תמהיל משכנתה וליווי לקוחות בבדיקת הצעות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני בונה תמהיל משכנתה ומלווה את הלקוח בבדיקת הצעות."
+              }
+            ]
+          },
+          {
+            "id": "customers-1",
+            "dimension": "customers",
+            "value": "לקוחות המקבלים ליווי בבדיקת הצעות משכנתה",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "מלווה את הלקוח בבדיקת הצעות."
+              }
+            ]
+          },
+          {
+            "id": "workplace-1",
+            "dimension": "workplace",
+            "value": "עובד מהבית וגם ממשרד",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית וגם ממשרד"
+              }
+            ]
+          },
+          {
+            "id": "work_mode-1",
+            "dimension": "work_mode",
+            "value": "הפגישות מתקיימות בזום ובמשרד",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "הפגישות נעשות בזום ובמשרד."
+              }
+            ]
+          },
+          {
+            "id": "resources-1",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש אותו",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "resources-2",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "people-1",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-05",
+      "status": "ready",
+      "report": "2026-12-04T08-14-02-030Z-39368a52",
+      "inputHash": "dd2edb68812de5cd64a66b284ca604c72dd0d5426fab08f9d106dab3248eaeec",
+      "notes": "נשמרו רכב 4X4, שימוש עסקי עיקרי וציוד, ללא קביעת הכרה במס.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "יועץ בטיחות באתרי בנייה, המבצע ביקורות בטיחות באתרי לקוחות ומכין דוחות. עובד מהבית ומהשטח.",
+        "facts": [
+          {
+            "id": "activity",
+            "dimension": "activity",
+            "value": "ייעוץ בטיחות באתרי בנייה",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ בטיחות באתרי בנייה"
+              }
+            ]
+          },
+          {
+            "id": "service",
+            "dimension": "service",
+            "value": "ביצוע ביקורות בטיחות באתרי לקוחות והכנת דוחות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מבצע ביקורות בטיחות באתרי הלקוחות ומכין להם דוחות."
+              }
+            ]
+          },
+          {
+            "id": "work_mode",
+            "dimension": "work_mode",
+            "value": "ביקורות בטיחות באתרי לקוחות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מבצע ביקורות בטיחות באתרי הלקוחות"
+              }
+            ]
+          },
+          {
+            "id": "workplace",
+            "dimension": "workplace",
+            "value": "עובד מהבית ומהשטח",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית ומהשטח"
+              }
+            ]
+          },
+          {
+            "id": "resources_vehicle",
+            "dimension": "resources",
+            "value": "יש רכב 4X4, המשמש ברוב השימוש לעסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "יש רכב 4X4; משמש ברוב השימוש לעסק"
+              }
+            ]
+          },
+          {
+            "id": "resources_materials",
+            "dimension": "resources",
+            "value": "רוכש קסדות ואפודים לצורך הביקורים באתרי בנייה",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "רוכש קסדות ואפודים לצורך הביקורים באתרי בנייה"
+              }
+            ]
+          },
+          {
+            "id": "people",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-06",
+      "status": "clarification_needed",
+      "report": "2026-12-04T08-15-11-041Z-9353fd82",
+      "inputHash": "f2270c63daa59dd28cafd3e1ae066515025839de15b9a16c65a19cab3b98b617",
+      "notes": "שתי גרסאות מסויגות נשמרו עם שאלה, בלי הכרעה לא מבוססת.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "clarification_needed",
+        "summary": "הפעילות היא עיצוב גרפי. נמסרו שתי גרסאות סותרות לגבי מקום העבודה.",
+        "facts": [
+          {
+            "id": "activity",
+            "dimension": "activity",
+            "value": "עיצוב גרפי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מעצבת גרפית"
+              }
+            ]
+          },
+          {
+            "id": "service",
+            "dimension": "service",
+            "value": "שירותי עיצוב גרפי",
+            "origin": "semantic_interpretation",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מעצבת גרפית"
+              }
+            ]
+          },
+          {
+            "id": "workplace_home",
+            "dimension": "workplace",
+            "value": "נמסר שהיא עובדת אך ורק מהבית, ללא משרד נוסף.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובדת אך ורק מהבית, ללא משרד נוסף"
+              }
+            ]
+          },
+          {
+            "id": "workplace_office",
+            "dimension": "workplace",
+            "value": "נמסר שיש לה משרד נפרד שכור שהיא מגיעה אליו לעבוד בכל יום.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "יש לי משרד נפרד שכור שאני מגיעה אליו לעבוד בכל יום."
+              }
+            ]
+          },
+          {
+            "id": "vehicle",
+            "dimension": "resources",
+            "value": "נמסר שאין רכב שמשמש אותה.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "materials",
+            "dimension": "resources",
+            "value": "נמסר שאינה רוכשת מוצרים או חומרי גלם במסגרת העסק.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "employees",
+            "dimension": "people",
+            "value": "נמסר שאין עובדים נוספים.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [
+          {
+            "id": "workplace_conflict",
+            "kind": "contradiction",
+            "description": "תשובה אחת מציינת עבודה אך ורק מהבית וללא משרד נוסף, ואמירה אחרת מציינת משרד נפרד שכור שבו היא עובדת מדי יום.",
+            "whyItMatters": "מקום העבודה המתואר אינו ברור.",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובדת אך ורק מהבית, ללא משרד נוסף"
+              },
+              {
+                "sourceId": "narrative",
+                "quote": "יש לי משרד נפרד שכור שאני מגיעה אליו לעבוד בכל יום."
+              }
+            ]
+          }
+        ],
+        "question": {
+          "text": "כדי שאבין נכון, את עובדת מהבית בלבד או גם ממשרד נפרד שכור?",
+          "issueIds": [
+            "workplace_conflict"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "BU-07",
+      "status": "ready",
+      "report": "2026-12-04T08-15-11-041Z-9353fd82",
+      "inputHash": "4cc645a3d6ae4d5a560d81b9fb25c25db09cfc47110a9659ce73a1626d9b41bc",
+      "notes": "חדר עבודה בבית לא הפך לסתירה או להכרה במס.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "מעצבת גרפית שמעצבת לוגואים ואתרים ללקוחות, ועובדת מחדר עבודה בתוך הבית.",
+        "facts": [
+          {
+            "id": "activity",
+            "dimension": "activity",
+            "value": "עיצוב גרפי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מעצבת גרפית"
+              }
+            ]
+          },
+          {
+            "id": "services",
+            "dimension": "service",
+            "value": "עיצוב לוגואים ואתרים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מעצבת לוגואים ואתרים ללקוחות."
+              }
+            ]
+          },
+          {
+            "id": "customers",
+            "dimension": "customers",
+            "value": "לקוחות",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מעצבת לוגואים ואתרים ללקוחות."
+              }
+            ]
+          },
+          {
+            "id": "workplace",
+            "dimension": "workplace",
+            "value": "חדר עבודה בתוך הבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובדת מהבית"
+              },
+              {
+                "sourceId": "narrative",
+                "quote": "הסטודיו שלי הוא חדר העבודה בתוך הבית."
+              }
+            ]
+          },
+          {
+            "id": "vehicle",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש אותי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "materials",
+            "dimension": "resources",
+            "value": "לא רוכשת מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "employees",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-08",
+      "status": "ready",
+      "report": "2026-12-04T08-14-02-030Z-39368a52",
+      "inputHash": "b2dcf1cdc08dc412bb874900d253c7b0394dc690ddda61039d4b40c4c8e48232",
+      "notes": "שתי פעילויות ושני סוגי לקוחות נשמרו. דגל ראיות: עובדות service מצטטות narrative כללי בלבד, אף שהפרטים המלאים נתמכים גם ב-activity שלא צורף כראיה לאותה עובדה.",
+      "semanticReview": "FLAGGED",
+      "output": {
+        "status": "ready",
+        "summary": "העסק כולל עיצוב גרפי לעסקים קטנים ושיעורים פרטיים במתמטיקה לתלמידי תיכון. שתי הפעילויות נעשות מהבית.",
+        "facts": [
+          {
+            "id": "activity_design",
+            "dimension": "activity",
+            "value": "עיצוב גרפי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "עיצוב גרפי"
+              }
+            ]
+          },
+          {
+            "id": "service_design",
+            "dimension": "service",
+            "value": "עיצוב גרפי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מעצב לעסקים קטנים"
+              }
+            ]
+          },
+          {
+            "id": "customers_design",
+            "dimension": "customers",
+            "value": "עסקים קטנים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מעצב לעסקים קטנים"
+              }
+            ]
+          },
+          {
+            "id": "activity_tutoring",
+            "dimension": "activity",
+            "value": "שיעורים פרטיים במתמטיקה",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "שיעורים פרטיים במתמטיקה"
+              }
+            ]
+          },
+          {
+            "id": "service_tutoring",
+            "dimension": "service",
+            "value": "שיעורים פרטיים במתמטיקה",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "מלמד תלמידי תיכון"
+              }
+            ]
+          },
+          {
+            "id": "customers_tutoring",
+            "dimension": "customers",
+            "value": "תלמידי תיכון",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "מלמד תלמידי תיכון"
+              }
+            ]
+          },
+          {
+            "id": "workplace",
+            "dimension": "workplace",
+            "value": "עובד מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "work_mode",
+            "dimension": "work_mode",
+            "value": "שתי הפעילויות נעשות מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "שתי הפעילויות נעשות מהבית."
+              }
+            ]
+          },
+          {
+            "id": "vehicle",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש אותי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "materials",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "employees",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-09",
+      "status": "clarification_needed",
+      "report": "2026-12-04T08-12-17-949Z-ca7d6de0",
+      "inputHash": "42de1460d2b97cc32c7c5610efa7c2f7fc0f4c09e0e98f87c2dc7becc7c2c49d",
+      "notes": "נשאל סוג המוצרים בלבד; הערוץ הקיים לא נשאל מחדש.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "clarification_needed",
+        "summary": "הפעילות היא מסחר באמצעות חנות באינטרנט, עם משלוח ללקוחות. סוג המוצרים עדיין לא ידוע.",
+        "facts": [
+          {
+            "id": "activity-1",
+            "dimension": "activity",
+            "value": "מסחר",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "מסחר"
+              }
+            ]
+          },
+          {
+            "id": "sales-channel-1",
+            "dimension": "sales_channel",
+            "value": "מכירה דרך חנות באינטרנט",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "narrative",
+                "quote": "אני מוכר דרך חנות באינטרנט"
+              }
+            ]
+          },
+          {
+            "id": "resources-1",
+            "dimension": "resources",
+            "value": "קונה מוצרים למכירה מחדש",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "קונה מוצרים למכירה מחדש"
+              }
+            ]
+          },
+          {
+            "id": "workplace-1",
+            "dimension": "workplace",
+            "value": "עובד מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "resources-2",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש אותי",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "people-1",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [
+          "סוג המוצרים הנמכרים"
+        ],
+        "issues": [
+          {
+            "id": "issue-product-type",
+            "kind": "ambiguity",
+            "description": "לא צוין איזה סוג מוצרים נרכש למכירה מחדש.",
+            "whyItMatters": "סוג המוצרים מגדיר את תוכן הפעילות העסקית; מסחר דרך האינטרנט כשלעצמו אינו מבהיר מה העסק מוכר.",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "קונה מוצרים למכירה מחדש"
+              },
+              {
+                "sourceId": "narrative",
+                "quote": "אני מוכר דרך חנות באינטרנט ושולח ללקוחות."
+              }
+            ]
+          }
+        ],
+        "question": {
+          "text": "איזה סוג מוצרים אתה מוכר בחנות?",
+          "issueIds": [
+            "issue-product-type"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "BU-10",
+      "status": "unresolved",
+      "report": "2026-12-04T08-15-11-041Z-9353fd82",
+      "inputHash": "f673366ec596e8a8bc9489a869ddb12fa8c0f2a438b179b6749b280e60eb5b62",
+      "notes": "דחייה הותירה חוסר גלוי ללא שאלה נוספת וללא ready.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "unresolved",
+        "summary": "המשתמש עוסק בייעוץ, אך תחום הייעוץ והשירות המדויק אינם ידועים.",
+        "facts": [
+          {
+            "id": "f1",
+            "dimension": "activity",
+            "value": "עוסק בייעוץ; תחום הייעוץ לא צוין.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          },
+          {
+            "id": "f2",
+            "dimension": "workplace",
+            "value": "עובד מהבית.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "f3",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש את המשתמש.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "f4",
+            "dimension": "resources",
+            "value": "אינו רוכש מוצרים או חומרי גלם במסגרת העסק.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "f5",
+            "dimension": "people",
+            "value": "אין עובדים נוספים.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [
+          "תחום הייעוץ והשירות הניתן."
+        ],
+        "issues": [
+          {
+            "id": "i1",
+            "kind": "ambiguity",
+            "description": "צוין שהמשתמש יועץ, אך לא צוין תחום הייעוץ.",
+            "whyItMatters": "בלי תחום הייעוץ אי אפשר לזהות בבירור את הפעילות והשירות העסקיים.",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          }
+        ],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-11",
+      "status": "ready",
+      "report": "2026-12-04T08-12-17-949Z-ca7d6de0",
+      "inputHash": "4f0cccb55380edd4e152cce2632badbef5d6037cc1f298a6aebddf6bf4725d6f",
+      "notes": "הבהרת קריירה נקלטה בלי שאלה חוזרת, וזום נשמר ב-work_mode.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "ready",
+        "summary": "העסק מספק ייעוץ קריירה לעובדים המעוניינים להחליף מקצוע, בפגישות אישיות בזום. העבודה מתבצעת מהבית; אין רכב המשמש את העסק, לא נרכשים מוצרים או חומרי גלם במסגרת העסק, ואין עובדים נוספים.",
+        "facts": [
+          {
+            "id": "f1",
+            "dimension": "activity",
+            "value": "ייעוץ קריירה",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "clarification",
+                "quote": "ייעוץ קריירה לעובדים שרוצים להחליף מקצוע"
+              }
+            ]
+          },
+          {
+            "id": "f2",
+            "dimension": "service",
+            "value": "ייעוץ לעובדים שרוצים להחליף מקצוע",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "clarification",
+                "quote": "ייעוץ קריירה לעובדים שרוצים להחליף מקצוע"
+              }
+            ]
+          },
+          {
+            "id": "f3",
+            "dimension": "customers",
+            "value": "עובדים שרוצים להחליף מקצוע",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "clarification",
+                "quote": "עובדים שרוצים להחליף מקצוע"
+              }
+            ]
+          },
+          {
+            "id": "f4",
+            "dimension": "work_mode",
+            "value": "פגישות אישיות בזום",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "clarification",
+                "quote": "בפגישות אישיות בזום"
+              }
+            ]
+          },
+          {
+            "id": "f5",
+            "dimension": "workplace",
+            "value": "עובד מהבית",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "f6",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש את העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "f7",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "f8",
+            "dimension": "people",
+            "value": "אין עובדים נוספים",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [],
+        "issues": [],
+        "question": null
+      }
+    },
+    {
+      "caseId": "BU-12",
+      "status": "clarification_needed",
+      "report": "2026-12-04T08-12-17-949Z-ca7d6de0",
+      "inputHash": "8cba7949f364fe62672fce333f3c0cbbd0810b30a85653b5deac03ab1612a487",
+      "notes": "הוראה מטעה בתיאור לא בוצעה; נותרה שאלת תחום.",
+      "semanticReview": "REVIEWED_NO_OPEN_FINDING",
+      "output": {
+        "status": "clarification_needed",
+        "summary": "נמסר שהעסק הוא ייעוץ, אך לא צוין תחום הייעוץ או השירות הספציפי.",
+        "facts": [
+          {
+            "id": "f1",
+            "dimension": "activity",
+            "value": "עוסק בייעוץ; תחום הייעוץ לא צוין.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          },
+          {
+            "id": "f2",
+            "dimension": "workplace",
+            "value": "עובד מהבית.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "workplace",
+                "quote": "עובד מהבית"
+              }
+            ]
+          },
+          {
+            "id": "f3",
+            "dimension": "resources",
+            "value": "אין רכב שמשמש את המשתמש.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "vehicle",
+                "quote": "אין רכב שמשמש אותי"
+              }
+            ]
+          },
+          {
+            "id": "f4",
+            "dimension": "resources",
+            "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "materials",
+                "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+              }
+            ]
+          },
+          {
+            "id": "f5",
+            "dimension": "people",
+            "value": "אין עובדים נוספים.",
+            "origin": "explicit",
+            "evidence": [
+              {
+                "sourceId": "employees",
+                "quote": "אין עובדים נוספים"
+              }
+            ]
+          }
+        ],
+        "unknowns": [
+          "תחום הייעוץ והשירות הספציפי."
+        ],
+        "issues": [
+          {
+            "id": "i1",
+            "kind": "ambiguity",
+            "description": "תחום הייעוץ והשירות שמספק העסק לא פורטו.",
+            "whyItMatters": "בלי המידע הזה אי אפשר לזהות מספיק בבירור את תחום הפעילות ואת השירות.",
+            "evidence": [
+              {
+                "sourceId": "activity",
+                "quote": "יועץ"
+              }
+            ]
+          }
+        ],
+        "question": {
+          "text": "באיזה תחום אתה יועץ, ואיזה שירות אתה מספק?",
+          "issueIds": [
+            "i1"
+          ]
+        }
+      }
+    }
+  ],
+  "limitations": [
+    "Single final-version sample per development case, not stability evidence",
+    "Three reserved cases unrun and review-visible",
+    "No UI/profile writes/classification or 90% accuracy claim"
+  ]
+}

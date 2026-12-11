@@ -1,11 +1,11 @@
 import { SubscriptionPlan } from '../entities/subscription-plan.entity';
+import { BillingCatalog } from '../entities/subscription.entity';
 
-type CatalogPlan = Pick<SubscriptionPlan, 'id' | 'slug' | 'isPublic'>;
+type CatalogPlan = Pick<SubscriptionPlan, 'slug' | 'isPublic'>;
 
 /** Plan visibility is based on the assigned catalog, never banking connection state. */
-export function isPlanInCatalog(current: CatalogPlan | null, target: CatalogPlan): boolean {
-  if (!current || current.isPublic !== false) return target.isPublic !== false;
-  if (target.isPublic !== false) return false;
-  if (current.slug?.startsWith('referral-')) return target.slug?.startsWith('referral-') === true;
-  return target.id === current.id;
+export function isPlanInCatalog(catalog: BillingCatalog | undefined, target: CatalogPlan): boolean {
+  return catalog === 'REFERRAL'
+    ? target.isPublic === false && target.slug.startsWith('referral-')
+    : target.isPublic !== false;
 }

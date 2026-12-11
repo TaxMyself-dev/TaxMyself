@@ -1,5 +1,11 @@
 ## Purpose
 
+The two pinned onboarding DEV fixtures skip real Drive provisioning only when
+both Firebase UID and fixture email match in keepintax-dev. Their synthetic
+documents have no Drive folders. Preserve ordinary signin timestamp bookkeeping
+and normal provisioning/locks for all other identities; a demo-looking email alone
+does not grant this exception. See users.onboarding-demo-drive.spec.ts.
+
 Direct-card notice: directCardNoticeDismissed defaults false and is written only
 by the owner-only transactions/direct-card-notice endpoint. Generic profile updates
 strip this field and the cashflow preference. The existing lastLoginAt supplies
@@ -15,6 +21,9 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `users.controller.ts` — REST endpoints at the app root (`/signup`, `/signin`, `/get-user`, `/update-user`, `/children`, `/get-cities`, `/all-users`, plus Drive dev/admin endpoints).
 
 ## Main flows
+- Verified signup referrals explicitly assign the subscription REFERRAL catalog
+  in the same transaction as referral benefits. Catalog visibility is persisted
+  independently of the current plan or banking connection.
 - KT-053: signup forces hasOpenBanking=false, and profile updates strip this
   field. Only provider-verified discovery (or explicit demo seeding) sets it;
   it is not a user-editable billing permission.

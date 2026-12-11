@@ -20,7 +20,7 @@ describe('business bank settings', () => {
     bank.reset(); expect(bank.valid).toBeTrue();
     bank.setValue({...details,accountNumber:'0'.repeat(41)}); expect(bank.invalid).toBeTrue();
   });
-  it('sends the complete business-owned details through the existing save', async () => {
+  it('omits bank details when saving the business profile', async () => {
     const business = {id:42,businessNumber:'123456789',businessType:BusinessType.EXEMPT,
       vatReportingType:VATReportingType.NOT_REQUIRED,transferDetails:details};
     const group = page.buildBusinessForm(business);
@@ -29,16 +29,36 @@ describe('business bank settings', () => {
     page.genericService = { updateBusiness:jasmine.createSpy().and.resolveTo(business), businesses:()=>[business] };
     page.patchBusinessesFormArray = jasmine.createSpy(); page.messageService = {add:jasmine.createSpy()};
     await page.saveBusiness(0);
-    expect(page.genericService.updateBusiness).toHaveBeenCalledWith(jasmine.objectContaining({id:42,transferDetails:details}));
+    expect(page.genericService.updateBusiness).toHaveBeenCalledWith(jasmine.objectContaining({id:42}));
+    expect(page.genericService.updateBusiness.calls.mostRecent().args[0]).not.toEqual(jasmine.objectContaining({transferDetails:details}));
   });
-  it('cancel restores the entire bank snapshot in the business editor', () => {
+  it('cancels bank editing independently of the business profile', () => {
     const editor:any = Object.create(SettingsNewPage.prototype);
-    editor.businessEditing = signal(null);
-    editor.businessesFormArray = new FormArray([page.buildBusinessForm({transferDetails:details})]);
-    editor.beginBusiness(0);
-    editor.businessesFormArray.at(0).get('transferDetails').patchValue({accountNumber:'999'});
-    editor.cancelBusiness();
-    expect(editor.businessesFormArray.at(0).get('transferDetails').value).toEqual(details);
+    editor.savingBankId = signal(null);
+    editor.bankEditingId = signal(42);
+    const group = page.buildBusinessForm({transferDetails:details});
+    group.get('transferDetails').patchValue({accountNumber:'999'});
+    editor.cancelBankDetails(group, {id:42, transferDetails:details});
+    expect(group.get('transferDetails').value).toEqual(details);
+    expect(editor.bankEditingId()).toBeNull();
+  });
+  it('clears bank details through a bank-only update after confirmation', async () => {
+    const editor:any = Object.create(SettingsNewPage.prototype);
+    const business = {id:42, firebaseId:'owner', transferDetails:details};
+    const saved = {...business, transferDetails:null};
+    editor.bankEditingId = signal(null); editor.savingBankId = signal(null);
+    editor.businessEditing = signal(null); editor.savingBusinessId = signal(null);
+    editor.businesses = signal([business]); editor.authService = {isViewingAsClient:()=>false};
+    editor.genericService = {updateBusiness:jasmine.createSpy().and.resolveTo(saved)};
+    editor.confirmationService = {confirm:jasmine.createSpy()};
+    editor.messageService = {add:jasmine.createSpy()};
+    const group = page.buildBusinessForm(business);
+    editor.confirmDeleteBankDetails(group, business);
+    expect(editor.genericService.updateBusiness).not.toHaveBeenCalled();
+    editor.confirmationService.confirm.calls.mostRecent().args[0].accept();
+    await Promise.resolve();
+    expect(editor.genericService.updateBusiness).toHaveBeenCalledOnceWith({id:42, transferDetails:null});
+    expect(editor.businesses()).toEqual([saved]);
   });
 });
 

@@ -282,6 +282,7 @@ export interface IDocIndexes {
     docIndex: number;
     generalIndex: number;
     isInitial: boolean;
+    canEditInitialIndex?: boolean;
 }
 
 export interface IRegisterLoginImage {

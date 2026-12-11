@@ -20,6 +20,18 @@ import type { AppAgentToolName } from "./app-agent-tools";
 // only that tool, so it cannot depend on a deferred namespace/tool_search.
 const agentToolNamespaces = [
   {
+    name: "documents",
+    description:
+      "Create or update a customer independently or prepare, save and edit document drafts for manual review in the document editor. Never issue or send documents.",
+    tools: [
+      "createClient",
+      "updateClient",
+      "prepareDocumentDraft",
+      "saveDocumentDraft",
+      "readDocumentDraft",
+    ],
+  },
+  {
     name: "profile",
     description:
       "Focused updates and forgetting in the shared personal/business profile, preserving dated history. Read the profile first.",

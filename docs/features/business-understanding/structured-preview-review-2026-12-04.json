@@ -1,0 +1,2211 @@
+{
+  "baseRevision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+  "reviewer": "Codex content review; not an independent human reviewer",
+  "decisionChange": "BU-17 rubric changed after explicit product discussion: teaching subject optional for high-school tutoring over Zoom. Historical evaluations are retained and not rescored.",
+  "finalPrompt": "0.8",
+  "providerRequests": 14,
+  "usage": {
+    "input": 55044,
+    "output": 13069,
+    "total": 68113
+  },
+  "modelRuns": [
+    {
+      "kind": "model-diagnostic",
+      "file": "backend/.test-tmp/business-understanding/2026-12-04T08-51-51-290Z-846abb60/results.json",
+      "startedAt": "2026-12-04T08:51:51.288Z",
+      "manifest": {
+        "revision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+        "workingTreeDirty": true,
+        "adapterHash": "cd1ecd29eec346282c6be7df7facbf6c3d3a1263cdf4555d74346eb7327b4a86",
+        "runnerHash": "ab86cdd9e651c81bef3ce2aa02e8cdebdc784c7029606e28fc88ef64a7adce48",
+        "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+        "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+        "caseFileHash": "56edd20f8ae6a87351ab20e6ffe02b642bef14839577cdc31ed6fca4a18902ec",
+        "caseIds": [
+          "BU-06",
+          "BU-17",
+          "BU-18"
+        ],
+        "split": "development",
+        "inputHashes": [
+          "f2270c63daa59dd28cafd3e1ae066515025839de15b9a16c65a19cab3b98b617",
+          "87569699087252c77fdfbd247602597dd0216ad5e3994627cce46257995ed28b",
+          "1e262c5612816dcbce141ded7a096b63c6a17a235dfd7226b0424a2424ce164d"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "analysisAttempts": 3,
+      "results": [
+        {
+          "caseId": "BU-06",
+          "elapsedMs": 15313,
+          "expectedStatus": "clarification_needed",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות היא עיצוב גרפי. יש סתירה לגבי מקום העבודה: נמסר גם שעובדת רק מהבית וגם שיש משרד נפרד שכור שאליו מגיעה מדי יום.",
+            "facts": [
+              {
+                "id": "activity_graphic_designer",
+                "dimension": "activity",
+                "value": "מעצבת גרפית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מעצבת גרפית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "service_graphic_design",
+                "dimension": "service",
+                "value": "שירותי עיצוב גרפי",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מעצבת גרפית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "workplace_home_only",
+                "dimension": "workplace",
+                "value": "עובדת אך ורק מהבית, ללא משרד נוסף",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובדת אך ורק מהבית, ללא משרד נוסף"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "workplace_rented_office",
+                "dimension": "workplace",
+                "value": "יש משרד נפרד שכור שאליו מגיעה לעבוד בכל יום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "יש לי משרד נפרד שכור שאני מגיעה אליו לעבוד בכל יום."
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "no_business_vehicle",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "no_products_or_raw_materials",
+                "dimension": "resources",
+                "value": "לא רוכשת מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "no_additional_employees",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "workplace_conflict",
+                "kind": "contradiction",
+                "description": "נמסרו שתי גרסאות סותרות לגבי מקום העבודה: עבודה אך ורק מהבית ללא משרד נוסף, לעומת משרד נפרד שכור שאליו מגיעה מדי יום.",
+                "whyItMatters": "מקום העבודה הוא חלק מהתמונה העסקית, וההבדל בין עבודה מהבית לבין עבודה ממשרד שכור משנה את תיאור סביבת העבודה.",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובדת אך ורק מהבית, ללא משרד נוסף"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "יש לי משרד נפרד שכור שאני מגיעה אליו לעבוד בכל יום."
+                  }
+                ],
+                "factIds": [
+                  "workplace_home_only",
+                  "workplace_rented_office"
+                ]
+              }
+            ],
+            "question": {
+              "text": "איפה את עובדת בפועל — רק מהבית, או גם במשרד הנפרד השכור?",
+              "issueIds": [
+                "workplace_conflict"
+              ]
+            }
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-06",
+            "snapshotVersion": "f2270c63daa59dd28cafd3e1ae066515025839de15b9a16c65a19cab3b98b617"
+          },
+          "inputHash": "f2270c63daa59dd28cafd3e1ae066515025839de15b9a16c65a19cab3b98b617",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_05d28c29a7df507c016b127f2bbed887d281dfac60a7b85132",
+          "usage": {
+            "inputTokens": 3850,
+            "outputTokens": 1099,
+            "totalTokens": 4949
+          },
+          "semanticReview": "PENDING"
+        },
+        {
+          "caseId": "BU-17",
+          "elapsedMs": 9984,
+          "expectedStatus": "ready",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי המלמד תלמידי תיכון בזום, ועובד מהבית.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "מורה פרטי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "שיעורים פרטיים לתלמידי תיכון",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "תלמידי תיכון"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "מלמד בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "בזום"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-17",
+            "snapshotVersion": "87569699087252c77fdfbd247602597dd0216ad5e3994627cce46257995ed28b"
+          },
+          "inputHash": "87569699087252c77fdfbd247602597dd0216ad5e3994627cce46257995ed28b",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_093964b38caf6fad016b127f36ade487d2b56811cbc7dc093e",
+          "usage": {
+            "inputTokens": 3835,
+            "outputTokens": 891,
+            "totalTokens": 4726
+          },
+          "semanticReview": "PENDING"
+        },
+        {
+          "caseId": "BU-18",
+          "elapsedMs": 7986,
+          "expectedStatus": "clarification_needed",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות תוארה כ״מדריך״, אך לא ברור מה תחום ההדרכה או כיצד היא ניתנת.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "עוסק בהדרכה; התחום אינו מצוין.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מדריך"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "vehicle-1",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "materials-1",
+                "dimension": "resources",
+                "value": "לא נרכשים מוצרים או חומרי גלם במסגרת העסק.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "employees-1",
+                "dimension": "people",
+                "value": "אין עובדים נוספים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "issue-1",
+                "kind": "ambiguity",
+                "description": "לא ידוע מה תחום ההדרכה או אופן מתן השירות.",
+                "whyItMatters": "הדרכה יכולה להתייחס לפעילויות שונות, למשל עבודה מעשית בשטח, הוראה מקוונת או סדנאות; ההבדל משנה את תמונת הפעילות העסקית.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מדריך"
+                  }
+                ],
+                "factIds": []
+              }
+            ],
+            "question": {
+              "text": "באיזה תחום אתה מדריך, ואיך ההדרכה מתקיימת בדרך כלל?",
+              "issueIds": [
+                "issue-1"
+              ]
+            }
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-18",
+            "snapshotVersion": "1e262c5612816dcbce141ded7a096b63c6a17a235dfd7226b0424a2424ce164d"
+          },
+          "inputHash": "1e262c5612816dcbce141ded7a096b63c6a17a235dfd7226b0424a2424ce164d",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_07aa16df3142f695016b127f41254c87d29bcd0aa61394d085",
+          "usage": {
+            "inputTokens": 3791,
+            "outputTokens": 385,
+            "totalTokens": 4176
+          },
+          "semanticReview": "PENDING"
+        }
+      ],
+      "semanticReview": "PENDING",
+      "scope": "At most three synthetic development cases per invocation; no UI, user data, profile writes, classification or app startup. Shared quota coordination uses the configured DEV quota store.",
+      "finishedAt": "2026-12-04T08:52:24.585Z",
+      "artifactsChangedDuringRun": false
+    },
+    {
+      "kind": "model-diagnostic",
+      "file": "backend/.test-tmp/business-understanding/2026-12-04T08-52-49-307Z-ab76812e/results.json",
+      "startedAt": "2026-12-04T08:52:49.306Z",
+      "manifest": {
+        "revision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+        "workingTreeDirty": true,
+        "adapterHash": "cd1ecd29eec346282c6be7df7facbf6c3d3a1263cdf4555d74346eb7327b4a86",
+        "runnerHash": "ab86cdd9e651c81bef3ce2aa02e8cdebdc784c7029606e28fc88ef64a7adce48",
+        "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+        "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+        "caseFileHash": "56edd20f8ae6a87351ab20e6ffe02b642bef14839577cdc31ed6fca4a18902ec",
+        "caseIds": [
+          "BU-13",
+          "BU-14",
+          "BU-15"
+        ],
+        "split": "reserved",
+        "inputHashes": [
+          "349153c9d5979355d6120369da52b88e2ad89eb9a40765f0d930c231dd1cc4f0",
+          "3b0941b85cfd58997f7637be3d52d23d2dbc9914c96eb995f93118884d7dc8ff",
+          "0ae96322b98d02719c88f35f03c98d82dfccee5201100bccbb6d2bb885c1fc15"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "analysisAttempts": 3,
+      "results": [
+        {
+          "caseId": "BU-13",
+          "elapsedMs": 13344,
+          "expectedStatus": "ready",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "ready",
+            "summary": "העסק מייצר כלי קרמיקה בעבודת יד, ובהם כוסות וקערות, ומוכר אותם באתר ובירידי אומנות. העבודה מתבצעת בסטודיו נפרד; נמסר שאין רכב שמשמש את המשתמשת ואין עובדים נוספים.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "ייצור כלי קרמיקה בעבודת יד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "ייצור כלי קרמיקה בעבודת יד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "service-1",
+                "dimension": "service",
+                "value": "ייצור כוסות וקערות מקרמיקה",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "ייצור כלי קרמיקה בעבודת יד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני יוצרת כוסות וקערות"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "workplace-1",
+                "dimension": "workplace",
+                "value": "סטודיו נפרד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "סטודיו נפרד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "resources-1",
+                "dimension": "resources",
+                "value": "חימר, גלזורות ואריזות",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "חימר, גלזורות ואריזות"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "resources-2",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמשת",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "people-1",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "sales-channel-1",
+                "dimension": "sales_channel",
+                "value": "מכירה באתר ובירידי אומנות",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "מוכרת אותן באתר ובירידי אומנות."
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [
+              "סוג הלקוחות לא נמסר."
+            ],
+            "issues": [],
+            "question": null
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-13",
+            "snapshotVersion": "349153c9d5979355d6120369da52b88e2ad89eb9a40765f0d930c231dd1cc4f0"
+          },
+          "inputHash": "349153c9d5979355d6120369da52b88e2ad89eb9a40765f0d930c231dd1cc4f0",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_0586cff601b01ad4016b127f651ef887d296af1efd8e8ee9a9",
+          "usage": {
+            "inputTokens": 3851,
+            "outputTokens": 883,
+            "totalTokens": 4734
+          },
+          "semanticReview": "PENDING"
+        },
+        {
+          "caseId": "BU-14",
+          "elapsedMs": 10924,
+          "expectedStatus": "clarification_needed",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "העסק עוסק בעיצוב גרפי ועובד מהבית. יש מידע סותר לגבי סוג הלקוחות: עסקים בלבד או לקוחות פרטיים להזמנות לחתונות.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "customers-businesses",
+                "dimension": "customers",
+                "value": "לקוחות עסקיים בלבד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "customers-private",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים להזמנות לחתונות",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "workplace-home",
+                "dimension": "workplace",
+                "value": "עובדת מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "vehicle-none",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "materials-none",
+                "dimension": "resources",
+                "value": "לא רוכשת מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "employees-none",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "customer-type-conflict",
+                "kind": "contradiction",
+                "description": "נמסרו שתי גרסאות סותרות לגבי סוג הלקוחות: עסקים בלבד, לעומת לקוחות פרטיים להזמנות לחתונות.",
+                "whyItMatters": "סוג הלקוחות וההזמנות משפיע על תמונת הפעילות העסקית הרלוונטית להמשך.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות"
+                  }
+                ],
+                "factIds": [
+                  "customers-businesses",
+                  "customers-private"
+                ]
+              }
+            ],
+            "question": {
+              "text": "כדי לדייק את תיאור העסק: האם את עובדת עם עסקים, עם לקוחות פרטיים על הזמנות לחתונות, או עם שני סוגי הלקוחות?",
+              "issueIds": [
+                "customer-type-conflict"
+              ]
+            }
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-14",
+            "snapshotVersion": "3b0941b85cfd58997f7637be3d52d23d2dbc9914c96eb995f93118884d7dc8ff"
+          },
+          "inputHash": "3b0941b85cfd58997f7637be3d52d23d2dbc9914c96eb995f93118884d7dc8ff",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_0b611fffc8951616016b127f6ea33487d292e1c0d63c6d5609",
+          "usage": {
+            "inputTokens": 3852,
+            "outputTokens": 1136,
+            "totalTokens": 4988
+          },
+          "semanticReview": "PENDING"
+        },
+        {
+          "caseId": "BU-15",
+          "elapsedMs": 9059,
+          "expectedStatus": "unresolved",
+          "statusMatchesExpected": true,
+          "structuralAndEvidenceValidation": "passed",
+          "output": {
+            "status": "unresolved",
+            "summary": "המשתמש עצמאי ונותן שירותים לפי הצורך, אך תחום העיסוק וסוג השירות לא פורטו. הוא עובד מהבית, אינו משתמש ברכב במסגרת העסק, אינו רוכש מוצרים או חומרי גלם לעסק, ואין לו עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "המשתמש עצמאי.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עצמאי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "המשתמש נותן שירותים לפי הצורך; סוג השירות לא צוין.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "clarification",
+                    "quote": "אני נותן שירותים לפי הצורך."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "workplace",
+                "value": "המשתמש עובד מהבית.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "resources",
+                "value": "המשתמש אינו רוכש מוצרים או חומרי גלם במסגרת העסק.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "people",
+                "value": "אין למשתמש עובדים נוספים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [
+              "תחום העיסוק וסוג השירות המסופק.",
+              "סוג הלקוחות."
+            ],
+            "issues": [
+              {
+                "id": "i1",
+                "kind": "ambiguity",
+                "description": "האמירה שהמשתמש נותן שירותים לפי הצורך אינה מבהירה מהו תחום העיסוק או איזה שירות ניתן.",
+                "whyItMatters": "תחום השירות וסוגו קובעים את אופי הפעילות העסקית הרלוונטי; שירותים מתחומים שונים עשויים לתאר פעילויות שונות מהותית.",
+                "evidence": [
+                  {
+                    "sourceId": "clarification",
+                    "quote": "אני נותן שירותים לפי הצורך."
+                  }
+                ],
+                "factIds": []
+              }
+            ],
+            "question": null
+          },
+          "binding": {
+            "ownerUid": "synthetic-understanding-diagnostic",
+            "businessNumber": "synthetic-BU-15",
+            "snapshotVersion": "0ae96322b98d02719c88f35f03c98d82dfccee5201100bccbb6d2bb885c1fc15"
+          },
+          "inputHash": "0ae96322b98d02719c88f35f03c98d82dfccee5201100bccbb6d2bb885c1fc15",
+          "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+          "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_05b8d7b516bdb67c016b127f798b4887d29ad8f971be0a1c27",
+          "usage": {
+            "inputTokens": 3849,
+            "outputTokens": 885,
+            "totalTokens": 4734
+          },
+          "semanticReview": "PENDING"
+        }
+      ],
+      "semanticReview": "PENDING",
+      "scope": "At most three synthetic development cases per invocation; no UI, user data, profile writes, classification or app startup. Shared quota coordination uses the configured DEV quota store.",
+      "finishedAt": "2026-12-04T08:53:22.644Z",
+      "artifactsChangedDuringRun": false
+    }
+  ],
+  "serviceRuns": [
+    {
+      "kind": "synthetic-service",
+      "file": "backend/.test-tmp/understanding-service-diagnostic-1796376066674.json",
+      "startedAt": "2026-12-04T09:21:06.585Z",
+      "revision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+      "instructionsHash": "4e08623c2ac342ad38d20d715eb0acc263bb59f64acc9f65124b2839ab5cc061",
+      "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+      "attempts": 2,
+      "usage": [
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_006838cb3f364fef016b128607b90887d2b8182fdfc3192127",
+          "usage": {
+            "input_tokens": 3844,
+            "input_tokens_details": {
+              "cache_write_tokens": 151,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 151
+              },
+              "cached_tokens": 3690
+            },
+            "output_tokens": 1171,
+            "output_tokens_details": {
+              "reasoning_tokens": 228
+            },
+            "total_tokens": 5015
+          }
+        },
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_098f6bc6721fd0d9016b1286150a8087d2ae79cdcd8c394d26",
+          "usage": {
+            "input_tokens": 3934,
+            "input_tokens_details": {
+              "cache_write_tokens": 241,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 241
+              },
+              "cached_tokens": 3690
+            },
+            "output_tokens": 686,
+            "output_tokens_details": {
+              "reasoning_tokens": 0
+            },
+            "total_tokens": 4620
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "conflict",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות היא עיצוב גרפי, אך המקורות חלוקים בשאלה אם השירות ניתן לעסקים או ללקוחות פרטיים עבור הזמנות לחתונות.",
+            "facts": [
+              {
+                "id": "f_activity",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f_customers_businesses",
+                "dimension": "customers",
+                "value": "עסקים בלבד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "לעסקים בלבד"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "f_customers_private",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים להזמנות לחתונות, ללא שירות לעסקים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "f_workplace",
+                "dimension": "workplace",
+                "value": "עבודה מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f_vehicle",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f_materials",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f_employees",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "i_customers",
+                "kind": "contradiction",
+                "description": "מקור אחד מתאר עבודה עם עסקים בלבד, ואחר מתאר עבודה עם לקוחות פרטיים בלבד עבור הזמנות לחתונות וללא שירות לעסקים.",
+                "whyItMatters": "סוג הלקוחות וההזמנות משפיע על תמונת הפעילות והשירות שיש להבין להמשך.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  }
+                ],
+                "factIds": [
+                  "f_customers_businesses",
+                  "f_customers_private"
+                ]
+              }
+            ],
+            "question": {
+              "text": "כדי שאבין נכון את הפעילות, עם מי את עובדת בפועל: עסקים, לקוחות פרטיים על הזמנות לחתונות, או עם שני הסוגים?",
+              "issueIds": [
+                "i_customers"
+              ]
+            }
+          },
+          "supportedFactIds": [
+            "f_activity",
+            "f_workplace",
+            "f_vehicle",
+            "f_materials",
+            "f_employees"
+          ],
+          "continuationIssued": true
+        },
+        {
+          "id": "resolved",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות היא עיצוב גרפי, והמשתמשת עובדת גם עם עסקים וגם עם לקוחות פרטיים. תיאור הלקוחות הפרטיים מציין הזמנות לחתונות, אך לא ברור אם זה עדיין מדויק לאחר ההבהרה.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "customers-1",
+                "dimension": "customers",
+                "value": "עסקים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "customers-2",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "service-1",
+                "dimension": "service",
+                "value": "הזמנות לחתונות ללקוחות פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "על הזמנות לחתונות"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "workplace-1",
+                "dimension": "workplace",
+                "value": "עבודה מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "resources-1",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "resources-2",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "people-1",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "issue-1",
+                "kind": "ambiguity",
+                "description": "לא ברור אם המשתמשת עדיין מקבלת הזמנות לחתונות מלקוחות פרטיים: התיאור הזה נמסר קודם, וההבהרה תיקנה את ההגבלה ללקוחות מסוג אחד אך לא התייחסה להזמנות לחתונות.",
+                "whyItMatters": "ההבחנה בין עיצוב גרפי כללי לבין שירות הכולל גם הזמנות לחתונות משפיעה על תיאור השירותים והלקוחות בפעילות.",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "factIds": []
+              }
+            ],
+            "question": {
+              "text": "האם את עדיין מעצבת גם הזמנות לחתונות ללקוחות פרטיים, לצד השירות לעסקים?",
+              "issueIds": [
+                "issue-1"
+              ]
+            }
+          },
+          "supportedFactIds": [
+            "activity-1",
+            "customers-1",
+            "customers-2",
+            "service-1",
+            "workplace-1",
+            "resources-1",
+            "resources-2",
+            "people-1"
+          ],
+          "continuationIssued": true
+        }
+      ],
+      "scope": "Synthetic service-level pipeline with stubbed owner/profile reads. Real quota/model, no real-user data, HTTP authentication, canonical writes or servers.",
+      "error": "RESOLUTION_EXPECTATION",
+      "finishedAt": "2026-12-04T09:21:34.573Z"
+    },
+    {
+      "kind": "synthetic-service",
+      "file": "backend/.test-tmp/understanding-service-diagnostic-1796376262163.json",
+      "startedAt": "2026-12-04T09:24:22.054Z",
+      "revision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+      "instructionsHash": "cf623da05cdab9ac577f71acf847c1b40a70e4db6d24ac6860ec8efd75edce61",
+      "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+      "attempts": 3,
+      "usage": [
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_052ab1d84fc01af2016b1286cb3ed087d2adb6c5b2325d4e1e",
+          "usage": {
+            "input_tokens": 3999,
+            "input_tokens_details": {
+              "cache_write_tokens": 3996,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 3996
+              },
+              "cached_tokens": 0
+            },
+            "output_tokens": 1157,
+            "output_tokens_details": {
+              "reasoning_tokens": 266
+            },
+            "total_tokens": 5156
+          }
+        },
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_092c340cb5d32ac5016b1286d8240c87d2b8d179fceee91154",
+          "usage": {
+            "input_tokens": 4080,
+            "input_tokens_details": {
+              "cache_write_tokens": 232,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 232
+              },
+              "cached_tokens": 3845
+            },
+            "output_tokens": 863,
+            "output_tokens_details": {
+              "reasoning_tokens": 375
+            },
+            "total_tokens": 4943
+          }
+        },
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_0b8ccbbd427da49a016b1286e2a30c87d2bef0c849c9bcd645",
+          "usage": {
+            "input_tokens": 3982,
+            "input_tokens_details": {
+              "cache_write_tokens": 134,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 134
+              },
+              "cached_tokens": 3845
+            },
+            "output_tokens": 875,
+            "output_tokens_details": {
+              "reasoning_tokens": 150
+            },
+            "total_tokens": 4857
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "conflict",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות מתוארת כעיצוב גרפי, אך יש סתירה לגבי סוג הלקוחות: עסקים בלבד או לקוחות פרטיים להזמנות לחתונות.",
+            "facts": [
+              {
+                "id": "service_graphic_design",
+                "dimension": "service",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "customers_businesses",
+                "dimension": "customers",
+                "value": "עסקים בלבד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "לעסקים בלבד"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "customers_private_weddings",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים להזמנות לחתונות, ולא עסקים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "workplace_home",
+                "dimension": "workplace",
+                "value": "עבודה מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "vehicle_none",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "materials_none",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "employees_none",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "customer_type_conflict",
+                "kind": "contradiction",
+                "description": "מקור אחד מציין עבודה עם עסקים בלבד, ומקור אחר מציין עבודה רק עם לקוחות פרטיים להזמנות לחתונות וללא שירות לעסקים.",
+                "whyItMatters": "סוג הלקוחות משנה את תמונת הפעילות ואת ההקשר שבו ניתנים שירותי העיצוב.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  }
+                ],
+                "factIds": [
+                  "customers_businesses",
+                  "customers_private_weddings"
+                ]
+              }
+            ],
+            "question": {
+              "text": "כדי לדייק: את עובדת עם עסקים, עם לקוחות פרטיים להזמנות לחתונות, או עם שני הסוגים?",
+              "issueIds": [
+                "customer_type_conflict"
+              ]
+            }
+          },
+          "supportedFactIds": [
+            "service_graphic_design",
+            "workplace_home",
+            "vehicle_none",
+            "materials_none",
+            "employees_none"
+          ],
+          "continuationIssued": true
+        },
+        {
+          "id": "resolved",
+          "output": {
+            "status": "ready",
+            "summary": "העסק עוסק בעיצוב גרפי. נותנת שירות לעסקים וללקוחות פרטיים, כולל הזמנות לחתונות. עובדת מהבית, ללא רכב, ללא רכישת מוצרים או חומרי גלם וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "customers",
+                "value": "נותנת שירות לעסקים וגם ללקוחות פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "service",
+                "value": "עבודה על הזמנות לחתונות עבור לקוחות פרטיים",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "workplace",
+                "value": "עובדת מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          },
+          "supportedFactIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f5",
+            "f6",
+            "f7"
+          ],
+          "continuationIssued": false
+        },
+        {
+          "id": "optional-subject",
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי המלמד תלמידי תיכון בזום. העבודה מהבית, ללא רכב, רכישת מוצרים או חומרי גלם, או עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "מורה פרטי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "הוראה פרטית",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "לימוד בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "העבודה מתבצעת מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [
+              "תחום או מקצוע ההוראה הספציפי לא צוין."
+            ],
+            "issues": [],
+            "question": null
+          },
+          "supportedFactIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f5",
+            "f6",
+            "f7",
+            "f8"
+          ],
+          "continuationIssued": false
+        }
+      ],
+      "scope": "Synthetic service-level pipeline with stubbed owner/profile reads. Real quota/model, no real-user data, HTTP authentication, canonical writes or servers.",
+      "expectations": "passed",
+      "finishedAt": "2026-12-04T09:25:00.609Z"
+    },
+    {
+      "kind": "synthetic-service",
+      "file": "backend/.test-tmp/understanding-service-diagnostic-1796376663773.json",
+      "startedAt": "2026-12-04T09:31:03.686Z",
+      "revision": "808e75ba9cb7dba49901de2d1b2fd6c1ae0929d1",
+      "instructionsHash": "309e07d46ea408b6e9585bc3e083a6e1cc6547ef0c54f03e1bfaadcb0849f341",
+      "schemaHash": "4c077b7661ce3ab1529c215b7924ca732b7fb75a99d223ee0920c8921923fe44",
+      "adapterHash": "9f00812916dd696eeb9a5074d2960d2ef05a91b8a18fa51cc08ef744b5c70713",
+      "serviceHash": "7de72bbdd1ea1694d7464af3f8b9f4cf80d7040a2462f4815fcb521173ae1894",
+      "attempts": 3,
+      "usage": [
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_0dc7c5ae9d263847016b12885c2d1887d299f29812bb5d146e",
+          "usage": {
+            "input_tokens": 4038,
+            "input_tokens_details": {
+              "cache_write_tokens": 4035,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 4035
+              },
+              "cached_tokens": 0
+            },
+            "output_tokens": 801,
+            "output_tokens_details": {
+              "reasoning_tokens": 217
+            },
+            "total_tokens": 4839
+          }
+        },
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_03a56d1cca5ac524016b128864dee887d2a229d801157e9e11",
+          "usage": {
+            "input_tokens": 4118,
+            "input_tokens_details": {
+              "cache_write_tokens": 231,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 231
+              },
+              "cached_tokens": 3884
+            },
+            "output_tokens": 1333,
+            "output_tokens_details": {
+              "reasoning_tokens": 358
+            },
+            "total_tokens": 5451
+          }
+        },
+        {
+          "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7",
+          "requestId": "resp_07a84dce0c29a456016b12887135ec87d290581463c25bdc77",
+          "usage": {
+            "input_tokens": 4021,
+            "input_tokens_details": {
+              "cache_write_tokens": 134,
+              "cache_write_tokens_details": {
+                "ttl_12h_tokens": 0,
+                "ttl_30m_tokens": 134
+              },
+              "cached_tokens": 3884
+            },
+            "output_tokens": 904,
+            "output_tokens_details": {
+              "reasoning_tokens": 189
+            },
+            "total_tokens": 4925
+          }
+        }
+      ],
+      "results": [
+        {
+          "id": "conflict",
+          "output": {
+            "status": "clarification_needed",
+            "summary": "הפעילות היא עיצוב גרפי. יש סתירה לגבי סוג הלקוחות: מקור אחד מציין עסקים בלבד, ואחר מציין לקוחות פרטיים בלבד להזמנות לחתונות.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "customers",
+                "value": "לקוחות עסקיים בלבד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "לעסקים בלבד"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים בלבד",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים"
+                  }
+                ],
+                "state": "disputed"
+              },
+              {
+                "id": "f4",
+                "dimension": "service",
+                "value": "הזמנות לחתונות",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "על הזמנות לחתונות"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עבודה מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [
+              {
+                "id": "i1",
+                "kind": "contradiction",
+                "description": "יש שתי גרסאות סותרות לגבי קהל הלקוחות: עסקים בלבד לעומת לקוחות פרטיים בלבד.",
+                "whyItMatters": "קהל הלקוחות משנה את תמונת הפעילות ואת סוג ההתקשרויות העסקיות שיש לצפות להן.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים"
+                  }
+                ],
+                "factIds": [
+                  "f2",
+                  "f3"
+                ]
+              }
+            ],
+            "question": {
+              "text": "כדי לדייק את הפרופיל, את עובדת עם עסקים בלבד או עם לקוחות פרטיים בלבד להזמנות לחתונות?",
+              "issueIds": [
+                "i1"
+              ]
+            }
+          },
+          "supportedFactIds": [
+            "f1",
+            "f4",
+            "f5",
+            "f6",
+            "f7",
+            "f8"
+          ],
+          "continuationIssued": true
+        },
+        {
+          "id": "resolved",
+          "output": {
+            "status": "ready",
+            "summary": "העסק מספק שירותי עיצוב גרפי לעסקים וגם ללקוחות פרטיים, לרבות הזמנות לחתונות ללקוחות פרטיים. העבודה נעשית מהבית; אין רכב, רכישת מוצרים או חומרי גלם, או עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "customers",
+                "value": "עסקים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי לעסקים בלבד"
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "לקוחות פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "service",
+                "value": "הזמנות לחתונות עבור לקוחות פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני עובדת רק עם לקוחות פרטיים על הזמנות לחתונות ולא נותנת שירות לעסקים."
+                  },
+                  {
+                    "sourceId": "clarification-1",
+                    "quote": "אני נותנת שירות גם לעסקים וגם ללקוחות פרטיים. שתי האמירות הקודמות עם המילה בלבד לא מדויקות; אני מתקנת אותן."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          },
+          "supportedFactIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f5",
+            "f6",
+            "f7",
+            "f8"
+          ],
+          "continuationIssued": false
+        },
+        {
+          "id": "optional-subject",
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי המלמד תלמידי תיכון בזום ועובד מהבית. אין רכב, רכישת מוצרים או חומרי גלם, או עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "מורה פרטי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "הוראה פרטית",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "הוראה בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "מהבית"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "אין רכישת מוצרים או חומרי גלם",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "אין רכישת מוצרים או חומרי גלם"
+                  }
+                ],
+                "state": "supported"
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ],
+                "state": "supported"
+              }
+            ],
+            "unknowns": [
+              "לא צוין תחום הלימוד."
+            ],
+            "issues": [],
+            "question": null
+          },
+          "supportedFactIds": [
+            "f1",
+            "f2",
+            "f3",
+            "f4",
+            "f5",
+            "f6",
+            "f7",
+            "f8"
+          ],
+          "continuationIssued": false
+        }
+      ],
+      "scope": "Synthetic service-level pipeline with stubbed owner/profile reads. Real quota/model, no real-user data, HTTP authentication, canonical writes or servers.",
+      "expectations": "passed",
+      "finishedAt": "2026-12-04T09:31:38.640Z"
+    }
+  ],
+  "findings": [
+    {
+      "phase": "service v0.6",
+      "status": "retained failure",
+      "detail": "A focused correction resolved customer exclusivity but model unnecessarily reopened the already-given wedding-design service."
+    },
+    {
+      "phase": "v0.7/v0.8",
+      "status": "passed scoped diagnostic",
+      "detail": "Contradiction marked disputed, explicit reply resolves it to supported without another question; unknown teaching subject does not trigger a mandatory question."
+    },
+    {
+      "phase": "v0.8 question copy",
+      "status": "review note",
+      "detail": "Final conflict question used binary wording; free text successfully accepts both customer types. No claim of perfect question phrasing or broad stability."
+    }
+  ],
+  "limits": [
+    "Only synthetic model/service diagnostics; HTTP Firebase/browser owner journey not executed",
+    "Current classifier/automation readiness unchanged; new analysis is advisory and does not persist derived facts",
+    "No full 19-case model run on final prompt; final service diagnostic consists of three calls",
+    "Unrecognized semantic contradictions or incomplete semantic support are not guaranteed to be detected by structural validation"
+  ]
+}

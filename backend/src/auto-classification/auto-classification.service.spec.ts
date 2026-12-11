@@ -6,6 +6,7 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
+import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('standing-consent classifier', () => {
   const old = { ...process.env };
   afterEach(() => {
@@ -35,6 +36,7 @@ describe('standing-consent classifier', () => {
       field_states: fields,
       story: 'explicit context',
       ...Object.fromEntries(FIELDS.map((f) => [f.key, 'known value'])),
+      ...setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }),
     }));
     const item = { id: 'item', state: 'pending', attempts: 0, answer: null };
     const category: any = {
@@ -47,6 +49,8 @@ describe('standing-consent classifier', () => {
     };
     const db: any = {
       query: jest.fn(async (sql: string) => {
+        if (sql.startsWith('SELECT businessType,vatReportingType')) return [{businessType:'LICENSED',vatReportingType:'MONTHLY_REPORT'}];
+        if (sql.startsWith('SELECT f.id,f.scope_kind')) return ['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses'].map(key=>({scope_kind:'business',field_key:null,status:'active',statement:'שאלת היכרות נוספת: '+key+': תשובה',value_text:JSON.stringify({choice:'no',detail:''})}));
         if (sql.includes('agent_onboarding_profiles')) return profiles;
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
@@ -142,6 +146,12 @@ describe('standing-consent classifier', () => {
       item,
     };
   }
+  it('refuses enabling consent when another non-exempt business lacks its reporting period',async()=>{
+    const f=setup();f.domain.ownerBusinesses.mockResolvedValue([{businessNumber:'ready'},{businessNumber:'missing'}]);
+    jest.spyOn(f.service,'profile').mockImplementation(async(_owner,business)=>({missing:business==='missing'?[{key:'vatReportingType',label:'תקופת דיווח מע״מ'}]:[],version:'v',context:{personal:'',business:''}}));
+    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('תקופת דיווח');
+    expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO agent_auto_preferences'),expect.anything());
+  });
   it('creates only permanent classification and atomically records the outcome', async () => {
     const f = setup();
     await f.service.process('owner', 1, 1);
@@ -396,4 +406,18 @@ describe('standing-consent classifier', () => {
     expect(f.write).toHaveBeenCalled();
     expect(f.billing.hasModuleAccess).toHaveBeenCalledWith('owner','AI',false,false);
   });
+  it('requires an approved profile before onboarding consent can be recorded',async()=>{
+    const f=setup();
+    // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
+    f.db.query.mockImplementation(async()=>[]);
+    await expect(f.service.authorizeOnboarding(autoIdentity('owner'),'biz')).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('blocks automation until all supplemental required answers exist for the business',async()=>{
+    const f=setup(),original=f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async(sql:string,...args:any[])=>sql.startsWith('SELECT f.id,f.scope_kind')?[]:original(sql,...args));
+    const profile=await f.service.profile('owner','biz');expect(profile.missing.map(f=>f.key)).toEqual(['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses']);
+    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('יש להשלים');expect(f.model.decide).not.toHaveBeenCalled();
+  });
+
 });

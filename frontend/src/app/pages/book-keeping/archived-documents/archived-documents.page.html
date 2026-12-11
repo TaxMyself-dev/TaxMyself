@@ -24,7 +24,7 @@
     [visible]="approvalDialogItem() !== null"
     [businessNumber]="selectedBusinessNumber()"
     [documentId]="approvalDialogItem()?.id ?? null"
-    [documentDate]="approvalDialogItem()?.documentDate ?? approvalDialogItem()?.uploadDate ?? null"
+    [documentDate]="approvalDialogItem()?.reviewDate ?? null"
     (closed)="closeApprovalDialog()"
     (approved)="onExpenseApproved()">
 </app-archive-expense-approval-dialog>

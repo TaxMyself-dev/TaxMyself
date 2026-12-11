@@ -70,7 +70,8 @@ describe('Open banking trial enrollment', () => {
       { id: 90, name: 'Referral basic', slug: 'referral-basic', isPublic: false, modules: [ModuleName.EXPENSES] },
       { id: 91, name: 'Referral banking', slug: 'referral-open-banking', isPublic: false, modules: [ModuleName.OPEN_BANKING] },
     ];
-    sub.planId = assignedId;
+    sub.planId = null;
+    sub.billingCatalog = assignedId ? 'REFERRAL' : 'PUBLIC';
     const originalFind = manager.find.getMockImplementation();
     const originalOne = manager.findOne.getMockImplementation();
     manager.find.mockImplementation(async (entity, opts) => entity === SubscriptionPlan ? [...plans, ...referral] : originalFind(entity, opts));

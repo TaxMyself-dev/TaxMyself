@@ -106,6 +106,7 @@ export class BillingCardcomExecutorService implements BillingCardComExecutor {
       );
     }
     const response = await this.cardcomService.chargeByToken({
+      firebaseId: request.firebaseId, billingAttemptId: request.attemptId,
       token,
       cardExpirationMMYY: `${String(expiry.month).padStart(2, '0')}${String(
         expiry.year,

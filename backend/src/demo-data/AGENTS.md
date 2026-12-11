@@ -90,6 +90,13 @@ See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
 
 ## Billing QA profile (KT-105)
 
+The regular development backend supports public/referral trial preparation
+when the CardCom test terminal and dev callbacks are configured. Success and abandonment use normal catalog prices, clearing previous demo overrides.
+Decline alone sets a VAT-inclusive demo-only personal price of 5,001 ILS for the
+identified active plan (the provider documents failure strictly above 5,000 ILS).
+No plan catalog price is changed. Starting an incident scenario does not call
+CardCom. See `docs/operations/cardcom-qa.md` for setup and test procedure.
+
 `profiles/billing-qa.profile.ts` defines the local synthetic user
 `demo+billing-qa@taxmyself.local`. Initial seed creates an ACTIVE paid
 subscription whose due date is four days old, a complete payer profile, and an
@@ -111,3 +118,19 @@ The assistant-qa profile is an additive, synthetic two-business dev fixture. Its
 Assistant QA cache consistency: the dedicated seed must project its final slim classifications/confirmation into FullTransactionCache, including on completed additive reruns. assistant-qa-cache.ts owns this fixture-only projection; seed verification rejects mismatches. The guarded repair-assistant-qa-cache.ts repairs only this named local demo's cache, with synchronize=false and no app boot, documents, approvals or accounting changes.
 
 `backend/scripts/add-demo-january-computer.ts --apply` adds only the January laptop to the existing banking demo in dev, preserving tester edits. It uploads a private synthetic PDF and uses the current catalog without overriding account law. Re-runs do not recreate an existing document.
+
+## Onboarding-only DEV fixtures (2026-12-02)
+
+`onboarding/` owns two new registration-only profiles, static waiting data and the
+protected synthetic bank/Gmail/Outlook adapter. Use `scripts/onboarding-demo.ts`
+for seed/verify/reset; generic admin seed/reset deliberately refuses these profiles.
+Credentials stay under ignored `.local/onboarding-demo/`, never in profile exports.
+All activation requires the DEV database, pinned owner fixture capability/version,
+self actor and (for bank) normal OPEN_BANKING subscription access. The demo module
+also fences real provider connect routes for exactly the two pinned synthetic UIDs;
+it grants no synthetic permission and leaves ordinary users' real routes unchanged.
+No real email integration/token is persisted. Pending receipt extraction and PDF
+rendering are explicit simulations; no Drive upload or paid AI is performed.
+See [onboarding demo operations](../../../docs/operations/onboarding-demo-users.md)
+for exact API/CLI contracts, actual DEV counts, reset fences, verification and the
+unapplied onboarding/settings/normal-preview integration dependencies.

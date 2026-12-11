@@ -116,10 +116,15 @@ export const listCategoriesTool = tool({
 
 export const listClientsTool = tool({
   description:
-    "List the user's own customers saved in KeepInTax for one business (name, ID or VAT number, phone, email, address). Use it for questions about who their clients are, or to find a client's exact name before reading their documents.",
+    "Find the data owner's customers across ALL their businesses, independent of issuing business (stable clientRowId, name, ID/tax number, phone, email, address). For duplicate checking or identifying a requested customer, use search with meaningful details the user supplied. A bare request to create a customer gives nothing to match: ask who the customer is rather than fetching or showing unrelated contacts. An unfiltered listing is useful when the user actually wants their customer list. Search results establish identity, not permission to create or edit.",
   inputSchema: toStandardSchema(
     Schema.Struct({
-      businessNumber: businessNumberInput,
+      businessNumber: Schema.optionalKey(
+        Schema.String.check(Schema.isPattern(/^\d{5,12}$/u)).annotate({
+          description:
+            "Legacy optional compatibility field; ignored. Customers belong to the owner across all businesses. Omit it; no business selection is needed.",
+        })
+      ),
       search: textInput(
         "Words to find in the client's name or email, or their exact ID number"
       ),

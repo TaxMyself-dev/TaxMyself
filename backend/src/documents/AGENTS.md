@@ -1,5 +1,9 @@
 ## Purpose
 
+Automatic inbox scans count missing-owner NotFoundException failures in
+businessErrors without repeating the exact "User not found for firebaseId"
+warning every minute. All other business errors retain their warning logs.
+
 The shared document worker can also select provider `openai`, implemented by
 `OpenAiDocumentProvider` and the agent bundle's `analyzeDocument` export. Both
 providers use existing scoped preparation and purpose-specific completion.
@@ -245,3 +249,21 @@ IAM/OIDC, queue rates, recovery, rolling cutover/rollback and test limitations.
 Retry/recovery enqueue keeps a separate 3-second budget, outside issuance.
 
 Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.
+
+## Chat draft adapter
+DocumentDraftsService create/update accept an optional EntityManager to participate atomically in an agent operation receipt transaction. Source AGENT is trusted server metadata. All existing ownership/version/issuance-consumption guards remain. The adapter cannot issue or send. See docs/features/agent-document-drafts.md.
+
+## Starting number corrections
+
+`GET /documents/initial-number-settings` lists supported types for an owned
+business, using the issuance defaults for unused types without counters.
+`PATCH /documents/initial-number-settings` sets both indices for changed unused
+types in one transaction, acquiring the general and type locks in issuance order.
+Delegated and impersonated requests are denied. A consumed counter or any
+non-draft document of the same business and type blocks correction, including
+pending allocation. General and journal counters are excluded. No schema change.
+
+The existing `GET /documents/get-setting-doc-by-type/:typeDoc` response includes
+`canEditInitialIndex` for supported types in direct-owner sessions when requested
+by the controller. This is advisory; the save transaction rechecks the counter
+under the issuance lock.

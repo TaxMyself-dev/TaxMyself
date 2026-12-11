@@ -1,72 +1,71 @@
 import { BillingService } from './billing.service';
-import { BillingAttemptStatus, BillingAttemptTrigger } from '../enums/billing.enums';
+import { BillingAttemptStatus as Status, BillingAttemptTrigger } from '../enums/billing.enums';
 
-describe('BillingService checkout resolution gate', () => {
+describe('hosted checkout return verification', () => {
   const actor = { actorFirebaseId: 'owner', subjectFirebaseId: 'owner' };
-  function attempt(status: BillingAttemptStatus) {
-    return { id: 41, status, trigger: BillingAttemptTrigger.CHECKOUT,
-      cardcomLowProfileId: 'lp-41' } as any;
-  }
-  function fixture(initial: any, inspected = initial, reloaded = inspected) {
+  function fixture() {
+    const row: any = { id: 41, status: Status.AWAITING_CUSTOMER,
+      trigger: BillingAttemptTrigger.CHECKOUT, cardcomLowProfileId: 'lp-41',
+      amountAgorot: 2499, planId: 2, capturedAt: null, cardcomTransactionId: null };
     const service = Object.create(BillingService.prototype) as BillingService;
-    const findOne = jest.fn().mockResolvedValueOnce({ id: 7, firebaseId: 'owner' })
-      .mockResolvedValue(reloaded);
-    (service as any).subscriptionRepo = { findOne, manager: { findOne } };
-    (service as any).billingLifecycleService = {
-      inspectHostedCheckout: jest.fn().mockResolvedValue({
-        kind: 'APPLIED',
-        attempt: inspected,
-        outcome:
-          inspected?.status === BillingAttemptStatus.CAPTURED
-            ? { kind: 'CAPTURED' }
-            : { kind: 'UNKNOWN' },
-      }),
-    };
-    (service as any).hostedCompletion = { completeCapturedHostedAttempt: jest.fn().mockResolvedValue('COMPLETED') };
-    (service as any).logger = { warn: jest.fn() };
-    jest.spyOn(service as any, 'findHostedCheckoutAttempts').mockResolvedValue(initial ? [initial] : []);
-    return { service, lifecycle: (service as any).billingLifecycleService, completion: (service as any).hostedCompletion };
+    const provider = { getLowProfileResult: jest.fn().mockResolvedValue({ ResponseCode: 5119 }),
+      getApiCredentials: () => ({ terminalNumber: 1000 }) };
+    const lifecycle = { applyHostedWebhookOutcome: jest.fn(async () => {
+      Object.assign(row, { status: Status.CAPTURED, capturedAt: new Date(), cardcomTransactionId: '123' });
+      return row;
+    }) };
+    const completion = { completeCapturedHostedAttempt: jest.fn(async () => { row.status = Status.COMPLETED; }) };
+    Object.assign(service, { cardcomService: provider, billingLifecycleService: lifecycle, hostedCompletion: completion,
+      logger: { warn: jest.fn() }, subscriptionRepo: {
+        findOne: jest.fn().mockResolvedValue({ id: 7, firebaseId: 'owner' }),
+        manager: { findOne: jest.fn(async () => row) },
+      } });
+    const lookup = jest.spyOn(service as any, 'findHostedCheckoutAttempts').mockResolvedValue([row]);
+    const success = { ResponseCode: 0, LowProfileId: 'lp-41', TerminalNumber: 1000, TranzactionId: 123,
+      TranzactionInfo: { ResponseCode: 0, Amount: 24.99 },
+      ReturnValue: JSON.stringify({ intent: 'CHECKOUT', firebaseId: 'owner', subscriptionId: 7, planId: 2, billingAttemptId: 41 }) };
+    return { service, row, provider, lifecycle, completion, lookup, success };
   }
-
-  it('uses read-only inspection and idempotent completion before reporting success', async () => {
-    const f = fixture(attempt(BillingAttemptStatus.AWAITING_CUSTOMER),
-      attempt(BillingAttemptStatus.CAPTURED), attempt(BillingAttemptStatus.COMPLETED));
-    await expect(f.service.getCheckoutResolution(actor)).resolves.toEqual({
-      status: 'COMPLETED', flow: 'PLANS', lowProfileId: 'lp-41',
-    });
-    expect(f.lifecycle.inspectHostedCheckout).toHaveBeenCalledWith(actor, 41, 7);
-    expect(f.completion.completeCapturedHostedAttempt).toHaveBeenCalledWith({
-      firebaseId: 'owner', subscriptionId: 7, billingAttemptId: 41,
-    });
+  it.each([5118, 5119])('returns an unpaid page for %s without changing the attempt', async code => {
+    const f = fixture(); f.provider.getLowProfileResult.mockResolvedValue({ ResponseCode: code });
+    await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toMatchObject({ status: 'UNPAID' });
+    expect(f.row.status).toBe(Status.AWAITING_CUSTOMER);
+    expect(f.lifecycle.applyHostedWebhookOutcome).not.toHaveBeenCalled();
   });
-
-  it('keeps an unverifiable lookup pending and never creates another checkout', async () => {
-    const unresolved = attempt(BillingAttemptStatus.UNKNOWN);
-    const f = fixture(unresolved, unresolved, unresolved);
-    await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toEqual({
-      status: 'PENDING', flow: 'PLANS', lowProfileId: 'lp-41',
-    });
-    expect(f.completion.completeCapturedHostedAttempt).not.toHaveBeenCalled();
+  it('verifies the exact payment and completes it before reporting success', async () => {
+    const f = fixture(); f.provider.getLowProfileResult.mockResolvedValue(f.success);
+    await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toMatchObject({ status: 'COMPLETED' });
+    expect(f.lifecycle.applyHostedWebhookOutcome).toHaveBeenCalledWith(actor, 41,
+      { kind: 'CAPTURED', cardcomTransactionId: '123' }, 'checkout-return');
+    expect(f.completion.completeCapturedHostedAttempt).toHaveBeenCalledTimes(1);
   });
-
-  it('reports only a provider-proven terminal decline as retryable', async () => {
-    const f = fixture(attempt(BillingAttemptStatus.AWAITING_CUSTOMER), attempt(BillingAttemptStatus.DECLINED));
-    await expect(f.service.getCheckoutResolution(actor)).resolves.toEqual({
-      status: 'DECLINED', flow: 'PLANS', lowProfileId: 'lp-41',
-    });
+  it.each(['amount', 'owner', 'profile', 'terminal'])('rejects mismatched %s without applying capture', async field => {
+    const f = fixture(); const result: any = { ...f.success };
+    if (field === 'amount') result.TranzactionInfo = { ResponseCode: 0, Amount: 25 };
+    if (field === 'owner') result.ReturnValue = f.success.ReturnValue.replace('owner', 'other');
+    if (field === 'profile') result.LowProfileId = 'foreign';
+    if (field === 'terminal') result.TerminalNumber = 999;
+    f.provider.getLowProfileResult.mockResolvedValue(result);
+    await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toMatchObject({ status: 'UNAVAILABLE' });
+    expect(f.lifecycle.applyHostedWebhookOutcome).not.toHaveBeenCalled();
   });
-
-  it('recovers the active attempt from the server after browser storage is lost', async () => {
-    const pending = attempt(BillingAttemptStatus.AWAITING_CUSTOMER);
-    const f = fixture(pending, pending, pending);
+  it('leaves transport errors retryable without creating a manual-review block', async () => {
+    const f = fixture(); f.provider.getLowProfileResult.mockRejectedValue(new Error('timeout'));
+    await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toMatchObject({ status: 'UNAVAILABLE' });
+    expect(f.row.status).toBe(Status.AWAITING_CUSTOMER);
+  });
+  it('does not look up an unrelated provider page', async () => {
+    const f = fixture(); f.lookup.mockResolvedValue([]);
+    await expect(f.service.getCheckoutResolution(actor, 'foreign')).resolves.toMatchObject({ status: 'NONE' });
+    expect(f.provider.getLowProfileResult).not.toHaveBeenCalled();
+  });
+  it('selects only captured attempts for the global navigation gate', async () => {
+    const f = fixture(); f.lookup.mockRestore();
+    const query: any = { getMany: jest.fn().mockResolvedValue([]) };
+    for (const method of ['innerJoinAndSelect', 'where', 'andWhere', 'orderBy']) query[method] = jest.fn(() => query);
+    (f.service as any).subscriptionRepo.manager.getRepository = () => ({ createQueryBuilder: () => query });
     await f.service.getCheckoutResolution(actor);
-    expect((f.service as any).findHostedCheckoutAttempts).toHaveBeenCalledWith(7, 'owner', undefined);
-  });
-
-  it('returns NONE when there is no server-owned checkout', async () => {
-    const f = fixture(null);
-    await expect(f.service.getCheckoutResolution(actor)).resolves.toEqual({
-      status: 'NONE', flow: 'PLANS', lowProfileId: null,
-    });
+    expect(query.andWhere).toHaveBeenCalledWith('attempt.status IN (:...statuses)', { statuses: [Status.CAPTURED] });
+    expect(f.provider.getLowProfileResult).not.toHaveBeenCalled();
   });
 });

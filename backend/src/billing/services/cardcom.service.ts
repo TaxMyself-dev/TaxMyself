@@ -1,4 +1,5 @@
 import { assertCardcomNetworkAllowed, isDevCompletionOnly } from '../domain/dev-completion-mode';
+import { assertCardcomQaCustomer } from '../domain/cardcom-qa-sandbox';
 import { HttpService } from '@nestjs/axios';
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { firstValueFrom } from 'rxjs';
@@ -9,6 +10,8 @@ import { sanitizeCardcomDescription } from '../utils/cardcom-description';
 export type CardcomLowProfileOperation = 'ChargeAndCreateToken' | 'CreateTokenOnly';
 
 export interface CardcomLowProfileInput {
+  firebaseId?: string;
+  billingAttemptId?: number | null;
   subscriptionId: number;
   amountAgorot: number;
   planName: string;
@@ -41,6 +44,8 @@ export interface CardcomLowProfileResult {
 }
 
 export interface CardcomChargeByTokenInput {
+  firebaseId?: string;
+  billingAttemptId?: number;
   /** Decrypted CardCom token GUID. Never logged. */
   token: string;
   /** Card expiry as MMYY, e.g. month=12 year=2026 → "1226". */
@@ -197,6 +202,7 @@ export class CardcomService implements OnModuleInit {
     input: CardcomLowProfileInput,
   ): Promise<CardcomLowProfileResult> {
     assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.customerEmail);
     // CardCom expects amount in NIS (decimal shekels). We store in integer agorot.
     const amountNis = input.amountAgorot / 100;
 
@@ -263,11 +269,14 @@ export class CardcomService implements OnModuleInit {
     ];
     payload['UIDefinition'] = uiDefinition;
 
-    // Log safe fields only — credentials and customer PII never appear here.
-    this.logger.log(
-      `CardCom LowProfile/Create → subscriptionId=${input.subscriptionId} operation=${operation} ` +
-        `amount=${amountNis} NIS terminal=***${this.terminalNumber.slice(-4)}`,
-    );
+    // Creating a hosted page does not mean the customer has paid.
+    this.logger.log(JSON.stringify({
+      event: 'BILLING_PROVIDER_HTTP_DISPATCH',
+      message: operation === 'CreateTokenOnly' ? 'נשלחה בקשה לעדכון כרטיס בקארדקום' : 'נשלחה בקשה ליצירת עמוד תשלום בקארדקום',
+      operation: operation === 'CreateTokenOnly' ? 'TOKEN_CREATE_ONLY' : 'HOSTED_CHECKOUT_CREATE',
+      firebaseId: input.firebaseId ?? null, attemptId: input.billingAttemptId ?? null,
+      subscriptionId: input.subscriptionId, amountAgorot: input.amountAgorot, currency: 'ILS',
+    }));
 
     let rawResponse: Record<string, any>;
 
@@ -389,6 +398,7 @@ export class CardcomService implements OnModuleInit {
    */
   async chargeByToken(input: CardcomChargeByTokenInput): Promise<CardcomTransactionInfo> {
     assertCardcomNetworkAllowed();
+    assertCardcomQaCustomer(input.payer?.email);
     const amountNis = input.amountAgorot / 100;
     const terminalNumberInt = parseInt(this.terminalNumber, 10);
 
@@ -419,6 +429,8 @@ export class CardcomService implements OnModuleInit {
 
     this.logger.log(JSON.stringify({
       event: 'BILLING_PROVIDER_HTTP_DISPATCH', operation: 'TOKEN_CHARGE',
+      message: 'נשלחה בקשת חיוב לקארדקום',
+      firebaseId: input.firebaseId ?? null, attemptId: input.billingAttemptId ?? null,
       externalUniqTranId: input.externalUniqTranId,
       subscriptionId: input.subscriptionId ?? null,
       amountAgorot: input.amountAgorot, currency: 'ILS',
@@ -440,6 +452,7 @@ export class CardcomService implements OnModuleInit {
       const description = sanitizeCardcomDescription(err?.response?.data?.Description);
       this.logger.error(JSON.stringify({
         event: 'BILLING_PROVIDER_HTTP_ERROR', operation: 'TOKEN_CHARGE',
+        firebaseId: input.firebaseId ?? null, attemptId: input.billingAttemptId ?? null,
         externalUniqTranId: input.externalUniqTranId,
         responseCode, description: description ?? null,
       }));
@@ -450,6 +463,8 @@ export class CardcomService implements OnModuleInit {
     const responseCode: number = rawResponse['ResponseCode'] ?? -1;
     this.logger.log(JSON.stringify({
       event: 'BILLING_PROVIDER_HTTP_RESPONSE', operation: 'TOKEN_CHARGE',
+      firebaseId: input.firebaseId ?? null, attemptId: input.billingAttemptId ?? null,
+      subscriptionId: input.subscriptionId ?? null,
       externalUniqTranId: input.externalUniqTranId, responseCode,
       hasTransactionId: rawResponse['TranzactionId'] != null,
     }));

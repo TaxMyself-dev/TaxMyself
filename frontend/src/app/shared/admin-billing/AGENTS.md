@@ -1,4 +1,46 @@
 ## Purpose
+The subscriptions table groups previous and next charges into date/net/gross
+cells. Previous payment amounts come from saved successful billing events,
+preserving historical VAT. Next amounts share the drawer pricing context,
+including scheduled plan/personal-price changes and frozen recurring debt.
+Missing values remain missing; zero-price renewals display zero.
+The subscription drawer has one "פרטי תכניות וחיובים" editor ordered as billing
+mode, trial end, accountant catalog, target plan, optional plan price, discount
+kind and discount dates, followed by always-visible price-policy/per-plan rules.
+All controls share one section; there is no advanced-settings expansion button.
+The RTL footer has one "שמור שינויים" button using the existing confirmation
+dialog before ordinary writes. Rejecting preserves the form; stale confirmation
+callbacks cannot save a different subscription. Access-mode changes use their
+existing dedicated confirmation rather than a second popup.
+Its catalog form group changes accountant
+eligibility together with a target plan and optional fixed price for that plan.
+Catalog changes require a compatible target when a standard subscription already
+has a plan outside the selected catalog. The selector contains only active ILS
+plans in that catalog and uses a neutral selection placeholder. Plan-load failures
+block saving and expose a retry action.
+The table column "תכנית" shows only the public plan name, or "שיוך רואה חשבון"
+for REFERRAL subscriptions. Scheduled changes and dates are shown only in the
+drawer, along with saved catalog/current-plan details. Legacy catalog-only
+mismatches without a scheduled target show a drawer indication and require
+choosing a target to save.
+Administrator plan and explicit fixed-price changes take effect on save, including
+permissions. Current-period prorated differences are deferred to the next renewal;
+no charge is submitted from this form. Owner self-service upgrades still collect
+immediately. The next-charge cell shows only date/net/gross totals and a small
+shared text button labeled "פירוט" when a breakdown exists. Details are hidden
+until clicked and open in the existing shared dialog, without widening the table.
+The dialog clears selection on `visibleChange(false)` (X/Escape); `onHide`
+is only a post-close notification and must not drive the visible state.
+The dialog reads the selected subscription's current data and shows its next period's base amount,
+each transition's unused-old-plan credit and remaining-new-plan cost, the applied
+difference and any credit carried forward. Breakdown values are before VAT; the
+total also shows VAT inclusive price. They are not labeled as completed payments.
+One save action persists trial/discount settings, then changed pricing rules,
+then the catalog/plan command so its quote uses the newly saved settings.
+Unchanged catalog/target values do not submit a new command or replace an existing
+schedule. Separate endpoint writes are not atomic: failures refresh the drawer/list
+and report that some settings may have saved. Billing-mode changes retain their
+own confirmation and hide other inputs until that transition has been saved.
 Subscription plans can include `AI` alongside the other module values. This
 grants AI screens to entitled regular users without granting admin privileges.
 Plan edits affect every subscriber; see docs/features/ai-module.md.

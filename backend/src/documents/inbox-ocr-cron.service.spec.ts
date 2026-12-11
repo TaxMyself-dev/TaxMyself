@@ -1,6 +1,29 @@
 import { InboxOcrCronService } from './inbox-ocr-cron.service';
+import { Logger, NotFoundException } from '@nestjs/common';
 
 describe('InboxOcrCronService', () => {
+  it('counts missing owners without warning and still warns about other OCR errors', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    try {
+      const service = new InboxOcrCronService({
+        find: jest.fn().mockResolvedValue([
+          { id: 1, firebaseId: 'missing', businessNumber: '111' },
+          { id: 2, firebaseId: 'present', businessNumber: '222' },
+        ]),
+      } as any, {
+        processInboxForUser: jest.fn()
+          .mockRejectedValueOnce(new NotFoundException('User not found for firebaseId'))
+          .mockRejectedValueOnce(new NotFoundException('Drive folder not found')),
+      } as any);
+
+      await expect(service.processProvisionedInboxes()).resolves.toMatchObject({ businessErrors: 2 });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith('Automatic inbox OCR failed for business 2: Drive folder not found');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('processes every provisioned business and isolates a business failure', async () => {
     const businessRepo = {
       find: jest.fn().mockResolvedValue([

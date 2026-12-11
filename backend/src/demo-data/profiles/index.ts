@@ -1,3 +1,4 @@
+import { onboardingRegistration } from '../onboarding/registration.fixture';
 import { ASSISTANT_QA_PROFILE } from './assistant-qa.profile';
 import { DemoProfile } from '../demo-profile.types';
 import { SINGLE_OB_OCR_TEST_PROFILE } from './single-ob-ocr-test.profile';
@@ -25,6 +26,7 @@ export const DEMO_PROFILES: readonly DemoProfile[] = [
   DESIGNER_SANDBOX_PROFILE,
   PARTNER_CANDIDATE_COUPLE_PROFILE,
   BILLING_QA_PROFILE,
+  ...(['exempt', 'licensed'] as const).map(key => ({ ...onboardingRegistration(key, 'private-cli-supplies-credentials'), password: '' })),
 ];
 
 /**

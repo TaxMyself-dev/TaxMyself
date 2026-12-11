@@ -9,7 +9,7 @@ function Get-BuildTextHash([string]$Text) {
 function Get-BuildInputKey([string]$Scope = 'all') {
   $commit = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'rev-parse', 'HEAD')).Trim()
   if ($Scope -ne 'all') {
-    if ($Scope -notin @('backend', 'frontend')) { throw 'Invalid build cache scope' }
+    if ($Scope -notin @('backend', 'frontend', 'smoke-tests')) { throw 'Invalid build cache scope' }
     $tree = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'rev-parse', "HEAD:$Scope")).Trim()
     $shared = (Invoke-NativeCapture $script:GitCommand @('-C', $repositoryRoot, 'ls-tree', 'HEAD')) -split "`n" | Where-Object { $_ -match '^100[0-9]+ blob ' -or $_ -match '\sscripts$' }
     $commit = @($tree, ($shared -join "`n")) -join "`n"
@@ -115,8 +115,26 @@ function Get-ReusableBackendImage {
 # to component content plus shared root files and release scripts.
 function Get-CacheKindKey([string]$Kind) {
   if ($Kind -like '*-dependencies') { return Get-DependencyInputKey ($Kind -replace '-dependencies$', '') }
+  if ($Kind -eq 'backend-tests') { return Get-BuildInputKey 'backend' }
+  if ($Kind -eq 'smoke-tests-checks') { return Get-BuildInputKey 'smoke-tests' }
   if ($Kind -eq 'image') { return Get-BuildInputKey 'backend' }
   return Get-BuildInputKey $Kind
+}
+
+# Preserve successful tests even if a later build fails for the same inputs.
+function Invoke-CachedLocalTests([string]$Kind, [scriptblock]$Tests) {
+  $record = Read-BuildCache $Kind
+  if ($record -and (Get-OptionalProperty $record 'passed') -eq $true) {
+    Write-Host "REUSE: $Kind passed for these exact inputs."
+    return
+  }
+  $path = Join-Path $script:BuildCacheDirectory "$Kind.json"
+  if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
+  $timer = [Diagnostics.Stopwatch]::StartNew()
+  & $Tests
+  Assert-BuildInputsUnchanged
+  Write-BuildCache $Kind @{ passed = $true }
+  Write-Host "CHECK: $Kind passed in $([math]::Round($timer.Elapsed.TotalSeconds, 1))s."
 }
 
 function Get-DependencyInputKey([string]$Kind) {
@@ -175,7 +193,7 @@ function Install-LockedDependencies([string]$Kind) {
   $path = Join-Path $script:BuildCacheDirectory "$Kind-dependencies.json"
   if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force }
   $key = Get-DependencyInputKey $Kind
-  Invoke-Native $script:NpmCommand @('ci')
+  Invoke-Native $script:NpmCommand @('ci', '--no-audit', '--no-fund')
   if ((Get-DependencyInputKey $Kind) -ne $key) { throw 'Dependency inputs changed during installation' }
   if (Test-Path -LiteralPath $lock -PathType Leaf) {
     $manifestHash = Get-InstalledDependencyManifestHash $packageDirectory

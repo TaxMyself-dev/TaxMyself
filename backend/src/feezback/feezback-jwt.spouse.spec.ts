@@ -4,9 +4,11 @@ jest.mock('jsonwebtoken', () => ({ sign: jest.fn().mockReturnValue('signed-test-
 
 describe('Feezback consent identity JWT', () => {
   let service: FeezbackJwtService;
+  let findOne: jest.Mock;
   beforeEach(() => {
     jest.clearAllMocks();
-    service = new FeezbackJwtService({ findOne: jest.fn().mockResolvedValue({ id: 'primary-id', spouseId: 'spouse-id' }) } as any);
+    findOne = jest.fn().mockResolvedValue({ isCompany: false, id: 'primary-id', spouseId: 'spouse-id' });
+    service = new FeezbackJwtService({ findOne } as any);
     jest.spyOn(service as any, 'getPrivateKey').mockReturnValue('mock-private-key');
   });
   it('preserves the primary SUB and personal identity', async () => {
@@ -23,5 +25,24 @@ describe('Feezback consent identity JWT', () => {
         userIdentifier: { type: 'ID', value: 'spouse-id', editable: true },
       }) }));
     }
+  });
+
+  it.each([
+    ['company without personal ID', true, null, false],
+    ['partnership with legacy personal ID', true, 'legacy-id', false],
+    ['company with spouse option', true, 'legacy-id', true],
+    ['individual without personal ID', false, null, false],
+    ['individual with empty personal ID', false, '', false],
+    ['spouse without personal ID', false, 'primary-id', true],
+  ])('omits optional identifiers for %s', async (_label, isCompany, id, spouse) => {
+    findOne.mockResolvedValue({ isCompany, id, spouseId: null });
+    await service.generateConsentJwt('owner', spouse as boolean);
+    const payload = (jwt.sign as jest.Mock).mock.calls[0][0];
+    const serialized = JSON.parse(JSON.stringify(payload));
+    expect(serialized.flow).not.toHaveProperty('userIdentifier');
+    expect(serialized.flow).not.toHaveProperty('corporateIdentifier');
+    expect(serialized.flow.userWasAuthenticated).toBe(true);
+    expect(serialized.sub).toBe(spouse ? 'owner_sub_spouse' : 'owner_sub');
+    expect(jwt.sign).toHaveBeenCalledWith(payload, 'mock-private-key', { algorithm: 'RS512' });
   });
 });

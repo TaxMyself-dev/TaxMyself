@@ -135,7 +135,11 @@ describe('demo profiles with source-state metadata', () => {
       .map((p) => p.id)
       .sort();
 
-    expect(withSyncStates).toEqual(expectedFixtureProfileIds);
+    expect(withSyncStates).toEqual([
+      ...expectedFixtureProfileIds,
+      'onboarding-exempt',
+      'onboarding-licensed',
+    ].sort());
     expect(withDirectMetadata).toEqual(expectedFixtureProfileIds);
   });
 

@@ -233,6 +233,7 @@ describe('SubscriptionRenewalService — CAPTURED attempt recovery', () => {
     };
     const pricing = { current: pricingAmount };
     const pricingService = {
+      calculateBillingAmounts: jest.fn(() => ({ vatRate: 17 })),
       calculateCheckoutPrice: jest.fn(async () => ({
         finalAmountAgorot: pricing.current,
         amountBeforeVatAgorot: Math.round(pricing.current / 1.17),
@@ -273,6 +274,7 @@ describe('SubscriptionRenewalService — CAPTURED attempt recovery', () => {
         .mockResolvedValue({ found: 0, completed: 0, pending: 0 }),
     };
     const reconciliation = { reconcileDueAttempts: jest.fn() };
+    const prorationRows: any[] = [];
     const service = new SubscriptionRenewalService(
       subscriptionRepo as any,
       {} as any,
@@ -281,7 +283,7 @@ describe('SubscriptionRenewalService — CAPTURED attempt recovery', () => {
       billingIssuerConfigService as any,
       pricingService as any,
       lifecycle,
-      {} as any,
+      { manager: { find: jest.fn(async () => prorationRows) } } as any,
       hostedCompletion as any,
       reconciliation as any,
       undefined,
@@ -290,6 +292,7 @@ describe('SubscriptionRenewalService — CAPTURED attempt recovery', () => {
       enrollment,
     );
     return {
+      prorationRows,
       reconciliation,
       hostedCompletion,
       eventRows,
@@ -306,6 +309,18 @@ describe('SubscriptionRenewalService — CAPTURED attempt recovery', () => {
       billingEventService,
     };
   }
+
+  it('includes an administrator adjustment in the actual renewal charge exactly once', async () => {
+    const fixture = build(11700);
+    fixture.prorationRows.push({ id: 1, metadata: { policy: 'ADMIN_DEFERRED_PRORATION_V1', command: 'CHANGE',
+      change: { deltaNetAgorot: 2500 } } });
+    const result = await fixture.service.processSubscriptionById(7);
+    expect(result.outcome).toBe('success');
+    expect(fixture.orchestration.obligation.amountBeforeVatAgorot).toBe(12500);
+    expect(fixture.orchestration.obligation.amountAgorot).toBe(14625);
+    await fixture.service.processSubscriptionById(7);
+    expect(fixture.executor.executeCharge).toHaveBeenCalledTimes(1);
+  });
 
   it('applies a due plan change before pricing and opening the canonical renewal', async () => {
     const changes = { applyDue: jest.fn() };

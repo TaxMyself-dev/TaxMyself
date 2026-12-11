@@ -228,7 +228,7 @@ export class ArchivedDocumentsPage implements OnInit {
   selectedDocumentType = signal<string>('');
   selectedSource = signal<string>('');
   fileActions = signal<IGenericTableAction[]>([]);
-  approvalDialogItem = signal<ArchivedItem | null>(null);
+  approvalDialogItem = signal<(ArchivedItem & { reviewDate?: string | null }) | null>(null);
   classificationDialogItem = signal<ArchivedItem | null>(null);
   rejectionReasonEditorVisible = signal(false);
   rejectionReasonDraft = signal('');
@@ -345,6 +345,8 @@ export class ArchivedDocumentsPage implements OnInit {
                 item.annualReportingYear ? `דוח שנתי: ${item.annualReportingYear}` : null,
               ].filter(Boolean).join('\n') || null
             : null,
+        // Keep the raw date separate from the table's display placeholders.
+        reviewDate: item.documentDate || item.uploadDate || null,
         documentDate: item.documentDate ? item.documentDate.slice(0, 10) : '-',
         uploadDate: item.uploadDate ? item.uploadDate.slice(0, 10) : '-',
         };

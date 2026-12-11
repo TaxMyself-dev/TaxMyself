@@ -75,3 +75,8 @@ programmatic hide that occurs during the transition.
 
 ## Manual retry in archive
 Final blocked rows expose server-validated per-row retry and manual review actions; there is no selection toolbar. Never infer a paid-call retry from ERROR alone or change accounting approval. See ../../../../../docs/features/document-processing-retry.md.
+
+Blocked file rows expose a server-validated retry action; selected retry uses Drive identities and itemType/id checkbox keys. Never infer a paid-call retry from ERROR alone or change accounting approval. See ../../../../../docs/features/document-processing-retry.md.
+
+## Owner-wide document customers
+The customers tab has no business filter; it lists and manages all effective-owner contacts. The accountant clients panel remains a distinct delegation feature. New contacts do not need an issuing business. See docs/features/agent-document-drafts.md.

@@ -21,3 +21,5 @@ expense, optionally linked to a transaction.
 
 - `frontend/src/app/pages/report-review/AGENTS.md`
 - `backend/src/reports/AGENTS.md`
+
+- Archive preview dates use raw document/upload metadata, never table display placeholders. Missing or malformed date metadata falls back to the current year so focused review does not send NaN bounds.

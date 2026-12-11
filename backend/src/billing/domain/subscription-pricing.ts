@@ -4,6 +4,7 @@ import { Business } from 'src/business/business.entity';
 import { BusinessType } from 'src/enum';
 import { ConflictException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
+import { isPlanInCatalog } from './plan-catalog';
 
 export type PriceSource = 'PLAN' | 'FROZEN' | 'CUSTOM';
 export function jerusalemDate(at: Date): string {
@@ -26,17 +27,19 @@ export function resolveSubscriptionBase(planId: number, planBase: number, sub: P
   return { source: 'PLAN', baseAmountAgorot: planBase };
 }
 export function pricingFingerprint(sub: Partial<Subscription> | null, plan: Partial<SubscriptionPlan>, businessType: string, day: string): string {
-  return JSON.stringify([sub?.planId ?? null, sub?.pricePolicy ?? 'LIVE', sub?.frozenPlanId ?? null,
+  return JSON.stringify([sub?.planId ?? null, sub?.billingCatalog ?? 'PUBLIC', sub?.pricePolicy ?? 'LIVE', sub?.frozenPlanId ?? null,
     sub?.frozenMonthlyPriceAgorot ?? null, sub?.customPlanPrices ?? [], sub?.discountPercent ?? null,
     sub?.discountAmountAgorot ?? null, dateOnly(sub?.discountStartDate), dateOnly(sub?.discountEndDate),
     plan.id, plan.priceMonthlyAgorot, plan.licensedDealerPriceMonthlyAgorot ?? null, plan.currency,
     plan.isActive !== false, businessType, day]);
 }
-export async function assertPricingFingerprint(manager: EntityManager, sub: Subscription, planId: number, expected?: string): Promise<void> {
+export async function assertPricingFingerprint(manager: EntityManager, sub: Subscription, planId: number,
+  expected?: string, enforceCatalog = false): Promise<void> {
   if (!expected) return; // Frozen debt and historical in-flight commands have no new-price assertion.
   const plan = await manager.findOne(SubscriptionPlan, { where: { id: planId }, lock: { mode: 'pessimistic_read' } });
   const licensed = await manager.findOne(Business, { where: { firebaseId: sub.firebaseId, businessType: BusinessType.LICENSED } });
-  if (!plan || pricingFingerprint(sub, plan, licensed ? 'LICENSED' : 'EXEMPT', jerusalemDate(new Date())) !== expected) {
+  if (!plan || (enforceCatalog && !isPlanInCatalog(sub.billingCatalog, plan)) ||
+    pricingFingerprint(sub, plan, licensed ? 'LICENSED' : 'EXEMPT', jerusalemDate(new Date())) !== expected) {
     throw new ConflictException('תנאי המחיר השתנו. יש לרענן את הפירוט לפני המשך התשלום.');
   }
 }

@@ -14,8 +14,9 @@ export class CreateClientDto {
     @IsString()
     name: string;
 
+    @IsOptional()
     @IsString()
-    businessNumber: string;
+    businessNumber?: string;
 
     @IsString()
     @IsOptional()

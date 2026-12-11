@@ -110,6 +110,7 @@ export class BillingProviderRuntimeService {
         attempt: lease.attempt,
       };
     const request = {
+      firebaseId: input.actor.subjectFirebaseId,
       attemptId: lease.attempt.id,
       paymentMethodId: lease.attempt.paymentMethodId,
       externalUniqTranId: lease.attempt.cardcomExternalUniqTranId,
@@ -153,6 +154,10 @@ export class BillingProviderRuntimeService {
       outcome = { kind: 'UNKNOWN', failureCategory: 'TRANSPORT_ERROR' };
     }
     const attempt = await this.applyOutcome(lease.attempt, input, outcome);
+    if (outcome.kind === 'CAPTURED') this.logProviderEvent('BILLING_PAYMENT_SUCCEEDED', request, {
+      message: 'התשלום בקארדקום הסתיים בהצלחה',
+      cardcomTransactionId: outcome.cardcomTransactionId, status: attempt.status,
+    });
     return { kind: 'APPLIED', outcome, attempt };
   }
 
@@ -163,6 +168,7 @@ export class BillingProviderRuntimeService {
   ): void {
     this.logger.log(JSON.stringify({
       event,
+      firebaseId: request.firebaseId ?? null,
       attemptId: request.attemptId,
       subscriptionId: request.subscriptionId ?? null,
       obligationId: request.obligationId ?? null,
@@ -248,50 +254,10 @@ export class BillingProviderRuntimeService {
     }
     this.logReconciliationOutcome(request, outcome);
     const attempt = await this.applyOutcome(lease.attempt, input, outcome);
-    return { kind: 'APPLIED', outcome, attempt };
-  }
-
-  /**
-   * Customer-triggered, read-only lookup of an existing hosted checkout. It
-   * can claim AWAITING_CUSTOMER as well as UNKNOWN, but never submits a charge
-   * or creates another LowProfile page.
-   */
-  async inspectHostedCheckout(
-    input: Omit<ProviderRuntimeInput, 'expectedStateVersion'>,
-  ): Promise<ProviderRuntimeResult> {
-    this.orchestration.assertOwnerMutation(input.actor);
-    const lease = await this.orchestration.claimForHostedOutcome(
-      input.attemptId,
-      input.leaseOwner,
-      input.actor.subjectFirebaseId,
-    );
-    if (!lease.claimed) {
-      return { kind: 'NOT_CLAIMED', reason: lease.reason, attempt: lease.attempt };
-    }
-    const request: CardComChargeRequest = {
-      attemptId: lease.attempt.id,
-      paymentMethodId: lease.attempt.paymentMethodId,
-      externalUniqTranId: lease.attempt.cardcomExternalUniqTranId,
-      amountAgorot: lease.attempt.amountAgorot,
-      currency: lease.attempt.currency,
-      chargeMode: lease.attempt.chargeMode,
-      lowProfileId: lease.attempt.cardcomLowProfileId,
-      planId: lease.attempt.planId,
-      firebaseId: input.actor.subjectFirebaseId,
-      subscriptionId: input.subscriptionId ?? null,
-    };
-    let outcome: NormalizedChargeOutcome;
-    this.logProviderEvent('BILLING_PROVIDER_RECONCILIATION_REQUESTED', request, {
-      chargeMode: request.chargeMode ?? null,
-      lowProfileId: request.lowProfileId ?? null,
+    if (outcome.kind === 'CAPTURED') this.logProviderEvent('BILLING_PAYMENT_SUCCEEDED', request, {
+      message: 'התשלום בקארדקום הסתיים בהצלחה',
+      cardcomTransactionId: outcome.cardcomTransactionId, status: attempt.status,
     });
-    try {
-      outcome = normalizeCardComReconciliation(await this.executor.reconcileCharge(request));
-    } catch {
-      outcome = { kind: 'UNKNOWN', failureCategory: 'RECONCILIATION_ERROR' };
-    }
-    this.logReconciliationOutcome(request, outcome);
-    const attempt = await this.applyOutcome(lease.attempt, input, outcome);
     return { kind: 'APPLIED', outcome, attempt };
   }
 

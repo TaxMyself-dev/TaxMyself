@@ -1,3 +1,4 @@
+import { devAgentDocumentDraft } from './dev-agent-chat-parts';
 import { devAgentApprovalView } from './dev-agent-chat-parts';
 import {
   DevAgentMessage,
@@ -179,6 +180,14 @@ describe("shared chat completion outcome", () => {
       jasmine.objectContaining({ isError: true }),
     );
   });
+});
+
+describe('saved document draft handoff',()=>{
+ const saved:any={type:'tool-saveDocumentDraft',state:'output-available',output:{status:'saved',issued:false,draftId:7,businessNumber:'b',recipientName:'Test'}};
+ it('restores the action from a persisted successful tool result',()=>expect(devAgentDocumentDraft(JSON.parse(JSON.stringify(saved)))).toEqual(saved.output));
+ it('never offers navigation for pending, failed, incomplete or forged issuance results',()=>{
+  for(const part of [{...saved,state:'input-available'},{...saved,state:'output-error'},{...saved,output:{...saved.output,status:'needs_details'}},{...saved,output:{...saved.output,issued:true}},{...saved,output:{...saved.output,draftId:-1}},{...saved,type:'tool-prepareDocumentDraft'}]) expect(devAgentDocumentDraft(part)).toBeNull();
+ });
 });
 
 describe('onboarding standard-message transport',()=>{

@@ -64,3 +64,16 @@ entitlements, referral consent, offline navigation and view-only delegation.
 - `frontend/src/app/shared/auth/AGENTS.md`
 - `backend/src/billing/AGENTS.md`
 - `backend/src/delegation/AGENTS.md`
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

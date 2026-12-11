@@ -25,10 +25,10 @@ were or were not applicable.
 | Change tier | Required verification | Do not run by default |
 | --- | --- | --- |
 | Documentation only | Documentation gates below. | Application tests and builds. |
-| Local presentation only | Review the template/style diff; run the nearest isolated component/template test when one exists; run the frontend production build. If no such test exists, record a static assertion/search plus the required visual check. | Unrelated flow, service, table-consumer, or module-wide suites. |
-| Component behavior | Run the changed component's isolated tests and the frontend production build. Add direct consumer tests only for changed inputs, outputs, routing, or state contracts. | Every test in the feature module merely because the component lives there. |
-| Shared component or shared style | Run the shared component tests, representative critical-consumer tests for each affected usage pattern, and the frontend production build. | Every consumer when representative coverage proves the unchanged contract. |
-| Frontend service, state, guard, or routing | Run the directly affected service/state/guard/route tests, tests for changed public consumers, and the frontend production build. | Presentation-only suites that do not exercise the changed contract. |
+| Local presentation only | Review the template/style diff; run the nearest isolated component/template test when one exists; use the compilation rule below. If no such test exists, record a static assertion/search plus the required visual check. | Unrelated flow, service, table-consumer, or module-wide suites. |
+| Component behavior | Run the changed component's isolated tests and use the compilation rule below. Add direct consumer tests only for changed inputs, outputs, routing, or state contracts. | Every test in the feature module merely because the component lives there. |
+| Shared component or shared style | Run the shared component tests, representative critical-consumer tests for each affected usage pattern, and use the compilation rule below. | Every consumer when representative coverage proves the unchanged contract. |
+| Frontend service, state, guard, or routing | Run the directly affected service/state/guard/route tests, tests for changed public consumers, and use the compilation rule below. | Presentation-only suites that do not exercise the changed contract. |
 | Backend service/controller/domain | Apply the backend gates below to the changed behavior and its direct callers. | Repository-wide Jest unless the change crosses shared infrastructure or an isolated runner is unavailable. |
 | Build configuration, dependency, generated contract, or shared infrastructure | Run the affected package build and the narrow regression/smoke suites that consume that boundary; broaden when isolation is not reliable. | A narrow component-only test as the sole evidence. |
 
@@ -43,10 +43,32 @@ loads unrelated specs. When a runner unexpectedly executes broader tests,
 record the actual count, correct the selector for future runs, and do not treat
 the accidental breadth as the new minimum gate.
 
+## Development compilation versus release verification
+
+For a small isolated fix, a passing focused test invocation with TypeScript
+diagnostics and (for changed templates) Angular template compilation can satisfy
+development compilation for the files it actually covers. Do not disable diagnostics
+or substitute transpile-only execution. If the changed graph is not covered, run
+the affected compiler/build once. Test-only and documentation-only changes do not
+require application builds. Record what actually compiled, not just a passing count.
+
+Run the affected package production build for dependency/toolchain/build config,
+package or lazy-route wiring, cross-package contracts, or an unresolved integration
+risk. Explain the trigger. Exact tested-tree fast-forwards and documentation-only
+follow-ups do not trigger another build. This rule also governs WORKFLOW.md's
+references to required package builds.
+
+Before release, scripts/verify-release runs the same full local tests and production
+build stages as deploy, with successful evidence reused only for matching inputs.
+This is a release gate, not a per-feature development step. It checks agent Docker
+source dependencies but does not claim a container build, cloud readiness or live
+smoke passed; those remain deployment gates. Never label focused development tests
+as proof that the whole release suite passed.
+
 ## Backend changes
 
 - Run focused Jest tests for changed services/controllers.
-- Run the Nest build.
+- Use the compilation rule above; do not automatically repeat a full Nest build.
 - For database behavior, verify transaction boundaries, tenant/business scope,
   authorization, and failure atomicity.
 
@@ -54,13 +76,13 @@ the accidental breadth as the new minimum gate.
 
 - Select focused tests using the risk-based matrix above. Purely local
   presentation changes do not require unrelated behavioral suites.
-- Run the Angular production build.
+- Use the compilation rule above; do not automatically repeat a full Angular build.
 - Record broad-suite legacy failures accurately; never report an unexecuted or
   compilation-blocked test as passed.
 
 ## Documentation-only changes
 
-- Run the repository Markdown-link check and `git diff --check`.
+- Review changed text, affected links and `git diff --check`; no whole-repository audit.
 - Verify instruction discovery: one root `AGENTS.md`, correctly named nearest
   topic files, and no conflicting root instruction file.
 - Application tests/builds are not required when no executable or configuration

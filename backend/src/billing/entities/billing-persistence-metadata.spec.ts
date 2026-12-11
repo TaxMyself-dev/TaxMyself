@@ -13,6 +13,12 @@ import { Subscription } from './subscription.entity';
 describe('billing persistence metadata', () => {
   const storage = getMetadataArgsStorage();
 
+  it('keeps callback correlation without requiring the removed hosted URL column', () => {
+    expect(column(BillingAttempt, 'hostedPaymentUrl')).toBeUndefined();
+    expect(column(BillingAttempt, 'cardcomLowProfileId')?.options.name)
+      .toBe('cardcom_low_profile_id');
+  });
+
   function column(target: Function, propertyName: string) {
     return storage.columns.find(
       (candidate) =>

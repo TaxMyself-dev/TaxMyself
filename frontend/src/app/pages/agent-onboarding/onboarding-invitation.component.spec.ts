@@ -44,7 +44,7 @@ describe("normal application onboarding invitation", () => {
     expect(f.componentInstance.visible()).toBeTrue();
     f.detectChanges();
     expect(f.componentInstance.onboardingPath).toBe(
-      "/agent/onboarding"
+      "/agent/setup"
     );
     f.destroy();
   });

@@ -67,3 +67,13 @@ describe('dashboard stable rows during status-triggered refresh', () => {
     expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe(); next.complete();
   });
 });
+
+describe('dashboard classification event scope',()=>{
+ it('refreshes only for the current owner and unsubscribes on destroy',()=>{
+  const page=Object.create(MyAccountPage.prototype) as MyAccountPage,changes=new Subject<string>();let delegated=false;let destroyed:()=>void=()=>{};
+  Object.assign(page as any,{transactionService:{classificationsChanged$:changes},authService:{isViewingAsClient:()=>delegated,getCurrentAuthUser:()=>({uid:'owner'})},isDelegatedClientView:()=>delegated,destroyRef:{onDestroy:(fn:()=>void)=>{destroyed=fn;return ()=>{};}}});
+  const refresh=spyOn(page,'getTransToClassify');(page as any).observeClassificationChanges();
+  changes.next('other');expect(refresh).not.toHaveBeenCalled();changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
+  delegated=true;changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);delegated=false;destroyed();changes.next('owner');expect(refresh).toHaveBeenCalledTimes(1);
+ });
+});

@@ -356,8 +356,9 @@ export interface ClientQuery {
 }
 
 export interface ClientListResult {
-  business: BusinessView;
+  business: BusinessView | null;
   clients: {
+    clientRowId?: number;
     name: string;
     taxId: string | null;
     phone: string | null;
@@ -509,6 +510,12 @@ export interface ReportReadinessResult {
 export interface AgentDomain {
   estimateOpenAiMedia?: (body: { model?: string; input?: unknown; messages?: unknown }) => Promise<{inputTokens:number;images:number}>;
   recordAiCost?: (call: import("../ai-costs/ai-costs.contract").AiCostCall) => Promise<void>;
+
+  createClient?: (input: any) => Promise<any>;
+  updateClient?: (input: any) => Promise<any>;
+  prepareDocumentDraft?: (input: any) => Promise<any>;
+  saveDocumentDraft?: (input: any) => Promise<any>;
+  readDocumentDraft?: (input: any) => Promise<any>;
   startAutomaticClassification?: (query: Record<string, never>) => Promise<{queued:boolean;message:string}>;
   authorizeOnboarding?: () => Promise<void>;
   profile?: {

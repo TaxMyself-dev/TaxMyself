@@ -27,6 +27,9 @@ function appendList(params: HttpParams, key: string, values: string[] | null | u
   providedIn: 'root'
 })
 export class TransactionsService implements OnInit {
+  private readonly classificationChanges = new Subject<string>();
+  readonly classificationsChanged$ = this.classificationChanges.asObservable();
+  notifyClassificationChanged(owner: string) { this.classificationChanges.next(owner); }
   private readonly cashflowPreferenceChanges = new Subject<void>();
   readonly cashflowPreferencesChanged$ = this.cashflowPreferenceChanges.asObservable();
 

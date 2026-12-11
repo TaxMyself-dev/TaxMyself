@@ -16,7 +16,7 @@ async addClient(@Body() clientData: CreateClientDto, @Req() request: Authenticat
   return this.clientsService.addClient(clientData, userId);
 }
 
-@Get('get-clients/:businessNumber')
+@Get(['get-clients', 'get-clients/:businessNumber'])
 @UseGuards(FirebaseAuthGuard)
 async getClients(@Req() request: AuthenticatedRequest, @Param('businessNumber') businessNumber: string  ) {
   const userId = request.user?.firebaseId;

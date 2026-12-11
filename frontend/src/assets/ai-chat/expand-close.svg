@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="51.9004" height="20" viewBox="0 0 51.9004 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Command">
+<g id="Close">
+<path id="Union" d="M42.9502 9.24219L47.1924 5.00098L47.8994 5.70801L43.6572 9.94922L47.9004 14.1924L47.1934 14.9004L42.9502 10.6572L38.707 14.9004L38 14.1934L42.2432 9.9502L38.001 5.70801L38.708 5L42.9502 9.24219Z" fill="#808080"/>
+</g>
+<g id="Reduce">
+<path id="Union_2" d="M4 4L5 4L5 16L4 16L4 4ZM6.3418 10.1748L9.62012 6.34961L10.3799 7L8.08691 9.6748L16 9.6748L16 10.6748L8.08691 10.6748L10.3799 13.3496L9.62012 14L6.3418 10.1748Z" fill="#808080"/>
+</g>
+<line id="Line 1" x1="26.5" y1="4" x2="26.5" y2="16" stroke="#EBEBEB"/>
+</g>
+</svg>

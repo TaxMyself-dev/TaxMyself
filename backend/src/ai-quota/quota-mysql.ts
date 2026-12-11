@@ -1,3 +1,4 @@
+import { timed } from '../shared/performance-probe';
 import type { Pool } from 'mysql2/promise';
 import { createPool } from 'mysql2/promise';
 import { required, positive } from './ai-config';
@@ -7,12 +8,15 @@ import type { QuotaStore, QuotaState } from './openai-quota';
 export function mysqlQuotaStore(pool: Pool): QuotaStore {
   return {
     update: async (key, work) => {
-      const connection = await pool.getConnection();
+      const connection = await timed('quota.connection', () =>
+        pool.getConnection(),
+      );
       try {
         await connection.beginTransaction();
         await connection.query(
           {
-            sql: 'INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL)',
+            // Acquire an exclusive row lock directly; INSERT IGNORE can deadlock on lock upgrades.
+            sql: 'INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key',
             timeout: 5000,
           },
           [key],
@@ -65,8 +69,9 @@ export function runtimeQuotaStore(): QuotaStore {
       password: process.env.DB_PASSWORD,
       database: required('DB_DATABASE'),
       connectionLimit: 2,
-      maxIdle: 0,
-      idleTimeout: 1000,
+      // Keep one warm connection across provider latency; capacity stays bounded at two.
+      maxIdle: 1,
+      idleTimeout: 30000,
       timezone: 'Z',
       connectTimeout: 5000,
     });

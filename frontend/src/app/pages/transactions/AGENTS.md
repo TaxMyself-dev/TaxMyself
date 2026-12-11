@@ -79,3 +79,5 @@ Rejected expense candidates remain visible in the bank ledger with a Hebrew reje
 ## Frontend transaction cache
 
 Transaction list GETs use the tab-memory TransactionCacheInterceptor before token acquisition for a verified matching actor; misses still traverse authentication. Five-minute fresh hits and shared in-flight requests prevent duplicate entry/status loads. Stale hits refresh in the background. Successful mutations and new terminal sync results invalidate; identity changes clear pending reads. See docs/features/transaction-frontend-cache.md.
+
+Classification result change events refresh current-owner filtered tables; ignore other-owner events and delegated views. Existing read identity and cache boundaries remain authoritative.

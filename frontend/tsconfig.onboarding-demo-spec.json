@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "outDir": "./.test-tmp/onboarding-demo-spec", "types": ["jasmine", "node"], "skipLibCheck": true },
+  "files": ["src/test.ts", "src/polyfills.ts", "src/app/pages/onboarding-demo-provider/onboarding-demo-provider.component.spec.ts"],
+  "include": ["src/**/*.d.ts"]
+}

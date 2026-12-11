@@ -1,0 +1,124 @@
+import { assertDemoManifestIdentity } from './connection.domain';
+import {
+  assertDemoIdentity,
+  assertGeneration,
+  validateOutcome,
+  validateRange,
+  validateStart,
+} from './connection.domain';
+import { ONBOARDING_IDENTITIES } from './registration.fixture';
+import { syntheticReceiptPdf } from './receipt-pdf';
+import { waitingOnboardingFixture } from './registration.fixture';
+
+const environment = {
+  enabled: 'true',
+  database: 'keepintax-dev',
+  actualDatabase: 'keepintax-dev',
+};
+const actor = { uid: 'exact-manifest-uid', actorUid: 'exact-manifest-uid' };
+const persisted = {
+  uid: actor.uid,
+  email: ONBOARDING_IDENTITIES.exempt.email,
+  identityNumber: ONBOARDING_IDENTITIES.exempt.id,
+  role: ['REGULAR'],
+  key: 'exempt',
+};
+describe('synthetic connection policy', () => {
+  it('accepts only explicit DEV owner fixture identity', () =>
+    expect(() =>
+      assertDemoIdentity(environment, actor, persisted),
+    ).not.toThrow());
+  it.each([
+    'keepintax-prodcopy',
+    'keepintax_prodcopy',
+    'keepintax-prod',
+    'production',
+    '',
+  ])('denies configured database %s', (database) => {
+    expect(() =>
+      assertDemoIdentity({ ...environment, database }, actor, persisted),
+    ).toThrow();
+    expect(() =>
+      assertDemoIdentity(
+        { ...environment, actualDatabase: database },
+        actor,
+        persisted,
+      ),
+    ).toThrow();
+  });
+  it.each(['false', '', undefined])(
+    'requires explicit DEV enablement %s',
+    (enabled) =>
+      expect(() =>
+        assertDemoIdentity({ ...environment, enabled }, actor, persisted),
+      ).toThrow(),
+  );
+  it.each([
+    { email: 'ordinary-demo@example.invalid' },
+    { role: ['ADMIN'] },
+    { role: ['REGULAR', 'ADMIN'] },
+    { uid: 'different-owner' },
+    { identityNumber: '123456789' },
+    { key: 'designer-sandbox' },
+  ])('denies nonfixture identity %j', (patch) =>
+    expect(() =>
+      assertDemoIdentity(environment, actor, { ...persisted, ...patch }),
+    ).toThrow(),
+  );
+  it.each([{ actorUid: 'other' }, { delegated: true }, { impersonated: true }])(
+    'denies actor override %j',
+    (patch) =>
+      expect(() =>
+        assertDemoIdentity(environment, { ...actor, ...patch }, persisted),
+      ).toThrow(),
+  );
+  it('rejects stale events', () => {
+    expect(() => assertGeneration(1, 2)).toThrow('STALE_DEMO_EVENT');
+    expect(() => assertGeneration(2, 2)).not.toThrow();
+  });
+  it('validates providers, origins and provider outcomes', () => {
+    for (const provider of ['bank', 'gmail', 'outlook'])
+      for (const origin of ['settings', 'onboarding'])
+        expect(() => validateStart(provider, origin)).not.toThrow();
+    expect(() => validateStart('real-provider', 'onboarding')).toThrow();
+    expect(() => validateStart('bank', 'https://evil.invalid')).toThrow();
+    expect(() => validateOutcome('pending', 'bank')).not.toThrow();
+    expect(() => validateOutcome('pending', 'gmail')).toThrow();
+    expect(() => validateOutcome('true', 'outlook')).toThrow();
+  });
+  it.each([
+    ['2026-02-30', '2026-03-01'],
+    ['2026-11-20', '2026-11-01'],
+    ['2026-11-01', '2099-01-01'],
+    ['', '2026-11-01'],
+  ])('rejects invalid range %s %s', (from, to) =>
+    expect(() => validateRange(from, to)).toThrow(),
+  );
+  it('produces identical real PDF bytes for cross-mailbox dedup without AI', async () => {
+    const document = waitingOnboardingFixture('exempt').documents[0];
+    const a = await syntheticReceiptPdf(document),
+      b = await syntheticReceiptPdf(document);
+    expect(a.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(a.equals(b)).toBe(true);
+  });
+  it.each([
+    ['exempt', 'another-firebase-uid', ONBOARDING_IDENTITIES.exempt.email],
+    [
+      'licensed',
+      'onboarding-demo-licensed-v1',
+      'different-person@example.invalid',
+    ],
+    [
+      'other-fixture',
+      'onboarding-demo-other-fixture-v1',
+      'other@example.invalid',
+    ],
+  ])(
+    'rejects altered enrollment before external identity creation: %s',
+    (key, uid, email) => {
+      expect(() => assertDemoManifestIdentity(key, uid, email)).toThrow(
+        'INVALID_ONBOARDING_DEMO_MANIFEST',
+      );
+    },
+  );
+});

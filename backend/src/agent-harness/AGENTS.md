@@ -107,3 +107,19 @@ does not grant AI. AgentHarnessService repeats the boundary. Profile and
 automation retain their independent owner checks. Automation checks AI before
 reads/model work and rechecks it in the final write transaction. Saved consent
 alone cannot authorize a revoked subscription. See docs/features/ai-module.md.
+
+## Chat customer and draft actions
+AgentDocumentsService exposes customer creation and draft prepare/read/save, with fresh AI/INVOICES and delegation checks. Writes use DOCUMENTS_WRITE; no issuance/send path exists. AgentDocumentOperation is a private durable replay ledger registered with root TypeORM, not the generic agent gateway. Apply the additive SQL manually before enabling writes. See docs/features/agent-document-drafts.md.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

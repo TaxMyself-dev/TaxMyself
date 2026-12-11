@@ -53,9 +53,21 @@ import {
 } from "@/agent/tools/tasks/tracking-task-tools";
 
 import { startAutomaticClassificationTool } from "../../tools/books/books-tools";
+import {
+  createClientTool,
+  updateClientTool,
+  prepareDocumentDraftTool,
+  saveDocumentDraftTool,
+  readDocumentDraftTool,
+} from "../../tools/books/document-tools";
 
 // Every tool the agent has; stored chat messages are validated against them.
 export const appAgentTools = {
+  createClient: createClientTool,
+  updateClient: updateClientTool,
+  prepareDocumentDraft: prepareDocumentDraftTool,
+  saveDocumentDraft: saveDocumentDraftTool,
+  readDocumentDraft: readDocumentDraftTool,
   readUserProfile: readUserProfileTool,
   updateUserProfile: updateUserProfileTool,
   // Tracking tasks and what the background monitor found for them

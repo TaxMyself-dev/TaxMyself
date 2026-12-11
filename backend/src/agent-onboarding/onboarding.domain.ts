@@ -50,6 +50,12 @@ export const FIELDS = [
     question: 'האם העסק מעסיק עובדים?',
   },
   {
+    key: 'materials',
+    scope: 'business',
+    label: 'מוצרים וחומרי גלם',
+    question: 'האם במסגרת העסק נרכשים מוצרים או חומרי גלם, ואם כן אילו?',
+  },
+  {
     key: 'partners',
     scope: 'business',
     label: 'שותפים',

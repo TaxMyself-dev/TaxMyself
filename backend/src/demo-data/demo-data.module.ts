@@ -1,3 +1,8 @@
+import { APP_INTERCEPTOR } from '@nestjs/core';
+import { OnboardingDemoProviderFence } from './onboarding/provider-fence';
+import { OnboardingDemoController } from './onboarding/connection.controller';
+import { OnboardingDemoConnections } from './onboarding/connection.service';
+import { OnboardingDemoMail } from './onboarding/mail.service';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { DemoDataController } from './demo-data.controller';
@@ -23,7 +28,7 @@ import { ExpensesModule } from 'src/expenses/expense.module';
   // Without this the two sides disagree (demo hardcoded 3.7, OCR ~2.94)
   // and the matcher can never pair foreign-currency rows.
   imports: [TypeOrmModule.forFeature([Delegation, User, FxRate]), UsersModule, GoogleDriveModule, DocumentsModule, ExpensesModule],
-  controllers: [DemoDataController],
-  providers: [DemoDataService, FxRateService],
+  controllers: [DemoDataController, OnboardingDemoController],
+  providers: [DemoDataService, FxRateService, OnboardingDemoConnections, OnboardingDemoMail, { provide: APP_INTERCEPTOR, useClass: OnboardingDemoProviderFence }],
 })
 export class DemoDataModule {}

@@ -2,7 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 import { Predicate } from "effect";
 
 import type { Database } from "../../../src/lib/supabase/supabase-database";
-import type { AgentSqlDatabase } from "./mysql-agent-database";
+import type {
+  AgentSqlDatabase,
+  AgentSqlExecutor,
+} from "./mysql-agent-database";
 import type { AgentGatewayScope } from "./mysql-agent-scope";
 import { createMysqlPostgrestFetch } from "./mysql-postgrest-fetch";
 
@@ -85,9 +88,9 @@ export const createServiceDatabaseClient = (database: AgentSqlDatabase) =>
 
 /**
  * The agent's id for the pair (actor, data owner) (agent_users), created on
- * its first request together with its settings row, as the template's
- * signup trigger creates it (create_user_settings_on_signup), so reading
- * settings never writes.
+ * its first request together with its settings row. Resolving an existing
+ * identity also restores missing settings, using database defaults without
+ * overwriting saved values. Settings reads themselves remain read-only.
  *
  * KeepInTax: the agent's user is the person acting together with the data
  * owner they act on — themselves, or the client an accountant (or an admin)
@@ -112,17 +115,33 @@ export const resolveAgentUserId = async (
 
   const read = async () => {
     const { rows } = await database.query(
-      "SELECT id FROM agent_users WHERE firebase_id = ? AND data_owner_firebase_id = ?",
+      `SELECT u.id, s.user_id AS settings_user_id
+       FROM agent_users u LEFT JOIN user_settings s ON s.user_id = u.id
+       WHERE u.firebase_id = ? AND u.data_owner_firebase_id = ?`,
       pair
     );
 
-    return rows[0]?.id;
+    return rows[0];
+  };
+
+  // Reuse the owner-scoped, idempotent initialization for both paths. A
+  // concurrent initializer/manual save wins: duplicate rows are left untouched.
+  const ensureSettings = async (executor: AgentSqlExecutor) => {
+    await executor.query(
+      `INSERT INTO user_settings (user_id)
+       SELECT id FROM agent_users WHERE firebase_id = ? AND data_owner_firebase_id = ?
+       ON DUPLICATE KEY UPDATE user_id = user_settings.user_id`,
+      pair
+    );
   };
 
   const existing = await read();
 
-  if (Predicate.isString(existing)) {
-    return existing;
+  if (Predicate.isString(existing?.id)) {
+    if (existing.settings_user_id !== existing.id) {
+      await ensureSettings(database);
+    }
+    return existing.id;
   }
 
   await database.transaction(async (executor) => {
@@ -130,21 +149,16 @@ export const resolveAgentUserId = async (
       "INSERT INTO agent_users (id, firebase_id, data_owner_firebase_id) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE id = id",
       [crypto.randomUUID(), ...pair]
     );
-    await executor.query(
-      `INSERT INTO user_settings (user_id)
-       SELECT id FROM agent_users WHERE firebase_id = ? AND data_owner_firebase_id = ?
-       ON DUPLICATE KEY UPDATE user_id = user_settings.user_id`,
-      pair
-    );
+    await ensureSettings(executor);
   });
 
   const created = await read();
 
-  if (!Predicate.isString(created)) {
+  if (!Predicate.isString(created?.id)) {
     throw new TypeError(
       `AGENT_USER_UNRESOLVED: no agent user for ${actorFirebaseId} acting on ${dataOwnerFirebaseId}`
     );
   }
 
-  return created;
+  return created.id;
 };

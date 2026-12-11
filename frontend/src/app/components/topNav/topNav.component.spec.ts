@@ -18,7 +18,7 @@ describe('settings navigation entry', () => {
   let refresh: jasmine.Spy;
   beforeEach(() => {
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
-    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,unread:signal(0)}},
+    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:false})}},
       {provide:AccessHandlerService,useValue:{}},
       {provide:RuntimeContextService,useValue:{isInstalledPwa:installed}},
@@ -29,7 +29,9 @@ describe('settings navigation entry', () => {
     it(`opens canonical settings directly without a menu for ${admin ? 'admin' : 'customer'}`, () => {
       const f=TestBed.createComponent(TopNavComponent);f.componentRef.setInput('isAdmin',admin);f.detectChanges();
       const navigate=spyOn(TestBed.inject(Router),'navigate').and.resolveTo(true);
-      const buttons=f.debugElement.queryAll(By.directive(ButtonComponent));
+      const allButtons=f.debugElement.queryAll(By.directive(ButtonComponent));
+      expect(allButtons.some(button=>button.componentInstance.icon()==='pi pi-whatsapp')).toBeTrue();
+      const buttons=allButtons.filter(button=>button.componentInstance.icon()==='pi pi-cog');
       expect(buttons.length).toBe(1);
       expect(buttons[0].componentInstance.buttonColor()).toBe(ButtonColor.TRANSPARET);
       expect(buttons[0].componentInstance.buttonSize()).toBe(ButtonSize.ICON);

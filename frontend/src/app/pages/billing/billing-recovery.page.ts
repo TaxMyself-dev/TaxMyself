@@ -26,23 +26,7 @@ import { Router } from '@angular/router';
             <span>טוענים את פרטי התשלום…</span>
           </div>
         } @else if (pendingPayment()) {
-          @if (canResumePayment()) {
-            <div class="recovery-action">
-              <app-p-button
-                [buttonText]="'חזרה לתשלום'"
-                [buttonColor]="buttonColor.BLACK"
-                [buttonSize]="buttonSize.BIG"
-                [isLoading]="submitting()"
-                [disabled]="submitting()"
-                (onButtonClicked)="resumePayment()" />
-            </div>
-          } @else {
-            <div class="pending-payment" role="status">
-              <i class="pi pi-info-circle" aria-hidden="true"></i>
-              <p>{{ error() }}</p>
-            </div>
-            <p class="pending-help">אם עמוד התשלום נסגר, יש לפנות לתמיכה לפני ניסיון נוסף.</p>
-          }
+          <div class="pending-payment" role="status"><p>{{ error() }}</p></div>
         } @else if (error()) {
           <div class="recovery-error" role="alert">{{ error() }}</div>
         } @else {
@@ -104,8 +88,6 @@ import { Router } from '@angular/router';
     .pending-payment { margin-top: 28px; padding: 18px; display: flex; align-items: flex-start; justify-content: center; gap: 10px;
       border-radius: 14px; background: #f2f4f7; color: #344054; text-align: right; }
     .pending-payment p { margin: 0; }
-    .pending-payment i { margin-top: 3px; color: #667085; }
-    .pending-help { margin: 16px 0 0; color: #667085; text-align: center; font-size: 14px; }
     .debt-summary { margin-top: 30px; padding: 22px; border: 1px solid #e4e7ec; border-radius: 16px; background: #fcfcfd; }
     .summary-row, .period-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
     .plan-row { padding-bottom: 18px; border-bottom: 1px solid #eaecf0; color: #475467; }
@@ -135,7 +117,6 @@ export class BillingRecoveryPage implements OnInit {
   readonly loading = signal(true);
   readonly submitting = signal(false);
   readonly pendingPayment = signal(false);
-  readonly canResumePayment = signal(false);
   readonly error = signal('');
   readonly amountLabel = signal('');
   readonly periods = signal<Array<{ periodStart: string; periodEnd: string; amountAgorot: number }>>([]);
@@ -155,7 +136,6 @@ export class BillingRecoveryPage implements OnInit {
   private async load(): Promise<void> {
     this.loading.set(true);
     this.pendingPayment.set(false);
-    this.canResumePayment.set(false);
     this.error.set('');
     try {
       await this.billing.loadBillingState();
@@ -180,9 +160,7 @@ export class BillingRecoveryPage implements OnInit {
     } catch (err: any) {
       if (err?.error?.code === 'BILLING_PAYMENT_PENDING') {
         this.pendingPayment.set(true);
-        const canResume = err.error.canResume === true;
-        this.canResumePayment.set(canResume);
-        this.error.set(canResume ? '' : err.error.message);
+        this.error.set(err.error.message);
       } else {
         this.error.set('לא ניתן לטעון את פרטי החוב. יש לרענן את העמוד או לפנות לתמיכה.');
       }
@@ -197,29 +175,6 @@ export class BillingRecoveryPage implements OnInit {
     return year && month && day ? `${day}/${month}/${year}` : date;
   }
 
-  async resumePayment(): Promise<void> {
-    if (!this.canResumePayment() || this.submitting()) return;
-    this.submitting.set(true);
-    try {
-      const result = await firstValueFrom(this.http.post<{
-        status: 'REDIRECT' | 'PROCESSING' | 'COMPLETED'; paymentUrl?: string;
-      }>(`${environment.apiUrl}billing/checkout/continue`, {}));
-      if (result.status === 'REDIRECT' && result.paymentUrl) {
-        window.location.href = result.paymentUrl;
-        return;
-      }
-      this.canResumePayment.set(false);
-      this.error.set(result.status === 'COMPLETED'
-        ? 'התשלום הושלם. מעדכנים את החשבון…'
-        : 'התשלום התקבל ונמצא בתהליך השלמה. אין לבצע תשלום נוסף.');
-      await this.billing.refreshBillingState();
-      if (result.status === 'COMPLETED') window.location.href = '/my-account';
-    } catch (err: any) {
-      this.error.set(err?.error?.message ?? 'לא ניתן לבדוק כרגע את מצב התשלום. יש לנסות שוב בעוד מספר דקות.');
-      this.submitting.set(false);
-    }
-  }
-
   async pay(): Promise<void> {
     if (this.pendingPayment() || this.submitting() || this.loading() || this.error() || !this.planId) return;
     this.submitting.set(true);
@@ -231,7 +186,7 @@ export class BillingRecoveryPage implements OnInit {
       if (result.lowProfileId) sessionStorage.setItem('tm.checkoutLowProfileId', result.lowProfileId);
       window.location.href = result.paymentUrl;
     } catch (err: any) {
-      this.error.set(err?.error?.message ?? 'לא ניתן לפתוח תשלום. יש לפנות לתמיכה לפני ניסיון נוסף.');
+      this.error.set(err?.error?.message ?? 'לא ניתן לפתוח תשלום כרגע. יש לרענן ולנסות שוב.');
       this.submitting.set(false);
     }
   }

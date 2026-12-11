@@ -1,1 +1,1 @@
-export const ONBOARDING_PATH = "/agent/onboarding";
+export const ONBOARDING_PATH = "/agent/setup";

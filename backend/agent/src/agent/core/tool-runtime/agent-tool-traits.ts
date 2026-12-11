@@ -16,6 +16,11 @@ import type { AppAgentToolName } from "./app-agent-tools";
 type AgentToolEffect = "read" | "ui" | "external" | "write" | "approval";
 
 const agentToolEffects = {
+  createClient: "approval",
+  updateClient: "approval",
+  prepareDocumentDraft: "read",
+  saveDocumentDraft: "write",
+  readDocumentDraft: "read",
   readUserProfile: "read",
   updateUserProfile: "write",
   listTrackingTasks: "read",

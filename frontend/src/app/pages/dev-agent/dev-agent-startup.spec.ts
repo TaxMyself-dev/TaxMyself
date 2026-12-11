@@ -10,7 +10,7 @@ import { DevAgentPage } from './dev-agent.page';
 describe('chat startup', () => {
   function page() {
     const p: any = Object.create(DevAgentPage.prototype);
-    Object.assign(p, {loading: signal(null), loadGeneration: 0, chat: signal(null),
+    Object.assign(p, {conversationName:signal(null),metadataGeneration:0,ending:signal(false),conversationStore:{deleting:signal(new Set()),list:async()=>[]},loading: signal(null), loadGeneration: 0, chat: signal(null),
       context: signal({agentUserId:'owner',clientId:null}), setupError:signal(null),
       auth:{token:async()=>null,clientId:()=>null},apiUrl:'http://127.0.0.1:3001/', draft:'draft'});
     return p;
@@ -83,7 +83,7 @@ describe('chat startup', () => {
 describe('shared chat popup boundaries',()=>{
  function prototypePage():any{
   const p:any=Object.create(DevAgentPage.prototype);
-  Object.assign(p,{loading:signal(null),loadGeneration:0,chat:signal(null),context:signal({agentUserId:crypto.randomUUID(),clientId:null}),setupError:signal(null),locale:signal('he'),auth:{token:async()=>null,clientId:()=>null},apiUrl:'http://localhost:3094/',router:{navigate:jasmine.createSpy().and.resolveTo(true)},turnCompleted:{emit:jasmine.createSpy()},scrollDown:jasmine.createSpy(),voice:{cancel:jasmine.createSpy()},draft:''});return p;
+  Object.assign(p,{conversationName:signal(null),metadataGeneration:0,ending:signal(false),conversationStore:{deleting:signal(new Set()),list:async()=>[]},loading:signal(null),loadGeneration:0,chat:signal(null),context:signal({agentUserId:crypto.randomUUID(),clientId:null}),setupError:signal(null),locale:signal('he'),auth:{token:async()=>null,clientId:()=>null},apiUrl:'http://localhost:3094/',router:{navigate:jasmine.createSpy().and.resolveTo(true)},turnCompleted:{emit:jasmine.createSpy()},scrollDown:jasmine.createSpy(),voice:{cancel:jasmine.createSpy()},draft:''});return p;
  }
  it('stores the popup conversation separately without changing main chat URL',()=>{
   const p=prototypePage();p.onboardingBusiness='111';const id=crypto.randomUUID(),context=p.context();

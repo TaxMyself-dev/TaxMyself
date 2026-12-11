@@ -1,7 +1,7 @@
 import { createHash } from 'crypto';
 import { EntityManager, Raw } from 'typeorm';
 import { BillingEvent } from '../entities/billing-event.entity';
-import { Subscription } from '../entities/subscription.entity';
+import { Subscription, SubscriptionPlanPrice } from '../entities/subscription.entity';
 import { BillingEventType } from '../enums/billing.enums';
 
 export const PLAN_CHANGE_POLICY = 'PRORATED_V1';
@@ -9,7 +9,7 @@ export const PLAN_CHANGE_QUOTE_TTL_MS = 10 * 60_000;
 
 export interface PlanChangeSnapshot {
   policy: typeof PLAN_CHANGE_POLICY;
-  action: 'UPGRADE' | 'DOWNGRADE';
+  action: 'UPGRADE' | 'DOWNGRADE' | 'RENEWAL';
   sourcePlanId: number;
   targetPlanId: number;
   sourcePeriodStart: string;
@@ -24,6 +24,7 @@ export interface PlanChangeSnapshot {
   vatAmountAgorot: number;
   finalAmountAgorot: number;
   currency: string;
+  adminChange?: { actorFirebaseId: string; fixedPrice?: SubscriptionPlanPrice };
 }
 
 export function proratedDifference(source: number, target: number, start: Date, end: Date, at: Date): number {

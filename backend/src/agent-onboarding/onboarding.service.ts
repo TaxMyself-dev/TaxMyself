@@ -205,7 +205,7 @@ export class OnboardingService {
       requested,
     );
     const facts = await this.db.query(
-      'SELECT id,profile_id,scope_kind,field_key,statement,value_text,status,effective_date,valid_to_text,date_precision,recorded_at FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id',
+      'SELECT id,profile_id,scope_kind,field_key,statement,value_text,status,effective_date,valid_to_text,date_precision,recorded_at,change_id,(SELECT proposal_id FROM agent_onboarding_changes c WHERE c.id=agent_onboarding_facts.change_id) AS operation_id FROM agent_onboarding_facts WHERE profile_id IN (?,?) ORDER BY recorded_at,id',
       [person.id, business.id],
     );
     for (const fact of facts)

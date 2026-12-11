@@ -31,7 +31,7 @@ const agentChatTitlePrompt = `Write a title for a chat in KeepInTax. 2 to 5 word
  * The saved title, or null when the chat already has a name or nothing to
  * name it by yet (such as only "היי"; the next answer tries again).
  */
-export const nameStoredAgentChatConversation = Effect.fn(
+const generateStoredAgentChatTitle = Effect.fn(
   "nameStoredAgentChatConversation"
 )(function* nameStoredAgentChatConversation(
   supabase: UserSupabaseClient,
@@ -42,6 +42,14 @@ export const nameStoredAgentChatConversation = Effect.fn(
   SupabaseQueryError | AgentChatMessageInvalidError | AgentModelCallError,
   AgentLanguageModel
 > {
+  const existing = yield* runSupabaseQuery("AGENT_CHAT_READ_FAILED", () =>
+    supabase
+      .from("agent_chat_conversations")
+      .select("name")
+      .eq("id", conversationId)
+      .maybeSingle()
+  );
+  if (!existing.data || existing.data.name) return null;
   const messages = yield* readStoredAgentChatMessages(supabase, conversationId);
 
   // The user's messages so far: a chat that opened with a greeting is named
@@ -53,7 +61,17 @@ export const nameStoredAgentChatConversation = Effect.fn(
     .join("\n")
     .slice(0, 2000);
 
-  if (!question.trim()) {
+  const substantive = question
+    .split("\n")
+    .filter(
+      (text) =>
+        !/^(?:היי|הי|שלום|אהלן|בוקר טוב|ערב טוב|hi|hello|hey)[!?.\s]*$/iu.test(
+          text.trim()
+        )
+    )
+    .join(" ")
+    .trim();
+  if (!substantive) {
     return null;
   }
 
@@ -64,11 +82,13 @@ export const nameStoredAgentChatConversation = Effect.fn(
   const { model } = yield* AgentLanguageModel;
   const telemetry = yield* langfuseCallTelemetry("agent-chat-title");
 
-  const { text, usage } = yield* Effect.tryPromise({
+  const result = yield* Effect.tryPromise({
     try: async (abortSignal) =>
       await generateText({
         model: costModel(model, "title", conversationId),
         telemetry,
+        maxOutputTokens: 96,
+        maxRetries: 0,
         instructions: agentChatTitlePrompt,
         prompt: `<question>\n${question}\n</question>\n<answer>\n${answer}\n</answer>`,
         providerOptions: {
@@ -80,20 +100,23 @@ export const nameStoredAgentChatConversation = Effect.fn(
         abortSignal,
       }),
     catch: (cause) => new AgentModelCallError({ cause }),
-  });
+  }).pipe(Effect.catchTag("AgentModelCallError", () => Effect.succeed(null)));
 
-  yield* recordAgentUsage(supabase, conversationId, "title", [usage]);
+  if (result)
+    yield* recordAgentUsage(supabase, conversationId, "title", [result.usage]);
 
-  const title = trimEndCharacters(
-    text.trim().replace(/^["'״׳]+/u, ""),
+  const generatedTitle = trimEndCharacters(
+    (result?.text ?? "").trim().replace(/^["'״׳]+/u, ""),
     "\"'״׳."
   )
     .slice(0, agentChatTitleMaxLength)
     .trim();
 
-  if (!title || title === agentChatTitleNone) {
-    return null;
-  }
+  // A failed/empty generation gets a readable fallback once, without another paid retry.
+  const title =
+    !generatedTitle || generatedTitle === agentChatTitleNone
+      ? substantive.slice(0, agentChatTitleMaxLength).trim()
+      : generatedTitle;
 
   const updatedAt = DateTime.formatIso(yield* DateTime.now);
 
@@ -107,4 +130,24 @@ export const nameStoredAgentChatConversation = Effect.fn(
   );
 
   return data.length > 0 ? title : null;
+});
+
+// Deduplicate simultaneous calls in this agent process; the persisted-name check
+// skips later calls and the conditional write protects manual renames.
+const namingInFlight = new Set<string>();
+export const nameStoredAgentChatConversation = Effect.fn(
+  "nameStoredAgentChatConversationOnce"
+)(function* (
+  supabase: UserSupabaseClient,
+  userId: string,
+  conversationId: string
+) {
+  const key = userId + ":" + conversationId;
+  if (namingInFlight.has(key)) return null;
+  namingInFlight.add(key);
+  return yield* generateStoredAgentChatTitle(
+    supabase,
+    userId,
+    conversationId
+  ).pipe(Effect.ensuring(Effect.sync(() => namingInFlight.delete(key))));
 });

@@ -42,3 +42,6 @@ Creates and edits a business customer's document-issuance contact record.
   (personal/spouse/business), accountant create-client, and the matching DTOs
   (`UsersService.signup` checks its untyped nested payload explicitly). Keep the
   two copies identical.
+
+## Owner scope
+Create no longer sends a businessNumber. Customers are shared across the effective user's businesses; existing duplicate and edit validation remain.

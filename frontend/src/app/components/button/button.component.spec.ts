@@ -21,6 +21,11 @@ class LoginFormHarness {
 }
 
 describe('ButtonComponent form submission', () => {
+  it('labels the native icon-only button for assistive technology',()=>{
+    const f=TestBed.createComponent(ButtonComponent);
+    f.componentRef.setInput('iconOnly',true);f.componentRef.setInput('buttonText','סגירת הצ׳אט');f.detectChanges();
+    expect(f.nativeElement.querySelector('button').getAttribute('aria-label')).toBe('סגירת הצ׳אט');
+  });
   let fixture: ComponentFixture<LoginFormHarness>;
   beforeEach(async () => {
     await TestBed.configureTestingModule({imports: [LoginFormHarness], providers: [provideRouter([])]}).compileComponents();

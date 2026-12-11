@@ -42,6 +42,11 @@ test('preflight rejects another missing shared module', () => {
   assert.throws(() => checkAgentBuildContext(path.join(__dirname, '..'), broken), /missing COPY for src\/agent-harness\/agent-model.config.ts/);
 });
 
+test('preflight rejects missing transitive performance probe before cloud build', () => {
+  const broken = dockerfile.replace(/^COPY src\/shared\/performance-probe.ts .*\r?\n/m, '');
+  assert.throws(() => checkAgentBuildContext(path.join(__dirname, '..'), broken), /missing COPY for src\/shared\/performance-probe.ts/);
+});
+
 test('uses a legacy-Docker-compatible final image probe', () => {
   assert.match(dockerfile, /^RUN node scripts\/check-agent-image\.cjs$/m);
   assert.doesNotMatch(dockerfile, /^RUN\s+--network=/m);

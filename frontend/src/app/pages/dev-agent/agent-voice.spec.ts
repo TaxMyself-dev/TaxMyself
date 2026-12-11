@@ -114,7 +114,7 @@ describe('voice chat integration', () => {
     const chat={id:'chat',status:'ready',sendMessage,stop:async()=>{}};
     let events!:VoiceEvents;
     const voice=new AgentVoice(async (_o,e)=> { events=e; return {stop:async()=>{e.text('כמה הוצאתי?');},cancel:()=>{}}; });
-    Object.assign(p,{voice,chat:signal(chat),context:signal({agentUserId:'user',clientId:null}),
+    Object.assign(p,{ending:signal(false),conversationStore:{deleting:signal(new Set())},voice,chat:signal(chat),context:signal({agentUserId:'user',clientId:null}),
       auth:{token:async()=>null,clientId:()=>null},locale:signal('he'),loading:signal(null),draft:'טיוטה',scrollDown:()=>{}});
     return {p,chat,connect:()=>{events.captureStarted(); events.connected();}};
   }

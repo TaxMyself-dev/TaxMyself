@@ -6,6 +6,7 @@ import {
 } from './auto-classification.policy';
 import { FIELDS, ProfileRow } from '../agent-onboarding/onboarding.domain';
 import { autoIdentity } from './auto-classification.service';
+import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('automatic classification policy', () => {
   function complete() {
     const person = { field_states: {} } as ProfileRow,
@@ -15,10 +16,11 @@ describe('automatic classification policy', () => {
       row.field_states[f.key] = 'known';
       row[f.key] = 'מידע מפורש';
     }
+    Object.assign(business, setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }));
     return { person, business };
   }
-  it('requires every predefined field from both scopes', () => {
-    expect(automationMissing()).toHaveLength(FIELDS.length);
+  it('requires the five business setup questions without requiring future tax-planning fields', () => {
+    expect(automationMissing()).toHaveLength(5);
     const f = complete();
     expect(automationMissing(f.person, f.business)).toEqual([]);
   });
@@ -28,20 +30,20 @@ describe('automatic classification policy', () => {
       const f = complete();
       f.business.field_states.vehicle = state;
       expect(automationMissing(f.person, f.business)).toEqual([
-        { key: 'vehicle', label: 'שימוש עסקי ברכב' },
+        { key: 'vehicle', label: 'רכב' },
       ]);
     },
   );
   it('requires an actual known value', () => {
     const f = complete();
-    f.person.preferred_name = ' ';
+    f.business.activity = ' ';
     expect(automationMissing(f.person, f.business)).toHaveLength(1);
   });
-  it('accepts explicit not-applicable as onboarding permits', () => {
+  it('requires an explicit yes/no rather than legacy not-applicable', () => {
     const f = complete();
     f.business.field_states.vehicle = 'not_applicable';
     f.business.vehicle = null;
-    expect(automationMissing(f.person, f.business)).toEqual([]);
+    expect(automationMissing(f.person, f.business)).toEqual([{ key: 'vehicle', label: 'רכב' }]);
   });
   it.each([
     { actorFirebaseId: 'agent' },

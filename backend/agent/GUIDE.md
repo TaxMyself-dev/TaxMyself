@@ -1,5 +1,13 @@
 # KeepInTax agent: guide
 
+## Structured owner setup
+
+The `/agent/setup` form writes through existing canonical profile memory rather
+than invoking another assistant. The profile tool field enum now includes
+`materials`; its reviewed tool snapshot matches. Read ../../docs/features/owner-onboarding-setup.md
+for the setup contract and schema activation gate. Conversational history and
+existing profile tools remain available.
+
 ## Automatic document analysis tool
 
 `analyzeDocument` is a KeepInTax extension exported from the existing ESM bundle. The durable document worker invokes it through `OpenAiDocumentProvider` (provider id `openai`). It uses the frozen OCR model from the OpenAI provider profile, one structured generation, bounded output/cancellation, store:false and zero SDK retries. It has no chat history or memory dependency. It is a host-invoked background tool, not an offered chat tool.
@@ -327,3 +335,36 @@ Deferred cleanup is bounded by the original database claim timestamp, so an olde
 The model-facing allowlist is profile-model-context.ts. Fresh profile context is transient, never appended to persisted data-userContext. Historical profile snapshots/tool results are compacted before short-term history folding. UI/audit reads remain separate from canonical readMemory. readUserProfile defaults to current facts; includeHistory=true retrieves dated history explicitly. Writes return receipts instead of repeating the profile. Only preference entries from legacy agent_memories enter automatic context; legacy business facts stay stored.
 
 Onboarding uses a concise interface policy with the same agent/model/runtime, not an additional classifier. Questions alone do not create profile facts; mixed messages retain volunteered information. Approved summary documents have a new additive migration; see ../src/agent-onboarding/README.md and the profile-memory task for deployment, preservation, performance evidence and verification limits.
+
+## Chat customers and document drafts
+
+Customers are owner-wide, independent of issuing business. listClients returns business=null and stable clientRowId where available. It bypasses conversation business filling. The deferred documents namespace supports approval-only createClient and draft preparation/read/save; schema and prompt snapshots cover these additions. Actual mutations go through request-bound Nest AgentDocumentsService, fresh access checks, existing customer/draft services and a private transactional replay ledger. The editor opens only a saved draft and performs final issuance/email manually. See ../../docs/features/agent-document-drafts.md.
+
+### Customer contact updates
+updateClient is an intentional KeepInTax extension in the documents namespace, registered alongside createClient. Approval is required; changed fields and expected prior values are bound to the original tool call. The owner-scoped Nest action checks permissions, locks the contact, verifies expected values and commits the partial update with its durable replay receipt. Tool descriptions guide permanent-vs-document-only intent without a conversation state machine.
+
+## Conversation title extension
+
+The user-approved title-once extension is in
+src/agent/chat/conversations/agent-chat-title.server.ts. It preflights the saved
+name, skips greeting-only input without a model call, deduplicates simultaneous
+requests in-process, and uses a null-name conditional update so manual edits win.
+The existing AGENT_MODEL and title usage accounting remain authoritative;
+generation is bounded to 96 output tokens with zero SDK retries. Failed or empty
+generation saves a readable fallback instead of repeatedly paying for retries.
+No schema, authorization, tools or accounting behavior changes. The frontend
+requests titles only for new successful ordinary chats; historical entries and
+onboarding do not trigger naming. See ../../docs/features/ai-module.md.
+
+## Missing settings after data deletion
+
+resolveAgentUserId in backend/shared/mysql/mysql-agent-clients.ts checks the
+settings row in its existing actor/owner lookup using a LEFT JOIN. When the
+identity exists but settings are missing, the same owner-scoped idempotent
+initializer used at signup inserts only user_id; MySQL supplies the defaults.
+Existing settings take the read-only fast path. A concurrent settings insert or
+manual save is preserved by the duplicate-key no-op. New identities and their
+settings remain transactional; failed repairs propagate instead of hiding the
+failure. Ordinary settings reads remain read-only. No deleted conversations,
+memories or profile facts are restored, and no schema or authorization changes.
+The running backend must reload the rebuilt agent bundle before this takes effect.

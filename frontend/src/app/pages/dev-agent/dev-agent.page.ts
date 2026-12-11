@@ -1,8 +1,13 @@
+import { ConversationStore, ConversationScope, conversationKey, conversationLabel } from '../../components/ai-chat/conversation-store.service';
+import { ConversationNameComponent } from '../../components/ai-chat/conversation-name.component';
+import { SimpleChanges } from '@angular/core';
+import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
+import { ButtonComponent } from '../../components/button/button.component';
 import { AgentVoice } from './agent-voice';
 import { Subscription } from 'rxjs';
 
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { devAgentApprovalView } from './dev-agent-chat-parts';
+import { devAgentDocumentDraft, devAgentApprovalView } from './dev-agent-chat-parts';
 import { CommonModule } from '@angular/common';
 import { classificationCard, classificationApprovalDecision, ClassificationCard } from './classification-card';
 import { Component, ElementRef, OnDestroy, OnInit, ViewChild, Input, Output, EventEmitter, inject, signal } from '@angular/core';
@@ -51,6 +56,7 @@ interface ToolPartView {
 interface DevAgentConversationRow {
   id: string;
   name: string | null;
+  firstText?: string | null;
   createdAt: string;
 }
 
@@ -81,11 +87,32 @@ const examplePrompts = [
 @Component({
   selector: 'app-dev-agent',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, ButtonComponent, ConversationNameComponent],
   templateUrl: './dev-agent.page.html',
   styleUrls: ['./dev-agent.page.scss'],
 })
 export class DevAgentPage implements OnInit, OnDestroy {
+  readonly buttonColor = ButtonColor;
+  readonly buttonSize = ButtonSize;
+  @Input() requestedConversation:{id:string;version:number}|null=null;
+  @Output() exitPanel=new EventEmitter<void>();
+  private readonly conversationStore=inject(ConversationStore);
+  private conversationSubscription?:Subscription;
+  readonly conversationName=signal<string|null>(null);
+  readonly ending=signal(false);
+  private titleEligible=false;
+  private titlePending=false;
+  private metadataGeneration=0;
+  readonly labelConversation=conversationLabel;
+  get conversationTitle():string {return conversationLabel({name:this.conversationName(),firstText:this.chat()?.messages.find(m=>m.role==='user')?.parts.flatMap(p=>p.type==='text'?[p.text]:[]).join(' ')});}
+  private scope():ConversationScope|null {const context=this.context();return context?{apiUrl:this.apiUrl,context,auth:fixedContextAuth(this.auth,context)}:null;}
+  get conversationLocked():boolean {const scope=this.scope(),chat=this.chat();return this.ending() || !!(scope&&chat&&this.conversationStore.deleting().has(conversationKey(scope,chat.id)));}
+  readonly renameConversation=async(id:string,name:string)=>{const scope=this.scope();if(!scope||this.contextChanged||this.chat()?.id!==id||this.conversationLocked)throw Error('STALE_CHAT');await this.conversationStore.rename(scope,id,name);};
+  ngOnChanges(changes:SimpleChanges){if(changes['requestedConversation']&&!changes['requestedConversation'].firstChange&&this.requestedConversation&&this.context())void this.switchConversation(this.requestedConversation.id);}
+  async switchConversation(id:string){if(this.chat()?.id===id)return;if(this.chat() && this.isBusy(this.chat()!) && !(await this.stop()))return;this.draft='';await this.openChat(id);}
+  async endConversation():Promise<boolean>{this.voice.cancel();this.ending.set(true);try{const chat=this.chat();return !chat || (!chat.messages.length&&!this.isBusy(chat)) || await this.stop();}finally{this.ending.set(false);}}
+  @Input() assistantPanel = false;
+  @Input() assistantExpanded = false;
   @Input() onboardingBusiness: string | null = null;
   @Input() onboardingOpening = '';
   @Output() turnCompleted = new EventEmitter<{isError: boolean; isAbort: boolean; isDisconnect: boolean; text: string}>();
@@ -159,10 +186,15 @@ export class DevAgentPage implements OnInit, OnDestroy {
   }
 
   async ngOnInit() {
+    this.conversationSubscription=this.conversationStore.changes.subscribe(change=>{const scope=this.scope(),chat=this.chat();if(!scope||!chat||this.contextChanged||change.key!==conversationKey(scope,chat.id))return;
+      ++this.metadataGeneration;
+      if(change.deleted){if(this.assistantPanel)this.exitPanel.emit();else{this.draft='';this.newChat();}}
+      else if(change.name!==undefined){this.conversationName.set(change.name);this.titleEligible=false;}
+    });
     this.voiceContextSubscription = this.clientPanelService.selectedClientId$.subscribe(() => this.voice.cancel());
     this.voiceAuthSubscription = this.afAuth.authState.subscribe(() => this.voice.cancel());
     await this.startSession();
-    if (this.onboardingBusiness) return;
+    if (this.onboardingBusiness || this.assistantPanel) return;
     const id=this.query.get('classificationNotice');
     if(id && uuidPattern.test(id) && this.automation.context()) {
       try {
@@ -207,7 +239,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
       if (!this.onboardingBusiness) void this.refreshConversations();
       const stored = this.onboardingBusiness
         ? localStorage.getItem(this.onboardingStorageKey(body.userId))
-        : this.query.get('chat');
+        : this.assistantPanel ? this.requestedConversation?.id : this.query.get('chat');
 
       if (stored && uuidPattern.test(stored)) {
         await this.openChat(stored);
@@ -222,13 +254,14 @@ export class DevAgentPage implements OnInit, OnDestroy {
       }
       this.loading.set(null);
       this.setupError.set(
-        `The agent did not answer readAgentSession (${error instanceof Error ? error.message : String(error)}). ` +
+        this.assistantPanel ? 'לא ניתן להתחבר לצ׳אט כרגע. אפשר לנסות שוב.' : `The agent did not answer readAgentSession (${error instanceof Error ? error.message : String(error)}). ` +
           'Is the backend running with the agent built (npm run build in backend/agent) and its tables applied?',
       );
     }
   }
 
   ngOnDestroy() {
+    this.conversationSubscription?.unsubscribe();
     this.voiceContextSubscription?.unsubscribe();
     this.voiceAuthSubscription?.unsubscribe();
     this.voice?.cancel();
@@ -257,6 +290,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
 
     ++this.loadGeneration;
     void this.chat()?.stop();
+    this.titleEligible=true;
     this.startChat(context, crypto.randomUUID(), []);
   }
 
@@ -270,6 +304,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
       return;
     }
 
+    this.titleEligible=false;
     const generation = ++this.loadGeneration;
     const started = performance.now();
     void this.chat()?.stop();
@@ -298,6 +333,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
       if (!this.onboardingBusiness && bound) {
         localStorage.setItem(this.onboardingStorageKey(context.agentUserId, bound), conversationId);
         this.loading.set(null);
+        if(this.assistantPanel)this.exitPanel.emit();
         void this.router.navigate(['/agent/onboarding'], {queryParams: {businessNumber:bound}});
         return;
       }
@@ -333,7 +369,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
         { userId: context.agentUserId },
       );
       if (this.context() !== context || this.contextChanged) return;
-      this.conversations.set(Array.isArray(rows) ? (rows as DevAgentConversationRow[]).slice(0, 15) : []);
+      this.conversations.set(Array.isArray(rows) ? (rows as DevAgentConversationRow[]).slice(0, 200) : []);
     } catch {
       if (this.context() !== context || this.contextChanged) return;
       this.conversations.set([]);
@@ -341,6 +377,11 @@ export class DevAgentPage implements OnInit, OnDestroy {
   }
 
   private startChat(context: DevAgentChatContext, conversationId: string, messages: UIMessage[]) {
+    this.conversationName.set(null);
+    this.titlePending=false;
+    const metadata=++this.metadataGeneration;
+    const scope=this.scope();
+    if(scope && messages.length && !this.onboardingBusiness)void this.conversationStore.list(scope).then(rows=>{if(metadata===this.metadataGeneration&&this.chat()?.id===conversationId&&this.context()===context&&!this.contextChanged)this.conversationName.set(rows.find(row=>row.id===conversationId)?.name??null);}).catch(()=>{});
     this.pendingAnswers = new Set();
     this.followUpsPending = false;
 
@@ -365,7 +406,10 @@ export class DevAgentPage implements OnInit, OnDestroy {
         this.turnCompleted.emit({...outcome, text: this.latestAssistantText(chat)});
         this.scrollDown();
         void this.loadFollowUps(chat, auth);
-        if (!this.onboardingBusiness) void this.refreshConversations();
+        if (!this.onboardingBusiness) {
+          void this.refreshConversations();
+          if(!outcome.isError&&!outcome.isAbort&&!outcome.isDisconnect)void this.nameNewConversation(chat,context);
+        }
       },
       onError: () => {
         if (this.chat() === chat) this.turnCompleted.emit({isError: true, isAbort: false, isDisconnect: false, text: ''});
@@ -378,7 +422,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     // The conversation in the URL, so a reload reopens it.
     if (this.onboardingBusiness) {
       localStorage.setItem(this.onboardingStorageKey(context.agentUserId), conversationId);
-    } else {
+    } else if (!this.assistantPanel) {
       void this.router.navigate([], {
         queryParams: { chat: conversationId },
         queryParamsHandling: 'merge',
@@ -390,6 +434,21 @@ export class DevAgentPage implements OnInit, OnDestroy {
     return chat;
   }
 
+  private async nameNewConversation(chat:Chat<UIMessage>,context:DevAgentChatContext){
+    if(!this.titleEligible||this.titlePending||this.conversationName()||!this.latestAssistantText(chat).trim())return;
+    this.titlePending=true;
+    try{const name=await callDevAgentFunction(this.apiUrl,fixedContextAuth(this.auth,context),'nameAgentChatConversation',{userId:context.agentUserId,conversationId:chat.id},'POST');
+      if(this.chat()!==chat||this.context()!==context||this.contextChanged)return;
+      if(name){
+        this.titleEligible=false;const scope=this.scope(),metadata=this.metadataGeneration;
+        if(scope){const rows=await this.conversationStore.list(scope);const title=rows.find(row=>row.id===chat.id)?.name;
+          if(title && metadata===this.metadataGeneration && this.chat()===chat && this.context()===context && !this.contextChanged)
+            this.conversationStore.changes.next({key:conversationKey(scope,chat.id),name:title});
+        }
+      }
+    }catch{if(this.chat()===chat)this.titleEligible=false;}
+    finally{if(this.chat()===chat)this.titlePending=false;}
+  }
   private onboardingStorageKey(userId: string, business = this.onboardingBusiness) {
     return 'keepintax:onboarding:' + userId + ':' + business;
   }
@@ -397,10 +456,42 @@ export class DevAgentPage implements OnInit, OnDestroy {
     const message = chat?.messages.filter(message => message.role === 'assistant').at(-1);
     return message?.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n') ?? '';
   }
+  // Completed tool turns display only the final text step. Keep all action
+  // parts and the stored transcript; interrupted/in-progress text stays visible.
+  messageParts(message: UIMessage, chat: Chat<UIMessage>): MessagePart[] {
+    if (this.diagnosticView || message.role !== 'assistant' ||
+      (this.isLastMessage(chat, message) && (this.isBusy(chat) || chat.status === 'error'))) return message.parts;
+    let boundary = -1;
+    for (let index = message.parts.length - 1; index >= 0; index--) {
+      const part = message.parts[index];
+      if (part.type === 'step-start' || this.isTool(part)) { boundary = index; break; }
+    }
+    if (boundary < 0) return message.parts;
+    const finalText = message.parts.slice(boundary + 1).filter(part => part.type === 'text' && part.text.trim());
+    if (!finalText.length || finalText.some(part => part.type === 'text' && part.state === 'streaming')) return message.parts;
+    return message.parts.filter((part, index) => part.type !== 'text' || index > boundary);
+  }
+  // Product chats show answers and user-facing actions, never raw runtime parts.
+  // Filter the whole message too, so hidden tool/reasoning parts leave no bubble.
+  hasVisibleMessageContent(message: UIMessage, chat: Chat<UIMessage>): boolean {
+    if (this.diagnosticView) return true;
+    return this.messageParts(message, chat).some(part => {
+      if (part.type === 'text') return !!part.text.trim();
+      if (part.type === 'data-followUps') return this.isLastMessage(chat, message) && this.followUps(part).length > 0;
+      if (!this.isTool(part)) return false;
+      const question = this.question(part);
+      if (question) return !!question.question.trim() || question.options.length > 0;
+      if (this.approvalView(part, message, chat) || this.documentDraft(part) || this.savedMemory(part)) return true;
+      if (this.onboardingBusiness) {
+        const tool = this.toolView(part);
+        return tool.name === 'updateUserProfile' && (tool.state === 'output-error' ||
+          (tool.state === 'output-available' && !!this.profileSaveMessage(tool.output)));
+      }
+      return false;
+    });
+  }
   waitingForResponse(chat: Chat<UIMessage>) {
-    if (!this.isBusy(chat)) return false;
-    const last = chat.messages.at(-1);
-    return last?.role !== 'assistant' || !last.parts.some(part => part.type === 'text' && part.text.trim());
+    return this.isBusy(chat);
   }
 
   // The follow-ups an answer gets are written after it ends: fetched when
@@ -431,11 +522,16 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.newChat();
   }
 
+  private pendingStop?: { chat: Chat<UIMessage>; done: Promise<boolean> };
+
   async send(text = this.draft) {
     const chat = this.chat();
     const message = text.trim();
+    const stopping = this.pendingStop;
+    if (stopping?.chat === chat && !(await stopping.done)) return;
+    if (this.chat() !== chat) return;
 
-    if (!chat || !message || this.isBusy(chat) || this.contextChanged) {
+    if (!chat || !message || this.conversationLocked || this.isBusy(chat) || this.contextChanged) {
       return;
     }
 
@@ -454,10 +550,10 @@ export class DevAgentPage implements OnInit, OnDestroy {
   async startVoice() {
     const chat = this.chat();
     const context = this.context();
-    if (!chat || !context || this.isBusy(chat) || this.contextChanged || this.loading()) return;
+    if (!chat || !context || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.loading()) return;
     await this.voice.start({
       locale: this.locale(),
-      current: () => this.chat() === chat && this.context() === context && !this.contextChanged && !this.isBusy(chat),
+      current: () => this.chat() === chat && this.context() === context && !this.contextChanged && !this.conversationLocked && !this.isBusy(chat),
       key: async () => {
         const key = await callDevAgentFunction(this.apiUrl, fixedContextAuth(this.auth, context),
           'createAgentChatDictationKey', { userId: context.agentUserId }, 'POST');
@@ -465,6 +561,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
         return key;
       },
       send: text => {
+        if(this.conversationLocked || this.chat()!==chat || this.contextChanged)return;
         // Voice does not consume or overwrite an unrelated typed draft.
         void chat.sendMessage({ text });
         this.scrollDown();
@@ -477,7 +574,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
   sendFollowUp(question: string) {
     const chat = this.chat();
 
-    if (!chat || this.isBusy(chat) || this.contextChanged) {
+    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged) {
       return;
     }
 
@@ -492,7 +589,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
   answerQuestion(view: DevAgentQuestionView, option: DevAgentQuestionOption) {
     const chat = this.chat();
 
-    if (!chat || view.status !== 'open' || this.isBusy(chat) || this.contextChanged) {
+    if (!chat || this.conversationLocked || view.status !== 'open' || this.isBusy(chat) || this.contextChanged) {
       return;
     }
 
@@ -553,8 +650,31 @@ export class DevAgentPage implements OnInit, OnDestroy {
     }
   }
 
-  stop() {
-    void this.chat()?.stop();
+  stop(): Promise<boolean> {
+    const chat = this.chat();
+    const context = this.context();
+    if (!chat || !context) return Promise.resolve(true);
+    if(this.pendingStop?.chat===chat)return this.pendingStop.done;
+    const auth = fixedContextAuth(this.auth, context);
+    const done = (async () => {
+      try {
+        // Disconnect locally now; the next send waits for server cancellation.
+        await chat.stop();
+        const response = await fetch(
+          this.apiUrl + 'api/agent/chats/' + encodeURIComponent(chat.id) + '/stop',
+          { method: 'POST', headers: await devAgentHeaders(auth) },
+        );
+        if (!response.ok) throw new Error('Stop failed: ' + response.status);
+        return true;
+      } catch {
+        if (this.chat() === chat) this.setupError.set('לא הצלחנו לעצור את התשובה בשרת. נסה לעצור שוב.');
+        return false;
+      }
+    })();
+    const pending = { chat, done };
+    this.pendingStop = pending;
+    void done.then(() => { if (this.pendingStop === pending) this.pendingStop = undefined; });
+    return done;
   }
 
   readonly classificationModes = signal<Record<string, boolean>>({});
@@ -578,7 +698,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
 
   answerApproval(approvalId: string, approved: boolean, card: ClassificationCard | null = null, messageId?: string) {
     const chat = this.chat();
-    if (!chat || this.isBusy(chat) || this.contextChanged) return;
+    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged) return;
     if (messageId !== undefined) {
       const message = chat.messages.find(item => item.id === messageId);
       const part = message?.parts.find(item => (item as unknown as {approval?: {id?: string}}).approval?.id === approvalId);
@@ -639,6 +759,15 @@ export class DevAgentPage implements OnInit, OnDestroy {
   // Follow-ups show only under the newest answer, as in the template.
   isLastMessage(chat: Chat<UIMessage>, message: UIMessage) {
     return chat.messages.at(-1)?.id === message.id;
+  }
+
+  documentDraft(part: MessagePart): {draftId:number;businessNumber:string;recipientName:string} | null {
+    return devAgentDocumentDraft(part);
+  }
+
+  openDocumentDraft(draft: {draftId:number;businessNumber:string}) {
+    if (this.contextChanged) return;
+    void this.router.navigate(['/doc-create'], {queryParams:{draftId:draft.draftId,businessNumber:draft.businessNumber}});
   }
 
   json(value: unknown) {

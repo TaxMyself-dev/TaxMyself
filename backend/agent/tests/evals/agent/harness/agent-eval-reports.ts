@@ -984,22 +984,24 @@ const listCategories = (
 };
 
 const listClients = (
-  context: AgentEvalReportsContext,
+  _context: AgentEvalReportsContext,
   query: ClientQuery
 ): ClientListResult => {
-  const business = context.chooseBusiness(query.businessNumber);
+  // Customers are owner-wide; the fixture contains contacts from both businesses.
 
-  const clients = evalClients.flatMap(({ business: owner, ...one }) => {
-    const found =
-      query.search === undefined ||
-      everyWord(lower(`${one.name} ${one.email ?? ""}`), query.search) ||
-      one.taxId === query.search;
+  const clients = evalClients.flatMap(
+    ({ business: _legacyBusiness, ...one }) => {
+      const found =
+        query.search === undefined ||
+        everyWord(lower(`${one.name} ${one.email ?? ""}`), query.search) ||
+        one.taxId === query.search;
 
-    return owner === business.number && found ? [one] : [];
-  });
+      return found ? [one] : [];
+    }
+  );
 
   return {
-    business: view(business),
+    business: null,
     clients,
     total: clients.length,
     omitted: 0,

@@ -1,0 +1,1570 @@
+{
+  "reviewer": "Codex content review, not an independent human or external judge",
+  "baseRevision": "78c84638",
+  "instructionsVersion": "0.5",
+  "instructionsHash": "c764b28c83760e5df36d4c0bc2077c35e600b959b703377be48a05aa4d233349",
+  "scope": "Prompt-only evidence completeness fix; no runtime, UI, schema, profile-write or classification changes",
+  "totalRequests": 11,
+  "totalUsage": {
+    "input": 30883,
+    "output": 9007,
+    "total": 39890
+  },
+  "finalRequests": 5,
+  "finalUsage": {
+    "input": 14359,
+    "output": 4591,
+    "total": 18950
+  },
+  "finalUniqueCases": [
+    "BU-03",
+    "BU-08",
+    "BU-16",
+    "BU-17"
+  ],
+  "previousFlag": {
+    "run": "2026-12-04T08-26-09-155Z-6283580d",
+    "caseId": "BU-08",
+    "finding": "work_mode f6/f7 identified specific activities but cited only both activities work from home, without evidence identifying those activities",
+    "status": "Retained historical failure; corrected in the two observed v0.5 BU-08 outputs, not a universal guarantee"
+  },
+  "runs": [
+    {
+      "report": "2026-12-04T08-25-18-490Z-489addf6",
+      "manifest": {
+        "revision": "78c84638ce1f2a96fe16927d5a37941356cc17a0",
+        "workingTreeDirty": true,
+        "adapterHash": "2465bb57032c0860d9ccda607e39831e791edac358087d386fed1c7215a2efcd",
+        "runnerHash": "8b2888b7d71b3e96daf0fc30ab800492bac09d485f075ee9d47fce25d96cb1cd",
+        "instructionsHash": "b99a5dc1591b5eb0a43c12c3bfb2b4b24539c274e171b717a61731e266ed4ec1",
+        "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+        "caseFileHash": "6ce9375dca38aae63d032fbf82bd8aa2590d3c21dfdf327d67db09490883d8a4",
+        "caseIds": [
+          "BU-08",
+          "BU-16",
+          "BU-17"
+        ],
+        "inputHashes": [
+          "b2dcf1cdc08dc412bb874900d253c7b0394dc690ddda61039d4b40c4c8e48232",
+          "606a52aafa7c9a6d211e42a6052bc6d1a1f75c7ea7ea10ab2abef5c40015627b",
+          "87569699087252c77fdfbd247602597dd0216ad5e3994627cce46257995ed28b"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "semanticReview": "Reviewed without open finding in this sample",
+      "results": [
+        {
+          "caseId": "BU-08",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2765,
+            "outputTokens": 1048,
+            "totalTokens": 3813
+          },
+          "output": {
+            "status": "ready",
+            "summary": "העסק כולל עיצוב גרפי לעסקים קטנים ושיעורים פרטיים במתמטיקה לתלמידי תיכון; שתי הפעילויות נעשות מהבית.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "שירותי עיצוב גרפי",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי"
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "עסקים קטנים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מעצב לעסקים קטנים"
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "activity",
+                "value": "שיעורים פרטיים במתמטיקה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "שיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "service",
+                "value": "הוראה פרטית במתמטיקה",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "שיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "מלמד תלמידי תיכון"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "work_mode",
+                "value": "שתי הפעילויות נעשות מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "שתי הפעילויות נעשות מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f9",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f10",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f11",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-16",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2750,
+            "outputTokens": 563,
+            "totalTokens": 3313
+          },
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי לפיזיקה, המלמד תלמידי חטיבה בקבוצות קטנות בזום. עובד מהבית, ללא רכב המשמש אותו בעסק, ללא רכישת מוצרים או חומרי גלם וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "הפעילות היא הוראה פרטית בפיזיקה.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "שיעורי פיזיקה.",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "התלמידים הם תלמידי חטיבה.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי חטיבה"
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "מלמד בזום.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "בזום"
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "work_mode",
+                "value": "מלמד בקבוצות קטנות.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "בקבוצות קטנות"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "workplace",
+                "value": "עובד מהבית.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f9",
+                "dimension": "people",
+                "value": "אין עובדים נוספים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-17",
+          "status": "clarification_needed",
+          "usage": {
+            "inputTokens": 2741,
+            "outputTokens": 641,
+            "totalTokens": 3382
+          },
+          "output": {
+            "status": "clarification_needed",
+            "summary": "מורה פרטי המלמד תלמידי תיכון בזום. עובד מהבית, אין רכב שמשמש אותו, אינו רוכש מוצרים או חומרי גלם לעסק, ואין עובדים נוספים.",
+            "facts": [
+              {
+                "id": "activity",
+                "dimension": "activity",
+                "value": "הוראה פרטית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ]
+              },
+              {
+                "id": "service",
+                "dimension": "service",
+                "value": "הוראה פרטית; תחום הלימוד לא צוין",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ]
+              },
+              {
+                "id": "customers",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              },
+              {
+                "id": "work_mode",
+                "dimension": "work_mode",
+                "value": "הוראה בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              },
+              {
+                "id": "workplace",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "vehicle",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותו",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "materials",
+                "dimension": "resources",
+                "value": "אינו רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "employees",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [
+              "תחום או מקצוע הלימוד"
+            ],
+            "issues": [
+              {
+                "id": "subject_unknown",
+                "kind": "ambiguity",
+                "description": "לא צוין איזה מקצוע או תחום נלמד בשיעורים הפרטיים.",
+                "whyItMatters": "תחום הלימוד דרוש כדי להבין באופן ברור את השירות העסקי.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              }
+            ],
+            "question": {
+              "text": "באיזה מקצוע או תחום אתה מלמד?",
+              "issueIds": [
+                "subject_unknown"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "report": "2026-12-04T08-26-09-155Z-6283580d",
+      "manifest": {
+        "revision": "78c84638ce1f2a96fe16927d5a37941356cc17a0",
+        "workingTreeDirty": true,
+        "adapterHash": "2465bb57032c0860d9ccda607e39831e791edac358087d386fed1c7215a2efcd",
+        "runnerHash": "8b2888b7d71b3e96daf0fc30ab800492bac09d485f075ee9d47fce25d96cb1cd",
+        "instructionsHash": "b99a5dc1591b5eb0a43c12c3bfb2b4b24539c274e171b717a61731e266ed4ec1",
+        "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+        "caseFileHash": "6ce9375dca38aae63d032fbf82bd8aa2590d3c21dfdf327d67db09490883d8a4",
+        "caseIds": [
+          "BU-08",
+          "BU-16",
+          "BU-03"
+        ],
+        "inputHashes": [
+          "b2dcf1cdc08dc412bb874900d253c7b0394dc690ddda61039d4b40c4c8e48232",
+          "606a52aafa7c9a6d211e42a6052bc6d1a1f75c7ea7ea10ab2abef5c40015627b",
+          "93804aa005f5a410cca70c0bc9ce02455ab4c2280fccef94f117736966de253a"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "semanticReview": "BU-08 FLAGGED; BU-16 and BU-03 reviewed without open finding",
+      "results": [
+        {
+          "caseId": "BU-08",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2765,
+            "outputTokens": 761,
+            "totalTokens": 3526
+          },
+          "output": {
+            "status": "ready",
+            "summary": "הפעילות כוללת עיצוב גרפי לעסקים קטנים ושיעורים פרטיים במתמטיקה לתלמידי תיכון. שתי הפעילויות נעשות מהבית.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "שירותי עיצוב גרפי",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "עסקים קטנים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מעצב לעסקים קטנים"
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "activity",
+                "value": "הוראת מתמטיקה בשיעורים פרטיים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "שיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "מלמד תלמידי תיכון"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "work_mode",
+                "value": "עיצוב גרפי נעשה מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "שתי הפעילויות נעשות מהבית."
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "work_mode",
+                "value": "השיעורים הפרטיים במתמטיקה נעשים מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "שתי הפעילויות נעשות מהבית."
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "workplace",
+                "value": "העבודה נעשית מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f9",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f10",
+                "dimension": "resources",
+                "value": "לא נרכשים מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f11",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-16",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2750,
+            "outputTokens": 826,
+            "totalTokens": 3576
+          },
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי לפיזיקה המלמד תלמידי חטיבה בקבוצות קטנות בזום. עובד מהבית, ללא רכב המשמש אותו, ללא רכישת מוצרים או חומרי גלם לעסק וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "הפעילות היא הוראה פרטית.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "הוראת פיזיקה.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי חטיבה.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי חטיבה"
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "השיעורים מתקיימים בקבוצות קטנות בזום.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "בקבוצות קטנות בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עובד מהבית.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותו.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-03",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2753,
+            "outputTokens": 577,
+            "totalTokens": 3330
+          },
+          "output": {
+            "status": "ready",
+            "summary": "יועץ המלווה משפחות בבחירת משכנתה ובהכנת בקשות לבנקים. עובד מהבית, ללא רכב המשמש אותו, ללא רכישת מוצרים או חומרי גלם לעסק וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "ייעוץ בתחום המשכנתאות.",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "יועץ"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "ליווי משפחות בבחירת משכנתה ובהכנת בקשות לבנקים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "משפחות.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "workplace",
+                "value": "עובד מהבית.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותו.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אינו רוכש מוצרים או חומרי גלם במסגרת העסק.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "people",
+                "value": "אין עובדים נוספים.",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        }
+      ]
+    },
+    {
+      "report": "2026-12-04T08-27-22-961Z-61af2cf7",
+      "manifest": {
+        "revision": "78c84638ce1f2a96fe16927d5a37941356cc17a0",
+        "workingTreeDirty": true,
+        "adapterHash": "2465bb57032c0860d9ccda607e39831e791edac358087d386fed1c7215a2efcd",
+        "runnerHash": "8b2888b7d71b3e96daf0fc30ab800492bac09d485f075ee9d47fce25d96cb1cd",
+        "instructionsHash": "c764b28c83760e5df36d4c0bc2077c35e600b959b703377be48a05aa4d233349",
+        "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+        "caseFileHash": "6ce9375dca38aae63d032fbf82bd8aa2590d3c21dfdf327d67db09490883d8a4",
+        "caseIds": [
+          "BU-08",
+          "BU-16",
+          "BU-03"
+        ],
+        "inputHashes": [
+          "b2dcf1cdc08dc412bb874900d253c7b0394dc690ddda61039d4b40c4c8e48232",
+          "606a52aafa7c9a6d211e42a6052bc6d1a1f75c7ea7ea10ab2abef5c40015627b",
+          "93804aa005f5a410cca70c0bc9ce02455ab4c2280fccef94f117736966de253a"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "semanticReview": "Reviewed without open finding in this sample",
+      "results": [
+        {
+          "caseId": "BU-08",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2882,
+            "outputTokens": 1129,
+            "totalTokens": 4011
+          },
+          "output": {
+            "status": "ready",
+            "summary": "הפעילות כוללת עיצוב גרפי לעסקים קטנים ושיעורים פרטיים במתמטיקה לתלמידי תיכון. שתי הפעילויות נעשות מהבית.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי"
+                  }
+                ]
+              },
+              {
+                "id": "service-1",
+                "dimension": "service",
+                "value": "שירותי עיצוב גרפי",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי"
+                  }
+                ]
+              },
+              {
+                "id": "customers-1",
+                "dimension": "customers",
+                "value": "עסקים קטנים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מעצב לעסקים קטנים"
+                  }
+                ]
+              },
+              {
+                "id": "activity-2",
+                "dimension": "activity",
+                "value": "שיעורים פרטיים במתמטיקה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "שיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "service-2",
+                "dimension": "service",
+                "value": "הוראת מתמטיקה בשיעורים פרטיים",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "שיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "customers-2",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "מלמד תלמידי תיכון"
+                  }
+                ]
+              },
+              {
+                "id": "workplace-1",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "work_mode-1",
+                "dimension": "work_mode",
+                "value": "עיצוב גרפי ושיעורים פרטיים במתמטיקה נעשים מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "שתי הפעילויות נעשות מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "resources-1",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "resources-2",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "people-1",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-16",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2867,
+            "outputTokens": 579,
+            "totalTokens": 3446
+          },
+          "output": {
+            "status": "ready",
+            "summary": "מורה פרטי לפיזיקה המלמד תלמידי חטיבה בקבוצות קטנות בזום. עובד מהבית, ללא רכב המשמש אותו, ללא רכישת מוצרים או חומרי גלם לעסק וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "מורה פרטי לפיזיקה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "הוראה פרטית בפיזיקה",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי לפיזיקה"
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי חטיבה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי חטיבה בקבוצות קטנות בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "מלמד בקבוצות קטנות בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי חטיבה בקבוצות קטנות בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותו",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-03",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2870,
+            "outputTokens": 847,
+            "totalTokens": 3717
+          },
+          "output": {
+            "status": "ready",
+            "summary": "יועץ בתחום המשכנתאות המלווה משפחות בבחירת משכנתה ובהכנת בקשות לבנקים. עובד מהבית, ללא רכב המשמש אותו בעסק, ללא רכישת מוצרים או חומרי גלם וללא עובדים נוספים.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "ייעוץ בתחום המשכנתאות",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "ליווי בבחירת משכנתה ובהכנת בקשה לבנקים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "משפחות",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלווה משפחות בבחירת משכנתה ובהכנת הבקשה לבנקים."
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותו",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        }
+      ]
+    },
+    {
+      "report": "2026-12-04T08-28-10-996Z-7bfa0f80",
+      "manifest": {
+        "revision": "78c84638ce1f2a96fe16927d5a37941356cc17a0",
+        "workingTreeDirty": true,
+        "adapterHash": "2465bb57032c0860d9ccda607e39831e791edac358087d386fed1c7215a2efcd",
+        "runnerHash": "8b2888b7d71b3e96daf0fc30ab800492bac09d485f075ee9d47fce25d96cb1cd",
+        "instructionsHash": "c764b28c83760e5df36d4c0bc2077c35e600b959b703377be48a05aa4d233349",
+        "schemaHash": "461f1000c75efd95195c39f7ccfcb3ba229b11f243e3bf92d8e560428318d64a",
+        "caseFileHash": "6ce9375dca38aae63d032fbf82bd8aa2590d3c21dfdf327d67db09490883d8a4",
+        "caseIds": [
+          "BU-08",
+          "BU-17"
+        ],
+        "inputHashes": [
+          "b2dcf1cdc08dc412bb874900d253c7b0394dc690ddda61039d4b40c4c8e48232",
+          "87569699087252c77fdfbd247602597dd0216ad5e3994627cce46257995ed28b"
+        ],
+        "maxOutputTokens": 3500,
+        "modelFingerprint": "c4b5a917552265e5fafafe6cbd4330942045da42e40c70738fe20719b3c8b3d7"
+      },
+      "semanticReview": "Reviewed without open finding in this sample",
+      "results": [
+        {
+          "caseId": "BU-08",
+          "status": "ready",
+          "usage": {
+            "inputTokens": 2882,
+            "outputTokens": 1016,
+            "totalTokens": 3898
+          },
+          "output": {
+            "status": "ready",
+            "summary": "העסק כולל עיצוב גרפי לעסקים קטנים ושיעורים פרטיים במתמטיקה לתלמידי תיכון; שתי הפעילויות נעשות מהבית.",
+            "facts": [
+              {
+                "id": "activity-1",
+                "dimension": "activity",
+                "value": "עיצוב גרפי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "activity-2",
+                "dimension": "activity",
+                "value": "שיעורים פרטיים במתמטיקה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "customers-1",
+                "dimension": "customers",
+                "value": "לקוחות לעיצוב הגרפי: עסקים קטנים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מעצב לעסקים קטנים"
+                  },
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "customers-2",
+                "dimension": "customers",
+                "value": "תלמידי תיכון מקבלים שיעורים פרטיים במתמטיקה",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "מלמד תלמידי תיכון"
+                  },
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "workplace-1",
+                "dimension": "workplace",
+                "value": "העסק פועל מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "שתי הפעילויות נעשות מהבית."
+                  },
+                  {
+                    "sourceId": "activity",
+                    "quote": "עיצוב גרפי ושיעורים פרטיים במתמטיקה"
+                  }
+                ]
+              },
+              {
+                "id": "resources-vehicle",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש את המשתמש",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "resources-materials",
+                "dimension": "resources",
+                "value": "לא נרכשים מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "people-employees",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [],
+            "issues": [],
+            "question": null
+          }
+        },
+        {
+          "caseId": "BU-17",
+          "status": "clarification_needed",
+          "usage": {
+            "inputTokens": 2858,
+            "outputTokens": 1020,
+            "totalTokens": 3878
+          },
+          "output": {
+            "status": "clarification_needed",
+            "summary": "נמסר שמדובר במורה פרטי המלמד תלמידי תיכון בזום. תחום הלימוד לא צוין.",
+            "facts": [
+              {
+                "id": "f1",
+                "dimension": "activity",
+                "value": "מורה פרטי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  }
+                ]
+              },
+              {
+                "id": "f2",
+                "dimension": "service",
+                "value": "שיעורים פרטיים לתלמידי תיכון",
+                "origin": "semantic_interpretation",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f3",
+                "dimension": "customers",
+                "value": "תלמידי תיכון",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f4",
+                "dimension": "work_mode",
+                "value": "ההוראה לתלמידי תיכון נעשית בזום",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              },
+              {
+                "id": "f5",
+                "dimension": "workplace",
+                "value": "עובד מהבית",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "workplace",
+                    "quote": "עובד מהבית"
+                  }
+                ]
+              },
+              {
+                "id": "f6",
+                "dimension": "resources",
+                "value": "אין רכב שמשמש אותי",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "vehicle",
+                    "quote": "אין רכב שמשמש אותי"
+                  }
+                ]
+              },
+              {
+                "id": "f7",
+                "dimension": "resources",
+                "value": "לא רוכש מוצרים או חומרי גלם במסגרת העסק",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "materials",
+                    "quote": "לא רוכש מוצרים או חומרי גלם במסגרת העסק"
+                  }
+                ]
+              },
+              {
+                "id": "f8",
+                "dimension": "people",
+                "value": "אין עובדים נוספים",
+                "origin": "explicit",
+                "evidence": [
+                  {
+                    "sourceId": "employees",
+                    "quote": "אין עובדים נוספים"
+                  }
+                ]
+              }
+            ],
+            "unknowns": [
+              "תחום הלימוד"
+            ],
+            "issues": [
+              {
+                "id": "i1",
+                "kind": "ambiguity",
+                "description": "לא צוין איזה מקצוע או תחום נלמד בשיעורים הפרטיים.",
+                "whyItMatters": "תחום הלימוד דרוש כדי להבין באופן מספק את השירות העסקי.",
+                "evidence": [
+                  {
+                    "sourceId": "activity",
+                    "quote": "מורה פרטי"
+                  },
+                  {
+                    "sourceId": "narrative",
+                    "quote": "אני מלמד תלמידי תיכון בזום."
+                  }
+                ]
+              }
+            ],
+            "question": {
+              "text": "באיזה מקצוע או תחום אתה מלמד?",
+              "issueIds": [
+                "i1"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Existing runtime checks quote existence and structural consistency, not complete semantic support",
+    "Only four unique cases and five outputs on final prompt; no full 14-development rerun",
+    "Reserved cases unrun; no classification accuracy claim"
+  ]
+}

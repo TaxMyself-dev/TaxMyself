@@ -8,6 +8,84 @@ an entitled signed-in owner in the main navigation. It links to chat
 Chat and onboarding no longer appear as admin-panel tabs. Each screen returns
 to AI; notification deep links and existing personal-settings links remain valid.
 
+## Chat panel
+
+The top-navigation “עוזר ה-AI” button opens the existing streaming chat in a
+right panel (421px by default) that pushes the routed page into the remaining
+width. Drag the grip on the left boundary to resize it; Left/Right arrows resize
+from the keyboard, Shift increases the step, Home/End select the limits, and a
+double click resets the width. The selected width survives close/reopen and
+full-screen toggling. The arrow switches to full content width below navigation.
+The minus button (or Escape outside the name editor) minimizes it, preserving
+the conversation, draft and running answer. X confirms server cancellation and
+ends the mounted session; reopening starts a new conversation. A failed stop
+keeps the chat and draft available to retry. Neither action deletes history or
+adds a chat query parameter to the underlying page. Both cancel microphone capture.
+Losing eligibility or changing owner destroys
+the panel and its session. Normal mode keeps both panes in the layout, with a
+320px minimum for each pane. The maximum chat width leaves 320px for the page;
+when the viewport cannot fit both minimums, the workspace scrolls horizontally.
+Only the explicit expanded mode hides the page, retaining its component state.
+
+This entry follows the existing main-menu rollout (AI-entitled owners who are
+admins or registered demos), through MyAgentService.onboardingContext(). It does
+not widen access or change direct-route/backend authorization. The ordinary chat,
+diagnostic chat and onboarding routes retain their existing behavior.
+
+Figma references: side panel 3174:82887 and expanded panel 3183:69459 in
+[Keep-In-Tax](https://www.figma.com/design/E6ehoDZ8fwDpKd1eSbbGB6/Keep-In-Tax?node-id=3174-82887).
+Original assistant, trigger, send, microphone and command SVGs are stored in
+frontend/src/assets/ai-chat; runtime code uses no expiring Figma URLs.
+
+Assistant progress text remains visible while a turn is active. Once a final
+text step completes after tool/step boundaries, earlier text in that assistant
+message is omitted from product rendering. All text paragraphs in the final
+step remain. Historical completed turns use the same rule, even while a later
+turn is running. No wording heuristics are used. Turns without final text,
+partial/error responses and ordinary multi-paragraph answers retain their text;
+action cards and the stored transcript are preserved. Diagnostic mode is unchanged.
+
+Product chat rendering (side panel, expanded panel, ordinary route and onboarding)
+omits internal tool names, arguments, results, reasoning and raw runtime metadata
+from the DOM. Messages containing only those parts do not leave empty bubbles.
+A live thinking status remains visible throughout submitted/streaming work,
+including tool execution after introductory text, and disappears when work ends.
+Answers, user questions, approval cards, saved-memory controls, document drafts,
+onboarding save receipts and follow-ups remain visible. Generic approval wording
+does not expose the underlying tool name. The existing dev-only diagnostic route
+retains technical details. This is presentation only; stored messages, tool
+execution, approval enforcement and backend contracts are unchanged.
+
+## Conversation names and history
+
+The shared chat header displays the saved name, falling back to the first user
+message, and offers manual renaming (1–120 trimmed characters). The same editor
+is used in Settings > My agent > Conversation history. Failed saves retain the
+entered draft. Existing unnamed history is never sent to AI just for viewing.
+
+History uses the existing owner-only agent session and list/change/delete
+functions, showing the latest 200 conversations supported by that list API.
+Opening an entry uses the panel where already eligible, otherwise the existing
+chat route; onboarding entries retain their dedicated onboarding route.
+Deleting requires an explicit inline confirmation, stops the answer first, then
+deletes the conversation and its messages. Agent memories remain. An active
+deleted panel session is discarded; the ordinary chat starts a fresh session.
+Changing owner or entering represented-client mode clears the settings history.
+
+New ordinary conversations request a title after a successful substantive answer.
+The server checks for a saved name before reading messages or calling the model;
+greetings do not call AI. Generation uses the existing configured AGENT_MODEL,
+at most 96 output tokens, zero SDK retries, and the existing title usage recorder.
+A failed/empty generation saves a readable first-message fallback. A conditional
+write preserves manual names, including edits made during generation. Concurrent
+requests are deduplicated in the current agent process. This is not a distributed
+exactly-once transaction across replicas; no schema/locking mechanism was added.
+The UI does not retry title generation on reopened historical conversations.
+Manual names and history operations do not invoke AI. Browser closure before
+the first answer finishes can leave the conversation using its readable fallback.
+
+See [conversation lifecycle verification](../tasks/active/ai-chat-history.md).
+
 ## Authorization
 
 All AI routes use authentication, billing and ModuleAccessGuard. Users without

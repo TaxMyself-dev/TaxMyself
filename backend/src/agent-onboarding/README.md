@@ -1,5 +1,16 @@
 # Shared agent profile and onboarding interface
 
+## Structured owner setup
+
+The owner modal at `/agent/setup` uses `SetupController` and the canonical
+memory/version/history APIs below. It has no separate AI engine. Its five
+required business answers include `materials`; missing conditional details
+block automatic classification. An explicit read-only understanding preview is now available after the fixed questions: it uses the configured model/quota and existing optional cost tracking, signed owner/business/version-bound continuations (15-minute TTL, up to two answered clarification rounds), and structured disputed facts. It never commits model facts or changes classification readiness. Continuations are process-local and require a fresh check after server restart. Existing conversational routes remain for
+stored history. See [owner setup contract](../../../docs/features/owner-onboarding-setup.md)
+for named accounts, source ownership, connection returns and pending schema approval.
+
+## Legacy conversational interface
+
 KeepInTax has one agent system. `/agent/onboarding` is an interface-specific
 policy of `createAppAgent`, not a second assistant, model client or conversation
 engine. The ordinary chat uses the same profile tools without proactively
@@ -182,3 +193,16 @@ only from model input; the stored transcript and canonical history stay intact.
 Comparison uses real HTTP/model/dev-DB requests with isolated synthetic owners
 and the user's reported message sequence, alternating mode order by turn. It
 excludes browser/Firebase latency and does not mutate the real user's profile.
+
+## Temporary onboarding rollout — 2026-12-09
+
+Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
+role or registered demo identity. The server reads persisted role/email and uses
+isDemoEmail's exact registry; client flags and demo-looking email patterns grant
+no API access. Represented-client/delegated/admin-impersonated contexts are refused.
+The setup host, reminders, AI/settings/preview links and both new/legacy routes
+use MyAgentService.onboardingContext. Missing/stale-owner profiles fail closed.
+Setup/profile APIs, onboarding chat access and onboarding-only automation handlers
+share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
+retain their existing AI policy. No schema or existing automation-state change.
+This supersedes the earlier all-AI-owners onboarding rollout.

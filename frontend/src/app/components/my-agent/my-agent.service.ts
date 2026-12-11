@@ -31,6 +31,13 @@ export class MyAgentService {
  constructor(){inject(ClientPanelService).selectedClientId$.pipe(takeUntilDestroyed()).subscribe(id=>this.client.set(id));effect(()=>{const owner=this.context();if(owner!==this.identity){this.identity=owner;this.unread.set(0);}});}
  canAccessAi(){this.profileUpdates();return !!this.auth.currentUser()?.uid && this.access.canAccessModule(ModuleName.AI);}
  context() { return this.canAccessAi() && !this.client() && !this.auth.isViewingAsClient() ? this.auth.currentUser()?.uid ?? null : null; }
+ /** Onboarding rollout only; ordinary AI access remains independent. */
+ onboardingContext(): string | null {
+  const owner=this.context();
+  if(!owner)return null;
+  const profile=this.auth.getRealUserDataFromLocalStorage();
+  return profile?.firebaseId===owner && (profile.role?.includes('ADMIN') || profile.isDemo===true) ? owner : null;
+ }
  private capture() { const next=this.context();if(next!==this.identity){this.unread.set(0);this.identity=next;}return next; }
  async status() { const owner=this.capture();if(!owner)throw new Error('OWNER_REQUIRED');const result=await firstValueFrom(this.http.get<AgentStatus>(this.base));if(owner!==this.context())throw new Error('IDENTITY_CHANGED');return result; }
  consent(enabled:boolean) {return firstValueFrom(this.http.post<AgentStatus>(this.base+'/consent',{enabled}));}

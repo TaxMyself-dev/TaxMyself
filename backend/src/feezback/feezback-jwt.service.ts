@@ -134,11 +134,15 @@ export class FeezbackJwtService {
           "TWELVE_MONTHS"
         ],
         "defaultTimePeriod": "TWELVE_MONTHS",
-        "userIdentifier": {
-          "type": "ID",
-          "value": userId,
-          "editable": true
-        },
+        // Identifier prefill is optional. Company/partnership accounts do not
+        // have a personal ID; never send an empty identifier to Feezback.
+        ...(!user.isCompany && userId ? {
+          "userIdentifier": {
+            "type": "ID",
+            "value": userId,
+            "editable": true
+          }
+        } : {}),
         "context": firebaseId + "_context",
         "redirects": redirects,
         "route": "onboarding",

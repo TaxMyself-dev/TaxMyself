@@ -1,3 +1,4 @@
+import { deferredProrationQuote, DEFERRED_PRORATION_POLICY } from '../domain/deferred-plan-proration';
 import { ForbiddenException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
@@ -379,6 +380,53 @@ describe('BillingAttemptOrchestrationService', () => {
       .rejects.toThrow('Billing renewal deferred');
     expect(manager.save).not.toHaveBeenCalled();
   });
+  it('reserves deferred proration once with the debt and reuses it after a decline', async () => {
+    const sub = { ...subscription(), status: SubscriptionStatus.ACTIVE, planId: 3,
+      currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01') };
+    const events: any[] = [{ id: 1, metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE',
+      change: { deltaNetAgorot: 2500 } } }];
+    const quote = deferredProrationQuote(events, { amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800,
+      amountIncludingVatAgorot: 11800, vatRate: 18 })!;
+    let debt: any = null, previous: any = null;
+    manager.find.mockImplementation(async entity => entity === BillingEvent ? events : []);
+    manager.findOne.mockImplementation(async entity => entity === Subscription ? sub :
+      entity === BillingObligation ? debt : entity === BillingAttempt ? previous : entity === PaymentMethod ? paymentMethod() : null);
+    manager.save.mockImplementation(async (entity, row) => {
+      if (entity === BillingObligation) { row.id = 11; debt = row; }
+      if (entity === BillingAttempt) { row.id = previous ? 22 : 21; previous = row; }
+      if (entity === BillingEvent) { row.id = events.length + 1; events.push(row); }
+      return row;
+    });
+    const input = { ...openInput(), enforceRenewalSchedule: true, deferredProration: quote,
+      amountAgorot: 14750, amountBeforeVatAgorot: 12500, vatAmountAgorot: 2250 };
+    const first = await service.createOrGetAttempt(input);
+    expect(first.obligation.amountAgorot).toBe(14750);
+    expect(events.filter(e => e.metadata.command === 'ALLOCATE')).toHaveLength(1);
+    previous.status = BillingAttemptStatus.DECLINED;
+    await service.createOrGetAttempt({ ...input, deferredProration: undefined });
+    expect(events.filter(e => e.metadata.command === 'ALLOCATE')).toHaveLength(1);
+    expect(queryRunner.commitTransaction).toHaveBeenCalledTimes(2);
+  });
+
+  it('rolls back the reserved debt when the deferred allocation cannot be saved', async () => {
+    const sub = { ...subscription(), status: SubscriptionStatus.ACTIVE, planId: 3,
+      currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01') };
+    const events: any[] = [{ id: 1, metadata: { policy: DEFERRED_PRORATION_POLICY, command: 'CHANGE', change: { deltaNetAgorot: 2500 } } }];
+    const quote = deferredProrationQuote(events, { amountBeforeVatAgorot: 10000, vatAmountAgorot: 1800,
+      amountIncludingVatAgorot: 11800, vatRate: 18 })!;
+    manager.find.mockResolvedValue(events);
+    manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : entity === PaymentMethod ? paymentMethod() : null);
+    manager.save.mockImplementation(async (entity, row) => {
+      if (entity === BillingEvent) throw new Error('allocation write failed');
+      row.id = 11; return row;
+    });
+    await expect(service.createOrGetAttempt({ ...openInput(), enforceRenewalSchedule: true, deferredProration: quote,
+      amountAgorot: 14750, amountBeforeVatAgorot: 12500, vatAmountAgorot: 2250 })).rejects.toThrow('allocation write failed');
+    expect(queryRunner.rollbackTransaction).toHaveBeenCalledTimes(1);
+    expect(queryRunner.commitTransaction).not.toHaveBeenCalled();
+    expect(manager.save.mock.calls.some(call => call[0] === BillingAttempt)).toBe(false);
+  });
+
   it('blocks a stale renewal read under lock when cancellation was requested', async () => {
     manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.ACTIVE,
       currentPeriodEnd: new Date('2026-09-01'), nextBillingDate: new Date('2026-09-01'), canceledAt: new Date('2026-09-01') });
@@ -387,25 +435,36 @@ describe('BillingAttemptOrchestrationService', () => {
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
   });
 
-  it('returns the existing hosted initial checkout before deriving a new date or plan', async () => {
-    const prior = obligation({ id: 21, kind: BillingObligationKind.CHECKOUT, activeAttemptId: 31,
-      planId: 2, periodStart: '2026-11-14', periodEnd: '2026-12-14' });
-    const active = attempt({ id: 31, obligationId: prior.id, operation: 'CHARGE',
-      trigger: BillingAttemptTrigger.CHECKOUT, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-      status: BillingAttemptStatus.UNKNOWN, cardcomLowProfileId: 'lp-existing',
-      hostedPaymentUrl: 'https://secure.cardcom.solutions/EA/pay/existing' });
-    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL_EXPIRED })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(active);
-    manager.find.mockResolvedValueOnce([prior]);
-
-    const result = await service.createOrGetAttempt({ ...openInput(), enforceInitialPurchase: true,
+  it.each([{ count: 1, upgrade: false }, { count: 2, upgrade: false }, { count: 1, upgrade: true }])(
+    'replaces abandoned purchase reservations with one fresh attempt: %j', async ({ count, upgrade }) => {
+    const sub = { ...subscription(), status: upgrade ? SubscriptionStatus.ACTIVE : SubscriptionStatus.TRIAL_EXPIRED,
+      planId: 2, currentPeriodStart: upgrade ? new Date('2026-09-01') : null,
+      currentPeriodEnd: upgrade ? new Date('2099-10-01') : null,
+      nextBillingDate: upgrade ? new Date('2099-10-01') : null, renewalAttempts: 0 };
+    const oldDebts = Array.from({ length: count }, (_, n) => obligation({ id: 31+n,
+      kind: BillingObligationKind.CHECKOUT, activeAttemptId: 41+n }));
+    const oldAttempts = oldDebts.map(debt => attempt({ id: debt.activeAttemptId!, obligationId: debt.id,
+      operation: 'CHARGE', trigger: BillingAttemptTrigger.CHECKOUT, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
+      status: BillingAttemptStatus.UNKNOWN }));
+    manager.find.mockImplementation(async entity => entity === BillingObligation ? oldDebts : []);
+    manager.findOne.mockImplementation(async (entity, options) => {
+      if (entity === Subscription) return sub;
+      if (entity === BillingObligation) return oldDebts.find(debt => debt.id === options.where.id) ?? null;
+      if (entity === BillingAttempt) return oldAttempts.find(row => row.id === options.where.id) ?? null;
+      return null;
+    });
+    manager.save.mockImplementation(async (entity, value) => {
+      if (entity === BillingObligation && !value.id) value.id = 99;
+      if (entity === BillingAttempt && !value.id) value.id = 100;
+      return value;
+    });
+    const result = await service.createOrGetAttempt({ ...openInput(), enforceInitialPurchase: !upgrade, enforceUpgrade: upgrade,
       kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
-      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null,
-      periodStart: '2026-11-15', periodEnd: '2026-12-15', planId: 3 });
-
-    expect(result).toEqual({ obligation: prior, attempt: active, created: false });
-    expect(manager.save).not.toHaveBeenCalled();
+      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null });
+    expect(result.created).toBe(true);
+    expect(result.attempt.id).toBe(100);
+    expect(oldAttempts.every(row => row.status === BillingAttemptStatus.CANCELED)).toBe(true);
+    expect(oldDebts.every(debt => debt.activeAttemptId === null)).toBe(true);
   });
 
   it('keeps an unrelated unresolved obligation fail-closed during initial purchase', async () => {
@@ -421,25 +480,6 @@ describe('BillingAttemptOrchestrationService', () => {
       kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
       chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null }))
       .rejects.toThrow('תהליך תשלום קודם');
-    expect(manager.save).not.toHaveBeenCalled();
-  });
-
-  it('fails closed when more than one hosted initial checkout is unresolved', async () => {
-    const first = obligation({ id: 21, kind: BillingObligationKind.CHECKOUT, activeAttemptId: 31 });
-    const second = obligation({ id: 22, kind: BillingObligationKind.CHECKOUT, activeAttemptId: 32 });
-    const hosted = (id: number, obligationId: number) => attempt({ id, obligationId,
-      operation: 'CHARGE', trigger: BillingAttemptTrigger.CHECKOUT,
-      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, status: BillingAttemptStatus.UNKNOWN });
-    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL_EXPIRED })
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(hosted(31, 21))
-      .mockResolvedValueOnce(hosted(32, 22));
-    manager.find.mockResolvedValueOnce([first, second]);
-
-    await expect(service.createOrGetAttempt({ ...openInput(), enforceInitialPurchase: true,
-      kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
-      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, paymentMethodId: null }))
-      .rejects.toThrow('Multiple unresolved initial checkout attempts require review');
     expect(manager.save).not.toHaveBeenCalled();
   });
 
@@ -1032,26 +1072,13 @@ describe('BillingAttemptOrchestrationService', () => {
       ).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('stores the immutable hosted LowProfile id and CardCom URL as one pair', async () => {
-      const row = attempt({
-        status: BillingAttemptStatus.CREATED,
-        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED,
-        cardcomLowProfileId: null,
-        hostedPaymentUrl: null,
-      });
+    it('retains correlation without storing the hosted URL', async () => {
+      const row = attempt({ status: BillingAttemptStatus.CREATED,
+        chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: null });
       serveByEntity(row, obligation({ activeAttemptId: row.id }));
-      const url = 'https://secure.cardcom.solutions/EA/pay/lp-1';
-
-      await expect(service.recordHostedCheckout(row.id, 'lp-1', url, 'owner-1'))
-        .resolves.toEqual({ recorded: true });
-      expect(row).toEqual(expect.objectContaining({
-        status: BillingAttemptStatus.AWAITING_CUSTOMER,
-        cardcomLowProfileId: 'lp-1', hostedPaymentUrl: url,
-      }));
-      await expect(service.recordHostedCheckout(row.id, 'lp-other', url, 'owner-1'))
-        .resolves.toEqual({ recorded: false, reason: 'NOT_ELIGIBLE' });
-      await expect(service.recordHostedCheckout(row.id, 'lp-1', 'https://evil.example/pay', 'owner-1'))
-        .resolves.toEqual({ recorded: false, reason: 'NOT_ELIGIBLE' });
+      await expect(service.recordHostedLowProfileId(row.id, 'lp-1', 'owner-1')).resolves.toEqual({ recorded: true });
+      expect(row.status).toBe(BillingAttemptStatus.AWAITING_CUSTOMER);
+      expect(row.cardcomLowProfileId).toBe('lp-1');
     });
 
     it('a live lease blocks a concurrent run even when it carries the SAME owner label', async () => {

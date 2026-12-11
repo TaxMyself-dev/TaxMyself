@@ -42,10 +42,9 @@ collapses to one centered column without changing checkout behavior.
   tab-local sessionStorage before redirect. The dashboard consumes it to scope
   payment-result polling. Legacy checkout responses retain their old handling.
 
-- Repeating an initial TRIAL/TRIAL_EXPIRED purchase may return the previously
-  persisted CardCom page after the backend checks it read-only. The page follows
-  that URL without opening another provider checkout. Captured/completed
-  responses refresh billing state instead of redirecting to a new charge.
+- Every explicit initial purchase, upgrade or debt checkout opens a fresh
+  provider page. Previous hosted pages are never reused or checked for validity
+  before opening the next page. Verified payment completion remains protected.
 - Checkout and plan-loading failures render an inline, aria-live message on the
   plans page as well as the legacy toast call, so a backend 4xx/5xx can never
   look like an inert plan button.
@@ -63,16 +62,9 @@ collapses to one centered column without changing checkout behavior.
   review rather than offering an immediate second submission.
 - Submission requires ILS, nonempty period lines and the server recoveryQuote;
   checkout sends that quote with recoveryOnly so stale totals cannot be charged.
-- The hosted checkout URL is owned by the backend attempt, not browser storage.
-  If the reserved attempt is still pending, recovery offers one "return to
-  payment" action. It calls `POST billing/checkout/continue`, which checks
-  CardCom read-only before returning the same saved page, reporting capture
-  processing, or opening a new page after a verified final decline. The browser
-  never chooses or reconstructs a CardCom URL.
-- Browser Back from CardCom may restore the page from BFCache. A persisted
-  `pageshow` clears the pre-redirect submitting state and reloads the server
-  preview, so the resumable state shows only an enabled "return to payment"
-  action without operational or duplicate-charge explanation.
+- Recovery uses the regular checkout endpoint and never a saved URL or canResume
+  response. Browser Back (BFCache pageshow) clears the submitting spinner and
+  reloads the quote, making a new deliberate payment request possible.
 - The app's PAST_DUE and ACTIVE_OVERDUE dialogs use the neutral title "נדרש
   להסדיר את התשלום", the single sentence "כדי להמשיך להשתמש במערכת יש להסדיר
   את התשלום.", and the action label "הסדרת התשלום". They do not mention a
@@ -108,26 +100,19 @@ recovery, billing-state and admin-subscriptions spec includes.
 
 ## Pending payment status
 
-- Reserved debt previews use the typed BILLING_PAYMENT_PENDING response and a
-  server-authoritative `canResume` flag. No second payment attempt or card-only
-  action is offered while the reservation remains unresolved; legacy rows that
-  lack a durable URL fail closed to concise support guidance.
-- `/billing/payment-status` owns every unresolved hosted-checkout return. It
-  polls the owner-scoped `GET billing/checkout/status`, stays off the dashboard
-  for pending/unknown/provider-unreachable results, and after 90 seconds changes
-  to explanatory delayed copy while continuing slower checks instead of leaving
-  an infinite loading button. It navigates home only after the backend reports
-  the canonical attempt `COMPLETED` and a refreshed billing state is no longer
-  payment-blocked. Provider-proven decline returns to the matching plans or debt
-  flow; manual review never offers another payment.
-- Plans and recovery load billing state before their own data. A durable
-  `pendingCheckout` redirects them to the status page, so direct navigation
-  cannot bypass the gate. Recovery's `pay()` also rejects pending state at the
-  method boundary, in addition to hiding the ordinary payment action.
-- The LowProfile id in the return URL/session storage is correlation help only.
-  Refresh, closed-browser re-entry and later login recover the canonical active
-  attempt from the server. Focused KT-113 tests are isolated by
-  `tsconfig.billing-checkout-status.spec.json`.
+- Reserved debt previews use BILLING_PAYMENT_PENDING only for a protected
+  capture/token charge; unpaid hosted pages do not block preview or checkout.
+- /billing/payment-status verifies a specific return. UNPAID (including 5118/5119)
+  offers a fresh payment route; UNAVAILABLE stops polling and offers a manual
+  check or return to payment without claiming no charge occurred. PENDING means
+  an actual capture is being completed and polls for at most 90 seconds.
+- All status actions reuse app-p-button. Fresh-payment navigation clears the
+  old tab-local correlation id. Completed payments refresh billing state before
+  navigating home. Manual review of actual captured money remains protected.
+- Global pendingCheckout navigation only represents an active captured payment.
+  Abandoned hosted pages do not redirect plans/recovery/login to a pending page.
+- Focused tests: tsconfig.billing-checkout-status.spec.json covers status,
+  recovery, plans, billing state and the billing guard.
 
 ## Related topics
 - Backend `billing` module (`GET billing/plans`, `POST billing/checkout` — Cardcom integration).

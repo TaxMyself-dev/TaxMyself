@@ -70,5 +70,5 @@ export class MyAgentComponent implements OnInit,OnDestroy {
  closeAddAccount(event:{visible:boolean;data?:boolean}) {this.addingAccount.set(event.visible);}
  async loadMore(){const rows=this.notices();if(!rows.length || this.busy())return;this.busy.set(true);
   try{const result=await this.api.inbox(this.cursor || undefined);if(!this.destroyed){this.historyLoaded=true;this.notices.update(current=>[...current,...result.items.filter(n=>!current.some(old=>old.id===n.id))]);this.more.set(result.hasMore);this.cursor=result.nextCursor;}}catch{this.error.set('לא ניתן לטעון הודעות קודמות.');}finally{this.busy.set(false);}}
- label(state:string){return ({classified:'סווג באמצעות כלל קבוע',waiting:'ממתין לתשובה שלך',failed:'הסיווג לא הושלם',blocked:'נדרשת בדיקה',resolved:'טופל ידנית',pending:'בתור',retry:'ממתין לניסיון נוסף'} as Record<string,string>)[state] || state;}
+ label(state:string){return ({classified:'התנועה סווגה אוטומטית',waiting:'ממתין לתשובה שלך',failed:'הסיווג לא הושלם',blocked:'נדרשת בדיקה',resolved:'טופל ידנית',pending:'בתור',retry:'ממתין לניסיון נוסף'} as Record<string,string>)[state] || state;}
 }

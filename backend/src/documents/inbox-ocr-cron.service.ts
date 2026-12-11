@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
@@ -75,6 +75,10 @@ export class InboxOcrCronService {
           );
         } catch (error: any) {
           summary.businessErrors += 1;
+          // A provisioned inbox can outlive its owner. Count the failure without repeating a warning every minute.
+          if (error instanceof NotFoundException && error.message === 'User not found for firebaseId') {
+            return null;
+          }
           this.logger.warn(
             `Automatic inbox OCR failed for business ${business.id}: ${error?.message ?? error}`,
           );
