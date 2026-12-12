@@ -542,7 +542,7 @@
         [title]="isMobile() ? 'התנועות הלא מסווגות שלי' : null"
         class="table"
         [actions]="rowActions"
-        [isLoadingState]="isLoadingDataTable()" [snapshotReady]="transactionSnapshotReady()"
+        [isLoadingState]="isLoadingDataTable() || waitingForSyncStart()"
         [columnsTitle]="fieldsNamesExpenses()"
         [dataTable]="$any(transToClassify | async)"
         [selectionModeCheckBox]="null"
