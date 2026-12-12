@@ -644,4 +644,17 @@ describe("owner setup state and tenant boundaries", () => {
     await refresh;expect(component.form.controls.activity.value).toBe('העסק המעודכן');
   });
 
+
+  it('uses the coverage-aware bank path before starting classification and ignores a double click',async()=>{
+    await load();component.state.set({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+    const collection=(component as any).collection;
+    const collect=spyOn(collection,'startBankForClassification').and.resolveTo();
+    const start=jasmine.createSpy().and.resolveTo({queued:true});(component as any).agent.start=start;
+    spyOn(component,'readResults').and.resolveTo();
+    const pending=component.collectAndClassify();const duplicate=component.collectAndClassify();
+    http.expectOne(environment.apiUrl+'api/agent-automation/onboarding/authorize').flush({authorized:true});
+    await Promise.all([pending,duplicate]);
+    expect(collect).toHaveBeenCalledOnceWith('owner',false,[7]);expect(start).toHaveBeenCalledTimes(1);
+  });
+
 });

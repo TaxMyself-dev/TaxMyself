@@ -1,3 +1,4 @@
+import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
 import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
@@ -163,6 +164,7 @@ export class TransactionsController {
     return {
       fullSync: {
         runId: state.fullProcessStatus==='empty' ? null : state.fullRunId ?? null,
+        coverage: state.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' ? fullSyncCoverage(userId, state.fullRunId) : null,
         processStatus: toFrontendStatus(state.fullProcessStatus),
         resultStatus:  state.fullResultStatus,
         rowsWritten:   state.fullRowsWritten,

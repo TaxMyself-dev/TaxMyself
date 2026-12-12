@@ -10,6 +10,7 @@ import {
 import { resolve } from 'node:path';
 import { DataSource } from 'typeorm';
 
+import { onboardingWindow } from './onboarding-window';
 const knownOwners = new Set<string>();
 
 export interface ExperimentRun {
@@ -36,16 +37,9 @@ export function devExperimentEnabled() {
   );
 }
 export function recentWindow(now = new Date()) {
-  const to = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Jerusalem',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
-  const from = '2026-11-01';
-  if (to < from) throw new BadRequestException('EXPERIMENT_DATE_BEFORE_START');
-  return { from, to };
+  return onboardingWindow(now);
 }
+
 function file(owner: string) {
   return resolve(
     process.env.DEV_ONBOARDING_TIMING_DIR || '.local-ai-dev/onboarding-timing',
@@ -61,7 +55,6 @@ export function experimentRun(owner: string): ExperimentRun | null {
     !run.id ||
     !/^\d{4}-\d{2}-\d{2}$/.test(run.from) ||
     !/^\d{4}-\d{2}-\d{2}$/.test(run.to) ||
-    run.from !== '2026-11-01' ||
     run.to < run.from ||
     !run.startedAt
   )

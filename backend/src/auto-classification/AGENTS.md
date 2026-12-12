@@ -54,3 +54,11 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 
 ## DEV timing experiment
 With DEV_ONBOARDING_TIMING enabled in DEV only, approved classification waits for its bounded pull, filters dates before preview pagination, rechecks dates at write time and scopes result/pending counts. No UID allowlist or privilege bypass. Numeric local measurement metadata is not accounting truth. See ../../../docs/features/dev-onboarding-timing.md.
+
+
+Initial dispatch candidate: start wakes the exact owner immediately; retain the
+global dedicated-connection advisory lock and busy guard. Approved batches drain
+without interval gaps, at most20 admitted batches/120 seconds per approved business.
+Do not remove per-batch consent/version/AI/source checks or per-write atomicity.
+The automatic approved read and result/pending scope is current Jerusalem month
+plus two preceding months; enforce before LIMIT and at writes. Model group18 unchanged.

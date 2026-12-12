@@ -1,3 +1,4 @@
+import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
 import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
@@ -3269,6 +3270,8 @@ export class FeezbackService {
         firebaseId, finalProcessStatus, finalResultStatus, result.rowsWritten,
         finalFailureReason, runId,
       );
+      if (finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId)
+        recordFullSyncCoverage(firebaseId, runId, window.from, window.to);
 
     } catch (err: any) {
       if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(),pullStatus:'failed'});

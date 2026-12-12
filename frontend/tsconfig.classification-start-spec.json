@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/classification-start-spec",
+    "types": [
+      "jasmine",
+      "node"
+    ],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/app/pages/agent-setup/setup.component.spec.ts",
+    "src/app/pages/agent-setup/setup-collection.service.spec.ts",
+    "src/app/pages/agent-setup/setup.render.spec.ts",
+    "src/polyfills.ts"
+  ],
+  "files": [
+    "src/test.ts"
+  ]
+}

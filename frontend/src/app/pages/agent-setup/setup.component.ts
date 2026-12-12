@@ -508,7 +508,9 @@ export class SetupComponent implements OnDestroy {
       this.startPolling();
       if (shouldCollect) {
         this.bankCollectionStarted = true;
-        await this.collection.start(owner, !!s.syntheticConnections, true);
+        if (s.devExperiment) await this.collection.startBankForClassification(owner, !!s.syntheticConnections, [], false);
+        else await this.collection.startBankForClassification(owner, !!s.syntheticConnections,
+          s.sources.filter(source => source.active).map(source => source.id));
       }
       if (this.valid(owner, generation)) {
         await this.agent.start();

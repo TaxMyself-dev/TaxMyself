@@ -173,3 +173,33 @@ remains the fallback for replicas, lost events and transport failures. There is
 no database migration, new transaction import, provider polling, or classification
 write in this notification path. Local real-provider tests require an accessible
 ngrok webhook target; without it, no event can be delivered to the local backend.
+
+## Initial classification dispatch and window
+
+Candidate: codex/classification-start, based on d615067a. Explicit start schedules
+the requested owner immediately using the existing dedicated-connection advisory
+lock. Approved batches continue without interval gaps, stopping on no work, error,
+20 batches or a 120-second admission deadline (an already admitted batch may finish
+after the deadline). The 15-second dispatcher remains recovery; busy/foreign-lock
+requests remain recoverable through persisted preferences. Legacy inference is unchanged.
+
+Approved automation reads/results/pending counts cover the current Jerusalem month
+and two previous months through today. Filter before LIMIT300 and recheck dates at
+write time. Existing classified history is retained. Batch model sizes stay18/54.
+New DEV timing runs use that rolling window; previously persisted runs retain their
+frozen dates. No model/profile/map preparation optimizations belong to this step.
+
+Bank classification can reuse today's complete successful full pull only with a
+server-issued matching-run range proof covering the entire required window AND a
+successful current-run outcome for each active source. The proof is a bounded
+24-hour process cache populated only after full sync completion; restart or another
+replica loses the optimization and falls back to a pull. No database coverage is
+invented from transaction date extrema or a generic success flag. Partial, stale,
+missing-source/range and experiment states keep their existing pull path. Bank
+ingestion window itself is unchanged outside the separately bounded DEV experiment.
+No schema migration, production operation, main integration or push.
+
+When a classification action starts/reuses an unfinished real bank pull, collection
+polling wakes classification once on successful/partial completion, including the
+DEV experiment. Failed pulls do not wake inference. Ordinary mail/settings collection
+never enables this wake by itself. Reload/restart still uses persisted scheduler recovery.

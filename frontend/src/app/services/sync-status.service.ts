@@ -43,6 +43,7 @@ export interface SourceResult {
 }
 
 export interface StageState {
+  coverage?: { from: string; to: string } | null;
   runId?: string | null;
   supportError?: BankingSupportError;
   processStatus: ProcessStatus;

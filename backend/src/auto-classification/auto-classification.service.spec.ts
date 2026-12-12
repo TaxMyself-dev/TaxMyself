@@ -36,7 +36,14 @@ describe('standing-consent classifier', () => {
       field_states: fields,
       story: 'explicit context',
       ...Object.fromEntries(FIELDS.map((f) => [f.key, 'known value'])),
-      ...setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }),
+      ...setupValues({
+        ...emptySetup(),
+        activity: 'עיצוב',
+        workplace: 'home',
+        vehicle: 'no',
+        materials: 'no',
+        employees: 'no',
+      }),
     }));
     const item = { id: 'item', state: 'pending', attempts: 0, answer: null };
     const category: any = {
@@ -49,8 +56,24 @@ describe('standing-consent classifier', () => {
     };
     const db: any = {
       query: jest.fn(async (sql: string) => {
-        if (sql.startsWith('SELECT businessType,vatReportingType')) return [{businessType:'LICENSED',vatReportingType:'MONTHLY_REPORT'}];
-        if (sql.startsWith('SELECT f.id,f.scope_kind')) return ['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses'].map(key=>({scope_kind:'business',field_key:null,status:'active',statement:'שאלת היכרות נוספת: '+key+': תשובה',value_text:JSON.stringify({choice:'no',detail:''})}));
+        if (sql.startsWith('SELECT businessType,vatReportingType'))
+          return [
+            { businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT' },
+          ];
+        if (sql.startsWith('SELECT f.id,f.scope_kind'))
+          return [
+            'paidPremises',
+            'businessTravelAbroad',
+            'subcontractors',
+            'imports',
+            'deductedExpenses',
+          ].map((key) => ({
+            scope_kind: 'business',
+            field_key: null,
+            status: 'active',
+            statement: 'שאלת היכרות נוספת: ' + key + ': תשובה',
+            value_text: JSON.stringify({ choice: 'no', detail: '' }),
+          }));
         if (sql.includes('agent_onboarding_profiles')) return profiles;
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
@@ -146,11 +169,29 @@ describe('standing-consent classifier', () => {
       item,
     };
   }
-  it('refuses enabling consent when another non-exempt business lacks its reporting period',async()=>{
-    const f=setup();f.domain.ownerBusinesses.mockResolvedValue([{businessNumber:'ready'},{businessNumber:'missing'}]);
-    jest.spyOn(f.service,'profile').mockImplementation(async(_owner,business)=>({missing:business==='missing'?[{key:'vatReportingType',label:'תקופת דיווח מע״מ'}]:[],version:'v',context:{personal:'',business:''}}));
-    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('תקופת דיווח');
-    expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO agent_auto_preferences'),expect.anything());
+  it('refuses enabling consent when another non-exempt business lacks its reporting period', async () => {
+    const f = setup();
+    f.domain.ownerBusinesses.mockResolvedValue([
+      { businessNumber: 'ready' },
+      { businessNumber: 'missing' },
+    ]);
+    jest
+      .spyOn(f.service, 'profile')
+      .mockImplementation(async (_owner, business) => ({
+        missing:
+          business === 'missing'
+            ? [{ key: 'vatReportingType', label: 'תקופת דיווח מע״מ' }]
+            : [],
+        version: 'v',
+        context: { personal: '', business: '' },
+      }));
+    await expect(
+      f.service.consent(autoIdentity('owner'), true),
+    ).rejects.toThrow('תקופת דיווח');
+    expect(f.db.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO agent_auto_preferences'),
+      expect.anything(),
+    );
   });
   it('creates only permanent classification and atomically records the outcome', async () => {
     const f = setup();
@@ -395,29 +436,126 @@ describe('standing-consent classifier', () => {
   });
   it('rechecks AI entitlement before committing a model result', async () => {
     const f = setup();
-    f.billing.hasModuleAccess.mockImplementation(async (_owner: string, module: string) => module !== 'AI');
+    f.billing.hasModuleAccess.mockImplementation(
+      async (_owner: string, module: string) => module !== 'AI',
+    );
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
   });
   it('classifies for an entitled regular owner', async () => {
-    const f=setup();const original=f.db.getRepository.getMockImplementation();
-    f.db.getRepository.mockImplementation((entity:any)=>entity!==FullTransactionCache && entity!==ClassifiedTransactions?{findOne:async()=>({hasOpenBanking:true,role:['REGULAR']})}:original(entity));
-    await f.service.process('owner',1,1);
+    const f = setup();
+    const original = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity: any) =>
+      entity !== FullTransactionCache && entity !== ClassifiedTransactions
+        ? { findOne: async () => ({ hasOpenBanking: true, role: ['REGULAR'] }) }
+        : original(entity),
+    );
+    await f.service.process('owner', 1, 1);
     expect(f.write).toHaveBeenCalled();
-    expect(f.billing.hasModuleAccess).toHaveBeenCalledWith('owner','AI',false,false);
+    expect(f.billing.hasModuleAccess).toHaveBeenCalledWith(
+      'owner',
+      'AI',
+      false,
+      false,
+    );
   });
-  it('requires an approved profile before onboarding consent can be recorded',async()=>{
-    const f=setup();
+  it('requires an approved profile before onboarding consent can be recorded', async () => {
+    const f = setup();
     // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
-    f.db.query.mockImplementation(async()=>[]);
-    await expect(f.service.authorizeOnboarding(autoIdentity('owner'),'biz')).rejects.toBeInstanceOf(ConflictException);
+    f.db.query.mockImplementation(async () => []);
+    await expect(
+      f.service.authorizeOnboarding(autoIdentity('owner'), 'biz'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('blocks automation until all supplemental required answers exist for the business',async()=>{
-    const f=setup(),original=f.db.query.getMockImplementation();
-    f.db.query.mockImplementation(async(sql:string,...args:any[])=>sql.startsWith('SELECT f.id,f.scope_kind')?[]:original(sql,...args));
-    const profile=await f.service.profile('owner','biz');expect(profile.missing.map(f=>f.key)).toEqual(['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses']);
-    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('יש להשלים');expect(f.model.decide).not.toHaveBeenCalled();
+  it('blocks automation until all supplemental required answers exist for the business', async () => {
+    const f = setup(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql: string, ...args: any[]) =>
+      sql.startsWith('SELECT f.id,f.scope_kind') ? [] : original(sql, ...args),
+    );
+    const profile = await f.service.profile('owner', 'biz');
+    expect(profile.missing.map((f) => f.key)).toEqual([
+      'paidPremises',
+      'businessTravelAbroad',
+      'subcontractors',
+      'imports',
+      'deductedExpenses',
+    ]);
+    await expect(
+      f.service.consent(autoIdentity('owner'), true),
+    ).rejects.toThrow('יש להשלים');
+    expect(f.model.decide).not.toHaveBeenCalled();
   });
 
+  it('dispatches an explicitly requested owner immediately, only after enabled consent', async () => {
+    const f = setup();
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.db.query.mockResolvedValue({ affectedRows: 1 });
+    await f.service.start(autoIdentity('owner'));
+    expect(tick).toHaveBeenCalledWith('owner');
+    tick.mockClear();
+    f.db.query.mockResolvedValue({ affectedRows: 0 });
+    await expect(f.service.start(autoIdentity('owner'))).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tick).not.toHaveBeenCalled();
+  });
+  function dispatcher() {
+    const f = setup();
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    const release = jest.fn(async () => undefined),
+      lock = jest.fn(async () => [{ acquired: 1 }]);
+    f.db.createQueryRunner = () => ({
+      connect: async () => undefined,
+      query: lock,
+      release,
+    });
+    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+    (f.service as any).preview = {};
+    f.db.query.mockImplementation(async (sql: string) =>
+      sql.startsWith('SELECT * FROM agent_auto_preferences')
+        ? [{ owner_uid: 'owner', version: 1, enabled: true }]
+        : sql.includes('MAX(f.value_text)')
+        ? [{ scope_key: 'biz', value_text: 'approved' }]
+        : [],
+    );
+    const batch = jest.spyOn(f.service, 'processApprovedBatch');
+    return { ...f, batch, release, lock };
+  }
+  it('continues approved batches without a timer gap and retains the advisory lock', async () => {
+    const f = dispatcher();
+    f.batch
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(undefined);
+    await f.service.tick('owner');
+    expect(f.batch).toHaveBeenCalledTimes(3);
+    expect(f.db.query).toHaveBeenCalledWith(
+      expect.stringContaining('owner_uid=? LIMIT 1'),
+      ['owner'],
+    );
+    expect(f.lock).toHaveBeenLastCalledWith(
+      'SELECT RELEASE_LOCK(?)',
+      expect.any(Array),
+    );
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+  it('bounds a continuous drain and releases after failure', async () => {
+    const f = dispatcher();
+    f.batch.mockResolvedValue(true);
+    await f.service.tick('owner');
+    expect(f.batch).toHaveBeenCalledTimes(20);
+    f.batch.mockReset().mockRejectedValue(new Error('stop'));
+    await f.service.tick('owner');
+    expect(f.release).toHaveBeenCalledTimes(2);
+    expect((f.service as any).busy).toBe(false);
+  });
+  it('does not classify without the cross-process advisory lock', async () => {
+    const f = dispatcher();
+    f.lock.mockResolvedValue([{ acquired: 0 }]);
+    await f.service.tick('owner');
+    expect(f.batch).not.toHaveBeenCalled();
+    expect(f.release).toHaveBeenCalled();
+  });
 });

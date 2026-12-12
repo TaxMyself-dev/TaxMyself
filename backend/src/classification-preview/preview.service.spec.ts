@@ -850,7 +850,7 @@ it('constrains automation dates in SQL before the pending-row LIMIT', async()=>{
   try {
     const f=fixture(); await f.service.readForAutomation(user,'999410012');
     const sql=f.db.query.mock.calls.find(c=>c[0].includes('FROM full_transactions_cache'))[0];
-    expect(sql).toContain("c.transactionDate >= '2026-11-01'");
-    expect(sql.indexOf("c.transactionDate >= '2026-11-01'")).toBeLessThan(sql.indexOf('LIMIT 300'));
+    expect(sql).toContain(`c.transactionDate >= '${require('../shared/onboarding-window').onboardingWindow().from}'`);
+    expect(sql.indexOf(`c.transactionDate >= '${require('../shared/onboarding-window').onboardingWindow().from}'`)).toBeLessThan(sql.indexOf('LIMIT 300'));
   } finally {process.env=saved;}
 });

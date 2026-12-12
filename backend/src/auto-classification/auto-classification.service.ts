@@ -1,7 +1,28 @@
+import {
+  onboardingDateSql,
+  onboardingIncludes,
+} from '../shared/onboarding-window';
 import { withPerformanceProbe } from '../shared/performance-probe';
-import { experimentReadyOwners, devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
-import { setupAdditionalFromFacts, setupAdditionalMissing } from '../agent-onboarding/setup.domain';
-import { demoResetIdentity, resetDemoClassifications } from './demo-classification-reset';
+import {
+  experimentReadyOwners,
+  devExperimentEnabled,
+  experimentWindow,
+  experimentRun,
+  changeExperiment,
+  experimentDateSql,
+  experimentIncludes,
+  experimentClassificationReady,
+  experimentSample,
+  experimentReport,
+} from '../shared/dev-onboarding-experiment';
+import {
+  setupAdditionalFromFacts,
+  setupAdditionalMissing,
+} from '../agent-onboarding/setup.domain';
+import {
+  demoResetIdentity,
+  resetDemoClassifications,
+} from './demo-classification-reset';
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
@@ -103,7 +124,13 @@ export class AutoClassificationService {
         (lock ? ' FOR UPDATE' : ''),
       [owner, business],
     );
-    const supplementalFacts = work ? await manager.query("SELECT f.id,f.scope_kind,f.field_key,f.status,f.statement,f.value_text FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.field_key IS NULL"+(lock?' FOR UPDATE':''),[owner,business]) : [];
+    const supplementalFacts = work
+      ? await manager.query(
+          "SELECT f.id,f.scope_kind,f.field_key,f.status,f.statement,f.value_text FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.field_key IS NULL" +
+            (lock ? ' FOR UPDATE' : ''),
+          [owner, business],
+        )
+      : [];
     return {
       missing: [
         ...automationMissing(person, work),
@@ -114,7 +141,7 @@ export class AutoClassificationService {
         ),
       ],
       version: fingerprint([
-        supplementalFacts.map((f: any)=>[f.id,f.statement,f.value_text]),
+        supplementalFacts.map((f: any) => [f.id, f.statement, f.value_text]),
         rows.map((r) => [r.scope_key, r.version, r.field_states]),
         registration?.businessType,
         registration?.vatReportingType,
@@ -229,6 +256,10 @@ export class AutoClassificationService {
     );
     if (!result.affectedRows)
       throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+    // Start the requested owner now; the interval remains restart/retry recovery.
+    void this.tick(user.firebaseId).catch(() =>
+      this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'),
+    );
     return {
       queued: true,
       message: 'הסיווג נוסף לתור. התקדמות ובירורים מופיעים בהגדרות, הסוכן שלי.',
@@ -365,7 +396,7 @@ export class AutoClassificationService {
   // Polling is the outbox: discovers committed cache/source changes, even after missed hooks/restarts.
   // One global MySQL advisory lock bounds model concurrency across all backend instances.
   @Interval(15000)
-  async tick() {
+  async tick(requestedOwner?: string) {
     if (this.busy) return;
     this.busy = true;
     const runner = this.db.createQueryRunner();
@@ -379,13 +410,29 @@ export class AutoClassificationService {
           )[0]?.acquired,
         ) === 1;
       if (!locked) return;
-      const timingOwners=experimentReadyOwners();
-      if(timingOwners && !timingOwners.length) return;
-      const prefs = timingOwners ? await this.db.query(
-        'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) AND owner_uid IN ('+timingOwners.map(()=>'?').join(',')+') ORDER BY next_scan_at,owner_uid LIMIT 1', timingOwners,
-      ) : await this.db.query(
-        'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
-      );
+      const timingOwners = experimentReadyOwners();
+      if (timingOwners && !timingOwners.length) return;
+      if (
+        requestedOwner &&
+        timingOwners &&
+        !timingOwners.includes(requestedOwner)
+      )
+        return;
+      const prefs = requestedOwner
+        ? await this.db.query(
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND owner_uid=? LIMIT 1',
+            [requestedOwner],
+          )
+        : timingOwners
+        ? await this.db.query(
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) AND owner_uid IN (' +
+              timingOwners.map(() => '?').join(',') +
+              ') ORDER BY next_scan_at,owner_uid LIMIT 1',
+            timingOwners,
+          )
+        : await this.db.query(
+            'SELECT * FROM agent_auto_preferences WHERE enabled=true AND next_scan_at<=NOW(3) ORDER BY next_scan_at,owner_uid LIMIT 1',
+          );
       if (!prefs.length) return;
       const pref = prefs[0],
         owner = pref.owner_uid;
@@ -414,14 +461,23 @@ export class AutoClassificationService {
           if (approved.length) {
             for (const entry of approved) {
               if (!entry.value_text) continue;
-              if (
-                await this.processApprovedBatch(
-                  owner,
-                  entry.scope_key,
-                  Number(pref.version),
+              // Drain bounded batches without a scheduler gap. Keep the same dedicated
+              // advisory connection, rechecking consent/profile/source at each batch.
+              const deadline = Date.now() + 120_000;
+              for (
+                let batches = 0;
+                batches < 20 && Date.now() < deadline;
+                batches++
+              ) {
+                if (
+                  !(await this.processApprovedBatch(
+                    owner,
+                    entry.scope_key,
+                    Number(pref.version),
+                  ))
                 )
-              )
-                break;
+                  break;
+              }
             }
             return;
           }
@@ -525,7 +581,13 @@ export class AutoClassificationService {
     const cache = await this.db
       .getRepository(FullTransactionCache)
       .findOne({ where: { id, userId: owner } });
-    if (!cache?.businessNumber || !cache.billId || !experimentClassificationReady(owner,cache.businessNumber) || !experimentIncludes(owner,cache.transactionDate)) return 'skip';
+    if (
+      !cache?.businessNumber ||
+      !cache.billId ||
+      !experimentClassificationReady(owner, cache.businessNumber) ||
+      !experimentIncludes(owner, cache.transactionDate)
+    )
+      return 'skip';
     const business = cache.businessNumber;
     await this.domain.resolveBusiness(user, business);
     const profile = await this.profile(owner, business);
@@ -823,15 +885,20 @@ export class AutoClassificationService {
         .map((s) => s.id),
     );
     const rows = await this.db.query(
-      "SELECT s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id JOIN full_transactions_cache c ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId WHERE i.owner_uid=? AND i.business_number=? AND i.state='classified' AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM' " + experimentDateSql(user.firebaseId) + " ORDER BY c.transactionDate DESC LIMIT 300",
+      "SELECT s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id JOIN full_transactions_cache c ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId WHERE i.owner_uid=? AND i.business_number=? AND i.state='classified' AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM' " +
+        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        ' ORDER BY c.transactionDate DESC LIMIT 300',
       [user.firebaseId, business],
     );
     const counts = await this.db.query(
-      experimentWindow(user.firebaseId) ? 'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' + experimentDateSql(user.firebaseId) + ' GROUP BY i.state' : 'SELECT state,COUNT(*) AS count FROM agent_auto_items WHERE owner_uid=? AND business_number=? GROUP BY state',
+      'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' +
+        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        ' GROUP BY i.state',
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
-      "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" + experimentDateSql(user.firebaseId),
+      "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
+        (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [user.firebaseId, business],
     );
     await this.check(user);
@@ -841,7 +908,7 @@ export class AutoClassificationService {
       pending: Number(pending.count),
       canReset: !!demoResetIdentity(user.firebaseId, business),
       scope: 'eligibleImportedTransactions',
-      experiment: await experimentReport(this.db,user.firebaseId,business),
+      experiment: await experimentReport(this.db, user.firebaseId, business),
       notice:
         'הכרה אפשרית לפי הגדרות הסיווג. קיזוז מע״מ תלוי במסמך ובנתוני המע״מ שלו.',
     };
@@ -865,7 +932,7 @@ export class AutoClassificationService {
       return;
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return;
-    if (!experimentClassificationReady(owner,business)) return;
+    if (!experimentClassificationReady(owner, business)) return;
     const snapshot = await this.preview.readForAutomation(user, business);
     if (!snapshot.rows.length) return;
     const rowIds = snapshot.rows.map((r) => r.id);
@@ -880,6 +947,7 @@ export class AutoClassificationService {
     const eligible = snapshot.rows
       .filter(
         (r) =>
+          onboardingIncludes(r.date) &&
           r.amount < 0 &&
           !r.currentCategory &&
           r.accountId &&
@@ -894,7 +962,8 @@ export class AutoClassificationService {
       .slice(0, 54);
     if (!eligible.length) return;
     const experiment = experimentRun(owner);
-    if (experiment && !experiment.classificationStartedAt) changeExperiment(owner,{classificationStartedAt:Date.now()});
+    if (experiment && !experiment.classificationStartedAt)
+      changeExperiment(owner, { classificationStartedAt: Date.now() });
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
@@ -942,7 +1011,14 @@ export class AutoClassificationService {
     }
     if (!requests.length) return;
     const catalogSnapshot = fingerprint(await this.catalogFor(owner, business));
-    const batch = await withPerformanceProbe(sample=>experimentSample(owner,sample.phase,sample.ms),()=>this.preview.bulkForAutomation(user, {businessNumber:business,requests}));
+    const batch = await withPerformanceProbe(
+      (sample) => experimentSample(owner, sample.phase, sample.ms),
+      () =>
+        this.preview.bulkForAutomation(user, {
+          businessNumber: business,
+          requests,
+        }),
+    );
     for (const entry of batch.results) {
       const row = snapshot.rows.find((r) => r.id === entry.transactionId),
         cache = caches.get(row.id);
@@ -998,7 +1074,8 @@ export class AutoClassificationService {
               Number(pref.version) !== consentVersion ||
               slim ||
               current.category ||
-              !experimentIncludes(owner,current.transactionDate) ||
+              !onboardingIncludes(current.transactionDate) ||
+              !experimentIncludes(owner, current.transactionDate) ||
               fingerprint(current) !== fingerprint(cache)
             )
               throw new ConflictException('CLASSIFICATION_STALE');
