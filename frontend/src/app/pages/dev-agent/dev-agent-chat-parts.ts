@@ -77,7 +77,7 @@ export const devAgentQuestionView = (part: MessagePart): DevAgentQuestionView | 
       ? [{ label: typed.label, value: typed.value }]
       : [];
   });
-  const output = (tool.output ?? null) as { value?: unknown; label?: unknown; superseded?: unknown; asked?: unknown } | null;
+  const output = (tool.output ?? null) as { value?: unknown; label?: unknown; superseded?: unknown; asked?: unknown; text?: unknown } | null;
 
   let status: DevAgentQuestionView['status'] = 'streaming';
   if (tool.state === 'input-available') {
@@ -91,7 +91,7 @@ export const devAgentQuestionView = (part: MessagePart): DevAgentQuestionView | 
     question: typeof input.question === 'string' ? input.question : '',
     options,
     status,
-    answeredLabel: status === 'answered' && typeof output?.label === 'string' ? output.label : null,
+    answeredLabel: status === 'answered' ? (typeof output?.text === 'string' ? output.text : typeof output?.label === 'string' ? output.label : null) : null,
   };
 };
 
@@ -180,13 +180,14 @@ export const devAgentShouldContinue = (
 
 /** Only approvals in the latest assistant answer can be continued. Older
  * persisted requests are shown closed even before server-side cleanup. */
-export function devAgentApprovalView(part: MessagePart, messageId: string, messages: readonly DevAgentMessage[]): {id: string; active: boolean} | null {
-  const tool = part as unknown as {state?: string; approval?: {id?: string; reason?: string}};
+export function devAgentApprovalView(part: MessagePart, messageId: string, messages: readonly DevAgentMessage[]): {id: string; active: boolean; status: string} | null {
+  const tool = part as unknown as {state?: string; approval?: {id?: string; reason?: string; approved?: boolean}};
   if (typeof tool.approval?.id !== 'string') return null;
   const superseded = tool.state === 'output-denied' && tool.approval.reason === 'Superseded by a newer user message; request a fresh approval card.';
-  if (tool.state !== 'approval-requested' && !superseded) return null;
+  const status = superseded ? 'superseded' : tool.state === 'output-denied' || tool.approval.approved === false ? 'denied' : tool.state === 'output-error' ? 'error' : tool.state === 'output-available' ? 'completed' : tool.state === 'approval-responded' ? 'executing' : 'pending';
+  if (!['approval-requested','approval-responded','output-available','output-error','output-denied'].includes(tool.state ?? '')) return null;
   const last = messages.at(-1);
-  return {id:tool.approval.id,active:tool.state === 'approval-requested' && last?.role === 'assistant' && last.id === messageId};
+  return {id:tool.approval.id,active:tool.state === 'approval-requested' && last?.role === 'assistant' && last.id === messageId, status: status === 'pending' && last?.id !== messageId ? 'superseded' : status};
 }
 
 /** Only a confirmed server save can render a draft handoff action. */

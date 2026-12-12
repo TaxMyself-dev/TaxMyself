@@ -5,6 +5,8 @@ import type {
   AgentChatMessagePart,
 } from "@/lib/agent-chat/conversation/agent-chat-messages";
 
+import { isOpenAgentQuestion } from "./agent-chat-question-answers";
+
 const approvalRequestedState = "approval-requested";
 
 const agentChatApprovalDecisionSchema = Schema.Struct({
@@ -33,6 +35,10 @@ export const applyAgentChatApprovals = (
   stored: AgentChatMessage,
   sentParts: readonly unknown[]
 ): AgentChatMessage => {
+  // KeepInTax: clarification is not consent. A mixed question/action answer
+  // cannot execute its proposal before clarification has finished.
+  const questionPending = stored.parts.some(isOpenAgentQuestion);
+
   const decisions = new Map(
     sentParts.flatMap((part) => {
       const parsed = decodeAgentChatApprovalDecision(part);
@@ -52,7 +58,7 @@ export const applyAgentChatApprovals = (
 
       const decision = decisions.get(part.approval.id);
 
-      return decision
+      return decision && !(questionPending && decision.approved)
         ? {
             ...part,
             state: "approval-responded",

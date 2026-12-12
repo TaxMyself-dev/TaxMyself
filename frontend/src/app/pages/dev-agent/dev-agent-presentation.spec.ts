@@ -78,6 +78,6 @@ describe('product chat tool presentation',()=>{
  });
  it('preserves approval controls with product wording instead of tool names',()=>{
   const {fixture,page,element}=render([rawTool]);spyOn(page,'approvalView').and.returnValue({id:'approval',active:true} as any);const answer=spyOn(page,'answerApproval');fixture.detectChanges();
-  expect(element.textContent).toContain('נדרש אישורך');expect(element.textContent).not.toContain('queryExpenses');(element.querySelector('.approve') as HTMLButtonElement).click();expect(answer).toHaveBeenCalled();
+  expect(element.textContent).toContain('בקשת פעולה');expect(element.textContent).not.toContain('queryExpenses');expect((element.querySelector('.approve button') as HTMLButtonElement).disabled).toBeTrue();expect(answer).not.toHaveBeenCalled();
  });
 });

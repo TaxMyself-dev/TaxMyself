@@ -156,25 +156,7 @@ pre {
   color: #b91c1c;
 }
 
-.approval {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px;
-  border: 1px solid #fcd34d;
-  background: #fffbeb;
-  border-radius: 6px;
 
-  .approve {
-    background: #15803d;
-    color: #fff;
-  }
-
-  .deny {
-    background: #b91c1c;
-    color: #fff;
-  }
-}
 
 .follow-ups {
   display: flex;
@@ -379,3 +361,27 @@ pre {
 :host ::ng-deep .assistant-suggestions .p-button { min-width: 0; max-width: 100%; white-space: normal; }
 
 .dev-agent{position:relative}.conversation-heading{padding:8px 16px;min-width:0;direction:rtl}.panel-heading{position:absolute;top:16px;left:16px;right:115px;padding:0;z-index:1}.panel-heading:has(fieldset){background:white}.conversation-heading app-conversation-name{width:100%}
+
+// Shared product card shell in route, panel, expanded chat and onboarding.
+.interaction-card.question, .interaction-card.approval {
+  display: block; min-width: 0; max-width: 100%; box-sizing: border-box;
+  padding: 16px; margin: 8px 0; border: 1px solid #dce7e4; border-radius: 16px;
+  background: #fff; color: #204f56; text-align: start; overflow-wrap: anywhere;
+  box-shadow: 0 2px 8px rgb(32 79 86 / 3%);
+  h3 {font-size: 17px; line-height: 1.5; margin: 4px 0 12px; font-weight: 700;}
+  p {line-height: 1.6; margin: 8px 0;}
+  .card-eyebrow {font-size: 12px; color: #42695f; background: #edf8f2; border-radius: 20px; padding: 3px 10px; display: inline-block;}
+  .question-options, .action-buttons {display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; align-items: center;}
+  .question-reply, .action-revision {display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px;}
+  app-input-text {display: block; flex: 1 1 160px; min-width: 0; max-width: 100%;}
+  .action-revision p {flex-basis: 100%; font-size: 13px; margin: 0;}
+  .question-status, .action-status {font-size: 14px; border-top: 1px solid #edf1ef; padding-top: 10px;}
+  &.closed {opacity: 1; background: #f8faf9;}
+}
+.action-details {margin: 12px 0; display: grid; gap: 8px;}
+.action-details > div {display: grid; grid-template-columns: minmax(60px, 1fr) minmax(0, 2fr); gap: 12px;}
+.action-details dt {font-size: 13px; color: #657875; font-weight: 400;}
+.action-details dd {margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;}
+:host ::ng-deep .interaction-card app-input-text input {width: 100%; min-width: 0; box-sizing: border-box;}
+:host ::ng-deep .interaction-card .p-button {white-space: normal; text-align: center; max-width: 100%; min-height: 40px;}
+.interaction-card app-p-button {min-width: 0; max-width: 100%;}

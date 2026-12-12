@@ -374,3 +374,26 @@ settings remain transactional; failed repairs propagate instead of hiding the
 failure. Ordinary settings reads remain read-only. No deleted conversations,
 memories or profile facts are restored, and no schema or authorization changes.
 The running backend must reload the rebuilt agent bundle before this takes effect.
+
+## Shared chat questions and action cards
+
+KeepInTax extension: askUserQuestion accepts 0–6 options (empty for text only).
+A card can return a stored option's canonical {value,label} or a bounded,
+trimmed {text} answer (1–2000 characters). The server binds both to the last
+stored open question; foreign, closed and replayed answers cannot change it.
+Existing label-only questions and {asked:true} outputs still load.
+The main composer remains a new user message and supersedes pending cards.
+
+Product approvals use shared RTL cards, explicit action labels and allowlisted
+human-readable summaries of stored inputs. Contact updates show prior and new
+values, including explicit clearing. Classification retains its verified
+preparation, mode and accounting impact. Unknown/incomplete previews cannot be
+approved. Raw tool input/output remains diagnostic-only.
+
+Clarification never authorizes execution: applyAgentChatApprovals refuses an
+approve decision while a stored question is open, even if a client submits its
+answer simultaneously. Continuing a question supersedes proposals prepared
+before the answer (agent-chat-message-preparation.server.ts). Editing a card
+sends a new user message, so the old payload closes and any revised action
+requires a new explicit approval. Backend ownership, idempotency, expiry and
+classification mode-token validation are unchanged. No migration is required.

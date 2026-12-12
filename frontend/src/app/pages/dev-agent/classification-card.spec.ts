@@ -30,35 +30,36 @@ describe('classification card mode approval',()=>{
 });
 
 describe('classification checkbox handler',()=>{
-  it('starts unchecked for new cards and submits a changed selection on approval',()=>{
+  it('starts unchecked for new cards and submits a changed selection on approval',async()=>{
     const page:any=Object.create(DevAgentPage.prototype);
     const send=jasmine.createSpy('addToolApprovalResponse');
-    Object.assign(page,{ending:signal(false),classificationModes:signal({}),context:signal(null),setupError:signal(null),chat:()=>({addToolApprovalResponse:send})});
+    const chat:any={status:'ready',messages:[],addToolApprovalResponse:send};
+    Object.assign(page,{ending:signal(false),interactionPending:signal(new Set()),classificationModes:signal({}),context:signal(null),setupError:signal(null),chat:()=>chat});
     const card:any={modeChoice:true,isSingleUpdate:false};
     expect(page.classificationSingle('id',card)).toBeFalse();
-    page.answerApproval('id',true,card);
+    await page.answerApproval('id',true,card);
     expect(send).toHaveBeenCalledWith({id:'id',approved:true,reason:'classification-mode:rule'});
     page.setClassificationSingle('id',true);
     expect(page.classificationSingle('id',card)).toBeTrue();
-    page.answerApproval('id',true,card);
+    await page.answerApproval('id',true,card);
     expect(send).toHaveBeenCalledWith({id:'id',approved:true,reason:'classification-mode:one-time'});
-    page.answerApproval('id',false,card);
+    await page.answerApproval('id',false,card);
     expect(send).toHaveBeenCalledWith({id:'id',approved:false});
     expect(page.classificationSingle('legacy',{})).toBeTrue();
   });
 });
 
 describe('stale card action guard and fresh request',()=>{
-  it('does not submit an approval for an older message even if its handler is invoked',()=>{
+  it('does not submit an approval for an older message even if its handler is invoked',async()=>{
     const page:any=Object.create(DevAgentPage.prototype);
     const send=jasmine.createSpy('addToolApprovalResponse');
     const chat:any={status:'ready',messages:[{id:'old',role:'assistant',parts:[{type:'tool-classifyTransaction',state:'approval-requested',approval:{id:'a'}}]},{id:'new',role:'assistant',parts:[{type:'text',text:'שני שמות'}]}],addToolApprovalResponse:send};
-    Object.assign(page,{ending:signal(false),context:signal(null),setupError:signal(null),chat:()=>chat});
-    page.answerApproval('a',true,null,'old');
+    Object.assign(page,{ending:signal(false),interactionPending:signal(new Set()),context:signal(null),setupError:signal(null),chat:()=>chat});
+    await page.answerApproval('a',true,null,'old');
     expect(send).not.toHaveBeenCalled();
     expect(page.setupError()).toContain('כבר אינו פעיל');
     chat.messages=[chat.messages[0]];
-    page.answerApproval('a',false,null,'old');
+    await page.answerApproval('a',false,null,'old');
     expect(send).toHaveBeenCalledOnceWith({id:'a',approved:false});
     expect(page.setupError()).toBeNull();
   });
