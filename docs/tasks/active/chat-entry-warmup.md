@@ -1,6 +1,6 @@
 # Chat engine warmup on application entry
 
-- Status: `MANAGER_REVIEW`
+- Status: `INTEGRATED`
 - Task manager: Codex, current chat
 - Branch: `codex/chat-startup-import` (continuation of this chat's isolated feature)
 - Base commit: `412bc0f288fe735b7bed86b51b24bf6f2f575ee0`
@@ -51,3 +51,9 @@ Assertions are unchanged; this is targeted-rerun evidence, not one full green ru
 The combined frontend production build passed (3.65 MB initial, warning only).
 No backend/runtime code correction was required during integration. Local main
 delivery is authorized; remote push and deployment remain unauthorized.
+
+Local main was fast-forwarded to the verified combined candidate 735e1a3a.
+Effective main configuration remains frontend 4200, backend 3000, API
+http://localhost:3000/. The verified combined agent build artifacts were installed
+locally by hash-matched copy, avoiding a duplicate build. No remote push or
+deployment; Elazar must personally test current main before authorizing a main push.

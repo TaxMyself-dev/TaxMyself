@@ -1,6 +1,6 @@
 # Chat startup: load only the required Node filesystem module
 
-- Status: `MANAGER_REVIEW`
+- Status: `INTEGRATED`
 - Task manager: Codex, current chat
 - Worker: none; single implementation task
 - Branch: `codex/chat-startup-import`
@@ -61,3 +61,14 @@ local Node 24.13.0 measurements, not a live Linux deployment benchmark.
 - Manual check after an authorized deployment: compare first-chat readiness on a
   new instance. Remaining dependency imports still have a cost; this does not
   guarantee removal of all reported startup delay.
+
+## Local main integration
+
+Elazar explicitly approved local main integration. Main advanced with the
+action-card feature during intake; the combined candidate was verified and
+fast-forwarded into local main at 735e1a3a. Agent typecheck/build passed. Focused
+agent coverage is 15 unique tests using retained passing evidence plus the
+question-flow rerun with required fixture configuration. Combined frontend
+coverage is 56 cases via retained cases and a targeted panel rerun; its production
+build passed. No assertion or threshold changed. Remote push/deployment remain
+unapproved; personal testing of current main is still required before any main push.
