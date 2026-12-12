@@ -223,3 +223,22 @@ pair. Per-write source/profile/catalog/rule/consent guards remain fresh and unch
 The bulk automation freshness callback now uses the internal owner/AI-scoped read,
 so the DEV-only public preview gate cannot accidentally reject internal automation.
 Public preview remains DEV-only. No prompt/model/schema/group-size changes.
+
+## Persisted demo flow verification
+
+A bounded explicit CLI now verifies existing registered DEV demo transactions via
+real billing/domain/catalog/model/dispatcher/save services, without AppModule,
+provider sync, seeds, schema updates or profile/account reset. Run from backend:
+node scripts/verify-initial-classification-flow.cjs --inspect licensed
+then --run licensed only when that inspection shows eligible pending fixture rows.
+The runner requires exact synthetic identity and current entitlements, backs up
+privately, holds the existing worker admission boundary, blocks expense/journal/
+source/profile/schema writes and restores an originally-disabled automation setting
+using an independent connection and consent-version CAS. Outputs stay git-ignored.
+
+Task5 verified the service-level save path on7 remaining demo rows:5 persisted and
+2 waiting, with previous classifications/questions and protected data unchanged.
+Duplicate/repeated starts were idempotent. The preceding18-row attempt failed on
+DB connection loss and another worker processed part of the sample; those outcomes
+are retained separately, never presented as a single clean feature run. No browser
+or18/54/all throughput claim is made by this acceptance runner.
