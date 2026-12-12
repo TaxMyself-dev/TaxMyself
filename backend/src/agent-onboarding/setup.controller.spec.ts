@@ -91,12 +91,19 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
-  it('exposes only an authenticated self-owned connection revision',async()=>{
-    const f=fixture();const result=await f.service.connectionUpdates(req);
-    expect(result).toEqual({revision:expect.any(String)});
+  it('exposes only an authenticated self-owned connection revision', async () => {
+    const f = fixture();
+    const result = await f.service.connectionUpdates(req);
+    expect(result).toEqual({ revision: expect.any(String) });
     expect(f.domain.assertAiAccess).toHaveBeenCalledTimes(2);
-    await expect(f.service.connectionUpdates({user:{firebaseId:'client',actorFirebaseId:'owner'}} as any)).rejects.toThrow();
-    await expect(f.service.connectionUpdates(req,'x'.repeat(81))).rejects.toThrow();
+    await expect(
+      f.service.connectionUpdates({
+        user: { firebaseId: 'client', actorFirebaseId: 'owner' },
+      } as any),
+    ).rejects.toThrow();
+    await expect(
+      f.service.connectionUpdates(req, 'x'.repeat(81)),
+    ).rejects.toThrow();
   });
   it('advertises preview for a non-demo DEV owner independently of synthetic connectors', async () => {
     const prior = process.env.DB_DATABASE;
@@ -324,5 +331,55 @@ describe('owner setup API', () => {
     expect(
       saved.every((s) => s.userId === 'owner' && s.businessNumber === 'biz'),
     ).toBe(true);
+  });
+
+  it('starts map preparation only after accepted understanding and does not wait for it', async () => {
+    const f = fixture(),
+      accept = jest.fn().mockResolvedValue({ accepted: true });
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => (finish = resolve));
+    const warm = jest.fn(() => pending);
+    (f.service as any).understanding = { accept };
+    (f.service as any).classificationPreview = { prewarmForOnboarding: warm };
+    jest.spyOn(f.service, 'read').mockResolvedValue({ ready: true } as any);
+    await expect(
+      f.service.acceptUnderstanding(req, {
+        businessNumber: 'biz',
+        continuation: 'signed',
+      }),
+    ).resolves.toEqual({ ready: true });
+    expect(accept).toHaveBeenCalled();
+    expect(warm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        firebaseId: 'owner',
+        actorFirebaseId: 'owner',
+      }),
+      'biz',
+    );
+    finish();
+    await pending;
+  });
+  it('does not prewarm rejected confirmations and treats preparation failure as optional', async () => {
+    const f = fixture(),
+      accept = jest.fn().mockRejectedValue(new Error('invalid signature')),
+      warm = jest.fn().mockRejectedValue(new Error('model unavailable'));
+    (f.service as any).understanding = { accept };
+    (f.service as any).classificationPreview = { prewarmForOnboarding: warm };
+    await expect(
+      f.service.acceptUnderstanding(req, {
+        businessNumber: 'biz',
+        continuation: 'invalid',
+      }),
+    ).rejects.toThrow('invalid signature');
+    expect(warm).not.toHaveBeenCalled();
+    accept.mockResolvedValue({ accepted: true });
+    jest.spyOn(f.service, 'read').mockResolvedValue({ ready: true } as any);
+    await expect(
+      f.service.acceptUnderstanding(req, {
+        businessNumber: 'biz',
+        continuation: 'signed',
+      }),
+    ).resolves.toEqual({ ready: true });
+    await new Promise(setImmediate);
   });
 });

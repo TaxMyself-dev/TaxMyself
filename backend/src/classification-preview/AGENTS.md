@@ -31,3 +31,10 @@ Bulk transport schema now discriminates purpose variants: business/private/mixed
 
 
 Approved onboarding now reuses the model through readForAutomation/bulkForAutomation. These are INTERNAL service seams, never request flags or new public preview bypasses. Ordinary preview HTTP stays DEV-only. Internal read still enforces owner/AI/catalog scope and reads the next pending window (max300, excluding classified/protected/resolved-work rows), enabling bounded successive worker batches beyond the first300. The approval narrative is authoritative profile input (plus registration) after explicit signed confirmation, so corrected accepted facts are not mixed with obsolete fixed answers. Empty/invalidated approval is never treated as confirmed by the write worker. Actual writes belong exclusively to AutoClassificationService and the existing guarded transaction pipeline, not this preview module.
+
+Approved onboarding confirmation may now prewarm activity maps through the internal
+profile-only seam. It must require a persisted approved narrative, fresh owner/AI
+checks and profile hash revalidation before cache publication, without transaction
+or catalog reads. Retain owner exclusivity, coalescing and the15-minute memory bound.
+Automation waits for an in-flight warmup, then uses fresh internal automation reads;
+public preview must remain DEV-only. No cross-network authorization/snapshot TTL cache.

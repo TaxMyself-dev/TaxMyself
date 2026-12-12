@@ -203,3 +203,23 @@ When a classification action starts/reuses an unfinished real bank pull, collect
 polling wakes classification once on successful/partial completion, including the
 DEV experiment. Failed pulls do not wake inference. Ordinary mail/settings collection
 never enables this wake by itself. Reload/restart still uses persisted scheduler recovery.
+
+## Approved-profile preparation (task4)
+
+Explicit signed understanding acceptance starts best-effort map preparation without
+waiting for another model response. The internal profile-only read requires current
+owner/AI/business access and a persisted approval narrative; it does not read the
+transaction cache or category catalog. The map uses the same owner/business/profile
+version hash, validation and bounded15-minute memory cache as classification. An
+edited/invalidated profile or revoked permission prevents stale map publication.
+Duplicate warmups for one owner coalesce; automation waits for that owner's in-flight
+warmup before acquiring its ordinary exclusive boundary. Failed warmup only loses
+preparation; ordinary classification can build a current map later. Reload/restart
+still loses memory-only prepared maps. No new public endpoint or client map input.
+
+Approved batch preparation loads up to54 owned transaction entities in one repository
+query and reuses rule reads only within that preparation for the same bill/merchant
+pair. Per-write source/profile/catalog/rule/consent guards remain fresh and unchanged.
+The bulk automation freshness callback now uses the internal owner/AI-scoped read,
+so the DEV-only public preview gate cannot accidentally reject internal automation.
+Public preview remains DEV-only. No prompt/model/schema/group-size changes.

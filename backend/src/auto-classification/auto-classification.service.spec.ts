@@ -558,4 +558,74 @@ describe('standing-consent classifier', () => {
     expect(f.batch).not.toHaveBeenCalled();
     expect(f.release).toHaveBeenCalled();
   });
+
+  it('loads eligible caches once and reuses only preparation-time rules for the same account and merchant', async () => {
+    const f = setup();
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+    jest
+      .spyOn(f.service, 'profile')
+      .mockResolvedValue({
+        missing: [],
+        version: 'v',
+        context: { personal: '', business: '' },
+      } as any);
+    jest.spyOn(f.service as any, 'catalogFor').mockResolvedValue([]);
+    const rows = [1, 2, 3].map((id) => ({
+      id,
+      externalId: 'tx-' + id,
+      amount: -50,
+      date: new Date().toISOString().slice(0, 10),
+      currentCategory: null,
+      accountId: id === 3 ? 8 : 2,
+      accountPurpose: 'business',
+      merchant: 'same',
+      snapshotId: 'snapshot-' + id,
+    }));
+    const caches = rows.map((row) => ({
+      ...f.cache,
+      id: row.id,
+      externalTransactionId: row.externalId,
+      merchantName: row.merchant,
+      billId: row.accountId,
+    }));
+    const find = jest.fn().mockResolvedValue(caches),
+      rules = jest.fn().mockResolvedValue([]);
+    f.db.getRepository.mockImplementation((entity) =>
+      entity === FullTransactionCache
+        ? { find }
+        : entity === ClassifiedTransactions
+        ? { find: rules }
+        : {},
+    );
+    f.db.query.mockImplementation(async (sql: string) =>
+      sql.startsWith('SELECT pref.enabled')
+        ? [{ enabled: true, version: 1, id: 'approved' }]
+        : sql.startsWith('SELECT c.id,t.id')
+        ? rows.map((row) => ({ id: row.id }))
+        : [],
+    );
+    const bulk = jest.fn().mockResolvedValue({ results: [] });
+    (f.service as any).preview = {
+      readForAutomation: jest.fn().mockResolvedValue({ rows }),
+      bulkForAutomation: bulk,
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find.mock.calls[0][0].where.userId).toBe('owner');
+    expect(find.mock.calls[0][0].where.id.value).toEqual([1, 2, 3]);
+    expect(rules).toHaveBeenCalledTimes(2);
+    expect(rules.mock.calls.map(([arg]) => arg.where)).toEqual([
+      { userId: 'owner', billId: 2, transactionName: 'same' },
+      { userId: 'owner', billId: 8, transactionName: 'same' },
+    ]);
+    expect(bulk.mock.calls[0][1].requests).toEqual(
+      rows.map((row) => ({
+        transactionId: row.id,
+        snapshotId: row.snapshotId,
+      })),
+    );
+    expect(f.write).not.toHaveBeenCalled();
+  });
 });

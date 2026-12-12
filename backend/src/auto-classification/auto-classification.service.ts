@@ -39,7 +39,7 @@ import {
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentClassificationService } from '../agent-harness/agent-classification.service';
@@ -967,12 +967,20 @@ export class AutoClassificationService {
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
+    const loaded = await this.db.getRepository(FullTransactionCache).find({
+      where: { userId: owner, id: In(eligible.map((row) => row.id)) },
+    });
+    const loadedById = new Map(loaded.map((cache) => [cache.id, cache]));
+    const preparedRules = new Map<string, ClassifiedTransactions[]>();
     for (const row of eligible) {
-      const cache = await this.db
-        .getRepository(FullTransactionCache)
-        .findOne({ where: { id: row.id, userId: owner } });
-      if (!cache) continue;
-      const rules = await this.rules(owner, cache);
+      const cache = loadedById.get(row.id);
+      if (!cache || cache.userId !== owner) continue;
+      const ruleKey = JSON.stringify([cache.billId, cache.merchantName]);
+      let rules = preparedRules.get(ruleKey);
+      if (!rules) {
+        rules = await this.rules(owner, cache);
+        preparedRules.set(ruleKey, rules);
+      }
       if (this.processing.automaticRule(cache, rules)) {
         await this.process(owner, row.id, consentVersion);
         continue;

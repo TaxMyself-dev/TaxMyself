@@ -1,5 +1,15 @@
 import { onboardingDateSql } from '../shared/onboarding-window';
-import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
+import {
+  devExperimentEnabled,
+  experimentWindow,
+  experimentRun,
+  changeExperiment,
+  experimentDateSql,
+  experimentIncludes,
+  experimentClassificationReady,
+  experimentSample,
+  experimentReport,
+} from '../shared/dev-onboarding-experiment';
 import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
 import { PreviewCatalog } from './preview-catalog';
 import { CategoryOption } from './category-preview.domain';
@@ -62,6 +72,7 @@ export interface PreviewSnapshot {
 @Injectable()
 export class ClassificationPreviewService {
   private readonly active = new Set<string>();
+  private readonly prewarms = new Map<string, Promise<void>>();
   private readonly pendingMaps = new Map<string, Promise<ActivityMap>>();
   private readonly maps = new Map<
     string,
@@ -90,6 +101,7 @@ export class ClassificationPreviewService {
     user: AgentHarnessUser,
     businessNumber?: string,
     automation = false,
+    profileOnly = false,
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
     if (!automation && process.env.DB_DATABASE !== 'keepintax-dev')
@@ -148,6 +160,30 @@ export class ClassificationPreviewService {
       throw new BadRequestException(
         'הפרופיל ארוך מדי לניסוי; יש למקד את המידע',
       );
+    const profileContext = {
+      businessNumber,
+      businessName: business.businessName || businessNumber,
+      profileVersion: stored?.version || 0,
+      profileSnapshotId: previewHash({
+        owner: user.firebaseId,
+        businessNumber,
+        version: stored?.version || 0,
+        profile,
+      }),
+      profile,
+      missingProfile: approved
+        ? []
+        : PROFILE_KEYS.filter(
+            (k) => !profile.some((s) => s.id === 'profile:' + k),
+          ),
+      readOnly: true as const,
+    };
+    if (profileOnly) {
+      if (!approved)
+        throw new ConflictException('יש לאשר את הבנת העסק לפני הכנת המפה');
+      await this.domain.assertAiAccess(user);
+      return { ...profileContext, catalog: [], rows: [] };
+    }
     const catalog = await this.catalogs.read(user.firebaseId, businessNumber);
     if (catalog.length > 250 || JSON.stringify(catalog).length > 35000)
       throw new BadRequestException(
@@ -158,7 +194,9 @@ export class ClassificationPreviewService {
         automation
           ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
-      } ${automation ? experimentDateSql(user.firebaseId) : ''} ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
+      } ${
+        automation ? experimentDateSql(user.firebaseId) : ''
+      } ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
       [user.firebaseId, businessNumber],
     );
     const mapped = rows.map((r: any): PreviewRow => {
@@ -198,27 +236,42 @@ export class ClassificationPreviewService {
       };
     });
     await this.domain.assertAiAccess(user);
-    return {
-      businessNumber,
-      businessName: business.businessName || businessNumber,
-      catalog,
-      profileVersion: stored?.version || 0,
-      profileSnapshotId: previewHash({
-        owner: user.firebaseId,
-        businessNumber,
-        version: stored?.version || 0,
-        profile,
-      }),
-      profile,
-      missingProfile: approved
-        ? []
-        : PROFILE_KEYS.filter(
-            (k) => !profile.some((s) => s.id === 'profile:' + k),
-          ),
-      rows: mapped,
-      readOnly: true,
-    };
+    return { ...profileContext, catalog, rows: mapped };
   }
+  /** Best-effort work admitted only after explicit signed business confirmation.
+   * Coalesce duplicate requests; keep the existing owner lock and freshness gates.
+   */
+  prewarmForOnboarding(
+    user: AgentHarnessUser,
+    businessNumber: string,
+  ): Promise<void> {
+    assertSelf(user);
+    const pending = this.prewarms.get(user.firebaseId);
+    if (pending) return pending;
+    const work = this.exclusive(user, async () => {
+      const snapshot = await this.readContext(user, businessNumber, true, true);
+      const live = async () => {
+        const current = await this.readContext(
+          user,
+          businessNumber,
+          true,
+          true,
+        );
+        if (current.profileSnapshotId !== snapshot.profileSnapshotId)
+          throw new ConflictException('הפרופיל השתנה בזמן הכנת המפה');
+      };
+      await this.activityFor(user, snapshot, live);
+    });
+    this.prewarms.set(user.firebaseId, work);
+    void work
+      .finally(() => {
+        if (this.prewarms.get(user.firebaseId) === work)
+          this.prewarms.delete(user.firebaseId);
+      })
+      .catch(() => undefined);
+    return work;
+  }
+
   async buildMap(user: AgentHarnessUser, raw: unknown) {
     const body = raw as { businessNumber: string; profileSnapshotId: string };
     if (
@@ -600,7 +653,10 @@ export class ClassificationPreviewService {
           : 'המידע או ההרשאה השתנו. יש לרענן.',
     };
   }
-  bulkForAutomation(user: AgentHarnessUser, raw: unknown) {
+  async bulkForAutomation(user: AgentHarnessUser, raw: unknown) {
+    assertSelf(user);
+    // A warm-up must not turn an immediate classification click into OWNER_BUSY.
+    await this.prewarms.get(user.firebaseId)?.catch(() => undefined);
     return this.bulk(user, raw, true);
   }
   async bulk(user: AgentHarnessUser, raw: unknown, automation = false) {
@@ -613,7 +669,11 @@ export class ClassificationPreviewService {
       let pending: Promise<PreviewSnapshot> | undefined;
       const fresh = () =>
         pending ??
-        (pending = this.read(user, body.businessNumber).finally(() => {
+        (pending = (
+          automation
+            ? this.readForAutomation(user, body.businessNumber)
+            : this.read(user, body.businessNumber)
+        ).finally(() => {
           pending = undefined;
         }));
       const results: any[] = [];

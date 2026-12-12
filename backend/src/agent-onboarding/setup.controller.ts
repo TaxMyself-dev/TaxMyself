@@ -1,6 +1,15 @@
+import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { waitForBankingSources } from '../feezback/banking-source-updates';
-import { beginExperiment, devExperimentEnabled, experimentReport, experimentWindow } from '../shared/dev-onboarding-experiment';
-import { setupAdditionalFromFacts, setupAdditionalMissing } from './setup.domain';
+import {
+  beginExperiment,
+  devExperimentEnabled,
+  experimentReport,
+  experimentWindow,
+} from '../shared/dev-onboarding-experiment';
+import {
+  setupAdditionalFromFacts,
+  setupAdditionalMissing,
+} from './setup.domain';
 import {
   UnderstandingPreviewService,
   PreviewRequest,
@@ -16,6 +25,8 @@ import {
 import { ACTIVE_SETUP_SOURCE_SQL } from './source-activity';
 import {
   Body,
+  Logger,
+  Optional,
   Controller,
   Get,
   Param,
@@ -94,6 +105,7 @@ function identity(req: AuthenticatedRequest) {
 @Controller('api/agent-setup')
 @UseGuards(FirebaseAuthGuard, OnboardingAiGuard)
 export class SetupController {
+  private readonly logger = new Logger(SetupController.name);
   constructor(
     private readonly profiles: OnboardingService,
     private readonly domain: AgentDomainService,
@@ -101,10 +113,15 @@ export class SetupController {
     private readonly transactions: TransactionsService,
     private readonly businesses: BusinessService,
     private readonly understanding?: UnderstandingPreviewService,
+    @Optional()
+    private readonly classificationPreview?: ClassificationPreviewService,
   ) {}
 
   @Get('connection-updates')
-  async connectionUpdates(@Req() req: AuthenticatedRequest, @Query('after') after?: string) {
+  async connectionUpdates(
+    @Req() req: AuthenticatedRequest,
+    @Query('after') after?: string,
+  ) {
     const user = identity(req);
     assertSelf(user);
     if (after !== undefined && (typeof after !== 'string' || after.length > 80))
@@ -114,10 +131,16 @@ export class SetupController {
     const close = () => abort.abort();
     req.res?.once('close', close);
     try {
-      const revision = await waitForBankingSources(user.firebaseId, after, abort.signal);
+      const revision = await waitForBankingSources(
+        user.firebaseId,
+        after,
+        abort.signal,
+      );
       if (!abort.signal.aborted) await this.domain.assertAiAccess(user);
       return { revision };
-    } finally { req.res?.off('close', close); }
+    } finally {
+      req.res?.off('close', close);
+    }
   }
 
   @Post('understanding') preview(
@@ -131,7 +154,13 @@ export class SetupController {
     @Req() req: AuthenticatedRequest,
     @Body() body: { businessNumber: string; continuation: string },
   ) {
-    await this.understanding.accept(identity(req), body);
+    const user = identity(req);
+    await this.understanding.accept(user, body);
+    // Confirmation does not wait for another model round trip. Failure only loses
+    // the optimization; normal classification can build a fresh map later.
+    void this.classificationPreview
+      ?.prewarmForOnboarding(user, body.businessNumber)
+      .catch(() => this.logger.warn('ONBOARDING_MAP_PREWARM_UNAVAILABLE'));
     return this.read(req, body.businessNumber);
   }
   @Post('accounts/defaults') async defaults(
@@ -143,12 +172,10 @@ export class SetupController {
     const scope = await this.profiles.scope(user, body.businessNumber);
     await this.domain.assertAiAccess(user);
     await this.db.transaction(async (manager) => {
-      const owner = await manager
-          .getRepository(User)
-          .findOne({
-            where: { firebaseId: scope.owner },
-            lock: { mode: 'pessimistic_write' },
-          }),
+      const owner = await manager.getRepository(User).findOne({
+          where: { firebaseId: scope.owner },
+          lock: { mode: 'pessimistic_write' },
+        }),
         repo = manager.getRepository(Bill);
       for (const [usageType, prefix] of [
         ['business', 'העסק של '],
@@ -208,7 +235,10 @@ export class SetupController {
     );
     // Preserve owner/AI authorization across the asynchronous reads.
     await this.domain.assertAiAccess(user);
-    const answers = {...setupFromFields(snapshot.fields),...setupAdditionalFromFacts(snapshot.facts)};
+    const answers = {
+      ...setupFromFields(snapshot.fields),
+      ...setupAdditionalFromFacts(snapshot.facts),
+    };
     return {
       devExperiment: devExperimentEnabled(),
       experimentWindow: experimentWindow(user.firebaseId),
@@ -261,23 +291,58 @@ export class SetupController {
     };
   }
 
-  @Post('experiment/start') async startExperiment(@Req() req: AuthenticatedRequest, @Body() body: {businessNumber:string}) {
-    if (!devExperimentEnabled()) throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
-    const user=identity(req); assertSelf(user);
-    const [{db}]=await this.db.query('SELECT DATABASE() db');
-    if(db!=='keepintax-dev') throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
-    const state=await this.read(req,body.businessNumber);
-    if(!state.businessUnderstood || state.missing.length || state.unassigned.length) throw new ConflictException('נדרשת היכרות מאושרת ושיוך האמצעים לפני הניסוי');
-    const runner=this.db.createQueryRunner(); await runner.connect(); let locked=false;
+  @Post('experiment/start') async startExperiment(
+    @Req() req: AuthenticatedRequest,
+    @Body() body: { businessNumber: string },
+  ) {
+    if (!devExperimentEnabled())
+      throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
+    const user = identity(req);
+    assertSelf(user);
+    const [{ db }] = await this.db.query('SELECT DATABASE() db');
+    if (db !== 'keepintax-dev')
+      throw new NotFoundException('DEV_EXPERIMENT_DISABLED');
+    const state = await this.read(req, body.businessNumber);
+    if (
+      !state.businessUnderstood ||
+      state.missing.length ||
+      state.unassigned.length
+    )
+      throw new ConflictException(
+        'נדרשת היכרות מאושרת ושיוך האמצעים לפני הניסוי',
+      );
+    const runner = this.db.createQueryRunner();
+    await runner.connect();
+    let locked = false;
     try {
-      locked=Number((await runner.query('SELECT GET_LOCK(?,0) acquired',['keepintax:auto-classification:v1']))[0]?.acquired)===1;
-      if(!locked) throw new ConflictException('הסיווג עדיין מתבצע. אפשר לנסות שוב לאחר סיומו.');
-      const [sync]=await runner.query('SELECT fullProcessStatus FROM user_sync_state WHERE userId=?',[user.firebaseId]);
-      if(sync?.fullProcessStatus==='running') throw new ConflictException('BANK_PULL_ALREADY_RUNNING');
-      await experimentReport(this.db,user.firebaseId,state.businessNumber);
-      beginExperiment(user.firebaseId,state.businessNumber);
-      return experimentReport(this.db,user.firebaseId,state.businessNumber);
-    } finally { if(locked) await runner.query('SELECT RELEASE_LOCK(?)',['keepintax:auto-classification:v1']); await runner.release(); }
+      locked =
+        Number(
+          (
+            await runner.query('SELECT GET_LOCK(?,0) acquired', [
+              'keepintax:auto-classification:v1',
+            ])
+          )[0]?.acquired,
+        ) === 1;
+      if (!locked)
+        throw new ConflictException(
+          'הסיווג עדיין מתבצע. אפשר לנסות שוב לאחר סיומו.',
+        );
+      const [sync] = await runner.query(
+        'SELECT fullProcessStatus FROM user_sync_state WHERE userId=?',
+        [user.firebaseId],
+      );
+      if (sync?.fullProcessStatus === 'running')
+        throw new ConflictException('BANK_PULL_ALREADY_RUNNING');
+      await experimentReport(this.db, user.firebaseId, state.businessNumber);
+      beginExperiment(user.firebaseId, state.businessNumber);
+      return experimentReport(this.db, user.firebaseId, state.businessNumber);
+    } finally {
+      if (locked)
+        await runner.query('SELECT RELEASE_LOCK(?)', [
+          'keepintax:auto-classification:v1',
+        ]);
+      await runner.release();
+    }
   }
 
   @Post('profile') async save(
