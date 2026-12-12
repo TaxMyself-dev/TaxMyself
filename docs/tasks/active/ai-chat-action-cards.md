@@ -1,6 +1,6 @@
 # Shared AI chat questions and approvals
 
-- Status: `WORKER_COMPLETE` (local review; no integration authorized)
+- Status: `INTEGRATED` (local verification complete; awaiting personal main review)
 - Task manager / worker: Codex (single isolated task)
 - Branch: `codex/ai-chat-action-cards`
 - Base: `abf4b177c39c31767086539c33a7b80a36d4723b`, verified remote main
@@ -23,7 +23,7 @@ narrow/resized panel, expanded chat and onboarding.
 
 ## Scope and constraints
 
-No main integration or push authorized. No database migration, production write,
+Local main integration explicitly authorized after feature completion; no push authorized. No database migration, production write,
 paid model call, dependency upgrade or customer/business ownership change.
 At the verified remote base, customers are still owner-wide.
 
@@ -70,4 +70,4 @@ Local launchers use ignored worktree configuration; inspect with
 `node frontend/scripts/start-local.js --print-config` and
 `node backend/scripts/start-watch.js --print-config`.
 Run `npm run start:watch` in backend and `npm start` in frontend for manual review.
-Primary main remains clean at `68fd5469`; no merge or push was performed.
+Local main merged the feature at `98376e4e`, preserving the independently verified business-status synchronization already on main. Integration agent tests: 24 passed; runtime bundle rebuilt. Combined Angular integration: 58 passed (57 asserted cases plus one DOM-capture fixture). The full frontend production build passed (exit 0; budget/CommonJS warnings retained). No push was performed. The feature branch is preserved and private local configuration/evidence backup was verified; cleanup results are recorded in the private integration audit. Private integration evidence is in `.verification/ai-chat-integration/`.
