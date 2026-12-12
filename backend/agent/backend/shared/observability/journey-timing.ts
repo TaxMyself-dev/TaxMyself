@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { NodeFileSystem } from "@effect/platform-node";
+import { layer as nodeFileSystemLayer } from "@effect/platform-node/NodeFileSystem";
 import {
   Clock,
   Config,
@@ -155,7 +155,7 @@ export class JourneyTimingLog extends Context.Service<
   );
 
   static readonly layer = this.layerNoDeps.pipe(
-    Layer.provide(NodeFileSystem.layer)
+    Layer.provide(nodeFileSystemLayer)
   );
 }
 

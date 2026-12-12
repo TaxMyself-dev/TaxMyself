@@ -45,6 +45,11 @@ The product chat UI and the remaining agent phases are not implemented here. A d
 
 ## How a request reaches the agent
 
+Journey timing imports `@effect/platform-node/NodeFileSystem` directly. Keep this
+subpath import: the package root eagerly loads unrelated Node platform modules
+on the first agent request. Timing file behavior is unchanged; agent startup
+remains lazy and does not warm the engine for ordinary application visitors.
+
 ```
 Angular app ──Bearer token──▶ Nest: AgentHarnessController (/api/agent/*)
                                 │  FirebaseAuthGuard verifies the token
