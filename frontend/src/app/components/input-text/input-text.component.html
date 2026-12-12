@@ -31,6 +31,6 @@
 }
 @else {
 <input [type]="type()" pInputText [placeholder]="labelText() ? placeholder() : placeholder() + (isRequired ? ' *' : '')"
-  [class]="inputClasses()" (input)="onInput($event)" [value]="value()" [attr.size]="value()?.length || 1">
+  [class]="inputClasses()" [disabled]="disabled()" [attr.aria-label]="ariaLabel() || labelText() || placeholder()" (input)="onInput($event)" [value]="value()" [attr.size]="value()?.length || 1">
 
 }
