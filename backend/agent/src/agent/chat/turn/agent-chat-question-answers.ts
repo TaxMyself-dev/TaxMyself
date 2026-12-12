@@ -9,11 +9,11 @@ import type {
 // KeepInTax change (Phase 3.1, A18, plan §2.6; GUIDE.md "What KeepInTax
 // changed"), beside the template's agent-chat-approvals.ts and on its model:
 // the page answers an open askUserQuestion, and the server accepts only a
-// stored, still-open question's own values, once. An open question is the
+// stored, still-open question's own values or bounded free text, once. An open question is the
 // call in the last stored answer that has no result yet (state
 // input-available): the answer stopped on it. Its result is written here,
 // from the stored options, never from the page's labels:
-// - { value, label } once answered;
+// - { value, label } for a choice, or { text } for a written answer;
 // - { superseded: true } when the user typed a message instead.
 // A question answered, superseded or from the template ({ asked: true }) is
 // closed: a second press, a second tab or a stale page changes nothing.
@@ -95,14 +95,33 @@ export const isOpenAgentQuestion = (part: AgentChatMessagePart) =>
 const agentChatQuestionAnswerSchema = Schema.Struct({
   type: Schema.Literal(questionToolPart),
   toolCallId: Schema.String.check(Schema.isMaxLength(200)),
-  output: Schema.Struct({
-    value: Schema.String.check(Schema.isMaxLength(100)),
-  }),
+  output: Schema.Union([
+    Schema.Struct({ value: Schema.String.check(Schema.isMaxLength(100)) }),
+    Schema.Struct({
+      text: Schema.String.check(
+        Schema.isMinLength(1),
+        Schema.isMaxLength(2000)
+      ),
+    }),
+  ]),
 });
 
 const decodeAgentChatQuestionAnswer = Schema.decodeUnknownOption(
   agentChatQuestionAnswerSchema
 );
+
+const answerQuestionSubmission = (
+  input: AgentQuestionInput,
+  submitted: typeof agentChatQuestionAnswerSchema.Type.output
+) => {
+  if ("text" in submitted) {
+    const text = submitted.text.trim();
+
+    return text ? { text } : null;
+  }
+
+  return agentQuestionAnswerFor(input, submitted.value);
+};
 
 /**
  * The question answers the page sent, by tool call id.
@@ -116,7 +135,7 @@ export const sentAgentQuestionAnswers = (sentParts: readonly unknown[]) =>
       const parsed = decodeAgentChatQuestionAnswer(part);
 
       return Option.isSome(parsed)
-        ? [[parsed.value.toolCallId, parsed.value.output.value] as const]
+        ? [[parsed.value.toolCallId, parsed.value.output] as const]
         : [];
     })
   );
@@ -161,10 +180,11 @@ export const applyAgentChatQuestionAnswers = (
       return part;
     }
 
-    const answer = agentQuestionAnswerFor(
-      part.input,
-      sent.get(part.toolCallId) ?? ""
-    );
+    const submitted = sent.get(part.toolCallId);
+
+    const answer = submitted
+      ? answerQuestionSubmission(part.input, submitted)
+      : null;
 
     if (answer === null) {
       invalid.push(part.toolCallId);

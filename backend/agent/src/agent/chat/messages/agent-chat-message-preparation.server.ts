@@ -121,9 +121,16 @@ const continueStoredAgentChatAnswer = (
   if (answers.invalid.length > 0) {
     return agentChatError(
       "AGENT_QUESTION_ANSWER_INVALID",
-      "Answer with one of the question's own options.",
+      "Choose an offered option or write a non-empty answer of up to 2000 characters.",
       400
     );
+  }
+
+  // Clarification may change the intended payload. Close any proposal prepared
+  // before that answer; the model must present a fresh immutable approval.
+  if (answers.answered.length > 0) {
+    answers.message =
+      supersedeOpenAgentApprovals(answers.message) ?? answers.message;
   }
 
   const changed = answers.message.parts.some(

@@ -1,0 +1,1 @@
+{"extends":"./tsconfig.spec.json","compilerOptions":{"types":["jasmine","node"],"skipLibCheck":true},"include":["src/app/pages/dev-agent/dev-agent-action-cards.spec.ts","src/app/pages/dev-agent/dev-agent-presentation.spec.ts","src/app/pages/dev-agent/dev-agent-chat.spec.ts","src/app/pages/dev-agent/classification-card.spec.ts"],"files":["src/test.ts","src/polyfills.ts"]}

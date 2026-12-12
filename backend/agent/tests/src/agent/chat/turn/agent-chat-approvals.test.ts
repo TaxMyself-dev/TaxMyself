@@ -25,6 +25,45 @@ const stored: AgentChatMessage = {
 };
 
 describe("agent chat approvals", () => {
+  it("refuses execution while clarification is open, including a forged simultaneous answer", () => {
+    const mixed: AgentChatMessage = {
+      ...stored,
+      parts: [
+        ...stored.parts,
+        {
+          type: "tool-askUserQuestion",
+          toolCallId: "q1",
+          state: "input-available",
+          input: { question: "מה לשנות?", options: [] },
+        },
+      ],
+    };
+
+    const result = applyAgentChatApprovals(mixed, [
+      { type: deleteTasksTool, approval: { id: "approval_1", approved: true } },
+      {
+        type: "tool-askUserQuestion",
+        toolCallId: "q1",
+        output: { text: "כן" },
+      },
+    ]);
+
+    assert.deepStrictEqual(result, mixed);
+
+    const cancelled = applyAgentChatApprovals(mixed, [
+      {
+        type: deleteTasksTool,
+        approval: { id: "approval_1", approved: false },
+      },
+    ]);
+
+    assert.ok(
+      cancelled.parts.some(
+        (part) => "approval" in part && part.approval?.approved === false
+      )
+    );
+  });
+
   it("the page's decision answers the approval the agent asked for", () => {
     const answered = applyAgentChatApprovals(stored, [
       {

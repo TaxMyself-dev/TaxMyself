@@ -4,6 +4,8 @@ import { SimpleChanges } from '@angular/core';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { ButtonComponent } from '../../components/button/button.component';
 import { AgentVoice } from './agent-voice';
+import { actionCard } from './action-card';
+import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { Subscription } from 'rxjs';
 
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
@@ -87,7 +89,7 @@ const examplePrompts = [
 @Component({
   selector: 'app-dev-agent',
   standalone: true,
-  imports: [CommonModule, FormsModule, ButtonComponent, ConversationNameComponent],
+  imports: [CommonModule, FormsModule, ButtonComponent, InputTextComponent, ConversationNameComponent],
   templateUrl: './dev-agent.page.html',
   styleUrls: ['./dev-agent.page.scss'],
 })
@@ -157,6 +159,31 @@ export class DevAgentPage implements OnInit, OnDestroy {
   // The answer streaming now asked for follow-ups (data-followUpsPending).
   private followUpsPending = false;
   draft = '';
+  readonly actionCard = actionCard;
+  readonly interactionPending = signal<ReadonlySet<string>>(new Set());
+  readonly questionDrafts = signal<Record<string,string>>({});
+  readonly editingApproval = signal<string|null>(null);
+  readonly editNotes = signal<Record<string,string>>({});
+  setQuestionDraft(id:string,text:string) {this.questionDrafts.update(values=>({...values,[id]:text}));}
+  setEditNote(id:string,text:string) {this.editNotes.update(values=>({...values,[id]:text}));}
+  hasOpenQuestion(chat:Chat<UIMessage>) {return chat.messages.at(-1)?.parts.some(part=>this.question(part)?.status==='open') ?? false;}
+  questionActive(view:DevAgentQuestionView,chat:Chat<UIMessage>) {return view.status==='open' && chat.messages.at(-1)?.role==='assistant' && chat.messages.at(-1)?.parts.some(part=>this.question(part)?.toolCallId===view.toolCallId && this.question(part)?.status==='open') === true;}
+  async answerQuestionText(view:DevAgentQuestionView) {const text=(this.questionDrafts()[view.toolCallId]??'').trim();if(text && text.length<=2000)await this.submitQuestion(view,{text});}
+  async submitQuestion(view:DevAgentQuestionView,output:{text:string}|{value:string;label:string}) {
+    const chat=this.chat();if(!chat||this.conversationLocked||this.isBusy(chat)||this.contextChanged||this.interactionPending().size||!this.questionActive(view,chat))return;
+    this.voice?.cancel();this.interactionPending.set(new Set([view.toolCallId]));this.pendingAnswers.add(view.toolCallId);
+    try {await chat.addToolOutput({tool:'askUserQuestion',toolCallId:view.toolCallId,output} as never);}
+    catch {this.pendingAnswers.delete(view.toolCallId);this.setupError.set('לא הצלחנו לשלוח את התשובה. הטקסט נשמר; אפשר לנסות שוב.');}
+    finally {if(this.chat()===chat)this.interactionPending.set(new Set());}this.scrollDown();
+  }
+  async reviseApproval(id:string,messageId:string,part:MessagePart) {
+    const chat=this.chat(),note=(this.editNotes()[id]??'').trim();
+    if(!chat||!note||note.length>2000||!devAgentApprovalView(part,messageId,chat.messages)?.active||this.interactionPending().size)return;
+    await this.send('לגבי ההצעה ״'+actionCard(part).title+'״: '+note+'\nעדכן את ההצעה והצג כרטיס אישור חדש. אין לבצע את הפעולה בלי אישור מפורש בכרטיס החדש.');
+    if(this.chat()===chat && chat.status!=='error')this.editingApproval.set(null);
+  }
+  approvalStatus(status:string) {return ({superseded:'ההצעה הוחלפה בעקבות המשך השיחה',denied:'הפעולה בוטלה',error:'הפעולה לא הושלמה. אפשר לתקן ולבקש הצעה חדשה.',completed:'הפעולה הושלמה',executing:'האישור נשלח; ממתינים לתוצאת הפעולה'} as Record<string,string>)[status]??'ממתין לאישור שלך';}
+
   readonly voice = new AgentVoice();
   private voiceContextSubscription?: Subscription;
   private voiceAuthSubscription?: Subscription;
@@ -383,6 +410,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     const scope=this.scope();
     if(scope && messages.length && !this.onboardingBusiness)void this.conversationStore.list(scope).then(rows=>{if(metadata===this.metadataGeneration&&this.chat()?.id===conversationId&&this.context()===context&&!this.contextChanged)this.conversationName.set(rows.find(row=>row.id===conversationId)?.name??null);}).catch(()=>{});
     this.pendingAnswers = new Set();
+    this.questionDrafts.set({});this.editNotes.set({});this.editingApproval.set(null);this.interactionPending.set(new Set());
     this.followUpsPending = false;
 
     const auth = fixedContextAuth(this.auth, context);
@@ -531,7 +559,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
     if (stopping?.chat === chat && !(await stopping.done)) return;
     if (this.chat() !== chat) return;
 
-    if (!chat || !message || this.conversationLocked || this.isBusy(chat) || this.contextChanged) {
+    if (!chat || !message || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.interactionPending().size) {
       return;
     }
 
@@ -550,7 +578,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
   async startVoice() {
     const chat = this.chat();
     const context = this.context();
-    if (!chat || !context || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.loading()) return;
+    if (!chat || !context || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.loading() || this.interactionPending().size) return;
     await this.voice.start({
       locale: this.locale(),
       current: () => this.chat() === chat && this.context() === context && !this.contextChanged && !this.conversationLocked && !this.isBusy(chat),
@@ -561,7 +589,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
         return key;
       },
       send: text => {
-        if(this.conversationLocked || this.chat()!==chat || this.contextChanged)return;
+        if(this.conversationLocked || this.chat()!==chat || this.contextChanged || this.interactionPending().size)return;
         // Voice does not consume or overwrite an unrelated typed draft.
         void chat.sendMessage({ text });
         this.scrollDown();
@@ -574,7 +602,7 @@ export class DevAgentPage implements OnInit, OnDestroy {
   sendFollowUp(question: string) {
     const chat = this.chat();
 
-    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged) {
+    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.interactionPending().size) {
       return;
     }
 
@@ -586,21 +614,9 @@ export class DevAgentPage implements OnInit, OnDestroy {
   // A pressed button of an open question: the page answers the call with the
   // option's value, and the answer continues (the server accepts only the
   // question's own values, once).
-  answerQuestion(view: DevAgentQuestionView, option: DevAgentQuestionOption) {
-    const chat = this.chat();
-
-    if (!chat || this.conversationLocked || view.status !== 'open' || this.isBusy(chat) || this.contextChanged) {
-      return;
-    }
-
-    this.voice?.cancel();
-    this.pendingAnswers.add(view.toolCallId);
-    void chat.addToolOutput({
-      tool: 'askUserQuestion',
-      toolCallId: view.toolCallId,
-      output: { value: option.value, label: option.label },
-    } as never);
-    this.scrollDown();
+  async answerQuestion(view: DevAgentQuestionView, option: DevAgentQuestionOption): Promise<void> {
+    if (!view.options.some(item=>item.value===option.value)) return;
+    await this.submitQuestion(view,{value:option.value,label:option.label});
   }
 
   // The "saved" notice's undo: forgets the memory the agent saved.
@@ -696,9 +712,9 @@ export class DevAgentPage implements OnInit, OnDestroy {
     this.send('הצג כרטיס אישור חדש ועדכני בעסק ' + card.businessNumber + ' לתנועה ' + card.merchant + ' מתאריך ' + card.date + ' בסך ' + Math.abs(card.amount) + ' ' + card.currency + ', לסיווג ' + card.category + ' / ' + card.subCategory + (single ? ' באופן חד פעמי.' : ' כסיווג קבוע.') + ' בדוק את המצב הנוכחי ואל תבצע שינוי בלי אישור חדש בכרטיס.');
   }
 
-  answerApproval(approvalId: string, approved: boolean, card: ClassificationCard | null = null, messageId?: string) {
+  async answerApproval(approvalId: string, approved: boolean, card: ClassificationCard | null = null, messageId?: string) {
     const chat = this.chat();
-    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged) return;
+    if (!chat || this.conversationLocked || this.isBusy(chat) || this.contextChanged || this.interactionPending().size || (approved && this.hasOpenQuestion(chat))) return;
     if (messageId !== undefined) {
       const message = chat.messages.find(item => item.id === messageId);
       const part = message?.parts.find(item => (item as unknown as {approval?: {id?: string}}).approval?.id === approvalId);
@@ -706,11 +722,14 @@ export class DevAgentPage implements OnInit, OnDestroy {
         this.setupError.set('כרטיס האישור הזה כבר אינו פעיל כי השיחה המשיכה. בקש כרטיס עדכני; לא בוצעה פעולה מהלחיצה הזו.');
         return;
       }
+      if (approved && (!actionCard(part,chat.messages).supported || (this.toolView(part).name==='classifyTransaction' && !card))) return;
     }
     this.setupError.set(null);
-    void chat.addToolApprovalResponse(classificationApprovalDecision(
+    this.interactionPending.set(new Set([approvalId]));
+    try { await chat.addToolApprovalResponse(classificationApprovalDecision(
       approvalId, approved, card, card ? this.classificationSingle(approvalId, card) : true,
-    ));
+    )); } catch { this.setupError.set('לא הצלחנו לשלוח את ההחלטה. יש לבדוק את מצב הפעולה לפני ניסיון נוסף.'); }
+    finally { if(this.chat()===chat)this.interactionPending.set(new Set()); }
   }
 
   isBusy(chat: Chat<UIMessage>) {

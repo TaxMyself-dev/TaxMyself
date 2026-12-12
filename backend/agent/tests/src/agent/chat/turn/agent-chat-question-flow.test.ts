@@ -295,6 +295,55 @@ const turnOrigins = (message: StoredRow | undefined) =>
   );
 
 describe("askUserQuestion answered by the page", () => {
+  test("a written answer continues the stored question without becoming an action approval", () =>
+    Effect.gen(function* writtenQuestionAnswer() {
+      const chat = startChat((call) =>
+        call === 1 ? askBusiness : reply("קיבלתי את התשובה הכתובה.")
+      );
+
+      yield* chat.send(userMessage("באיזה עסק לבדוק?"));
+      const asked = (yield* chat.messages).at(-1);
+      const sent = answeredBy(asked, "unused");
+
+      const response = yield* chat.send({
+        ...sent,
+        parts: sent.parts.map((part) =>
+          Option.match(decodeQuestionPart(part), {
+            onNone: () => part,
+            onSome: (q) => ({
+              ...q,
+              state: "output-available",
+              output: { text: "בעסק הקרמיקה בבקשה" },
+            }),
+          })
+        ),
+      });
+
+      assert.strictEqual(response.status, 200);
+      assert.include(response.newPrompts.join(""), "בעסק הקרמיקה בבקשה");
+      const stored = (yield* chat.messages).find((row) => row.id === asked?.id);
+      assert.deepStrictEqual(questionPart(stored)?.output, {
+        text: "בעסק הקרמיקה בבקשה",
+      });
+
+      const replay = yield* chat.send({
+        ...sent,
+        parts: sent.parts.map((part) =>
+          Option.match(decodeQuestionPart(part), {
+            onNone: () => part,
+            onSome: (q) => ({
+              ...q,
+              state: "output-available",
+              output: { text: "תשובה מאוחרת" },
+            }),
+          })
+        ),
+      });
+
+      assert.strictEqual(replay.status, 409);
+      assert.deepStrictEqual(replay.newPrompts, []);
+    }));
+
   test("the answer stops on the open question and continues the same answer with the chosen value", () =>
     Effect.gen(function* questionContinues() {
       const chat = startChat((call) =>
