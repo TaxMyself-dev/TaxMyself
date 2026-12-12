@@ -47,8 +47,9 @@ The product chat UI and the remaining agent phases are not implemented here. A d
 
 Journey timing imports `@effect/platform-node/NodeFileSystem` directly. Keep this
 subpath import: the package root eagerly loads unrelated Node platform modules
-on the first agent request. Timing file behavior is unchanged; agent startup
-remains lazy and does not warm the engine for ordinary application visitors.
+on the first agent request. Timing file behavior is unchanged. Server initialization
+remains on demand; the eligible application shell starts a best-effort session read
+on entry to warm it before chat opens (see ../../docs/features/ai-module.md).
 
 ```
 Angular app ──Bearer token──▶ Nest: AgentHarnessController (/api/agent/*)

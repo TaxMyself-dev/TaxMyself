@@ -10,6 +10,15 @@ to AI; notification deep links and existing personal-settings links remain valid
 
 ## Chat panel
 
+After a signed-in owner gains the existing chat-panel eligibility, the app shell's
+AiChatService starts one best-effort authenticated readAgentSession request in the
+background. It warms the agent without mounting a chat, creating a conversation or
+calling a model. The request runs outside Angular's stability tracking, is bounded
+to 15 seconds and is aborted when eligibility/identity is lost. Its failure does
+not block login or show a dialog; opening chat retains its normal setup/retry.
+No client/business headers or cross-identity session data are cached. This follows
+the panel's current rollout and does not widen access or change server scaling.
+
 The top-navigation “עוזר ה-AI” button opens the existing streaming chat in a
 right panel (421px by default) that pushes the routed page into the remaining
 width. Drag the grip on the left boundary to resize it; Left/Right arrows resize

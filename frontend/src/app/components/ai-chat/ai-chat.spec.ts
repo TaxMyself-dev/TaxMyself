@@ -7,6 +7,7 @@ import { AngularFireAuth } from '@angular/fire/compat/auth';
 import { of } from 'rxjs';
 import { MyAgentService } from '../my-agent/my-agent.service';
 import { AiChatService } from './ai-chat.service';
+import { AiChatWarmupService } from './ai-chat-warmup.service';
 import { AiChatComponent } from './ai-chat.component';
 import { TopNavComponent } from '../topNav/topNav.component';
 import { AccessService } from '../../services/access.service';
@@ -30,6 +31,7 @@ describe('AI chat panel',()=>{
     document.body.style.setProperty('display','block','important');
     owner=signal<string|null>('admin');
     TestBed.configureTestingModule({imports:[Host,TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),
+      {provide:AiChatWarmupService,useValue:{prepare:jasmine.createSpy('prepare')}},
       {provide:MyAgentService,useValue:{context:owner,onboardingContext:owner,unread:signal(0),inbox:async()=>({items:[]})}},
       {provide:AngularFireAuth,useValue:{authState:of(null),idToken:of('token')}},
       {provide:ClientPanelService,useValue:{getSelectedClientId:()=>null,selectedClientId$:of(null)}},
