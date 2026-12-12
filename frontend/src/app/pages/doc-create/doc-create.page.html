@@ -725,7 +725,8 @@
 
   <!-- Allocation-number decision dialog -->
   <p-dialog header="נדרש מספר הקצאה" [visible]="showAllocationDecisionDialog()" [modal]="true" [rtl]="true"
-    [style]="{ width: '480px' }" [closable]="false" [dismissableMask]="false">
+    [style]="{ width: '480px' }" [closable]="true" [dismissableMask]="false"
+    (visibleChange)="showAllocationDecisionDialog.set($event)">
     <div class="p-fluid">
       <p>
         המסמך בסכום של ₪{{ documentTotals().sumAftDisBefVat | number:'1.0-2' }} (לפני מע״מ)

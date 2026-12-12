@@ -31,6 +31,8 @@ UI states, not retry prompts.
   Choosing "הפק מספר הקצאה מאוחר יותר" records that pending document and
 journal now, without generating a PDF. White actions in the allocation decision
 dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
+  The dialog's X updates its visibility via `visibleChange` and returns to
+  editing the same document without starting issuance or requesting allocation.
   Choosing "הפק מספר הקצאה באופן ידני" persists the same pending document,
   then navigates to the incomes page with `autoOpenAllocationFor` so the existing
   populated manual dialog opens immediately.

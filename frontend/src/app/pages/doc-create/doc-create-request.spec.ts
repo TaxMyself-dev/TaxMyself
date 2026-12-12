@@ -1,5 +1,7 @@
-import { computed, signal } from '@angular/core';
-import { fakeAsync, flushMicrotasks } from '@angular/core/testing';
+import { Component, computed, signal } from '@angular/core';
+import { fakeAsync, flushMicrotasks, TestBed } from '@angular/core/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+import { DialogModule } from 'primeng/dialog';
 import { of, Subject, throwError } from 'rxjs';
 import {
   canRequestAllocationVoluntarilyFor,
@@ -126,6 +128,42 @@ describe('document preview and create request coordination', () => {
     expect(page.docCreateService.createDoc).not.toHaveBeenCalled();
   });
 
+});
+
+@Component({
+  imports: [DialogModule],
+  template: `
+    <p-dialog header="נדרש מספר הקצאה" [visible]="showAllocationDecisionDialog()"
+      [modal]="true" [closable]="true" [dismissableMask]="false"
+      (visibleChange)="showAllocationDecisionDialog.set($event)">
+    </p-dialog>
+  `,
+})
+class AllocationDialogTestHost {
+  showAllocationDecisionDialog = signal(true);
+}
+
+describe('allocation decision dialog close control', () => {
+  it('closes the PrimeNG dialog on X and allows reopening it', async () => {
+    TestBed.configureTestingModule({ imports: [AllocationDialogTestHost, NoopAnimationsModule] });
+    const fixture = TestBed.createComponent(AllocationDialogTestHost);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const closeButton = fixture.nativeElement.querySelector('.p-dialog-close-button') as HTMLButtonElement;
+    expect(closeButton).not.toBeNull();
+    closeButton.click();
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.componentInstance.showAllocationDecisionDialog()).toBeFalse();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
+
+    fixture.componentInstance.showAllocationDecisionDialog.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelector('[role="dialog"]')).not.toBeNull();
+  });
 });
 
 describe('voluntary SHAAM allocation', () => {
