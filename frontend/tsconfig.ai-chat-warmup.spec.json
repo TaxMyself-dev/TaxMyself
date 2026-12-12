@@ -2,6 +2,8 @@
   "extends": "./tsconfig.ai-chat-panel.spec.json",
   "include": [
     "src/app/components/ai-chat/ai-chat-warmup.service.spec.ts",
-    "src/app/components/ai-chat/ai-chat.spec.ts"
+    "src/app/components/ai-chat/ai-chat.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-action-cards.spec.ts",
+    "src/app/pages/dev-agent/dev-agent-chat.spec.ts"
   ]
 }

@@ -38,3 +38,16 @@ backend/agent executable inputs remain unchanged.
 - A failed warmup is silent and does not retry in a loop. A later login can warm again; opening chat always retains normal authenticated session setup. Opening immediately may still wait for unfinished server initialization.
 - Live production/development behavior has not been tested or deployed. No scaling or min-instance change.
 - Logs and process IDs retained privately in the chat workspace. No main integration, push or deployment performed.
+
+## Approved local integration checkpoint
+
+Elazar explicitly requested local main integration. Main advanced concurrently
+with the action-card feature, so 98376e4e was merged into this branch as 482893af.
+The combined candidate passed agent typecheck/build and 15 unique focused tests
+(8 retained plus a 7-case question-flow rerun with required test model config).
+Frontend coverage is 56 cases: 42 retained from the combined run and a 14-case
+panel rerun after supplying new action-card signals to its prototype fixture.
+Assertions are unchanged; this is targeted-rerun evidence, not one full green run.
+The combined frontend production build passed (3.65 MB initial, warning only).
+No backend/runtime code correction was required during integration. Local main
+delivery is authorized; remote push and deployment remain unauthorized.

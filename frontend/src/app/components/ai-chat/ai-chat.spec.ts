@@ -185,7 +185,7 @@ describe('AI chat panel',()=>{
   },20000);
   it('does not write panel conversation IDs into the current page URL',()=>{
     const p:any=Object.create(DevAgentPage.prototype),navigate=jasmine.createSpy();
-    Object.assign(p,{conversationName:signal(null),metadataGeneration:0,context:signal(null),ending:signal(false),conversationStore:{deleting:signal(new Set())},assistantPanel:true,onboardingBusiness:null,apiUrl:'http://127.0.0.1:3000/',locale:signal('he'),loadGeneration:0,chat:signal(null),loading:signal(null),router:{navigate},auth:{token:async()=>null,clientId:()=>null},scrollDown:()=>{}});
+    Object.assign(p,{questionDrafts:signal({}),editNotes:signal({}),editingApproval:signal(null),interactionPending:signal(new Set()),conversationName:signal(null),metadataGeneration:0,context:signal(null),ending:signal(false),conversationStore:{deleting:signal(new Set())},assistantPanel:true,onboardingBusiness:null,apiUrl:'http://127.0.0.1:3000/',locale:signal('he'),loadGeneration:0,chat:signal(null),loading:signal(null),router:{navigate},auth:{token:async()=>null,clientId:()=>null},scrollDown:()=>{}});
     p.startChat({agentUserId:'admin',clientId:null},crypto.randomUUID(),[]);expect(navigate).not.toHaveBeenCalled();
   });
 });
