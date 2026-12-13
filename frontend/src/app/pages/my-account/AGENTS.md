@@ -70,6 +70,12 @@ Optional spouse source keys end in _spouse; sync result labels render this as ב
 
 Banking status/error handling (2026-11-01): cached rows are fetched during background synchronization and retained on failure. The table opts into preserveRowsDuringSync. Only a real backend running state shows banking progress; the initial scheduling grace is bounded to ten seconds. A failed post-consent discovery returns its persisted support issue immediately rather than waiting for webhook timeout. Slow status requests are not canceled on every poll tick, and polling is bounded even for stale terminal responses.
 
+The unclassified table shows its standard loader while empty during the
+scheduling grace, confirmed sync, or a pending transaction read. An empty
+cached response can precede a fresh response and does not settle that read.
+Existing rows stay visible during sync and refresh. A settled empty read shows
+the empty state once sync is no longer pending.
+
 The terminal banking dialog prioritizes the aggregate support error over per-source provider-read successes or an empty source list, so failed/partial persistence cannot display a success dialog.
 
 ## Pull-result isolation and permission changes

@@ -60,20 +60,15 @@ export class DocCreateService {
     }).pipe(map(([updated]) => updated.initialIndex));
   }
 
-  getClients(_legacyBusinessNumber?: string): Observable<IClient[]> {
-    const url = `${environment.apiUrl}clients/get-clients`;
+  getClients(businessNumber: string): Observable<IClient[]> {
+    const url = `${environment.apiUrl}clients/get-clients/${encodeURIComponent(businessNumber)}`;
     return this.http.get<IClient[]>(url);
   }
 
   
-  updateClient(clientRowId: number, data: Partial<IClient>): Observable<any> {
-    const url = `${environment.apiUrl}clients/update-client/${clientRowId}`;
-    return this.http.patch<any>(url, data);
-  }
-
-  deleteClient(clientId: number): Observable<any> {
+  deleteClient(clientId: number, businessNumber: string): Observable<any> {
     const url = `${environment.apiUrl}clients/delete-client/${clientId}`;
-    return this.http.delete<any>(url);
+    return this.http.delete<any>(url, { params: { businessNumber } });
   }
 
 

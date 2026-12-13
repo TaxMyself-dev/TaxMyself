@@ -91,14 +91,14 @@ export class AddClientService {
   private http = inject(HttpClient);
 
 
-  saveClientDetails(data: Partial<IClient>): Observable<any> {
+  saveClientDetails(data: Partial<IClient>, businessNumber: string): Observable<any> {
     const url = `${environment.apiUrl}clients/add-client`;
-    return this.http.post<any>(url, data);
+    return this.http.post<any>(url, { ...data, businessNumber });
   }
 
-  updateClient(clientRowId: number, data: Partial<IClient>): Observable<any> {
+  updateClient(clientRowId: number, data: Partial<IClient>, businessNumber: string): Observable<any> {
     const url = `${environment.apiUrl}clients/update-client/${clientRowId}`;
-    return this.http.patch<any>(url, data);
+    return this.http.patch<any>(url, data, { params: { businessNumber } });
   }
 
 }

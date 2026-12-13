@@ -1,7 +1,7 @@
 import { Entity, Column, PrimaryGeneratedColumn, PrimaryColumn, Unique } from 'typeorm';
 
 @Entity()
-@Unique('uq_user_clientId', ['userId', 'name'])
+@Unique('uq_client_owner_business_name', ['userId', 'businessNumber', 'name'])
 
 export class Clients {
 

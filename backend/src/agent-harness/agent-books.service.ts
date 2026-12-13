@@ -749,8 +749,8 @@ export class AgentBooksService {
     user: AgentHarnessUser,
     query: ClientQuery,
   ): Promise<ClientListResult> {
-    await this.agentDomain.assertAccessStillHolds(user);
-    const clients = await this.clientsService.getClients(user.firebaseId);
+    const { business } = await this.agentDomain.resolveBusiness(user, query.businessNumber);
+    const clients = await this.clientsService.getClients(user.firebaseId, business.businessNumber);
     const matching = clients
       .filter(
         (client) =>
@@ -765,7 +765,7 @@ export class AgentBooksService {
     const listed = matching.slice(0, maxClients);
 
     return {
-      business: null,
+      business: businessView(business),
       clients: listed.map((client) => ({
         clientRowId: client.clientRowId,
         name: client.name,

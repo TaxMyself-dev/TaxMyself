@@ -33,7 +33,7 @@ describe('banking readiness diagnostic logging',()=>{
   it('records why a completed pull does not finish a dialog awaiting discovery',()=>{
     const log=spyOn(console,'info');const p=page({status:'pending'});
     const apply=jasmine.createSpy('applyTerminalDialogState');
-    Object.assign(p,{syncProcessStatus:signal('running'),syncSourceResults:signal([]),
+    Object.assign(p,{syncProcessStatus:signal('running'),syncSourceResults:signal([]),waitingForSyncStart:signal(false),
       restartPolling$:new Subject<void>(),transToClassify:{},getTransToClassify:jasmine.createSpy(),
       applyTerminalDialogState:apply,
       syncStatusService:{getSyncStageStream:()=>of({stageState:{processStatus:'completed',runId:'run-test',

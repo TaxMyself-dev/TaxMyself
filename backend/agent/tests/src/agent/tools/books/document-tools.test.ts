@@ -17,7 +17,7 @@ describe("document tools boundaries", () => {
     expect(agentToolLeavesNoTrace("saveDocumentDraft")).toBe(false);
     expect(
       agentChatToolApproval(
-        { toolName: "createClient", input: { name: "Test" } },
+        { toolName: "createClient", input: { businessNumber: "123456789", name: "Test" } },
         {} as never
       )
     ).toBe("user-approval");
@@ -44,10 +44,11 @@ describe("document tools boundaries", () => {
       options: unknown
     ) => Promise<unknown>;
     await execute(
-      { name: "Test" },
+      { businessNumber: "123456789", name: "Test" },
       { context, toolCallId: "call", messages: [] }
     );
     expect(create).toHaveBeenCalledWith({
+      businessNumber: "123456789",
       name: "Test",
       operationId: agentToolCallKey("conversation", "call"),
     });
@@ -137,6 +138,7 @@ describe("customer update tool", () => {
     );
     const input = {
       clientRowId: 4,
+      businessNumber: "123456789",
       changes: { email: "new@example.com" },
       expected: { email: "" },
     };

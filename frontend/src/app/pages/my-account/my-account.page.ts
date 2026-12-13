@@ -12,7 +12,7 @@ import { AvatarGroupModule } from 'primeng/avatargroup';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { DialogService } from 'primeng/dynamicdialog';
 import { isEqual } from 'lodash';
-import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError } from 'rxjs';
+import { catchError, EMPTY, filter, finalize, map, Observable, of, ReplaySubject, Subscription, Subject, take, tap, takeUntil, takeWhile, switchMap, throwError, timer } from 'rxjs';
 import { AccountAssociationDialogComponent } from 'src/app/components/account-association-dialog/account-association-dialog.component';
 import { AddBillComponent } from 'src/app/components/add-bill/add-bill.component';
 import { AddCategoryComponent } from 'src/app/components/add-category/add-category.component';
@@ -170,7 +170,7 @@ export class MyAccountPage implements OnInit {
   private readonly transactionRows = new ReplaySubject<ITransactionData[]>(1);
   private transactionRead?: Subscription;
   private lastTransactionRows?: IRowDataTable[];
-  readonly transactionSnapshotReady = signal(false);
+  readonly waitingForSyncStart = signal(false);
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
@@ -1110,7 +1110,16 @@ export class MyAccountPage implements OnInit {
 
     let hasFetched = false;
     let seenRunning = false;
-    const waitForStartUntil = Date.now() + 10_000;
+    const startGraceMs = 10_000;
+    const waitForStartUntil = Date.now() + startGraceMs;
+    if (requireRunningFirst) {
+      this.waitingForSyncStart.set(true);
+      timer(startGraceMs).pipe(
+        takeUntil(this.restartPolling$),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => this.waitingForSyncStart.set(false)),
+      ).subscribe();
+    }
     if (!this.transToClassify) this.getTransToClassify();
 
     // A terminal state whose finishedAt is within 15 min is considered "this session".
@@ -1183,6 +1192,7 @@ export class MyAccountPage implements OnInit {
         console.log(`[MyAccount] poll status=${status} skipReason=${stageState.skipReason} hasFetched=${hasFetched}`);
 
         if (status === 'running') {
+          this.waitingForSyncStart.set(false);
           seenRunning = true;
           hasFetched = false; // reset so refetch happens after sync completes
           this.syncProcessStatus.set('running');
@@ -1190,6 +1200,7 @@ export class MyAccountPage implements OnInit {
           this.syncRanThisSession.set(true);
         } else if (status === 'completed') {
           if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil) return;
+          this.waitingForSyncStart.set(false);
           this.syncProcessStatus.set(null);
           if (this.feezbackDialogVisible() &&
               (this.feezbackDialogStatus() === 'loading' || this.feezbackDialogStatus() === 'failure')) {
@@ -1210,6 +1221,7 @@ export class MyAccountPage implements OnInit {
           }
         } else if (status === 'failed') {
           if (requireRunningFirst && !seenRunning && !isRecentFinish(stageState.finishedAt) && Date.now() < waitForStartUntil) return;
+          this.waitingForSyncStart.set(false);
           this.syncProcessStatus.set('failed');
           // Retain the last readable data while the failed refresh is reported separately.
           if (this.feezbackDialogVisible() && this.feezbackDialogStatus() === 'loading') {
@@ -1223,6 +1235,7 @@ export class MyAccountPage implements OnInit {
           // 'cache_exists' → data already in DB → fetch it.
           // 'no_access'    → user has no open banking → show empty state.
           this.syncProcessStatus.set(null);
+          if (stageState.skipReason === 'no_access') this.waitingForSyncStart.set(false);
           if (stageState.skipReason === 'cache_exists' && !hasFetched) {
             hasFetched = true;
             this.getTransToClassify();
@@ -1371,7 +1384,6 @@ export class MyAccountPage implements OnInit {
     this.transactionRead?.unsubscribe();
     if (this.hasOpenBanking() === false) {
       this.lastTransactionRows = undefined;
-      this.transactionSnapshotReady.set(false);
       this.transactionRows.next([]);
       this.isLoadingDataTable.set(false);
       return;
@@ -1381,9 +1393,9 @@ export class MyAccountPage implements OnInit {
       .getTransToClassify()
       .pipe(
         takeUntilDestroyed(this.destroyRef),
-        tap(() => {
-          this.isLoadingDataTable.set(false);
-          this.transactionSnapshotReady.set(true);
+        tap(rows => {
+          // A cached empty result can precede a fresh response in the same read.
+          if (rows.length) this.isLoadingDataTable.set(false);
         }),
         filter(rows => {
           if (isEqual(this.lastTransactionRows, rows)) return false;

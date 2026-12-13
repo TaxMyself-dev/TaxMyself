@@ -31,6 +31,8 @@ UI states, not retry prompts.
   Choosing "הפק מספר הקצאה מאוחר יותר" records that pending document and
 journal now, without generating a PDF. White actions in the allocation decision
 dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
+  The dialog's X updates its visibility via `visibleChange` and returns to
+  editing the same document without starting issuance or requesting allocation.
   Choosing "הפק מספר הקצאה באופן ידני" persists the same pending document,
   then navigates to the incomes page with `autoOpenAllocationFor` so the existing
   populated manual dialog opens immediately.
@@ -180,4 +182,4 @@ Mobile (<=768px) retains its fixed 50px action row plus safe-area inset/menu.
 Use the application's shared app-p-button for desktop draft actions.
 
 ## Chat draft entry
-Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup is owner-wide, independently of issuing business. See docs/features/agent-document-drafts.md.
+Authenticated links with draftId/businessNumber open the existing server draft loader after page initialization and local recovery. Existing replacement confirmation stays. Payload-only drafts restore email preference and expand fields needed to retain currency/address/withholding values. Customer lookup uses the selected issuing business and clears the suggestions on business changes. See docs/features/agent-document-drafts.md.

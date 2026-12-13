@@ -63,4 +63,4 @@ The existing dictation-key server function validates user ownership before apply
 
 ## Customer and document draft extension
 
-The documents namespace adds prepareDocumentDraft, readDocumentDraft, saveDocumentDraft and approval-only createClient. listClients is owner-wide and never establishes/selects a business. These are intentional KeepInTax domain extensions; createAppAgent supplies the usual tool context, and write keys derive from original conversation/tool-call ids. No issuance or send capability is added. See docs/features/agent-document-drafts.md and GUIDE.md.
+The documents namespace adds prepareDocumentDraft, readDocumentDraft, saveDocumentDraft and approval-only createClient. listClients resolves a business. Customer create and update approvals carry the business number. These are intentional KeepInTax domain extensions; createAppAgent supplies the usual tool context, and write keys derive from original conversation/tool-call ids. No issuance or send capability is added. See docs/features/agent-document-drafts.md and GUIDE.md.

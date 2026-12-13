@@ -2,7 +2,7 @@
 
 ## User behavior
 
-Customers belong to the effective data owner and are available across all of that owner's businesses. Customer listing, creation, edit and delete use user ownership, independently of business selection. The legacy non-null businessNumber column is retained as compatibility metadata; new contacts write an empty value. No customer rows are deleted/moved, the existing user/name unique constraint stays, and issued document recipient snapshots do not change. Both old and new list URLs return the owner-wide list. The accountant client panel remains a separate delegation feature.
+Customers belong to one numbered business of the effective data owner. Customer listing, creation, edit, deletion, and draft contact selection use that business. Apply `backend/scripts/migrations/2026-12-11_business_customers.sql` with writes paused before deploying. Valid assignments are preserved. Customers without a valid assignment are assigned to the owner's first numbered business and copied to the others. Contacts for owners without a numbered business are retained for review. Issued documents use their stored recipient snapshots. The accountant client panel remains a separate delegation feature.
 
 The agent can create a customer without selecting a business. It searches the full owner list first and presents the exact proposed contact through the existing approval lifecycle before writing. Creating a customer does not authorize issuing a document or modifying an existing contact. Ordinary UI creation and chat call ClientsService.
 
@@ -26,7 +26,7 @@ Only an output-available saveDocumentDraft result with status=saved and issued=f
 
 Apply backend/scripts/migrations/2026-11-26_agent_document_operations.sql manually to the intended database before enabling the new writes. The same additive DDL is in docs/redesign/cutover.sql. No migration or production call is performed by this feature task. A missing table fails writes without creating a contact/draft; preparation remains read-only.
 
-Focused coverage: owner-wide customer queries and mutation ownership; all seven draft types; VAT/discount/rounding; missing and invalid fields; email choice; foreign customer rejection; module/delegation denial; durable replay and changed-payload rejection; stale/consumed drafts; payload-only editor restoration and replacement confirmation; persisted chat handoff cards and approval traits.
+Focused coverage: business-scoped customer queries and mutation ownership; all seven draft types; VAT/discount/rounding; missing and invalid fields; email choice; foreign customer rejection; module/delegation denial; durable replay and changed-payload rejection; stale/consumed drafts; payload-only editor restoration and replacement confirmation; persisted chat handoff cards and approval traits.
 
 Live database concurrency, model conversation evals, and a full end-to-end issuance/email flow are separate checks; unit mocks do not prove them. See the task record for actual executed commands/results. No automatic main integration or push is authorized.
 
@@ -45,4 +45,4 @@ A payment category is CASH, BANK_TRANSFER, CREDIT_CARD, CHECK or APP. Bit uses p
 The backend normalizes recognized Bit/ביט, PayBox and PepperPay app aliases to the APP category and canonical editor app label. Contradictory app fields remain blocked; unknown payment categories still fail and receive structured guidance with accepted categories and an APP/Bit example. No payment amount, receipt or date is inferred. This is data serialization normalization, not a deterministic conversation flow.
 
 ## Permanent customer updates
-The approval-only updateClient tool updates an owned customer across all businesses. It accepts a partial contact patch and expected prior values from listClients; omitted fields are preserved, explicitly empty optional fields are cleared. Row locking and expected-value checks reject stale changes. Existing write authorization and transactional operation receipts apply. No draft or issued-document snapshots are rewritten. Model descriptions distinguish permanent contact corrections from document-specific delivery addresses; no deterministic conversation sequence is added.
+The approval-only updateClient tool updates a customer in the selected business. It accepts a partial contact patch and expected prior values from listClients; omitted fields are preserved, explicitly empty optional fields are cleared. Row locking and expected-value checks reject stale changes. Existing write authorization and transactional operation receipts apply. No draft or issued-document snapshots are rewritten. Model descriptions distinguish permanent contact corrections from document-specific delivery addresses; no deterministic conversation sequence is added.

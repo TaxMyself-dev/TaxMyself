@@ -13,10 +13,10 @@ export class ClientsController {
   @UseGuards(FirebaseAuthGuard)
 async addClient(@Body() clientData: CreateClientDto, @Req() request: AuthenticatedRequest) {
   const userId = request.user?.firebaseId;
-  return this.clientsService.addClient(clientData, userId);
+  return this.clientsService.addClient(clientData, userId, clientData.businessNumber);
 }
 
-@Get(['get-clients', 'get-clients/:businessNumber'])
+@Get('get-clients/:businessNumber')
 @UseGuards(FirebaseAuthGuard)
 async getClients(@Req() request: AuthenticatedRequest, @Param('businessNumber') businessNumber: string  ) {
   const userId = request.user?.firebaseId;
@@ -27,6 +27,7 @@ async getClients(@Req() request: AuthenticatedRequest, @Param('businessNumber') 
 @UseGuards(FirebaseAuthGuard)
 async updateClient(
   @Param('id') id: string,
+  @Query('businessNumber') businessNumber: string,
   @Body() body: UpdateClientDto,
   @Req() request: AuthenticatedRequest,
 ) {
@@ -35,18 +36,18 @@ async updateClient(
   if (isNaN(clientRowId)) {
     throw new BadRequestException('Invalid client ID');
   }
-  return this.clientsService.updateClient(userId, clientRowId, body);
+  return this.clientsService.updateClient(userId, businessNumber, clientRowId, body);
 }
 
 @Delete('delete-client/:id')
 @UseGuards(FirebaseAuthGuard)
-async deleteClient(@Param('id') id: string, @Req() request: AuthenticatedRequest) {
+async deleteClient(@Param('id') id: string, @Query('businessNumber') businessNumber: string, @Req() request: AuthenticatedRequest) {
   const userId = request.user?.firebaseId;
   const clientRowId = parseInt(id, 10);
   if (isNaN(clientRowId)) {
     throw new BadRequestException('Invalid client ID');
   }
-  return this.clientsService.deleteClient(userId, clientRowId);
+  return this.clientsService.deleteClient(userId, businessNumber, clientRowId);
 }
 
 

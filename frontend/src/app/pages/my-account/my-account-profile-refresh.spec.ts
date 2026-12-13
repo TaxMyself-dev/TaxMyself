@@ -1,4 +1,5 @@
 import { signal } from '@angular/core';
+import { fakeAsync, tick } from '@angular/core/testing';
 import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
 import { MyAccountPage } from './my-account.page';
 
@@ -35,15 +36,16 @@ describe('cached dashboard owner-profile refresh', () => {
 });
 
 describe('dashboard background cache refresh', () => {
-  it('shows the first cached result without waiting for the refresh to complete', () => {
+  it('keeps loading after an empty cached result until the refresh finishes', () => {
     const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
     const rows = new Subject<any[]>();
-    Object.assign(page as any, { transactionService: { getTransToClassify: () => rows }, isLoadingDataTable: signal(false), transactionSnapshotReady: signal(false),
+    Object.assign(page as any, { transactionService: { getTransToClassify: () => rows }, isLoadingDataTable: signal(false),
       hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1), destroyRef: { onDestroy: () => () => {} } });
     page.getTransToClassify(); expect(page.isLoadingDataTable()).toBeTrue();
     const received: any[] = []; const subscription = page.transToClassify.subscribe(value => received.push(value));
-    rows.next([]); expect(page.isLoadingDataTable()).toBeFalse(); expect(received.length).toBe(1);
-    rows.next([]); expect(received.length).toBe(1); expect(page.transactionSnapshotReady()).toBeTrue(); subscription.unsubscribe();
+    rows.next([]); expect(page.isLoadingDataTable()).toBeTrue(); expect(received.length).toBe(1);
+    rows.next([]); expect(received.length).toBe(1);
+    rows.complete(); expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe();
   });
 });
 
@@ -53,7 +55,7 @@ describe('dashboard stable rows during status-triggered refresh', () => {
     const first = new Subject<any[]>(), next = new Subject<any[]>(); let requests = 0;
     Object.assign(page as any, {
       transactionService: { getTransToClassify: () => ++requests === 1 ? first : next },
-      isLoadingDataTable: signal(false), transactionSnapshotReady: signal(false), hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
+      isLoadingDataTable: signal(false), hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
       destroyRef: { onDestroy: () => () => {} }, genericService: { addComma: String }, userData: {},
     });
     page.getTransToClassify(); const source = page.transToClassify; const received: any[] = [];
@@ -66,6 +68,57 @@ describe('dashboard stable rows during status-triggered refresh', () => {
     next.next([{ id: 2, sum: 20 }]); expect(received[1][0].id).toBe(2);
     expect(page.isLoadingDataTable()).toBeFalse(); subscription.unsubscribe(); next.complete();
   });
+});
+
+describe('dashboard sync loading on entry', () => {
+  function setup() {
+    const page = Object.create(MyAccountPage.prototype);
+    const statuses = new Subject();
+    const firstRead = new Subject<any[]>();
+    const finalRead = new Subject<any[]>();
+    const read = jasmine.createSpy().and.returnValues(firstRead, finalRead);
+    Object.assign(page, {
+      traceBanking: () => {}, restartPolling$: new Subject<void>(),
+      syncStatusService: { getSyncStageStream: () => statuses },
+      destroyRef: { onDestroy: () => () => {} }, waitingForSyncStart: signal(false),
+      syncProcessStatus: signal(null), syncSourceResults: signal([]), syncRanThisSession: signal(false),
+      bankingError: signal(null), feezbackDialogVisible: signal(false), feezbackDialogStatus: signal(null),
+      transactionService: { getTransToClassify: read }, isLoadingDataTable: signal(false),
+      hasOpenBanking: signal(true), transactionRows: new ReplaySubject(1),
+      genericService: { addComma: String }, userData: {},
+    });
+    page.startSyncStatusPolling(true);
+    firstRead.next([]);
+    firstRead.complete();
+    return { page, statuses, finalRead };
+  }
+
+  it('keeps a loading reason from the initial empty response through sync and the final read', fakeAsync(() => {
+    const { page, statuses, finalRead } = setup();
+    const loading = () => page.waitingForSyncStart() || page.syncProcessStatus() === 'running' || page.isLoadingDataTable();
+    expect(loading()).toBeTrue();
+    statuses.next({ stageState: { processStatus: 'completed', finishedAt: new Date(0).toISOString() }, sourceResults: [] });
+    expect(loading()).toBeTrue();
+    statuses.next({ stageState: { processStatus: 'running' }, sourceResults: [] });
+    expect(page.waitingForSyncStart()).toBeFalse();
+    tick(30_000);
+    expect(loading()).toBeTrue();
+    statuses.next({ stageState: { processStatus: 'completed' }, sourceResults: [] });
+    expect(page.syncProcessStatus()).toBeNull();
+    expect(loading()).toBeTrue();
+    finalRead.next([{ id: 1, sum: 10 }]);
+    finalRead.complete();
+    expect(loading()).toBeFalse();
+  }));
+
+  it('ends the scheduling indicator after the grace period if no sync is confirmed', fakeAsync(() => {
+    const { page, statuses } = setup();
+    expect(page.waitingForSyncStart()).toBeTrue();
+    tick(10_000);
+    expect(page.waitingForSyncStart()).toBeFalse();
+    expect(page.isLoadingDataTable()).toBeFalse();
+    statuses.complete();
+  }));
 });
 
 describe('dashboard classification event scope',()=>{
