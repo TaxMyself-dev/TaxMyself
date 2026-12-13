@@ -2,9 +2,9 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { EMPTY, of, map } from 'rxjs';
+import { EMPTY, of, map, tap } from 'rxjs';
 import { SetupComponent } from './setup.component';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
@@ -18,27 +18,37 @@ if(session) describe('explicit real-model DEV persistence/live component measure
       if(!response.ok)throw Error('PRIVATE_MEASUREMENT_HTTP_'+response.status);return response.json();
     };
     const meta=await request('/session'), selected=new Set<number>(meta.selectedIds);
+    const routeReadErrors: string[]=[];
+    await request('/result?businessNumber='+encodeURIComponent(meta.state.businessNumber));
     TestBed.overrideProvider(SetupConnectionUpdates,{useValue:{watch:()=>EMPTY}});
     TestBed.configureTestingModule({imports:[SetupComponent],providers:[
       provideHttpClient(withInterceptors([(req,next)=>{
         const result=req.url.endsWith('/api/agent-automation/onboarding/result');
         const setup=req.url.endsWith('/api/agent-setup');
-        if(!result&&!setup)throw Error('UNEXPECTED_LIVE_UI_ROUTE');
-        return next(req.clone({url:session.url+(result?'/result':'/session'),setHeaders:{'x-measurement-key':session.key}})).pipe(map(event=>setup&&event instanceof HttpResponse?event.clone({body:(event.body as any).state}):event));
+        if(!result&&!setup)throw Error('UNEXPECTED_LIVE_UI_ROUTE:'+new URL(req.url,location.origin).pathname);
+        return next(req.clone({url:session.url+(result?'/result':'/session'),setHeaders:{'x-measurement-key':session.key}})).pipe(tap({error: error=>routeReadErrors.push((result?'result':'setup')+':'+(error.status??error.name))}),map(event=>setup&&event instanceof HttpResponse?event.clone({body:(event.body as any).state}):event));
       }])),provideRouter([]),provideNoopAnimations(),
       {provide:MyAgentService,useValue:{context:()=>meta.owner,status:()=>request('/status')}},
       {provide:StartupService,useValue:{ready:signal(true)}},
       // Mail/account setup is outside this measurement. Saved-result HTTP is real.
       {provide:IntegrationsService,useValue:{getGmailSyncStatus:()=>of({accounts:[],minFromDate:'2026-01-01',maxToDate:'2026-12-31'})}},
     ]});
+    // The route host is outside the fixture. Prevent automatic opening and await the real load explicitly.
+    Object.defineProperty(TestBed.inject(Router),'url',{value:'/agent/onboarding'});
     const fixture=TestBed.createComponent(SetupComponent),component=fixture.componentInstance;
     const previousDisplay=document.body.style.getPropertyValue('display');
     document.body.style.setProperty('display','block','important');
     try{
       fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+      await (component as any).load(meta.state.businessNumber);
+      if(!component.state())throw Error('LIVE_SETUP_LOAD_MISSING_STATE');
       (component as any).stopPolling();component.step.set(3);component.visible.set(true);
       await component.readResults();fixture.detectChanges();await fixture.whenStable();
-      if(!component.results())throw Error('LIVE_RESULTS_READ_FAILED_BEFORE_START');
+      if(!component.results())throw Error('LIVE_RESULTS_READ_FAILED_BEFORE_START:'+JSON.stringify({hasState:!!component.state(),hasStatus:!!component.status(),routeReadErrors}));
+      if(session.preflightOnly){
+        await request('/observe',{preflight:true,baselineSaved:component.resultCount(['classified'])});
+        return;
+      }
       const baseline=component.resultCount(['classified']);
       const browserStart=performance.now(),started=await request('/start',{});
       const observations:any={origin:'server start receipt, same host wall clock; DOM observed after animation frame',browserRequestEpoch:performance.timeOrigin+browserStart,serverStartedAt:started.startedAt,baselineSaved:baseline,viewport:{width:window.innerWidth,height:window.innerHeight},firstCounterDisplayedMs:null,firstNewRecognizedRowInDomMs:null,firstNewRecognizedRowVisibleMs:null,allResultsObservedMs:null};

@@ -129,3 +129,38 @@ bounds packed all 182 rows into 12 and 13 requests respectively, with peak
 input lengths of 17,976 and 17,977 characters. A synthetic envelope replaces
 the unavailable original shared text for this check. No model round trip,
 database write, or new elapsed-time measurement was involved.
+
+## Live replay after request packing and write priority, 2026-12-13
+
+Application revision 37156527. Retried 147 previously failed personal DEV
+rows after exact, owner-scoped admission. Existing 51 classifications and
+out-of-scope rows were preserved. First read-only browser run isolated fixture
+bootstrap; explicit bootstrap through the real load and result read passed
+without metered work. An earlier live attempt stopped before classification,
+recovered all 147 item states, and restored disabled consent. The final browser
+fixture uses actual saved-result reads over the private loopback bridge.
+
+| Observation | Elapsed |
+| --- | ---: |
+| Activity-map prewarm before start | 7.11 s |
+| First classification commit acknowledgment | 19.02 s |
+| First visible increase in saved count | 19.36 s |
+| First new recognized row visible | 31.41 s |
+| Last classification commit acknowledgment | 131.88 s |
+| Worker completion | 153.20 s |
+| Final results observed by the screen | 153.69 s |
+
+Timings start at local server start receipt, with prewarm reported separately.
+Authentication, banking/import and browser startup/compilation are outside
+the timed span. The screen only lists eligible recognized rows, while the saved
+counter covers all saved classifications. Outcomes: {"classified":95,"blocked":16,"waiting":25,"failed":11}.
+Provider groups: 10; provider responses: 10;
+input-size failures: 0.
+Pending selected: 0. No semantic accuracy evaluation.
+Result is a single real run with a different sample than the initial 182-row
+attempt. Duration is not a controlled before/after comparison.
+
+Private raw run 4dc5d33c-8068-4066-ab14-450db871de31, browser output in ignored .test-tmp, session 24456
+exit 0. Preflight 67539 exit 0; diagnostic Node v24.22.3. See chat records
+replay147-verification.md and replay147-complete.log. No merge or push.
+All 147 rows reached the provider, peak concurrency 3. The last model response ended at 74.60 s, the last save at 131.88 s, and the worker finished recording outcomes at 153.20 s. Independent read-only consistency audit exited 0; all seven checks passed. The worker postcheck also passed its protected-data checks.
