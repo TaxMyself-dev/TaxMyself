@@ -15,6 +15,7 @@ export class MyAgentComponent implements OnInit,OnDestroy {
  readonly api=inject(MyAgentService);private readonly route=inject(ActivatedRoute);
  readonly status=signal<AgentStatus|null>(null);readonly notices=signal<AgentNotice[]>([]);readonly busy=signal(false);readonly loading=signal(true);
  readonly error=signal('');readonly more=signal(false);readonly selected=signal(this.route.snapshot.queryParamMap.get('notice'));
+ readonly messagesExpanded=signal(true);
  private readonly destroyRef=inject(DestroyRef);
  private cursor:string|null=null;private historyLoaded=false;
  readonly answers:Record<string,string>={};
@@ -23,7 +24,7 @@ export class MyAgentComponent implements OnInit,OnDestroy {
  readonly buttonColor=ButtonColor;readonly buttonSize=ButtonSize;
  private timer?:ReturnType<typeof setInterval>;private destroyed=false;private reading=false;
  constructor(){effect(()=>{this.api.context();this.status.set(null);this.notices.set([]);Object.keys(this.answers).forEach(k=>delete this.answers[k]);this.associationRow.set(null);this.addingAccount.set(false);this.transactions.accountsList.set([]);});}
- async ngOnInit() {this.route.queryParamMap?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p=>{this.selected.set(p.get('notice'));void this.refresh();});await this.refresh();this.timer=setInterval(()=>void this.refresh(),15000);}
+ async ngOnInit() {this.route.queryParamMap?.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(p=>{this.selected.set(p.get('notice'));if(p.get('notice'))this.messagesExpanded.set(true);void this.refresh();});await this.refresh();this.timer=setInterval(()=>void this.refresh(),15000);}
  ngOnDestroy() {this.destroyed=true;if(this.timer)clearInterval(this.timer);}
  async refresh() {
   if(this.reading || this.busy())return;this.reading=true;

@@ -14,3 +14,12 @@
 .message-heading time{margin-inline-start:auto}.reply-help{padding:12px;border-radius:8px;background:#f3f3f3;font-size:14px}
 .reply-button{display:inline-block}
 @media(max-width:600px){.notice-card summary{padding:14px;gap:10px}.notice-body{padding:0 14px 16px}.message-heading time{margin-inline-start:0}.reply-button{max-width:100%;margin-bottom:10px}}
+
+.messages-toggle{display:flex;align-items:center;gap:12px;min-height:48px;cursor:pointer;list-style:none;border-bottom:1px solid #dedede;padding:8px 0}
+.messages-toggle::-webkit-details-marker{display:none}
+.messages-toggle h3{margin:0;flex:1}
+.messages-toggle span{font-size:14px;color:#176e69}
+.messages-toggle:focus-visible{outline:2px solid #267d78;outline-offset:3px}
+.messages[open]>.messages-toggle>.pi{transform:rotate(180deg)}
+.messages-toggle:hover{background:#f1f7f6}
+.messages:not([open])>.messages-content{display:none}
