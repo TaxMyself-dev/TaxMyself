@@ -1,3 +1,5 @@
+import { SetupConnectionUpdates } from './setup-connection-updates.service';
+import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
@@ -7,7 +9,7 @@ import {
 } from "@angular/common/http/testing";
 import { provideRouter, Router } from "@angular/router";
 import { provideNoopAnimations } from "@angular/platform-browser/animations";
-import { of } from "rxjs";
+import { of, Subject } from "rxjs";
 import { SetupComponent, connectionReturnMessage } from "./setup.component";
 import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
@@ -49,6 +51,7 @@ describe("owner setup state and tenant boundaries", () => {
     sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
     owner = signal<string | null>("owner");
     consent = jasmine.createSpy().and.resolveTo({});
+    TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
     TestBed.configureTestingModule({
       imports: [SetupComponent],
       providers: [
@@ -613,6 +616,63 @@ describe("owner setup state and tenant boundaries", () => {
   it('requires all five new answers and retains free-form other details',async()=>{
     await load();completeAnswers();expect(component.canUnderstand()).toBeTrue();
     for(const q of component.additionalQuestions){component.choose(q.key,'');expect(component.canUnderstand()).toBeFalse();component.choose(q.key,'other');expect(component.canUnderstand()).toBeFalse();component.choose(q.key+'Other','פירוט עסקי');expect(component.canUnderstand()).toBeTrue();}
+  });
+
+  it('loads sources immediately on a server notification while preserving unsaved answers',async()=>{
+    await load();component.visible.set(true);component.form.patchValue({activity:'טיוטה שלא נשמרה'});
+    const updates=new Subject<void>();
+    spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
+    (component as any).startPolling();updates.next();
+    const updated={...data(),sources:[{id:99,name:'חשבון חדש',type:'bank',active:true,billId:null}],unassigned:[99]};
+    http.expectOne(req=>req.url===base && req.params.get('businessNumber')==='biz').flush(updated);await fixture.whenStable();
+    expect(component.form.controls.activity.value).toBe('טיוטה שלא נשמרה');
+    expect(component.state()?.sources[0].id).toBe(99);
+    expect(component.assignmentForm.controls['99']).toBeDefined();
+    component.dismiss();expect(updates.observers.length).toBe(0);
+  });
+  it('ignores notifications from a stale owner generation',async()=>{
+    await load();component.visible.set(true);
+    await (component as any).refreshConnectionUpdate('someone-else',(component as any).generation);
+    http.expectNone(base);
+  });
+
+  it('notification reads only connection metadata even while a profile save is settling',async()=>{
+    await load();component.visible.set(true);component.form.controls.activity.setValue('העסק המעודכן');
+    (component as any).dirty=false;
+    const refresh=(component as any).refreshConnectionUpdate('owner',(component as any).generation);
+    http.expectOne(req=>req.url===base).flush({...data(),answers:{...data().answers,activity:'תשובה ישנה'}});
+    await refresh;expect(component.form.controls.activity.value).toBe('העסק המעודכן');
+  });
+
+  it('saves business/home usage through existing account assignments and switches exclusively',async()=>{
+    await load();const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];
+    component.state.set({...data(),bills});
+    const saving=component.setSourcePurpose(7,'business');
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
+    http.expectNone(base+'/accounts/defaults');
+    const assign=http.expectOne(base+'/sources/7/assignment');expect(assign.request.body).toEqual({businessNumber:'biz',billId:3});assign.flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    const switching=component.setSourcePurpose(7,'home');
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    const change=http.expectOne(base+'/sources/7/assignment');expect(change.request.body.billId).toBe(2);change.flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:2}],unassigned:[]});await switching;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+  });
+  it('creates missing internal defaults and never changes a shared mixed account',async()=>{
+    await load();component.state.set({...data(),bills:[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'}]});
+    const saving=component.setSourcePurpose(7,'business');
+    const defaults=http.expectOne(base+'/accounts/defaults');expect(defaults.request.body.businessNumber).toBe('biz');
+    const bills=[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'},{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];defaults.flush({...data(),bills});await fixture.whenStable();
+    await Promise.resolve();http.expectOne(base+'/sources/7/assignment').flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    expect(component.state()!.bills[0].usageType).toBe('mixed');http.expectNone(base+'/accounts/8');
+  });
+  it('restores the previous usage after a failed save and refuses inactive sources',async()=>{
+    await load();component.state.set({...data(),sources:[{...data().sources[0],billId:2}]});
+    const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];component.state.set({...component.state()!,bills});
+    const saving=component.setSourcePurpose(7,'business');http.expectOne(base+'/sources/7/assignment').flush({}, {status:500,statusText:'Failed'});await saving;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');expect(component.error()).toBeTruthy();
+    component.state.set({...component.state()!,sources:[{...data().sources[0],active:false}]});await component.setSourcePurpose(7,'business');http.expectNone(base+'/sources/7/assignment');
   });
 
 });

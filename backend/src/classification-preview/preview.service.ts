@@ -1,3 +1,4 @@
+import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
 import { PreviewCatalog } from './preview-catalog';
 import { CategoryOption } from './category-preview.domain';
@@ -156,7 +157,7 @@ export class ClassificationPreviewService {
         automation
           ? `AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
-      } ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
+      } ${automation ? experimentDateSql(user.firebaseId) : ''} ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
       [user.firebaseId, businessNumber],
     );
     const mapped = rows.map((r: any): PreviewRow => {

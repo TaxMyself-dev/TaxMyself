@@ -11,7 +11,11 @@ const body = () => ({
   version: { person: 1, business: 2 },
   answers: {
     ...emptySetup(),
-    paidPremises:'no',businessTravelAbroad:'no',subcontractors:'no',imports:'no',deductedExpenses:'no',
+    paidPremises: 'no',
+    businessTravelAbroad: 'no',
+    subcontractors: 'no',
+    imports: 'no',
+    deductedExpenses: 'no',
     activity: 'יועץ',
     workplace: 'home',
     vehicle: 'no',
@@ -354,7 +358,126 @@ describe('owner-bound understanding preview', () => {
   });
 });
 
-describe('supplemental mandatory understanding inputs',()=>{
- it('does not call the model when a new required question is unanswered',async()=>{const f=fixture(),request=body();request.answers.imports='';await expect(f.service.preview(owner(),request)).rejects.toThrow('יש להשלים');expect(f.analyze).not.toHaveBeenCalled();});
- it('sends explicit yes/no answers with the full question context',async()=>{const f=fixture(),request=body();request.answers.subcontractors='yes';await f.service.preview(owner(),request);const input=f.analyze.mock.calls[0][0];expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('פרילנסרים');expect(input.sources.find(s=>s.id==='subcontractors').text).toContain('כן');expect(input.sources.find(s=>s.id==='imports').text).toContain('לא');});
+describe('supplemental mandatory understanding inputs', () => {
+  it('does not call the model when a new required question is unanswered', async () => {
+    const f = fixture(),
+      request = body();
+    request.answers.imports = '';
+    await expect(f.service.preview(owner(), request)).rejects.toThrow(
+      'יש להשלים',
+    );
+    expect(f.analyze).not.toHaveBeenCalled();
+  });
+  it('sends explicit yes/no answers with the full question context', async () => {
+    const f = fixture(),
+      request = body();
+    request.answers.subcontractors = 'yes';
+    await f.service.preview(owner(), request);
+    const input = f.analyze.mock.calls[0][0];
+    expect(input.sources.find((s) => s.id === 'subcontractors').text).toContain(
+      'פרילנסרים',
+    );
+    expect(input.sources.find((s) => s.id === 'subcontractors').text).toContain(
+      'כן',
+    );
+    expect(input.sources.find((s) => s.id === 'imports').text).toContain('לא');
+  });
+});
+
+describe('accepting questionnaire corrections', () => {
+  it('commits the corrected answer and approved understanding together only after confirmation', async () => {
+    const f = fixture();
+    const request = body();
+    request.answers.workplace = 'office';
+    Object.assign(f.snapshot, {
+      fields: Object.entries({
+        activity: 'יועץ',
+        workplace: 'ממשרד',
+        vehicle: 'אין רכב',
+        materials: 'אין רכישת מוצרים או חומרי גלם',
+        employees: 'אין עובדים נוספים',
+      }).map(([key, value]) => ({ key, value, state: 'known' })),
+      facts: [
+        {
+          id: 'old-workplace',
+          scope_kind: 'business',
+          field_key: 'workplace',
+          status: 'active',
+          statement: 'ממשרד',
+          value_text: 'ממשרד',
+        },
+        ...[
+          'paidPremises',
+          'businessTravelAbroad',
+          'subcontractors',
+          'imports',
+          'deductedExpenses',
+        ].map((key) => ({
+          id: key,
+          scope_kind: 'business',
+          field_key: null,
+          status: 'active',
+          statement: 'שאלת היכרות נוספת: ' + key + ': לא',
+          value_text: JSON.stringify({ choice: 'no', detail: '' }),
+        })),
+      ],
+    });
+    const first = await f.service.preview(owner(), request);
+    f.analyze.mockImplementationOnce(async () => ({
+      output: {
+        status: 'ready',
+        summary: 'אתה מייעץ מהבית.',
+        facts: [
+          {
+            id: 'home',
+            dimension: 'workplace',
+            value: 'עובד מהבית',
+            state: 'supported',
+            origin: 'explicit',
+            evidence: [
+              { sourceId: 'clarification-1', quote: 'אני עובד מהבית' },
+            ],
+          },
+        ],
+        answerCorrections: [
+          {
+            field: 'workplace',
+            value: 'home',
+            detail: '',
+            evidence: [
+              { sourceId: 'clarification-1', quote: 'אני עובד מהבית' },
+            ],
+          },
+        ],
+        issues: [],
+        unknowns: [],
+        question: null,
+      },
+    }));
+    const next = await f.service.preview(owner(), {
+      businessNumber: 'biz',
+      version: body().version,
+      continuation: first.continuation,
+      reply: 'אני עובד מהבית',
+    });
+    expect(f.profiles.prepareChanges).not.toHaveBeenCalled();
+    expect(f.profiles.commit).not.toHaveBeenCalled();
+    await f.service.accept(owner(), {
+      businessNumber: 'biz',
+      continuation: next.continuation,
+    });
+    const proposal = f.profiles.prepareChanges.mock.calls[0][1];
+    expect(proposal.extraction.facts).toHaveLength(2);
+    expect(proposal.extraction.facts[0]).toMatchObject({
+      field: 'workplace',
+      value: 'מהבית',
+      replaces: 'old-workplace',
+      change: 'correction',
+    });
+    expect(proposal.extraction.facts[1].statement).toContain(
+      'פרופיל עסקי מאושר:',
+    );
+    expect(proposal.message).toContain('אני עובד מהבית');
+    expect(f.profiles.commit).toHaveBeenCalledTimes(1);
+  });
 });

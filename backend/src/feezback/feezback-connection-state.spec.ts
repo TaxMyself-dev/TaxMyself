@@ -1,3 +1,4 @@
+import { bankingRevision } from './banking-source-updates';
 import { FeezbackService } from './feezback.service';
 
 describe('Feezback persisted connection state', () => {
@@ -24,6 +25,18 @@ describe('Feezback persisted connection state', () => {
     jest.spyOn(console, 'log').mockImplementation(() => {});
   });
   afterEach(() => jest.restoreAllMocks());
+  it('publishes only after discovery persistence completes',async()=>{
+    let release:()=>void;const saved=new Promise<void>(resolve=>{release=resolve;});
+    (service as any).prePopulateSourceResults.mockImplementation(()=>saved);
+    const before=bankingRevision('owner');const refresh=service.refreshUserSources('owner','UserDataIsAvailable');
+    await Promise.resolve();expect(bankingRevision('owner')).toBe(before);
+    release();await refresh;expect(bankingRevision('owner')).not.toBe(before);
+  });
+  it('does not publish success when discovery fails',async()=>{
+    const before=bankingRevision('owner');api.getUserCards.mockRejectedValue(Error('offline'));
+    await expect(service.refreshUserSources('owner','UserDataIsAvailable')).rejects.toThrow();
+    expect(bankingRevision('owner')).toBe(before);
+  });
   it('never invokes legacy plan changes on repeated verified discovery', async () => {
       api.getUserAccounts.mockResolvedValue({ accounts: [{ iban: 'IL1234567', resourceId: 'bank1', consentId: 'c1' }] });
       await service.refreshUserSources('owner', 'UserDataIsAvailable');

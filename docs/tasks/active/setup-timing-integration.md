@@ -1,0 +1,22 @@
+# Integrate DEV onboarding timing into SETUP
+
+- Authorization: Elazar explicitly requested merging the dev-onboarding-timing worktree into SETUP. No main integration or push authorized.
+- Destination: codex/onboarding-setup, clean before merge at 0addaf41.
+- Source: codex/dev-onboarding-timing at 42f2864f, based on main c88953f5. Full branch merge includes its newer main ancestry; destination-only clarification corrections remain intact.
+- Acceptance: preserve SETUP corrections, integrate DEV date boundary from 2026-11-01, preserve permission/accounting/owner guards, keep the stopped owner's automation disabled, verify combined code and restore SETUP backend.
+- Merge conflict: only docs/features/owner-onboarding-setup.md; retained both clarification corrections and temporary rollout sections. No executable merge conflicts.
+- No dependency lockfile changes. Dependencies remain independent in SETUP. Existing SETUP watch was stopped by verified process path before final checks, preventing competing writes to dist.
+- Diagnostic: node --test backend/scripts/dev-reset-onboarding.test.cjs passed 2/2; node --check backend/scripts/reset-dev-onboarding-timing.cjs passed. These are static checks; no reset SQL executed.
+- Focused backend: npx jest --config .test-tmp/jest-onboarding-sync.cjs --runInBand --runTestsByPath src/shared/dev-onboarding-experiment.spec.ts src/shared/dev-onboarding-experiment-boundaries.spec.ts src/auto-classification/auto-classification.service.spec.ts src/classification-preview/preview.service.spec.ts src/agent-onboarding/setup.controller.spec.ts src/agent-onboarding/understanding-preview.service.spec.ts src/agent-onboarding/understanding-corrections.spec.ts src/agent-onboarding/business-understanding.spec.ts src/feezback/feezback-sync-reliability.spec.ts — 9 suites, 155 tests passed, exit0, 60.164s. Existing isolatedModules test transformer; Nest build supplies full production type validation.
+- Focused UI: npx ng test --watch=false --browsers=ChromeHeadless --ts-config ../.test-tmp/timing-merge-ui.spec.json --karma-config ../.test-tmp/timing-merge.karma.cjs --include src/app/pages/agent-setup/*.spec.ts — 59/59 passed, exit0, Chrome158. Includes actual modal DOM/geometry assertions; default desktop viewport only, no separate mobile visual pass in this merge. Existing reactive-form disabled warnings remain.
+- This is focused integration verification, not a repository-wide test run. Ancillary imported main changes are unchanged from source ancestry; no unrelated full suite repeated. Live provider/model/reset and schema changes are outside this merge.
+- Private configuration: backed up existing SETUP backend/.env with SHA-256 equality verified into .local-ai-dev/private-backups/backend-before-timing-merge-20261210.env, then enabled DEV_ONBOARDING_TIMING=true only. Both files ignored. Verified keepintax-dev, frontend4200/backend3000, callback4200, synchronize disabled and boot seed skipped. No credentials output or committed.
+- Private command/session/completion record and logs: chat workspace deliverables/setup-timing-merge-verification.txt and setup-timing-merge-*.log. Backend tests session88957 exit0; UI session78711 exit0. Final build/runtime results appended below.
+
+## Completion and user-directed verification handoff
+
+- Final backend npm run build: exit0, session80040, completed 2026-12-10 08:22 local. Executable inputs unchanged since passing focused tests.
+- Final frontend npm run build -- --configuration production: FAILED, exit134, session61033, completed 2026-12-10 08:23 local. V8 NewSpace allocation/heap out-of-memory; not a passing build. Concurrent machine memory pressure was observed; no test criteria/budgets changed.
+- A SETUP runtime was started from built dist (PID14928), then stopped after allocation failures. Successful startup was not verified. Other projects' processes were preserved.
+- Elazar explicitly directed no more tests, builds or server launches and will run verification manually. No repeat frontend build or runtime launch was performed after that instruction. The requested merge is finalized with this known verification limitation.
+- Merge includes experiment commit42f2864f and preserves destination clarification changes. No main integration, push, reset SQL, live-provider call or classification restart performed. Source worktree retained; automatic cleanup applies only after approved main integration.

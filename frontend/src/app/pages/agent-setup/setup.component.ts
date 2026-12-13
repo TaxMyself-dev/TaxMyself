@@ -1,3 +1,4 @@
+import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
 import { TransactionsService } from '../transactions/transactions.page.service';
@@ -74,6 +75,7 @@ interface Answers {
 interface SetupState {
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
+  devExperiment?: boolean;
   classificationPreviewEnabled?: boolean;
   businessNumber: string;
   businesses: {
@@ -298,8 +300,9 @@ export class SetupComponent implements OnDestroy {
   private readonly transactions = inject(TransactionsService);
   private resultSignature: string | null = null;
   readonly resetConfirm = signal(false);
-  classificationActive() { return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
+  classificationActive() { if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing(); return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
   readonly results = signal<any>(null);
+  duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
   readonly processing = signal(false);
   private bankCollectionStarted = false;
@@ -494,11 +497,16 @@ export class SetupComponent implements OnDestroy {
     this.processing.set(true);
     this.error.set("");
     try {
+      let shouldCollect = !this.bankCollectionStarted;
+      if (s.devExperiment) {
+        const experiment:any = await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-setup/experiment/start',{businessNumber:s.businessNumber}));
+        shouldCollect = !experiment.run?.pullStatus;
+      }
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       this.classificationRequested.set(true);
       this.startPolling();
-      if (!this.bankCollectionStarted) {
+      if (shouldCollect) {
         this.bankCollectionStarted = true;
         await this.collection.start(owner, !!s.syntheticConnections, true);
       }
@@ -621,6 +629,10 @@ export class SetupComponent implements OnDestroy {
   private prompted = false;
   private subscriptions = new Subscription();
   private observer?: MutationObserver;
+  private readonly connectionUpdates = inject(SetupConnectionUpdates);
+  private connectionSubscription?: Subscription;
+  private connectionRead: number | null = null;
+  private connectionPending = false;
   private poll?: ReturnType<typeof setInterval>;
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
@@ -701,6 +713,7 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
     this.accountDialog.set(false);
+    this.savingSourcePurpose.set(null);
     this.editingAccount.set(null);
     this.visible.set(false);
     this.state.set(null);
@@ -786,6 +799,10 @@ export class SetupComponent implements OnDestroy {
       );
       this.openWhenClear();
       this.awaitingBankReturn = !!marker && (marker.step ?? 1) === 1;
+      if (this.awaitingBankReturn && !this.connectionFeedback())
+        this.connectionFeedback.set(this.status()?.connected
+          ? "החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה."
+          : "חזרת מתהליך החיבור. ממתינים לאימות ולעדכון אמצעי התשלום מהבנק.");
       if (
         this.awaitingBankReturn &&
         this.state()?.businessUnderstood &&
@@ -842,7 +859,8 @@ export class SetupComponent implements OnDestroy {
   private async load(
     business?: string,
     owner = this.owner,
-    generation = this.generation
+    generation = this.generation,
+    connectionsOnly = false
   ) {
     if (!owner) return;
     const serial = ++this.readSerial;
@@ -866,7 +884,18 @@ export class SetupComponent implements OnDestroy {
     this.demoConnections.set(demoState);
     this.status.set(status);
     this.mailStatus.set(mail);
-    if (this.dirty) return;
+    if (this.dirty || connectionsOnly) {
+      // Keep unsaved answers while accepting server-owned connection metadata.
+      this.state.update(current => current?.businessNumber === state.businessNumber
+        ? { ...current, bills: state.bills, sources: state.sources, unassigned: state.unassigned }
+        : current);
+      for (const src of state.sources) {
+        if (!this.assignmentForm.controls[String(src.id)])
+          this.assignmentForm.addControl(String(src.id), new FormControl(
+            src.billId === null ? "" : String(src.billId), {nonNullable:true}));
+      }
+      return;
+    }
     if (
       this.state()?.businessNumber !== state.businessNumber ||
       JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
@@ -956,6 +985,37 @@ export class SetupComponent implements OnDestroy {
       !this.state()!.unassigned.length &&
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
+  }
+  readonly savingSourcePurpose = signal<{id:number;purpose:'business'|'home'} | null>(null);
+  sourcePurpose(source: SetupState["sources"][number]): 'business' | 'home' | null {
+    const pending = this.savingSourcePurpose();
+    if (pending?.id === source.id) return pending.purpose;
+    const purpose = this.state()?.bills.find(bill => bill.id === source.billId)?.usageType;
+    return purpose === 'business' || purpose === 'home' ? purpose : null;
+  }
+  async setSourcePurpose(id:number, purpose:'business'|'home') {
+    const owner=this.owner, generation=this.generation, state=this.state();
+    const source=state?.sources.find(item=>item.id===id);
+    if (!owner || !state || !source?.active || this.busy() || !['business','home'].includes(purpose) || this.sourcePurpose(source)===purpose) return;
+    this.busy.set(true);this.error.set('');this.savingSourcePurpose.set({id,purpose});
+    try {
+      let bill=this.state()?.bills.find(item=>item.businessNumber===state.businessNumber && item.usageType===purpose);
+      if (!bill) {
+        await this.ensureAccounts();
+        if (!this.valid(owner,generation)) return;
+        bill=this.state()?.bills.find(item=>item.businessNumber===state.businessNumber && item.usageType===purpose);
+      }
+      if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
+      await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:state.businessNumber,billId:bill.id}));
+      if (this.valid(owner,generation)) await this.load(state.businessNumber,owner,generation,true);
+    } catch {
+      if (this.valid(owner,generation)) this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
+    } finally {
+      if (this.valid(owner,generation)) {
+        this.savingSourcePurpose.set(null);this.busy.set(false);
+        if (!this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
+      }
+    }
   }
   accountOptions() {
     return (this.state()?.bills || []).map((b) => ({
@@ -1100,6 +1160,8 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
+    this.connectionSubscription?.unsubscribe();
+    this.connectionSubscription = undefined;
     if (!this.classificationActive()) this.stopPolling();
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
@@ -1397,8 +1459,31 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
+  private async refreshConnectionUpdate(owner: string, generation: number) {
+    this.connectionPending = true;
+    if (this.connectionRead === generation) return;
+    this.connectionRead = generation;
+    try {
+      while (this.connectionPending && this.valid(owner, generation) && this.visible()) {
+        this.connectionPending = false;
+        await this.load(this.state()?.businessNumber, owner, generation, true);
+        if (this.valid(owner, generation) && this.awaitingBankReturn && this.status()?.connected && !this.connectionFeedback().startsWith("החיבור לא הושלם"))
+          this.connectionFeedback.set("החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה.");
+      }
+    } catch { /* Existing polling reconciles transient read failures. */ }
+    finally { if (this.connectionRead === generation) this.connectionRead = null; }
+  }
   private startPolling() {
     this.stopPolling();
+    if (this.owner && !this.state()?.syntheticConnections) {
+      const owner = this.owner, generation = this.generation;
+      this.zone.runOutsideAngular(() => {
+        this.connectionSubscription = this.connectionUpdates.watch().subscribe(() => {
+          if (this.valid(owner, generation) && this.visible())
+            void this.zone.run(() => this.refreshConnectionUpdate(owner, generation));
+        });
+      });
+    }
     let reading = false;
     this.zone.runOutsideAngular(() => { this.poll = setInterval(() => { void this.zone.run(async () => {
       if (!this.owner || (!this.visible() && !this.classificationActive())) { this.stopPolling(); return; }
@@ -1414,6 +1499,9 @@ export class SetupComponent implements OnDestroy {
   }
 
   private stopPolling() {
+    this.connectionSubscription?.unsubscribe();
+    this.connectionSubscription = undefined;
+    this.connectionPending = false;
     if (this.poll) clearInterval(this.poll);
     this.poll = undefined;
   }

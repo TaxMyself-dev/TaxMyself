@@ -136,6 +136,11 @@ Live progress follow-up: spinner follows bank collection and pending eligible cl
 
 Required supplemental questions (2026-12-08): paid business premises, business travel abroad, freelancers/subcontractors, imports and expenses deducted directly from receipts. Yes/no/other supported; nonblank detail for other. Store each in existing business facts with stable question-key prefix and validated choice/detail JSON, preserving source history and old-client omissions; no new schema. Full question text plus answer enters understanding. Changes invalidate previous approved profile through the existing fact-change path. API readiness and worker readiness enforce the same five answers, including legacy profiles. Home/workplace and paid premises remain separate facts.
 
+
+
+## Explicit clarification corrections and narrative — 2026-12-09
+Understanding emits evidence-backed questionnaire patches only for explicit clarification replies. The signed ready confirmation applies these patches and approved summary/facts in one canonical proposal/transaction with existing history and version checks; preview/cancel writes nothing. Preset and Other values use existing questionnaire projection; independent paid premises and workplace are not conflated. The existing post-accept reload shows saved answers. Original free narrative and unrelated answers are preserved. Summary prose now tells the business story in second person from supplied evidence, without requiring every negative answer in prose. The complete dry facts and their rendering are unchanged. No schema migration.
+
 ## Temporary onboarding rollout — 2026-12-09
 
 Onboarding now requires the real owner's existing AI entitlement AND an ADMIN
@@ -148,3 +153,37 @@ Setup/profile APIs, onboarding chat access and onboarding-only automation handle
 share OnboardingAiGuard. Ordinary chat/profile-memory tools and general automation
 retain their existing AI policy. No schema or existing automation-state change.
 This supersedes the earlier all-AI-owners onboarding rollout.
+
+
+## Immediate provider discovery updates — 2026-12-10
+
+Successful `refreshUserSources` publishes an owner-scoped revision only after
+discovery/source persistence finishes. The guarded self-owner setup API offers
+an authenticated, cancellable 25-second long-poll. It responds immediately to a
+new revision; idle expiry is not reported as a source change. Initial/reconnected
+requests reconcile current state, including an event arriving before subscription.
+The popup listens while open and merges sources/accounts without discarding
+unsaved profile answers. Closing/destroying/changing owner cancels the request.
+Provider-return feedback distinguishes waiting from verified connection state;
+neither a browser return nor a notification proves a connection by itself.
+
+Delivery is process-local: the webhook must reach the same backend instance as
+the long-poll for immediate notification. Existing four-second state reconciliation
+remains the fallback for replicas, lost events and transport failures. There is
+no database migration, new transaction import, provider polling, or classification
+write in this notification path. Local real-provider tests require an accessible
+ngrok webhook target; without it, no event can be delivered to the local backend.
+
+## Simplified banking setup — 2026-12-13
+
+The banking step now shows a single connected-payment-method list with one shared
+usage header and exclusive business/home checkboxes per source. The management-scope
+question, named-account cards, account creation/edit dialog and assignment dropdowns
+are removed from this popup. Inactive methods remain visible with disabled controls.
+Purpose is resolved from persisted Bill.usageType, never account names. Explicit
+choice reuses an owned account for the selected business/purpose, using the existing
+idempotent defaults endpoint only if absent, then the existing source-ID assignment
+endpoint. Existing mixed accounts and their other linked methods are not modified.
+The pending choice rolls back on save failure; owner changes clear pending state.
+Connection metadata refresh preserves unsaved business answers. No schema/backend
+or classifier behavior changed; ordinary account management remains elsewhere.
