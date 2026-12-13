@@ -1,6 +1,6 @@
 # Mobile toast touch blocking
 
-- Status: `MANAGER_REVIEW`
+- Status: `INTEGRATED`
 - Task manager / implementation: Codex, single task
 - Worktree: TaxMyself-toast-touch-fix
 - Branch: codex/toast-touch-fix
@@ -55,3 +55,12 @@ User requested a wider investigation after reporting two locks immediately after
 - The tracked repeatable config is tsconfig.touch-audit.spec.json. Its normalized JSON was checked equal to the executed temporary .local.json configuration; only formatting/name changed. Future runs should use --ts-config=tsconfig.touch-audit.spec.json with those same include flags. The prior passing evidence is reused for identical source/configuration content.
 - New final `npm run build -- --configuration production`: exit0; log .verification/frontend-build-expanded.log. Size-budget/CommonJS warnings in unchanged files remain; no baseline rebuild was performed. Initial build predates the second CSS fix and is not final-revision evidence.
 - No unrelated backend/release/deployment suite run. No production settings, data, main integration or push changed.
+## Authorized local main integration (2026-12-13)
+
+Elazar explicitly requested merging into main. Main was f7dd6f8a, the exact feature base. `git merge --ff-only codex/toast-touch-fix` advanced local main to 0afaa19c6a776cfc8767ff2097bd454fb74f63de without conflicts. `git diff --exit-code codex/toast-touch-fix HEAD` passed: integration is the exact already-tested tree. Reused the matching 35-case actual-PrimeNG CSS run, 57 Angular checks and final expanded production build; no duplicate suite/build was launched. Documentation-only integration notes do not invalidate those results.
+
+Pre-integration effective-port checks: `node frontend/scripts/start-local.js --print-config` reported frontend4200,backend3000,apiUrl http://localhost:3000/,main defaults. `node backend/scripts/start-watch.js --print-config` reported backend3000 and synchronize:false. Main's existing untracked backend/journey-timings.local was preserved unchanged.
+
+Feature cleanup: verified clean feature status, HEAD0afaa19c, branch codex/toast-touch-fix, ancestor of main, and no node/browser process command line referencing this worktree. Backed up backend/.env, the temporary test config and all .verification evidence to C:/Users/user/.codex/private-worktree-backups/toast-touch-fix-20261213; all13 copied files were SHA256-verified without printing secrets. Regenerable dependencies/build caches were not backed up. Measured pre-removal file payload:2155797773bytes (about2.01GiB),107962files. `git worktree remove C:/Users/user/Keepintax/TaxMyself-toast-touch-fix` completed without force; directory absence verified. Feature branch/commits retained. Approximately2.01GiB of file payload removed; allocated disk-space recovery was not separately measured.
+
+No push or deployment. Elazar must personally test current local main and explicitly authorize a main push before publication.
