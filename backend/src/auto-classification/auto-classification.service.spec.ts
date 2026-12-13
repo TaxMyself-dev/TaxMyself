@@ -581,10 +581,10 @@ describe('standing-consent classifier', () => {
       rules: any[] = [],
       enabled = true,
       purpose = 'business';
-    jest
+    const catalogFor = jest
       .spyOn(f.service as any, 'catalogFor')
       .mockImplementation(async () => catalog);
-    f.catalog.withManager = () => f.catalog;
+    f.catalog.withManager = jest.fn(() => f.catalog);
     f.catalog.getMergedExpenseCatalog.mockImplementation(async () => catalog);
     const caches = [1, 2, 3, 4].map((id) => ({
       ...f.cache,
@@ -704,6 +704,7 @@ describe('standing-consent classifier', () => {
       effects,
       entry,
       profile,
+      catalogFor,
       writesPeak: () => peakWrites,
       hold: (fn) => {
         beforeWrite = fn;
@@ -722,6 +723,21 @@ describe('standing-consent classifier', () => {
       },
     };
   }
+  it('validates a selected category from the catalog already read for write freshness', async () => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const entry = f.entry(1);
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.catalogFor).toHaveBeenCalledTimes(2);
+    expect(f.catalog.withManager).not.toHaveBeenCalled();
+  });
   it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
     const f = progressive();
     let release!: () => void;

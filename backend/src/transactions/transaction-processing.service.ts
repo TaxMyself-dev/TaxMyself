@@ -686,7 +686,9 @@ export class TransactionProcessingService {
       );
     }
 
-    if (dto.subCategoryId != null) {
+    // The automatic one-time path rejects confirmed rows below. Its effective
+    // classification lookup validates the ID and names before any write.
+    if (dto.subCategoryId != null && !(classificationOnly && origin === 'SYSTEM')) {
       await this.expensesService.resolveTransactionSubCategory(userId, dto.businessNumber ?? cacheRow.businessNumber, dto.category, dto.subCategory, dto.subCategoryId);
     }
 

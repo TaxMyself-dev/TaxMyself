@@ -112,3 +112,21 @@ stale inputs cannot rely on this group check to skip its per-row checks.
 Public result reads and the one-second polling during active classification keep
 their existing behavior. A committed eligible result can be observed while
 the worker drains other outcomes. No fresh live latency or throughput measured.
+
+## Reuse the fresh catalog in automatic one-time writes
+
+The 95-row DEV replay saved 88 classifications and traced 50 SQL calls per
+successful persistence. Reuse the freshly loaded merged catalog that passes
+the write fingerprint check when validating the selected ID, purpose and
+approval status. Freshness is still checked for every row. The automatic
+SYSTEM one-time path validates the ID and names in the existing effective
+resolver before writing, instead of separately repeating the ID check first.
+Effective name precedence and the ordinary manual path stay the same. This
+does not reuse data across rows or change consent, banking, source, profile,
+rules, lock, reporting-period or item guards and atomic persistence.
+
+In the pre-change trace, the removed second catalog context/load and extra
+category ID check took 14.48 seconds cumulatively across 88 saves. That is
+the observed workload that the implementation removes, not an elapsed-time
+speedup claim. No fresh metered run or resets in this task. See the focused
+verification record in the chat workspace write-catalog-dedup-verification.md.

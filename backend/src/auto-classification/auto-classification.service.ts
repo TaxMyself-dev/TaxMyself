@@ -1082,10 +1082,8 @@ export class AutoClassificationService {
           );
           if (!source || source.usageType !== row.accountPurpose)
             throw new ConflictException('SOURCE_CHANGED');
-          if (
-            fingerprint(await this.catalogFor(owner, business)) !==
-            catalogSnapshot
-          )
+          const currentCatalog = await this.catalogFor(owner, business);
+          if (fingerprint(currentCatalog) !== catalogSnapshot)
             throw new ConflictException('CATALOG_CHANGED');
           const nowRules = await this.rules(owner, current, manager);
           if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
@@ -1096,6 +1094,7 @@ export class AutoClassificationService {
           );
           if (!item || !['pending', 'retry'].includes(item.state))
             throw new ConflictException('ITEM_CHANGED');
+          return currentCatalog;
         };
         const saveOutcome = (
           state: string,
@@ -1155,17 +1154,10 @@ export class AutoClassificationService {
               owner,
               row.externalId,
               async (current, slim, manager) => {
-                await assertWrite(current, slim, manager);
-                // Re-resolve the same scoped ID inside the write boundary; accounting law is authoritative.
-                const context = await this.catalogContext.forUser(
-                    owner,
-                    business,
-                  ),
-                  target = (
-                    await this.catalog
-                      .withManager(manager)
-                      .getMergedExpenseCatalog(context)
-                  ).find((s) => s.id === choice.subCategoryId);
+                const currentCatalog = await assertWrite(current, slim, manager);
+                const target = currentCatalog.find(
+                  (subcategory) => subcategory.id === choice.subCategoryId,
+                );
                 if (
                   !target ||
                   target.isPrivate !== (proposal.purpose === 'private') ||
