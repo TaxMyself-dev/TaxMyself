@@ -1071,7 +1071,7 @@ export class IncomesPage implements OnInit {
 
   private navigateToDocCreate(payload: any) {
     this.router.navigate(['/doc-create'], {
-      state: { oppositeDocPayload: payload },
+      info: { oppositeDocPayload: payload },
     });
   }
 

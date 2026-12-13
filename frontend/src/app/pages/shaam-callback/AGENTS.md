@@ -17,6 +17,10 @@ Safe OAuth result page. The backend has already exchanged and stored the token; 
   guards load and await authoritative billing/module access after the full-page
   OAuth round trip. Do not add a synchronous feature-access pre-check that can
   silently discard the first click while billing state is still loading.
+  Its explicit "המשך להפקת המסמך" click carries transient navigation
+  `info.resumeShaamDraft`, authorizing restoration of the exact editor saved
+  before OAuth. Ordinary entry, refresh and persisted browser history do not
+  carry this intent and cannot trigger recovery.
 - Error/missing result: safe error state; no provider response body is exposed.
 - Retry returns home, where a business-scoped authenticated flow can be started.
 

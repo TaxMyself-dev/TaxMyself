@@ -51,6 +51,11 @@ interface OppositeDocPayload {
   shouldCloseParentDoc?: boolean; // Flag to indicate if parent document should be closed after creation
 }
 
+interface DocumentEntryIntent {
+  oppositeDocPayload?: OppositeDocPayload;
+  resumeShaamDraft?: boolean;
+}
+
 export function requiresAllocationNumberFor(
   docType: DocumentType,
   sumBeforeVat: number,
@@ -114,7 +119,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   private workspaceReady = false;
   private workspaceEmpty = false;
   private workspaceIdentity = '';
-  private oauthRestoreTimer: ReturnType<typeof setTimeout> | undefined;
+  private entryIntent: DocumentEntryIntent;
   savedDraftId: number | undefined;
   savedDraftVersion: number | undefined;
   savingDraft = signal(false);
@@ -439,7 +444,9 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
   constructor(private authService: AuthService, private fileService: FilesService, private genericService: GenericService, private router: Router, public docCreateService: DocCreateService, private formBuilder: FormBuilder, private docCreateBuilderService: DocCreateBuilderService, private dialogService: DialogService) {
-
+    // Navigation info belongs to this click only; unlike history state it is
+    // never replayed by a refresh or Back/Forward navigation.
+    this.entryIntent = { ...(this.router.getCurrentNavigation()?.extras.info as DocumentEntryIntent ?? {}) };
 
     this.transferDetailsForm.statusChanges.subscribe(() => this.transferDetailsValid.set(this.transferDetailsForm.valid));
 
@@ -510,12 +517,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.userDetailsForm.get(FieldsCreateDocValue.RECIPIENT_EMAIL)?.valueChanges.subscribe((email: string) => {
       this.canSendEmail.set(!!email && email.trim() !== '' && this.isValidEmail(email));
     });
-    // Check if returning from SHAAM OAuth and restore draft
-    const localState = !prefilled ? this.workspaceStore.read(this.workspaceKey) : null;
-    if (localState) {
-      this.resetDocFormsAndDrafts();
-      this.restoreWorkspace(localState);
-    }
+    // Previous workspace snapshots are not permission to load document content.
+    // Only an explicit draft/source selection or SHAAM continuation may do so.
     this.workspaceReady = true;
     const requestedQuery = this.router.parseUrl?.(this.router.url)?.queryParams ?? {};
     const requestedId = Number(requestedQuery['draftId']);
@@ -523,11 +526,11 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     if (Number.isSafeInteger(requestedId) && requestedId > 0 && requestedBusiness
       && allBusinesses.some(b => b.businessNumber === requestedBusiness)) {
       this.draftBusinessNumber = requestedBusiness;
-      this.openDocumentDraft({id: requestedId});
+      this.openDocumentDraft({id: requestedId}, true);
+    } else if (!prefilled && this.entryIntent.resumeShaamDraft === true) {
+      this.entryIntent.resumeShaamDraft = false;
+      this.restoreDraftFromDatabase();
     }
-    this.oauthRestoreTimer = setTimeout(() => {
-      if (sessionStorage.getItem('draft_businessNumber') && !localState && !prefilled) this.restoreDraftFromDatabase();
-    }, 500); // Wait a bit for forms to be initialized
   }
 
 
@@ -537,7 +540,6 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.savedDraftPresenceRequest?.unsubscribe();
     this.persistWorkspace();
     this.workspaceReady = false;
-    if (this.oauthRestoreTimer) clearTimeout(this.oauthRestoreTimer);
     this.pdfPreloadSubscription?.unsubscribe();
     this.docIndexesRequest?.unsubscribe();
     this.initialIndexSaveRequest?.unsubscribe();
@@ -550,6 +552,10 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   private currentWorkspaceIdentity(): string {
     return this.workspaceStore.key(this.authService.getCurrentAuthUser()?.uid ?? '',
       this.authService.getUserDataFromLocalStorage()?.firebaseId ?? '');
+  }
+
+  private get shaamReturnWorkspaceKey(): string {
+    return this.workspaceKey ? `${this.workspaceKey}:shaam-return` : '';
   }
 
   ngDoCheck(): void {
@@ -807,7 +813,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         error: () => this.draftError = 'לא הצלחנו לטעון את הטיוטות. נסה שוב.'});
   }
 
-  openDocumentDraft(row: any): void {
+  openDocumentDraft(row: any, requireConfirmation = false): void {
     if (this.documentRequestBusy()) return;
     const open = () => {
       const identity = this.workspaceIdentity;
@@ -844,10 +850,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           if (this.restoreWorkspace(state)) {this.draftsVisible = false; this.persistWorkspace();}
         }, error: () => this.draftError = 'לא הצלחנו לפתוח את הטיוטה. התוכן במסך נשמר.'});
     };
-    if (this.generalDetailsForm.get('docType')?.value || this.lineItemsDraft().length) {
+    const replacesWork = !!this.generalDetailsForm.get('docType')?.value || this.lineItemsDraft().length > 0;
+    if (requireConfirmation || replacesWork) {
       this.confirmationService.confirm({header: 'פתיחת טיוטה',
-        message: 'פתיחת הטיוטה תחליף את העבודה במסך. לשמירת העבודה הנוכחית יש לבטל וללחוץ על שמור כטיוטה.',
-        acceptLabel: 'החלף', rejectLabel: 'ביטול', accept: open});
+        message: replacesWork
+          ? 'פתיחת הטיוטה תחליף את העבודה במסך. לשמירת העבודה הנוכחית יש לבטל וללחוץ על שמור כטיוטה.'
+          : 'לפתוח את הטיוטה שאליה מפנה הקישור?',
+        acceptLabel: replacesWork ? 'החלף' : 'פתח טיוטה', rejectLabel: 'ביטול', accept: open});
     } else open();
   }
 
@@ -2174,8 +2183,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
    */
   private prefillFromOppositeDoc(allBusinesses: Business[]): boolean {
 
-    const nav = this.router.getCurrentNavigation();
-    const payload = (nav?.extras.state as any)?.oppositeDocPayload ?? (history.state as any)?.oppositeDocPayload as OppositeDocPayload | undefined;
+    const payload = this.entryIntent.oppositeDocPayload;
+    delete this.entryIntent.oppositeDocPayload;
 
     if (!payload) {
       return false;
@@ -3110,23 +3119,28 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           console.log('Payments Count:', this.paymentsDraft().length);
 
           const draftPayload = this.buildDocPayload();
+          const returnWorkspace = this.captureWorkspace();
+          const identity = this.workspaceIdentity;
           console.log('Draft payload built, sending to backend...');
           console.log('Payload issuerBusinessNumber:', (draftPayload as any).docData?.issuerBusinessNumber);
           console.log('Current selectedBusinessNumber:', this.selectedBusinessNumber);
 
-          // Save businessNumber to sessionStorage before redirecting
+          // Keep the return context tied to the document saved by this request.
           const businessNumberToSave = (draftPayload as any).docData?.issuerBusinessNumber || this.selectedBusinessNumber;
           const docTypeToSave = this.fileSelected();
-          sessionStorage.setItem('draft_businessNumber', businessNumberToSave);
-          sessionStorage.setItem('draft_docType', docTypeToSave);
-          console.log('Saved to sessionStorage - businessNumber:', businessNumberToSave, 'docType:', docTypeToSave);
 
           this.docCreateService.saveDraft(draftPayload).subscribe({
             next: (response) => {
+              if (!this.workspaceReady || identity !== this.currentWorkspaceIdentity()) return;
               console.log('✅ FRONTEND: Draft saved successfully!', response);
+              // Freeze the exact editor that is leaving for OAuth. Normal
+              // autosaves/other document entries must not replace this snapshot.
+              this.workspaceStore.write(this.shaamReturnWorkspaceKey, returnWorkspace);
+              sessionStorage.setItem('draft_businessNumber', businessNumberToSave);
+              sessionStorage.setItem('draft_docType', docTypeToSave);
               // Redirect to SHAAM OAuth flow
               this.shaamService.initiateOAuthFlow(
-                this.selectedBusinessNumber,
+                businessNumberToSave,
                 (error) => this.showShaamConnectionError(error),
               );
             },
@@ -3156,68 +3170,35 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     const savedBusinessIsAvailable = !!savedBusinessNumber
       && availableBusinesses.some(business => business.businessNumber === savedBusinessNumber);
 
-    // These keys survive navigation in the same browser tab. An admin can
-    // therefore enter a different demo/client while values from a previous
-    // allocation flow are still present. Never let stale client context choose
-    // which business is queried for a draft.
-    if (savedBusinessNumber && !savedBusinessIsAvailable) {
-      console.warn('Ignoring stale draft context for unavailable business:', savedBusinessNumber);
+    // Continuation authorizes this exact business/type, not a search for any
+    // older draft. Stale or missing context must leave the new editor blank.
+    if (!savedBusinessIsAvailable || !savedDocType || !Object.values(DocumentType).includes(savedDocType)) {
       sessionStorage.removeItem('draft_businessNumber');
       sessionStorage.removeItem('draft_docType');
-    }
-
-    const validSavedBusinessNumber = savedBusinessIsAvailable ? savedBusinessNumber : null;
-    const validSavedDocType = savedBusinessIsAvailable ? savedDocType : null;
-
-    console.log('Business Number from sessionStorage:', savedBusinessNumber);
-    console.log('Business Number from component:', this.selectedBusinessNumber);
-    console.log('DocType from sessionStorage:', savedDocType);
-    console.log('DocType from component:', this.fileSelected());
-    console.log('All businesses:', this.gs.businesses());
-
-    // Use saved businessNumber if available, otherwise use current selectedBusinessNumber
-    const businessNumberToUse = validSavedBusinessNumber || this.selectedBusinessNumber;
-
-    if (!businessNumberToUse) {
-      console.log('❌ No business number available, skipping draft restore');
-      console.log('Available businesses:', this.gs.businesses().map(b => b.businessNumber));
       return;
     }
 
-    // If we have a saved businessNumber but it's different from selectedBusinessNumber, update it
-    if (validSavedBusinessNumber && validSavedBusinessNumber !== this.selectedBusinessNumber) {
-      console.log('⚠️ BusinessNumber mismatch! Updating selectedBusinessNumber from', this.selectedBusinessNumber, 'to', validSavedBusinessNumber);
-      const businessToSelect = availableBusinesses.find(b => b.businessNumber === validSavedBusinessNumber);
+    const returnWorkspace = this.workspaceStore.read(this.shaamReturnWorkspaceKey);
+    if (returnWorkspace?.businessNumber === savedBusinessNumber && returnWorkspace.docType === savedDocType
+      && this.restoreWorkspace(returnWorkspace)) {
+      this.workspaceStore.clear(this.shaamReturnWorkspaceKey);
+      sessionStorage.removeItem('draft_businessNumber');
+      sessionStorage.removeItem('draft_docType');
+      return;
+    }
+
+    const businessNumberToUse = savedBusinessNumber;
+    if (businessNumberToUse !== this.selectedBusinessNumber) {
+      const businessToSelect = availableBusinesses.find(b => b.businessNumber === businessNumberToUse);
       if (businessToSelect) {
         this.setSelectedBusiness(businessToSelect);
         this.generalDetailsForm.patchValue({
-          businessNumber: validSavedBusinessNumber
+          businessNumber: businessNumberToUse
         });
       }
     }
 
-    const allDraftDocumentTypes = [
-      DocumentType.TAX_INVOICE,
-      DocumentType.TAX_INVOICE_RECEIPT,
-      DocumentType.RECEIPT,
-      DocumentType.TRANSACTION_INVOICE,
-      DocumentType.CREDIT_INVOICE,
-      DocumentType.PRICE_QUOTE,
-      DocumentType.WORK_ORDER,
-    ];
-    const preferredDocType = validSavedDocType || this.fileSelected();
-    const docTypesToTry = preferredDocType
-      ? [preferredDocType, ...allDraftDocumentTypes.filter(type => type !== preferredDocType)]
-      : allDraftDocumentTypes;
-
-    console.log('Document types to try:', docTypesToTry);
-
-    // Try loading draft for each document type until we find one
-    let attempts = 0;
-    const tryLoadDraft = (docType: DocumentType) => {
-      console.log(`Attempting to load draft for document type: ${docType} (attempt ${attempts + 1}/${docTypesToTry.length})`);
-      console.log(`Using businessNumber: ${businessNumberToUse}`);
-      this.docCreateService.loadDraft(businessNumberToUse, docType).subscribe({
+    this.docCreateService.loadDraft(businessNumberToUse, savedDocType).subscribe({
         next: (response) => {
           console.log('Backend response:', response);
           if (response.exists && response.draft) {
@@ -3379,6 +3360,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
             }
 
             // Clear sessionStorage after successful restore
+            this.workspaceStore.clear(this.shaamReturnWorkspaceKey);
             sessionStorage.removeItem('draft_businessNumber');
             sessionStorage.removeItem('draft_docType');
 
@@ -3392,35 +3374,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
               key: 'br'
             });
           } else {
-            console.log(`❌ No draft found for document type: ${docType}`);
-            // Try next document type if this one didn't have a draft
-            attempts++;
-            if (attempts < docTypesToTry.length) {
-              tryLoadDraft(docTypesToTry[attempts]);
-            } else {
-              console.log('❌ FRONTEND: No draft found for any document type');
-            }
+            this.messageService.add({key: 'br', severity: 'info', summary: 'הטיוטה להמשך ההפקה לא נמצאה'});
           }
         },
-        error: (error) => {
-          console.error(`❌ FRONTEND: Error loading draft for ${docType}:`, error);
-          // Try next document type on error
-          attempts++;
-          if (attempts < docTypesToTry.length) {
-            tryLoadDraft(docTypesToTry[attempts]);
-          } else {
-            console.log('❌ FRONTEND: Failed to load draft for all document types');
-          }
+        error: () => {
+          this.messageService.add({key: 'br', severity: 'error', summary: 'לא ניתן לטעון את הטיוטה להמשך ההפקה'});
         }
-      });
-    };
-
-    // Start trying to load draft
-    if (docTypesToTry.length > 0) {
-      tryLoadDraft(docTypesToTry[0]);
-    } else {
-      console.log('❌ FRONTEND: No document types to try');
-    }
+    });
   }
 
 }

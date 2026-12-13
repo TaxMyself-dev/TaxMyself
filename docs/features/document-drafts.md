@@ -45,6 +45,20 @@ The legacy save/load/delete-draft routes remain isolated for SHAAM OAuth recover
 They target legacy Documents rows and cannot delete new document_draft rows.
 Existing saved OAuth drafts are not migrated or discarded by the schema script.
 
+## Explicit editor entry
+
+Normal document entry and refresh do not restore prior browser work. Selecting a
+saved draft loads it explicitly; a draft URL requires confirmation even on an empty
+editor. Source-document actions use transient Router navigation info, so their
+source/parent context cannot replay from browser history.
+
+The SHAAM continue-document action restores the exact editor captured before
+OAuth, using a separate actor/owner-scoped return snapshot. This includes partial
+inputs, transfer details and the saved draft version. Successful continuation
+consumes that snapshot. For older sessions without it, recovery queries only the
+saved business/type and never searches for another draft. Ordinary entry and
+refresh never initiate either recovery path.
+
 ## Agent adapter
 
 `DocumentDraftsService` is exported from DocumentsModule as the shared domain API.

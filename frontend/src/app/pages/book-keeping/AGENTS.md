@@ -56,6 +56,8 @@ programmatic hide that occurs during the transition.
   (issuer, receipt type and number), including raw amounts and payments,
   before opening the negative receipt. A failed read keeps the user on the
   list with an error; formatted table totals are not used for this prefill.
+  Opposite-document selections travel in transient Router `info`, not persisted
+  navigation state, so refresh/Back cannot replay the cancellation or its parent link.
 - Expenses: list/filter expenses, split between regular and annual-report-only.
 - Clients/Suppliers: simple CRUD lists backing invoice/expense creation elsewhere.
 - Archive: filter/preview Drive documents, pending classified transactions and transaction-only expenses; approve authorized pending transactions, or soft-delete/restore Drive documents without deleting their retained file.

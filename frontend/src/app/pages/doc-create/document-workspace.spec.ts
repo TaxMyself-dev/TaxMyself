@@ -1,5 +1,5 @@
 import { draftLineReady, draftPaymentReady } from './document-draft-readiness';
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { FormBuilder } from '@angular/forms';
 import { GenericService } from '../../services/generic.service';
 import { DocumentsService } from '../../services/documents.service';
@@ -225,15 +225,19 @@ describe('explicit document drafts and workspace coordination', () => {
 describe('complete partial document route round trip', () => {
   let pages: any[];
   let auth: any, api: any, store: DocumentWorkspaceStore;
+  let previousHistoryState: any;
   const businesses = [
     {businessNumber: 'b1', businessName: 'First', businessType: BusinessType.EXEMPT},
     {businessNumber: 'b2', businessName: 'Second', businessType: BusinessType.LICENSED},
   ];
   beforeEach(() => {
     pages = [];
+    previousHistoryState = history.state;
     auth = {getCurrentAuthUser: () => ({uid: 'actor-roundtrip'}),
       getUserDataFromLocalStorage: () => ({firebaseId: 'owner-roundtrip'})};
-    api = {preloadPdf: () => of({accepted: true}), getClients: () => of([]), listDocumentDrafts: () => of([]), getDocIndexes: () => of({docIndex: 101, generalIndex: 201, isInitial: false})};
+    api = {preloadPdf: () => of({accepted: true}), getClients: () => of([]), listDocumentDrafts: () => of([]), getDocIndexes: () => of({docIndex: 101, generalIndex: 201, isInitial: false}),
+      loadDraft: jasmine.createSpy('load legacy draft').and.returnValue(of({exists: false})),
+      getDocumentDraft: jasmine.createSpy('load selected draft')};
     store = new DocumentWorkspaceStore();
     TestBed.configureTestingModule({providers: [
       {provide: GenericService, useValue: {businesses: () => businesses, businessSelectItems: () => [],
@@ -246,13 +250,17 @@ describe('complete partial document route round trip', () => {
   });
   afterEach(() => {
     pages.forEach(page => page.ngOnDestroy());
+    history.replaceState(previousHistoryState, '');
+    sessionStorage.removeItem('draft_businessNumber');
+    sessionStorage.removeItem('draft_docType');
     Object.keys(sessionStorage).filter(k => k.startsWith(DocumentWorkspaceStore.prefix))
       .forEach(k => sessionStorage.removeItem(k));
   });
-  function create(): any {
+  function create(navigation: any = null, queryParams: Record<string, string> = {}): any {
     const gs = TestBed.inject(GenericService);
     const page = TestBed.runInInjectionContext(() => new DocCreatePage(auth, {} as any, gs,
-      {getCurrentNavigation: () => null} as any, api, new FormBuilder(), new DocCreateBuilderService(), {} as any));
+      {getCurrentNavigation: () => navigation, url: '/doc-create', parseUrl: () => ({queryParams})} as any,
+      api, new FormBuilder(), new DocCreateBuilderService(), {} as any));
     pages.push(page);
     page.ngOnInit();
     return page;
@@ -304,7 +312,7 @@ describe('complete partial document route round trip', () => {
     expect(page.docIndexes.canEditInitialIndex).toBeFalse();
     expect(page.showInitialIndexDialog).toBeFalse();
   });
-  it('restores business, type, expanded fields, unfinished item and payment inputs', () => {
+  it('starts blank on re-entry despite an automatically saved workspace and source link', () => {
     const first = create();
     first.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
     first.onBusinessSelection('b2');
@@ -314,17 +322,151 @@ describe('complete partial document route round trip', () => {
     first.lineDetailsForm.patchValue({description: 'half typed item', sum: 25});
     first.paymentInputForm.patchValue({paymentSum: 17});
     first.transferDetailsForm.patchValue({bank: '001'});
+    first.parentDocType = DocumentType.RECEIPT;
+    first.parentDocNumber = '10000';
+    first.docSubtitle = 'Previous correction';
     first.ngDoCheck();
     first.ngOnDestroy();
     const restored = create();
-    expect(restored.selectedBusinessNumber).toBe('b2');
-    expect(restored.generalDetailsForm.get('docType').value).toBe(DocumentType.TAX_INVOICE);
-    expect(restored.userDetailsForm.get('recipientName').value).toBe('customer draft');
-    expect(restored.isUserExpanded()).toBeTrue();
-    expect(restored.lineDetailsForm.get('description').value).toBe('half typed item');
-    expect(restored.transferDetailsForm.get('bank').value).toBe('001');
+    expect(restored.selectedBusinessNumber).toBe('b1');
+    expect(restored.generalDetailsForm.get('docType').value).toBeFalsy();
+    expect(restored.userDetailsForm.get('recipientName').value).toBeFalsy();
+    expect(restored.isUserExpanded()).toBeFalse();
+    expect(restored.lineDetailsForm.get('description').value).toBeFalsy();
+    expect(restored.paymentInputForm.get('paymentSum').value).toBeFalsy();
+    expect(restored.transferDetailsForm.get('bank').value).toBeFalsy();
     expect(restored.lineItemsDraft()).toEqual([]);
-    expect(restored.isFileSelected()).toBeTrue();
+    expect(restored.paymentsDraft()).toEqual([]);
+    expect(restored.isFileSelected()).toBeFalse();
+    expect(restored.parentDocType).toBeNull();
+    expect(restored.parentDocNumber).toBeNull();
+    expect(restored.docSubtitle).toBeNull();
+  });
+  for (const trigger of ['refresh', 'popstate']) {
+    it(`ignores old cancellation history on ${trigger}`, () => {
+      const state = {oppositeDocPayload: {docType: DocumentType.RECEIPT, businessNumber: 'b1',
+        isNegativeReceipt: true, sourceDoc: {docType: DocumentType.RECEIPT, docNumber: '10000', sum: 1000}}};
+      history.replaceState(state, '');
+      const page = create(trigger === 'refresh' ? null : {trigger, extras: {state}});
+      expect(page.generalDetailsForm.get('docType').value).toBeFalsy();
+      expect(page.parentDocNumber).toBeNull();
+      expect(page.lineItemsDraft()).toEqual([]);
+      expect(page.paymentsDraft()).toEqual([]);
+    });
+  }
+  it('does not load OAuth drafts from session markers on ordinary entry or after a delay', fakeAsync(() => {
+    sessionStorage.setItem('draft_businessNumber', 'b1');
+    sessionStorage.setItem('draft_docType', DocumentType.RECEIPT);
+    const page = create();
+    tick(1000);
+    expect(api.loadDraft).not.toHaveBeenCalled();
+    expect(api.getDocumentDraft).not.toHaveBeenCalled();
+    expect(page.lineItemsDraft()).toEqual([]);
+  }));
+  it('loads only the exact OAuth draft after explicit continuation and never falls back', () => {
+    sessionStorage.setItem('draft_businessNumber', 'b2');
+    sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE);
+    create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).toHaveBeenCalledOnceWith('b2', DocumentType.TAX_INVOICE);
+    create();
+    expect(api.loadDraft).toHaveBeenCalledTimes(1);
+  });
+  it('does not replay an OAuth continuation from persisted navigation state', () => {
+    sessionStorage.setItem('draft_businessNumber', 'b2');
+    sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE);
+    history.replaceState({resumeShaamDraft: true}, '');
+    create({trigger: 'popstate', extras: {state: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).not.toHaveBeenCalled();
+  });
+  it('freezes the document leaving for SHAAM and restores it only through explicit continuation', fakeAsync(() => {
+    const original = create();
+    original.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});
+    original.onBusinessSelection('b2');
+    original.onSelectedDoc(DocumentType.TAX_INVOICE);
+    original.expandUserDetails();
+    original.userDetailsForm.patchValue({recipientName: 'Original customer', recipientAddress: 'Original address'});
+    original.lineDetailsForm.patchValue({description: 'Uncommitted item', sum: 25});
+    original.transferDetailsForm.patchValue({bank: 'Original bank', branch: '001', accountNumber: '0099', beneficiary: 'Original beneficiary'});
+    original.lineItemsDraft.set([{description: 'Service', sum: 100, unitQuantity: 1, discount: 0,
+      vatOpts: 'WITHOUT', sumBefVatPerUnit: 100, sumAftDisBefVatPerLine: 100, vatPerLine: 0}]);
+    original.parentDocType = DocumentType.TRANSACTION_INVOICE;
+    original.parentDocNumber = '5001';
+    original.savedDraftId = 7; original.savedDraftVersion = 2;
+    spyOn(original, 'buildDocPayload').and.returnValue({docData: {issuerBusinessNumber: 'b2'}});
+    api.saveDraft = jasmine.createSpy().and.returnValue(of({success: true}));
+    const shaam: any = TestBed.inject(ShaamService);
+    shaam.initiateOAuthFlow = jasmine.createSpy();
+    original.showShaamConnectionRequiredDialog();
+    tick(150);
+    const confirmation = TestBed.inject(ConfirmationService).confirm as jasmine.Spy;
+    confirmation.calls.mostRecent().args[0].accept();
+    expect(shaam.initiateOAuthFlow).toHaveBeenCalledWith('b2', jasmine.any(Function));
+    const another = create();
+    expect(another.parentDocNumber).toBeNull();
+    expect(another.userDetailsForm.get('recipientName').value).toBeFalsy();
+    another.userDetailsForm.patchValue({recipientName: 'Other work'});
+    another.ngDoCheck();
+    const returned = create({extras: {info: {resumeShaamDraft: true}}});
+    expect(returned.selectedBusinessNumber).toBe('b2');
+    expect(returned.userDetailsForm.get('recipientName').value).toBe('Original customer');
+    expect(returned.userDetailsForm.get('recipientAddress').value).toBe('Original address');
+    expect(returned.lineDetailsForm.get('description').value).toBe('Uncommitted item');
+    expect(returned.lineItemsDraft()[0].description).toBe('Service');
+    expect(returned.transferDetailsForm.get('accountNumber').value).toBe('0099');
+    expect(returned.parentDocNumber).toBe('5001');
+    expect(returned.savedDraftId).toBe(7); expect(returned.savedDraftVersion).toBe(2);
+    expect(api.loadDraft).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('draft_businessNumber')).toBeNull();
+    expect(store.read(returned.shaamReturnWorkspaceKey)).toBeNull();
+  }));
+  it('restores the selected OAuth document only after the continue action', () => {
+    sessionStorage.setItem('draft_businessNumber', 'b2');
+    sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE);
+    api.loadDraft.and.returnValue(of({exists: true, draft: {docData: {
+      docType: DocumentType.TAX_INVOICE, recipientName: 'Explicit continuation', docDate: '2026-12-13',
+    }, linesData: [], paymentData: []}}));
+    const page = create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).toHaveBeenCalledOnceWith('b2', DocumentType.TAX_INVOICE);
+    expect(page.userDetailsForm.get('recipientName').value).toBe('Explicit continuation');
+    expect(sessionStorage.getItem('draft_businessNumber')).toBeNull();
+  });
+  it('does not search other drafts if the explicitly requested OAuth draft fails to load', () => {
+    sessionStorage.setItem('draft_businessNumber', 'b2');
+    sessionStorage.setItem('draft_docType', DocumentType.TAX_INVOICE);
+    api.loadDraft.and.returnValue(throwError(() => ({status: 500})));
+    const page = create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).toHaveBeenCalledOnceWith('b2', DocumentType.TAX_INVOICE);
+    expect(page.parentDocNumber).toBeNull();
+    expect(page.lineItemsDraft()).toEqual([]);
+  });
+  it('does not guess another business or type for stale OAuth continuation context', () => {
+    sessionStorage.setItem('draft_businessNumber', 'unavailable');
+    sessionStorage.setItem('draft_docType', DocumentType.RECEIPT);
+    create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).not.toHaveBeenCalled();
+    sessionStorage.setItem('draft_businessNumber', 'b1');
+    sessionStorage.setItem('draft_docType', 'invalid');
+    create({extras: {info: {resumeShaamDraft: true}}});
+    expect(api.loadDraft).not.toHaveBeenCalled();
+  });
+  it('requires explicit approval before loading a draft URL, even on a blank page', () => {
+    api.getDocumentDraft.and.returnValue(of({id: 7, version: 1, businessNumber: 'b1', docType: DocumentType.RECEIPT,
+      payload: {docData: {docType: DocumentType.RECEIPT, recipientName: 'Chosen customer',
+        parentDocType: DocumentType.RECEIPT, parentDocNumber: '10000'}, linesData: [], paymentData: []}}));
+    const page = create(null, {draftId: '7', businessNumber: 'b1'});
+    const confirmation = TestBed.inject(ConfirmationService).confirm as jasmine.Spy;
+    expect(confirmation).toHaveBeenCalledTimes(1);
+    expect(api.getDocumentDraft).not.toHaveBeenCalled();
+    expect(page.parentDocNumber).toBeNull();
+    expect(page.userDetailsForm.get('recipientName').value).toBeFalsy();
+    confirmation.calls.mostRecent().args[0].accept();
+    expect(api.getDocumentDraft).toHaveBeenCalledOnceWith(7, 'b1');
+    expect(page.parentDocNumber).toBe('10000');
+    expect(page.userDetailsForm.get('recipientName').value).toBe('Chosen customer');
+    const refreshed = create(null, {draftId: '7', businessNumber: 'b1'});
+    expect(confirmation).toHaveBeenCalledTimes(2);
+    expect(api.getDocumentDraft).toHaveBeenCalledTimes(1);
+    expect(refreshed.parentDocNumber).toBeNull();
   });
   it('draft snapshots override business transfer defaults, including an explicitly empty snapshot', () => {
     const defaults = {bank: 'בנק לאומי', branch: '001', accountNumber: '000123', beneficiary: 'business'};

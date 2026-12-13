@@ -20,7 +20,7 @@ createClient/saveDocumentDraft operation keys are derived server-side from conve
 
 ## Editor handoff
 
-Only an output-available saveDocumentDraft result with status=saved and issued=false renders a handoff button. It opens /doc-create?draftId=...&businessNumber=... . The editor uses its existing authenticated load and replacement confirmation; the link never contains document content or grants access. Current actor/owner guards still apply. An unavailable business cannot be loaded. Payload-only drafts restore currency, address, withholding fields and sendEmailToRecipient without depending on UI editorState. Draft saving from the editor also preserves that preference canonically. Final issuance and optional emailing remain manual editor actions.
+Only an output-available saveDocumentDraft result with status=saved and issued=false renders a handoff button. It opens /doc-create?draftId=...&businessNumber=... . The editor requires explicit confirmation before loading the linked draft, even on a blank page or after refresh; the link never contains document content or grants access. Current actor/owner guards still apply. An unavailable business cannot be loaded. Payload-only drafts restore currency, address, withholding fields and sendEmailToRecipient without depending on UI editorState. Draft saving from the editor also preserves that preference canonically. Final issuance and optional emailing remain manual editor actions.
 
 ## Deployment and verification
 

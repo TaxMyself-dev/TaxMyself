@@ -50,7 +50,7 @@ describe('negative receipt from issued source', () => {
     const auth: any = {getCurrentAuthUser: () => ({uid: 'negative-receipt-test'}),
       getUserDataFromLocalStorage: () => ({firebaseId: 'negative-receipt-test'})};
     page = TestBed.runInInjectionContext(() => new DocCreatePage(auth, {} as any,
-      TestBed.inject(GenericService), {getCurrentNavigation: () => ({extras: {state: {oppositeDocPayload: payload}}})} as any,
+      TestBed.inject(GenericService), {getCurrentNavigation: () => ({extras: {info: {oppositeDocPayload: payload}}})} as any,
       api, new FormBuilder(), new DocCreateBuilderService(), {} as any));
   });
   afterEach(() => {
@@ -130,6 +130,12 @@ describe('receipt cancellation navigation', () => {
     page.redirectToOppositeDoc({docNumber: '3001', docType: 'קבלה'}, DocumentType.RECEIPT, true, true);
     expect(page.navigateToDocCreate).not.toHaveBeenCalled();
     expect(page.messageService.add).toHaveBeenCalled();
+  });
+  it('passes source selection through transient navigation info rather than browser history', () => {
+    const source = {docType: DocumentType.RECEIPT, businessNumber: 'b1'};
+    page.router = {navigate: jasmine.createSpy()};
+    (IncomesPage.prototype as any).navigateToDocCreate.call(page, source);
+    expect(page.router.navigate).toHaveBeenCalledOnceWith(['/doc-create'], {info: {oppositeDocPayload: source}});
   });
 });
 
