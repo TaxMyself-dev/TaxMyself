@@ -101,6 +101,10 @@
 }
 
 @media (max-width: 768px) {
+  .table-wrap {
+    width: calc(100% - 40px);
+  }
+
   // RTL: anchor container to right so the panel opens leftward into the screen.
   .filter-panel-container {
     right: 0;

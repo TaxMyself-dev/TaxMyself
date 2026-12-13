@@ -204,3 +204,19 @@
     color: #363636;
   }
 }
+
+.mrc__expand-btn--styled {
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--p-content-border-color, #ebebeb);
+  border-radius: 8px;
+  background: var(--p-content-hover-background, #f7f8fa);
+  color: var(--p-text-color, #363636);
+  font-weight: 600;
+
+  &:focus-visible {
+    outline: 2px solid var(--p-primary-color, #28836b);
+    outline-offset: 2px;
+  }
+}

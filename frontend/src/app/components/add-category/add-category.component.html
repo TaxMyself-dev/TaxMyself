@@ -1,8 +1,14 @@
-<app-left-panel [headerText]="subCategoryMode() ? 'הוספת תת קטגוריה חדשה' : 'הוספת קטגוריה חדשה'"
+<app-left-panel [mobileForm]="true" [headerText]="subCategoryMode() ? 'הוספת תת קטגוריה חדשה' : 'הוספת קטגוריה חדשה'"
   [visible]="isVisible()" (visibleChanged)="onVisibleChange($event)" [backEnabled]="true"
   (backEnabledClicked)="onBackEnabled($event)">
   <div class="content" content>
     <form [formGroup]="mainForm" class="is-recognized-form">
+      @if (!subCategoryMode() && businessOptions().length > 1) {
+        <app-input-select ariaLabel="בחר עסק" labelText="שייך לעסק" placeholder="בחר מרשימת העסקים"
+          controlName="businessNumber" [parentForm]="mainForm" [items]="businessOptions()"
+          [size]="inputsSize.MEDIUM" [showClear]="false"></app-input-select>
+      }
+
       <!-- CATEGORY -->
       <app-input-text [ariaLabel]="'קטגוריה'" [placeholder]="subCategoryMode() ? categoryName() : ''"
         [labelText]="'קטגוריה'" [controlName]="'categoryName'" [parentForm]="mainForm" [size]="inputsSize.MEDIUM">

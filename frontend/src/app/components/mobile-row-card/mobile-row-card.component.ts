@@ -29,6 +29,7 @@ import { DateFormatPipe } from 'src/app/pipes/date-format.pipe';
   imports: [CommonModule, DateFormatPipe, TableRowActionsMenuComponent],
 })
 export class MobileRowCardComponent {
+  styledFooter = input(false);
 
   // ─── Inputs ──────────────────────────────────────────────────────────────
   row        = input.required<IRowDataTable>();

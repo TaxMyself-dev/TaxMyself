@@ -74,7 +74,8 @@
 
   <!-- ─── Expand / collapse toggle ─────────────────────────────────────── -->
   @if (hasExpanded()) {
-    <button class="mrc__expand-btn" (click)="toggleExpand()">
+    <button type="button" class="mrc__expand-btn" [class.mrc__expand-btn--styled]="styledFooter()"
+      [attr.aria-expanded]="expanded()" (click)="toggleExpand()">
       <i [class]="expanded() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"></i>
       <span>{{ expanded() ? 'פחות' : 'עוד פרטים' }}</span>
     </button>

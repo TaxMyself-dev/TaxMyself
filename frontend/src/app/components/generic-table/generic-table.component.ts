@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, HostListener, inject, input, OnInit, output, signal, ViewChild, WritableSignal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, HostListener, inject, input, OnInit, output, signal, TemplateRef, ViewChild, WritableSignal } from '@angular/core';
 import { MobileRowCardComponent } from 'src/app/components/mobile-row-card/mobile-row-card.component';
 import { ButtonModule } from 'primeng/button';
 import { ButtonGroupModule } from 'primeng/buttongroup';
@@ -136,6 +136,8 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
   dataTable = input<IRowDataTable[]>([]);
   columnsTitle = input<IColumnDataTable<TFormColumns, TFormHebrewColumns>[]>([]);
   mobileCardConfig = input<IMobileCardConfig>();
+  mobileSearchFirst = input(false);
+  headerControls = input<TemplateRef<unknown>>();
   /** When true, negative `sum` (expenses) renders red and positive (income) green; expects `__sumNumeric` on rows. */
   sumSignColors = input<boolean>(false);
   /** When true, unlinked account column shows fixed "לא משוייך" in red (My Account unclassified). */
