@@ -27,6 +27,7 @@ import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { PurposePreviewModel } from './preview.model';
+import { planBulkGroups } from './bulk-preview.domain';
 import {
   previewHash,
   PreviewDecision,
@@ -773,70 +774,69 @@ export class ClassificationPreviewService {
               results.push(this.failure(e.row.id, error));
           }
           if (mapReady) {
-            const groups: (typeof eligible)[] = [];
-            for (let i = 0; i < eligible.length; i += 18)
-              groups.push(eligible.slice(i, i + 18));
-            await forEachConcurrent(groups, 3, async (group) => {
-              if (admission.canStart && !admission.canStart()) {
-                // Not attempted: leave these rows pending for the next worker tick.
-                for (const e of group)
-                  results.push({
-                    transactionId: e.row.id,
-                    status: 202,
-                    deferred: true,
-                  });
-                return;
-              }
-              try {
-                const live = liveFor(group);
-                const decisions = await this.model.decideMany(
-                  group.map((e) => ({
-                    id: e.row.id,
-                    input: {
-                      ...e.input,
-                      ...(activityMap ? { activityMap } : {}),
-                    },
-                  })),
-                  live,
-                  {
+            const groups = planBulkGroups(
+              eligible.map(({ row, input }) => ({
+                row,
+                id: row.id,
+                input: { ...input, ...(activityMap ? { activityMap } : {}) },
+              })),
+            );
+            await forEachConcurrent(
+              groups,
+              3,
+              async ({ entries: group, oversized }) => {
+                if (admission.canStart && !admission.canStart()) {
+                  // Not attempted: leave these rows pending for the next worker tick.
+                  for (const e of group)
+                    results.push({
+                      transactionId: e.row.id,
+                      status: 202,
+                      deferred: true,
+                    });
+                  return;
+                }
+                try {
+                  if (oversized) throw Error('PREVIEW_INPUT_TOO_LARGE');
+                  const live = liveFor(group);
+                  const decisions = await this.model.decideMany(group, live, {
                     owner: user.firebaseId,
                     actor: user.actorFirebaseId,
                     business: body.businessNumber,
-                  },
-                );
-                await live();
-                if (
-                  decisions.length !== group.length ||
-                  new Set(decisions.map((d) => d.id)).size !== group.length
-                )
-                  throw Error('BULK_ROW_SET_INVALID');
-                const outputs = group.map((e) => {
-                  const item = decisions.find((d) => d.id === e.row.id);
-                  if (item?.error)
-                    return this.failure(e.row.id, new Error(item.error));
-                  const decision = item?.decision;
-                  if (!decision) throw Error('BULK_MISSING_RESULT');
-                  return {
-                    transactionId: e.row.id,
-                    status: 200,
-                    result: {
-                      decision,
-                      activityMap,
-                      profileSnapshotId: snapshot.profileSnapshotId,
-                      snapshotId: e.row.snapshotId,
-                      readOnly: true,
-                      modelCalled: true,
-                    },
-                  };
-                });
-                deliver(outputs, group);
-              } catch (error) {
-                deliver(
-                  group.map((e) => this.failure(e.row.id, error)),
-                  group,
-                );
-              }
-            });
+                  });
+                  await live();
+                  if (
+                    decisions.length !== group.length ||
+                    new Set(decisions.map((d) => d.id)).size !== group.length
+                  )
+                    throw Error('BULK_ROW_SET_INVALID');
+                  const outputs = group.map((e) => {
+                    const item = decisions.find((d) => d.id === e.row.id);
+                    if (item?.error)
+                      return this.failure(e.row.id, new Error(item.error));
+                    const decision = item?.decision;
+                    if (!decision) throw Error('BULK_MISSING_RESULT');
+                    return {
+                      transactionId: e.row.id,
+                      status: 200,
+                      result: {
+                        decision,
+                        activityMap,
+                        profileSnapshotId: snapshot.profileSnapshotId,
+                        snapshotId: e.row.snapshotId,
+                        readOnly: true,
+                        modelCalled: true,
+                      },
+                    };
+                  });
+                  deliver(outputs, group);
+                } catch (error) {
+                  deliver(
+                    group.map((e) => this.failure(e.row.id, error)),
+                    group,
+                  );
+                }
+              },
+            );
           }
         }
         const settled = await Promise.allSettled(publications);

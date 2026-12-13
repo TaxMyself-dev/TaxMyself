@@ -104,3 +104,28 @@ Next proposed work: diagnose request payload size first without weakening qualit
 or blindly raising limits, then reduce failure-outcome queue delay while retaining
 all per-write guards. Remeasure once technical fixes are ready; do not interpret
 95.62s as completion of 182 model classifications or invent the missing UI time.
+
+## Request size correction
+
+The 182-row live run used fixed-size groups. Reconstructed transaction arrays
+from the private before snapshot and combined their sizes with the recorded
+admission outcomes. The common envelope (profile, activity map, compact catalog,
+and JSON fields) was bounded to 10,908–11,884 characters. Across full groups,
+the transaction arrays alone added 5,658–8,844 characters inside the array. The
+number of rows could not predict whether the full input would exceed 18,000.
+The original map text was unavailable for exact replay, so this is a bound,
+not a direct measurement of individual shared fields.
+
+The shared bulk path now packs by exact serialized input length before dispatch,
+using the same payload builder as the provider transport. Groups still have at
+most 18 rows and the rolling pool still has at most three active calls. A row
+that does not fit by itself gets the existing size error without a model call
+and does not block neighboring rows. No data truncation, wider size limit,
+automatic retries, prompt, catalog, quality, or persistence-queue changes.
+Existing freshness and publication paths still receive the exact group.
+
+Offline size-only replay of the saved row data at the two inferred envelope
+bounds packed all 182 rows into 12 and 13 requests respectively, with peak
+input lengths of 17,976 and 17,977 characters. A synthetic envelope replaces
+the unavailable original shared text for this check. No model round trip,
+database write, or new elapsed-time measurement was involved.

@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { bulkInput, MAX_PREVIEW_INPUT_CHARS } from './bulk-preview.domain';
 import { ClassificationPreviewService } from './preview.service';
 const user = {
   firebaseId: 'onboarding-demo-exempt-v1',
@@ -730,6 +731,39 @@ describe('provider bulk preview', () => {
         .filter((e) => e.input.sources.some((s) => s.id === 'answer'))
         .map((e) => e.id),
     ).toEqual([8]);
+  });
+  it('splits bulky input before the provider without dropping sources or row results', async () => {
+    const f = setup(18);
+    const query = f.db.query.getMockImplementation();
+    const note = 'פרטי תנועה "מלאים"\n'.repeat(100);
+    f.db.query.mockImplementation(async (sql, args) => {
+      const result = await query(sql, args);
+      return sql.includes('FROM full_transactions_cache')
+        ? result.map((row) => ({ ...row, note }))
+        : result;
+    });
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const result = await f.service.bulkForAutomation(user, body(snapshot));
+    const calls = f.model.decideMany.mock.calls.map(([entries]) => entries);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const entries of calls) {
+      expect(JSON.stringify(bulkInput(entries)).length).toBeLessThanOrEqual(
+        MAX_PREVIEW_INPUT_CHARS,
+      );
+    }
+    expect(calls.flat().map((entry) => entry.id)).toEqual(
+      snapshot.rows.map((row) => row.id),
+    );
+    expect(
+      calls
+        .flat()
+        .every((entry) =>
+          entry.input.sources.some((source) => source.text.endsWith(note)),
+        ),
+    ).toBe(true);
+    expect(result.results.map((row) => row.status)).toEqual(
+      Array(18).fill(200),
+    );
   });
   it('refills automation beyond 54 immediately, keeps 18-row calls and waits before unlocking', async () => {
     const f = setup(90),

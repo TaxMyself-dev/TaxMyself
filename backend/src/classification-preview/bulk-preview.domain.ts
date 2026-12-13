@@ -19,11 +19,64 @@ export interface BulkEntry {
 }
 export const profileOf = (input: PurposeInput) =>
   input.sources.filter((s) => s.id.startsWith('profile:'));
+export const MAX_BULK_ROWS = 18;
+export const MAX_PREVIEW_INPUT_CHARS = 18_000;
+
+export function bulkInput(entries: readonly BulkEntry[]) {
+  const shared = entries[0].input;
+  return {
+    activityMap: shared.activityMap,
+    profile: profileOf(shared),
+    ...(shared.catalog
+      ? {
+          catalog: shared.catalog.map((option) => ({
+            subCategoryId: option.subCategoryId,
+            label: option.categoryName + '/' + option.subCategoryName,
+            isPrivate: option.isPrivate,
+            reportScope: option.reportScope,
+          })),
+        }
+      : {}),
+    transactions: entries.map(({ id, input }) => ({
+      id,
+      amount: input.amount,
+      currency: input.currency,
+      sources: input.sources.filter(
+        (source) => !source.id.startsWith('profile:'),
+      ),
+    })),
+  };
+}
+
+/** Keep complete inputs and isolate rows that exceed the budget even on their own. */
+export function planBulkGroups<T extends BulkEntry>(entries: readonly T[]) {
+  const groups: { entries: T[]; oversized?: true }[] = [];
+  const fits = (group: T[]) =>
+    JSON.stringify(bulkInput(group)).length <= MAX_PREVIEW_INPUT_CHARS;
+  let current: T[] = [];
+  const flush = () => {
+    if (current.length) groups.push({ entries: current });
+    current = [];
+  };
+  for (const entry of entries) {
+    const candidate = [...current, entry];
+    if (candidate.length <= MAX_BULK_ROWS && fits(candidate)) {
+      current = candidate;
+      continue;
+    }
+    flush();
+    if (fits([entry])) current = [entry];
+    else groups.push({ entries: [entry], oversized: true });
+  }
+  flush();
+  return groups;
+}
+
 export function assertBulkEntries(entries: BulkEntry[]) {
   if (
     !Array.isArray(entries) ||
     !entries.length ||
-    entries.length > 18 ||
+    entries.length > MAX_BULK_ROWS ||
     entries.some(
       (e) => !e || !Number.isSafeInteger(e.id) || e.id < 0 || !e.input,
     ) ||
