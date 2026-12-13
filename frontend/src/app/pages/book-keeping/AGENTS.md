@@ -52,6 +52,10 @@ programmatic hide that occurs during the transition.
   apply on mobile too.
 - Tab navigation between incomes/expenses/clients/suppliers (tasks hidden), each tab lazy-loaded as its own module/route.
 - Incomes: list documents and safely recover/resume Tax Authority allocation for persisted pending invoices; a stored allocation finalizes without another Approval request.
+- Cancelling a receipt loads its complete source through `getDocDetails`
+  (issuer, receipt type and number), including raw amounts and payments,
+  before opening the negative receipt. A failed read keeps the user on the
+  list with an error; formatted table totals are not used for this prefill.
 - Expenses: list/filter expenses, split between regular and annual-report-only.
 - Clients/Suppliers: simple CRUD lists backing invoice/expense creation elsewhere.
 - Archive: filter/preview Drive documents, pending classified transactions and transaction-only expenses; approve authorized pending transactions, or soft-delete/restore Drive documents without deleting their retained file.

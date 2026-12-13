@@ -395,6 +395,26 @@ export class DocumentsService {
     });
   }
 
+  async getDocDetails(firebaseId: string, issuerBusinessNumber: string, docNumber: string, docType: DocumentType) {
+    if (!firebaseId || !issuerBusinessNumber?.trim() || !docNumber?.trim() || !Object.values(DocumentType).includes(docType)) {
+      throw new BadRequestException('issuerBusinessNumber, docNumber and a valid docType are required');
+    }
+    const business = await this.businessService.getBusinessByNumber(issuerBusinessNumber, firebaseId);
+    if (!business) {
+      throw new HttpException('Business not found or not owned by user', HttpStatus.FORBIDDEN);
+    }
+    const docData = await this.documentsRepo.findOne({ where: { issuerBusinessNumber, docNumber, docType } });
+    if (!docData?.generalDocIndex || docData.docStatus === DocumentStatusType.DRAFT) {
+      throw new NotFoundException('Issued document not found');
+    }
+    const where = { issuerBusinessNumber, generalDocIndex: docData.generalDocIndex };
+    const [linesData, paymentData] = await Promise.all([
+      this.docLinesRepo.find({ where: { ...where, docType }, order: { lineNumber: 'ASC' } }),
+      this.docPaymentsRepo.find({ where, order: { paymentLineNumber: 'ASC' } }),
+    ]);
+    return { docData, linesData, paymentData };
+  }
+
   /**
    * A receipt or tax-invoice-receipt issued for a transaction invoice closes
    * that parent only when the child is actually finalized. Callers pass their

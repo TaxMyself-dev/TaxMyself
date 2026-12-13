@@ -1020,6 +1020,27 @@ export class IncomesPage implements OnInit {
       isNegativeReceipt, // Pass the flag to indicate if this is a negative receipt
       shouldCloseParentDoc, // Flag to indicate if parent document should be closed after creation
     };
+
+    if (isNegativeReceipt) {
+      this.documentsService.getDocDetails(businessNumber, String(docNumber ?? ''), DocumentType.RECEIPT)
+        .pipe(take(1))
+        .subscribe({
+          next: details => this.navigateToDocCreate({
+            ...basePayload,
+            sourceDoc: {
+              ...details.docData,
+              generalDocIndex: undefined,
+              linesData: details.linesData,
+              paymentData: details.paymentData,
+            },
+          }),
+          error: () => this.messageService.add({
+            severity: 'error', summary: 'טעינת הקבלה נכשלה',
+            detail: 'לא ניתן לטעון את פרטי הקבלה והתשלומים. נסו שוב.',
+          }),
+        });
+      return;
+    }
         
     if (!docNumber) {
       this.navigateToDocCreate(basePayload);

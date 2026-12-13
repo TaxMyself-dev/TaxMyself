@@ -88,6 +88,16 @@ dialog use the shared `WHITE_BORDER` variant and therefore have a black outline.
   retry/support message and never start another authorization. A tsandbox
   business outside the backend allowlist gets a dedicated demo-business message.
 - "Opposite document" flow: generate a related document (e.g. credit invoice) prefilled from a parent/source document, optionally closing the parent.
+- Negative-receipt prefill reconstructs persisted line totals even when VAT
+  is zero, retains the source currency and normalizes original payments with
+  negative amounts and their method/date/bank/check/card metadata. Complete
+  negative receipts pass issuance readiness only with matching negative
+  payments; other document types retain positive-amount validation. Missing,
+  zero or mismatched payments still block preview/create. The negative amount
+  remaining can also prefill the payment entry form for manual completion.
+  Focused regression: `ng test --watch=false --browsers=ChromeHeadless
+  --ts-config=tsconfig.negative-receipt.spec.json
+  --include=src/app/pages/doc-create/negative-receipt.spec.ts --progress=false`.
 
 ## Related topics
 Backend: documents, clients, shaam

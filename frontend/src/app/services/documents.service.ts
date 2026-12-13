@@ -56,6 +56,12 @@ export class DocumentsService implements OnInit{
         return this.http.get<any[]>(url, { params });
     }
 
+    getDocDetails(issuerBusinessNumber: string, docNumber: string, docType: string): Observable<{ docData: any; linesData: any[]; paymentData: any[] }> {
+        const params = new HttpParams().set('issuerBusinessNumber', issuerBusinessNumber)
+            .set('docNumber', docNumber).set('docType', docType);
+        return this.http.get<{ docData: any; linesData: any[]; paymentData: any[] }>(`${environment.apiUrl}documents/get-doc-details`, { params });
+    }
+
     updateDocStatus(
         issuerBusinessNumber: string,
         docNumber: string,

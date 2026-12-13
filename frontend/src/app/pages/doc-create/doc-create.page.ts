@@ -415,12 +415,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   );
 
   createDocIsValid = computed(() => {
+    const negativeReceipt = this.isReceiptDocument() && this.totalAmount() < 0;
     return (
       (!this.supportsTransferDetails() || this.transferDetailsValid()) &&
       this.generalFormIsValidSignal() &&
       this.userFormIsValidSignal() &&
-      this.lineItemsDraft().length > 0 && this.lineItemsDraft().every(draftLineReady) &&
-      (!this.isDocWithPayments() || this.paymentsDraft().length > 0 && this.paymentsDraft().every(draftPaymentReady)) &&
+      this.lineItemsDraft().length > 0 && this.lineItemsDraft().every(line => draftLineReady(line, negativeReceipt)) &&
+      (!this.isDocWithPayments() || this.paymentsDraft().length > 0 && this.paymentsDraft().every(payment => draftPaymentReady(payment, negativeReceipt))) &&
       (!this.isDocWithPayments() || this.chargesPaymentsDifference() === 0) &&
       !(this.sendEmailToRecipient() && !this.canSendEmail())
     );
@@ -1959,7 +1960,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
   setSumInPaymentForm(): void {
-    if (this.chargesPaymentsDifference() > 0) {
+    if (this.chargesPaymentsDifference() > 0 || (this.isReceiptDocument() && this.totalAmount() < 0 && this.chargesPaymentsDifference() < 0)) {
       this.paymentInputForm?.get('paymentSum')?.setValue(this.chargesPaymentsDifference());
     }
   }
@@ -2346,6 +2347,15 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       this.addPrefilledLine(linePatch);
     }
 
+    if (isNegativeReceipt && targetDocType === DocumentType.RECEIPT) {
+      this.generalDetailsForm.get(FieldsCreateDocValue.CURRENCY)?.setValue(payload.sourceDoc?.currency ?? 'ILS');
+      const payments = normalizeRestoredPayments(payload.sourceDoc?.paymentData ?? [])
+        .map(payment => ({ ...payment, paymentSum: -Math.abs(payment.paymentSum) }));
+      this.restorePayments(payments);
+      this.paymentInputForm?.get('paymentSum')?.reset();
+      this.setSumInPaymentForm();
+    }
+
     // Ensure validation signals reflect current values
     this.generalDetailsForm.updateValueAndValidity();
     this.userDetailsForm.updateValueAndValidity();
@@ -2426,7 +2436,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       // because the receipt should show the same total amount as the original invoice
       // So we take sumAftDisWithVat (total with VAT) and divide by quantity
       const totalWithVat = line?.sumAftDisWithVat ?? line?.sumAftDisWithVAT ??
-        (line?.sumAftDisBefVatPerLine && line?.vatPerLine ?
+        (line?.sumAftDisBefVatPerLine != null && line?.vatPerLine != null ?
           Number(line.sumAftDisBefVatPerLine) + Number(line.vatPerLine) : null) ??
         line?.sum ?? 0;
       const numericTotal = Number(String(totalWithVat).replace(/,/g, '')) || 0;
