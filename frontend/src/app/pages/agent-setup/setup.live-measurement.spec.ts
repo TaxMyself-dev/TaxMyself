@@ -38,6 +38,7 @@ if(session) describe('explicit real-model DEV persistence/live component measure
       fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
       (component as any).stopPolling();component.step.set(3);component.visible.set(true);
       await component.readResults();fixture.detectChanges();await fixture.whenStable();
+      if(!component.results())throw Error('LIVE_RESULTS_READ_FAILED_BEFORE_START');
       const baseline=component.resultCount(['classified']);
       const browserStart=performance.now(),started=await request('/start',{});
       const observations:any={origin:'server start receipt, same host wall clock; DOM observed after animation frame',browserRequestEpoch:performance.timeOrigin+browserStart,serverStartedAt:started.startedAt,baselineSaved:baseline,viewport:{width:window.innerWidth,height:window.innerHeight},firstCounterDisplayedMs:null,firstNewRecognizedRowInDomMs:null,firstNewRecognizedRowVisibleMs:null,allResultsObservedMs:null};

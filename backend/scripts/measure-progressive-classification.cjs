@@ -2,7 +2,8 @@
 const fs=require('fs'),path=require('path'),crypto=require('crypto'),http=require('http');
 const {performance}=require('perf_hooks'),{spawn,execFileSync}=require('child_process');
 require('dotenv').config({path:path.join(__dirname,'../.env'),quiet:true});
-if(process.argv.length!==5||process.argv[2]!=='--approved-retry-failed'||Number(process.argv[4])!==166||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_RETRY_166_REQUIRED');
+const mode=process.argv[2],expected=Number(process.argv[4]);
+if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending'].includes(mode)||!Number.isInteger(expected)||expected<1||expected>200||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
 const email=process.argv[3].toLowerCase();
 process.env.NODE_ENV='production';process.env.SKIP_BOOT_SEED='true';
 require('ts-node/register/transpile-only');require('tsconfig-paths/register');
@@ -15,9 +16,9 @@ const {onboardingWindow}=require('../src/shared/onboarding-window');
 const load=(p,n)=>require('../src/'+p)[n];
 const dir=path.resolve(__dirname,'../../.test-tmp');fs.mkdirSync(dir,{recursive:true});
 const runId=crypto.randomUUID(),file=path.join(dir,'progressive-live-'+runId+'.json');
-const report={runId,revision:execFileSync('git',['rev-parse','HEAD'],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8'}).trim(),startedAt:new Date().toISOString(),mode:'REAL_MODEL_AND_DEV_WRITES_WITH_LIVE_ANGULAR_COMPONENT',phases:{},modelCalls:{map:0,bulk:0},errors:[],groups:[],commits:[],samples:[],scopeCount:166};
+const report={runId,revision:execFileSync('git',['rev-parse','HEAD'],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8'}).trim(),startedAt:new Date().toISOString(),mode:'REAL_MODEL_AND_DEV_WRITES_WITH_LIVE_ANGULAR_COMPONENT',phases:{},modelCalls:{map:0,bulk:0},errors:[],groups:[],commits:[],samples:[],scopeCount:expected,admissionMode:mode};
 const checkpoint=()=>fs.writeFileSync(file,JSON.stringify(report,null,2),{mode:0o600});
-const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)).digest('hex');
+const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)??'undefined').digest('hex');
 function fail(message){throw Error(message);}
 async function measure(name,work){const start=performance.now();try{return await work();}finally{report.phases[name]=(report.phases[name]||0)+performance.now()-start;checkpoint();}}
 function observe(obj,name,label){const original=obj[name].bind(obj);obj[name]=(...args)=>measure(label,()=>original(...args));}
@@ -67,18 +68,18 @@ let active=0,peak=0,finishRequested=false;
 
  lock=db.createQueryRunner();await lock.connect();if(Number((await lock.query('SELECT GET_LOCK(?,30) acquired',['keepintax:auto-classification:v1']))[0]?.acquired)!==1)fail('WORKER_BUSY');
  const window=onboardingWindow();report.window=window;
- const candidates=await db.query("SELECT c.* FROM full_transactions_cache c JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND i.state='failed' AND s.id IS NULL AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) ORDER BY c.transactionDate DESC,c.id DESC LIMIT 167",[owner,business,window.from,window.to]);
- if(candidates.length!==166)fail('EXACT_FAILED_SAMPLE_CHANGED');
+ const candidates=await db.query("SELECT c.* FROM full_transactions_cache c JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND "+(mode==='--approved-pending'?"i.state IN ('pending','retry')":"i.state='failed'")+" AND s.id IS NULL AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) ORDER BY c.transactionDate DESC,c.id DESC LIMIT "+(expected+1),[owner,business,window.from,window.to]);
+ if(candidates.length!==expected)fail('EXACT_SAMPLE_CHANGED');
  candidates.forEach(c=>{selected.add(c.externalTransactionId);selectedCacheIds.add(c.id);});
  const protectedState=async()=>({expenses:await db.query('SELECT * FROM expense WHERE userId=? ORDER BY id',[owner]),journals:await db.query('SELECT * FROM journal_entry WHERE firebaseId=? ORDER BY id',[owner]),lines:await db.query('SELECT * FROM journal_line WHERE firebaseId=? ORDER BY id',[owner]),documents:await db.query('SELECT * FROM documents WHERE issuerBusinessNumber=? ORDER BY id',[business]),bills:await db.query('SELECT * FROM bill WHERE userId=? ORDER BY id',[owner]),sources:await db.query('SELECT * FROM source WHERE userId=? ORDER BY id',[owner]),rules:await db.query('SELECT * FROM classified_transactions WHERE userId=? ORDER BY id',[owner]),profiles:await db.query('SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? ORDER BY id',[owner]),facts:await db.query('SELECT f.* FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? ORDER BY f.id',[owner])});
  const before={protected:await protectedState(),cache:await db.query('SELECT * FROM full_transactions_cache WHERE userId=? ORDER BY id',[owner]),slim:await db.query('SELECT * FROM slim_transactions WHERE userId=? ORDER BY id',[owner]),items:await db.query('SELECT * FROM agent_auto_items WHERE owner_uid=? ORDER BY id',[owner]),pref:await db.query('SELECT * FROM agent_auto_preferences WHERE owner_uid=?',[owner])};
  const backup=path.join(dir,'progressive-live-'+runId+'-before.json');fs.writeFileSync(backup,JSON.stringify(before,null,2),{mode:0o600,flag:'wx'});if(hash(JSON.parse(fs.readFileSync(backup,'utf8')))!==hash(before))fail('BACKUP_VERIFY_FAILED');report.backup=path.basename(backup);report.protectedBeforeHash=hash(before.protected);
  write=true;
- await db.transaction(async manager=>{
+ if(mode==='--approved-retry-failed') await db.transaction(async manager=>{
   const rows=await manager.query('SELECT id,externalTransactionId,category,confirmed,isLocked FROM full_transactions_cache WHERE userId=? AND id IN ('+candidates.map(()=>'?').join(',')+') FOR UPDATE',[owner,...candidates.map(c=>c.id)]);
-  if(rows.length!==166||rows.some(r=>r.category||r.confirmed||r.isLocked||!selected.has(r.externalTransactionId)))fail('SAMPLE_STALE');
+  if(rows.length!==expected||rows.some(r=>r.category||r.confirmed||r.isLocked||!selected.has(r.externalTransactionId)))fail('SAMPLE_STALE');
   const update=await manager.query("UPDATE agent_auto_items SET state='pending',reason=NULL,question=NULL,retry_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND state='failed' AND external_id IN ("+candidates.map(()=>'?').join(',')+')',[owner,...candidates.map(c=>c.externalTransactionId)]);
-  if(update.affectedRows!==166)fail('RETRY_SCOPE_CHANGED');
+  if(update.affectedRows!==expected)fail('RETRY_SCOPE_CHANGED');
  });
  if(!before.pref[0]?.enabled)restoreVersion=before.pref.length?Number(before.pref[0].version)+1:1;
  await automation.authorizeOnboarding(user,business);
@@ -110,22 +111,24 @@ let active=0,peak=0,finishRequested=false;
   report.peakProviderMethods=peak;report.providerRequests=report.groups.flatMap(g=>g.samples).filter(s=>s.phase==='provider.headers').length;
   if(!report.protectedUnchanged||!report.previousClassificationsUnchanged||!report.unselectedCacheUnchanged||!report.unselectedItemsUnchanged||!report.financialInputsUnchanged)fail('POSTCHECK_CHANGED_PROTECTED_DATA');
  };
- if((await preview.readForAutomation(user,business)).rows.length!==166)fail('RETRY_ELIGIBILITY_CHANGED');
+ if((await preview.readForAutomation(user,business)).rows.length!==expected)fail('RETRY_ELIGIBILITY_CHANGED');
  const [person]=people;const state={businessNumber:business,businesses:bs.map(b=>({number:b.businessNumber,name:b.businessName||b.businessNumber,type:b.businessType,vatReportingType:b.vatReportingType})),ownerName:person.firstName||'',spouseName:'',version:{person:0,business:0},answers:{activity:'',workplace:'',vehicle:'',vehicleUse:'',materials:'',employees:''},missing:[],bills:[],sources:[],unassigned:[],businessUnderstood:true,syntheticConnections:false};
  const key=crypto.randomBytes(32).toString('hex');
  server=http.createServer(async(req,res)=>{
+  const requestUrl=new URL(req.url||'/', 'http://localhost'),route=requestUrl.pathname;
   const origin=req.headers.origin;if(['http://localhost:9879','http://127.0.0.1:9879'].includes(origin))res.setHeader('Access-Control-Allow-Origin',origin);
   res.setHeader('Access-Control-Allow-Headers','content-type,x-measurement-key');res.setHeader('Access-Control-Allow-Methods','GET,POST,OPTIONS');res.setHeader('Cache-Control','no-store');
   if(req.method==='OPTIONS'){res.writeHead(204);res.end();return;}
   const send=(code,data)=>{res.writeHead(code,{'Content-Type':'application/json'});res.end(JSON.stringify(data));};
   if(req.headers['x-measurement-key']!==key){send(403,{error:'PRIVATE_MEASUREMENT_ONLY'});return;}
   try{
-   if(req.url==='/session'){await domain.assertOnboardingAccess(user);send(200,{owner,state,selectedIds:[...selectedCacheIds],runId});}
-   else if(req.url==='/status')send(200,await automation.status(user));
-   else if(req.url==='/result')send(200,await automation.onboardingResult(user,business));
-   else if(req.url==='/progress')send(200,{done:!!report.workFinishedAt,elapsedMs:clock?performance.now()-clock:0,commits:report.commits.length,pendingSelected:report.pendingSelected,error:report.error});
-   else if(req.url==='/observe'&&req.method==='POST'){let body='';for await(const chunk of req){body+=chunk;if(body.length>10000)fail('OBSERVATION_TOO_LARGE');}report.browser=JSON.parse(body);checkpoint();send(200,{ok:true});}
-   else if(req.url==='/start'&&req.method==='POST'){
+   if(requestUrl.searchParams.has('businessNumber')&&requestUrl.searchParams.get('businessNumber')!==business){send(400,{error:'BUSINESS_SCOPE_MISMATCH'});return;}
+   if(route==='/session'){await domain.assertOnboardingAccess(user);send(200,{owner,state,selectedIds:[...selectedCacheIds],runId});}
+   else if(route==='/status')send(200,await automation.status(user));
+   else if(route==='/result')send(200,await automation.onboardingResult(user,business));
+   else if(route==='/progress')send(200,{done:!!report.workFinishedAt,elapsedMs:clock?performance.now()-clock:0,commits:report.commits.length,pendingSelected:report.pendingSelected,error:report.error});
+   else if(route==='/observe'&&req.method==='POST'){let body='';for await(const chunk of req){body+=chunk;if(body.length>10000)fail('OBSERVATION_TOO_LARGE');}report.browser=JSON.parse(body);checkpoint();send(200,{ok:true});}
+   else if(route==='/start'&&req.method==='POST'){
     if(work){send(409,{error:'ALREADY_STARTED'});return;}
     clock=performance.now();report.measurementStartedAt=Date.now();send(200,{startedAt:report.measurementStartedAt});
     work=(async()=>{try{const deadline=Date.now()+120000;for(let n=0;n<20&&Date.now()<deadline;n++){if(!(await automation.processApprovedBatch(owner,business,Number(pref.version),deadline)))break;const states=await selectedStates();if(!states.some(r=>['pending','retry'].includes(r.state)&&Number(r.n)>0))break;}report.workerCompletionMs=performance.now()-clock;await finish();}catch(error){report.error={name:error.name,message:String(error.message).slice(0,240)};}finally{report.workFinishedAt=new Date().toISOString();checkpoint();console.log(JSON.stringify({stage:'worker-complete',ms:report.workerCompletionMs,saved:report.savedCount,outcomes:report.selectedOutcomes,error:report.error}));}})();
@@ -135,7 +138,7 @@ let active=0,peak=0,finishRequested=false;
  await new Promise(r=>server.listen(0,'127.0.0.1',r));
  const url='http://127.0.0.1:'+server.address().port;sessionFile=path.join(dir,'progressive-live-session-'+runId+'.json');
  fs.writeFileSync(sessionFile,JSON.stringify({classificationMeasurement:true,url,key,runId}),{mode:0o600});
- console.log(JSON.stringify({stage:'prepared-live',sample:166,mapPreparationMs:report.mapPreparationMs,report:path.basename(file)}));
+ console.log(JSON.stringify({stage:'prepared-live',sample:expected,mapPreparationMs:report.mapPreparationMs,report:path.basename(file)}));
  const frontend=path.resolve(__dirname,'../../frontend'),log=fs.createWriteStream(path.join(dir,'progressive-live-browser-'+runId+'.log'));
  child=spawn(process.execPath,[path.join(frontend,'node_modules/@angular/cli/bin/ng.js'),'test','--watch=false','--karma-config=karma.live-classification.conf.cjs','--ts-config=tsconfig.live-classification-spec.json','--include=src/app/pages/agent-setup/setup.live-measurement.spec.ts'],{cwd:frontend,env:{...process.env,CLASSIFICATION_MEASUREMENT_SESSION:sessionFile},windowsHide:true,stdio:['ignore','pipe','pipe']});child.stdout.pipe(log);child.stderr.pipe(log);
  report.browserExitCode=await new Promise((resolve,reject)=>{child.on('exit',resolve);child.on('error',reject);});log.end();if(work)await work;
@@ -143,7 +146,7 @@ let active=0,peak=0,finishRequested=false;
  }catch(error){report.error??={name:error.name,code:error.code||null,message:String(error.message).slice(0,300)};process.exitCode=1;console.error(JSON.stringify({stage:'measurement-error',error:report.error}));}
  finally{
   if(work)await work.catch(()=>{});
-  if(!work&&write&&report.backup&&db?.isInitialized){
+  if(mode==='--approved-retry-failed'&&!work&&write&&report.backup&&db?.isInitialized){
    try{const old=JSON.parse(fs.readFileSync(path.join(dir,report.backup),'utf8'));let restored=0;
     for(const item of old.items.filter(item=>selected.has(item.external_id))){const result=await db.query("UPDATE agent_auto_items SET state=?,reason=?,question=?,retry_at=?,updated_at=? WHERE id=? AND owner_uid=? AND state='pending' AND NOT EXISTS (SELECT 1 FROM slim_transactions s WHERE s.userId=? AND s.externalTransactionId=?)",[item.state,item.reason,item.question,item.retry_at?new Date(item.retry_at):null,new Date(item.updated_at),item.id,owner,owner,item.external_id]);restored+=result.affectedRows;}
     report.preStartRecovery={restored};

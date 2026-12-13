@@ -49,3 +49,58 @@ Explicit command after owner readiness (from backend):
 node scripts/measure-progressive-classification.cjs --approved-retry-failed <approved-owner-email> 166
 This affects actual DEV classification data and metered model usage; invocation
 requires the owner's explicit prior scope approval,not just presence of the flag.
+
+
+## Real pending-sample attempt, 2026-12-13
+
+Application revision 1420ed56; diagnostic base a924793b plus pending-mode admission.
+Owner completed the normal understanding approval. Exact available authorized
+sample was 182 pending rows, not 200; no existing classifications reset to fill it.
+18 rows/request, max 3 concurrent, original model/prompts/validation/input limits.
+
+Real wall-clock observations (not synthetic test timings):
+
+| Observation | Seconds |
+| --- | ---: |
+| Map prewarm, before timed worker | 9.09 |
+| First saved classification commit | 69.11 |
+| Last saved classification commit | 95.20 |
+| Worker completion | 95.62 |
+| First displayed / final displayed | unavailable |
+
+This is NOT a successful full-182 model throughput benchmark: 8 groups/144 rows
+failed PREVIEW_INPUT_TOO_LARGE before provider invocation (18,000-character cap).
+Only 38 rows reached the provider, in 3 requests; maximum concurrent methods was 3.
+All provider groups completed by 28.31s. The first committed row's group was ready
+at 9.27s but its commit was acknowledged at 69.11s: earlier failure-outcome writes
+occupied the guarded serial persistence queue. Cumulative persistence spans total
+85.17s; overlapping spans must not be added to wall time. Separate map timing is
+excluded from the 95.62s worker time; browser compilation/bootstrap also excluded.
+
+Final sample outcomes: 14 saved, 19 waiting, 2 blocked, 147 failed (144 admission
+failures plus 3 validation failures). Semantic accuracy was not judged, as requested.
+Independent read-only audit passed: source financial fields/protected data unchanged,
+all 37 previous classifications unchanged, unselected rows unchanged, new saved scope
+and cache mirrors valid, originally disabled standing consent restored disabled.
+
+The live fixture failed: its private bridge matched raw URLs and rejected the real
+result read with a businessNumber query; no UI display latency is usable. An optional
+undefined-field hash also failed the postcheck after worker completion. Raw run exit
+was 1, not a passing browser test. Independent audit completed exit 0. Fixed bridge
+pathname matching with pinned-business validation, safe optional-field hashing, and
+added a successful initial-results preflight before starting paid work. No paid rerun
+or row reset after fixes. These fixes have syntax/type checks only; complete live UI
+observation remains unverified. No production application behavior changed.
+
+Verification after diagnostic fixes: node --check backend/scripts/measure-progressive-classification.cjs;
+node --check frontend/karma.live-classification.conf.cjs; frontend npx tsc --project
+tsconfig.live-classification-spec.json --noEmit. No production rebuild: app inputs
+unchanged; previous application evidence is reused, not claimed as a new full run.
+Private evidence: live182-run.log, live182-audit.json/log; raw before/report/browser
+logs in ignored .test-tmp, run 51dfabc9-5719-4342-8b76-1d5c3fe0625c. No owner PII
+or raw transaction data committed. No main integration or push.
+
+Next proposed work: diagnose request payload size first without weakening quality
+or blindly raising limits, then reduce failure-outcome queue delay while retaining
+all per-write guards. Remeasure once technical fixes are ready; do not interpret
+95.62s as completion of 182 model classifications or invent the missing UI time.
