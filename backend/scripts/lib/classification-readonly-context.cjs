@@ -1,0 +1,22 @@
+'use strict';
+const path=require('path');const {readOnlyQuery}=require('./batch-comparison-lib.cjs');
+module.exports=async function context(){
+ if(process.env.DB_DATABASE!=='keepintax-dev')throw Error('DEV_DATABASE_REQUIRED');
+ const {DataSource}=require('typeorm'),load=(p,n)=>require('../../src/'+p)[n];
+ const db=new DataSource({type:'mysql',host:process.env.DB_HOST,port:Number(process.env.DB_PORT),username:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,entities:[path.join(__dirname,'../../src/**/*.entity.ts')],synchronize:false,migrationsRun:false,timezone:'Z',extra:{connectionLimit:5,maxIdle:0,idleTimeout:1000,connectTimeout:10000},logging:['query'],logger:{logQuery:readOnlyQuery,logQueryError(){},logQuerySlow(){},logSchemaBuild(){throw Error('SCHEMA_WRITE_FORBIDDEN');},logMigration(){throw Error('MIGRATION_FORBIDDEN');},log(){}}});
+ await db.initialize();if((await db.query('SELECT DATABASE() db'))[0].db!=='keepintax-dev')throw Error('DEV_DATABASE_REQUIRED');
+ const repo=n=>db.getRepository(db.entityMetadatas.find(m=>m.name===n).target);
+ const Access=load('billing/services/subscription-access.service','SubscriptionAccessService'),Billing=load('billing/services/billing.service','BillingService');
+ const billing=new Billing(repo('SubscriptionPlan'),repo('Subscription'),repo('PaymentMethod'),repo('CardcomWebhookLog'),repo('User'),undefined,undefined,undefined,undefined,new Access(),undefined,undefined,undefined);
+ const Catalog=load('bookkeeping/catalog.service','CatalogService'),Contexts=load('bookkeeping/catalog-context.service','CatalogContextService');
+ const catalog=new Catalog(repo('Category'),repo('SubCategory'),repo('BookingAccount'),repo('AccountingSection'),undefined,db,repo('Expense'),repo('User'),repo('Business'));
+ const contexts=new Contexts(repo('Delegation'),repo('User'),repo('Business'));
+ const Shared=load('shared/shared.service','SharedService'),shared=new Shared(repo('SettingDocuments'),repo('Delegation'),repo('User'));
+ const Expenses=load('expenses/expenses.service','ExpensesService'),expenses=new Expenses(shared,repo('Expense'),repo('User'),repo('Supplier'),repo('Business'),repo('ClassifiedTransactions'),repo('ExtractedDocument'),repo('ReportWorkflow'),undefined,db,undefined,undefined,catalog,contexts);
+ const Businesses=load('business/business.service','BusinessService'),businesses=new Businesses(repo('Business'),repo('Documents'),undefined,shared);
+ const Domain=load('agent-harness/agent-domain.service','AgentDomainService'),domain=new Domain(expenses,businesses,repo('Delegation'),repo('User'),billing);
+ const Costs=load('ai-costs/ai-costs.service','AiCostsService'),costs=new Costs(db),Model=load('classification-preview/preview.model','PurposePreviewModel'),model=new Model(costs);
+ const Preview=load('classification-preview/preview.service','ClassificationPreviewService'),PreviewCatalog=load('classification-preview/preview-catalog','PreviewCatalog');
+ const preview=new Preview(db,domain,model,new PreviewCatalog(catalog,contexts));
+ return {db,repo,domain,costs,model,preview};
+};
