@@ -918,6 +918,13 @@ ion-content,
     width: calc(100vw - 24px) !important;
     left: 12px !important;
     right: 12px !important;
+  }
+
+  // Only bottom-positioned toasts need clearance above the mobile navigation.
+  // Applying bottom to a top toast stretches its empty container over the page.
+  .p-toast-bottom-left,
+  .p-toast-bottom-center,
+  .p-toast-bottom-right {
     bottom: calc(env(safe-area-inset-bottom, 0px) + 80px) !important;
   }
 }
