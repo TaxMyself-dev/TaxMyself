@@ -32,3 +32,26 @@ The regression script uses the worktree's own frontend Sass and smoke-tests Play
 ## Boundaries
 
 No backend, schema, accounting calculations, auth, security contract or external API changes. No production deployment, local-main integration or push. Temporary phone CSS is not a deployed fix and lasts only for the current document. Integration requires Elazar's explicit approval; main push additionally requires his personal testing and explicit approval of the current main revision.
+
+## Expanded code/CSS audit (2026-12-13)
+
+User requested a wider investigation after reporting two locks immediately after collapsing payment history.
+
+### Scope and confirmed findings
+
+- Pattern scan of all 149 frontend SCSS/CSS files for positioned layers, opacity/visibility, pointer-events and touch-action; review of matching candidates and relevant TypeScript event handlers. This is a targeted interaction audit, not a manual review of every line or every application flow.
+- Reviewed settings lazy activation, ResizeObserver/scroll anchoring, generic-table collapse animation and floating actions, row-menu listener lifecycle, payment detail dialogs, PrimeNG overlay overrides, global loader ownership, PWA banners, chat resize handles and representative custom dialog/decorative layers.
+- Confirmed a second CSS defect: mobile left:12px conflicted with PrimeNG's translateX(-50%) for centered toasts. Actual installed-library styles produced x=-156 at width360. Corrected centered toast anchors to left:50%,right:auto; retained the library's transforms and the existing 12px visual gutter.
+- The first fixture modeled vertical positioning but omitted PrimeNG's horizontal center transforms. It was replaced with the installed library's actual inline-position factory and theme; the expanded diagnostic failed before the second fix and passed afterward. Do not treat the original 35-case run as proof of centered horizontal placement.
+- Phone runtime audit after temporary repair: no additional viewport-covering input layer in the observed settings state; 3x3 hit-test grid reached page content. Empty PWA banner padding has pointer-events:none. No global loader/dialog backdrop was present. This does not prove every screen is defect-free.
+- No further confirmed cause of this incident. The earlier HTTP504 failures remain a separate server-side symptom; this audit does not diagnose their backend cause.
+
+### Verification
+
+- Actual-library toast geometry/touch checks: 35/35 passed, exit0; log .verification/toast-full-position-final.log. Seven positions, five widths, empty/active/dismissed messages and real browser taps. Before-fix diagnostic exit1 at centered x=-156 instead of12; log .verification/toast-full-position-diagnostic.log.
+- Angular interaction checks: 57/57 passed, exit0; log .verification/angular-touch-audit.log. Includes a new repeated table-collapse/reopen DOM regression plus settings scroll/navigation, historical charge dialog dismissal and row-menu lifecycle tests. No TypeScript diagnostics disabled.
+- Exact executed command (frontend):
+  `npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.touch-audit.local.json --include=src/app/pages/settings-new/settings-scroll.spec.ts --include=src/app/pages/settings-new/settings-navigation.spec.ts --include=src/app/pages/settings-new/settings-new-subscription.history.spec.ts --include=src/app/components/generic-table/generic-table.component.spec.ts --include=src/app/components/table-row-actions-menu/table-row-actions-menu.component.spec.ts`
+- The tracked repeatable config is tsconfig.touch-audit.spec.json. Its normalized JSON was checked equal to the executed temporary .local.json configuration; only formatting/name changed. Future runs should use --ts-config=tsconfig.touch-audit.spec.json with those same include flags. The prior passing evidence is reused for identical source/configuration content.
+- New final `npm run build -- --configuration production`: exit0; log .verification/frontend-build-expanded.log. Size-budget/CommonJS warnings in unchanged files remain; no baseline rebuild was performed. Initial build predates the second CSS fix and is not final-revision evidence.
+- No unrelated backend/release/deployment suite run. No production settings, data, main integration or push changed.

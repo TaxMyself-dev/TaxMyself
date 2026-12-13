@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/pages/settings-new/settings-scroll.spec.ts",
+    "src/app/pages/settings-new/settings-navigation.spec.ts",
+    "src/app/pages/settings-new/settings-new-subscription.history.spec.ts",
+    "src/app/components/generic-table/generic-table.component.spec.ts",
+    "src/app/components/table-row-actions-menu/table-row-actions-menu.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

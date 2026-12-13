@@ -920,6 +920,14 @@ ion-content,
     right: 12px !important;
   }
 
+  // Centered PrimeNG toasts translate by half their width; retain their 50%
+  // anchor instead of combining that transform with the 12px mobile gutter.
+  .p-toast-top-center,
+  .p-toast-bottom-center,
+  .p-toast-center {
+    left: 50% !important;
+    right: auto !important;
+  }
   // Only bottom-positioned toasts need clearance above the mobile navigation.
   // Applying bottom to a top toast stretches its empty container over the page.
   .p-toast-bottom-left,

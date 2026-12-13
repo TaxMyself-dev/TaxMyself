@@ -36,6 +36,24 @@ describe('GenericTable unified row actions', () => {
     fixture.detectChanges();
   });
 
+  it('keeps the mobile section toggle usable across repeated collapse and reopen cycles', fakeAsync(() => {
+    mobile.set(true);
+    fixture.componentRef.setInput('mobileCardConfig', { primaryFields: ['name'], hiddenFields: [] });
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    const toggle: HTMLButtonElement = fixture.nativeElement.querySelector('.mobile-section-toggle');
+    const wrapper: HTMLElement = fixture.nativeElement.querySelector('.mobile-section-wrapper');
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    for (let cycle = 0; cycle < 2; cycle++) {
+      toggle.click(); fixture.detectChanges(); tick(350); fixture.detectChanges();
+      expect(toggle.getAttribute('aria-expanded')).toBe('false');
+      expect(getComputedStyle(wrapper).height).toBe('0px');
+      expect(wrapper.querySelector('app-mobile-row-card')).not.toBeNull();
+      toggle.click(); fixture.detectChanges(); tick(350); fixture.detectChanges();
+      expect(toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(wrapper.textContent).toContain('מסמך');
+      expect(fixture.nativeElement.querySelector('.p-dialog-mask,.cdk-overlay-backdrop')).toBeNull();
+    }
+  }));
   it('renders only a desktop window and can scroll to rows outside it when opted in', fakeAsync(() => {
     // Ionic hides the body before hydration; layout tests model a rendered app.
     const wasHydrated = document.documentElement.classList.contains('hydrated');

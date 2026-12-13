@@ -6,12 +6,17 @@ const path = require('node:path');
 const sass = require('sass');
 const { chromium } = require('../../smoke-tests/node_modules/playwright');
 const frontend = path.resolve(__dirname, '..');
+const primeSource = fs.readFileSync(path.join(frontend, 'node_modules/primeng/fesm2022/primeng-toast.mjs'), 'utf8');
 const output = path.resolve(frontend, '../.verification');
 fs.mkdirSync(output, { recursive: true });
 const css = sass.compile(path.join(frontend, 'src/global.scss'), {
   loadPaths: [path.join(frontend, 'node_modules')], logger: sass.Logger.silent,
 }).css;
-// Reproduce the vertical inline positioning for each PrimeNG position and the
+// Read the installed library's actual theme and inline-position factory so the
+// fixture includes its center transforms as well as top/bottom/left/right edges.
+const primeTheme = new Function(primeSource.slice(primeSource.indexOf('const theme ='), primeSource.indexOf('// Position')) + '; return theme;')({dt: key => key === 'toast.width' ? '400px' : 'initial'});
+const primePositions = new Function(primeSource.slice(primeSource.indexOf('const inlineStyles ='), primeSource.indexOf('const classes =')) + '; return inlineStyles;')();
+// Reproduce each installed PrimeNG position and the
 // empty container left behind after a message disappears, without auth/API data.
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
@@ -23,8 +28,8 @@ const css = sass.compile(path.join(frontend, 'src/global.scss'), {
     for (const width of [360, 388, 768, 769, 1280]) {
       await page.setViewportSize({ width, height: 800 });
       for (const position of ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right', 'center']) {
-        const vertical = position.startsWith('bottom') ? 'bottom:20px' : position === 'center' ? 'top:50%;transform:translateY(-50%)' : 'top:20px';
-        await page.setContent(`<style>${css}</style><button id="under" style="position:fixed;left:30px;top:100px;width:120px;height:45px">Underlying action</button><div class="p-toast p-component p-toast-${position}" style="position:fixed;right:20px;width:400px;${vertical}"></div>`);
+        const inline = Object.entries(primePositions.root({instance: {_position: position}})).filter(([,value]) => value !== null && value !== false).map(([key,value]) => key + ':' + value).join(';');
+        await page.setContent(`<style>${primeTheme}${css}</style><button id="under" style="position:fixed;left:30px;top:100px;width:120px;height:45px">Underlying action</button><div class="p-toast p-component p-toast-${position}" style="${inline}"></div>`);
         const empty = await page.locator('.p-toast').boundingBox();
         assert.equal(empty.height, 0, `${width} ${position}: empty toast must not cover page`);
         await page.evaluate(() => document.querySelector('#under').addEventListener('click', () => document.body.dataset.clicked = 'yes'));
