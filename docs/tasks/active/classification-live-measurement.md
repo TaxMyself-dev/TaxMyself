@@ -281,3 +281,30 @@ Before outcomes {"classified":88,"blocked":4,"waiting":3}; after {"classified":8
 One actual run per revision. Prewarm and setup excluded; model latency varies.
 No change to the application in this measurement task, no merge or push.
 Logs and verification record remain in the private workspace.
+
+## Same 147 DEV rows after direct automatic writes, 2026-12-13
+
+Application revision 54e4c969 (checkout fce17ea8). Replayed the exact original
+147-row cohort from 4dc5d33c-8068-4066-ab14-450db871de31's verified before data.
+The first two followups established current outcomes. Preflight 92937 passed;
+the recorded 85 saves and 62 other outcomes were reset atomically after
+backup. Canonical authorization, protected state, nonselected rows, financial
+inputs and standing-consent restoration checks passed.
+
+| Observation | Original 147 (s) | Repeat 147 (s) |
+| --- | ---: | ---: |
+| First save acknowledged | 19.02 | 23.70 |
+| First visible saved count increase | 19.36 | 24.32 |
+| First recognized row visible | 31.41 | 35.47 |
+| Last model response | 74.60 | 80.72 |
+| Server finished processing | 153.20 | 112.72 |
+| Screen showed final results | 153.69 | 113.54 |
+
+Observed {"classified":95,"waiting":31,"blocked":15,"failed":6}, with no selected rows pending. Median valid
+classification persistence 0.69 s and
+36 SQL calls. 11
+responses across 11 model groups; model span and resulting
+outcomes can vary run to run. This compares the same scope in two actual runs,
+not a throughput or quality guarantee. Setup, prewarm and reset precede t0.
+Raw data, numeric trace and logs remain private. Session 66607 exit 0, run
+103ec517-94dc-47db-b846-5bae995a59dc. No app behavior changed for this measurement, merge or push.

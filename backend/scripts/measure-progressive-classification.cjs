@@ -3,17 +3,18 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto'),http=requir
 const {performance}=require('perf_hooks'),{spawn,execFileSync}=require('child_process');
 require('dotenv').config({path:path.join(__dirname,'../.env'),quiet:true});
 const mode=process.argv[2],expected=Number(process.argv[4]);
-if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves','--approved-repeat-mixed-replay'].includes(mode)||!Number.isInteger(expected)||expected<1||expected>200||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
+if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves','--approved-repeat-mixed-replay','--approved-repeat-exact-147'].includes(mode)||!Number.isInteger(expected)||expected<1||expected>200||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
 const email=process.argv[3].toLowerCase();
 const comparison=mode==='--approved-repeat-mixed-replay';
-const replay=comparison||mode==='--approved-reset-previous-saves';
+const largeComparison=mode==='--approved-repeat-exact-147';
+const replay=comparison||largeComparison||mode==='--approved-reset-previous-saves';
 const preflightOnly=process.env.LIVE_CLASSIFICATION_PREFLIGHT_ONLY==='1';
 process.env.NODE_ENV='production';process.env.SKIP_BOOT_SEED='true';
 require('ts-node/register/transpile-only');require('tsconfig-paths/register');
 const {DataSource,In}=require('typeorm');
 const {guardQuery,restoreDisabled}=require('./lib/initial-classification-guard.cjs');
 const {createWriteTiming}=require('./lib/classification-write-timing.cjs');
-const {readReplayIds,readComparisonProof,comparisonRows,resetReplay}=require('./lib/classification-replay-reset.cjs');
+const {readReplayIds,readComparisonProof,readLargeComparisonProof,comparisonRows,resetReplay}=require('./lib/classification-replay-reset.cjs');
 const {withPerformanceProbe}=require('../src/shared/performance-probe');
 const {closeQuotaPool}=require('../src/ai-quota/quota-mysql');
 const {AutoClassificationService,autoIdentity}=require('../src/auto-classification/auto-classification.service');
@@ -23,8 +24,9 @@ const dir=path.resolve(__dirname,'../../.test-tmp');fs.mkdirSync(dir,{recursive:
 const runId=crypto.randomUUID(),file=path.join(dir,'progressive-live-'+runId+'.json');
 const report={runId,revision:execFileSync('git',['rev-parse','HEAD'],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8'}).trim(),startedAt:new Date().toISOString(),mode:'REAL_MODEL_AND_DEV_WRITES_WITH_LIVE_ANGULAR_COMPONENT',phases:{},modelCalls:{map:0,bulk:0},errors:[],groups:[],commits:[],samples:[],scopeCount:expected,admissionMode:mode};
 const detailed=process.env.LIVE_CLASSIFICATION_WRITE_TIMING==='1' ? createWriteTiming() : null;
-const replayIds=replay ? readReplayIds(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,expected) : null;
-const proof=comparison ? readComparisonProof(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,process.env.LIVE_CLASSIFICATION_BASELINE_RUN,expected) : null;
+const proof=largeComparison ? readLargeComparisonProof(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,process.env.LIVE_CLASSIFICATION_BASELINE_RUN,process.env.LIVE_CLASSIFICATION_FOLLOWUP_RUN,expected) :
+ comparison ? readComparisonProof(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,process.env.LIVE_CLASSIFICATION_BASELINE_RUN,expected) : null;
+const replayIds=proof?.ids ?? (replay ? readReplayIds(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,expected) : null);
 const checkpoint=()=>fs.writeFileSync(file,JSON.stringify(report,null,2),{mode:0o600});
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)??'undefined').digest('hex');
 function fail(message){throw Error(message);}
