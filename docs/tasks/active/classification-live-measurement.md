@@ -209,3 +209,46 @@ DEV fixture and protected-state audits passed. Diagnostic-only changes do not
 require a production rebuild. Private logs and aggregation are in the chat
 workspace dev-write-timing-run.log, dev-write-timing-summary.json and
 dev-write-timing-verification.md.
+
+## Scoped 95-row repeat to profile successful saves, 2026-12-13
+
+Application base e2d6f6e4. Prior measured one-time classifications were the
+explicitly approved reset sample. Exactly 95 were backed up and reset atomically
+after the read-only browser preflight passed. The canonical worker then
+processed the same scoped transactions. No application optimization was made.
+Results {"classified":88,"blocked":4,"waiting":3}. 8 actual model groups
+with peak concurrency 3. No selected rows pending.
+
+| Observation | Seconds |
+| --- | ---: |
+| First save acknowledgement | 19.05 |
+| Saved counter increased in browser | 19.28 |
+| First recognized row visible | 44.34 |
+| Last model response | 51.80 |
+| Last saved classification | 124.90 |
+| Worker finished | 128.25 |
+| Browser observed final results | 128.70 |
+
+| Persistence query bucket | Count | Cumulative seconds |
+| --- | ---: | ---: |
+| sql.locking_reads | 950 | 16.70 |
+| sql.catalog_reads | 2228 | 41.27 |
+| sql.guard_reads | 644 | 11.98 |
+| sql.other_reads | 271 | 4.91 |
+| sql.data_writes | 271 | 4.70 |
+| tx.begin | 95 | 1.56 |
+| tx.commit | 95 | 1.78 |
+
+Prepare total 19.32 s. Persistence total
+87.87 s. Classified write row median
+0.92 s (P90 1.01 s,
+88 rows); outcome-only median 0.41
+s (P90 0.48 s, 7 rows), each
+before separately counted preparation. Timings under locking reads cover the
+whole SQL call. This is a selected sample enriched for previous successes, not
+a representative classification accuracy test.
+
+Session 65247 exit 0; private run 9f0fcff9-b754-4016-8195-36889fc24700. Read-only preflight 47408 exit 0.
+Protected-state/financial-input and nonselected-classification audits passed.
+Disabled standing consent restored. No merge/push. Numeric details and
+verification record are in the private chat workspace.

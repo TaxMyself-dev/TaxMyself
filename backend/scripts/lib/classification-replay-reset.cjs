@@ -1,0 +1,92 @@
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const overlay = {
+  category:null, subCategory:null, sub_category_id:null, classificationSource:null,
+  classificationType:null, isRecognized:0, vatPercent:0, taxPercent:0,
+  isEquipment:0, reductionPercent:0, vatReportingDate:null, annualReportingYear:null,
+  reportScope:'pnl',
+};
+const itemState = {state:'pending',reason:null,question:null,retry_at:null,
+  category:null,sub_category:null,read_at:null};
+const marks = rows => rows.map(() => '?').join(',');
+const ident = key => {
+  if (!/^[a-zA-Z_][a-zA-Z_0-9]*$/.test(key)) throw Error('INVALID_COLUMN');
+  return '`'+key+'`';
+};
+const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+
+function readReplayIds(dir, id, expected) {
+  if (!/^[0-9a-f-]{36}$/.test(id ?? '')) throw Error('REPLAY_REPORT_REQUIRED');
+  const prior = JSON.parse(fs.readFileSync(path.join(dir,'progressive-live-'+id+'.json'),'utf8'));
+  const ids = [...new Set(prior.commits.map(row=>Number(row.id)))];
+  if (prior.runId !== id || prior.error || prior.browserExitCode !== 0 ||
+      prior.savedCount !== expected || !prior.protectedUnchanged ||
+      ids.length !== expected || prior.commits.length !== expected ||
+      ids.some(id => !Number.isSafeInteger(id) || id < 1))
+    throw Error('REPLAY_REPORT_SCOPE_INVALID');
+  return ids;
+}
+
+const safety = "s.classificationSource='SYSTEM' AND s.classificationType='ONE_TIME' AND s.classificationRuleId IS NULL AND i.state='classified' AND c.confirmed=false AND c.isLocked=false AND s.confirmed=false AND s.isLocked=false AND s.isRejected=false AND s.matched_document_id IS NULL AND COALESCE(s.hasPhysicalDocument,0)=0 AND s.reviewDisposition IS NULL AND s.reviewDispositionDocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId=c.userId AND e.externalTransactionId=c.externalTransactionId)";
+function selectReplay(query, owner, business, ids, window, lock=false) {
+  return query("SELECT c.* FROM full_transactions_cache c JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId AND s.businessNumber=c.businessNumber JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId AND i.business_number=c.businessNumber WHERE c.userId=? AND c.businessNumber=? AND c.id IN ("+marks(ids)+") AND c.amount<0 AND c.billId IS NOT NULL AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) AND "+safety+" ORDER BY c.id"+(lock?' FOR UPDATE':''),
+    [owner,business,...ids,window.from,window.to]);
+}
+
+async function resetReplay({db,owner,business,ids,window,before,authorizeDelete}) {
+  const oldCache=before.cache.filter(c=>ids.includes(c.id));
+  const external=oldCache.map(c=>c.externalTransactionId);
+  const oldSlim=before.slim.filter(s=>external.includes(s.externalTransactionId));
+  const oldItems=before.items.filter(i=>external.includes(i.external_id));
+  if([oldCache,oldSlim,oldItems].some(rows=>rows.length!==ids.length)) throw Error('BACKUP_SCOPE_MISMATCH');
+  const capture = async manager => {
+    const cache=await manager.query('SELECT * FROM full_transactions_cache WHERE userId=? AND id IN ('+marks(ids)+') ORDER BY id FOR UPDATE',[owner,...ids]);
+    const slim=await manager.query('SELECT * FROM slim_transactions WHERE userId=? AND externalTransactionId IN ('+marks(external)+') ORDER BY id FOR UPDATE',[owner,...external]);
+    const items=await manager.query('SELECT * FROM agent_auto_items WHERE owner_uid=? AND external_id IN ('+marks(external)+') ORDER BY id FOR UPDATE',[owner,...external]);
+    return {cache,slim,items};
+  };
+  const lockOwner = manager => manager.query('SELECT firebaseId FROM user WHERE firebaseId=? FOR UPDATE',[owner]);
+  const update = async (manager,table,values,where,args) => {
+    const result=await manager.query('UPDATE '+table+' SET '+Object.keys(values).map(key=>ident(key)+'=?').join(',')+' WHERE '+where,[...Object.values(values),...args]);
+    return result.affectedRows;
+  };
+  let after;
+  await db.transaction(async manager=>{
+    await lockOwner(manager);
+    const guard=await selectReplay(manager.query.bind(manager),owner,business,ids,window,true);
+    if(guard.length!==ids.length) throw Error('RESET_ELIGIBILITY_CHANGED');
+    const locked=await capture(manager);
+    if(!same(locked,{cache:oldCache,slim:oldSlim,items:oldItems})) throw Error('RESET_BACKUP_STALE');
+    const sql='DELETE FROM slim_transactions WHERE userId=? AND businessNumber=? AND id IN ('+marks(oldSlim)+')';
+    const params=[owner,business,...oldSlim.map(s=>s.id)];
+    const deleted=await authorizeDelete(sql,params,()=>manager.query(sql,params));
+    const cacheCount=await update(manager,'full_transactions_cache',overlay,'userId=? AND businessNumber=? AND id IN ('+marks(ids)+')',[owner,business,...ids]);
+    const itemCount=await update(manager,'agent_auto_items',{...itemState,updated_at:new Date()}, "owner_uid=? AND business_number=? AND state='classified' AND external_id IN ("+marks(external)+')',[owner,business,...external]);
+    if([deleted.affectedRows,cacheCount,itemCount].some(n=>n!==ids.length)) throw Error('RESET_CHANGED_ROW_COUNT');
+    after=await capture(manager);
+  });
+  return async () => db.transaction(async manager=>{
+    await lockOwner(manager);
+    if(!same(await capture(manager),after)) throw Error('RESET_RECOVERY_STALE');
+    for(const cache of oldCache){
+      const values=Object.fromEntries([...Object.keys(overlay),'updatedAt'].filter(key=>key in cache).map(key=>[key,cache[key]]));
+      if(await update(manager,'full_transactions_cache',values,'userId=? AND id=?',[owner,cache.id])!==1)
+        throw Error('RESET_RECOVERY_CACHE');
+    }
+    for(const slim of oldSlim){
+      const keys=Object.keys(slim);
+      await manager.query('INSERT INTO slim_transactions ('+keys.map(ident).join(',')+') VALUES ('+marks(keys)+')',keys.map(key=>slim[key]));
+    }
+    for(const item of oldItems){
+      const values=Object.fromEntries([...Object.keys(itemState),'updated_at'].map(key=>[key,item[key]]));
+      if(await update(manager,'agent_auto_items',values,'owner_uid=? AND id=?',[owner,item.id])!==1)
+        throw Error('RESET_RECOVERY_ITEM');
+    }
+    if(!same(await capture(manager),{cache:oldCache,slim:oldSlim,items:oldItems})) throw Error('RESET_RECOVERY_NOT_EXACT');
+    return ids.length;
+  });
+}
+
+module.exports={readReplayIds,selectReplay,resetReplay};
