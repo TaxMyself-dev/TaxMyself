@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "outDir": "./out-tsc/live-classification-spec",
+    "types": [
+      "jasmine",
+      "node"
+    ],
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/app/pages/agent-setup/setup.live-measurement.spec.ts",
+    "src/polyfills.ts"
+  ],
+  "files": [
+    "src/test.ts"
+  ]
+}
