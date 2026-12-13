@@ -86,3 +86,29 @@ Follow-on [classification-result-polling.md](classification-result-polling.md)
 changes saved-result polling from4s to1s only while classification is active;
 normal4s setup reconciliation resumes afterward. That supersedes the cadence
 description above, not the historical rendering/performance evidence.
+
+## Prioritize completed classifications over status updates
+
+In the 182-row live attempt, eight groups were rejected before the provider.
+Their failure outcomes entered the same serial queue as saves. A completed
+classification was ready at 9.27s and acknowledged at 69.11s while earlier
+outcomes ran one guarded transaction per row. See
+[the live measurement](classification-live-measurement.md) for the scope and
+limitations of those timings.
+
+Keep one guarded writer. At each dispatch, choose a completed group’s selected
+classifications ahead of pending failures, blocked outcomes and questions.
+Dispatch the latter one row at a time so a save can proceed after the current
+operation, even when another group’s outcomes are already queued. Keep FIFO
+within each priority. A started write finishes normally. A group handoff still
+settles after all its queued work, including on rejection. Duplicate IDs and
+deferred entries retain their prior handling. Model slots do not wait for writes.
+
+The group freshness callback runs immediately before its first write. Each row
+then uses all existing transaction-bound checks, including consent, AI access,
+source, profile, cache and item state, catalog, and rules. Group validation runs
+once before its own writes can remove rows from pending. A queued write with
+stale inputs cannot rely on this group check to skip its per-row checks.
+Public result reads and the one-second polling during active classification keep
+their existing behavior. A committed eligible result can be observed while
+the worker drains other outcomes. No fresh live latency or throughput measured.

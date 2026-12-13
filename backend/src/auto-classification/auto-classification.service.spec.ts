@@ -768,6 +768,65 @@ describe('standing-consent classifier', () => {
         .length,
     ).toBeGreaterThan(3);
   });
+  it('saves a ready classification ahead of queued outcomes while inference is still active', async () => {
+    const f = progressive();
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const secondGate = new Promise<void>(
+      (resolve) => (releaseSecond = resolve),
+    );
+    const started: string[] = [];
+    f.hold(async (tx) => {
+      started.push(tx);
+      if (tx === 'tx-1') await firstGate;
+      if (tx === 'tx-2') await secondGate;
+    });
+    const failed = (transactionId: number) => ({ transactionId, status: 503 });
+    const validateFailures = jest.fn(async () => {});
+    const validateSelected = jest.fn(async () => {});
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const failures = admission.onGroup(
+          [failed(1), failed(2)],
+          validateFailures,
+        );
+        try {
+          await new Promise(setImmediate);
+          expect(started).toEqual(['tx-1']);
+          const ready = admission.onGroup(
+            [failed(4), f.entry(3)],
+            validateSelected,
+          );
+          releaseFirst();
+          await new Promise(setImmediate);
+          // tx-2 is still blocked and bulkForAutomation has not returned.
+          expect(started).toEqual(['tx-1', 'tx-3', 'tx-2']);
+          expect(f.committed).toEqual(['tx-3']);
+          expect(f.states.get('tx-2')).toBe('pending');
+          expect(f.states.get('tx-4')).toBe('pending');
+          releaseSecond();
+          await Promise.all([failures, ready]);
+          return { results: [failed(1), failed(2), f.entry(3), failed(4)] };
+        } finally {
+          releaseFirst();
+          releaseSecond();
+        }
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(validateFailures).toHaveBeenCalledTimes(1);
+    expect(validateSelected).toHaveBeenCalledTimes(1);
+    expect(f.writesPeak()).toBe(1);
+    expect(f.committed).toEqual(['tx-3']);
+    expect([...f.states.values()]).toEqual([
+      'failed',
+      'failed',
+      'classified',
+      'failed',
+    ]);
+  });
   it.each([
     'consent',
     'source',

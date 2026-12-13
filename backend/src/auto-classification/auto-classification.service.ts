@@ -1033,6 +1033,15 @@ export class AutoClassificationService {
       );
     if (!requests.length) return;
     const catalogSnapshot = fingerprint(await this.catalogFor(owner, business));
+    const isClassification = (entry: any) => {
+      const decision = entry.result?.decision;
+      return (
+        entry.status === 200 &&
+        decision?.classification?.status === 'selected' &&
+        decision.purpose !== 'clarify' &&
+        decision.purpose !== 'mixed'
+      );
+    };
     const persistEntries = async (entries: readonly any[]) => {
       for (const entry of entries) {
         if (entry.deferred) continue;
@@ -1122,11 +1131,7 @@ export class AutoClassificationService {
             await saveOutcome('blocked', choice.reason);
             continue;
           }
-          if (
-            choice?.status !== 'selected' ||
-            proposal.purpose === 'clarify' ||
-            proposal.purpose === 'mixed'
-          ) {
+          if (!isClassification(entry)) {
             const question =
               proposal.question ||
               choice?.question ||
@@ -1197,7 +1202,60 @@ export class AutoClassificationService {
       }
     };
     const handed = new Set<number>();
-    let writes: Promise<void> = Promise.resolve();
+    const classificationWrites: (() => Promise<void>)[] = [];
+    const outcomeWrites: (() => Promise<void>)[] = [];
+    let draining: Promise<void> | undefined;
+
+    const drainWrites = async () => {
+      try {
+        // Keep one guarded write active. Reconsider priority after each task.
+        let write: (() => Promise<void>) | undefined;
+        while ((write = classificationWrites.shift() ?? outcomeWrites.shift()))
+          await write();
+      } finally {
+        draining = undefined;
+      }
+    };
+
+    const enqueueWrites = async (
+      entries: readonly any[],
+      validate?: () => Promise<void>,
+    ) => {
+      const ready = entries.filter((entry) => !entry.deferred);
+      if (!ready.length) return;
+      let validation: Promise<void> | undefined;
+      const enqueue = (
+        queue: typeof classificationWrites,
+        rows: readonly any[],
+      ) =>
+        new Promise<void>((resolve, reject) => {
+          queue.push(async () => {
+            try {
+              // Validate the complete group once, before any row in it changes.
+              // Each later write still runs its own checks inside the DB transaction.
+              if (validate) await (validation ??= validate());
+              await persistEntries(rows);
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          });
+        });
+      const selected = ready.filter(isClassification);
+      const writes = selected.length
+        ? [enqueue(classificationWrites, selected)]
+        : [];
+      for (const entry of ready)
+        if (!isClassification(entry))
+          writes.push(enqueue(outcomeWrites, [entry]));
+
+      draining ??= Promise.resolve().then(drainWrites);
+      const settled = await Promise.allSettled(writes);
+      const failed = settled.find(
+        (item): item is PromiseRejectedResult => item.status === 'rejected',
+      );
+      if (failed) throw failed.reason;
+    };
     let batch;
     try {
       batch = await withPerformanceProbe(
@@ -1213,13 +1271,7 @@ export class AutoClassificationService {
                   handed.add(entry.transactionId);
                   return true;
                 });
-                if (!unique.length) return Promise.resolve();
-                const task = writes.then(async () => {
-                  await validate();
-                  await persistEntries(unique);
-                });
-                writes = task.catch(() => undefined);
-                return task;
+                return enqueueWrites(unique, validate);
               },
               canStart: () => Date.now() < admissionDeadline,
               beforeSend: async () => {
@@ -1243,9 +1295,9 @@ export class AutoClassificationService {
           ),
       );
     } finally {
-      await writes;
+      await draining;
     }
-    await persistEntries(
+    await enqueueWrites(
       batch.results.filter((entry) => !handed.has(entry.transactionId)),
     );
     return true;
