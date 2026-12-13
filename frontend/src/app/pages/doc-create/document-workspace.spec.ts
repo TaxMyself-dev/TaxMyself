@@ -637,6 +637,37 @@ describe('complete partial document route round trip', () => {
     page.savingDraft.set(false);
     expect(page.documentRequestBusy()).toBeFalse();
   });
+  for (const businessCount of [0, 1, 2]) {
+    it(`resets document content with ${businessCount} available businesses and selects only a sole business`, () => {
+      const page = create();
+      selectReceipt(page);
+      page.userDetailsForm.patchValue({recipientName: 'Previous recipient'});
+      page.lineDetailsForm.patchValue({description: 'Previous line'});
+      page.lineItemsDraft.set([{description: 'Previous committed line'}]);
+      page.paymentsDraft.set([{paymentSum: 100}]);
+      page.savedDraftId = 7;
+      const available = businessCount === 1 ? [businesses[1]] : businesses.slice(0, businessCount);
+      spyOn(TestBed.inject(GenericService), 'businesses').and.returnValue(available as any);
+
+      page.resetDocFormsAndDrafts();
+
+      expect(page.generalDetailsForm.get('businessNumber').value).toBe(businessCount === 1 ? 'b2' : null);
+      expect(page.selectedBusinessNumber).toBe(businessCount === 1 ? 'b2' : '');
+      expect(page.showBusinessSelector).toBe(businessCount !== 1);
+      if (businessCount === 1) {
+        expect(page.selectedBusinessName).toBe('Second');
+        expect(page.selectedBusinessType()).toBe(BusinessType.LICENSED);
+      }
+      expect(page.generalDetailsForm.get('docType').value).toBeNull();
+      expect(page.userDetailsForm.get('recipientName').value).toBeNull();
+      expect(page.lineDetailsForm.get('description').value).toBeNull();
+      expect(page.lineItemsDraft()).toEqual([]);
+      expect(page.paymentsDraft()).toEqual([]);
+      expect(page.isFileSelected()).toBeFalse();
+      expect(page.savedDraftId).toBeUndefined();
+      expect(page.hasUnsavedDocumentChanges()).toBeFalse();
+    });
+  }
   it('resets business/type and every editable row through the existing document reset', () => {
     const page = create();
     page.generalDetailsForm.patchValue({businessNumber: 'b2', docType: DocumentType.TAX_INVOICE});

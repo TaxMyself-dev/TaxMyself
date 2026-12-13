@@ -151,6 +151,16 @@ the whole page only on successful server confirmation. The standalone Clear acti
 was removed on 2026-11-26; automatic document reset remains. A committed pending
 allocation also clears the mutable workspace to prevent a second issuance.
 
+After a successful issuance, draft save, or any shared document reset, reselect
+the sole currently available business and hide its selector. Multiple/zero
+businesses retain the blank selection and visible selector. Restore the business
+through `setSelectedBusiness` after clearing document content and before saving
+the empty workspace/marking it clean; recipient, rows, payments and draft identity
+remain cleared. The workspace regression covers zero, one and two businesses.
+Run it in isolation with `npm test -- --watch=false --browsers=ChromeHeadless
+--ts-config=tsconfig.document-reset.spec.json
+--include=src/app/pages/doc-create/document-workspace.spec.ts --progress=false`.
+
 Durable drafts use /documents/drafts with id/version. Opening replaces work only
 after explicit confirmation. Conflict responses preserve the local work and expose
 Save as Separate Draft. The agent adapter uses the

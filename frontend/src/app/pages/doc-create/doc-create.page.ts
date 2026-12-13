@@ -1547,6 +1547,13 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.isWithholdingTaxExpanded.set(false);
     this.updateDocumentTotalsFromLines();
     this.calcTotals();
+    const availableBusinesses = this.gs.businesses();
+    if (availableBusinesses.length === 1) {
+      const business = availableBusinesses[0];
+      this.generalDetailsForm.patchValue({ businessNumber: business.businessNumber });
+      this.setSelectedBusiness(business);
+      this.showBusinessSelector = false;
+    }
     if (this.workspaceReady && this.workspaceIdentity === this.currentWorkspaceIdentity()) {
       this.workspaceStore.write(this.workspaceKey, this.captureWorkspace());
     }
