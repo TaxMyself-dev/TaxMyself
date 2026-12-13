@@ -559,73 +559,123 @@ describe('standing-consent classifier', () => {
     expect(f.release).toHaveBeenCalled();
   });
 
-  it('loads eligible caches once and reuses only preparation-time rules for the same account and merchant', async () => {
-    const f = setup();
-    process.env.DEV_ONBOARDING_TIMING = 'false';
-    jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
-    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
-    jest
-      .spyOn(f.service, 'profile')
-      .mockResolvedValue({
+  it.each([
+    { count: 3, longAnswer: false },
+    { count: 72, longAnswer: false },
+    { count: 301, longAnswer: false },
+    { count: 3, longAnswer: true },
+  ])(
+    'bounds rolling preparation, batches tracking metadata and guards deferred rows: %j',
+    async ({ count, longAnswer }) => {
+      const f = setup();
+      process.env.DEV_ONBOARDING_TIMING = 'false';
+      jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+      jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+      jest.spyOn(f.service, 'profile').mockResolvedValue({
         missing: [],
         version: 'v',
         context: { personal: '', business: '' },
       } as any);
-    jest.spyOn(f.service as any, 'catalogFor').mockResolvedValue([]);
-    const rows = [1, 2, 3].map((id) => ({
-      id,
-      externalId: 'tx-' + id,
-      amount: -50,
-      date: new Date().toISOString().slice(0, 10),
-      currentCategory: null,
-      accountId: id === 3 ? 8 : 2,
-      accountPurpose: 'business',
-      merchant: 'same',
-      snapshotId: 'snapshot-' + id,
-    }));
-    const caches = rows.map((row) => ({
-      ...f.cache,
-      id: row.id,
-      externalTransactionId: row.externalId,
-      merchantName: row.merchant,
-      billId: row.accountId,
-    }));
-    const find = jest.fn().mockResolvedValue(caches),
-      rules = jest.fn().mockResolvedValue([]);
-    f.db.getRepository.mockImplementation((entity) =>
-      entity === FullTransactionCache
-        ? { find }
-        : entity === ClassifiedTransactions
-        ? { find: rules }
-        : {},
-    );
-    f.db.query.mockImplementation(async (sql: string) =>
-      sql.startsWith('SELECT pref.enabled')
-        ? [{ enabled: true, version: 1, id: 'approved' }]
-        : sql.startsWith('SELECT c.id,t.id')
-        ? rows.map((row) => ({ id: row.id }))
-        : [],
-    );
-    const bulk = jest.fn().mockResolvedValue({ results: [] });
-    (f.service as any).preview = {
-      readForAutomation: jest.fn().mockResolvedValue({ rows }),
-      bulkForAutomation: bulk,
-    };
-    await f.service.processApprovedBatch('owner', 'biz', 1);
-    expect(find).toHaveBeenCalledTimes(1);
-    expect(find.mock.calls[0][0].where.userId).toBe('owner');
-    expect(find.mock.calls[0][0].where.id.value).toEqual([1, 2, 3]);
-    expect(rules).toHaveBeenCalledTimes(2);
-    expect(rules.mock.calls.map(([arg]) => arg.where)).toEqual([
-      { userId: 'owner', billId: 2, transactionName: 'same' },
-      { userId: 'owner', billId: 8, transactionName: 'same' },
-    ]);
-    expect(bulk.mock.calls[0][1].requests).toEqual(
-      rows.map((row) => ({
-        transactionId: row.id,
-        snapshotId: row.snapshotId,
-      })),
-    );
-    expect(f.write).not.toHaveBeenCalled();
-  });
+      jest.spyOn(f.service as any, 'catalogFor').mockResolvedValue([]);
+      const rows = Array.from({ length: count }, (_, i) => i + 1).map((id) => ({
+        id,
+        externalId: 'tx-' + id,
+        amount: -50,
+        date: new Date().toISOString().slice(0, 10),
+        currentCategory: null,
+        accountId: id === 3 ? 8 : 2,
+        accountPurpose: 'business',
+        merchant: 'same',
+        snapshotId: 'snapshot-' + id,
+      }));
+      const selected = rows.slice(0, 300);
+      const caches = rows.map((row) => ({
+        ...f.cache,
+        id: row.id,
+        externalTransactionId: row.externalId,
+        merchantName: row.merchant,
+        billId: row.accountId,
+      }));
+      const find = jest.fn().mockResolvedValue(caches),
+        rules = jest.fn().mockResolvedValue([]);
+      f.db.getRepository.mockImplementation((entity) =>
+        entity === FullTransactionCache
+          ? { find }
+          : entity === ClassifiedTransactions
+          ? { find: rules }
+          : {},
+      );
+      f.db.query.mockImplementation(async (sql: string) =>
+        sql.startsWith('SELECT pref.enabled') ||
+        sql.startsWith('SELECT enabled,version')
+          ? [{ enabled: true, version: 1, id: 'approved' }]
+          : sql.startsWith('SELECT c.id,t.id')
+          ? rows.map((row) => ({
+              id: row.id,
+              answer: longAnswer && row.id === 2 ? 'x'.repeat(1501) : null,
+            }))
+          : [],
+      );
+      const bulk = jest.fn().mockResolvedValue({
+        results: [{ transactionId: rows[0].id, status: 202, deferred: true }],
+      });
+      (f.service as any).preview = {
+        readForAutomation: jest.fn().mockResolvedValue({ rows }),
+        bulkForAutomation: bulk,
+      };
+      await f.service.processApprovedBatch('owner', 'biz', 1);
+      expect(find).toHaveBeenCalledTimes(1);
+      expect(find.mock.calls[0][0].where.userId).toBe('owner');
+      expect(find.mock.calls[0][0].where.id.value).toEqual(
+        selected.map((r) => r.id),
+      );
+      expect(rules).toHaveBeenCalledTimes(2);
+      expect(rules.mock.calls.map(([arg]) => arg.where)).toEqual([
+        { userId: 'owner', billId: 2, transactionName: 'same' },
+        { userId: 'owner', billId: 8, transactionName: 'same' },
+      ]);
+      expect(bulk.mock.calls[0][1].requests).toEqual(
+        selected
+          .filter((row) => !longAnswer || row.id !== 2)
+          .map((row) => ({
+            transactionId: row.id,
+            snapshotId: row.snapshotId,
+          })),
+      );
+      const inserts = f.db.query.mock.calls.filter(([sql]) =>
+        sql.startsWith('INSERT IGNORE INTO agent_auto_items'),
+      );
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0][0].match(/\(\?,\?,\?,\?,\?\)/g)).toHaveLength(
+        selected.length,
+      );
+      expect(inserts[0][1].filter((_, i) => i % 5 === 1)).toEqual(
+        selected.map(() => 'owner'),
+      );
+      expect(inserts[0][1].filter((_, i) => i % 5 === 2)).toEqual(
+        selected.map((r) => r.externalId),
+      );
+      const updates = f.db.query.mock.calls.filter(([sql]) =>
+        sql.startsWith('UPDATE agent_auto_items'),
+      );
+      expect(updates).toHaveLength(longAnswer ? 1 : 0);
+      if (longAnswer) {
+        expect(updates[0][0]).toContain(
+          "state IN ('pending','retry') AND external_id IN (?)",
+        );
+        expect(updates[0][1]).toEqual(['owner', 'tx-2']);
+      }
+      const admission = bulk.mock.calls[0][2];
+      expect(admission.canStart()).toBe(true);
+      await expect(admission.beforeSend()).resolves.toBeUndefined();
+      const currentQuery = f.db.query.getMockImplementation();
+      f.db.query.mockImplementation(async (sql: string, args: any[]) =>
+        sql.startsWith('SELECT enabled,version')
+          ? [{ enabled: false, version: 2 }]
+          : currentQuery(sql, args),
+      );
+      await expect(admission.beforeSend()).rejects.toThrow('CONSENT_CHANGED');
+      expect(f.write).not.toHaveBeenCalled();
+    },
+  );
 });

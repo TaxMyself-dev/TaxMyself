@@ -7,6 +7,7 @@ require('ts-node/register/transpile-only');require('tsconfig-paths/register');
 const {hash,groups,selectSample,outputCap}=require('./lib/batch-comparison-lib.cjs');
 const context=require('./lib/classification-readonly-context.cjs');
 const {autoIdentity}=require('../src/auto-classification/auto-classification.service');
+const {forEachConcurrent}=require('../src/shared/for-each-concurrent');
 const {onboardingWindow}=require('../src/shared/onboarding-window');
 const {bulkSchema,bulkInstructions,validateMany}=require('../src/classification-preview/bulk-preview.domain');
 const {createQuotaFetch}=require('../src/ai-quota/openai-fetch');
@@ -43,12 +44,12 @@ async function execute(frozen,entries,variant,group){
  return job;
 }
 async function runVariant(frozen,size,name){const start=performance.now(),sets=groups(frozen.entries,size);console.log(JSON.stringify({stage:'variant-start',variant:name,groups:sets.map(x=>x.length),concurrency:3}));
- for(let i=0;i<sets.length;i+=3)await Promise.all(sets.slice(i,i+3).map((set,j)=>execute(frozen,set,name,i+j)));
+ await forEachConcurrent(sets,3,async(set,i)=>{await execute(frozen,set,name,i);});
  const jobs=report.jobs.filter(j=>j.variant===name),results=jobs.flatMap(j=>j.results||[]),valid=results.filter(r=>r.decision);
  const reference=new Map(frozen.references.map(r=>[r.id,r]));const referenced=valid.filter(r=>reference.has(r.id)&&r.decision.classification?.status==='selected');
  const summary={variant:name,wallMs:performance.now()-start,requests:jobs.length,valid:valid.length,failedGroups:jobs.filter(j=>j.error).length,rowErrors:results.filter(r=>r.error).length,purposes:valid.reduce((a,r)=>(a[r.decision.purpose]=(a[r.decision.purpose]||0)+1,a),{}),categorySelected:valid.filter(r=>r.decision.classification?.status==='selected').length,existingUserReferences:frozen.references.length,manualReferenceDecisions:referenced.length,manualCategoryAgreements:referenced.filter(r=>Number(reference.get(r.id).subCategoryId)===r.decision.classification.subCategoryId).length};report.summaries??=[];report.summaries.push(summary);save();console.log(JSON.stringify({stage:'variant-complete',...summary}));}
 (async()=>{try{
- c=await context();report.model=getAgentModelId();report.productionLimits={rows:18,inputChars:18000,outputTokens:Number(process.env.AGENT_MAX_OUTPUT_TOKENS),timeoutMs:60000};report.diagnosticLimits={sample:200,inputChars:500000,outputPer18:8192,timeoutMs:600000,concurrency:3};
+ c=await context();report.model=getAgentModelId();report.productionLimits={rows:18,inputChars:18000,outputTokens:Number(process.env.AGENT_MAX_OUTPUT_TOKENS),timeoutMs:60000};report.diagnosticLimits={sample:200,inputChars:500000,outputPer18:8192,timeoutMs:600000,concurrency:3,scheduling:'rolling'};
  if(mode==='--prepare'||mode==='--local'){
   let local;
   if(mode==='--prepare'&&arg.endsWith('.json')){const p=path.resolve(arg);if(!p.startsWith(dir+path.sep)||fs.lstatSync(p).isSymbolicLink())throw Error('PRIVATE_LOCAL_SAMPLE_REQUIRED');local=JSON.parse(fs.readFileSync(p,'utf8'));}

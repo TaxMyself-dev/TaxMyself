@@ -66,3 +66,7 @@ and before/after application hashes passed. Only normal cost/quota metadata writ
 Private chat deliverables contain raw reports, frozen sample, per-row review CSV,
 analysis JSON, full Hebrew results and durable verification record. No integration
 into main or push. This is a benchmark result, not an acceptance pass for quality.
+
+Follow-on scheduling change: classification-rolling-dispatch.md switches the diagnostic
+CLI to the same rolling pool. The figures above are still the historical fixed-wave
+measurements at d3cef1c9; they were not rerun or relabeled as rolling results.

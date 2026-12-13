@@ -38,3 +38,15 @@ checks and profile hash revalidation before cache publication, without transacti
 or catalog reads. Retain owner exclusivity, coalescing and the15-minute memory bound.
 Automation waits for an in-flight warmup, then uses fresh internal automation reads;
 public preview must remain DEV-only. No cross-network authorization/snapshot TTL cache.
+
+## Rolling internal onboarding dispatch (2026-12-13)
+Public DEV /bulk remains max54, and provider groups remain max18. Only the internal
+bulkForAutomation seam admits a bounded window up to300 through the shared rolling
+pool: at most3 calls, refill each free slot. Internal callbacks freshly check owner/AI,
+consent/version/banking/profile; coalesce only simultaneous checks, not across network
+calls. Existing row/source/catalog freshness checks remain. Deadline controls new group
+admission, not cancellation of active requests. Deferred rows carry internal202/deferred,
+are never treated as model failures and remain pending in the worker. Drain active calls
+before owner-lock release and final fresh publication; final revoked authorization fails
+the entire result. Persistence remains in the guarded auto worker after publication,
+not in preview. No streamed persistence or public callback/config flag was added.

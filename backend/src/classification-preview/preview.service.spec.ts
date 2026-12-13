@@ -731,6 +731,126 @@ describe('provider bulk preview', () => {
         .map((e) => e.id),
     ).toEqual([8]);
   });
+  it('refills automation beyond 54 immediately, keeps 18-row calls and waits before unlocking', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    const gates = Array.from({ length: 5 }, () => {
+      let release!: () => void;
+      const wait = new Promise<void>((r) => (release = r));
+      return { wait, release };
+    });
+    let active = 0,
+      peak = 0,
+      index = 0;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const own = index++;
+      peak = Math.max(peak, ++active);
+      try {
+        await gates[own].wait;
+        return await original(...args);
+      } finally {
+        active--;
+      }
+    });
+    const admission = jest.fn(async () => undefined);
+    const pending = f.service.bulkForAutomation(user, body(s), {
+      beforeSend: admission,
+    });
+    await new Promise(setImmediate);
+    expect(index).toBe(3);
+    gates[0].release();
+    await new Promise(setImmediate);
+    expect(index).toBe(4);
+    await expect(f.service.decide(user, request(s))).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    gates[3].release();
+    await new Promise(setImmediate);
+    expect(index).toBe(5);
+    expect(active).toBe(3);
+    gates.forEach((g) => g.release());
+    const result = await pending;
+    expect(peak).toBe(3);
+    expect(result.results.map((r) => r.transactionId)).toEqual(
+      s.rows.map((r) => r.id),
+    );
+    expect(result.results.every((r) => r.status === 200)).toBe(true);
+    expect(f.model.decideMany.mock.calls.map((c) => c[0].length)).toEqual([
+      18, 18, 18, 18, 18,
+    ]);
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    expect(admission.mock.calls.length).toBeGreaterThan(3);
+  });
+  it('keeps non-admitted automation groups pending and avoids map work after the deadline', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    let allowed = true,
+      calls = 0;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      if (++calls === 3) allowed = false;
+      return original(...args);
+    });
+    const result = await f.service.bulkForAutomation(user, body(s), {
+      canStart: () => allowed,
+    });
+    expect(f.model.decideMany).toHaveBeenCalledTimes(3);
+    expect(result.results.filter((r) => r.deferred)).toHaveLength(36);
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(54);
+    f.model.activityMap.mockClear();
+    f.model.decideMany.mockClear();
+    const later = await f.service.bulkForAutomation(user, body(s), {
+      canStart: () => false,
+    });
+    expect(later.results.every((r) => r.deferred && r.status === 202)).toBe(
+      true,
+    );
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+  });
+  it('checks admission before sends and refuses publication after consent changes', async () => {
+    const f = setup(72),
+      s = await f.service.readForAutomation(user, '999410012');
+    let allowed = true;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const out = await original(...args);
+      allowed = false;
+      return out;
+    });
+    const beforeSend = jest.fn(async () => {
+      if (!allowed) throw new ConflictException('CONSENT_CHANGED');
+    });
+    await expect(
+      f.service.bulkForAutomation(user, body(s), { beforeSend }),
+    ).rejects.toThrow('CONSENT_CHANGED');
+    expect(beforeSend.mock.calls.length).toBeGreaterThan(1);
+    await expect(
+      f.service.readForAutomation(user, '999410012'),
+    ).resolves.toBeDefined();
+  });
+  it('bounds the internal window to 300 and preserves successful rolling groups after a provider failure', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    f.model.decideMany.mockRejectedValueOnce(Error('RAW_SECRET'));
+    const result = await f.service.bulkForAutomation(user, body(s));
+    expect(f.model.decideMany).toHaveBeenCalledTimes(5);
+    expect(result.results.filter((r) => r.status === 503)).toHaveLength(18);
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(72);
+    expect(JSON.stringify(result)).not.toContain('RAW_SECRET');
+    const tooMany = Array.from({ length: 301 }, (_, i) => ({
+      ...body(s).requests[0],
+      transactionId: i + 1,
+    }));
+    await expect(
+      f.service.bulkForAutomation(user, {
+        businessNumber: s.businessNumber,
+        requests: tooMany,
+      }),
+    ).rejects.toThrow();
+    expect(f.model.decideMany).toHaveBeenCalledTimes(5);
+  });
   it('rejects >54, duplicate and forged requests before provider work', async () => {
     const f = setup(55),
       s = await f.service.read(user),

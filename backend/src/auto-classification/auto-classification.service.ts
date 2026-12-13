@@ -474,6 +474,7 @@ export class AutoClassificationService {
                     owner,
                     entry.scope_key,
                     Number(pref.version),
+                    deadline,
                   ))
                 )
                   break;
@@ -917,6 +918,7 @@ export class AutoClassificationService {
     owner: string,
     business: string,
     consentVersion: number,
+    admissionDeadline = Date.now() + 120_000,
   ) {
     const user = autoIdentity(owner);
     await this.check(user);
@@ -959,7 +961,7 @@ export class AutoClassificationService {
               (!s.state || ['pending', 'retry'].includes(s.state)),
           ),
       )
-      .slice(0, 54);
+      .slice(0, 300);
     if (!eligible.length) return;
     const experiment = experimentRun(owner);
     if (experiment && !experiment.classificationStartedAt)
@@ -967,6 +969,8 @@ export class AutoClassificationService {
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
+    const pendingItems: any[][] = [];
+    const longAnswers: string[] = [];
     const loaded = await this.db.getRepository(FullTransactionCache).find({
       where: { userId: owner, id: In(eligible.map((row) => row.id)) },
     });
@@ -987,28 +991,22 @@ export class AutoClassificationService {
       }
       caches.set(row.id, cache);
       ruleSnapshots.set(row.id, fingerprint(rules));
-      await this.db.query(
-        'INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES (?,?,?,?,?)',
-        [
-          randomUUID(),
-          owner,
-          row.externalId,
-          business,
-          JSON.stringify({
-            merchant: row.merchant,
-            date: row.date,
-            amount: row.amount,
-            currency: row.currency,
-            account: row.accountName,
-          }),
-        ],
-      );
+      pendingItems.push([
+        randomUUID(),
+        owner,
+        row.externalId,
+        business,
+        JSON.stringify({
+          merchant: row.merchant,
+          date: row.date,
+          amount: row.amount,
+          currency: row.currency,
+          account: row.accountName,
+        }),
+      ]);
       const answer = seen.find((s) => Number(s.id) === row.id)?.answer;
       if (answer?.length > 1500) {
-        await this.db.query(
-          "UPDATE agent_auto_items SET state='waiting',question='אפשר לקצר את התשובה לעד 1500 תווים?',updated_at=NOW(3) WHERE owner_uid=? AND external_id=?",
-          [owner, row.externalId],
-        );
+        longAnswers.push(row.externalId);
         continue;
       }
       requests.push({
@@ -1017,17 +1015,51 @@ export class AutoClassificationService {
         ...(answer ? { answer } : {}),
       });
     }
+    if (pendingItems.length)
+      await this.db.query(
+        'INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES ' +
+          pendingItems.map(() => '(?,?,?,?,?)').join(','),
+        pendingItems.flat(),
+      );
+    if (longAnswers.length)
+      await this.db.query(
+        "UPDATE agent_auto_items SET state='waiting',question='אפשר לקצר את התשובה לעד 1500 תווים?',updated_at=NOW(3) WHERE owner_uid=? AND state IN ('pending','retry') AND external_id IN (" +
+          longAnswers.map(() => '?').join(',') +
+          ')',
+        [owner, ...longAnswers],
+      );
     if (!requests.length) return;
     const catalogSnapshot = fingerprint(await this.catalogFor(owner, business));
     const batch = await withPerformanceProbe(
       (sample) => experimentSample(owner, sample.phase, sample.ms),
       () =>
-        this.preview.bulkForAutomation(user, {
-          businessNumber: business,
-          requests,
-        }),
+        this.preview.bulkForAutomation(
+          user,
+          { businessNumber: business, requests },
+          {
+            canStart: () => Date.now() < admissionDeadline,
+            beforeSend: async () => {
+              // A rolling window must not reuse authorization from its first group.
+              await this.check(user);
+              if (!(await this.connected(owner)))
+                throw new ConflictException('BANKING_CHANGED');
+              const [pref] = await this.db.query(
+                'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',
+                [owner],
+              );
+              if (!pref?.enabled || Number(pref.version) !== consentVersion)
+                throw new ConflictException('CONSENT_CHANGED');
+              const latest = await this.profile(owner, business);
+              if (latest.missing.length || latest.version !== profile.version)
+                throw new ConflictException('PROFILE_CHANGED');
+              if (!experimentClassificationReady(owner, business))
+                throw new ConflictException('PULL_NOT_READY');
+            },
+          },
+        ),
     );
     for (const entry of batch.results) {
+      if (entry.deferred) continue;
       const row = snapshot.rows.find((r) => r.id === entry.transactionId),
         cache = caches.get(row.id);
       const proposal = entry.result?.decision,
