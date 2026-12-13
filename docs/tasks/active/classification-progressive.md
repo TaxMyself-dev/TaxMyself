@@ -81,3 +81,8 @@ setup issues, corrected without product changes or assertion/timeout weakening.
 This is focused rerun plus reused unchanged evidence, not a single final all-spec
 run. Backend100-test input unchanged. Both required builds ran after source fixes.
 No broader suite, paid model timing, live account writes, integration or push.
+
+Follow-on [classification-result-polling.md](classification-result-polling.md)
+changes saved-result polling from4s to1s only while classification is active;
+normal4s setup reconciliation resumes afterward. That supersedes the cadence
+description above, not the historical rendering/performance evidence.

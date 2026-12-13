@@ -650,6 +650,8 @@ export class SetupComponent implements OnDestroy {
   private connectionRead: number | null = null;
   private connectionPending = false;
   private poll?: ReturnType<typeof setInterval>;
+  private resultPoll?: ReturnType<typeof setInterval>;
+  private pollGeneration = 0;
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
   private dirty = false;
@@ -1469,26 +1471,38 @@ export class SetupComponent implements OnDestroy {
       });
     }
     let reading = false;
-    this.zone.runOutsideAngular(() => { this.poll = setInterval(() => { void this.zone.run(async () => {
+    const pollGeneration = this.pollGeneration;
+    const current = () => pollGeneration === this.pollGeneration;
+    const read = async (resultsOnly: boolean) => {
+      if (!current()) return;
       if (!this.owner || (!this.visible() && !this.classificationActive())) { this.stopPolling(); return; }
-      if (reading) return;
+      const active = this.classificationActive();
+      if (reading || resultsOnly !== active) return;
       reading = true;
       try {
-        // Saved results must not wait behind a slower metadata/profile refresh.
         if (this.state()?.businessUnderstood && (this.classificationRequested() || this.step() === 3 || this.status()?.enabled)) await this.readResults();
+        if (!current() || resultsOnly || this.classificationActive()) return;
         if (!this.busy() && !this.dirty && this.visible()) await this.load(this.state()?.businessNumber);
+        if (!current()) return;
         if (this.status()?.enabled && this.awaitingBankReturn && !this.bankCollectionStarted && this.state()?.businessUnderstood && this.canEnable()) void this.collectAndClassify();
-      } catch { /* Retry next tick; preserve the last readable result. */ }
+      } catch { /* Retry on the next eligible tick; retain readable saved results. */ }
       finally { reading = false; }
-    }); }, 4000); });
+    };
+    this.zone.runOutsideAngular(() => {
+      this.resultPoll = setInterval(() => { void this.zone.run(() => read(true)); }, 1000);
+      this.poll = setInterval(() => { void this.zone.run(() => read(false)); }, 4000);
+    });
   }
 
   private stopPolling() {
+    ++this.pollGeneration;
     this.connectionSubscription?.unsubscribe();
     this.connectionSubscription = undefined;
     this.connectionPending = false;
     if (this.poll) clearInterval(this.poll);
+    if (this.resultPoll) clearInterval(this.resultPoll);
     this.poll = undefined;
+    this.resultPoll = undefined;
   }
   ngOnDestroy() {
     this.clearUnderstanding();

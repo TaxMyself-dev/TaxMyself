@@ -242,3 +242,14 @@ Duplicate/repeated starts were idempotent. The preceding18-row attempt failed on
 DB connection loss and another worker processed part of the sample; those outcomes
 are retained separately, never presented as a single clean feature run. No browser
 or18/54/all throughput claim is made by this acceptance runner.
+
+## Active classification result polling — 2026-12-13
+
+While classification/collection is active, saved classification results are read
+every second. Scheduled full setup/profile reconciliation is paused. Both fast
+results and ordinary four-second idle reconciliation share an in-flight gate;
+slow reads skip ticks rather than creating a backlog. After completion the
+ordinary cadence resumes, respecting unsaved edits/visibility. Owner/business
+result isolation, independent verified connection notifications and saved-only
+cache/table updates remain unchanged. Stops/restarts invalidate old timer work
+and clear both timers. No SSE/provider streaming or new API/server change.

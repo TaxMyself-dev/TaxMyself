@@ -1,7 +1,7 @@
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
-import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from "@angular/core/testing";
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import {
   HttpTestingController,
@@ -643,11 +643,59 @@ describe("owner setup state and tenant boundaries", () => {
     release();flushMicrotasks();expect(calls).toEqual(['results','metadata']);
     (component as any).stopPolling();
   }));
+  function readyPolling() {
+    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
+    component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
+    (component as any).dirty=false;component.busy.set(false);component.classificationRequested.set(true);
+    component.results.set({pending:18,counts:[],rows:[]});
+  }
+  it('reads only results every second while active, then resumes normal four-second metadata refresh',fakeAsync(()=>{
+    readyPolling();let pending=18;
+    const results=spyOn(component,'readResults').and.callFake(async()=>{component.results.set({pending,counts:[],rows:[]});});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(999);expect(results).not.toHaveBeenCalled();
+    tick(1);expect(results).toHaveBeenCalledTimes(1);tick(3000);expect(results).toHaveBeenCalledTimes(4);
+    expect(metadata).not.toHaveBeenCalled();
+    pending=0;tick(1000);expect(results).toHaveBeenCalledTimes(5);expect(component.classificationActive()).toBeFalse();
+    tick(2999);expect(results).toHaveBeenCalledTimes(5);expect(metadata).not.toHaveBeenCalled();
+    tick(1);expect(results).toHaveBeenCalledTimes(6);expect(metadata).toHaveBeenCalledTimes(1);
+    tick(4000);expect(results).toHaveBeenCalledTimes(7);expect(metadata).toHaveBeenCalledTimes(2);
+    (component as any).stopPolling();
+  }));
+  it('never overlaps a slow result read with either timer and clears both timers on stop',fakeAsync(()=>{
+    readyPolling();let release!:()=>void;const held=new Promise<void>(r=>release=r);
+    const results=spyOn(component,'readResults').and.callFake(async()=>{await held;});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(1000);expect(results).toHaveBeenCalledTimes(1);
+    tick(7000);expect(results).toHaveBeenCalledTimes(1);expect(metadata).not.toHaveBeenCalled();
+    release();flushMicrotasks();tick(1000);expect(results).toHaveBeenCalledTimes(2);
+    (component as any).stopPolling();tick(8000);expect(results).toHaveBeenCalledTimes(2);
+  }));
+  it('shares a real in-flight results HTTP read across poll restart without issuing duplicates',fakeAsync(()=>{
+    readyPolling();(component as any).startPolling();tick(1000);
+    const request=http.expectOne(r=>r.url.endsWith('/onboarding/result'));
+    (component as any).startPolling();tick(5000);
+    http.expectNone(r=>r.url.endsWith('/onboarding/result'));
+    request.flush({pending:1,counts:[],rows:[]});flushMicrotasks();
+    tick(1000);http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({pending:0,counts:[],rows:[]});flushMicrotasks();
+    (component as any).stopPolling();
+  }));
+  it('does not start metadata refresh if classification becomes active during an idle results read',fakeAsync(()=>{
+    readyPolling();component.results.set({pending:0,rows:[]});
+    let release!:()=>void;const held=new Promise<void>(r=>release=r);
+    const results=spyOn(component,'readResults').and.callFake(async()=>{await held;});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(4000);expect(results).toHaveBeenCalledTimes(1);
+    component.results.set({pending:18,rows:[]});release();flushMicrotasks();expect(metadata).not.toHaveBeenCalled();
+    tick(1000);expect(results).toHaveBeenCalledTimes(2);expect(metadata).not.toHaveBeenCalled();
+    (component as any).stopPolling();
+  }));
   it('polls results even with unsaved form answers without replacing those answers', async () => {
     await load();component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
     (component as any).dirty=true;
     const loadSpy=spyOn<any>(component,'load').and.resolveTo(),resultsSpy=spyOn(component,'readResults').and.resolveTo();
-    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
+    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void,delay:number)=>{if(delay===1000)callback=fn;return 12345;}) as any);
+    component.classificationRequested.set(true);component.results.set({pending:1,rows:[]});
     (component as any).startPolling();callback();await fixture.whenStable();
     expect(loadSpy).not.toHaveBeenCalled();expect(resultsSpy).toHaveBeenCalledTimes(1);
   });
