@@ -252,3 +252,32 @@ Session 65247 exit 0; private run 9f0fcff9-b754-4016-8195-36889fc24700. Read-onl
 Protected-state/financial-input and nonselected-classification audits passed.
 Disabled standing consent restored. No merge/push. Numeric details and
 verification record are in the private chat workspace.
+
+## Same 95 rows after guarded write optimizations, 2026-12-13
+
+Application revision 54e4c969; old baseline 9f0fcff9-b754-4016-8195-36889fc24700.
+Explicitly approved repeat reset exactly the 88 classified, 3 waiting and 4
+blocked rows in that sample. Read-only preflight session 61827 passed, then
+timed session 84900 completed. The worker restored disabled standing consent
+and verified nonselected records, financial source fields and protected data.
+
+| Observation | Before (s) | After (s) |
+| --- | ---: | ---: |
+| First save acknowledged | 19.05 | 21.04 |
+| First saved counter increase | 19.28 | 21.42 |
+| First visible recognized row | 44.34 | 35.39 |
+| Last model response | 51.80 | 49.81 |
+| Server completion | 128.25 | 84.02 |
+| Final display | 128.70 | 84.40 |
+| Cumulative preparation | 19.32 | 0.00 |
+| Cumulative persistence | 87.87 | 60.46 |
+| Median successful persistence | 0.92 | 0.66 |
+
+Median SQL calls in a successful persistence: 50
+before and 36 after. All selected bursts
+executed 5522 vs
+3233 timed SQL calls across both phases.
+Before outcomes {"classified":88,"blocked":4,"waiting":3}; after {"classified":84,"failed":3,"blocked":4,"waiting":4}.
+One actual run per revision. Prewarm and setup excluded; model latency varies.
+No change to the application in this measurement task, no merge or push.
+Logs and verification record remain in the private workspace.

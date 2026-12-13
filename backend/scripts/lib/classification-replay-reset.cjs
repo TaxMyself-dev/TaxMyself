@@ -17,16 +17,34 @@ const ident = key => {
 };
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 
-function readReplayIds(dir, id, expected) {
+function readPriorReport(dir, id) {
   if (!/^[0-9a-f-]{36}$/.test(id ?? '')) throw Error('REPLAY_REPORT_REQUIRED');
   const prior = JSON.parse(fs.readFileSync(path.join(dir,'progressive-live-'+id+'.json'),'utf8'));
-  const ids = [...new Set(prior.commits.map(row=>Number(row.id)))];
   if (prior.runId !== id || prior.error || prior.browserExitCode !== 0 ||
-      prior.savedCount !== expected || !prior.protectedUnchanged ||
-      ids.length !== expected || prior.commits.length !== expected ||
+      !prior.protectedUnchanged || !prior.previousClassificationsUnchanged)
+    throw Error('REPLAY_REPORT_INVALID');
+  return prior;
+}
+function readReplayIds(dir, id, expected) {
+  const prior = readPriorReport(dir, id);
+  const ids = [...new Set(prior.commits.map(row=>Number(row.id)))];
+  if (prior.savedCount !== expected || ids.length !== expected || prior.commits.length !== expected ||
       ids.some(id => !Number.isSafeInteger(id) || id < 1))
     throw Error('REPLAY_REPORT_SCOPE_INVALID');
   return ids;
+}
+
+function readComparisonProof(dir, sourceRun, baselineRun, size) {
+  if (size !== 95) throw Error('EXACT_COMPARISON_SIZE_REQUIRED');
+  const ids = readReplayIds(dir,sourceRun,size);
+  const baseline = readPriorReport(dir,baselineRun);
+  const savedIds = readReplayIds(dir,baselineRun,88);
+  const outcomes = Object.fromEntries(baseline.selectedOutcomes.map(row=>[row.state,Number(row.n)]));
+  if (baseline.scopeCount!==size || baseline.resetCount!==size ||
+      outcomes.classified!==88 || outcomes.waiting!==3 || outcomes.blocked!==4 ||
+      Object.keys(outcomes).length!==3 || savedIds.some(id=>!ids.includes(id)))
+    throw Error('COMPARISON_BASELINE_INVALID');
+  return {savedIds, unresolvedIds:ids.filter(id=>!savedIds.includes(id)), outcomes};
 }
 
 const safety = "s.classificationSource='SYSTEM' AND s.classificationType='ONE_TIME' AND s.classificationRuleId IS NULL AND i.state='classified' AND c.confirmed=false AND c.isLocked=false AND s.confirmed=false AND s.isLocked=false AND s.isRejected=false AND s.matched_document_id IS NULL AND COALESCE(s.hasPhysicalDocument,0)=0 AND s.reviewDisposition IS NULL AND s.reviewDispositionDocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId=c.userId AND e.externalTransactionId=c.externalTransactionId)";
@@ -35,12 +53,31 @@ function selectReplay(query, owner, business, ids, window, lock=false) {
     [owner,business,...ids,window.from,window.to]);
 }
 
-async function resetReplay({db,owner,business,ids,window,before,authorizeDelete}) {
+async function comparisonRows(query,owner,business,ids,window,proof,lock=false) {
+  if(!proof) return selectReplay(query,owner,business,ids,window,lock);
+  const saved=await selectReplay(query,owner,business,proof.savedIds,window,lock);
+  const unresolved=await query(
+    "SELECT c.*,i.state AS measurementState FROM full_transactions_cache c JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId AND i.business_number=c.businessNumber WHERE c.userId=? AND c.businessNumber=? AND c.id IN ("+marks(proof.unresolvedIds)+") AND c.amount<0 AND c.billId IS NOT NULL AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) AND i.state IN ('waiting','blocked') AND NOT EXISTS (SELECT 1 FROM slim_transactions s WHERE s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId=c.userId AND e.externalTransactionId=c.externalTransactionId) ORDER BY c.id"+(lock?' FOR UPDATE':''),
+    [owner,business,...proof.unresolvedIds,window.from,window.to],
+  );
+  if(saved.length!==proof.savedIds.length ||
+     unresolved.filter(row=>row.measurementState==='waiting').length!==proof.outcomes.waiting ||
+     unresolved.filter(row=>row.measurementState==='blocked').length!==proof.outcomes.blocked)
+    throw Error('COMPARISON_CURRENT_OUTCOMES_CHANGED');
+  return [...saved,...unresolved.map(({measurementState,...row})=>row)];
+}
+
+async function resetReplay({db,owner,business,ids,window,before,proof,authorizeDelete}) {
   const oldCache=before.cache.filter(c=>ids.includes(c.id));
   const external=oldCache.map(c=>c.externalTransactionId);
   const oldSlim=before.slim.filter(s=>external.includes(s.externalTransactionId));
   const oldItems=before.items.filter(i=>external.includes(i.external_id));
-  if([oldCache,oldSlim,oldItems].some(rows=>rows.length!==ids.length)) throw Error('BACKUP_SCOPE_MISMATCH');
+  const savedIds=proof?.savedIds ?? ids;
+  const savedCache=oldCache.filter(row=>savedIds.includes(row.id));
+  if(oldCache.length!==ids.length || oldItems.length!==ids.length ||
+     oldSlim.length!==savedIds.length || savedCache.length!==savedIds.length ||
+     oldSlim.some(row=>!savedCache.some(cache=>cache.externalTransactionId===row.externalTransactionId)))
+    throw Error('BACKUP_SCOPE_MISMATCH');
   const capture = async manager => {
     const cache=await manager.query('SELECT * FROM full_transactions_cache WHERE userId=? AND id IN ('+marks(ids)+') ORDER BY id FOR UPDATE',[owner,...ids]);
     const slim=await manager.query('SELECT * FROM slim_transactions WHERE userId=? AND externalTransactionId IN ('+marks(external)+') ORDER BY id FOR UPDATE',[owner,...external]);
@@ -55,22 +92,24 @@ async function resetReplay({db,owner,business,ids,window,before,authorizeDelete}
   let after;
   await db.transaction(async manager=>{
     await lockOwner(manager);
-    const guard=await selectReplay(manager.query.bind(manager),owner,business,ids,window,true);
+    const guard=await comparisonRows(manager.query.bind(manager),owner,business,ids,window,proof,true);
     if(guard.length!==ids.length) throw Error('RESET_ELIGIBILITY_CHANGED');
     const locked=await capture(manager);
     if(!same(locked,{cache:oldCache,slim:oldSlim,items:oldItems})) throw Error('RESET_BACKUP_STALE');
     const sql='DELETE FROM slim_transactions WHERE userId=? AND businessNumber=? AND id IN ('+marks(oldSlim)+')';
     const params=[owner,business,...oldSlim.map(s=>s.id)];
     const deleted=await authorizeDelete(sql,params,()=>manager.query(sql,params));
-    const cacheCount=await update(manager,'full_transactions_cache',overlay,'userId=? AND businessNumber=? AND id IN ('+marks(ids)+')',[owner,business,...ids]);
-    const itemCount=await update(manager,'agent_auto_items',{...itemState,updated_at:new Date()}, "owner_uid=? AND business_number=? AND state='classified' AND external_id IN ("+marks(external)+')',[owner,business,...external]);
-    if([deleted.affectedRows,cacheCount,itemCount].some(n=>n!==ids.length)) throw Error('RESET_CHANGED_ROW_COUNT');
+    const cacheCount=await update(manager,'full_transactions_cache',overlay,'userId=? AND businessNumber=? AND id IN ('+marks(savedIds)+')',[owner,business,...savedIds]);
+    const stateClause=proof ? "state IN ('classified','waiting','blocked')" : "state='classified'";
+    const itemCount=await update(manager,'agent_auto_items',{...itemState,updated_at:new Date()}, 'owner_uid=? AND business_number=? AND '+stateClause+' AND external_id IN ('+marks(external)+')',[owner,business,...external]);
+    if(deleted.affectedRows!==savedIds.length || cacheCount!==savedIds.length || itemCount!==ids.length)
+      throw Error('RESET_CHANGED_ROW_COUNT');
     after=await capture(manager);
   });
   return async () => db.transaction(async manager=>{
     await lockOwner(manager);
     if(!same(await capture(manager),after)) throw Error('RESET_RECOVERY_STALE');
-    for(const cache of oldCache){
+    for(const cache of savedCache){
       const values=Object.fromEntries([...Object.keys(overlay),'updatedAt'].filter(key=>key in cache).map(key=>[key,cache[key]]));
       if(await update(manager,'full_transactions_cache',values,'userId=? AND id=?',[owner,cache.id])!==1)
         throw Error('RESET_RECOVERY_CACHE');
@@ -89,4 +128,4 @@ async function resetReplay({db,owner,business,ids,window,before,authorizeDelete}
   });
 }
 
-module.exports={readReplayIds,selectReplay,resetReplay};
+module.exports={readReplayIds,readComparisonProof,comparisonRows,resetReplay};

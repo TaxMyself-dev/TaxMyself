@@ -3,16 +3,17 @@ const fs=require('fs'),path=require('path'),crypto=require('crypto'),http=requir
 const {performance}=require('perf_hooks'),{spawn,execFileSync}=require('child_process');
 require('dotenv').config({path:path.join(__dirname,'../.env'),quiet:true});
 const mode=process.argv[2],expected=Number(process.argv[4]);
-if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves'].includes(mode)||!Number.isInteger(expected)||expected<1||expected>200||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
+if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves','--approved-repeat-mixed-replay'].includes(mode)||!Number.isInteger(expected)||expected<1||expected>200||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
 const email=process.argv[3].toLowerCase();
-const replay=mode==='--approved-reset-previous-saves';
+const comparison=mode==='--approved-repeat-mixed-replay';
+const replay=comparison||mode==='--approved-reset-previous-saves';
 const preflightOnly=process.env.LIVE_CLASSIFICATION_PREFLIGHT_ONLY==='1';
 process.env.NODE_ENV='production';process.env.SKIP_BOOT_SEED='true';
 require('ts-node/register/transpile-only');require('tsconfig-paths/register');
 const {DataSource,In}=require('typeorm');
 const {guardQuery,restoreDisabled}=require('./lib/initial-classification-guard.cjs');
 const {createWriteTiming}=require('./lib/classification-write-timing.cjs');
-const {readReplayIds,selectReplay,resetReplay}=require('./lib/classification-replay-reset.cjs');
+const {readReplayIds,readComparisonProof,comparisonRows,resetReplay}=require('./lib/classification-replay-reset.cjs');
 const {withPerformanceProbe}=require('../src/shared/performance-probe');
 const {closeQuotaPool}=require('../src/ai-quota/quota-mysql');
 const {AutoClassificationService,autoIdentity}=require('../src/auto-classification/auto-classification.service');
@@ -23,6 +24,7 @@ const runId=crypto.randomUUID(),file=path.join(dir,'progressive-live-'+runId+'.j
 const report={runId,revision:execFileSync('git',['rev-parse','HEAD'],{cwd:path.resolve(__dirname,'../..'),encoding:'utf8'}).trim(),startedAt:new Date().toISOString(),mode:'REAL_MODEL_AND_DEV_WRITES_WITH_LIVE_ANGULAR_COMPONENT',phases:{},modelCalls:{map:0,bulk:0},errors:[],groups:[],commits:[],samples:[],scopeCount:expected,admissionMode:mode};
 const detailed=process.env.LIVE_CLASSIFICATION_WRITE_TIMING==='1' ? createWriteTiming() : null;
 const replayIds=replay ? readReplayIds(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,expected) : null;
+const proof=comparison ? readComparisonProof(dir,process.env.LIVE_CLASSIFICATION_REPLAY_RUN,process.env.LIVE_CLASSIFICATION_BASELINE_RUN,expected) : null;
 const checkpoint=()=>fs.writeFileSync(file,JSON.stringify(report,null,2),{mode:0o600});
 const hash=x=>crypto.createHash('sha256').update(JSON.stringify(x)??'undefined').digest('hex');
 function fail(message){throw Error(message);}
@@ -85,7 +87,7 @@ let active=0,peak=0,finishRequested=false;
 
  if(!preflightOnly){lock=db.createQueryRunner();await lock.connect();if(Number((await lock.query('SELECT GET_LOCK(?,30) acquired',['keepintax:auto-classification:v1']))[0]?.acquired)!==1)fail('WORKER_BUSY');}
  const window=onboardingWindow();report.window=window;
- const candidates=replay ? await selectReplay(db.query.bind(db),owner,business,replayIds,window) : await db.query("SELECT c.* FROM full_transactions_cache c JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND "+(mode==='--approved-pending'?"i.state IN ('pending','retry')":"i.state='failed'")+" AND s.id IS NULL AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) ORDER BY c.transactionDate DESC,c.id DESC LIMIT "+(expected+1),[owner,business,window.from,window.to]);
+ const candidates=replay ? await comparisonRows(db.query.bind(db),owner,business,replayIds,window,proof) : await db.query("SELECT c.* FROM full_transactions_cache c JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND "+(mode==='--approved-pending'?"i.state IN ('pending','retry')":"i.state='failed'")+" AND s.id IS NULL AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND c.transactionDate>=? AND c.transactionDate<DATE_ADD(?,INTERVAL 1 DAY) ORDER BY c.transactionDate DESC,c.id DESC LIMIT "+(expected+1),[owner,business,window.from,window.to]);
  if(candidates.length!==expected)fail('EXACT_SAMPLE_CHANGED');
  candidates.forEach(c=>{selected.add(c.externalTransactionId);selectedCacheIds.add(c.id);});
  const protectedState=async()=>({expenses:await db.query('SELECT * FROM expense WHERE userId=? ORDER BY id',[owner]),journals:await db.query('SELECT * FROM journal_entry WHERE firebaseId=? ORDER BY id',[owner]),lines:await db.query('SELECT * FROM journal_line WHERE firebaseId=? ORDER BY id',[owner]),documents:await db.query('SELECT * FROM documents WHERE issuerBusinessNumber=? ORDER BY id',[business]),bills:await db.query('SELECT * FROM bill WHERE userId=? ORDER BY id',[owner]),sources:await db.query('SELECT * FROM source WHERE userId=? ORDER BY id',[owner]),rules:await db.query('SELECT * FROM classified_transactions WHERE userId=? ORDER BY id',[owner]),profiles:await db.query('SELECT * FROM agent_onboarding_profiles WHERE owner_uid=? ORDER BY id',[owner]),facts:await db.query('SELECT f.* FROM agent_onboarding_facts f JOIN agent_onboarding_profiles p ON p.id=f.profile_id WHERE p.owner_uid=? ORDER BY f.id',[owner])});
@@ -96,13 +98,15 @@ let active=0,peak=0,finishRequested=false;
  write=true;
  if(replay){
   if(before.pref[0]?.enabled)fail('PAUSE_STANDING_CONSENT_BEFORE_REPLAY');
-  recoverReplay=await resetReplay({db,owner,business,ids:replayIds,window,before,
+  recoverReplay=await resetReplay({db,owner,business,ids:replayIds,window,before,proof,
     authorizeDelete:async(sql,params,run)=>{
       deleteScope={sql,params};
       try{return await run();}finally{deleteScope=undefined;}
     },
   });
-  report.resetCount=candidates.length;checkpoint();
+  report.resetCount=candidates.length;
+  if(proof){report.resetClassified=proof.savedIds.length;report.resetUnresolved=proof.unresolvedIds.length;}
+  checkpoint();
  }
  if(mode==='--approved-retry-failed') await db.transaction(async manager=>{
   const rows=await manager.query('SELECT id,externalTransactionId,category,confirmed,isLocked FROM full_transactions_cache WHERE userId=? AND id IN ('+candidates.map(()=>'?').join(',')+') FOR UPDATE',[owner,...candidates.map(c=>c.id)]);
