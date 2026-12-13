@@ -11,6 +11,7 @@ UI states, not retry prompts.
 - `doc-create.page.ts` — main component: doc-type selection, general/user/payment forms, line items (add/edit/delete), totals calculation, draft save/load, PDF preview & create, persisted-document SHAAM allocation flow, "opposite document" flow (e.g. credit invoice generated from a tax invoice).
 - `doc-create-builder.service.ts` — builds form field configs, line-item table columns, summary rows, currency/card-company option lists.
 - `doc-create.service.ts` — HTTP calls to backend `documents` module: doc indexes/settings, doc lines, create/preview/generate-pdf, rollback, drafts (save/load/delete), client CRUD.
+- `document-leave.guard.ts` — route departure protection, delegating the save/discard decision to the current editor.
 - `doc-create.interface.ts` — `IClient`, section/field data shapes.
 - `doc-cerate.enum.ts` (sic) — `DocumentType` enum + Hebrew display names, default doc-number start ranges, `LineItem`/`DocumentTotals`/`DocumentSummary` types, bank list.
 - `doc-create.module.ts` / `doc_create-routing.module.ts` — Angular module wiring (PrimeNG dialog/table/etc.), routed at `/doc-create`.
@@ -157,9 +158,29 @@ shared backend contract in docs/features/document-drafts.md from repository root
 
 Focused entry checks: npm test -- --watch=false --browsers=ChromeHeadless
 --ts-config=tsconfig.document-entry.spec.json
+--include=src/app/pages/doc-create/document-leave.guard.spec.ts
 --include=src/app/pages/doc-create/document-workspace.spec.ts
 --include=src/app/pages/doc-create/negative-receipt.spec.ts
 --include=src/app/pages/shaam-callback/shaam-callback.page.spec.ts --progress=false.
+
+### Unsaved document departure
+
+The lazy editor route has a canDeactivate guard. Changed form content (including
+unfinished line/payment inputs), committed rows and source metadata trigger the
+existing confirmation dialog with Save as Draft / No need. X/Escape stays; only
+explicit discard permits leaving without saving. Concurrent navigation shares
+one pending decision. Save returns an awaited success result; errors, version
+conflicts, missing business/type and active document requests prevent departure.
+The page clears only after server confirmation. Fresh empty pages, unchanged
+explicitly loaded drafts and successfully reset editors are clean. Section
+expansion and asynchronously fetched numbering defaults do not count as edits.
+
+Attach beforeunload only while content is unsaved, removing it on reset/destroy.
+Tab close/reload uses the browser's generic leave/stay warning; custom save
+buttons and reliable asynchronous saving are unavailable there. This never
+authorizes automatic restoration. The exact successfully stored SHAAM return
+snapshot bypasses the native warning during OAuth departure; subsequent edits
+or an OAuth initiation error restore protection. In-app departures still ask.
 
 ## Business-owned transfer defaults (2026-11-25)
 Supported new document forms fill the selected business's saved transferDetails;

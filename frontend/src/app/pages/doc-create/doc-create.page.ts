@@ -7,7 +7,7 @@ import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
 import { Component, computed, inject, OnDestroy, OnInit, DoCheck, HostListener, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
-import { ConfirmationService, MenuItem, MessageService } from 'primeng/api';
+import { ConfirmationService, ConfirmEventType, MenuItem, MessageService } from 'primeng/api';
 import { DialogService, DynamicDialogRef } from 'primeng/dynamicdialog';
 import { catchError, defer, EMPTY, finalize, firstValueFrom, from, map, mergeMap, of, Subscription, tap } from 'rxjs';
 import { AddClientComponent } from 'src/app/components/add-client/add-client.component';
@@ -485,6 +485,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.workspaceIdentity = this.currentWorkspaceIdentity();
     this.workspaceKey = this.workspaceIdentity;
     this.refreshSavedDraftAvailability();
+    this.markDocumentClean();
     const prefilled = this.prefillFromOppositeDoc(allBusinesses);
 
     if (!prefilled) {
@@ -520,6 +521,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     // Previous workspace snapshots are not permission to load document content.
     // Only an explicit draft/source selection or SHAAM continuation may do so.
     this.workspaceReady = true;
+    if (!prefilled) this.markDocumentClean();
     const requestedQuery = this.router.parseUrl?.(this.router.url)?.queryParams ?? {};
     const requestedId = Number(requestedQuery['draftId']);
     const requestedBusiness = requestedQuery['businessNumber'];
@@ -535,6 +537,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
   ngOnDestroy() {
+    window.removeEventListener('beforeunload', this.warnBeforeDocumentUnload);
     this.savedDraftPresenceDestroyed = true;
     this.savedDraftPresenceVersion++;
     this.savedDraftPresenceRequest?.unsubscribe();
@@ -563,6 +566,76 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       this.refreshSavedDraftAvailability();
     }
     this.persistWorkspace();
+    this.updateDocumentUnloadWarning();
+  }
+
+  private cleanDocumentFingerprint?: string;
+  private shaamDepartureFingerprint?: string;
+  private leaveDecision?: Promise<boolean>;
+  private unloadWarningAttached = false;
+
+  // Exclude presentation state and asynchronously loaded numbering defaults.
+  // Keep unfinished form inputs as well as committed rows in the comparison.
+  private documentFingerprint(state = this.captureWorkspace()): string {
+    const {initial, ...forms} = state.forms;
+    forms.general = {...forms.general, currency: forms.general?.currency ?? 'ILS'};
+    // Expanding a section introduces empty controls (and the default currency),
+    // without changing the document. Canonicalize those differences.
+    const contentForms = Object.fromEntries(Object.entries(forms).map(([name, values]) => [name,
+      Object.fromEntries(Object.entries(values)
+        .filter(([, value]) => value !== '' && value !== null && value !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b)))]));
+    const ui = state.ui;
+    return JSON.stringify({forms: contentForms, lines: state.lines, payments: state.payments,
+      parentDocType: ui.parentDocType, parentDocNumber: ui.parentDocNumber,
+      parentBusinessNumber: ui.parentBusinessNumber, shouldCloseParentDoc: ui.shouldCloseParentDoc,
+      docSubtitle: ui.docSubtitle, sendEmailToRecipient: ui.sendEmailToRecipient,
+      activePaymentMethod: ui.activePaymentMethod,
+      selectedUnit: ui.selectedUnit, value: ui.value});
+  }
+
+  private markDocumentClean(): void {
+    this.cleanDocumentFingerprint = this.documentFingerprint();
+    this.shaamDepartureFingerprint = undefined;
+    this.updateDocumentUnloadWarning();
+  }
+
+  hasUnsavedDocumentChanges(): boolean {
+    return this.workspaceReady && this.cleanDocumentFingerprint !== undefined
+      && this.documentFingerprint() !== this.cleanDocumentFingerprint;
+  }
+
+  private readonly warnBeforeDocumentUnload = (event: BeforeUnloadEvent): void => {
+    if (!this.hasUnsavedDocumentChanges()
+      || this.documentFingerprint() === this.shaamDepartureFingerprint) return;
+    event.preventDefault();
+    event.returnValue = '';
+  };
+
+  private updateDocumentUnloadWarning(): void {
+    const needed = this.hasUnsavedDocumentChanges();
+    if (needed === this.unloadWarningAttached) return;
+    this.unloadWarningAttached = needed;
+    if (needed) window.addEventListener('beforeunload', this.warnBeforeDocumentUnload);
+    else window.removeEventListener('beforeunload', this.warnBeforeDocumentUnload);
+  }
+
+  confirmDocumentDeparture(): boolean | Promise<boolean> {
+    if (this.leaveDecision) return this.leaveDecision;
+    if (this.documentRequestBusy()) return false;
+    if (!this.hasUnsavedDocumentChanges()) return true;
+    const decision = new Promise<boolean>(resolve => {
+      this.confirmationService.confirm({
+        header: 'שמירת המסמך לפני יציאה',
+        message: 'זיהינו שהתחלת למלא את המסמך. האם לשמור אותו כטיוטה לפני היציאה?',
+        acceptLabel: 'שמור כטיוטה', rejectLabel: 'אין צורך',
+        closeOnEscape: true, dismissableMask: false, defaultFocus: 'accept',
+        accept: () => { void this.saveDocumentDraft().then(resolve, () => resolve(false)); },
+        reject: (type: ConfirmEventType) => resolve(type === ConfirmEventType.REJECT),
+      });
+    });
+    this.leaveDecision = decision.finally(() => { this.leaveDecision = undefined; });
+    return this.leaveDecision;
   }
 
   @HostListener('window:pagehide')
@@ -668,12 +741,12 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     sessionStorage.removeItem('draft_docType');
   }
 
-  saveDocumentDraft(): void {
-    if (this.documentRequestBusy()) return;
+  saveDocumentDraft(): Promise<boolean> {
+    if (this.documentRequestBusy()) return Promise.resolve(false);
     const state = this.captureWorkspace();
     if (!state.businessNumber || !state.docType) {
       this.messageService.add({key: 'br', severity: 'warn', summary: 'יש לבחור עסק וסוג מסמך'});
-      return;
+      return Promise.resolve(false);
     }
     const docData = {...state.forms.general, ...state.forms.user,
       issuerBusinessNumber: state.businessNumber, docType: state.docType,
@@ -687,24 +760,29 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.savingDraft.set(true);
     const request = this.savedDraftId ? this.docCreateService.updateDocumentDraft(this.savedDraftId, body)
       : this.docCreateService.createDocumentDraft(body);
-    request.pipe(finalize(() => this.savingDraft.set(false))).subscribe({
-      next: () => {
-        if (identity !== this.currentWorkspaceIdentity()) return;
-        this.refreshSavedDraftAvailability();
-        if (!this.workspaceReady) {
-          const current = this.workspaceStore?.read(this.workspaceKey);
-          if (current && JSON.stringify(current) === JSON.stringify(state)) this.workspaceStore.clear(this.workspaceKey);
-          return;
-        }
-        this.resetDocFormsAndDrafts();
-        this.messageService.add({key: 'br', severity: 'success', summary: 'הטיוטה נשמרה'});
-      },
-      error: error => {
-        this.draftConflict = error.status === 409;
-        this.messageService.add({key: 'br', severity: 'error', summary: 'הטיוטה לא נשמרה',
-          detail: error.status === 409 ? 'הטיוטה השתנתה במקום אחר. העבודה הנוכחית נשמרה בדפדפן; ניתן לשמור כטיוטה נפרדת.'
-            : 'התוכן נשאר במסך. אפשר לנסות שוב.'});
-      },
+    return new Promise<boolean>(resolve => {
+      request.pipe(finalize(() => this.savingDraft.set(false))).subscribe({
+        next: () => {
+          if (identity !== this.currentWorkspaceIdentity()) { resolve(false); return; }
+          this.refreshSavedDraftAvailability();
+          if (!this.workspaceReady) {
+            const current = this.workspaceStore?.read(this.workspaceKey);
+            if (current && JSON.stringify(current) === JSON.stringify(state)) this.workspaceStore.clear(this.workspaceKey);
+            resolve(false);
+            return;
+          }
+          this.resetDocFormsAndDrafts();
+          this.messageService.add({key: 'br', severity: 'success', summary: 'הטיוטה נשמרה'});
+          resolve(true);
+        },
+        error: error => {
+          this.draftConflict = error.status === 409;
+          this.messageService.add({key: 'br', severity: 'error', summary: 'הטיוטה לא נשמרה',
+            detail: error.status === 409 ? 'הטיוטה השתנתה במקום אחר. העבודה הנוכחית נשמרה בדפדפן; ניתן לשמור כטיוטה נפרדת.'
+              : 'התוכן נשאר במסך. אפשר לנסות שוב.'});
+          resolve(false);
+        },
+      });
     });
   }
 
@@ -847,7 +925,11 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
             sendEmailToRecipient: payload.docData.sendEmailToRecipient ?? state.ui.sendEmailToRecipient ?? false, parentDocType: payload.docData.parentDocType,
             parentDocNumber: payload.docData.parentDocNumber, docSubtitle: payload.docData.docSubtitle};
           this.resetDocFormsAndDrafts();
-          if (this.restoreWorkspace(state)) {this.draftsVisible = false; this.persistWorkspace();}
+          if (this.restoreWorkspace(state)) {
+            this.markDocumentClean();
+            this.draftsVisible = false;
+            this.persistWorkspace();
+          }
         }, error: () => this.draftError = 'לא הצלחנו לפתוח את הטיוטה. התוכן במסך נשמר.'});
     };
     const replacesWork = !!this.generalDetailsForm.get('docType')?.value || this.lineItemsDraft().length > 0;
@@ -1468,6 +1550,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     if (this.workspaceReady && this.workspaceIdentity === this.currentWorkspaceIdentity()) {
       this.workspaceStore.write(this.workspaceKey, this.captureWorkspace());
     }
+    this.markDocumentClean();
   }
 
 
@@ -3135,13 +3218,17 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
               console.log('✅ FRONTEND: Draft saved successfully!', response);
               // Freeze the exact editor that is leaving for OAuth. Normal
               // autosaves/other document entries must not replace this snapshot.
-              this.workspaceStore.write(this.shaamReturnWorkspaceKey, returnWorkspace);
+              const storedReturn = this.workspaceStore.write(this.shaamReturnWorkspaceKey, returnWorkspace);
+              this.shaamDepartureFingerprint = storedReturn ? this.documentFingerprint(returnWorkspace) : undefined;
               sessionStorage.setItem('draft_businessNumber', businessNumberToSave);
               sessionStorage.setItem('draft_docType', docTypeToSave);
               // Redirect to SHAAM OAuth flow
               this.shaamService.initiateOAuthFlow(
                 businessNumberToSave,
-                (error) => this.showShaamConnectionError(error),
+                (error) => {
+                  this.shaamDepartureFingerprint = undefined;
+                  this.showShaamConnectionError(error);
+                },
               );
             },
             error: (error) => {

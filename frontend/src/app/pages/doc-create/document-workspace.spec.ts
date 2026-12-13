@@ -4,7 +4,7 @@ import { FormBuilder } from '@angular/forms';
 import { GenericService } from '../../services/generic.service';
 import { DocumentsService } from '../../services/documents.service';
 import { ShaamService } from '../../services/shaam.service';
-import { ConfirmationService, MessageService } from 'primeng/api';
+import { ConfirmationService, ConfirmEventType, MessageService } from 'primeng/api';
 import { DocCreateBuilderService } from './doc-create-builder.service';
 import { BusinessType } from '../../shared/enums';
 import { computed, signal } from '@angular/core';
@@ -231,6 +231,7 @@ describe('complete partial document route round trip', () => {
     {businessNumber: 'b2', businessName: 'Second', businessType: BusinessType.LICENSED},
   ];
   beforeEach(() => {
+    spyOn(console, 'log');
     pages = [];
     previousHistoryState = history.state;
     auth = {getCurrentAuthUser: () => ({uid: 'actor-roundtrip'}),
@@ -270,6 +271,140 @@ describe('complete partial document route round trip', () => {
     page.onBusinessSelection('b1');
     page.onSelectedDoc(DocumentType.RECEIPT);
   }
+  function departurePrompt(): any {
+    return (TestBed.inject(ConfirmationService).confirm as jasmine.Spy).calls.mostRecent().args[0];
+  }
+  it('allows a pristine page and ignores presentation changes and fetched numbering defaults', () => {
+    const page = create();
+    page.isPaymentExpanded = true;
+    page.expandUserDetails();
+    page.expandGeneralDetails();
+    page.initialIndexForm.patchValue({initialIndex: 9000});
+    expect(page.hasUnsavedDocumentChanges()).toBeFalse();
+    expect(page.confirmDocumentDeparture()).toBeTrue();
+    expect(TestBed.inject(ConfirmationService).confirm).not.toHaveBeenCalled();
+  });
+  it('protects unfinished fields, added rows and source metadata even when the form is invalid', () => {
+    const page = create();
+    for (const change of [
+      () => page.userDetailsForm.patchValue({recipientName: 'Partial'}),
+      () => page.lineDetailsForm.patchValue({description: 'Not added'}),
+      () => page.paymentInputForm.patchValue({paymentSum: -100}),
+      () => page.lineItemsDraft.set([{description: 'Added', sum: -100}]),
+      () => page.paymentsDraft.set([{paymentSum: -100}]),
+      () => {page.activePaymentMethod = {id: 'CASH'};},
+      () => {page.parentDocNumber = '10000';},
+    ]) {
+      page.markDocumentClean();
+      change();
+      expect(page.hasUnsavedDocumentChanges()).toBeTrue();
+    }
+  });
+  it('deduplicates pending departures and treats X/Escape as staying, not discarding', async () => {
+    const page = create(); selectReceipt(page);
+    const first = page.confirmDocumentDeparture();
+    expect(page.confirmDocumentDeparture()).toBe(first);
+    expect(TestBed.inject(ConfirmationService).confirm).toHaveBeenCalledTimes(1);
+    departurePrompt().reject(ConfirmEventType.CANCEL);
+    expect(await first).toBeFalse();
+    const retry = page.confirmDocumentDeparture();
+    departurePrompt().reject(ConfirmEventType.REJECT);
+    expect(await retry).toBeTrue();
+    expect(page.hasUnsavedDocumentChanges()).toBeTrue();
+  });
+  it('waits for draft persistence before leaving and saves unfinished inputs and source links', async () => {
+    const saved = new Subject<any>();
+    api.createDocumentDraft = jasmine.createSpy().and.returnValue(saved);
+    const page = create(); selectReceipt(page);
+    page.lineDetailsForm.patchValue({description: 'unfinished'});
+    page.paymentInputForm.patchValue({paymentSum: -100});
+    page.parentDocNumber = '10000';
+    const decision = page.confirmDocumentDeparture();
+    let settled = false; decision.then(() => settled = true);
+    departurePrompt().accept();
+    await Promise.resolve();
+    expect(settled).toBeFalse();
+    expect(page.savingDraft()).toBeTrue();
+    const body = api.createDocumentDraft.calls.mostRecent().args[0];
+    expect(body.editorState.forms.line.description).toBe('unfinished');
+    expect(body.editorState.forms.payment.paymentSum).toBe(-100);
+    expect(body.payload.docData.parentDocNumber).toBe('10000');
+    saved.next({id: 1, version: 1}); saved.complete();
+    expect(await decision).toBeTrue();
+    expect(page.hasUnsavedDocumentChanges()).toBeFalse();
+    expect(page.confirmDocumentDeparture()).toBeTrue();
+  });
+  for (const status of [500, 409]) {
+    it(`keeps the document and cancels departure when draft saving fails (${status})`, async () => {
+      api.createDocumentDraft = jasmine.createSpy().and.returnValue(throwError(() => ({status})));
+      const page = create(); selectReceipt(page);
+      page.lineDetailsForm.patchValue({description: 'Keep me'});
+      const decision = page.confirmDocumentDeparture();
+      departurePrompt().accept();
+      expect(await decision).toBeFalse();
+      expect(page.lineDetailsForm.value.description).toBe('Keep me');
+      expect(page.hasUnsavedDocumentChanges()).toBeTrue();
+      expect(page.savingDraft()).toBeFalse();
+      expect(page.draftConflict).toBe(status === 409);
+    });
+  }
+  it('keeps partial content when draft prerequisites are missing and blocks departure while busy', async () => {
+    const page = create();
+    page.userDetailsForm.patchValue({recipientName: 'Partial'});
+    const decision = page.confirmDocumentDeparture();
+    departurePrompt().accept();
+    expect(await decision).toBeFalse();
+    expect(page.userDetailsForm.value.recipientName).toBe('Partial');
+    page.savingDraft.set(true);
+    expect(page.confirmDocumentDeparture()).toBeFalse();
+  });
+  it('treats an explicitly opened saved draft as clean until it changes and updates its version', async () => {
+    api.getDocumentDraft.and.returnValue(of({id: 7, version: 2, businessNumber: 'b1', docType: DocumentType.RECEIPT,
+      payload: {docData: {recipientName: 'Saved'}, linesData: [], paymentData: []}}));
+    api.updateDocumentDraft = jasmine.createSpy().and.returnValue(of({id: 7, version: 3}));
+    const page = create(); page.draftBusinessNumber = 'b1';
+    page.openDocumentDraft({id: 7});
+    expect(page.confirmDocumentDeparture()).toBeTrue();
+    page.userDetailsForm.patchValue({recipientName: 'Edited'});
+    const decision = page.confirmDocumentDeparture(); departurePrompt().accept();
+    expect(await decision).toBeTrue();
+    expect(api.updateDocumentDraft.calls.mostRecent().args[0]).toBe(7);
+    expect(api.updateDocumentDraft.calls.mostRecent().args[1].version).toBe(2);
+  });
+  it('attaches a native unload warning only for unsaved content and removes it on reset/destroy', () => {
+    const attach = spyOn(window, 'addEventListener').and.callThrough();
+    const detach = spyOn(window, 'removeEventListener').and.callThrough();
+    const page = create();
+    const unload = () => {const event = new Event('beforeunload', {cancelable: true}); page.warnBeforeDocumentUnload(event); return event.defaultPrevented;};
+    page.ngDoCheck(); expect(unload()).toBeFalse();
+    page.userDetailsForm.patchValue({recipientName: 'Unsaved'});
+    page.ngDoCheck(); expect(unload()).toBeTrue();
+    expect(attach).toHaveBeenCalledWith('beforeunload', page.warnBeforeDocumentUnload);
+    page.resetDocFormsAndDrafts(); expect(unload()).toBeFalse();
+    expect(detach).toHaveBeenCalledWith('beforeunload', page.warnBeforeDocumentUnload);
+    page.userDetailsForm.patchValue({recipientName: 'Unsaved again'});
+    page.ngDoCheck(); expect(unload()).toBeTrue();
+    detach.calls.reset();
+    page.ngOnDestroy(); expect(unload()).toBeFalse();
+    expect(detach).toHaveBeenCalledWith('beforeunload', page.warnBeforeDocumentUnload);
+  });
+  it('bypasses the native warning only for the exact stored SHAAM departure and restores it on connection failure', fakeAsync(() => {
+    const page = create(); selectReceipt(page);
+    spyOn(page, 'buildDocPayload').and.returnValue({docData: {issuerBusinessNumber: 'b1'}});
+    api.saveDraft = jasmine.createSpy().and.returnValue(of({success: true}));
+    const shaam = TestBed.inject(ShaamService) as any;
+    shaam.initiateOAuthFlow = jasmine.createSpy();
+    page.showShaamConnectionRequiredDialog(); tick(150); departurePrompt().accept();
+    const unload = () => {const event = new Event('beforeunload', {cancelable: true}); page.warnBeforeDocumentUnload(event); return event.defaultPrevented;};
+    expect(unload()).toBeFalse();
+    page.userDetailsForm.patchValue({recipientName: 'Later edit'});
+    expect(unload()).toBeTrue();
+    page.userDetailsForm.patchValue({recipientName: ''});
+    page.showShaamConnectionError = jasmine.createSpy();
+    shaam.initiateOAuthFlow.calls.mostRecent().args[1](new Error('offline'));
+    expect(page.shaamDepartureFingerprint).toBeUndefined();
+    expect(unload()).toBeTrue();
+  }));
   it('reopens numbering with the saved starting number and updates the heading only after save', () => {
     api.getDocIndexes = () => of({docIndex: 3000, generalIndex: 201, isInitial: false, canEditInitialIndex: true});
     const saved = new Subject<number>();
