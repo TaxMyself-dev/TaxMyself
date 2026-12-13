@@ -1,7 +1,7 @@
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import {
   HttpTestingController,
@@ -604,6 +604,45 @@ describe("owner setup state and tenant boundaries", () => {
     expect(changed).toHaveBeenCalledTimes(1);expect(changed).toHaveBeenCalledWith('owner');expect(invalidated).toHaveBeenCalledTimes(1);
   });
 
+  it('coalesces current-context result reads and displays saved rows while pending work continues', async () => {
+    await load(); component.step.set(3);component.visible.set(true);component.classificationRequested.set(true);
+    const changed=spyOn((component as any).transactions,'notifyClassificationChanged');
+    const first=component.readResults(), overlapping=component.readResults();
+    const reads=http.match(r=>r.url.endsWith('/onboarding/result'));
+    expect(reads.length).toBe(1);
+    const result={pending:36,counts:[{state:'classified',count:'18'},{state:'failed',count:1},{state:'waiting',count:2}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]};
+    reads[0].flush(result);await Promise.all([first,overlapping]);fixture.detectChanges();
+    expect(component.classificationActive()).toBeTrue();expect(component.resultCount(['classified'])).toBe(18);
+    expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
+    expect(fixture.nativeElement.textContent).toContain('נשמרו 18 סיווגים');
+    expect(fixture.nativeElement.textContent).toContain('לא הושלמו 1');
+    expect(changed).toHaveBeenCalledTimes(1);
+    const failed=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'temporary'});await failed;
+    expect(component.results()).toEqual(result);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
+    const done=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({...result,pending:0,counts:[{state:'classified',count:19},{state:'failed',count:1}]});await done;
+    fixture.detectChanges();expect(component.classificationActive()).toBeFalse();expect(component.resultCount(['classified'])).toBe(19);
+  });
+  it('ignores a late result after the selected business changes',async()=>{
+    await load(); const changed=spyOn((component as any).transactions,'notifyClassificationChanged');
+    const pending=component.readResults();const request=http.expectOne(r=>r.url.endsWith('/onboarding/result'));
+    component.state.update(s=>({...s!,businessNumber:'other-business'}));
+    request.flush({pending:0,counts:[{state:'classified',count:18}],rows:[{merchantName:'stale'}]});await pending;
+    expect(component.results()).toBeNull();expect(changed).not.toHaveBeenCalled();
+  });
+  it('polls saved results before a slow metadata refresh and avoids overlapping poll ticks',fakeAsync(()=>{
+    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
+    component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
+    (component as any).dirty=false;component.busy.set(false);
+    let release!:()=>void;const held=new Promise<void>(r=>release=r);const calls:string[]=[];
+    spyOn(component,'readResults').and.callFake(async()=>{calls.push('results');await held;});
+    spyOn<any>(component,'load').and.callFake(async()=>{calls.push('metadata');});
+    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
+    (component as any).startPolling();callback();callback();flushMicrotasks();expect(calls).toEqual(['results']);
+    expect(component.busy()).toBeFalse();expect((component as any).dirty).toBeFalse();expect(component.visible()).toBeTrue();
+    release();flushMicrotasks();expect(calls).toEqual(['results','metadata']);
+    (component as any).stopPolling();
+  }));
   it('polls results even with unsaved form answers without replacing those answers', async () => {
     await load();component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
     (component as any).dirty=true;

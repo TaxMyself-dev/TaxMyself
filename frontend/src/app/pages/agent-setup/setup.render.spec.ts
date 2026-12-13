@@ -139,6 +139,25 @@ describe("owner setup actual modal composition", () => {
     expect(modal.textContent).toContain('1.5 שניות');
     expect(modal.textContent).toContain('ללא משיכה שנתית');
     expect(component.duration(null)).toBe('טרם הסתיים');
+    component.step.set(3);component.classificationRequested.set(true);
+    component.results.set({pending:36,counts:[{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]});
+    fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    const progress=modal.querySelector('.classification-progress') as HTMLElement;
+    expect(progress.textContent).toContain('נשמרו 18 סיווגים');
+    expect(modal.textContent).toContain('ספק מהבקשה המהירה');
+    expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
+    const progressBounds=progress.getBoundingClientRect(), dialogBounds=modal.getBoundingClientRect();
+    expect(progressBounds.width).toBeGreaterThan(100);expect(progressBounds.height).toBeGreaterThan(0);
+    expect(progressBounds.left).toBeGreaterThanOrEqual(dialogBounds.left-1);
+    expect(progressBounds.right).toBeLessThanOrEqual(dialogBounds.right+1);
+    console.log('PROGRESSIVE_RENDER_READY',window.innerWidth,JSON.stringify({dialogWidth:dialogBounds.width,progressWidth:progressBounds.width,progressHeight:progressBounds.height}));
+    if((window as any).__karma__?.config?.args?.includes('progressive-capture'))
+      await new Promise(resolve=>setTimeout(resolve,1500));
+    const finalProgress=progress.getBoundingClientRect(), finalDialog=modal.getBoundingClientRect();
+    expect(finalProgress.width).toBeGreaterThan(100);
+    expect(finalProgress.left).toBeGreaterThanOrEqual(finalDialog.left-1);
+    expect(finalProgress.right).toBeLessThanOrEqual(finalDialog.right+1);
+    console.log('PROGRESSIVE_RENDER_VERIFIED',window.innerWidth,finalProgress.width,finalProgress.height);
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
     expect(component.classificationActive()).toBeFalse();
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();

@@ -536,11 +536,21 @@ export class SetupComponent implements OnDestroy {
     } catch { if(this.valid(owner,generation)) this.error.set('האיפוס לא בוצע. ייתכן שהסיווג עדיין פעיל או שיש נתונים מוגנים.'); }
     finally { if(this.valid(owner,generation)) this.busy.set(false); }
   }
+  private resultRead?: { key: string; promise: Promise<void> };
+  resultCount(states: string[]) {
+    return (this.results()?.counts || []).reduce((sum: number, row: any) => {
+      const count = Number(row.count);
+      return sum + (states.includes(row.state) && Number.isFinite(count) && count > 0 ? count : 0);
+    }, 0);
+  }
   async readResults() {
     const s = this.state(),
       owner = this.owner,
       generation = this.generation;
     if (!s || !owner) return;
+    const key = JSON.stringify([owner, generation, s.businessNumber]);
+    if (this.resultRead?.key === key) return this.resultRead.promise;
+    const promise = (async () => {
     try {
       const result = await firstValueFrom(
         this.http.get<any>(
@@ -558,9 +568,13 @@ export class SetupComponent implements OnDestroy {
         }
       }
     } catch {
-      if (this.valid(owner, generation))
+      if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber)
         this.error.set("לא הצלחנו לעדכן את התוצאות כרגע");
     }
+    })();
+    this.resultRead = { key, promise };
+    try { await promise; }
+    finally { if (this.resultRead?.promise === promise) this.resultRead = undefined; }
   }
   readonly state = signal<SetupState | null>(null);
   readonly status = signal<AgentStatus | null>(null);
@@ -1460,8 +1474,9 @@ export class SetupComponent implements OnDestroy {
       if (reading) return;
       reading = true;
       try {
-        if (!this.busy() && !this.dirty && this.visible()) await this.load(this.state()?.businessNumber);
+        // Saved results must not wait behind a slower metadata/profile refresh.
         if (this.state()?.businessUnderstood && (this.classificationRequested() || this.step() === 3 || this.status()?.enabled)) await this.readResults();
+        if (!this.busy() && !this.dirty && this.visible()) await this.load(this.state()?.businessNumber);
         if (this.status()?.enabled && this.awaitingBankReturn && !this.bankCollectionStarted && this.state()?.businessUnderstood && this.canEnable()) void this.collectAndClassify();
       } catch { /* Retry next tick; preserve the last readable result. */ }
       finally { reading = false; }

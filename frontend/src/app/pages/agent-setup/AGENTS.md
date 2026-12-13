@@ -27,3 +27,13 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 The shared main-navigation menu also uses onboardingContext for its AI item,
 so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
 restriction does not change direct chat/API entitlement.
+
+Progressive classification continues to use the existing owner/business-scoped4s
+result poll and transaction-cache invalidation, not SSE/model streaming. Prioritize
+saved-result reads before metadata refresh, coalesce same-context in-flight reads,
+discard stale owner/business replies and preserve readable saved results on read
+failure. Show saved classified count separately from pending/waiting/blocked/failed;
+only server-filtered actually saved recognized-business rows appear in the list.
+Component/render tests verify incremental saved rows while spinner remains active,
+desktop/mobile geometry and no duplicate refresh events. Do not report mocked
+provider/HTTP delay as real first-commit/display/end-to-end performance.

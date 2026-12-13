@@ -851,6 +851,140 @@ describe('provider bulk preview', () => {
     ).rejects.toThrow();
     expect(f.model.decideMany).toHaveBeenCalledTimes(5);
   });
+  it('hands a complete fast group to persistence before slow peers finish and refills even while saving is blocked', async () => {
+    const f = setup(90),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    const saved = new Set<number>();
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => {
+      const result = await query(sql, args);
+      return sql.includes('FROM full_transactions_cache')
+        ? result.filter((r) => !saved.has(r.id))
+        : result;
+    });
+    const gate = () => {
+      let release!: () => void;
+      const wait = new Promise<void>((r) => (release = r));
+      return { wait, release };
+    };
+    const gates = Array.from({ length: 5 }, gate),
+      writeGate = gate();
+    let called = 0,
+      active = 0,
+      peak = 0,
+      finished = false;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const index = called++;
+      peak = Math.max(peak, ++active);
+      try {
+        await gates[index].wait;
+        return await original(...args);
+      } finally {
+        active--;
+      }
+    });
+    const handed: number[] = [];
+    const pending = f.service
+      .bulkForAutomation(user, body(snapshot), {
+        onGroup: async (entries, validate) => {
+          handed.push(entries[0].transactionId);
+          await writeGate.wait;
+          await validate();
+          entries
+            .filter((e) => e.status === 200 && e.result?.decision)
+            .forEach((e) => saved.add(e.transactionId));
+        },
+      })
+      .finally(() => {
+        finished = true;
+      });
+    await new Promise(setImmediate);
+    expect(called).toBe(3);
+    gates[0].release();
+    await new Promise(setImmediate);
+    expect(called).toBe(4);
+    expect(handed).toHaveLength(1);
+    expect(saved.size).toBe(0);
+    writeGate.release();
+    await new Promise(setImmediate);
+    expect(saved.size).toBe(18);
+    expect(finished).toBe(false);
+    expect(active).toBe(3);
+    // These rows disappear from the pending query because this run saved them.
+    // Other rows must still be freshly checked, rather than invalidated wholesale.
+    gates[3].release();
+    await new Promise(setImmediate);
+    expect(called).toBe(5);
+    gates.forEach((g) => g.release());
+    const result = await pending;
+    expect(saved.size).toBe(90);
+    expect(peak).toBe(3);
+    expect(new Set(handed).size).toBe(5);
+    expect(result.readOnly).toBe(false);
+    expect(result.results.every((r) => r.status === 200)).toBe(true);
+  });
+  it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
+    const f = setup(54),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    const original = f.model.decideMany.getMockImplementation();
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    f.model.decideMany.mockImplementation(async (entries, live, owner) => {
+      if (entries[0].id !== snapshot.rows[0].id) {
+        await slow;
+        throw Error('provider failed');
+      }
+      const results = await original(entries, live, owner);
+      results[0] = { id: results[0].id, error: 'UNGROUNDED_PREVIEW_EVIDENCE' };
+      return results;
+    });
+    const saved: number[] = [];
+    const pending = f.service.bulkForAutomation(user, body(snapshot), {
+      onGroup: async (entries, validate) => {
+        await validate();
+        entries
+          .filter((e) => e.status === 200 && e.result?.decision)
+          .forEach((e) => saved.push(e.transactionId));
+      },
+    });
+    await new Promise(setImmediate);
+    expect(saved).toHaveLength(17);
+    release();
+    const result = await pending;
+    expect(saved).toHaveLength(17);
+    expect(result.results.filter((r) => r.status === 503)).toHaveLength(37);
+  });
+  it('drains failing persistence before unlocking and rejects externally changed remaining inputs', async () => {
+    const f = setup(54),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const saved: number[] = [];
+    const pending = f.service.bulkForAutomation(user, body(snapshot), {
+      onGroup: async (entries, validate) => {
+        if (entries[0].transactionId === snapshot.rows[0].id) {
+          await validate();
+          saved.push(entries[0].transactionId);
+          await held;
+          throw new ConflictException('PERSISTENCE_FAILED');
+        }
+        await held;
+        f.profile.activity = 'externally edited';
+        await validate();
+      },
+    });
+    await new Promise(setImmediate);
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).rejects.toBeInstanceOf(ConflictException);
+    release();
+    await expect(pending).rejects.toThrow();
+    expect(saved).toHaveLength(1);
+    await expect(
+      f.service.readForAutomation(user, '999410012'),
+    ).resolves.toBeDefined();
+  });
   it('rejects >54, duplicate and forged requests before provider work', async () => {
     const f = setup(55),
       s = await f.service.read(user),

@@ -48,5 +48,19 @@ calls. Existing row/source/catalog freshness checks remain. Deadline controls ne
 admission, not cancellation of active requests. Deferred rows carry internal202/deferred,
 are never treated as model failures and remain pending in the worker. Drain active calls
 before owner-lock release and final fresh publication; final revoked authorization fails
-the entire result. Persistence remains in the guarded auto worker after publication,
-not in preview. No streamed persistence or public callback/config flag was added.
+the entire result. Persistence remains in the guarded auto worker after complete-group validation,
+not in preview. No partial provider streaming or public callback/config flag is added.
+
+## Complete-group handoff (2026-12-13)
+Internal AutomationBulkAdmission.onGroup receives only complete, row-validated
+outputs plus a fresh group-validation callback. The worker serializes guarded
+persistence; provider slots do not await publication promises. Track and drain
+every publication inside owner exclusivity, even on exceptions. Public preview
+remains read-only, final publication checked, max54; reject handoff outside internal
+automation. Max18 provider groups/max3 calls and all model criteria unchanged.
+Live checks target only the group still awaiting its write. Successful publications
+may remove their rows from the pending SQL. Do not revalidate those already handed
+rows by requiring them to remain pending at final return; the worker instead does
+fresh per-write guarded validation and saved-only result reads. Never turn this
+into an ignore-external-change flag, auth TTL, or acceptance of arbitrary client IDs.
+Failed publications reject after all active work drains, leaving earlier commits.

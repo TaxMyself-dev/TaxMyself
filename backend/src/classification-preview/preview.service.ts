@@ -34,6 +34,11 @@ import {
   PurposeInput,
 } from './preview.domain';
 export interface AutomationBulkAdmission {
+  /** Internal complete-group handoff; no partial provider output. Awaited before unlock. */
+  onGroup?: (
+    entries: readonly any[],
+    validate: () => Promise<void>,
+  ) => Promise<void>;
   /** Internal worker only: fresh consent/profile checks, never an HTTP option. */
   beforeSend?: () => Promise<void>;
   canStart?: () => boolean;
@@ -677,163 +682,195 @@ export class ClassificationPreviewService {
   ) {
     assertSelf(user);
     const { body, requests } = this.batchRequest(raw, automation ? 300 : 54);
+    if (!automation && admission.onGroup)
+      throw new BadRequestException('INTERNAL_HANDOFF_ONLY');
     return this.exclusive(user, async () => {
-      const snapshot = await (automation
-        ? this.readForAutomation(user, body.businessNumber)
-        : this.read(user, body.businessNumber));
-      let pending: Promise<PreviewSnapshot> | undefined;
-      const fresh = () =>
-        pending ??
-        (pending = (
-          automation
-            ? this.readForAutomation(user, body.businessNumber)
-            : this.read(user, body.businessNumber)
-        ).finally(() => {
-          pending = undefined;
-        }));
-      const results: any[] = [];
-      const eligible: { row: PreviewRow; input: PurposeInput }[] = [];
-      for (const request of requests) {
-        try {
-          const prepared = this.prepareRow(snapshot, request);
-          if (prepared.blocked)
-            results.push({
-              transactionId: request.transactionId,
-              status: 200,
-              result: prepared.blocked,
-            });
-          else eligible.push({ row: prepared.row, input: prepared.input });
-        } catch (error) {
-          results.push(this.failure(request.transactionId, error));
-        }
-      }
-      // Share only concurrent checks, never cache authorization across model calls.
-      let admissionPending: Promise<void> | undefined;
-      const assertAdmission = () =>
-        admissionPending ??
-        (admissionPending = Promise.resolve()
-          .then(() => admission.beforeSend?.())
-          .finally(() => {
-            admissionPending = undefined;
+      const publications: Promise<void>[] = [];
+      const handed = new Set<number>();
+      try {
+        const snapshot = await (automation
+          ? this.readForAutomation(user, body.businessNumber)
+          : this.read(user, body.businessNumber));
+        let pending: Promise<PreviewSnapshot> | undefined;
+        const fresh = () =>
+          pending ??
+          (pending = (
+            automation
+              ? this.readForAutomation(user, body.businessNumber)
+              : this.read(user, body.businessNumber)
+          ).finally(() => {
+            pending = undefined;
           }));
-      const liveFor = (entries: typeof eligible) => async () => {
-        await assertAdmission();
-        const now = await fresh();
-        if (
-          entries.some(
-            (e) =>
-              now.rows.find((r) => r.id === e.row.id)?.snapshotId !==
-              e.row.snapshotId,
-          )
-        )
-          throw new ConflictException('המידע השתנה בזמן בדיקת האצווה');
-      };
-      if (admission.canStart && !admission.canStart()) {
-        for (const e of eligible)
-          results.push({
-            transactionId: e.row.id,
-            status: 202,
-            deferred: true,
-          });
-        eligible.length = 0;
-      }
-      if (eligible.length) {
-        let activityMap: ActivityMap | undefined;
-        let mapReady = false;
-        try {
-          activityMap = await this.activityFor(
-            user,
-            snapshot,
-            liveFor(eligible),
-          );
-          mapReady = true;
-        } catch (error) {
-          for (const e of eligible) results.push(this.failure(e.row.id, error));
-        }
-        if (mapReady) {
-          const groups: (typeof eligible)[] = [];
-          for (let i = 0; i < eligible.length; i += 18)
-            groups.push(eligible.slice(i, i + 18));
-          await forEachConcurrent(groups, 3, async (group) => {
-            if (admission.canStart && !admission.canStart()) {
-              // Not attempted: leave these rows pending for the next worker tick.
-              for (const e of group)
-                results.push({
-                  transactionId: e.row.id,
-                  status: 202,
-                  deferred: true,
-                });
-              return;
-            }
-            try {
-              const live = liveFor(group);
-              const decisions = await this.model.decideMany(
-                group.map((e) => ({
-                  id: e.row.id,
-                  input: {
-                    ...e.input,
-                    ...(activityMap ? { activityMap } : {}),
-                  },
-                })),
-                live,
-                {
-                  owner: user.firebaseId,
-                  actor: user.actorFirebaseId,
-                  business: body.businessNumber,
-                },
-              );
-              await live();
-              if (
-                decisions.length !== group.length ||
-                new Set(decisions.map((d) => d.id)).size !== group.length
-              )
-                throw Error('BULK_ROW_SET_INVALID');
-              const outputs = group.map((e) => {
-                const item = decisions.find((d) => d.id === e.row.id);
-                if (item?.error)
-                  return this.failure(e.row.id, new Error(item.error));
-                const decision = item?.decision;
-                if (!decision) throw Error('BULK_MISSING_RESULT');
-                return {
-                  transactionId: e.row.id,
-                  status: 200,
-                  result: {
-                    decision,
-                    activityMap,
-                    profileSnapshotId: snapshot.profileSnapshotId,
-                    snapshotId: e.row.snapshotId,
-                    readOnly: true,
-                    modelCalled: true,
-                  },
-                };
+        const results: any[] = [];
+        const eligible: { row: PreviewRow; input: PurposeInput }[] = [];
+        for (const request of requests) {
+          try {
+            const prepared = this.prepareRow(snapshot, request);
+            if (prepared.blocked)
+              results.push({
+                transactionId: request.transactionId,
+                status: 200,
+                result: prepared.blocked,
               });
-              results.push(...outputs);
-            } catch (error) {
-              for (const e of group)
-                results.push(this.failure(e.row.id, error));
-            }
-          });
+            else eligible.push({ row: prepared.row, input: prepared.input });
+          } catch (error) {
+            results.push(this.failure(request.transactionId, error));
+          }
         }
-      }
-      await assertAdmission();
-      const current = await fresh();
-      return {
-        readOnly: true,
-        results: requests.map((request) => {
-          const item = results.find(
-            (r) => r.transactionId === request.transactionId,
+        // Share only concurrent checks, never cache authorization across model calls.
+        let admissionPending: Promise<void> | undefined;
+        const assertAdmission = () =>
+          admissionPending ??
+          (admissionPending = Promise.resolve()
+            .then(() => admission.beforeSend?.())
+            .finally(() => {
+              admissionPending = undefined;
+            }));
+        const deliver = (outputs: any[], entries: typeof eligible) => {
+          results.push(...outputs);
+          if (!admission.onGroup) return;
+          outputs.forEach((item) => handed.add(item.transactionId));
+          // Capture every task immediately, but never hold a provider slot for DB writes.
+          const publication = Promise.resolve().then(() =>
+            admission.onGroup(outputs, liveFor(entries)),
           );
-          if (!item)
-            return this.failure(request.transactionId, new Error('MISSING'));
+          publications.push(publication);
+          void publication.catch(() => undefined);
+        };
+        const liveFor = (entries: typeof eligible) => async () => {
+          await assertAdmission();
+          const now = await fresh();
           if (
-            item.result &&
-            current.rows.find((r) => r.id === request.transactionId)
-              ?.snapshotId !== item.result.snapshotId
+            entries.some(
+              (e) =>
+                now.rows.find((r) => r.id === e.row.id)?.snapshotId !==
+                e.row.snapshotId,
+            )
           )
-            return this.failure(request.transactionId, new ConflictException());
-          return item;
-        }),
-      };
+            throw new ConflictException('המידע השתנה בזמן בדיקת האצווה');
+        };
+        if (admission.canStart && !admission.canStart()) {
+          for (const e of eligible)
+            results.push({
+              transactionId: e.row.id,
+              status: 202,
+              deferred: true,
+            });
+          eligible.length = 0;
+        }
+        if (eligible.length) {
+          let activityMap: ActivityMap | undefined;
+          let mapReady = false;
+          try {
+            activityMap = await this.activityFor(
+              user,
+              snapshot,
+              liveFor(eligible),
+            );
+            mapReady = true;
+          } catch (error) {
+            for (const e of eligible)
+              results.push(this.failure(e.row.id, error));
+          }
+          if (mapReady) {
+            const groups: (typeof eligible)[] = [];
+            for (let i = 0; i < eligible.length; i += 18)
+              groups.push(eligible.slice(i, i + 18));
+            await forEachConcurrent(groups, 3, async (group) => {
+              if (admission.canStart && !admission.canStart()) {
+                // Not attempted: leave these rows pending for the next worker tick.
+                for (const e of group)
+                  results.push({
+                    transactionId: e.row.id,
+                    status: 202,
+                    deferred: true,
+                  });
+                return;
+              }
+              try {
+                const live = liveFor(group);
+                const decisions = await this.model.decideMany(
+                  group.map((e) => ({
+                    id: e.row.id,
+                    input: {
+                      ...e.input,
+                      ...(activityMap ? { activityMap } : {}),
+                    },
+                  })),
+                  live,
+                  {
+                    owner: user.firebaseId,
+                    actor: user.actorFirebaseId,
+                    business: body.businessNumber,
+                  },
+                );
+                await live();
+                if (
+                  decisions.length !== group.length ||
+                  new Set(decisions.map((d) => d.id)).size !== group.length
+                )
+                  throw Error('BULK_ROW_SET_INVALID');
+                const outputs = group.map((e) => {
+                  const item = decisions.find((d) => d.id === e.row.id);
+                  if (item?.error)
+                    return this.failure(e.row.id, new Error(item.error));
+                  const decision = item?.decision;
+                  if (!decision) throw Error('BULK_MISSING_RESULT');
+                  return {
+                    transactionId: e.row.id,
+                    status: 200,
+                    result: {
+                      decision,
+                      activityMap,
+                      profileSnapshotId: snapshot.profileSnapshotId,
+                      snapshotId: e.row.snapshotId,
+                      readOnly: true,
+                      modelCalled: true,
+                    },
+                  };
+                });
+                deliver(outputs, group);
+              } catch (error) {
+                deliver(
+                  group.map((e) => this.failure(e.row.id, error)),
+                  group,
+                );
+              }
+            });
+          }
+        }
+        const settled = await Promise.allSettled(publications);
+        const failed = settled.find(
+          (item): item is PromiseRejectedResult => item.status === 'rejected',
+        );
+        if (failed) throw failed.reason;
+        await assertAdmission();
+        const current = await fresh();
+        return {
+          readOnly: !admission.onGroup,
+          results: requests.map((request) => {
+            const item = results.find(
+              (r) => r.transactionId === request.transactionId,
+            );
+            if (!item)
+              return this.failure(request.transactionId, new Error('MISSING'));
+            if (
+              !handed.has(request.transactionId) &&
+              item.result &&
+              current.rows.find((r) => r.id === request.transactionId)
+                ?.snapshotId !== item.result.snapshotId
+            )
+              return this.failure(
+                request.transactionId,
+                new ConflictException(),
+              );
+            return item;
+          }),
+        };
+      } finally {
+        // Also drain on unexpected failures/revocation; owner exclusivity spans writes.
+        await Promise.allSettled(publications);
+      }
     });
   }
 }

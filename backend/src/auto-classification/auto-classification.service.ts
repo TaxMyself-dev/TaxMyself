@@ -1033,153 +1033,221 @@ export class AutoClassificationService {
       );
     if (!requests.length) return;
     const catalogSnapshot = fingerprint(await this.catalogFor(owner, business));
-    const batch = await withPerformanceProbe(
-      (sample) => experimentSample(owner, sample.phase, sample.ms),
-      () =>
-        this.preview.bulkForAutomation(
-          user,
-          { businessNumber: business, requests },
-          {
-            canStart: () => Date.now() < admissionDeadline,
-            beforeSend: async () => {
-              // A rolling window must not reuse authorization from its first group.
-              await this.check(user);
-              if (!(await this.connected(owner)))
-                throw new ConflictException('BANKING_CHANGED');
-              const [pref] = await this.db.query(
-                'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',
-                [owner],
+    const persistEntries = async (entries: readonly any[]) => {
+      for (const entry of entries) {
+        if (entry.deferred) continue;
+        const row = snapshot.rows.find((r) => r.id === entry.transactionId),
+          cache = row && caches.get(row.id);
+        if (!row || !cache) continue;
+        const assertWrite = async (
+          current: FullTransactionCache,
+          slim: SlimTransaction | null,
+          manager: EntityManager,
+        ) => {
+          const [pref] = await manager.query(
+            'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
+            [owner],
+          );
+          if (
+            !pref?.enabled ||
+            Number(pref.version) !== consentVersion ||
+            slim ||
+            current.isLocked ||
+            current.category ||
+            !onboardingIncludes(current.transactionDate) ||
+            !experimentIncludes(owner, current.transactionDate) ||
+            fingerprint(current) !== fingerprint(cache)
+          )
+            throw new ConflictException('CLASSIFICATION_STALE');
+          await this.domain.assertAiAccess(user);
+          if (!(await this.connected(owner)))
+            throw new ConflictException('BANKING_CHANGED');
+          const latest = await this.profile(owner, business, manager, true);
+          if (latest.missing.length || latest.version !== profile.version)
+            throw new ConflictException('PROFILE_CHANGED');
+          const [source] = await manager.query(
+            'SELECT s.id,b.usageType FROM source s JOIN bill b ON b.id=s.billId AND b.userId=s.userId JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
+              ACTIVE_SETUP_SOURCE_SQL +
+              ' FOR UPDATE',
+            [current.sourceRecordId, owner, current.billId, business],
+          );
+          if (!source || source.usageType !== row.accountPurpose)
+            throw new ConflictException('SOURCE_CHANGED');
+          if (
+            fingerprint(await this.catalogFor(owner, business)) !==
+            catalogSnapshot
+          )
+            throw new ConflictException('CATALOG_CHANGED');
+          const nowRules = await this.rules(owner, current, manager);
+          if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
+            throw new ConflictException('RULE_CHANGED');
+          const [item] = await manager.query(
+            'SELECT state FROM agent_auto_items WHERE owner_uid=? AND external_id=? FOR UPDATE',
+            [owner, row.externalId],
+          );
+          if (!item || !['pending', 'retry'].includes(item.state))
+            throw new ConflictException('ITEM_CHANGED');
+        };
+        const saveOutcome = (
+          state: string,
+          reason: string,
+          question: string | null = null,
+        ) =>
+          this.processing.classifyPendingForAgent(
+            owner,
+            row.externalId,
+            async (current, slim, manager) => {
+              await assertWrite(current, slim, manager);
+              await manager.query(
+                "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                [state, reason, question, owner, row.externalId],
               );
-              if (!pref?.enabled || Number(pref.version) !== consentVersion)
-                throw new ConflictException('CONSENT_CHANGED');
-              const latest = await this.profile(owner, business);
-              if (latest.missing.length || latest.version !== profile.version)
-                throw new ConflictException('PROFILE_CHANGED');
-              if (!experimentClassificationReady(owner, business))
-                throw new ConflictException('PULL_NOT_READY');
+              return { result: { state } };
             },
-          },
-        ),
-    );
-    for (const entry of batch.results) {
-      if (entry.deferred) continue;
-      const row = snapshot.rows.find((r) => r.id === entry.transactionId),
-        cache = caches.get(row.id);
-      const proposal = entry.result?.decision,
-        choice = proposal?.classification;
-      if (entry.status !== 200 || !proposal) {
-        await this.db.query(
-          "UPDATE agent_auto_items SET state='failed',reason='בדיקת הסיווג לא הושלמה; לא הוצע סיווג',updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-          [owner, row.externalId],
-        );
-        continue;
-      }
-      if (choice?.status === 'unavailable') {
-        await this.db.query(
-          "UPDATE agent_auto_items SET state='blocked',reason=?,question=NULL,updated_at=NOW(3),read_at=NULL WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-          [choice.reason, owner, row.externalId],
-        );
-        continue;
-      }
-      if (
-        choice?.status !== 'selected' ||
-        proposal.purpose === 'clarify' ||
-        proposal.purpose === 'mixed'
-      ) {
-        const question =
-          proposal.question ||
-          choice?.question ||
-          'איזה סוג הוצאה זה והאם היא קשורה לעסק?';
-        await this.db.query(
-          "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,updated_at=NOW(3),read_at=NULL WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-          [choice?.reason || proposal.reason, question, owner, row.externalId],
-        );
-        continue;
-      }
-      try {
-        const prepared = await this.classification.prepare(user, {
-          businessNumber: business,
-          externalTransactionId: row.externalId,
-          subCategoryId: choice.subCategoryId,
-          isSingleUpdate: true,
-        });
-        const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
-        await this.processing.classifyPendingForAgent(
-          owner,
-          row.externalId,
-          async (current, slim, manager) => {
-            const [pref] = await manager.query(
-              'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
-              [owner],
+            true,
+            { oneTime: true },
+          );
+        // One stale/error row must not discard later valid neighbors in the group.
+        try {
+          const proposal = entry.result?.decision,
+            choice = proposal?.classification;
+          if (entry.status !== 200 || !proposal) {
+            await saveOutcome(
+              'failed',
+              'בדיקת הסיווג לא הושלמה; לא הוצע סיווג',
             );
-            if (
-              !pref?.enabled ||
-              Number(pref.version) !== consentVersion ||
-              slim ||
-              current.category ||
-              !onboardingIncludes(current.transactionDate) ||
-              !experimentIncludes(owner, current.transactionDate) ||
-              fingerprint(current) !== fingerprint(cache)
-            )
-              throw new ConflictException('CLASSIFICATION_STALE');
-            await this.domain.assertAiAccess(user);
-            if (!(await this.connected(owner)))
-              throw new ConflictException('BANKING_CHANGED');
-            const latest = await this.profile(owner, business, manager, true);
-            if (latest.missing.length || latest.version !== profile.version)
-              throw new ConflictException('PROFILE_CHANGED');
-            const [source] = await manager.query(
-              'SELECT s.id,b.usageType FROM source s JOIN bill b ON b.id=s.billId AND b.userId=s.userId JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
-                ACTIVE_SETUP_SOURCE_SQL +
-                ' FOR UPDATE',
-              [current.sourceRecordId, owner, current.billId, business],
+            continue;
+          }
+          if (choice?.status === 'unavailable') {
+            await saveOutcome('blocked', choice.reason);
+            continue;
+          }
+          if (
+            choice?.status !== 'selected' ||
+            proposal.purpose === 'clarify' ||
+            proposal.purpose === 'mixed'
+          ) {
+            const question =
+              proposal.question ||
+              choice?.question ||
+              'איזה סוג הוצאה זה והאם היא קשורה לעסק?';
+            await saveOutcome(
+              'waiting',
+              choice?.reason || proposal.reason,
+              question,
             );
-            if (!source || source.usageType !== row.accountPurpose)
-              throw new ConflictException('SOURCE_CHANGED');
-            if (
-              fingerprint(await this.catalogFor(owner, business)) !==
-              catalogSnapshot
-            )
-              throw new ConflictException('CATALOG_CHANGED');
-            // Re-resolve the same scoped ID inside the write boundary; accounting law is authoritative.
-            const context = await this.catalogContext.forUser(owner, business),
-              target = (
-                await this.catalog
-                  .withManager(manager)
-                  .getMergedExpenseCatalog(context)
-              ).find((s) => s.id === choice.subCategoryId);
-            if (
-              !target ||
-              target.isPrivate !== (proposal.purpose === 'private') ||
-              (!target.isPrivate &&
-                target.approvalStatus !== ApprovalStatus.APPROVED)
-            )
-              throw new ConflictException('CATEGORY_CHANGED');
-            const nowRules = await this.rules(owner, current, manager);
-            if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
-              throw new ConflictException('RULE_CHANGED');
-            await manager.query(
-              "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-              [
-                proposal.reason,
-                dto.category,
-                dto.subCategory,
-                owner,
-                row.externalId,
-              ],
+            continue;
+          }
+          try {
+            const prepared = await this.classification.prepare(user, {
+              businessNumber: business,
+              externalTransactionId: row.externalId,
+              subCategoryId: choice.subCategoryId,
+              isSingleUpdate: true,
+            });
+            const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
+            await this.processing.classifyPendingForAgent(
+              owner,
+              row.externalId,
+              async (current, slim, manager) => {
+                await assertWrite(current, slim, manager);
+                // Re-resolve the same scoped ID inside the write boundary; accounting law is authoritative.
+                const context = await this.catalogContext.forUser(
+                    owner,
+                    business,
+                  ),
+                  target = (
+                    await this.catalog
+                      .withManager(manager)
+                      .getMergedExpenseCatalog(context)
+                  ).find((s) => s.id === choice.subCategoryId);
+                if (
+                  !target ||
+                  target.isPrivate !== (proposal.purpose === 'private') ||
+                  (!target.isPrivate &&
+                    target.approvalStatus !== ApprovalStatus.APPROVED)
+                )
+                  throw new ConflictException('CATEGORY_CHANGED');
+                await manager.query(
+                  "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                  [
+                    proposal.reason,
+                    dto.category,
+                    dto.subCategory,
+                    owner,
+                    row.externalId,
+                  ],
+                );
+                return { dto, result: { classified: true } };
+              },
+              true,
+              { oneTime: true },
             );
-            return { dto, result: { classified: true } };
-          },
-          true,
-          { oneTime: true },
-        );
-      } catch (error) {
-        await this.db.query(
-          "UPDATE agent_auto_items SET state='blocked',reason='הנתונים השתנו או שהסיווג מחייב בדיקה',question='אפשר לבדוק את התנועה עם הסוכן',updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-          [owner, row.externalId],
-        );
+          } catch (error) {
+            await saveOutcome(
+              'blocked',
+              'הנתונים השתנו או שהסיווג מחייב בדיקה',
+              'אפשר לבדוק את התנועה עם הסוכן',
+            );
+          }
+        } catch {
+          // External edits/revocation remain authoritative; never overwrite them with an outcome.
+          this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
+        }
       }
+    };
+    const handed = new Set<number>();
+    let writes: Promise<void> = Promise.resolve();
+    let batch;
+    try {
+      batch = await withPerformanceProbe(
+        (sample) => experimentSample(owner, sample.phase, sample.ms),
+        () =>
+          this.preview.bulkForAutomation(
+            user,
+            { businessNumber: business, requests },
+            {
+              onGroup: (entries, validate) => {
+                const unique = entries.filter((entry) => {
+                  if (handed.has(entry.transactionId)) return false;
+                  handed.add(entry.transactionId);
+                  return true;
+                });
+                if (!unique.length) return Promise.resolve();
+                const task = writes.then(async () => {
+                  await validate();
+                  await persistEntries(unique);
+                });
+                writes = task.catch(() => undefined);
+                return task;
+              },
+              canStart: () => Date.now() < admissionDeadline,
+              beforeSend: async () => {
+                // A rolling window must not reuse authorization from its first group.
+                await this.check(user);
+                if (!(await this.connected(owner)))
+                  throw new ConflictException('BANKING_CHANGED');
+                const [pref] = await this.db.query(
+                  'SELECT enabled,version FROM agent_auto_preferences WHERE owner_uid=?',
+                  [owner],
+                );
+                if (!pref?.enabled || Number(pref.version) !== consentVersion)
+                  throw new ConflictException('CONSENT_CHANGED');
+                const latest = await this.profile(owner, business);
+                if (latest.missing.length || latest.version !== profile.version)
+                  throw new ConflictException('PROFILE_CHANGED');
+                if (!experimentClassificationReady(owner, business))
+                  throw new ConflictException('PULL_NOT_READY');
+              },
+            },
+          ),
+      );
+    } finally {
+      await writes;
     }
+    await persistEntries(
+      batch.results.filter((entry) => !handed.has(entry.transactionId)),
+    );
     return true;
   }
 }

@@ -54,3 +54,7 @@ can publish individual saved rows or small groups. Do not promise exact display
 blocks of18 or per-row provider streaming that has not been implemented.
 
 Final Nest gate: npm run build session49243 exit0. All planned checks complete. Source unchanged after focused/live-read verification; only documentation updated. No main integration/push.
+
+Follow-on [classification-progressive.md](classification-progressive.md) implements
+progressive guarded persistence/display via the existing result poll. Shorter model
+output remains outside these tasks. No actual performance rerun is implied.

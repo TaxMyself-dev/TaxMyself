@@ -74,3 +74,9 @@ Final required gate: npm run build completed exit0 (session99036). All required 
 Follow-on2026-12-13: preparation rule batching implemented in
 [classification-rule-window.md](classification-rule-window.md). It preserves
 write-time rule revalidation; remaining recommendations above are not implied done.
+
+Follow-on progressive persistence is implemented in
+[classification-progressive.md](classification-progressive.md). That supersedes
+the earlier after-window persistence/first-result-delay limitation: completed
+validated groups now enter an independent serial guarded writer while inference
+continues. Remaining300-row admission boundaries still apply.

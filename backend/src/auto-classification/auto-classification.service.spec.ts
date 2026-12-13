@@ -559,6 +559,239 @@ describe('standing-consent classifier', () => {
     expect(f.release).toHaveBeenCalled();
   });
 
+  function progressive() {
+    const f = setup();
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+    const profile: any = {
+      missing: [],
+      version: 'v',
+      context: { personal: '', business: '' },
+    };
+    jest
+      .spyOn(f.service, 'profile')
+      .mockImplementation(async () => ({ ...profile }));
+    const category: any = {
+      id: 5,
+      isPrivate: false,
+      approvalStatus: 'APPROVED',
+    };
+    let catalog: any[] = [category],
+      rules: any[] = [],
+      enabled = true,
+      purpose = 'business';
+    jest
+      .spyOn(f.service as any, 'catalogFor')
+      .mockImplementation(async () => catalog);
+    f.catalog.withManager = () => f.catalog;
+    f.catalog.getMergedExpenseCatalog.mockImplementation(async () => catalog);
+    const caches = [1, 2, 3, 4].map((id) => ({
+      ...f.cache,
+      id,
+      externalTransactionId: 'tx-' + id,
+    }));
+    const rows = caches.map((c) => ({
+      id: c.id,
+      externalId: c.externalTransactionId,
+      amount: c.amount,
+      date: '2026-11-01',
+      currentCategory: null,
+      accountId: 2,
+      accountPurpose: 'business',
+      merchant: c.merchantName,
+      snapshotId: 'snapshot-' + c.id,
+    }));
+    const states = new Map(rows.map((r) => [r.externalId, 'pending'])),
+      committed: string[] = [],
+      effects: any[] = [];
+    const baseRepo = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity) =>
+      entity === FullTransactionCache
+        ? { find: async () => caches.map((c) => ({ ...c })) }
+        : entity === ClassifiedTransactions
+        ? { find: async () => rules }
+        : baseRepo(entity),
+    );
+    f.db.query.mockImplementation(async (sql: string, args: any[]) => {
+      if (
+        sql.startsWith('SELECT pref.enabled') ||
+        sql.startsWith('SELECT enabled,version') ||
+        sql.startsWith('SELECT * FROM agent_auto_preferences')
+      )
+        return [{ enabled, version: 1 }];
+      if (sql.startsWith('SELECT c.id,t.id'))
+        return rows.map((r) => ({ id: r.id }));
+      if (sql.startsWith('SELECT s.id')) return [{ id: 3, usageType: purpose }];
+      if (sql.startsWith('SELECT state'))
+        return [{ state: states.get(args[1]) }];
+      return [];
+    });
+    f.classification.prepare.mockImplementation(async (_user, request) => ({
+      proposal: JSON.stringify({
+        payload: JSON.stringify({
+          dto: {
+            externalTransactionId: request.externalTransactionId,
+            subCategoryId: 5,
+            category: 'office',
+            subCategory: 'software',
+            businessNumber: 'biz',
+          },
+        }),
+      }),
+    }));
+    let activeWrites = 0,
+      peakWrites = 0;
+    let beforeWrite = async (_tx: string) => {};
+    f.processing.classifyPendingForAgent.mockImplementation(
+      async (_owner, tx, preflight) => {
+        peakWrites = Math.max(peakWrites, ++activeWrites);
+        try {
+          await beforeWrite(tx);
+          const cache = caches.find((c) => c.externalTransactionId === tx),
+            staged: any[] = [];
+          const manager = {
+            getRepository: f.db.getRepository,
+            query: async (sql, args) => {
+              if (sql.startsWith('UPDATE agent_auto_items')) {
+                staged.push({ sql, args });
+                return { affectedRows: 1 };
+              }
+              return f.db.query(sql, args);
+            },
+          };
+          const out = await preflight(
+            { ...cache },
+            committed.includes(tx) ? {} : null,
+            manager,
+          );
+          for (const effect of staged) {
+            effects.push(effect);
+            states.set(
+              tx,
+              effect.sql.includes("state='classified'")
+                ? 'classified'
+                : effect.args[0],
+            );
+          }
+          if (out.dto) {
+            committed.push(tx);
+            cache.category = out.dto.category;
+          }
+          return out.result;
+        } finally {
+          activeWrites--;
+        }
+      },
+    );
+    const entry = (id: number) => ({
+      transactionId: id,
+      status: 200,
+      result: {
+        decision: {
+          purpose: 'business',
+          reason: 'software',
+          classification: { status: 'selected', subCategoryId: 5 },
+        },
+      },
+    });
+    return {
+      ...f,
+      rows,
+      caches,
+      committed,
+      states,
+      effects,
+      entry,
+      profile,
+      writesPeak: () => peakWrites,
+      hold: (fn) => {
+        beforeWrite = fn;
+      },
+      change: (kind: string) => {
+        if (kind === 'consent') enabled = false;
+        if (kind === 'source') purpose = 'home';
+        if (kind === 'profile') profile.version = 'changed';
+        if (kind === 'catalog') catalog = [];
+        if (kind === 'rules') rules = [{ id: 99 }];
+        if (kind === 'cache') caches[0].amount = -99;
+        if (kind === 'lock') caches[0].isLocked = true;
+        if (kind === 'item') states.set('tx-1', 'classified');
+        if (kind === 'AI')
+          f.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+      },
+    };
+  }
+  it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
+    const f = progressive();
+    let release!: () => void;
+    const hold = new Promise<void>((r) => (release = r));
+    f.hold(async (tx) => {
+      if (tx === 'tx-1') await hold;
+    });
+    const bulk = jest.fn(async (_user, _body, admission) => {
+      const first = admission.onGroup([f.entry(1)], async () => {});
+      const duplicate = admission.onGroup([f.entry(1)], async () => {});
+      const second = admission.onGroup(
+        [{ transactionId: 2, status: 503 }, f.entry(3)],
+        async () => {},
+      );
+      await new Promise(setImmediate);
+      expect(f.committed).toEqual([]);
+      expect(f.writesPeak()).toBe(1);
+      release();
+      await first;
+      expect(f.committed[0]).toBe('tx-1');
+      await second;
+      await duplicate;
+      return {
+        results: [
+          f.entry(1),
+          f.entry(2),
+          f.entry(3),
+          { transactionId: 4, status: 202, deferred: true },
+        ],
+      };
+    });
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: bulk,
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1', 'tx-3']);
+    expect(f.writesPeak()).toBe(1);
+    expect(f.states.get('tx-2')).toBe('failed');
+    expect(f.states.get('tx-4')).toBe('pending');
+    expect(f.effects).toHaveLength(3);
+    expect(
+      f.db.query.mock.calls.filter(([sql]) => sql.includes('FOR UPDATE'))
+        .length,
+    ).toBeGreaterThan(3);
+  });
+  it.each([
+    'consent',
+    'source',
+    'profile',
+    'catalog',
+    'rules',
+    'cache',
+    'lock',
+    'item',
+    'AI',
+  ])('does not persist after external %s change', async (kind) => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_u, _b, admission) => {
+        f.change(kind);
+        await admission.onGroup([f.entry(1)], async () => {});
+        return { results: [f.entry(1)] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.effects).toEqual([]);
+  });
   it.each([
     { count: 3, longAnswer: false },
     { count: 72, longAnswer: false },
