@@ -9,7 +9,10 @@ the design trial and authorized deletion of the legacy screen.
 - Includes personal/family/business settings and subscription/payment/history,
   permissions, banking and category-rule settings.
 - Side navigation has collapsible personal and subscription groups.
-  Content scrolls inside `.settings-scroll`; never scroll the document root.
+  At widths up to 700px, the top-nav gear opens the same links in a bottom
+  dialog. Keep logout in the dialog footer, independent of the link scroller.
+  Choosing a link closes the dialog and navigates within .settings-scroll.
+  Content stays in this continuous scroller on both layouts; never scroll the document root.
 - Preserve company-specific field visibility, represented-client restrictions,
   business proprietor/number synchronization and existing delete confirmations.
 - Profile/logo uploads reuse `AccountImageComponent`; use authenticated images,

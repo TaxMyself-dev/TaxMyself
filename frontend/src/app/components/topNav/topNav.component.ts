@@ -15,6 +15,7 @@ import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature } from 'src/app/shared/access-control';
 import { RuntimeContextService } from 'src/app/services/pwa/runtime-context.service';
+import { SettingsMenuService } from 'src/app/services/settings-menu.service';
 import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
 
 @Component({
@@ -46,7 +47,21 @@ export class TopNavComponent {
     readonly isInstalledPwa = computed(() => this.runtime.isInstalledPwa());
     readonly isRefreshing = computed(() => this.appRefresh.isRefreshing());
 
-    openSettings(): void { void this.router.navigate(['/settings']); }
+    private readonly settingsMenu = inject(SettingsMenuService);
+
+    async openSettings(): Promise<void> {
+        if (!this.settingsMenu.isMobile()) {
+            await this.router.navigate(['/settings']);
+            return;
+        }
+
+        const currentSettingsRoute = this.router.isActive('/settings', {
+            paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored',
+        });
+        if (currentSettingsRoute || await this.router.navigate(['/settings'])) {
+            if (this.settingsMenu.isMobile()) this.settingsMenu.isOpen.set(true);
+        }
+    }
     refreshApp(): void { void this.appRefresh.refreshSharedState(); }
 
     private readonly currentUrl = toSignal(

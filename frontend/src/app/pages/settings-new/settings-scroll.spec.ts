@@ -34,6 +34,7 @@ describe('settings scroll coordination in the browser', () => {
       navigationSession: {open: () => ({context:'owner',section:'account'}), remember:jasmine.createSpy('remember')},
       agentRoute: {queryParamMap:of(convertToParamMap({})),snapshot:{queryParamMap:convertToParamMap({})}},
       navigationCdr: {detectChanges: () => {}}, activateSection: activated,
+      settingsMenu: {isOpen: signal(false)},
     });
     scroller.addEventListener('scroll', () => page.onScroll());
     for (const type of ['wheel','touchstart','pointerdown','keydown']) scroller.addEventListener(type, event => page.stopRestoringSection(event));
@@ -48,6 +49,20 @@ describe('settings scroll coordination in the browser', () => {
     expect(activated).toHaveBeenCalledOnceWith('history');
     expect(page.navigationSession.remember).toHaveBeenCalledOnceWith('history','owner');
   });
+  it('closes the mobile menu, navigates inside the scroller, and allows continuous manual scrolling', async () => {
+    page.settingsMenu.isOpen.set(true);
+    page.selectSettingsSection('history');
+    expect(page.settingsMenu.isOpen()).toBeFalse();
+    await until(() => Math.abs(offset('history') - 32) <= 1);
+    expect(page.activeSection()).toBe('history');
+
+    scroller.dispatchEvent(new Event('touchstart'));
+    scroller.scrollBy({top: 320, behavior: 'instant'});
+    await until(() => page.activeSection() === 'categories');
+    expect(scroller.scrollTop).toBeGreaterThan(0);
+    expect(document.documentElement.scrollTop).toBe(0);
+  });
+
   it('retargets when async content above the destination grows during smooth scrolling', async () => {
     page.goTo('permissions'); await until(() => scroller.scrollTop > 10);
     section('categories').style.height = '1100px';
