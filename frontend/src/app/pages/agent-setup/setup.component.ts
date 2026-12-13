@@ -713,6 +713,7 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
     this.accountDialog.set(false);
+    this.savingSourcePurpose.set(null);
     this.editingAccount.set(null);
     this.visible.set(false);
     this.state.set(null);
@@ -984,6 +985,37 @@ export class SetupComponent implements OnDestroy {
       !this.state()!.unassigned.length &&
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
+  }
+  readonly savingSourcePurpose = signal<{id:number;purpose:'business'|'home'} | null>(null);
+  sourcePurpose(source: SetupState["sources"][number]): 'business' | 'home' | null {
+    const pending = this.savingSourcePurpose();
+    if (pending?.id === source.id) return pending.purpose;
+    const purpose = this.state()?.bills.find(bill => bill.id === source.billId)?.usageType;
+    return purpose === 'business' || purpose === 'home' ? purpose : null;
+  }
+  async setSourcePurpose(id:number, purpose:'business'|'home') {
+    const owner=this.owner, generation=this.generation, state=this.state();
+    const source=state?.sources.find(item=>item.id===id);
+    if (!owner || !state || !source?.active || this.busy() || !['business','home'].includes(purpose) || this.sourcePurpose(source)===purpose) return;
+    this.busy.set(true);this.error.set('');this.savingSourcePurpose.set({id,purpose});
+    try {
+      let bill=this.state()?.bills.find(item=>item.businessNumber===state.businessNumber && item.usageType===purpose);
+      if (!bill) {
+        await this.ensureAccounts();
+        if (!this.valid(owner,generation)) return;
+        bill=this.state()?.bills.find(item=>item.businessNumber===state.businessNumber && item.usageType===purpose);
+      }
+      if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
+      await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:state.businessNumber,billId:bill.id}));
+      if (this.valid(owner,generation)) await this.load(state.businessNumber,owner,generation,true);
+    } catch {
+      if (this.valid(owner,generation)) this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
+    } finally {
+      if (this.valid(owner,generation)) {
+        this.savingSourcePurpose.set(null);this.busy.set(false);
+        if (!this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
+      }
+    }
   }
   accountOptions() {
     return (this.state()?.bills || []).map((b) => ({

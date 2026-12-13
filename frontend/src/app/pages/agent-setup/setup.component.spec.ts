@@ -644,4 +644,35 @@ describe("owner setup state and tenant boundaries", () => {
     await refresh;expect(component.form.controls.activity.value).toBe('העסק המעודכן');
   });
 
+  it('saves business/home usage through existing account assignments and switches exclusively',async()=>{
+    await load();const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];
+    component.state.set({...data(),bills});
+    const saving=component.setSourcePurpose(7,'business');
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
+    http.expectNone(base+'/accounts/defaults');
+    const assign=http.expectOne(base+'/sources/7/assignment');expect(assign.request.body).toEqual({businessNumber:'biz',billId:3});assign.flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    const switching=component.setSourcePurpose(7,'home');
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    const change=http.expectOne(base+'/sources/7/assignment');expect(change.request.body.billId).toBe(2);change.flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:2}],unassigned:[]});await switching;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+  });
+  it('creates missing internal defaults and never changes a shared mixed account',async()=>{
+    await load();component.state.set({...data(),bills:[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'}]});
+    const saving=component.setSourcePurpose(7,'business');
+    const defaults=http.expectOne(base+'/accounts/defaults');expect(defaults.request.body.businessNumber).toBe('biz');
+    const bills=[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'},{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];defaults.flush({...data(),bills});await fixture.whenStable();
+    await Promise.resolve();http.expectOne(base+'/sources/7/assignment').flush({});
+    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    expect(component.state()!.bills[0].usageType).toBe('mixed');http.expectNone(base+'/accounts/8');
+  });
+  it('restores the previous usage after a failed save and refuses inactive sources',async()=>{
+    await load();component.state.set({...data(),sources:[{...data().sources[0],billId:2}]});
+    const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];component.state.set({...component.state()!,bills});
+    const saving=component.setSourcePurpose(7,'business');http.expectOne(base+'/sources/7/assignment').flush({}, {status:500,statusText:'Failed'});await saving;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');expect(component.error()).toBeTruthy();
+    component.state.set({...component.state()!,sources:[{...data().sources[0],active:false}]});await component.setSourcePurpose(7,'business');http.expectNone(base+'/sources/7/assignment');
+  });
+
 });

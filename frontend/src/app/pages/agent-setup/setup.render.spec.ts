@@ -122,7 +122,19 @@ describe("owner setup actual modal composition", () => {
     }
     component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
-    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('החשבונות במערכת');expect(modal.textContent).not.toContain('תיבות מייל');
+    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות מייל');
+    expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'5678',type:'BANK_ACCOUNT',active:false,billId:null}],unassigned:[]});
+    fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    const table=modal.querySelector('.payment-purpose-table') as HTMLTableElement;
+    expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('p-checkbox').length).toBe(4);
+    expect(table.querySelectorAll('th[colspan="2"]').length).toBe(1);expect(table.textContent).toContain('למה אמצעי התשלום משמש');
+    expect(modal.querySelector('.accounts')).toBeNull();expect(modal.querySelector('app-input-select[placeholder="בחר חשבון"]')).toBeNull();
+    const business=table.querySelector('#source-business-7') as HTMLInputElement,home=table.querySelector('#source-home-7') as HTMLInputElement;
+    expect(business.checked).toBeTrue();expect(home.checked).toBeFalse();
+    expect((table.querySelector('#source-home-8') as HTMLInputElement).disabled).toBeTrue();
+    expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
+    const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
     component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');
     expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
@@ -131,7 +143,7 @@ describe("owner setup actual modal composition", () => {
     component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
     expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
-    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
     component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
     fixture.detectChanges();
     expect(modal.textContent).toContain('ניסוי DEV');

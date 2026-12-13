@@ -345,3 +345,20 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
 
 .setup-reminder { position: relative; padding-inline-end: 52px; }
 .reminder-close { position: absolute; top: 4px; inset-inline-end: 4px; }
+
+
+.payment-purposes { margin-block:24px; }
+.payment-purpose-table { width:100%;table-layout:fixed;border-collapse:collapse; }
+.payment-purpose-table .payment-name-column { width:54%; }
+.payment-purpose-table th,.payment-purpose-table td { padding:14px 10px;border-bottom:1px solid #d8e6df;vertical-align:middle; }
+.payment-purpose-table thead th { background:#f5f8f7;text-align:center;font-weight:600; }
+.payment-purpose-table thead th:first-child[rowspan],.payment-purpose-table tbody th { text-align:start; }
+.payment-purpose-table tbody th { font-weight:400;overflow-wrap:anywhere; }
+.payment-purpose-table tbody strong { display:block;margin-bottom:6px; }
+.payment-purpose-table tbody small { display:block;color:#a16a36;margin-top:6px; }
+.payment-purpose-table td { text-align:center; }
+.payment-purpose-table .inactive { color:#738581; }
+@media(max-width:600px) {
+  .payment-purpose-table .payment-name-column { width:48%; }
+  .payment-purpose-table th,.payment-purpose-table td { padding:12px 5px;font-size:12px; }
+}

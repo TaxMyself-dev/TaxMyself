@@ -173,3 +173,17 @@ remains the fallback for replicas, lost events and transport failures. There is
 no database migration, new transaction import, provider polling, or classification
 write in this notification path. Local real-provider tests require an accessible
 ngrok webhook target; without it, no event can be delivered to the local backend.
+
+## Simplified banking setup — 2026-12-13
+
+The banking step now shows a single connected-payment-method list with one shared
+usage header and exclusive business/home checkboxes per source. The management-scope
+question, named-account cards, account creation/edit dialog and assignment dropdowns
+are removed from this popup. Inactive methods remain visible with disabled controls.
+Purpose is resolved from persisted Bill.usageType, never account names. Explicit
+choice reuses an owned account for the selected business/purpose, using the existing
+idempotent defaults endpoint only if absent, then the existing source-ID assignment
+endpoint. Existing mixed accounts and their other linked methods are not modified.
+The pending choice rolls back on save failure; owner changes clear pending state.
+Connection metadata refresh preserves unsaved business answers. No schema/backend
+or classifier behavior changed; ordinary account management remains elsewhere.
