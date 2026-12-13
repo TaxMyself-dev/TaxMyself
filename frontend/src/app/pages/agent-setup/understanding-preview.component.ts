@@ -38,7 +38,7 @@ export interface UnderstandingPreview {
     } @if(error){
     <p class="error" role="alert">{{ error }}</p>
     } @if(profile; as current){
-    <p class="summary">{{ current.summary }}</p>
+    <p class="summary"><span class="greeting">היי{{ ownerName.trim() ? " " + ownerName.trim() : "" }} 🙂</span>{{ current.summary }}</p>
     <ul aria-label="פרטים נתמכים">
       @for(fact of supported();track fact.id){
       <li>{{ fact.value }}</li>
@@ -144,6 +144,9 @@ export interface UnderstandingPreview {
         line-height: 1.8;
         max-width: 70ch;
       }
+      .greeting {
+        display: block;
+      }
       ul {
         padding-inline-start: 22px;
         line-height: 1.8;
@@ -188,6 +191,7 @@ export interface UnderstandingPreview {
 })
 export class UnderstandingPreviewComponent implements OnChanges {
   @Input() profile: UnderstandingPreview | null = null;
+  @Input() ownerName = "";
   @Input() busy = false;
   @Input() reviewMode = false;
   @Output() confirm = new EventEmitter<void>();

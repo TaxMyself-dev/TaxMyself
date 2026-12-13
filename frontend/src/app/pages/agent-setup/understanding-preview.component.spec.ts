@@ -40,6 +40,37 @@ describe("business understanding presentation", () => {
       providers: [provideNoopAnimations(), provideRouter([])],
     })
   );
+  it("greets the current owner safely and falls back without a placeholder", () => {
+    const f = TestBed.createComponent(UnderstandingPreviewComponent);
+    f.componentRef.setInput("profile", {...data(), status: "ready", question: null, issues: []});
+    f.componentRef.setInput("ownerName", " אלעזר ");
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector(".greeting")!.textContent).toBe("היי אלעזר 🙂");
+    expect(el.querySelector(".summary")!.textContent).toContain(data().summary);
+    const bodyStyle = document.body.getAttribute("style");
+    document.body.style.setProperty("display", "block", "important");
+    for (const width of [320, 700]) {
+      el.style.display = "block";
+      el.style.width = `${width}px`;
+      f.detectChanges();
+      const summary = el.querySelector(".summary") as HTMLElement;
+      expect(summary.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(summary.scrollWidth).toBeLessThanOrEqual(summary.clientWidth + 1);
+    }
+    if (bodyStyle === null) document.body.removeAttribute("style");
+    else document.body.setAttribute("style", bodyStyle);
+    f.componentRef.setInput("ownerName", "<b>שם אחר</b>");
+    f.detectChanges();
+    expect(el.querySelector(".greeting")!.textContent).toBe("היי <b>שם אחר</b> 🙂");
+    expect(el.querySelector(".greeting b")).toBeNull();
+    f.componentRef.setInput("ownerName", "   ");
+    f.detectChanges();
+    expect(el.querySelector(".greeting")!.textContent).toBe("היי 🙂");
+    f.componentRef.setInput("profile", null);
+    f.detectChanges();
+    expect(el.querySelector(".greeting")).toBeNull();
+  });
   it("separates disputed facts and renders one question", () => {
     const f = TestBed.createComponent(UnderstandingPreviewComponent);
     f.componentInstance.profile = data();
