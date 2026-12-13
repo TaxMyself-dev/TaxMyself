@@ -1,3 +1,4 @@
+import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
   onboardingIncludes,
@@ -975,16 +976,18 @@ export class AutoClassificationService {
       where: { userId: owner, id: In(eligible.map((row) => row.id)) },
     });
     const loadedById = new Map(loaded.map((cache) => [cache.id, cache]));
-    const preparedRules = new Map<string, ClassifiedTransactions[]>();
+    const preparedRules = await loadWindowRules(
+      this.db,
+      owner,
+      eligible
+        .map((row) => loadedById.get(row.id))
+        .filter((cache) => cache?.userId === owner),
+    );
     for (const row of eligible) {
       const cache = loadedById.get(row.id);
       if (!cache || cache.userId !== owner) continue;
-      const ruleKey = JSON.stringify([cache.billId, cache.merchantName]);
-      let rules = preparedRules.get(ruleKey);
-      if (!rules) {
-        rules = await this.rules(owner, cache);
-        preparedRules.set(ruleKey, rules);
-      }
+      const rules = preparedRules.get(windowRuleKey(cache));
+      if (!rules) throw Error('MISSING_PREPARED_RULES');
       if (this.processing.automaticRule(cache, rules)) {
         await this.process(owner, row.id, consentVersion);
         continue;

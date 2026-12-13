@@ -70,3 +70,7 @@ Existing map prewarm, snapshot coalescing, bounded cache loads and immediate wor
 wake from prior tasks are retained, not new improvements claimed by this task.
 
 Final required gate: npm run build completed exit0 (session99036). All required checks above passed. Only documentation changed afterward; no repeat build needed.
+
+Follow-on2026-12-13: preparation rule batching implemented in
+[classification-rule-window.md](classification-rule-window.md). It preserves
+write-time rule revalidation; remaining recommendations above are not implied done.

@@ -629,11 +629,14 @@ describe('standing-consent classifier', () => {
       expect(find.mock.calls[0][0].where.id.value).toEqual(
         selected.map((r) => r.id),
       );
-      expect(rules).toHaveBeenCalledTimes(2);
-      expect(rules.mock.calls.map(([arg]) => arg.where)).toEqual([
-        { userId: 'owner', billId: 2, transactionName: 'same' },
-        { userId: 'owner', billId: 8, transactionName: 'same' },
-      ]);
+      // No matching rule IDs: one scoped membership read, no entity hydration.
+      const ruleReads = f.db.query.mock.calls.filter(([sql]) =>
+        sql.includes('AS requestIndex'),
+      );
+      expect(ruleReads).toHaveLength(1);
+      expect(ruleReads[0][1]).toEqual(['owner', 2, 'same', 'owner', 8, 'same']);
+      expect(ruleReads[0][0].match(/LIMIT 1001/g)).toHaveLength(2);
+      expect(rules).not.toHaveBeenCalled();
       expect(bulk.mock.calls[0][1].requests).toEqual(
         selected
           .filter((row) => !longAnswer || row.id !== 2)

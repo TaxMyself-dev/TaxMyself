@@ -62,3 +62,14 @@ without interval gaps, at most20 admitted batches/120 seconds per approved busin
 Do not remove per-batch consent/version/AI/source checks or per-write atomicity.
 The automatic approved read and result/pending scope is current Jerusalem month
 plus two preceding months; enforce before LIMIT and at writes. Model group18 unchanged.
+
+## Preparation rule reads (2026-12-13)
+Approved windows now use loadWindowRules: at most300 rows, deduplicated exact
+account/merchant scope keys, chunks of24. SQL UNION ALL membership branches keep
+the old owner/bill/merchant equality (including MySQL collation) and per-scope1001
+sentinel; do not replace with a global truncated limit or JS text normalization.
+Hydrate unique IDs through the same owner-scoped repository to preserve entity
+dates/decimals/booleans and membership order. Empty memberships need no hydration;
+missing/cross-owner hydrated entities fail closed. Only preparation is reused.
+Keep rules() and its fresh pessimistic-write reads, original automaticRule matcher,
+rule fingerprints and revalidation inside persistence unchanged. No cross-run cache.
