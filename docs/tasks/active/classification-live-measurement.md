@@ -164,3 +164,48 @@ Private raw run 4dc5d33c-8068-4066-ab14-450db871de31, browser output in ignored 
 exit 0. Preflight 67539 exit 0; diagnostic Node v24.22.3. See chat records
 replay147-verification.md and replay147-complete.log. No merge or push.
 All 147 rows reached the provider, peak concurrency 3. The last model response ended at 74.60 s, the last save at 131.88 s, and the worker finished recording outcomes at 153.20 s. Independent read-only consistency audit exited 0; all seven checks passed. The worker postcheck also passed its protected-data checks.
+
+## Detailed DEV write trace, 2026-12-13
+
+Application base 99de948a. Opt-in LIVE_CLASSIFICATION_WRITE_TIMING=1 adds
+an ignored write-timing JSON sidecar with numeric row ordinal, phase, start
+offset, duration, parent span and success flag. It captures only allowlisted
+operation/table labels, no raw SQL, parameters, transaction IDs or user data.
+The write pipeline and production application inputs did not change. Nested
+phase durations must not be added together. SQL buckets below are exclusive.
+
+11 previously failed DEV rows were replayed once. Model completed at 20.82 s;
+worker at 28.03 s. One row classified, seven waiting, one blocked and two failed.
+All protected-state checks and disabled-consent restoration passed. Base 99de948a,
+diagnostic diff applied, session 24632 exit 0, run ad495ac9-8102-4424-969c-95e1d704b348.
+
+| Query category during persistence | Calls | Cumulative seconds |
+| --- | ---: | ---: |
+| Locking reads | 110 | 2.152 |
+| Catalog reads | 65 | 1.433 |
+| Other guard reads | 47 | 0.859 |
+| Other reads | 13 | 0.244 |
+| Data mutations | 13 | 0.243 |
+| Transaction commit | 11 | 0.201 |
+| Transaction start | 11 | 0.183 |
+
+Total persistence span 5.742 s. The one selected row took 0.238 s to prepare
+(11 queries) and 0.996 s to persist (50 queries). Each of the ten outcome-only
+rows issued 22 queries including start/commit. One additional preparation
+catalog read group cost 0.074 s. The locking-read times include database
+execution, transport and possible waiting, and are not isolated lock contention.
+The preflight callback measured 4.042 s inclusive, overlapping the buckets.
+Catalog freshness read the merged catalog 11 times. The successful path
+also re-resolved catalog context and category via ID and name.
+
+Prioritize deduplicating reads within the guarded transaction and measuring the
+same guards again. Consider a separate narrow status-write path only once it can
+prove equivalent checks under locks. One successful row does not establish
+the potential speedup on a representative 147-row run. No optimization, merge
+or push in this measurement task.
+
+Verification: CJS syntax and privacy/parenting/exception smoke passed; live
+DEV fixture and protected-state audits passed. Diagnostic-only changes do not
+require a production rebuild. Private logs and aggregation are in the chat
+workspace dev-write-timing-run.log, dev-write-timing-summary.json and
+dev-write-timing-verification.md.
