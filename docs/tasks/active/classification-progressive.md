@@ -130,3 +130,26 @@ category ID check took 14.48 seconds cumulatively across 88 saves. That is
 the observed workload that the implementation removes, not an elapsed-time
 speedup claim. No fresh metered run or resets in this task. See the focused
 verification record in the chat workspace write-catalog-dedup-verification.md.
+
+## Direct preparation and fewer reads in approved onboarding writes
+
+The automatic one-time path builds its DTO from the freshly checked category
+inside the guarded transaction. It shares the mapper with the signed proposal
+tool, whose preparation, display and approval path remain as before. Owner,
+business, outgoing and linked-account eligibility are checked against the
+locked row. Selected category, approval, mapped law and effective-resolution
+checks still run before persistence.
+
+The transaction boundary passes the locked user to preflight and the locked
+cache/slim pair to its own one-time writer. A nullable slim represents a checked
+absence. The reporting-period resolver uses that result for an existing stamp
+and still checks a submitted sibling period. The automatic writer refuses
+a DTO aimed at a different external transaction. Financial/source checks,
+rollback behavior and the manual/rule entry points remain in their prior flow.
+
+Each approved automatic write uses its locked owner for the banking connection
+check and one fresh subscription/plan lookup for both AI and Open Banking.
+Both modules are required without overrides. The preflight before model sends
+and the shared billing policy still enforce the existing access rules. The DEV
+timing probe labels the combined billing read guard.modules. No new caching,
+schema, frontend, metered run, data reset, merge or push.

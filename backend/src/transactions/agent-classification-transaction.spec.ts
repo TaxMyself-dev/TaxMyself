@@ -41,8 +41,9 @@ describe('agent classification transaction boundary', () => {
     const result = await f.service.classifyPendingForAgent(
       'owner',
       'tx',
-      async (cache) => {
+      async (cache, _slim, _manager, owner) => {
         expect(cache).toBe(f.cache);
+        expect(owner).toEqual({ firebaseId: 'owner' });
         expect(f.calls.map((c) => c.entity)).toEqual([
           User,
           FullTransactionCache,
@@ -201,7 +202,10 @@ describe('agent classification transaction boundary', () => {
       true,
       { oneTime: true },
     );
-    expect(single).toHaveBeenCalledWith('owner', dto, true, 'SYSTEM');
+    expect(single).toHaveBeenCalledWith('owner', dto, true, 'SYSTEM', {
+      cache: f.cache,
+      slim: null,
+    });
     expect(rule).not.toHaveBeenCalled();
   });
 });

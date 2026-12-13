@@ -5,6 +5,7 @@ import {
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
+import { ModuleName } from '../enum';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
 import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('standing-consent classifier', () => {
@@ -143,7 +144,10 @@ describe('standing-consent classifier', () => {
         question: null,
       })),
     };
-    const billing: any = { hasModuleAccess: jest.fn(async () => true) };
+    const billing: any = {
+      hasModuleAccess: jest.fn(async () => true),
+      hasModulesAccess: jest.fn(async () => true),
+    };
     const service = new AutoClassificationService(
       db,
       domain,
@@ -576,7 +580,15 @@ describe('standing-consent classifier', () => {
       id: 5,
       isPrivate: false,
       approvalStatus: 'APPROVED',
+      category: { name: 'office' },
+      name: 'software',
+      account: { vatPercent: 42 },
     };
+    let bankConnected = true;
+    const modules = new Set([ModuleName.AI, ModuleName.OPEN_BANKING]);
+    f.billing.hasModulesAccess.mockImplementation(async (_owner, needed) =>
+      needed.every((module) => modules.has(module)),
+    );
     let catalog: any[] = [category],
       rules: any[] = [],
       enabled = true,
@@ -664,6 +676,7 @@ describe('standing-consent classifier', () => {
             { ...cache },
             committed.includes(tx) ? {} : null,
             manager,
+            { firebaseId: 'owner', hasOpenBanking: bankConnected },
           );
           for (const effect of staged) {
             effects.push(effect);
@@ -718,8 +731,9 @@ describe('standing-consent classifier', () => {
         if (kind === 'cache') caches[0].amount = -99;
         if (kind === 'lock') caches[0].isLocked = true;
         if (kind === 'item') states.set('tx-1', 'classified');
-        if (kind === 'AI')
-          f.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+        if (kind === 'AI') modules.delete(ModuleName.AI);
+        if (kind === 'banking module') modules.delete(ModuleName.OPEN_BANKING);
+        if (kind === 'banking connection') bankConnected = false;
       },
     };
   }
@@ -737,6 +751,13 @@ describe('standing-consent classifier', () => {
     expect(f.committed).toEqual(['tx-1']);
     expect(f.catalogFor).toHaveBeenCalledTimes(2);
     expect(f.catalog.withManager).not.toHaveBeenCalled();
+    expect(f.classification.prepare).not.toHaveBeenCalled();
+    expect(f.billing.hasModulesAccess).toHaveBeenCalledTimes(1);
+    expect(f.billing.hasModulesAccess).toHaveBeenCalledWith('owner', [
+      ModuleName.AI,
+      ModuleName.OPEN_BANKING,
+    ]);
+    expect(f.effects[0].args).toContain('software');
   });
   it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
     const f = progressive();
@@ -853,6 +874,8 @@ describe('standing-consent classifier', () => {
     'lock',
     'item',
     'AI',
+    'banking module',
+    'banking connection',
   ])('does not persist after external %s change', async (kind) => {
     const f = progressive();
     (f.service as any).preview = {

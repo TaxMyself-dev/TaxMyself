@@ -43,7 +43,10 @@ import { randomUUID } from 'crypto';
 import { DataSource, EntityManager, In } from 'typeorm';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
-import { AgentClassificationService } from '../agent-harness/agent-classification.service';
+import {
+  AgentClassificationService,
+  buildAgentClassificationDto,
+} from '../agent-harness/agent-classification.service';
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
 import { CatalogService } from '../bookkeeping/catalog.service';
 import { BillingService } from '../billing/services/billing.service';
@@ -1052,6 +1055,7 @@ export class AutoClassificationService {
           current: FullTransactionCache,
           slim: SlimTransaction | null,
           manager: EntityManager,
+          lockedOwner: User | null,
         ) => {
           const [pref] = await manager.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
@@ -1061,6 +1065,9 @@ export class AutoClassificationService {
             !pref?.enabled ||
             Number(pref.version) !== consentVersion ||
             slim ||
+            current.businessNumber !== business ||
+            !current.billId ||
+            Number(current.amount) >= 0 ||
             current.isLocked ||
             current.category ||
             !onboardingIncludes(current.transactionDate) ||
@@ -1068,9 +1075,10 @@ export class AutoClassificationService {
             fingerprint(current) !== fingerprint(cache)
           )
             throw new ConflictException('CLASSIFICATION_STALE');
-          await this.domain.assertAiAccess(user);
-          if (!(await this.connected(owner)))
+          if (lockedOwner?.firebaseId !== owner || !lockedOwner.hasOpenBanking)
             throw new ConflictException('BANKING_CHANGED');
+          if (!(await this.billing.hasModulesAccess(owner, [ModuleName.AI, ModuleName.OPEN_BANKING])))
+            throw new ForbiddenException('AI and Open Banking access required');
           const latest = await this.profile(owner, business, manager, true);
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
@@ -1104,8 +1112,8 @@ export class AutoClassificationService {
           this.processing.classifyPendingForAgent(
             owner,
             row.externalId,
-            async (current, slim, manager) => {
-              await assertWrite(current, slim, manager);
+            async (current, slim, manager, lockedOwner) => {
+              await assertWrite(current, slim, manager, lockedOwner);
               await manager.query(
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                 [state, reason, question, owner, row.externalId],
@@ -1143,18 +1151,11 @@ export class AutoClassificationService {
             continue;
           }
           try {
-            const prepared = await this.classification.prepare(user, {
-              businessNumber: business,
-              externalTransactionId: row.externalId,
-              subCategoryId: choice.subCategoryId,
-              isSingleUpdate: true,
-            });
-            const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
             await this.processing.classifyPendingForAgent(
               owner,
               row.externalId,
-              async (current, slim, manager) => {
-                const currentCatalog = await assertWrite(current, slim, manager);
+              async (current, slim, manager, lockedOwner) => {
+                const currentCatalog = await assertWrite(current, slim, manager, lockedOwner);
                 const target = currentCatalog.find(
                   (subcategory) => subcategory.id === choice.subCategoryId,
                 );
@@ -1162,9 +1163,10 @@ export class AutoClassificationService {
                   !target ||
                   target.isPrivate !== (proposal.purpose === 'private') ||
                   (!target.isPrivate &&
-                    target.approvalStatus !== ApprovalStatus.APPROVED)
+                    (!target.account || target.approvalStatus !== ApprovalStatus.APPROVED))
                 )
                   throw new ConflictException('CATEGORY_CHANGED');
+                const dto = buildAgentClassificationDto(row.externalId, business, target);
                 await manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [

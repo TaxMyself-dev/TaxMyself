@@ -46,6 +46,33 @@ describe('effective transaction classification and approval boundary', () => {
     expect(service.upsertSlimTransactions).not.toHaveBeenCalled();
     expect(service.cacheRepo.update).not.toHaveBeenCalled();
   });
+  it('reuses a locked cache and absent slim row but still checks the submitted period', async () => {
+    const { service, dto } = fixture(false);
+    const cache = {
+      userId: 'owner',
+      externalTransactionId: 'tx',
+      billId: 2,
+      businessNumber: 'biz',
+      transactionDate: new Date('2026-11-05'),
+    };
+    delete service.resolveStampPeriod;
+    service.slimRepo.findOne.mockResolvedValue({ isLocked: true });
+    service.businessRepo = { findOne: jest.fn().mockResolvedValue({}) };
+    service.sharedService = {
+      buildReportPeriodLabel: () => '11/2026',
+      nextOpenPeriodLabels: () => ['12/2026'],
+    };
+    await expect(service.classifyManually('owner', dto, true, 'SYSTEM', {
+      cache,
+      slim: null,
+    })).rejects.toMatchObject({ status: 423 });
+    expect(service.cacheRepo.findOne).not.toHaveBeenCalled();
+    expect(service.slimRepo.findOne).toHaveBeenCalledTimes(1);
+    expect(service.slimRepo.findOne).toHaveBeenCalledWith({
+      where: { userId: 'owner', businessNumber: 'biz', vatReportingDate: '11/2026', isLocked: true },
+    });
+    expect(service.upsertSlimTransactions).not.toHaveBeenCalled();
+  });
   it('releases annual/deferred routing only when the user explicitly classifies that payment', async () => {
     const { service, dto } = fixture(false);
     service.slimRepo.findOne.mockResolvedValue({ id: 8, confirmed: false, businessNumber: 'biz', reviewDisposition: 'annual' });

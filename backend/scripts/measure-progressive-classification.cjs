@@ -69,7 +69,7 @@ let active=0,peak=0,finishRequested=false;
       catalog.withManager=(manager)=>detailed.instrument(scopedCatalog(manager),{getMergedExpenseCatalog:'catalog.merged_transaction'});
       detailed.instrument(contexts,{forUser:'catalog.context'});
       detailed.instrument(domain,{assertAiAccess:'guard.ai',assertAccessStillHolds:'guard.actor',resolveBusiness:'guard.business'});
-      detailed.instrument(billing,{hasModuleAccess:'guard.module'});
+      detailed.instrument(billing,{hasModulesAccess:'guard.modules'});
       detailed.instrument(automation,{connected:'guard.banking',profile:'guard.profile',rules:'guard.rules',catalogFor:'catalog.freshness'});
       detailed.instrument(expenses,{resolveTransactionSubCategory:'catalog.category_check',effectiveTransactionClassification:'catalog.effective'});
       detailed.instrument(Processing.prototype,{classifyManually:'write.classify',resolveStampPeriod:'guard.period',upsertSlimTransactions:'write.slim'});
