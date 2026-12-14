@@ -1,4 +1,5 @@
 import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { bulkInput, MAX_PREVIEW_INPUT_CHARS } from './bulk-preview.domain';
 import { ClassificationPreviewService } from './preview.service';
 const user = {
   firebaseId: 'onboarding-demo-exempt-v1',
@@ -731,6 +732,293 @@ describe('provider bulk preview', () => {
         .map((e) => e.id),
     ).toEqual([8]);
   });
+  it('splits bulky input before the provider without dropping sources or row results', async () => {
+    const f = setup(18);
+    const query = f.db.query.getMockImplementation();
+    const note = 'פרטי תנועה "מלאים"\n'.repeat(100);
+    f.db.query.mockImplementation(async (sql, args) => {
+      const result = await query(sql, args);
+      return sql.includes('FROM full_transactions_cache')
+        ? result.map((row) => ({ ...row, note }))
+        : result;
+    });
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const result = await f.service.bulkForAutomation(user, body(snapshot));
+    const calls = f.model.decideMany.mock.calls.map(([entries]) => entries);
+    expect(calls.length).toBeGreaterThan(1);
+    for (const entries of calls) {
+      expect(JSON.stringify(bulkInput(entries)).length).toBeLessThanOrEqual(
+        MAX_PREVIEW_INPUT_CHARS,
+      );
+    }
+    expect(calls.flat().map((entry) => entry.id)).toEqual(
+      snapshot.rows.map((row) => row.id),
+    );
+    expect(
+      calls
+        .flat()
+        .every((entry) =>
+          entry.input.sources.some((source) => source.text.endsWith(note)),
+        ),
+    ).toBe(true);
+    expect(result.results.map((row) => row.status)).toEqual(
+      Array(18).fill(200),
+    );
+  });
+  it('refills automation beyond 54 immediately, keeps 18-row calls and waits before unlocking', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    const gates = Array.from({ length: 5 }, () => {
+      let release!: () => void;
+      const wait = new Promise<void>((r) => (release = r));
+      return { wait, release };
+    });
+    let active = 0,
+      peak = 0,
+      index = 0;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const own = index++;
+      peak = Math.max(peak, ++active);
+      try {
+        await gates[own].wait;
+        return await original(...args);
+      } finally {
+        active--;
+      }
+    });
+    const admission = jest.fn(async () => undefined);
+    const pending = f.service.bulkForAutomation(user, body(s), {
+      beforeSend: admission,
+    });
+    await new Promise(setImmediate);
+    expect(index).toBe(3);
+    gates[0].release();
+    await new Promise(setImmediate);
+    expect(index).toBe(4);
+    await expect(f.service.decide(user, request(s))).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    gates[3].release();
+    await new Promise(setImmediate);
+    expect(index).toBe(5);
+    expect(active).toBe(3);
+    gates.forEach((g) => g.release());
+    const result = await pending;
+    expect(peak).toBe(3);
+    expect(result.results.map((r) => r.transactionId)).toEqual(
+      s.rows.map((r) => r.id),
+    );
+    expect(result.results.every((r) => r.status === 200)).toBe(true);
+    expect(f.model.decideMany.mock.calls.map((c) => c[0].length)).toEqual([
+      18, 18, 18, 18, 18,
+    ]);
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    expect(admission.mock.calls.length).toBeGreaterThan(3);
+  });
+  it('keeps non-admitted automation groups pending and avoids map work after the deadline', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    let allowed = true,
+      calls = 0;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      if (++calls === 3) allowed = false;
+      return original(...args);
+    });
+    const result = await f.service.bulkForAutomation(user, body(s), {
+      canStart: () => allowed,
+    });
+    expect(f.model.decideMany).toHaveBeenCalledTimes(3);
+    expect(result.results.filter((r) => r.deferred)).toHaveLength(36);
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(54);
+    f.model.activityMap.mockClear();
+    f.model.decideMany.mockClear();
+    const later = await f.service.bulkForAutomation(user, body(s), {
+      canStart: () => false,
+    });
+    expect(later.results.every((r) => r.deferred && r.status === 202)).toBe(
+      true,
+    );
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+  });
+  it('checks admission before sends and refuses publication after consent changes', async () => {
+    const f = setup(72),
+      s = await f.service.readForAutomation(user, '999410012');
+    let allowed = true;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const out = await original(...args);
+      allowed = false;
+      return out;
+    });
+    const beforeSend = jest.fn(async () => {
+      if (!allowed) throw new ConflictException('CONSENT_CHANGED');
+    });
+    await expect(
+      f.service.bulkForAutomation(user, body(s), { beforeSend }),
+    ).rejects.toThrow('CONSENT_CHANGED');
+    expect(beforeSend.mock.calls.length).toBeGreaterThan(1);
+    await expect(
+      f.service.readForAutomation(user, '999410012'),
+    ).resolves.toBeDefined();
+  });
+  it('bounds the internal window to 300 and preserves successful rolling groups after a provider failure', async () => {
+    const f = setup(90),
+      s = await f.service.readForAutomation(user, '999410012');
+    f.model.decideMany.mockRejectedValueOnce(Error('RAW_SECRET'));
+    const result = await f.service.bulkForAutomation(user, body(s));
+    expect(f.model.decideMany).toHaveBeenCalledTimes(5);
+    expect(result.results.filter((r) => r.status === 503)).toHaveLength(18);
+    expect(result.results.filter((r) => r.status === 200)).toHaveLength(72);
+    expect(JSON.stringify(result)).not.toContain('RAW_SECRET');
+    const tooMany = Array.from({ length: 301 }, (_, i) => ({
+      ...body(s).requests[0],
+      transactionId: i + 1,
+    }));
+    await expect(
+      f.service.bulkForAutomation(user, {
+        businessNumber: s.businessNumber,
+        requests: tooMany,
+      }),
+    ).rejects.toThrow();
+    expect(f.model.decideMany).toHaveBeenCalledTimes(5);
+  });
+  it('hands a complete fast group to persistence before slow peers finish and refills even while saving is blocked', async () => {
+    const f = setup(90),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    const saved = new Set<number>();
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => {
+      const result = await query(sql, args);
+      return sql.includes('FROM full_transactions_cache')
+        ? result.filter((r) => !saved.has(r.id))
+        : result;
+    });
+    const gate = () => {
+      let release!: () => void;
+      const wait = new Promise<void>((r) => (release = r));
+      return { wait, release };
+    };
+    const gates = Array.from({ length: 5 }, gate),
+      writeGate = gate();
+    let called = 0,
+      active = 0,
+      peak = 0,
+      finished = false;
+    const original = f.model.decideMany.getMockImplementation();
+    f.model.decideMany.mockImplementation(async (...args) => {
+      const index = called++;
+      peak = Math.max(peak, ++active);
+      try {
+        await gates[index].wait;
+        return await original(...args);
+      } finally {
+        active--;
+      }
+    });
+    const handed: number[] = [];
+    const pending = f.service
+      .bulkForAutomation(user, body(snapshot), {
+        onGroup: async (entries, validate) => {
+          handed.push(entries[0].transactionId);
+          await writeGate.wait;
+          await validate();
+          entries
+            .filter((e) => e.status === 200 && e.result?.decision)
+            .forEach((e) => saved.add(e.transactionId));
+        },
+      })
+      .finally(() => {
+        finished = true;
+      });
+    await new Promise(setImmediate);
+    expect(called).toBe(3);
+    gates[0].release();
+    await new Promise(setImmediate);
+    expect(called).toBe(4);
+    expect(handed).toHaveLength(1);
+    expect(saved.size).toBe(0);
+    writeGate.release();
+    await new Promise(setImmediate);
+    expect(saved.size).toBe(18);
+    expect(finished).toBe(false);
+    expect(active).toBe(3);
+    // These rows disappear from the pending query because this run saved them.
+    // Other rows must still be freshly checked, rather than invalidated wholesale.
+    gates[3].release();
+    await new Promise(setImmediate);
+    expect(called).toBe(5);
+    gates.forEach((g) => g.release());
+    const result = await pending;
+    expect(saved.size).toBe(90);
+    expect(peak).toBe(3);
+    expect(new Set(handed).size).toBe(5);
+    expect(result.readOnly).toBe(false);
+    expect(result.results.every((r) => r.status === 200)).toBe(true);
+  });
+  it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
+    const f = setup(54),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    const original = f.model.decideMany.getMockImplementation();
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    f.model.decideMany.mockImplementation(async (entries, live, owner) => {
+      if (entries[0].id !== snapshot.rows[0].id) {
+        await slow;
+        throw Error('provider failed');
+      }
+      const results = await original(entries, live, owner);
+      results[0] = { id: results[0].id, error: 'UNGROUNDED_PREVIEW_EVIDENCE' };
+      return results;
+    });
+    const saved: number[] = [];
+    const pending = f.service.bulkForAutomation(user, body(snapshot), {
+      onGroup: async (entries, validate) => {
+        await validate();
+        entries
+          .filter((e) => e.status === 200 && e.result?.decision)
+          .forEach((e) => saved.push(e.transactionId));
+      },
+    });
+    await new Promise(setImmediate);
+    expect(saved).toHaveLength(17);
+    release();
+    const result = await pending;
+    expect(saved).toHaveLength(17);
+    expect(result.results.filter((r) => r.status === 503)).toHaveLength(37);
+  });
+  it('drains failing persistence before unlocking and rejects externally changed remaining inputs', async () => {
+    const f = setup(54),
+      snapshot = await f.service.readForAutomation(user, '999410012');
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const saved: number[] = [];
+    const pending = f.service.bulkForAutomation(user, body(snapshot), {
+      onGroup: async (entries, validate) => {
+        if (entries[0].transactionId === snapshot.rows[0].id) {
+          await validate();
+          saved.push(entries[0].transactionId);
+          await held;
+          throw new ConflictException('PERSISTENCE_FAILED');
+        }
+        await held;
+        f.profile.activity = 'externally edited';
+        await validate();
+      },
+    });
+    await new Promise(setImmediate);
+    await expect(
+      f.service.decide(user, request(snapshot)),
+    ).rejects.toBeInstanceOf(ConflictException);
+    release();
+    await expect(pending).rejects.toThrow();
+    expect(saved).toHaveLength(1);
+    await expect(
+      f.service.readForAutomation(user, '999410012'),
+    ).resolves.toBeDefined();
+  });
   it('rejects >54, duplicate and forged requests before provider work', async () => {
     const f = setup(55),
       s = await f.service.read(user),
@@ -844,13 +1132,198 @@ it('keeps the HTTP preview DEV-only while the internal automation read is owner/
   }
 });
 
-it('constrains automation dates in SQL before the pending-row LIMIT', async()=>{
-  const saved={...process.env};
-  Object.assign(process.env,{NODE_ENV:'test',DB_DATABASE:'keepintax-dev',DEV_ONBOARDING_TIMING:'true'});
+it('constrains automation dates in SQL before the pending-row LIMIT', async () => {
+  const saved = { ...process.env };
+  Object.assign(process.env, {
+    NODE_ENV: 'test',
+    DB_DATABASE: 'keepintax-dev',
+    DEV_ONBOARDING_TIMING: 'true',
+  });
   try {
-    const f=fixture(); await f.service.readForAutomation(user,'999410012');
-    const sql=f.db.query.mock.calls.find(c=>c[0].includes('FROM full_transactions_cache'))[0];
-    expect(sql).toContain("c.transactionDate >= '2026-11-01'");
-    expect(sql.indexOf("c.transactionDate >= '2026-11-01'")).toBeLessThan(sql.indexOf('LIMIT 300'));
-  } finally {process.env=saved;}
+    const f = fixture();
+    await f.service.readForAutomation(user, '999410012');
+    const sql = f.db.query.mock.calls.find((c) =>
+      c[0].includes('FROM full_transactions_cache'),
+    )[0];
+    expect(sql).toContain(
+      `c.transactionDate >= '${
+        require('../shared/onboarding-window').onboardingWindow().from
+      }'`,
+    );
+    expect(
+      sql.indexOf(
+        `c.transactionDate >= '${
+          require('../shared/onboarding-window').onboardingWindow().from
+        }'`,
+      ),
+    ).toBeLessThan(sql.indexOf('LIMIT 300'));
+  } finally {
+    process.env = saved;
+  }
+});
+
+describe('approved profile prewarming', () => {
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.DB_DATABASE = 'keepintax-dev';
+  });
+  afterEach(() => {
+    process.env = { ...saved };
+    jest.restoreAllMocks();
+  });
+  function approved() {
+    const f = fixture(),
+      query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql, args) =>
+      sql.includes('FROM agent_onboarding_facts')
+        ? [
+            {
+              id: 'approved',
+              statement:
+                require('../agent-onboarding/setup.domain')
+                  .APPROVED_BUSINESS_PREFIX + 'עריכה לשונית והגהה',
+            },
+          ]
+        : query(sql, args),
+    );
+    return f;
+  }
+  it('prepares an approved map without loading transactions or catalog and coalesces duplicate requests', async () => {
+    const f = approved();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.activityMap.getMockImplementation();
+    f.model.activityMap.mockImplementation(async (...args) => {
+      await gate;
+      return original(...args);
+    });
+    const first = f.service.prewarmForOnboarding(user, '999410012');
+    const second = f.service.prewarmForOnboarding(user, '999410012');
+    expect(second).toBe(first);
+    await new Promise(setImmediate);
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+    expect(f.catalogs.read).not.toHaveBeenCalled();
+    expect(
+      f.db.query.mock.calls.some(([sql]) =>
+        sql.includes('full_transactions_cache'),
+      ),
+    ).toBe(false);
+    release();
+    await first;
+    await f.service.prewarmForOnboarding(user, '999410012');
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+  });
+  it('rejects stale warmups and rebuilds for the newly approved profile version', async () => {
+    const f = approved();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.activityMap.getMockImplementation();
+    f.model.activityMap.mockImplementationOnce(async (...args) => {
+      await gate;
+      return original(...args);
+    });
+    const work = f.service.prewarmForOnboarding(user, '999410012');
+    await new Promise(setImmediate);
+    f.profile.version++;
+    release();
+    await expect(work).rejects.toBeInstanceOf(ConflictException);
+    await f.service.prewarmForOnboarding(user, '999410012');
+    expect(f.model.activityMap).toHaveBeenCalledTimes(2);
+  });
+  it('requires approved owner context and rechecks AI access after model work', async () => {
+    const f = fixture();
+    await expect(
+      f.service.prewarmForOnboarding(user, '999410012'),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+    const ready = approved(),
+      original = ready.model.activityMap.getMockImplementation();
+    ready.model.activityMap.mockImplementation(async (...args) => {
+      const map = await original(...args);
+      ready.domain.assertAiAccess.mockRejectedValue(new ForbiddenException());
+      return map;
+    });
+    await expect(
+      ready.service.prewarmForOnboarding(user, '999410012'),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(() =>
+      ready.service.prewarmForOnboarding(
+        { ...user, isDelegatedAccess: true },
+        '999410012',
+      ),
+    ).toThrow(ForbiddenException);
+  });
+  it('waits for in-flight warming before automation and reuses its map', async () => {
+    const f = approved();
+    f.model.decideMany = jest.fn(async (entries, live) => {
+      await live();
+      return entries.map((e) => ({
+        id: e.id,
+        decision: {
+          purpose: 'business',
+          reason: 'עריכה',
+          question: null,
+          missingInformation: [],
+          evidence: [],
+        },
+      }));
+    });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve)),
+      original = f.model.activityMap.getMockImplementation();
+    f.model.activityMap.mockImplementation(async (...args) => {
+      await gate;
+      return original(...args);
+    });
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const warm = f.service.prewarmForOnboarding(user, '999410012');
+    await new Promise(setImmediate);
+    const bulk = f.service.bulkForAutomation(user, {
+      businessNumber: '999410012',
+      requests: [
+        {
+          transactionId: snapshot.rows[0].id,
+          snapshotId: snapshot.rows[0].snapshotId,
+        },
+      ],
+    });
+    await new Promise(setImmediate);
+    expect(f.model.decideMany).not.toHaveBeenCalled();
+    release();
+    await warm;
+    const result = await bulk;
+    expect(result.results[0].status).toBe(200);
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+  });
+  it('keeps automation freshness reads internal outside DEV while public preview stays closed', async () => {
+    process.env.DB_DATABASE = 'keepintax-prod';
+    const f = approved();
+    process.env.DB_DATABASE = 'keepintax-prod';
+    f.model.decideMany = jest.fn(async (entries, live) => {
+      await live();
+      return entries.map((e) => ({
+        id: e.id,
+        decision: {
+          purpose: 'business',
+          reason: 'עריכה',
+          question: null,
+          missingInformation: [],
+          evidence: [],
+        },
+      }));
+    });
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const result = await f.service.bulkForAutomation(user, {
+      businessNumber: '999410012',
+      requests: [
+        {
+          transactionId: snapshot.rows[0].id,
+          snapshotId: snapshot.rows[0].snapshotId,
+        },
+      ],
+    });
+    expect(result.results[0].status).toBe(200);
+    await expect(f.service.read(user, '999410012')).rejects.toThrow();
+    expect(f.domain.assertAiAccess.mock.calls.length).toBeGreaterThan(3);
+  });
 });

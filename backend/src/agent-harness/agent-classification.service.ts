@@ -6,6 +6,8 @@ import { subYears } from 'date-fns';
 import { BillingService } from 'src/billing/services/billing.service';
 import { CatalogContextService } from 'src/bookkeeping/catalog-context.service';
 import { CatalogService } from 'src/bookkeeping/catalog.service';
+import { SubCategory } from 'src/bookkeeping/sub-category.entity';
+import { ClassifyManuallyDto } from 'src/transactions/dtos/classify-manually.dto';
 import {
   Delegation,
   DelegationScope,
@@ -61,6 +63,29 @@ const sourceSnapshot = (cache: FullTransactionCache) =>
       ]),
     )
     .digest('hex');
+
+export function buildAgentClassificationDto(
+  externalTransactionId: string,
+  businessNumber: string,
+  subcategory: SubCategory,
+): ClassifyManuallyDto {
+  const account = subcategory.account;
+  return {
+    externalTransactionId,
+    businessNumber,
+    subCategoryId: subcategory.id,
+    category: subcategory.category.name,
+    subCategory: subcategory.name,
+    vatPercent: Number(account?.vatPercent ?? 0),
+    taxPercent: Number(account?.taxPercent ?? 0),
+    reductionPercent: Number(account?.reductionPercent ?? 0),
+    isEquipment: !!account?.isEquipment,
+    isRecognized:
+      !subcategory.isPrivate &&
+      account?.recognitionType === RecognitionType.RECOGNIZED,
+    ...(account?.reportScope ? { reportScope: account.reportScope } : {}),
+  };
+}
 
 @Injectable()
 export class AgentClassificationService {
@@ -173,24 +198,9 @@ export class AgentClassificationService {
         'CLASSIFICATION_CATEGORY_INVALID',
         'choose an effective, mapped category from listCategories',
       );
-    const account = sub.account;
     return {
       business,
-      dto: {
-        externalTransactionId: query.externalTransactionId,
-        businessNumber: business.businessNumber,
-        subCategoryId: sub.id,
-        category: sub.category.name,
-        subCategory: sub.name,
-        vatPercent: Number(account?.vatPercent ?? 0),
-        taxPercent: Number(account?.taxPercent ?? 0),
-        reductionPercent: Number(account?.reductionPercent ?? 0),
-        isEquipment: !!account?.isEquipment,
-        isRecognized:
-          !sub.isPrivate &&
-          account?.recognitionType === RecognitionType.RECOGNIZED,
-        ...(account?.reportScope ? { reportScope: account.reportScope } : {}),
-      },
+      dto: buildAgentClassificationDto(query.externalTransactionId, business.businessNumber, sub),
     };
   }
 

@@ -60,7 +60,7 @@ export class FeezbackJwtService {
    * @param context - The context identifier (firebaseId)
    * @returns Object with success, failure, and ttlExpired redirect URLs
    */
-  private buildRedirectUrls(flowId: string, context: string): {
+  private buildRedirectUrls(flowId: string, context: string, attempt?: string): {
     success: string;
     failure: string;
     ttlExpired: string;
@@ -71,6 +71,7 @@ export class FeezbackJwtService {
         feezbackStatus: status,
         context,
         flowId,
+        ...(attempt ? { onboardingAttempt: attempt } : {}),
       });
       return p.toString();
     };
@@ -82,10 +83,10 @@ export class FeezbackJwtService {
     };
   }
 
-  async generateConsentJwt(firebaseId: string, spouse = false): Promise<string> {
+  async generateConsentJwt(firebaseId: string, spouse = false, attempt?: string): Promise<string> {
     const flowId = 'default'; // קבוע
     const context = firebaseId; // context = firebaseId
-    const redirects = this.buildRedirectUrls(flowId, context);
+    const redirects = this.buildRedirectUrls(flowId, context, attempt);
 
     // Get user from database to retrieve the ID
     const user = await this.userRepository.findOne({
@@ -143,7 +144,7 @@ export class FeezbackJwtService {
             "editable": true
           }
         } : {}),
-        "context": firebaseId + "_context",
+        "context": firebaseId + "_context" + (attempt ? "_"+attempt : ""),
         "redirects": redirects,
         "route": "onboarding",
         "userWasAuthenticated": true

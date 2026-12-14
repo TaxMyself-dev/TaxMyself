@@ -45,8 +45,8 @@ export class FeezbackService {
 
   constructor(private http: HttpClient) { }
 
-  refreshPermissions(firebaseId?: string): Observable<BankingTargets> {
-    return this.http.post<BankingTargets>(`${environment.apiUrl}feezback/refresh-permissions`, firebaseId ? { firebaseId } : {});
+  refreshPermissions(firebaseId?: string, onboardingAttempt?: string): Observable<BankingTargets> {
+    return this.http.post<BankingTargets>(`${environment.apiUrl}feezback/refresh-permissions`, { ...(firebaseId ? { firebaseId } : {}), ...(onboardingAttempt ? { onboardingAttempt } : {}) });
   }
 
   disconnectionTargets(firebaseId?: string): Observable<BankingTargets> {
@@ -67,10 +67,10 @@ export class FeezbackService {
     return this.http.get<{ offerSpouse: boolean }>(`${environment.apiUrl}feezback/connection-options`);
   }
 
-  createConsentLink(spouse = false): Observable<any> {
+  createConsentLink(spouse = false, onboardingAttempt?: string): Observable<any> {
     const url = `${environment.apiUrl}feezback/consent-link`;
     // The Authorization header is automatically added by AuthInterceptor
-    return this.http.post<any>(url, spouse ? { spouse: true } : {});
+    return this.http.post<any>(url, { ...(spouse ? { spouse: true } : {}), ...(onboardingAttempt ? { onboardingAttempt } : {}) });
   }
 
   /**

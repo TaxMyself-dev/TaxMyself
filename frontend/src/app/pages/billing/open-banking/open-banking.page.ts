@@ -9,6 +9,8 @@ import { firstValueFrom } from 'rxjs';
 import { ChangePaymentMethodDialogComponent } from 'src/app/components/change-payment-method-dialog/change-payment-method-dialog.component';
 import { BillingStateService } from 'src/app/services/billing-state.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
+import { AuthService } from 'src/app/services/auth.service';
+import { pendingSetupBankAttempt } from 'src/app/services/owner-setup-return';
 import { FeezbackService } from 'src/app/services/feezback.service';
 import { OpenBankingEnrollmentOptions, OpenBankingEnrollmentService } from 'src/app/services/open-banking-enrollment.service';
 
@@ -25,6 +27,8 @@ export class OpenBankingPage implements OnInit {
   private readonly feezback = inject(FeezbackService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute, { optional: true });
+  private readonly auth = inject(AuthService, { optional: true });
+  private setupAttempt?: string;
   readonly options = signal<OpenBankingEnrollmentOptions | null>(null);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -38,7 +42,10 @@ export class OpenBankingPage implements OnInit {
 
 
   async ngOnInit() {
-    this.navigation.begin(this.route?.snapshot.queryParamMap.get('resumeCard') === '1');
+    const resumingCard = this.route?.snapshot.queryParamMap.get('resumeCard') === '1';
+    this.setupAttempt = this.route?.snapshot.queryParamMap.get('onboardingAttempt') ??
+      (resumingCard ? pendingSetupBankAttempt(this.auth?.getCurrentAuthUser()?.uid) : undefined);
+    this.navigation.begin(resumingCard);
     await this.load();
     if (this.options()?.complimentary || this.options()?.status === 'ACTIVE') {
       await this.continue();
@@ -158,7 +165,10 @@ export class OpenBankingPage implements OnInit {
   }
   private async redirectToFeezback(spouse: boolean) {
     try {
-      const response = await firstValueFrom(this.feezback.createConsentLink(spouse));
+      const attempt = this.setupAttempt;
+      const response = await firstValueFrom(attempt
+        ? this.feezback.createConsentLink(spouse, attempt)
+        : this.feezback.createConsentLink(spouse));
       const link = response?.link || response?.url || response;
       if (typeof link !== 'string' || !link.startsWith('https://')) throw new Error('Invalid consent URL');
       window.location.replace(link);

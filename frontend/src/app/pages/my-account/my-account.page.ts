@@ -34,7 +34,7 @@ import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enum
 import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
-import { ownerSetupReturn } from '../../services/owner-setup-return';
+import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
 import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
@@ -657,7 +657,10 @@ export class MyAccountPage implements OnInit {
     const scenario = this.route.snapshot.queryParamMap.get('scenario') ?? 'success';
     if (status !== 'success' && status !== 'failure') return;
     // Onboarding only discovers metadata now; its final step owns transaction import.
-    if (ownerSetupReturn(this.authService?.getCurrentAuthUser?.()?.uid)) {
+    const setupOwner = this.authService?.getCurrentAuthUser?.()?.uid;
+    const setupAttempt = this.route.snapshot.queryParamMap.get('onboardingAttempt');
+    if (ownerSetupReturn(setupOwner, setupAttempt)) {
+      captureSetupBankReturn(setupOwner!, status, setupAttempt);
       this.openBankingNavigation.clear();
       void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
       return;

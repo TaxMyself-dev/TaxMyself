@@ -31,3 +31,36 @@ Bulk transport schema now discriminates purpose variants: business/private/mixed
 
 
 Approved onboarding now reuses the model through readForAutomation/bulkForAutomation. These are INTERNAL service seams, never request flags or new public preview bypasses. Ordinary preview HTTP stays DEV-only. Internal read still enforces owner/AI/catalog scope and reads the next pending window (max300, excluding classified/protected/resolved-work rows), enabling bounded successive worker batches beyond the first300. The approval narrative is authoritative profile input (plus registration) after explicit signed confirmation, so corrected accepted facts are not mixed with obsolete fixed answers. Empty/invalidated approval is never treated as confirmed by the write worker. Actual writes belong exclusively to AutoClassificationService and the existing guarded transaction pipeline, not this preview module.
+
+Approved onboarding confirmation may now prewarm activity maps through the internal
+profile-only seam. It must require a persisted approved narrative, fresh owner/AI
+checks and profile hash revalidation before cache publication, without transaction
+or catalog reads. Retain owner exclusivity, coalescing and the15-minute memory bound.
+Automation waits for an in-flight warmup, then uses fresh internal automation reads;
+public preview must remain DEV-only. No cross-network authorization/snapshot TTL cache.
+
+## Rolling internal onboarding dispatch (2026-12-13)
+Public DEV /bulk remains max54, and provider groups remain max18. Only the internal
+bulkForAutomation seam admits a bounded window up to300 through the shared rolling
+pool: at most3 calls, refill each free slot. Internal callbacks freshly check owner/AI,
+consent/version/banking/profile; coalesce only simultaneous checks, not across network
+calls. Existing row/source/catalog freshness checks remain. Deadline controls new group
+admission, not cancellation of active requests. Deferred rows carry internal202/deferred,
+are never treated as model failures and remain pending in the worker. Drain active calls
+before owner-lock release and final fresh publication; final revoked authorization fails
+the entire result. Persistence remains in the guarded auto worker after complete-group validation,
+not in preview. No partial provider streaming or public callback/config flag is added.
+
+## Complete-group handoff (2026-12-13)
+Internal AutomationBulkAdmission.onGroup receives only complete, row-validated
+outputs plus a fresh group-validation callback. The worker serializes guarded
+persistence; provider slots do not await publication promises. Track and drain
+every publication inside owner exclusivity, even on exceptions. Public preview
+remains read-only, final publication checked, max54; reject handoff outside internal
+automation. Max18 provider groups/max3 calls and all model criteria unchanged.
+Live checks target only the group still awaiting its write. Successful publications
+may remove their rows from the pending SQL. Do not revalidate those already handed
+rows by requiring them to remain pending at final return; the worker instead does
+fresh per-write guarded validation and saved-only result reads. Never turn this
+into an ignore-external-change flag, auth TTL, or acceptance of arbitrary client IDs.
+Failed publications reject after all active work drains, leaving earlier commits.

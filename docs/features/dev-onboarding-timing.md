@@ -1,6 +1,6 @@
 # DEV bounded onboarding timing experiment
 
-The opt-in `DEV_ONBOARDING_TIMING=true` mode pulls and classifies only 2026-11-01 through the Jerusalem calendar day at experiment creation. The upper bound is frozen for that run. No yearly backfill is scheduled. This is a temporary fixed-start experiment, not a rolling two-month policy.
+The opt-in `DEV_ONBOARDING_TIMING=true` mode pulls and classifies from the first day of the Jerusalem calendar month two months before creation through the Jerusalem calendar day at experiment creation. The upper bound is frozen for that run. No yearly backfill is scheduled. New runs use current month plus two preceding months. Existing journals retain their frozen range.
 
 The flag is accepted only with DB_DATABASE=keepintax-dev and NODE_ENV other than production. It is not UID-allowlisted: every owner allowed by existing onboarding rollout and AI/banking permissions can use it. No ADMIN/AI/owner/delegation guards are relaxed. Registered synthetic demos are not evidence of real provider performance.
 

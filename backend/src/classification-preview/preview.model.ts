@@ -1,7 +1,8 @@
 import {
   BulkEntry,
   assertBulkEntries,
-  profileOf,
+  bulkInput,
+  MAX_PREVIEW_INPUT_CHARS,
   bulkSchema,
   validateMany,
   bulkInstructions,
@@ -110,42 +111,17 @@ export class PurposePreviewModel {
   ) {
     assertBulkEntries(entries);
     const shared = entries[0].input;
-    const profile = profileOf(shared);
-    return this.structured(
-      {
-        activityMap: shared.activityMap,
-        profile,
-        ...(shared.catalog
-          ? {
-              catalog: shared.catalog.map((o) => ({
-                subCategoryId: o.subCategoryId,
-                label: o.categoryName + '/' + o.subCategoryName,
-                isPrivate: o.isPrivate,
-                reportScope: o.reportScope,
-              })),
-            }
-          : {}),
-        transactions: entries.map((e) => ({
-          id: e.id,
-          amount: e.input.amount,
-          currency: e.input.currency,
-          sources: e.input.sources.filter((s) => !s.id.startsWith('profile:')),
-        })),
-      },
-      live,
-      owner,
-      {
-        instructions: bulkInstructions(shared),
-        schema: bulkSchema(
-          shared,
-          entries.map((e) => e.id),
-        ),
-        name: 'transaction_bulk_preview',
-        operation: 'purpose_category_bulk_preview',
-        cap: 8192,
-        validate: (raw) => validateMany(raw, entries),
-      },
-    );
+    return this.structured(bulkInput(entries), live, owner, {
+      instructions: bulkInstructions(shared),
+      schema: bulkSchema(
+        shared,
+        entries.map((e) => e.id),
+      ),
+      name: 'transaction_bulk_preview',
+      operation: 'purpose_category_bulk_preview',
+      cap: 8192,
+      validate: (raw) => validateMany(raw, entries),
+    });
   }
   activityMap(
     sources: PreviewSource[],
@@ -175,7 +151,8 @@ export class PurposePreviewModel {
       validate: (raw: unknown) => T;
     },
   ): Promise<T> {
-    if (JSON.stringify(input).length > 18000)
+    const serializedInput = JSON.stringify(input);
+    if (serializedInput.length > MAX_PREVIEW_INPUT_CHARS)
       throw Error('PREVIEW_INPUT_TOO_LARGE');
     const model = getAgentModelId();
     const request = async (report?: (data: any) => Promise<void>) => {
@@ -200,7 +177,7 @@ export class PurposePreviewModel {
           reasoning: { effort: 'low' },
           input: [
             { role: 'system', content: settings.instructions },
-            { role: 'user', content: JSON.stringify(input) },
+            { role: 'user', content: serializedInput },
           ],
           text: {
             format: {

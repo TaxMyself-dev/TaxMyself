@@ -187,3 +187,83 @@ endpoint. Existing mixed accounts and their other linked methods are not modifie
 The pending choice rolls back on save failure; owner changes clear pending state.
 Connection metadata refresh preserves unsaved business answers. No schema/backend
 or classifier behavior changed; ordinary account management remains elsewhere.
+
+## Initial classification dispatch and window
+
+Candidate: codex/classification-start, based on d615067a. Explicit start schedules
+the requested owner immediately using the existing dedicated-connection advisory
+lock. Approved batches continue without interval gaps, stopping on no work, error,
+20 batches or a 120-second admission deadline (an already admitted batch may finish
+after the deadline). The 15-second dispatcher remains recovery; busy/foreign-lock
+requests remain recoverable through persisted preferences. Legacy inference is unchanged.
+
+Approved automation reads/results/pending counts cover the current Jerusalem month
+and two previous months through today. Filter before LIMIT300 and recheck dates at
+write time. Existing classified history is retained. Batch model sizes stay18/54.
+New DEV timing runs use that rolling window; previously persisted runs retain their
+frozen dates. No model/profile/map preparation optimizations belong to this step.
+
+Bank classification can reuse today's complete successful full pull only with a
+server-issued matching-run range proof covering the entire required window AND a
+successful current-run outcome for each active source. The proof is a bounded
+24-hour process cache populated only after full sync completion; restart or another
+replica loses the optimization and falls back to a pull. No database coverage is
+invented from transaction date extrema or a generic success flag. Partial, stale,
+missing-source/range and experiment states keep their existing pull path. Bank
+ingestion window itself is unchanged outside the separately bounded DEV experiment.
+No schema migration, production operation, main integration or push.
+
+When a classification action starts/reuses an unfinished real bank pull, collection
+polling wakes classification once on successful/partial completion, including the
+DEV experiment. Failed pulls do not wake inference. Ordinary mail/settings collection
+never enables this wake by itself. Reload/restart still uses persisted scheduler recovery.
+
+## Approved-profile preparation (task4)
+
+Explicit signed understanding acceptance starts best-effort map preparation without
+waiting for another model response. The internal profile-only read requires current
+owner/AI/business access and a persisted approval narrative; it does not read the
+transaction cache or category catalog. The map uses the same owner/business/profile
+version hash, validation and bounded15-minute memory cache as classification. An
+edited/invalidated profile or revoked permission prevents stale map publication.
+Duplicate warmups for one owner coalesce; automation waits for that owner's in-flight
+warmup before acquiring its ordinary exclusive boundary. Failed warmup only loses
+preparation; ordinary classification can build a current map later. Reload/restart
+still loses memory-only prepared maps. No new public endpoint or client map input.
+
+Approved batch preparation loads up to54 owned transaction entities in one repository
+query and reuses rule reads only within that preparation for the same bill/merchant
+pair. Per-write source/profile/catalog/rule/consent guards remain fresh and unchanged.
+The bulk automation freshness callback now uses the internal owner/AI-scoped read,
+so the DEV-only public preview gate cannot accidentally reject internal automation.
+Public preview remains DEV-only. No prompt/model/schema/group-size changes.
+
+## Persisted demo flow verification
+
+A bounded explicit CLI now verifies existing registered DEV demo transactions via
+real billing/domain/catalog/model/dispatcher/save services, without AppModule,
+provider sync, seeds, schema updates or profile/account reset. Run from backend:
+node scripts/verify-initial-classification-flow.cjs --inspect licensed
+then --run licensed only when that inspection shows eligible pending fixture rows.
+The runner requires exact synthetic identity and current entitlements, backs up
+privately, holds the existing worker admission boundary, blocks expense/journal/
+source/profile/schema writes and restores an originally-disabled automation setting
+using an independent connection and consent-version CAS. Outputs stay git-ignored.
+
+Task5 verified the service-level save path on7 remaining demo rows:5 persisted and
+2 waiting, with previous classifications/questions and protected data unchanged.
+Duplicate/repeated starts were idempotent. The preceding18-row attempt failed on
+DB connection loss and another worker processed part of the sample; those outcomes
+are retained separately, never presented as a single clean feature run. No browser
+or18/54/all throughput claim is made by this acceptance runner.
+
+## Active classification result polling — 2026-12-13
+
+While classification/collection is active, saved classification results are read
+every second. Scheduled full setup/profile reconciliation is paused. Both fast
+results and ordinary four-second idle reconciliation share an in-flight gate;
+slow reads skip ticks rather than creating a backlog. After completion the
+ordinary cadence resumes, respecting unsaved edits/visibility. Owner/business
+result isolation, independent verified connection notifications and saved-only
+cache/table updates remain unchanged. Stops/restarts invalidate old timer work
+and clear both timers. No SSE/provider streaming or new API/server change.

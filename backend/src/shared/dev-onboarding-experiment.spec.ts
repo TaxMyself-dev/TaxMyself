@@ -19,6 +19,7 @@ import {
 describe('bounded DEV onboarding experiment', () => {
   let previous: NodeJS.ProcessEnv, dir: string;
   beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-12T10:00:00Z'));
     previous = { ...process.env };
     dir = mkdtempSync(join(tmpdir(), 'onboarding-timing-'));
     Object.assign(process.env, {
@@ -29,6 +30,7 @@ describe('bounded DEV onboarding experiment', () => {
     });
   });
   afterEach(() => {
+    jest.useRealTimers();
     process.env = previous;
     rmSync(dir, { recursive: true, force: true });
   });
@@ -43,7 +45,7 @@ describe('bounded DEV onboarding experiment', () => {
   });
   it('uses Jerusalem calendar dates, not UTC dates, and freezes the endpoint per run', () => {
     expect(recentWindow(new Date('2026-12-08T23:30:00Z'))).toEqual({
-      from: '2026-11-01',
+      from: '2026-10-01',
       to: '2026-12-09',
     });
     const run = beginExperiment('alice', '123');
@@ -55,11 +57,11 @@ describe('bounded DEV onboarding experiment', () => {
   });
   it('bounds SQL before pagination and refuses an unsafe SQL alias', () => {
     expect(experimentDateSql('alice')).toContain(
-      "c.transactionDate >= '2026-11-01'",
+      "c.transactionDate >= '2026-10-01'",
     );
     expect(experimentDateSql('alice')).toContain('INTERVAL 1 DAY');
-    expect(experimentIncludes('alice', '2026-10-31')).toBe(false);
-    expect(experimentIncludes('alice', '2026-11-01')).toBe(true);
+    expect(experimentIncludes('alice', '2026-09-30')).toBe(false);
+    expect(experimentIncludes('alice', '2026-10-01')).toBe(true);
     expect(experimentIncludes('alice', '2099-01-01')).toBe(false);
     expect(() => experimentDateSql('alice', 'c;DROP')).toThrow();
   });
@@ -120,7 +122,7 @@ describe('bounded DEV onboarding experiment', () => {
     expect(result?.run?.classificationFinishedAt).toBeDefined();
     expect(result?.run?.samples['quota.wait']).toBe(50);
     expect(query.mock.calls[0][0]).toContain(
-      "c.transactionDate >= '2026-11-01'",
+      "c.transactionDate >= '2026-10-01'",
     );
     expect(query.mock.calls[0][1][1]).toBe('alice');
   });
@@ -177,6 +179,7 @@ it('does not overwrite worker progress while a report awaits DB, or finish from 
     expect(report?.run?.classificationFinishedAt).toBeUndefined();
   } finally {
     clock.mockRestore();
+    jest.useRealTimers();
     process.env = previous;
     rmSync(dir, { recursive: true, force: true });
   }

@@ -27,3 +27,21 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 The shared main-navigation menu also uses onboardingContext for its AI item,
 so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
 restriction does not change direct chat/API entitlement.
+
+Progressive classification continues to use the existing owner/business-scoped result poll (1s active,4s idle) and transaction-cache invalidation, not SSE/model streaming. Prioritize
+saved-result reads before metadata refresh, coalesce same-context in-flight reads,
+discard stale owner/business replies and preserve readable saved results on read
+failure. Show saved classified count separately from pending/waiting/blocked/failed;
+only server-filtered actually saved recognized-business rows appear in the list.
+Component/render tests verify incremental saved rows while spinner remains active,
+desktop/mobile geometry and no duplicate refresh events. Do not report mocked
+provider/HTTP delay as real first-commit/display/end-to-end performance.
+
+Active result polling (2026-12-13): during classificationActive, only the1s timer
+reads saved results. Skip periodic full setup reconciliation until inactive, then
+resume the original4s cadence and dirty/visibility rules. Shared in-flight guard
+across both timers, coalesced result HTTP across restart, poll-generation check
+after awaits, and clear both timers on stop/destroy are mandatory. Never queue
+missed ticks or let a stale async callback refresh metadata after restart. Keep
+independent owner-bound connection notifications, user/business checks and
+saved-only UI results.1s is scheduled cadence, not a network-latency guarantee.

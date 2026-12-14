@@ -1,3 +1,5 @@
+import { parseBankingAttemptContext } from '../onboarding-banking-progress';
+
 export interface ParsedUserIdentifier {
   firebaseId: string | null;
   tppId: string | null;
@@ -38,6 +40,8 @@ export function parseFeezbackUserIdentifier(userIdentifier?: string | null, fall
 }
 
 export function extractFirebaseIdFromContext(context: string): string {
+  const attempt = parseBankingAttemptContext(context);
+  if (attempt) return attempt.owner;
   if (context.endsWith('_context')) {
     return context.replace('_context', '');
   }

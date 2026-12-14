@@ -31,7 +31,7 @@ behavior, schema gates, API/UI and load limits.
 
 ## Confirmed onboarding batch flow (2026-12-08)
 A signed ready understanding, explicitly confirmed by the owner, is stored in existing profile facts with APPROVED_BUSINESS_PREFIX. Form edits replace that approval with an unknown marker; never infer approval from navigation or raw answers. Standing onboarding consent is explicit and may precede banking connection; worker still checks AI/OPEN_BANKING, actual verified source, field/reporting readiness and approval before inference/writes. No schema/env changes. Existing legacy users keep the old rule worker; owners with an approval marker use the shared batch model, including questions from existing agent_auto_items.
-The existing dedicated-connection MySQL advisory lock and scheduler remain the production execution boundary. processApprovedBatch is an internal worker seam; diagnostic callers must hold that same advisory lock. Each tick reads a bounded pending window (up to300, excluding protected/classified/waiting rows) and sends at most54 eligible rows in three max18 calls. Later ticks reach older remaining work; no monolithic unbounded backfill or rule creation. Existing matching rules keep the old guarded path. The internal automation read is owner/AI scoped and independent of DEV-only preview HTTP routes.
+The existing dedicated-connection MySQL advisory lock and scheduler remain the production execution boundary. processApprovedBatch is an internal worker seam; diagnostic callers must hold that same advisory lock. Each admitted window reads up to300 pending rows, excluding protected/classified/waiting rows, and uses a rolling pool of at most three max18 calls. Refill after each completed group rather than waiting for a54-row wave. New groups stop at the existing120-second admission deadline; drain in-flight work, and leave non-admitted rows pending. Later ticks reach remaining work; no unbounded backfill or rule creation. Fresh consent/version/banking/profile checks accompany group input checks, with no authorization TTL cache. Tracking item inserts are batched within this bounded window; guarded financial writes remain per-row after complete-group validation, overlapping other inference. Existing matching rules keep the old guarded path. The internal automation read is owner/AI scoped and independent of DEV-only preview HTTP routes.
 Valid selected IDs are re-resolved through AgentClassificationService.prepare and TransactionProcessingService.classifyPendingForAgent, under the established owner/cache/slim transaction boundary. Recheck consent/version, modules, banking/source/account purpose, full cache fingerprint, profile version, catalog and rules before write. Reject manual/confirmed/locked/reported state changes; failures roll back item outcome and classification atomically. New model decisions are ONE_TIME/SYSTEM, never broad merchant rules; classification and accounting law still come from the real catalog. Per-row provider validation failures get no label, ambiguous purpose/category goes to existing waiting inbox, unavailable catalog options are blocked. Retry only on explicit answer or new approved profile (old unresolved items before that approval, no classified rows).
 GET onboarding/result returns current SYSTEM-classified, non-rejected, nonprivate, approved mapped RECOGNIZED PNL rows only; annual/technical/nonrecognized/private items and questions are omitted. It reports pending work, not inferred VAT totals. Actual VAT needs document evidence; never promise legal approval from a bank label. POST onboarding/authorize validates current owner/business/approved profile and records standing consent idempotently, no callback-only auto consent. Model usage, rows and errors stay owner-scoped. No actual demo resets or write-bypass HTTP modes.
 
@@ -54,3 +54,36 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 
 ## DEV timing experiment
 With DEV_ONBOARDING_TIMING enabled in DEV only, approved classification waits for its bounded pull, filters dates before preview pagination, rechecks dates at write time and scopes result/pending counts. No UID allowlist or privilege bypass. Numeric local measurement metadata is not accounting truth. See ../../../docs/features/dev-onboarding-timing.md.
+
+
+Initial dispatch candidate: start wakes the exact owner immediately; retain the
+global dedicated-connection advisory lock and busy guard. Approved batches drain
+without interval gaps, at most20 admitted batches/120 seconds per approved business.
+Do not remove per-batch consent/version/AI/source checks or per-write atomicity.
+The automatic approved read and result/pending scope is current Jerusalem month
+plus two preceding months; enforce before LIMIT and at writes. Model group18 unchanged.
+
+## Preparation rule reads (2026-12-13)
+Approved windows now use loadWindowRules: at most300 rows, deduplicated exact
+account/merchant scope keys, chunks of24. SQL UNION ALL membership branches keep
+the old owner/bill/merchant equality (including MySQL collation) and per-scope1001
+sentinel; do not replace with a global truncated limit or JS text normalization.
+Hydrate unique IDs through the same owner-scoped repository to preserve entity
+dates/decimals/booleans and membership order. Empty memberships need no hydration;
+missing/cross-owner hydrated entities fail closed. Only preparation is reused.
+Keep rules() and its fresh pessimistic-write reads, original automaticRule matcher,
+rule fingerprints and revalidation inside persistence unchanged. No cross-run cache.
+
+## Progressive complete-group persistence (2026-12-13)
+Approved windows now hand validated complete max18 groups to a separate serial
+write queue while max3 provider slots continue refilling. Deduplicate handoffs by
+transaction ID, never await DB persistence inside a provider slot. Queue bounded
+by the300-row window. Await all publications before owner/advisory release, also
+on errors. A later failure cannot roll back earlier committed transactions.
+Every selected/failed/waiting/blocked outcome uses classifyPendingForAgent's
+existing owner/cache/slim/expense transaction boundary; consent/version/AI/profile,
+source/account purpose, full cache fingerprint, catalog/rules and pending/retry
+item state freshly checked under locks. Stale external edits never overwritten.
+Selected IDs are re-resolved from the authoritative catalog as before. No DTO is
+returned for nonselected outcomes, so those writes never create classifications.
+Progressive callbacks are internal only, not public transport/streaming flags.

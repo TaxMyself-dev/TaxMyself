@@ -177,10 +177,13 @@ export class TransactionProcessingService {
      *  EXEMPT business), the period cadence must come from THAT business,
      *  not the cache row's original (pre-override) businessNumber. */
     effectiveBusinessNumber?: string | null,
+    lockedSlim?: SlimTransaction | null,
   ): Promise<string | null> {
-    const existing = await this.slimRepo.findOne({
-      where: { userId, externalTransactionId: cacheRow.externalTransactionId },
-    });
+    const existing = lockedSlim === undefined
+      ? await this.slimRepo.findOne({
+          where: { userId, externalTransactionId: cacheRow.externalTransactionId },
+        })
+      : lockedSlim;
     if (existing?.vatReportingDate) return existing.vatReportingDate;
     if (explicitPeriod) return explicitPeriod;
 
@@ -609,13 +612,18 @@ export class TransactionProcessingService {
   async classifyPendingForAgent<T>(
     userId: string,
     externalTransactionId: string,
-    preflight: (cache: FullTransactionCache, slim: SlimTransaction | null, manager: EntityManager) => Promise<{ result: T; dto?: ClassifyManuallyDto }>,
+    preflight: (
+      cache: FullTransactionCache,
+      slim: SlimTransaction | null,
+      manager: EntityManager,
+      owner: User | null,
+    ) => Promise<{ result: T; dto?: ClassifyManuallyDto }>,
     isSingleUpdate = true,
     automatic?: { existingRuleId?: number; oneTime?: boolean },
   ): Promise<T> {
     if(automatic && isSingleUpdate && !automatic.oneTime)throw new BadRequestException('Automatic classification only creates permanent rules');
     return this.dataSource.transaction(async (manager) => {
-      await manager.getRepository(User).findOne({ where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' } });
+      const owner = await manager.getRepository(User).findOne({ where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' } });
       const cache = await manager.getRepository(FullTransactionCache).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } });
       if (!cache) throw new NotFoundException('CLASSIFICATION_STALE: transaction no longer available');
       const slim = await manager.getRepository(SlimTransaction).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } });
@@ -624,7 +632,7 @@ export class TransactionProcessingService {
       const expense = await manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } });
       if (expense?.approvalStatus === ExpenseApprovalStatus.APPROVED || expense?.approvedAt || expense?.isReported)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved expense');
-      const { result, dto } = await preflight(cache, slim, manager);
+      const { result, dto } = await preflight(cache, slim, manager, owner);
       if (dto) {
         const scoped = new TransactionProcessingService(
           manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
@@ -634,8 +642,11 @@ export class TransactionProcessingService {
           this.fxRateService, this.dataSource, this.expensesService,
         );
         if (isSingleUpdate) {
-          if(automatic?.oneTime)await scoped.classifyManually(userId,dto,true,'SYSTEM');
-          else await scoped.classifyManually(userId,dto,true);
+          if (automatic?.oneTime) {
+            if (dto.externalTransactionId !== externalTransactionId)
+              throw new ConflictException('CLASSIFICATION_STALE: transaction does not match locked row');
+            await scoped.classifyManually(userId, dto, true, 'SYSTEM', { cache, slim });
+          } else await scoped.classifyManually(userId, dto, true);
         }
         else {
           const applied = automatic
@@ -668,9 +679,10 @@ export class TransactionProcessingService {
     dto: ClassifyManuallyDto,
     classificationOnly = false,
     origin: 'USER' | 'SYSTEM' = 'USER',
+    locked?: { cache: FullTransactionCache; slim: SlimTransaction | null },
   ): Promise<void> {
-    // 1. Locate in cache.
-    const cacheRow = await this.cacheRepo.findOne({
+    // The trusted automatic caller supplies the same transaction's locked rows.
+    const cacheRow = locked?.cache ?? await this.cacheRepo.findOne({
       where: { userId, externalTransactionId: dto.externalTransactionId },
     });
     if (!cacheRow) {
@@ -686,12 +698,14 @@ export class TransactionProcessingService {
       );
     }
 
-    if (dto.subCategoryId != null) {
+    // The automatic one-time path rejects confirmed rows below. Its effective
+    // classification lookup validates the ID and names before any write.
+    if (dto.subCategoryId != null && !(classificationOnly && origin === 'SYSTEM')) {
       await this.expensesService.resolveTransactionSubCategory(userId, dto.businessNumber ?? cacheRow.businessNumber, dto.category, dto.subCategory, dto.subCategoryId);
     }
 
     // 3. Load slim to check VAT lock.
-    const slim = await this.slimRepo.findOne({
+    const slim = locked ? locked.slim : await this.slimRepo.findOne({
       where: { userId, externalTransactionId: dto.externalTransactionId },
     });
     if (classificationOnly && slim?.confirmed) {
@@ -722,6 +736,7 @@ export class TransactionProcessingService {
       cacheRow,
       dto.targetPeriodLabel,
       businessNumberFinal,
+      locked?.slim,
     );
 
     // 4. Upsert slim with ONE_TIME.

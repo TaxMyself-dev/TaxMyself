@@ -1,3 +1,4 @@
+import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
 import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
@@ -1047,10 +1048,11 @@ export class FeezbackService {
     return this.authService.getTppApiUrl();
   }
 
-  async createConsentLink(firebaseId: string, spouse = false) {
+  async createConsentLink(firebaseId: string, spouse = false, attempt?: string) {
     if (spouse && !(await this.getConnectionOptions(firebaseId)).offerSpouse) {
       throw new BadRequestException('Spouse connection requires an existing connection');
     }
+    if (attempt) return this.feezbackApiService.createConsentLink(firebaseId, spouse, attempt);
     return spouse ? this.feezbackApiService.createConsentLink(firebaseId, true)
       : this.feezbackApiService.createConsentLink(firebaseId);
   }
@@ -3269,6 +3271,8 @@ export class FeezbackService {
         firebaseId, finalProcessStatus, finalResultStatus, result.rowsWritten,
         finalFailureReason, runId,
       );
+      if (finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId)
+        recordFullSyncCoverage(firebaseId, runId, window.from, window.to);
 
     } catch (err: any) {
       if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(),pullStatus:'failed'});

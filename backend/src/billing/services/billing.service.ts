@@ -386,6 +386,16 @@ export class BillingService {
     isDelegatedAccess = false,
     isAdminImpersonation = false,
   ): Promise<boolean> {
+    return this.hasModulesAccess(firebaseId, [module], isDelegatedAccess, isAdminImpersonation);
+  }
+
+  /** Evaluate all required modules against one fresh subscription and plan. */
+  async hasModulesAccess(
+    firebaseId: string,
+    modules: readonly ModuleName[],
+    isDelegatedAccess = false,
+    isAdminImpersonation = false,
+  ): Promise<boolean> {
     const hasBillingOverride = isDelegatedAccess || isAdminImpersonation;
     const subscription = await this.subscriptionRepo.findOne({
       where: { firebaseId },
@@ -411,7 +421,7 @@ export class BillingService {
       isDelegatedAccess,
       isAdminImpersonation,
     );
-    return modulesAccess.includes(module);
+    return modules.every((module) => modulesAccess.includes(module));
   }
 
   // ─── Checkout preview ────────────────────────────────────────────────────────

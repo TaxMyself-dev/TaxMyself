@@ -1,3 +1,4 @@
+import { parseBankingAttemptContext, trackBankingAttempt } from '../onboarding-banking-progress';
 import { bankingFlowTrace } from '../core/banking-flow-trace';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -151,15 +152,39 @@ export class FeezbackWebhookService {
 
     if (isValid) {
       // Revalidate resources as well as status; resume need not emit data-ready.
-      await this.feezbackService.refreshUserSources(firebaseId, 'ConsentStatusChanged');
+      await this.refreshOnboardingSources(firebaseId, payload, 'ConsentStatusChanged');
       return;
     }
 
     try {
       // Re-read all current consents; one revoked bank must not disconnect another valid bank.
-      await this.feezbackService.refreshUserSources(firebaseId, 'ConsentStatusChanged');
+      await this.refreshOnboardingSources(firebaseId, payload, 'ConsentStatusChanged', undefined, true);
     } catch (error: any) {
       this.logger.error(`[FeezbackWebhook][ConsentStatusChanged] clearConsentOnSources failed firebaseId=${masked}: ${error?.message}`, error?.stack);
+      throw error;
+    }
+  }
+
+  private async refreshOnboardingSources(
+    owner: string,
+    payload: Record<string, any>,
+    label: string,
+    readiness?: Parameters<FeezbackService['refreshUserSources']>[2],
+    terminal = false,
+  ) {
+    const context = parseBankingAttemptContext(payload.context);
+    const sub = typeof payload.user === 'string' ? payload.user.split('@')[0] : '';
+    const role = sub === owner+'_sub_spouse' ? 'spouse' : sub === owner+'_sub' ? 'primary' : undefined;
+    const progress = context?.owner === owner && (!sub || role) ? trackBankingAttempt(owner, context.id, 'webhook', {
+      role, consentId: typeof payload.consent === 'string' && payload.consent ? payload.consent : undefined, terminal,
+    }) : undefined;
+    try {
+      const result = readiness
+        ? await this.feezbackService.refreshUserSources(owner, label, readiness)
+        : await this.feezbackService.refreshUserSources(owner, label);
+      progress?.finish(result);
+    } catch (error) {
+      progress?.fail();
       throw error;
     }
   }
@@ -206,7 +231,7 @@ export class FeezbackWebhookService {
       if (sub.endsWith('_sub_spouse')) {
         await this.feezbackService.verifySpouseWebhookConnection(firebaseId, sub);
       }
-      await this.feezbackService.refreshUserSources(firebaseId, 'UserDataIsAvailable', {
+      await this.refreshOnboardingSources(firebaseId, payload, 'UserDataIsAvailable', {
         sub, consentId: typeof payload.consent === 'string' ? payload.consent : '',
         fetchedAccounts: payload.fetchedAccounts, failedToFetchAccounts: payload.failedToFetchAccounts,
       });

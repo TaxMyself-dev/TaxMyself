@@ -1,7 +1,7 @@
-import { SetupConnectionUpdates } from './setup-connection-updates.service';
+import { ConnectionUpdate, SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
-import { ComponentFixture, TestBed } from "@angular/core/testing";
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from "@angular/core/testing";
 import { provideHttpClient } from "@angular/common/http";
 import {
   HttpTestingController,
@@ -496,8 +496,11 @@ describe("owner setup state and tenant boundaries", () => {
       business: "biz",
       path: "/",
       step: 0,
+      bankAttempt: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
+      bankConnected: true,
+      bankSources: [{ id:7, billId:null, active:true }],
     });
-    expect(navigate).toHaveBeenCalledWith("/billing/open-banking");
+    expect(navigate).toHaveBeenCalledWith(jasmine.stringMatching(/^\/billing\/open-banking\?onboardingAttempt=/));
   });
   it("does not navigate to a malformed saved return path", async () => {
     await load();
@@ -604,11 +607,98 @@ describe("owner setup state and tenant boundaries", () => {
     expect(changed).toHaveBeenCalledTimes(1);expect(changed).toHaveBeenCalledWith('owner');expect(invalidated).toHaveBeenCalledTimes(1);
   });
 
+  it('coalesces current-context result reads and displays saved rows while pending work continues', async () => {
+    await load(); component.step.set(3);component.visible.set(true);component.classificationRequested.set(true);
+    const changed=spyOn((component as any).transactions,'notifyClassificationChanged');
+    const first=component.readResults(), overlapping=component.readResults();
+    const reads=http.match(r=>r.url.endsWith('/onboarding/result'));
+    expect(reads.length).toBe(1);
+    const result={pending:36,counts:[{state:'classified',count:'18'},{state:'failed',count:1},{state:'waiting',count:2}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]};
+    reads[0].flush(result);await Promise.all([first,overlapping]);fixture.detectChanges();
+    expect(component.classificationActive()).toBeTrue();expect(component.resultCount(['classified'])).toBe(18);
+    expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
+    expect(fixture.nativeElement.textContent).toContain('נשמרו 18 סיווגים');
+    expect(fixture.nativeElement.textContent).toContain('לא הושלמו 1');
+    expect(changed).toHaveBeenCalledTimes(1);
+    const failed=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'temporary'});await failed;
+    expect(component.results()).toEqual(result);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
+    const done=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({...result,pending:0,counts:[{state:'classified',count:19},{state:'failed',count:1}]});await done;
+    fixture.detectChanges();expect(component.classificationActive()).toBeFalse();expect(component.resultCount(['classified'])).toBe(19);
+  });
+  it('ignores a late result after the selected business changes',async()=>{
+    await load(); const changed=spyOn((component as any).transactions,'notifyClassificationChanged');
+    const pending=component.readResults();const request=http.expectOne(r=>r.url.endsWith('/onboarding/result'));
+    component.state.update(s=>({...s!,businessNumber:'other-business'}));
+    request.flush({pending:0,counts:[{state:'classified',count:18}],rows:[{merchantName:'stale'}]});await pending;
+    expect(component.results()).toBeNull();expect(changed).not.toHaveBeenCalled();
+  });
+  it('polls saved results before a slow metadata refresh and avoids overlapping poll ticks',fakeAsync(()=>{
+    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
+    component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
+    (component as any).dirty=false;component.busy.set(false);
+    let release!:()=>void;const held=new Promise<void>(r=>release=r);const calls:string[]=[];
+    spyOn(component,'readResults').and.callFake(async()=>{calls.push('results');await held;});
+    spyOn<any>(component,'load').and.callFake(async()=>{calls.push('metadata');});
+    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
+    (component as any).startPolling();callback();callback();flushMicrotasks();expect(calls).toEqual(['results']);
+    expect(component.busy()).toBeFalse();expect((component as any).dirty).toBeFalse();expect(component.visible()).toBeTrue();
+    release();flushMicrotasks();expect(calls).toEqual(['results','metadata']);
+    (component as any).stopPolling();
+  }));
+  function readyPolling() {
+    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
+    component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
+    (component as any).dirty=false;component.busy.set(false);component.classificationRequested.set(true);
+    component.results.set({pending:18,counts:[],rows:[]});
+  }
+  it('reads only results every second while active, then resumes normal four-second metadata refresh',fakeAsync(()=>{
+    readyPolling();let pending=18;
+    const results=spyOn(component,'readResults').and.callFake(async()=>{component.results.set({pending,counts:[],rows:[]});});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(999);expect(results).not.toHaveBeenCalled();
+    tick(1);expect(results).toHaveBeenCalledTimes(1);tick(3000);expect(results).toHaveBeenCalledTimes(4);
+    expect(metadata).not.toHaveBeenCalled();
+    pending=0;tick(1000);expect(results).toHaveBeenCalledTimes(5);expect(component.classificationActive()).toBeFalse();
+    tick(2999);expect(results).toHaveBeenCalledTimes(5);expect(metadata).not.toHaveBeenCalled();
+    tick(1);expect(results).toHaveBeenCalledTimes(6);expect(metadata).toHaveBeenCalledTimes(1);
+    tick(4000);expect(results).toHaveBeenCalledTimes(7);expect(metadata).toHaveBeenCalledTimes(2);
+    (component as any).stopPolling();
+  }));
+  it('never overlaps a slow result read with either timer and clears both timers on stop',fakeAsync(()=>{
+    readyPolling();let release!:()=>void;const held=new Promise<void>(r=>release=r);
+    const results=spyOn(component,'readResults').and.callFake(async()=>{await held;});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(1000);expect(results).toHaveBeenCalledTimes(1);
+    tick(7000);expect(results).toHaveBeenCalledTimes(1);expect(metadata).not.toHaveBeenCalled();
+    release();flushMicrotasks();tick(1000);expect(results).toHaveBeenCalledTimes(2);
+    (component as any).stopPolling();tick(8000);expect(results).toHaveBeenCalledTimes(2);
+  }));
+  it('shares a real in-flight results HTTP read across poll restart without issuing duplicates',fakeAsync(()=>{
+    readyPolling();(component as any).startPolling();tick(1000);
+    const request=http.expectOne(r=>r.url.endsWith('/onboarding/result'));
+    (component as any).startPolling();tick(5000);
+    http.expectNone(r=>r.url.endsWith('/onboarding/result'));
+    request.flush({pending:1,counts:[],rows:[]});flushMicrotasks();
+    tick(1000);http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({pending:0,counts:[],rows:[]});flushMicrotasks();
+    (component as any).stopPolling();
+  }));
+  it('does not start metadata refresh if classification becomes active during an idle results read',fakeAsync(()=>{
+    readyPolling();component.results.set({pending:0,rows:[]});
+    let release!:()=>void;const held=new Promise<void>(r=>release=r);
+    const results=spyOn(component,'readResults').and.callFake(async()=>{await held;});
+    const metadata=spyOn<any>(component,'load').and.resolveTo();
+    (component as any).startPolling();tick(4000);expect(results).toHaveBeenCalledTimes(1);
+    component.results.set({pending:18,rows:[]});release();flushMicrotasks();expect(metadata).not.toHaveBeenCalled();
+    tick(1000);expect(results).toHaveBeenCalledTimes(2);expect(metadata).not.toHaveBeenCalled();
+    (component as any).stopPolling();
+  }));
   it('polls results even with unsaved form answers without replacing those answers', async () => {
     await load();component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
     (component as any).dirty=true;
     const loadSpy=spyOn<any>(component,'load').and.resolveTo(),resultsSpy=spyOn(component,'readResults').and.resolveTo();
-    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
+    let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void,delay:number)=>{if(delay===1000)callback=fn;return 12345;}) as any);
+    component.classificationRequested.set(true);component.results.set({pending:1,rows:[]});
     (component as any).startPolling();callback();await fixture.whenStable();
     expect(loadSpy).not.toHaveBeenCalled();expect(resultsSpy).toHaveBeenCalledTimes(1);
   });
@@ -620,15 +710,72 @@ describe("owner setup state and tenant boundaries", () => {
 
   it('loads sources immediately on a server notification while preserving unsaved answers',async()=>{
     await load();component.visible.set(true);component.form.patchValue({activity:'טיוטה שלא נשמרה'});
-    const updates=new Subject<void>();
+    const updates=new Subject<ConnectionUpdate>();
     spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
-    (component as any).startPolling();updates.next();
+    (component as any).startPolling();updates.next({revision:'updated'});
     const updated={...data(),sources:[{id:99,name:'חשבון חדש',type:'bank',active:true,billId:null}],unassigned:[99]};
     http.expectOne(req=>req.url===base && req.params.get('businessNumber')==='biz').flush(updated);await fixture.whenStable();
     expect(component.form.controls.activity.value).toBe('טיוטה שלא נשמרה');
     expect(component.state()?.sources[0].id).toBe(99);
     expect(component.assignmentForm.controls['99']).toBeDefined();
     component.dismiss();expect(updates.observers.length).toBe(0);
+  });
+  it('persists the selected business or home purpose through the existing assignment API', async () => {
+    await load();
+    const bills=[...data().bills,{id:3,name:'עסק',businessNumber:'biz',usageType:'business'}];
+    component.state.set({...data(),bills});
+    const selected=component.setSourcePurpose(7,'business');
+    const request=http.expectOne(base+'/sources/7/assignment');
+    expect(request.request.body).toEqual({businessNumber:'biz',billId:3});
+    request.flush({});
+    await Promise.resolve();
+    http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});
+    await selected;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
+  });
+  it('keeps the old list hidden during processing and reveals the persisted list on notification', async () => {
+    await load();
+    component.visible.set(true);
+    component.form.patchValue({activity:'טיוטה'});
+    component.bankReturn.set({
+      owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now(),
+      connected:true, phase:'waiting', sources:[{id:7,billId:1,active:true}],
+    });
+    const updates = new Subject<ConnectionUpdate>();
+    spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
+    (component as any).startPolling();
+    updates.next({revision:'processing',phase:'processing'});
+    expect(component.bankWaiting()).toBeTrue();
+    expect(component.bankReturn()?.phase).toBe('processing');
+    http.expectNone(base);
+    updates.next({revision:'ready',phase:'ready'});
+    http.expectOne(req=>req.url===base).flush({
+      ...data(), sources:[{id:99,type:'CREDIT_CARD',name:'חדש',active:true,billId:null}],unassigned:[99],
+    });
+    await fixture.whenStable();
+    expect(component.bankWaiting()).toBeFalse();
+    expect(component.state()?.sources[0].id).toBe(99);
+    expect(component.form.controls.activity.value).toBe('טיוטה');
+    component.dismiss();
+    sessionStorage.removeItem('keepintax.setup.bank-return');
+  });
+  it('offers a permissions-only check after the return times out', async () => {
+    await load();
+    component.bankReturn.set({
+      owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now()-61_000,
+      connected:true, phase:'waiting', sources:[],
+    });
+    (component as any).startBankDeadline();
+    expect(component.bankMessage()).toBe('העדכון מהבנק עדיין לא התקבל');
+    expect(component.bankWaiting()).toBeFalse();
+    const checking=component.checkBankConnection();
+    const req=http.expectOne(r=>r.url.endsWith('/feezback/refresh-permissions'));
+    expect(req.request.body).toEqual({onboardingAttempt:'attempt'});
+    req.flush({complete:false});
+    await checking;
+    expect(component.bankReturn()?.phase).toBe('failed');
+    expect(component.bankReturn()?.connected).toBeTrue();
+    sessionStorage.removeItem('keepintax.setup.bank-return');
   });
   it('ignores notifications from a stale owner generation',async()=>{
     await load();component.visible.set(true);
@@ -673,6 +820,18 @@ describe("owner setup state and tenant boundaries", () => {
     const saving=component.setSourcePurpose(7,'business');http.expectOne(base+'/sources/7/assignment').flush({}, {status:500,statusText:'Failed'});await saving;
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');expect(component.error()).toBeTruthy();
     component.state.set({...component.state()!,sources:[{...data().sources[0],active:false}]});await component.setSourcePurpose(7,'business');http.expectNone(base+'/sources/7/assignment');
+  });
+
+  it('uses the coverage-aware bank path before starting classification and ignores a double click',async()=>{
+    await load();component.state.set({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+    const collection=(component as any).collection;
+    const collect=spyOn(collection,'startBankForClassification').and.resolveTo();
+    const start=jasmine.createSpy().and.resolveTo({queued:true});(component as any).agent.start=start;
+    spyOn(component,'readResults').and.resolveTo();
+    const pending=component.collectAndClassify();const duplicate=component.collectAndClassify();
+    http.expectOne(environment.apiUrl+'api/agent-automation/onboarding/authorize').flush({authorized:true});
+    await Promise.all([pending,duplicate]);
+    expect(collect).toHaveBeenCalledOnceWith('owner',false,[7]);expect(start).toHaveBeenCalledTimes(1);
   });
 
 });

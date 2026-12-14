@@ -1,3 +1,4 @@
+import { beginBankingAttempt, isBankingAttempt, trackBankingAttempt } from './onboarding-banking-progress';
 import { FeezbackUserActivityInterceptor } from './core/feezback-user-activity.interceptor';
 import { UseInterceptors } from '@nestjs/common';
 import { FeezbackDisconnectionService, DisconnectRequest } from './feezback-disconnection.service';
@@ -71,11 +72,18 @@ export class FeezbackController {
 
   @Post('refresh-permissions')
   @UseGuards(FirebaseAuthGuard)
-  async refreshPermissions(@Req() req: AuthenticatedRequest, @Body() body: { firebaseId?: string } = {}) {
+  async refreshPermissions(@Req() req: AuthenticatedRequest, @Body() body: { firebaseId?: string; onboardingAttempt?: string } = {}) {
     const firebaseId = await this.disconnectionSubject(req, body.firebaseId);
+    if (body.onboardingAttempt !== undefined &&
+      (!isBankingAttempt(body.onboardingAttempt) || req.user?.firebaseId !== firebaseId || req.isDelegatedAccess || req.isAdminImpersonation))
+      throw new BadRequestException('Invalid onboarding attempt');
+    const attempt = trackBankingAttempt(firebaseId, body.onboardingAttempt, 'manual');
     try {
-      return await this.feezbackService.refreshUserSources(firebaseId, 'permissions-refresh');
+      const result = await this.feezbackService.refreshUserSources(firebaseId, 'permissions-refresh');
+      attempt?.finish(result);
+      return result;
     } catch (error) {
+      attempt?.fail();
       if (error instanceof BadRequestException) throw error;
       const issue = error instanceof BankingBatchError ? error.issues[0]
         : bankingIssue(this.logger, 'consent_check', firebaseId, 'permissions_refresh_failed', error);
@@ -120,7 +128,7 @@ export class FeezbackController {
 
   @Post('consent-link')
   @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
-  async createConsentLink(@Req() req: AuthenticatedRequest, @Body() body: { spouse?: boolean } = {}) {
+  async createConsentLink(@Req() req: AuthenticatedRequest, @Body() body: { spouse?: boolean; onboardingAttempt?: string } = {}) {
     if (body.spouse !== undefined && typeof body.spouse !== 'boolean') throw new BadRequestException('spouse must be boolean');
     const firebaseId = req.user?.firebaseId;
 
@@ -160,6 +168,14 @@ export class FeezbackController {
       this.logger.log(`[ConsentLink] markConsentInitiated skipped (dedup ${CLICK_DEDUP_MS}ms) firebaseId=${masked}`);
     }
 
+    if (body.onboardingAttempt !== undefined) {
+      if (!isBankingAttempt(body.onboardingAttempt) || req.user?.actorFirebaseId !== firebaseId ||
+          req.isDelegatedAccess || req.isAdminImpersonation)
+        throw new BadRequestException('Invalid onboarding attempt');
+      const stored = await this.disconnection!.storedTargets(firebaseId);
+      beginBankingAttempt(firebaseId, body.onboardingAttempt, body.spouse ? 'spouse' : 'primary', stored.consents);
+      return this.feezbackService.createConsentLink(firebaseId, body.spouse === true, body.onboardingAttempt);
+    }
     return body.spouse === true ? this.feezbackService.createConsentLink(firebaseId, true)
       : this.feezbackService.createConsentLink(firebaseId);
   }

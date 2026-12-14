@@ -10,7 +10,10 @@ describe('effective transaction classification and approval boundary', () => {
     Object.assign(service, {
       cacheRepo: { findOne: jest.fn().mockResolvedValue({ billId: 2, businessNumber: 'biz' }), update: jest.fn() },
       slimRepo: { findOne: jest.fn().mockResolvedValue(slim) },
-      expensesService: { effectiveTransactionClassification: jest.fn().mockResolvedValue(personal) },
+      expensesService: {
+        effectiveTransactionClassification: jest.fn().mockResolvedValue(personal),
+        resolveTransactionSubCategory: jest.fn(),
+      },
       resolveStampPeriod: jest.fn().mockResolvedValue('11/2026'),
       upsertSlimTransactions: jest.fn(), syncExpenseFromSlim: jest.fn(), slimSourceReference: jest.fn().mockReturnValue({}),
     });
@@ -23,6 +26,52 @@ describe('effective transaction classification and approval boundary', () => {
     expect(service.upsertSlimTransactions).toHaveBeenCalledWith([expect.objectContaining({ ...personal, classificationType: ClassificationType.ONE_TIME })]);
     expect(service.cacheRepo.update).toHaveBeenCalledWith(expect.anything(), expect.objectContaining(personal));
     expect(service.syncExpenseFromSlim).not.toHaveBeenCalled();
+  });
+  it('uses the effective resolver to validate a system pick once and fails before persisting an invalid pick', async () => {
+    const { service, dto, personal } = fixture(false);
+    const pick = { ...dto, subCategoryId: 91 };
+    await service.classifyManually('owner', pick, true, 'SYSTEM');
+    expect(service.expensesService.resolveTransactionSubCategory).not.toHaveBeenCalled();
+    expect(service.expensesService.effectiveTransactionClassification).toHaveBeenCalledTimes(1);
+    expect(service.upsertSlimTransactions).toHaveBeenCalledWith([
+      expect.objectContaining({ ...personal, classificationSource: 'SYSTEM' }),
+    ]);
+
+    service.upsertSlimTransactions.mockClear();
+    service.cacheRepo.update.mockClear();
+    service.expensesService.effectiveTransactionClassification.mockRejectedValueOnce(
+      new Error('invalid category'),
+    );
+    await expect(service.classifyManually('owner', pick, true, 'SYSTEM')).rejects.toThrow('invalid category');
+    expect(service.upsertSlimTransactions).not.toHaveBeenCalled();
+    expect(service.cacheRepo.update).not.toHaveBeenCalled();
+  });
+  it('reuses a locked cache and absent slim row but still checks the submitted period', async () => {
+    const { service, dto } = fixture(false);
+    const cache = {
+      userId: 'owner',
+      externalTransactionId: 'tx',
+      billId: 2,
+      businessNumber: 'biz',
+      transactionDate: new Date('2026-11-05'),
+    };
+    delete service.resolveStampPeriod;
+    service.slimRepo.findOne.mockResolvedValue({ isLocked: true });
+    service.businessRepo = { findOne: jest.fn().mockResolvedValue({}) };
+    service.sharedService = {
+      buildReportPeriodLabel: () => '11/2026',
+      nextOpenPeriodLabels: () => ['12/2026'],
+    };
+    await expect(service.classifyManually('owner', dto, true, 'SYSTEM', {
+      cache,
+      slim: null,
+    })).rejects.toMatchObject({ status: 423 });
+    expect(service.cacheRepo.findOne).not.toHaveBeenCalled();
+    expect(service.slimRepo.findOne).toHaveBeenCalledTimes(1);
+    expect(service.slimRepo.findOne).toHaveBeenCalledWith({
+      where: { userId: 'owner', businessNumber: 'biz', vatReportingDate: '11/2026', isLocked: true },
+    });
+    expect(service.upsertSlimTransactions).not.toHaveBeenCalled();
   });
   it('releases annual/deferred routing only when the user explicitly classifies that payment', async () => {
     const { service, dto } = fixture(false);

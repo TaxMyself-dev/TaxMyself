@@ -89,6 +89,21 @@ describe('BillingService.getMyBillingState — professional-access overrides', (
     );
   });
 
+  it('checks both automatic classification modules against one fresh subscription and plan', async () => {
+    const findPlan = jest.spyOn((service as any).planRepo, 'findOne');
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 7 });
+    const required = [ModuleName.AI, ModuleName.OPEN_BANKING];
+    subscriptionAccessService.resolveModulesAccess.mockReturnValueOnce(required);
+    await expect(service.hasModulesAccess('client-1', required)).resolves.toBe(true);
+    expect(subscriptionRepo.findOne).toHaveBeenCalledTimes(1);
+    expect(findPlan).toHaveBeenCalledTimes(1);
+
+    subscriptionAccessService.resolveModulesAccess.mockReturnValueOnce([ModuleName.AI]);
+    await expect(service.hasModulesAccess('client-1', required)).resolves.toBe(false);
+    expect(subscriptionRepo.findOne).toHaveBeenCalledTimes(2);
+    expect(findPlan).toHaveBeenCalledTimes(2);
+  });
+
   it('direct (non-delegated) access: resolveModulesAccess called with isDelegatedAccess=false', async () => {
     await service.getMyBillingState('client-1');
     expect(subscriptionAccessService.resolveModulesAccess).toHaveBeenCalledWith(

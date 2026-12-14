@@ -5,6 +5,7 @@ import {
 import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
+import { ModuleName } from '../enum';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
 import { emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 describe('standing-consent classifier', () => {
@@ -36,7 +37,14 @@ describe('standing-consent classifier', () => {
       field_states: fields,
       story: 'explicit context',
       ...Object.fromEntries(FIELDS.map((f) => [f.key, 'known value'])),
-      ...setupValues({ ...emptySetup(), activity: 'עיצוב', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' }),
+      ...setupValues({
+        ...emptySetup(),
+        activity: 'עיצוב',
+        workplace: 'home',
+        vehicle: 'no',
+        materials: 'no',
+        employees: 'no',
+      }),
     }));
     const item = { id: 'item', state: 'pending', attempts: 0, answer: null };
     const category: any = {
@@ -49,8 +57,24 @@ describe('standing-consent classifier', () => {
     };
     const db: any = {
       query: jest.fn(async (sql: string) => {
-        if (sql.startsWith('SELECT businessType,vatReportingType')) return [{businessType:'LICENSED',vatReportingType:'MONTHLY_REPORT'}];
-        if (sql.startsWith('SELECT f.id,f.scope_kind')) return ['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses'].map(key=>({scope_kind:'business',field_key:null,status:'active',statement:'שאלת היכרות נוספת: '+key+': תשובה',value_text:JSON.stringify({choice:'no',detail:''})}));
+        if (sql.startsWith('SELECT businessType,vatReportingType'))
+          return [
+            { businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT' },
+          ];
+        if (sql.startsWith('SELECT f.id,f.scope_kind'))
+          return [
+            'paidPremises',
+            'businessTravelAbroad',
+            'subcontractors',
+            'imports',
+            'deductedExpenses',
+          ].map((key) => ({
+            scope_kind: 'business',
+            field_key: null,
+            status: 'active',
+            statement: 'שאלת היכרות נוספת: ' + key + ': תשובה',
+            value_text: JSON.stringify({ choice: 'no', detail: '' }),
+          }));
         if (sql.includes('agent_onboarding_profiles')) return profiles;
         if (sql.startsWith('SELECT s.id')) return [{ id: 3 }];
         if (sql.startsWith('SELECT * FROM agent_auto_items')) return [item];
@@ -120,7 +144,10 @@ describe('standing-consent classifier', () => {
         question: null,
       })),
     };
-    const billing: any = { hasModuleAccess: jest.fn(async () => true) };
+    const billing: any = {
+      hasModuleAccess: jest.fn(async () => true),
+      hasModulesAccess: jest.fn(async () => true),
+    };
     const service = new AutoClassificationService(
       db,
       domain,
@@ -146,11 +173,29 @@ describe('standing-consent classifier', () => {
       item,
     };
   }
-  it('refuses enabling consent when another non-exempt business lacks its reporting period',async()=>{
-    const f=setup();f.domain.ownerBusinesses.mockResolvedValue([{businessNumber:'ready'},{businessNumber:'missing'}]);
-    jest.spyOn(f.service,'profile').mockImplementation(async(_owner,business)=>({missing:business==='missing'?[{key:'vatReportingType',label:'תקופת דיווח מע״מ'}]:[],version:'v',context:{personal:'',business:''}}));
-    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('תקופת דיווח');
-    expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT INTO agent_auto_preferences'),expect.anything());
+  it('refuses enabling consent when another non-exempt business lacks its reporting period', async () => {
+    const f = setup();
+    f.domain.ownerBusinesses.mockResolvedValue([
+      { businessNumber: 'ready' },
+      { businessNumber: 'missing' },
+    ]);
+    jest
+      .spyOn(f.service, 'profile')
+      .mockImplementation(async (_owner, business) => ({
+        missing:
+          business === 'missing'
+            ? [{ key: 'vatReportingType', label: 'תקופת דיווח מע״מ' }]
+            : [],
+        version: 'v',
+        context: { personal: '', business: '' },
+      }));
+    await expect(
+      f.service.consent(autoIdentity('owner'), true),
+    ).rejects.toThrow('תקופת דיווח');
+    expect(f.db.query).not.toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO agent_auto_preferences'),
+      expect.anything(),
+    );
   });
   it('creates only permanent classification and atomically records the outcome', async () => {
     const f = setup();
@@ -395,29 +440,576 @@ describe('standing-consent classifier', () => {
   });
   it('rechecks AI entitlement before committing a model result', async () => {
     const f = setup();
-    f.billing.hasModuleAccess.mockImplementation(async (_owner: string, module: string) => module !== 'AI');
+    f.billing.hasModuleAccess.mockImplementation(
+      async (_owner: string, module: string) => module !== 'AI',
+    );
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
   });
   it('classifies for an entitled regular owner', async () => {
-    const f=setup();const original=f.db.getRepository.getMockImplementation();
-    f.db.getRepository.mockImplementation((entity:any)=>entity!==FullTransactionCache && entity!==ClassifiedTransactions?{findOne:async()=>({hasOpenBanking:true,role:['REGULAR']})}:original(entity));
-    await f.service.process('owner',1,1);
+    const f = setup();
+    const original = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity: any) =>
+      entity !== FullTransactionCache && entity !== ClassifiedTransactions
+        ? { findOne: async () => ({ hasOpenBanking: true, role: ['REGULAR'] }) }
+        : original(entity),
+    );
+    await f.service.process('owner', 1, 1);
     expect(f.write).toHaveBeenCalled();
-    expect(f.billing.hasModuleAccess).toHaveBeenCalledWith('owner','AI',false,false);
+    expect(f.billing.hasModuleAccess).toHaveBeenCalledWith(
+      'owner',
+      'AI',
+      false,
+      false,
+    );
   });
-  it('requires an approved profile before onboarding consent can be recorded',async()=>{
-    const f=setup();
+  it('requires an approved profile before onboarding consent can be recorded', async () => {
+    const f = setup();
     // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.
-    f.db.query.mockImplementation(async()=>[]);
-    await expect(f.service.authorizeOnboarding(autoIdentity('owner'),'biz')).rejects.toBeInstanceOf(ConflictException);
+    f.db.query.mockImplementation(async () => []);
+    await expect(
+      f.service.authorizeOnboarding(autoIdentity('owner'), 'biz'),
+    ).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('blocks automation until all supplemental required answers exist for the business',async()=>{
-    const f=setup(),original=f.db.query.getMockImplementation();
-    f.db.query.mockImplementation(async(sql:string,...args:any[])=>sql.startsWith('SELECT f.id,f.scope_kind')?[]:original(sql,...args));
-    const profile=await f.service.profile('owner','biz');expect(profile.missing.map(f=>f.key)).toEqual(['paidPremises','businessTravelAbroad','subcontractors','imports','deductedExpenses']);
-    await expect(f.service.consent(autoIdentity('owner'),true)).rejects.toThrow('יש להשלים');expect(f.model.decide).not.toHaveBeenCalled();
+  it('blocks automation until all supplemental required answers exist for the business', async () => {
+    const f = setup(),
+      original = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql: string, ...args: any[]) =>
+      sql.startsWith('SELECT f.id,f.scope_kind') ? [] : original(sql, ...args),
+    );
+    const profile = await f.service.profile('owner', 'biz');
+    expect(profile.missing.map((f) => f.key)).toEqual([
+      'paidPremises',
+      'businessTravelAbroad',
+      'subcontractors',
+      'imports',
+      'deductedExpenses',
+    ]);
+    await expect(
+      f.service.consent(autoIdentity('owner'), true),
+    ).rejects.toThrow('יש להשלים');
+    expect(f.model.decide).not.toHaveBeenCalled();
   });
 
+  it('dispatches an explicitly requested owner immediately, only after enabled consent', async () => {
+    const f = setup();
+    const tick = jest.spyOn(f.service, 'tick').mockResolvedValue(undefined);
+    f.db.query.mockResolvedValue({ affectedRows: 1 });
+    await f.service.start(autoIdentity('owner'));
+    expect(tick).toHaveBeenCalledWith('owner');
+    tick.mockClear();
+    f.db.query.mockResolvedValue({ affectedRows: 0 });
+    await expect(f.service.start(autoIdentity('owner'))).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(tick).not.toHaveBeenCalled();
+  });
+  function dispatcher() {
+    const f = setup();
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    const release = jest.fn(async () => undefined),
+      lock = jest.fn(async () => [{ acquired: 1 }]);
+    f.db.createQueryRunner = () => ({
+      connect: async () => undefined,
+      query: lock,
+      release,
+    });
+    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+    (f.service as any).preview = {};
+    f.db.query.mockImplementation(async (sql: string) =>
+      sql.startsWith('SELECT * FROM agent_auto_preferences')
+        ? [{ owner_uid: 'owner', version: 1, enabled: true }]
+        : sql.includes('MAX(f.value_text)')
+        ? [{ scope_key: 'biz', value_text: 'approved' }]
+        : [],
+    );
+    const batch = jest.spyOn(f.service, 'processApprovedBatch');
+    return { ...f, batch, release, lock };
+  }
+  it('continues approved batches without a timer gap and retains the advisory lock', async () => {
+    const f = dispatcher();
+    f.batch
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValue(undefined);
+    await f.service.tick('owner');
+    expect(f.batch).toHaveBeenCalledTimes(3);
+    expect(f.db.query).toHaveBeenCalledWith(
+      expect.stringContaining('owner_uid=? LIMIT 1'),
+      ['owner'],
+    );
+    expect(f.lock).toHaveBeenLastCalledWith(
+      'SELECT RELEASE_LOCK(?)',
+      expect.any(Array),
+    );
+    expect(f.release).toHaveBeenCalledTimes(1);
+  });
+  it('bounds a continuous drain and releases after failure', async () => {
+    const f = dispatcher();
+    f.batch.mockResolvedValue(true);
+    await f.service.tick('owner');
+    expect(f.batch).toHaveBeenCalledTimes(20);
+    f.batch.mockReset().mockRejectedValue(new Error('stop'));
+    await f.service.tick('owner');
+    expect(f.release).toHaveBeenCalledTimes(2);
+    expect((f.service as any).busy).toBe(false);
+  });
+  it('does not classify without the cross-process advisory lock', async () => {
+    const f = dispatcher();
+    f.lock.mockResolvedValue([{ acquired: 0 }]);
+    await f.service.tick('owner');
+    expect(f.batch).not.toHaveBeenCalled();
+    expect(f.release).toHaveBeenCalled();
+  });
+
+  function progressive() {
+    const f = setup();
+    process.env.DEV_ONBOARDING_TIMING = 'false';
+    jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+    jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+    const profile: any = {
+      missing: [],
+      version: 'v',
+      context: { personal: '', business: '' },
+    };
+    jest
+      .spyOn(f.service, 'profile')
+      .mockImplementation(async () => ({ ...profile }));
+    const category: any = {
+      id: 5,
+      isPrivate: false,
+      approvalStatus: 'APPROVED',
+      category: { name: 'office' },
+      name: 'software',
+      account: { vatPercent: 42 },
+    };
+    let bankConnected = true;
+    const modules = new Set([ModuleName.AI, ModuleName.OPEN_BANKING]);
+    f.billing.hasModulesAccess.mockImplementation(async (_owner, needed) =>
+      needed.every((module) => modules.has(module)),
+    );
+    let catalog: any[] = [category],
+      rules: any[] = [],
+      enabled = true,
+      purpose = 'business';
+    const catalogFor = jest
+      .spyOn(f.service as any, 'catalogFor')
+      .mockImplementation(async () => catalog);
+    f.catalog.withManager = jest.fn(() => f.catalog);
+    f.catalog.getMergedExpenseCatalog.mockImplementation(async () => catalog);
+    const caches = [1, 2, 3, 4].map((id) => ({
+      ...f.cache,
+      id,
+      externalTransactionId: 'tx-' + id,
+    }));
+    const rows = caches.map((c) => ({
+      id: c.id,
+      externalId: c.externalTransactionId,
+      amount: c.amount,
+      date: '2026-11-01',
+      currentCategory: null,
+      accountId: 2,
+      accountPurpose: 'business',
+      merchant: c.merchantName,
+      snapshotId: 'snapshot-' + c.id,
+    }));
+    const states = new Map(rows.map((r) => [r.externalId, 'pending'])),
+      committed: string[] = [],
+      effects: any[] = [];
+    const baseRepo = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity) =>
+      entity === FullTransactionCache
+        ? { find: async () => caches.map((c) => ({ ...c })) }
+        : entity === ClassifiedTransactions
+        ? { find: async () => rules }
+        : baseRepo(entity),
+    );
+    f.db.query.mockImplementation(async (sql: string, args: any[]) => {
+      if (
+        sql.startsWith('SELECT pref.enabled') ||
+        sql.startsWith('SELECT enabled,version') ||
+        sql.startsWith('SELECT * FROM agent_auto_preferences')
+      )
+        return [{ enabled, version: 1 }];
+      if (sql.startsWith('SELECT c.id,t.id'))
+        return rows.map((r) => ({ id: r.id }));
+      if (sql.startsWith('SELECT s.id')) return [{ id: 3, usageType: purpose }];
+      if (sql.startsWith('SELECT state'))
+        return [{ state: states.get(args[1]) }];
+      return [];
+    });
+    f.classification.prepare.mockImplementation(async (_user, request) => ({
+      proposal: JSON.stringify({
+        payload: JSON.stringify({
+          dto: {
+            externalTransactionId: request.externalTransactionId,
+            subCategoryId: 5,
+            category: 'office',
+            subCategory: 'software',
+            businessNumber: 'biz',
+          },
+        }),
+      }),
+    }));
+    let activeWrites = 0,
+      peakWrites = 0;
+    let beforeWrite = async (_tx: string) => {};
+    f.processing.classifyPendingForAgent.mockImplementation(
+      async (_owner, tx, preflight) => {
+        peakWrites = Math.max(peakWrites, ++activeWrites);
+        try {
+          await beforeWrite(tx);
+          const cache = caches.find((c) => c.externalTransactionId === tx),
+            staged: any[] = [];
+          const manager = {
+            getRepository: f.db.getRepository,
+            query: async (sql, args) => {
+              if (sql.startsWith('UPDATE agent_auto_items')) {
+                staged.push({ sql, args });
+                return { affectedRows: 1 };
+              }
+              return f.db.query(sql, args);
+            },
+          };
+          const out = await preflight(
+            { ...cache },
+            committed.includes(tx) ? {} : null,
+            manager,
+            { firebaseId: 'owner', hasOpenBanking: bankConnected },
+          );
+          for (const effect of staged) {
+            effects.push(effect);
+            states.set(
+              tx,
+              effect.sql.includes("state='classified'")
+                ? 'classified'
+                : effect.args[0],
+            );
+          }
+          if (out.dto) {
+            committed.push(tx);
+            cache.category = out.dto.category;
+          }
+          return out.result;
+        } finally {
+          activeWrites--;
+        }
+      },
+    );
+    const entry = (id: number) => ({
+      transactionId: id,
+      status: 200,
+      result: {
+        decision: {
+          purpose: 'business',
+          reason: 'software',
+          classification: { status: 'selected', subCategoryId: 5 },
+        },
+      },
+    });
+    return {
+      ...f,
+      rows,
+      caches,
+      committed,
+      states,
+      effects,
+      entry,
+      profile,
+      catalogFor,
+      writesPeak: () => peakWrites,
+      hold: (fn) => {
+        beforeWrite = fn;
+      },
+      change: (kind: string) => {
+        if (kind === 'consent') enabled = false;
+        if (kind === 'source') purpose = 'home';
+        if (kind === 'profile') profile.version = 'changed';
+        if (kind === 'catalog') catalog = [];
+        if (kind === 'rules') rules = [{ id: 99 }];
+        if (kind === 'cache') caches[0].amount = -99;
+        if (kind === 'lock') caches[0].isLocked = true;
+        if (kind === 'item') states.set('tx-1', 'classified');
+        if (kind === 'AI') modules.delete(ModuleName.AI);
+        if (kind === 'banking module') modules.delete(ModuleName.OPEN_BANKING);
+        if (kind === 'banking connection') bankConnected = false;
+      },
+    };
+  }
+  it('validates a selected category from the catalog already read for write freshness', async () => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const entry = f.entry(1);
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.catalogFor).toHaveBeenCalledTimes(2);
+    expect(f.catalog.withManager).not.toHaveBeenCalled();
+    expect(f.classification.prepare).not.toHaveBeenCalled();
+    expect(f.billing.hasModulesAccess).toHaveBeenCalledTimes(1);
+    expect(f.billing.hasModulesAccess).toHaveBeenCalledWith('owner', [
+      ModuleName.AI,
+      ModuleName.OPEN_BANKING,
+    ]);
+    expect(f.effects[0].args).toContain('software');
+  });
+  it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
+    const f = progressive();
+    let release!: () => void;
+    const hold = new Promise<void>((r) => (release = r));
+    f.hold(async (tx) => {
+      if (tx === 'tx-1') await hold;
+    });
+    const bulk = jest.fn(async (_user, _body, admission) => {
+      const first = admission.onGroup([f.entry(1)], async () => {});
+      const duplicate = admission.onGroup([f.entry(1)], async () => {});
+      const second = admission.onGroup(
+        [{ transactionId: 2, status: 503 }, f.entry(3)],
+        async () => {},
+      );
+      await new Promise(setImmediate);
+      expect(f.committed).toEqual([]);
+      expect(f.writesPeak()).toBe(1);
+      release();
+      await first;
+      expect(f.committed[0]).toBe('tx-1');
+      await second;
+      await duplicate;
+      return {
+        results: [
+          f.entry(1),
+          f.entry(2),
+          f.entry(3),
+          { transactionId: 4, status: 202, deferred: true },
+        ],
+      };
+    });
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: bulk,
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1', 'tx-3']);
+    expect(f.writesPeak()).toBe(1);
+    expect(f.states.get('tx-2')).toBe('failed');
+    expect(f.states.get('tx-4')).toBe('pending');
+    expect(f.effects).toHaveLength(3);
+    expect(
+      f.db.query.mock.calls.filter(([sql]) => sql.includes('FOR UPDATE'))
+        .length,
+    ).toBeGreaterThan(3);
+  });
+  it('saves a ready classification ahead of queued outcomes while inference is still active', async () => {
+    const f = progressive();
+    let releaseFirst!: () => void;
+    let releaseSecond!: () => void;
+    const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve));
+    const secondGate = new Promise<void>(
+      (resolve) => (releaseSecond = resolve),
+    );
+    const started: string[] = [];
+    f.hold(async (tx) => {
+      started.push(tx);
+      if (tx === 'tx-1') await firstGate;
+      if (tx === 'tx-2') await secondGate;
+    });
+    const failed = (transactionId: number) => ({ transactionId, status: 503 });
+    const validateFailures = jest.fn(async () => {});
+    const validateSelected = jest.fn(async () => {});
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const failures = admission.onGroup(
+          [failed(1), failed(2)],
+          validateFailures,
+        );
+        try {
+          await new Promise(setImmediate);
+          expect(started).toEqual(['tx-1']);
+          const ready = admission.onGroup(
+            [failed(4), f.entry(3)],
+            validateSelected,
+          );
+          releaseFirst();
+          await new Promise(setImmediate);
+          // tx-2 is still blocked and bulkForAutomation has not returned.
+          expect(started).toEqual(['tx-1', 'tx-3', 'tx-2']);
+          expect(f.committed).toEqual(['tx-3']);
+          expect(f.states.get('tx-2')).toBe('pending');
+          expect(f.states.get('tx-4')).toBe('pending');
+          releaseSecond();
+          await Promise.all([failures, ready]);
+          return { results: [failed(1), failed(2), f.entry(3), failed(4)] };
+        } finally {
+          releaseFirst();
+          releaseSecond();
+        }
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(validateFailures).toHaveBeenCalledTimes(1);
+    expect(validateSelected).toHaveBeenCalledTimes(1);
+    expect(f.writesPeak()).toBe(1);
+    expect(f.committed).toEqual(['tx-3']);
+    expect([...f.states.values()]).toEqual([
+      'failed',
+      'failed',
+      'classified',
+      'failed',
+    ]);
+  });
+  it.each([
+    'consent',
+    'source',
+    'profile',
+    'catalog',
+    'rules',
+    'cache',
+    'lock',
+    'item',
+    'AI',
+    'banking module',
+    'banking connection',
+  ])('does not persist after external %s change', async (kind) => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_u, _b, admission) => {
+        f.change(kind);
+        await admission.onGroup([f.entry(1)], async () => {});
+        return { results: [f.entry(1)] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.effects).toEqual([]);
+  });
+  it.each([
+    { count: 3, longAnswer: false },
+    { count: 72, longAnswer: false },
+    { count: 301, longAnswer: false },
+    { count: 3, longAnswer: true },
+  ])(
+    'bounds rolling preparation, batches tracking metadata and guards deferred rows: %j',
+    async ({ count, longAnswer }) => {
+      const f = setup();
+      process.env.DEV_ONBOARDING_TIMING = 'false';
+      jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+      jest.spyOn(f.service as any, 'connected').mockResolvedValue(true);
+      jest.spyOn(f.service, 'profile').mockResolvedValue({
+        missing: [],
+        version: 'v',
+        context: { personal: '', business: '' },
+      } as any);
+      jest.spyOn(f.service as any, 'catalogFor').mockResolvedValue([]);
+      const rows = Array.from({ length: count }, (_, i) => i + 1).map((id) => ({
+        id,
+        externalId: 'tx-' + id,
+        amount: -50,
+        date: new Date().toISOString().slice(0, 10),
+        currentCategory: null,
+        accountId: id === 3 ? 8 : 2,
+        accountPurpose: 'business',
+        merchant: 'same',
+        snapshotId: 'snapshot-' + id,
+      }));
+      const selected = rows.slice(0, 300);
+      const caches = rows.map((row) => ({
+        ...f.cache,
+        id: row.id,
+        externalTransactionId: row.externalId,
+        merchantName: row.merchant,
+        billId: row.accountId,
+      }));
+      const find = jest.fn().mockResolvedValue(caches),
+        rules = jest.fn().mockResolvedValue([]);
+      f.db.getRepository.mockImplementation((entity) =>
+        entity === FullTransactionCache
+          ? { find }
+          : entity === ClassifiedTransactions
+          ? { find: rules }
+          : {},
+      );
+      f.db.query.mockImplementation(async (sql: string) =>
+        sql.startsWith('SELECT pref.enabled') ||
+        sql.startsWith('SELECT enabled,version')
+          ? [{ enabled: true, version: 1, id: 'approved' }]
+          : sql.startsWith('SELECT c.id,t.id')
+          ? rows.map((row) => ({
+              id: row.id,
+              answer: longAnswer && row.id === 2 ? 'x'.repeat(1501) : null,
+            }))
+          : [],
+      );
+      const bulk = jest.fn().mockResolvedValue({
+        results: [{ transactionId: rows[0].id, status: 202, deferred: true }],
+      });
+      (f.service as any).preview = {
+        readForAutomation: jest.fn().mockResolvedValue({ rows }),
+        bulkForAutomation: bulk,
+      };
+      await f.service.processApprovedBatch('owner', 'biz', 1);
+      expect(find).toHaveBeenCalledTimes(1);
+      expect(find.mock.calls[0][0].where.userId).toBe('owner');
+      expect(find.mock.calls[0][0].where.id.value).toEqual(
+        selected.map((r) => r.id),
+      );
+      // No matching rule IDs: one scoped membership read, no entity hydration.
+      const ruleReads = f.db.query.mock.calls.filter(([sql]) =>
+        sql.includes('AS requestIndex'),
+      );
+      expect(ruleReads).toHaveLength(1);
+      expect(ruleReads[0][1]).toEqual(['owner', 2, 'same', 'owner', 8, 'same']);
+      expect(ruleReads[0][0].match(/LIMIT 1001/g)).toHaveLength(2);
+      expect(rules).not.toHaveBeenCalled();
+      expect(bulk.mock.calls[0][1].requests).toEqual(
+        selected
+          .filter((row) => !longAnswer || row.id !== 2)
+          .map((row) => ({
+            transactionId: row.id,
+            snapshotId: row.snapshotId,
+          })),
+      );
+      const inserts = f.db.query.mock.calls.filter(([sql]) =>
+        sql.startsWith('INSERT IGNORE INTO agent_auto_items'),
+      );
+      expect(inserts).toHaveLength(1);
+      expect(inserts[0][0].match(/\(\?,\?,\?,\?,\?\)/g)).toHaveLength(
+        selected.length,
+      );
+      expect(inserts[0][1].filter((_, i) => i % 5 === 1)).toEqual(
+        selected.map(() => 'owner'),
+      );
+      expect(inserts[0][1].filter((_, i) => i % 5 === 2)).toEqual(
+        selected.map((r) => r.externalId),
+      );
+      const updates = f.db.query.mock.calls.filter(([sql]) =>
+        sql.startsWith('UPDATE agent_auto_items'),
+      );
+      expect(updates).toHaveLength(longAnswer ? 1 : 0);
+      if (longAnswer) {
+        expect(updates[0][0]).toContain(
+          "state IN ('pending','retry') AND external_id IN (?)",
+        );
+        expect(updates[0][1]).toEqual(['owner', 'tx-2']);
+      }
+      const admission = bulk.mock.calls[0][2];
+      expect(admission.canStart()).toBe(true);
+      await expect(admission.beforeSend()).resolves.toBeUndefined();
+      const currentQuery = f.db.query.getMockImplementation();
+      f.db.query.mockImplementation(async (sql: string, args: any[]) =>
+        sql.startsWith('SELECT enabled,version')
+          ? [{ enabled: false, version: 2 }]
+          : currentQuery(sql, args),
+      );
+      await expect(admission.beforeSend()).rejects.toThrow('CONSENT_CHANGED');
+      expect(f.write).not.toHaveBeenCalled();
+    },
+  );
 });

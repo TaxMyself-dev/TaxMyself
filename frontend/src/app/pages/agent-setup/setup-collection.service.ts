@@ -35,6 +35,7 @@ export class SetupCollectionService {
   private synthetic = false;
   private timer?: ReturnType<typeof setInterval>;
   private queuedMail = false;
+  private classifyAfterBank = false;
   private checking = false;
   private ticks = 0;
   constructor() {
@@ -46,12 +47,14 @@ export class SetupCollectionService {
   resetForOwner(owner: string) {
     if (owner !== this.owner || owner !== this.agent.context()) return;
     if (this.timer) clearInterval(this.timer);
+    this.classifyAfterBank=false;
     this.jobs.set([]); this.starting.set(false); this.queuedMail=false; this.save();
   }
   private bind(owner: string | null) {
     if (owner === this.owner) return;
     if (this.timer) clearInterval(this.timer);
     this.owner = owner;
+    this.classifyAfterBank = false;
     this.queuedMail = false;
     this.jobs.set([]);
     this.starting.set(false);
@@ -119,6 +122,39 @@ export class SetupCollectionService {
       failed: "האיסוף לא הושלם — אפשר לנסות שוב",
       pending: "עדיין אין אישור להשלמת האיסוף",
     }[state];
+  }
+  /** Reuse only today's successful full pull covering every currently active source.
+   * Uncertain/partial/old results keep the ordinary pull path. Experiments use their
+   * existing range/run gate and do not call this method.
+   */
+  async startBankForClassification(owner: string, synthetic: boolean, sourceIds: number[], allowReuse = true) {
+    if (owner !== this.agent.context()) return;
+    this.bind(owner);
+    if (allowReuse && !synthetic && sourceIds.length && !this.active()) {
+      try {
+        const response = await firstValueFrom(this.sync.getSyncResponse());
+        if (!this.valid(owner)) return;
+        const stage = response?.fullSync;
+        const day = (date: Date) => new Intl.DateTimeFormat('en-CA', {timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'}).format(date);
+        const finished = stage?.finishedAt ? new Date(stage.finishedAt) : null;
+        const today = day(new Date());
+        const [year,month] = today.split('-').map(Number);
+        const from = new Date(Date.UTC(year,month-3,1)).toISOString().slice(0,10);
+        if (stage?.processStatus === 'completed' && stage.resultStatus === 'success' && !stage.skipReason && stage.runId &&
+            stage.coverage && stage.coverage.from <= from && stage.coverage.to >= today &&
+            finished && Number.isFinite(finished.getTime()) && finished.getTime() <= Date.now() && day(finished) === day(new Date()) &&
+            sourceIds.every(id => response!.sourceResults.some(s => s.sourceRecordId === id && !!s.consentId && s.resultRunId === stage.runId && s.status === 'success'))) {
+          this.synthetic = false;
+          this.jobs.set([{key:'bank',kind:'bank',label:'תנועות בנק וכרטיסי אשראי',state:'success',startedAt:stage.finishedAt!}]);
+          this.save();
+          return;
+        }
+      } catch { /* A failed read cannot certify coverage. */ }
+    }
+    if (this.valid(owner)) {
+      this.classifyAfterBank = !synthetic;
+      await this.start(owner, synthetic, true);
+    }
   }
   async start(
     owner: string,
@@ -365,6 +401,13 @@ export class SetupCollectionService {
                   ? "failed"
                   : "success",
             });
+        }
+      }
+      if (this.classifyAfterBank && this.valid(owner)) {
+        const current = this.jobs().find(job => job.kind === 'bank');
+        if (current && ['success','partial','failed'].includes(current.state)) {
+          this.classifyAfterBank = false;
+          if (current.state !== 'failed') await this.agent.start();
         }
       }
       if (
