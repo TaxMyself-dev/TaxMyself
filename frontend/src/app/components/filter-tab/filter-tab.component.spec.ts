@@ -36,7 +36,9 @@ describe('Bookkeeping mobile filter actions', () => {
     try {
       jasmine.clock().mockDate(new Date(2027, 0, 15));
       const { component, form, applied } = create();
+      expect(component.activePreset()).toBeNull();
       component.applyPreset(component.presets[1]);
+      expect(component.activePreset()).toBe('previous');
       expect(form.value).toEqual({ businessNumber: 'first', periodMode: ReportingPeriodType.MONTHLY, year: 2026, month: '12' });
       expect(applied).toHaveBeenCalledOnceWith(form.value);
       component.applyPreset(component.presets[2]);

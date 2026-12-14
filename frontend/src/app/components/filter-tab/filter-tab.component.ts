@@ -40,7 +40,7 @@ export class FilterTabComponent {
   mobileSheet = input(false);
   readonly useSheet = computed(() => this.mobileSheet() && this.isMobile());
   readonly draft = signal<FormGroup | null>(null);
-  readonly activePreset = signal<string | null>('current');
+  readonly activePreset = signal<string | null>(null);
   readonly periodField = computed(() => this.config().find(field => field.type === 'period'));
   readonly presets = [
     { key: 'current', label: 'החודש', mode: ReportingPeriodType.MONTHLY, offset: 0 },
