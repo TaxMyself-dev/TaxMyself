@@ -2,7 +2,7 @@ import { AiChatService } from '../ai-chat/ai-chat.service';
 import { WhatsappSupportComponent, whatsappSupportUrl } from '../whatsapp-support/whatsapp-support.component';
 import { AgentBellComponent } from '../my-agent/agent-bell.component';
 import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, signal, ViewChild } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { DrawerModule } from 'primeng/drawer';
 import { AccountImageComponent } from '../account-image/account-image.component';
 import { IUserData } from 'src/app/shared/interface';
@@ -27,7 +27,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, RouterLink, RouterLinkActive, AccountImageComponent],
+    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {

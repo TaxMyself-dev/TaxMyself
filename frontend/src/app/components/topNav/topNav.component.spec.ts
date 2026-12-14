@@ -20,13 +20,17 @@ describe('settings navigation entry', () => {
   const isMobile = signal(false);
   const isOpen = signal(false);
   let refresh: jasmine.Spy;
+  const aiOwner = signal<string | null>(null);
+  const openAi = jasmine.createSpy('open AI');
   beforeEach(() => {
     isMobile.set(false);
+    aiOwner.set(null);
+    openAi.calls.reset();
     isOpen.set(false);
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
     TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
       {provide:SettingsMenuService,useValue:{isMobile,isOpen}},
-      {provide:AiChatService,useValue:{owner:signal(null)}},
+      {provide:AiChatService,useValue:{owner:aiOwner,isOpen:()=>false,open:openAi}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:false})}},
       {provide:AccessHandlerService,useValue:{}},
       {provide:RuntimeContextService,useValue:{isInstalledPwa:installed}},
@@ -91,6 +95,22 @@ describe('settings navigation entry', () => {
     expect(fixture.componentInstance.mobileNavigationOpen()).toBeFalse();
     fixture.destroy();
     tick();
+  }));
+
+  it('opens the AI assistant from the mobile header instead of the navigation drawer', fakeAsync(() => {
+    isMobile.set(true);
+    aiOwner.set('owner');
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.detectChanges();
+    const header = fixture.nativeElement.querySelector('.mobile-top-nav') as HTMLElement;
+    const trigger = header.querySelector('.ai-chat-trigger button') as HTMLButtonElement;
+    trigger.click();
+    expect(openAi).toHaveBeenCalledTimes(1);
+    fixture.componentInstance.mobileNavigationOpen.set(true);
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    const drawer = document.body.querySelector('.mobile-navigation-drawer')!;
+    expect(drawer.textContent).not.toContain('עוזר ה-AI');
+    fixture.destroy(); tick();
   }));
 
   it('retains the document button in the desktop header for an eligible user', () => {

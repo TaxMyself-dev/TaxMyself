@@ -1,3 +1,11 @@
+<ng-template #assistantTrigger>
+  @if (aiChat.owner()) {
+    <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
+      iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
+      [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+  }
+</ng-template>
+
 @if (isMobile()) {
   <header class="mobile-top-nav" dir="ltr">
     <div class="mobile-top-nav-actions">
@@ -10,6 +18,7 @@
         [buttonColor]="ButtonColor.TRANSPARET" [buttonSize]="ButtonSize.ICON"
         (onButtonClicked)="openSettings()" />
     </div>
+    <ng-container *ngTemplateOutlet="assistantTrigger" />
     <img class="mobile-top-nav-logo" src="assets/logo.svg" alt="Keep in Tax">
   </header>
 
@@ -58,10 +67,6 @@
         <li>
           <a [href]="supportUrl" target="_blank" rel="noopener noreferrer">צור קשר</a>
         </li>
-        @if (aiChat.owner()) {
-          <li><app-p-button buttonText="עוזר ה-AI" variant="text"
-            (onButtonClicked)="mobileNavigationOpen.set(false); aiChat.open()" /></li>
-        }
         @if (isInstalledPwa()) {
           <li><app-p-button buttonText="רענון" icon="pi pi-refresh" variant="text"
             [disabled]="isRefreshing()" (onButtonClicked)="refreshApp()" /></li>
@@ -74,11 +79,7 @@
     <ng-template pTemplate="start">
       <div class="top-nav-brand">
         <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">
-        @if (aiChat.owner()) {
-          <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
-            iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
-            [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
-        }
+        <ng-container *ngTemplateOutlet="assistantTrigger" />
       </div>
     </ng-template>
     <ng-template pTemplate="end" >
