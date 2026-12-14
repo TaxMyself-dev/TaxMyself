@@ -216,3 +216,112 @@ Verification:
 - Both runs confirmed restoration of all 234 rows against their original
   backups. Protected data, financial inputs and out-of-scope rows passed
   postchecks. No main integration, push or deployment.
+
+## Follow-up: write queue and grounded compact response
+
+The existing compact contract was replayed on the same 234-row cohort with
+`LIVE_CLASSIFICATION_WRITE_TIMING=1`. The queue timestamp is recorded on
+handoff to the writer. Time before the transaction includes queue wait and
+any complete-group check. A row status is taken from the private post-run
+audit. Timing spans are nested; do not add `guard.preflight` and its catalog
+or profile subspans.
+
+The browser finished at 153.782 s. The last automatic classification saved at
+111.937 s. The remaining 105 status writes were 73 waiting, 28 failed, and
+four blocked. Their write spans totaled 40.493 s, including 28.626 s in
+preflight, 10.026 s of that in catalog freshness checks and 5.845 s in profile
+checks. Median write duration was 368 ms for a status and 677 ms for a saved
+classification. Median handoff-to-write was 67.5 s for waiting and 10.1 s
+for classified. All 234 rows were restored.
+
+The new opt-in compact response gives the profile and purchase evidence
+distinct slots, and makes the category status explicit. A clarification
+can carry one question and no purchase conclusion. The server still validates
+original-source quotes, the row set, category IDs and category/purpose fit.
+The default transport and automatic classification remain on the full contract.
+
+Read-only DEV checks used the 31 transactions that previously changed from
+waiting to failed, plus six matched classified controls. The first pass
+returned 29 questions and matched five controls, with no validation rejections.
+Two generic provident-fund deposits were assigned a subtype without grounds.
+After clarifying the instruction about subtype evidence, the second pass
+returned 30 questions, matched all six controls, and had zero rejections.
+One loan-interest debit was still proposed as business based on the account
+prior although the loan purpose was unknown. That residual discrepancy is
+not a validation failure and is visible in the private audit.
+
+An attempted full grounded run ended after DEV connection timeouts affected
+five model groups, including failures in a post-response freshness read.
+Its timing and quality are excluded. All 234 original records were restored
+before retrying. The paired runner now keeps up to eight idle DEV connections
+warm for up to a minute; the application connection settings were untouched.
+Both variants were rerun from the same verified snapshot with this pool.
+
+| Observation | Full baseline | Grounded compact, serial guards |
+| --- | ---: | ---: |
+| First recognized expense visible | 31.445 s | 19.383 s |
+| Final screen | 176.789 s | 158.310 s |
+| Last model batch | 165.134 s | 80.852 s |
+| Classified | 120 | 138 |
+| Waiting | 83 | 88 |
+| Blocked | 17 | 7 |
+| Failed | 14 | 1 |
+
+Both runs admitted 18 calls and finished with zero pending rows. The one
+grounded validation rejection was an ungrounded quote. In the two quality
+audits, 114 rows were saved by both versions; 100 had the same subcategory ID.
+Reviewed 27 pairs manually across changed categories, saves unique to either
+version, changed unresolved outcomes, and consistent controls. The short
+response asked for details instead of assuming internet service from an
+opaque payment label, and handled an explicit card fee. An unresolved
+mortgage payment was still saved as generic shopping in one case. Some
+business-purpose decisions for loan interest or transport stayed ambiguous
+without a receipt or user confirmation. Fewer validation errors do not
+establish higher accounting classification accuracy.
+
+### Isolated outcome-write overlap
+
+The last run used the same grounded response and started the existing catalog
+freshness read alongside the remaining transaction-local rules and item-state
+checks for waiting, blocked and failed outcomes. It kept one writer and waited
+for both checks before issuing any update. Classified rows used the original
+write sequence. No freshness check, authorization requirement or lock was
+removed. The overlap is enabled only by the diagnostic runner.
+
+| Observation | Grounded serial | Grounded overlap |
+| --- | ---: | ---: |
+| First expense visible | 19.383 s | 18.339 s |
+| Final screen | 158.310 s | 144.371 s |
+| Last model batch | 80.852 s | 78.860 s |
+| Median status write | 365.806 ms | 307.448 ms |
+| Median status preflight | 253.761 ms | 205.283 ms |
+| Classified / waiting / blocked / failed | 138 / 88 / 7 / 1 | 135 / 91 / 7 / 1 |
+
+The direct median status-write difference was 58 ms. End-to-end time was
+13.939 s shorter in this pair of live runs. The model outputs and the number
+of saved classifications varied between runs, so the full duration difference
+cannot be attributed to the guard overlap alone. All three warm-pool runs made
+18 model calls, passed the live Chrome check, had no provider-call transport
+failure, and restored all 234 rows. No deployment, main integration or push.
+
+### Verification record
+
+- DEV command from `backend`: `node scripts/measure-progressive-classification.cjs --approved-paired-234 <owner-email> 234`.
+  Instrumented old compact run: session 86180, report
+  `42bcd522-a4d5-442a-b982-90b751a3c3c8`. Targeted read-only runs:
+  sessions 43351 and 86075. Interrupted grounded attempt: session 95524,
+  exit 1 due to DEV connection timeouts, restoration confirmed.
+- Warm-pool sequence: session 43724, exit 0. Reports
+  `a90e2e59-c849-4407-bd22-6be67d2b51d9` (baseline),
+  `4d075ae7-376a-497a-baf6-d6b0a9e334fd` (grounded), and
+  `f9c04cb4-9fb8-438f-a97c-6d1d8159013e` (grounded overlap).
+- `npm test -- --runInBand src/classification-preview/bulk-preview.domain.spec.ts src/classification-preview/preview.model.spec.ts`,
+  22 passed, session 20400. Later change to the loan/deposit guidance was
+  exercised in the read-only repeat and live runs with the same parser.
+- `node --test scripts/lib/initial-classification-guard.test.cjs`,
+  3 passed in session 20400.
+- `npm test -- --runInBand src/auto-classification/auto-classification.service.spec.ts --testNamePattern="overlapping outcome checks|ready classification ahead|does not persist after external"`,
+  14 passed and 36 outside the selector, session 44547.
+- Durable record `%TEMP%/keepintax-compact-clarification/verification.txt`.
+  Row-level audits remain in ignored `.test-tmp`. No broad release build
+  was required for the opt-in backend and diagnostic changes.

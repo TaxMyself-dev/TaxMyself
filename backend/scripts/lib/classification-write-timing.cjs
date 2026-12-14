@@ -49,6 +49,9 @@ function createWriteTiming() {
   return {
     events,
     start: (at) => { origin = at; },
+    mark: (row, tag) => events.push({
+      id: ++nextId, parent: null, row, tag, atMs: performance.now() - origin, ms: 0, ok: true,
+    }),
     row: (row, tag, work) => row == null ? work() : record('row.' + tag, { row, parent: null }, work),
     phase,
     query: (sql, work) => scopes.getStore() ? phase(sqlKind(sql), work) : work(),

@@ -170,6 +170,37 @@ export function compactBulkSchema(input: PurposeInput, ids: number[]) {
   });
 }
 
+export function groundedBulkSchema(input: PurposeInput, ids: number[]) {
+  if (!input.catalog) throw Error('COMPACT_CATALOG_REQUIRED');
+  const citation = (sources: string[]) => ({
+    type: 'object', additionalProperties: false, required: ['sourceId', 'quote'],
+    properties: { sourceId: { type: 'string', enum: sources }, quote: { type: 'string' } },
+  });
+  const profileIds = profileOf(input).map(s => s.id);
+  const profile = citation(profileIds);
+  const purchase = citation(['transaction', 'answer']);
+  const nil = { type: 'null' };
+  const status = { type: 'string', enum: ['selected', 'clarify', 'unavailable'] };
+  const variants = ['business', 'private', 'mixed', 'clarify']
+    .filter(purpose => purpose !== 'business' || profileIds.length)
+    .map(purpose => ({
+      type: 'object', additionalProperties: false,
+      required: ['purpose', 'status', 'subCategoryId', 'reason', 'profileEvidence', 'purchaseEvidence', 'question'],
+      properties: {
+        purpose: { type: 'string', enum: [purpose] },
+        status: purpose === 'clarify' ? { type: 'string', enum: ['clarify'] } : status,
+        subCategoryId: ['business', 'private'].includes(purpose)
+          ? categorySchema(input.catalog!.filter(option => option.isPrivate === (purpose === 'private'))).properties.subCategoryId
+          : nil,
+        reason: PURPOSE_SCHEMA.properties.reason,
+        profileEvidence: purpose === 'business' ? profile : nil,
+        purchaseEvidence: purpose === 'clarify' ? nil : purchase,
+        question: purpose === 'clarify' ? { type: 'string' } : PURPOSE_SCHEMA.properties.question,
+      },
+    }));
+  return bulkResultSchema(ids, { anyOf: variants });
+}
+
 function validateCompactDecision(raw: unknown, input: PurposeInput) {
   const value = raw as Pick<PreviewDecision, 'purpose' | 'reason' | 'evidence' | 'question'> & {
     subCategoryId: number | null;
@@ -196,10 +227,35 @@ function validateCompactDecision(raw: unknown, input: PurposeInput) {
   }, input, false);
 }
 
+function validateGroundedDecision(raw: unknown, input: PurposeInput) {
+  const value = raw as Pick<PreviewDecision, 'purpose' | 'reason' | 'question'> & {
+    status: 'selected' | 'clarify' | 'unavailable';
+    subCategoryId: number | null;
+    profileEvidence: PreviewDecision['evidence'][number] | null;
+    purchaseEvidence: PreviewDecision['evidence'][number] | null;
+  };
+  if (!value || Object.keys(value).sort().join(',') !==
+      'profileEvidence,purchaseEvidence,purpose,question,reason,status,subCategoryId')
+    throw Error('INVALID_GROUNDED_DECISION');
+  const { purpose, status, subCategoryId, reason, profileEvidence, purchaseEvidence, question } = value;
+  if (
+    (purpose === 'business'
+      ? typeof profileEvidence?.sourceId !== 'string' || !profileEvidence.sourceId.startsWith('profile:')
+      : profileEvidence !== null) ||
+    (purpose === 'clarify' ? purchaseEvidence !== null : !['transaction', 'answer'].includes(purchaseEvidence?.sourceId ?? '')) ||
+    status !== (subCategoryId !== null ? 'selected' : question !== null ? 'clarify' : 'unavailable') ||
+    (purpose === 'clarify' && status !== 'clarify')
+  ) throw Error('INVALID_GROUNDED_DECISION');
+  return validateCompactDecision({
+    purpose, subCategoryId, reason, question,
+    evidence: [profileEvidence, purchaseEvidence].filter(evidence => evidence !== null),
+  }, input);
+}
+
 export function validateMany(
   raw: unknown,
   entries: BulkEntry[],
-  compact = false,
+  compact: boolean | 'grounded' = false,
 ): { id: number; decision?: PreviewDecision; error?: string }[] {
   const value = raw as { results: { id: number; decision: unknown }[] };
   if (
@@ -219,9 +275,11 @@ export function validateMany(
     try {
       return {
         id: row.id,
-        decision: compact
-          ? validateCompactDecision(row.decision, entry.input)
-          : validatePurpose(row.decision, entry.input),
+        decision: compact === 'grounded'
+          ? validateGroundedDecision(row.decision, entry.input)
+          : compact
+            ? validateCompactDecision(row.decision, entry.input)
+            : validatePurpose(row.decision, entry.input),
       };
     } catch (error) {
       return {
@@ -231,7 +289,7 @@ export function validateMany(
     }
   });
 }
-export function bulkInstructions(input: PurposeInput, compact = false) {
+export function bulkInstructions(input: PurposeInput, compact: boolean | 'grounded' = false) {
   const purpose = compact
     ? PREVIEW_INSTRUCTIONS.replace(
         'a question and missingInformation describing the materially competing interpretations',
@@ -258,6 +316,9 @@ export function bulkInstructions(input: PurposeInput, compact = false) {
       ? '\n' + MAP_PURPOSE_INSTRUCTIONS + (compact ? '' : '\n' + CONNECTION_INSTRUCTIONS)
       : '') +
     (input.catalog ? '\n' + category : '') +
+    (compact === 'grounded'
+      ? '\nUse explicit status selected, clarify, or unavailable. For business, cite one exact short quote from this business profile in profileEvidence and one short exact quote from this transaction or answer in purchaseEvidence. For private or mixed, cite the transaction or answer in purchaseEvidence and set profileEvidence to null. An account purpose alone is not a purchase quote. When you cannot ground the purpose, use purpose:clarify, status:clarify, null evidence and subCategoryId, and ask one question about the missing fact. When the purpose is grounded but category is unclear, retain the grounded purpose and its evidence, use status:clarify, subCategoryId:null and ask the one category question. Transfers, card settlements, deposits, and loan repayments require a focused question if their nature or use is unknown. A generic provident-fund deposit label does not establish pension or training-fund subtype. Do not infer the item from the merchant alone when the category needs more detail; for example a restaurant charge does not establish delivery. A reference number or payment method does not identify the purchase.'
+      : '') +
     '\nClassify each transaction independently using the shared profile, catalog and map. Sources belong ONLY to their own transaction; never borrow quotations, accounts, answers or details from a neighboring row. Return exactly one result per supplied id. Keep every reason/explanation concise. Preserve necessary clarification questions and exact evidence; do not remove a required question to save space. Different rows may have different purposes/categories. No automatic retries or writes.'
   );
 }

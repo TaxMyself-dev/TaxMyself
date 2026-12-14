@@ -4,7 +4,8 @@ const {performance}=require('perf_hooks'),{spawn,execFileSync}=require('child_pr
 require('dotenv').config({path:path.join(__dirname,'../.env'),quiet:true});
 const mode=process.argv[2],expected=Number(process.argv[4]);
 const paired=mode==='--approved-paired-234', variant=process.env.LIVE_CLASSIFICATION_VARIANT;
-if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves','--approved-repeat-mixed-replay','--approved-repeat-exact-147','--approved-paired-234'].includes(mode)||!Number.isInteger(expected)||expected<1||(paired ? expected!==234||!['baseline','compact'].includes(variant) : expected>200)||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
+const overlapOutcomeChecks=process.env.LIVE_CLASSIFICATION_OVERLAP_OUTCOME_CHECKS==='1';
+if(process.argv.length!==5||!['--approved-retry-failed','--approved-pending','--approved-reset-previous-saves','--approved-repeat-mixed-replay','--approved-repeat-exact-147','--approved-paired-234'].includes(mode)||!Number.isInteger(expected)||expected<1||(paired ? expected!==234||!['baseline','compact','grounded'].includes(variant) : expected>200)||process.env.DB_DATABASE!=='keepintax-dev')throw Error('EXPLICIT_APPROVED_DEV_SAMPLE_REQUIRED');
 const email=process.argv[3].toLowerCase();
 const comparison=mode==='--approved-repeat-mixed-replay';
 const largeComparison=mode==='--approved-repeat-exact-147';
@@ -46,10 +47,11 @@ let active=0,peak=0,finishRequested=false;
   sqlOptions=await connector.getOptions({instanceConnectionName:process.env.KEEPINTAX_RESET_CONNECTION,ipType:process.env.KEEPINTAX_RESET_IPTYPE});
   quotaPool=require('mysql2/promise').createPool({...sqlOptions,user:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,connectionLimit:2});
   const OpenAiQuotaCoordinator=load('ai-quota/openai-quota','OpenAiQuotaCoordinator');
-  diagnostic={compact:variant==='compact',coordinator:new OpenAiQuotaCoordinator(load('ai-quota/quota-mysql','mysqlQuotaStore')(quotaPool))};
+  diagnostic={compact:variant==='grounded'?'grounded':variant==='compact',coordinator:new OpenAiQuotaCoordinator(load('ai-quota/quota-mysql','mysqlQuotaStore')(quotaPool))};
   report.variant=variant;
+  report.overlapOutcomeChecks=overlapOutcomeChecks;
  }
- db=new DataSource({type:'mysql',host:process.env.DB_HOST,port:Number(process.env.DB_PORT||3306),username:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,entities:[path.join(__dirname,'../src/**/*.entity.ts')],synchronize:false,migrationsRun:false,timezone:'Z',extra:{...sqlOptions,connectionLimit:10,maxIdle:0,idleTimeout:1000,connectTimeout:10000},logging:['query'],logger:{logQuery(sql,params){if(write&&deleteScope&&sql===deleteScope.sql&&JSON.stringify(params)===JSON.stringify(deleteScope.params))return;guardQuery(sql,params,{write:write||/^(INSERT|UPDATE).*ai_cost_events/i.test(sql),owner});},logQueryError(){},logQuerySlow(){},logSchemaBuild(){fail('SCHEMA_FORBIDDEN');},logMigration(){fail('MIGRATION_FORBIDDEN');},log(){}}});
+ db=new DataSource({type:'mysql',host:process.env.DB_HOST,port:Number(process.env.DB_PORT||3306),username:process.env.DB_USERNAME,password:process.env.DB_PASSWORD,database:process.env.DB_DATABASE,entities:[path.join(__dirname,'../src/**/*.entity.ts')],synchronize:false,migrationsRun:false,timezone:'Z',extra:{...sqlOptions,connectionLimit:10,maxIdle:paired?8:0,idleTimeout:paired?60000:1000,connectTimeout:10000},logging:['query'],logger:{logQuery(sql,params){if(write&&deleteScope&&sql===deleteScope.sql&&JSON.stringify(params)===JSON.stringify(deleteScope.params))return;guardQuery(sql,params,{write:write||/^(INSERT|UPDATE).*ai_cost_events/i.test(sql),owner});},logQueryError(){},logQuerySlow(){},logSchemaBuild(){fail('SCHEMA_FORBIDDEN');},logMigration(){fail('MIGRATION_FORBIDDEN');},log(){}}});
  // Instrument the existing result SELECT with a diagnostic-only stable row ID.
  // Filtering/order/content remain the real service's; the production UI ignores this extra field.
  const create=db.createQueryRunner.bind(db);db.createQueryRunner=(...args)=>{const runner=create(...args),query=runner.query.bind(runner);runner.query=async(sql,...rest)=>{if(sql.startsWith('SELECT s.sub_category_id AS subCategoryId,c.merchantName'))sql=sql.replace('SELECT s.sub_category_id','SELECT c.id AS measurementRowId,s.sub_category_id');return detailed ? detailed.query(sql,()=>query(sql,...rest)) : query(sql,...rest);};return runner;};
@@ -118,9 +120,64 @@ let active=0,peak=0,finishRequested=false;
  if(paired){
   const cohort=candidates.sort((a,b)=>a.id-b.id);
   report.cohortHash=hash(cohort);
-  if(variant==='compact'&&process.env.LIVE_CLASSIFICATION_BASELINE_COHORT!==report.cohortHash)
+  if((variant!=='baseline'||process.env.LIVE_CLASSIFICATION_BASELINE_COHORT)&&
+      process.env.LIVE_CLASSIFICATION_BASELINE_COHORT!==report.cohortHash)
     fail('PAIRED_COHORT_CHANGED');
   if(!before.pref[0]?.enabled)fail('STANDING_CONSENT_REQUIRED');
+ }
+ if(paired&&process.env.LIVE_CLASSIFICATION_TARGET_QUALITY==='1'){
+  if(variant!=='grounded'||!preflightOnly)fail('TARGET_QUALITY_REQUIRES_READ_ONLY_GROUNDED_MODE');
+  const prior=(id)=>{
+   if(!/^[0-9a-f-]{36}$/.test(id??''))fail('PAIRED_AUDIT_REQUIRED');
+   const old=JSON.parse(fs.readFileSync(path.join(dir,'progressive-live-'+id+'.json'),'utf8'));
+   if(old.cohortHash!==report.cohortHash||old.replayRecovery?.restored!==234||
+      old.error||old.qualityAudit!=='progressive-live-'+id+'-quality.json')fail('PAIRED_AUDIT_MISMATCH');
+   return JSON.parse(fs.readFileSync(path.join(dir,old.qualityAudit),'utf8'));
+  };
+  const baseline=prior(process.env.LIVE_CLASSIFICATION_BASELINE_RUN);
+  const earlier=prior(process.env.LIVE_CLASSIFICATION_COMPACT_RUN);
+  const regressions=baseline.filter((row,i)=>row.state==='waiting'&&earlier[i]?.state==='failed');
+  const controls=baseline.filter((row,i)=>row.state==='classified'&&earlier[i]?.state==='classified'&&
+    row.subcategoryId===earlier[i].subcategoryId)
+    .filter((row,i,all)=>all.findIndex(r=>r.subcategoryId===row.subcategoryId)===i).slice(0,6);
+  if(regressions.length!==31||controls.length!==6)fail('TARGET_QUALITY_SAMPLE_CHANGED');
+  const snapshot=await preview.read(user,business);
+  const previewHash=load('classification-preview/preview.domain','previewHash');
+  const map=await preview.readStoredActivityMap(user,snapshot,
+    previewHash({activityMapFormat:1,profile:snapshot.profileSnapshotId}));
+  if(!map)fail('TARGET_QUALITY_NEEDS_EXISTING_MAP');
+  preview.rememberMap(snapshot.profileSnapshotId,map);
+  const scope=new Map([...regressions,...controls].map(row=>[candidates[row.ordinal-1]?.id,row]));
+  const requests=snapshot.rows.filter(row=>scope.has(row.id)).map(row=>({transactionId:row.id,snapshotId:row.snapshotId}));
+  if(requests.length!==scope.size||requests.length!==37)fail('TARGET_QUALITY_SCOPE_CHANGED');
+  const errors=new Map();
+  const decide=model.decideMany.bind(model);
+  model.decideMany=async(entries,live,modelOwner)=>{
+   if(entries.some(entry=>!scope.has(entry.id)))fail('MODEL_SCOPE_ESCAPE');
+   const results=await decide(entries,live,modelOwner,diagnostic);
+   for(const item of results)if(item.error)errors.set(item.id,item.error);
+   return results;
+  };
+  const started=performance.now();
+  const results=await preview.bulk(user,{businessNumber:business,requests});
+  const audit=results.results.map(entry=>{
+   const historical=scope.get(entry.transactionId);
+   const decision=entry.result?.decision;
+   return {ordinal:historical.ordinal,previous:historical.state,merchant:historical.merchant,
+    note:historical.note,category:decision?.classification?.subCategoryId,oldCategory:historical.subcategoryId,
+    purpose:decision?.purpose,categoryStatus:decision?.classification?.status,reason:decision?.reason,
+    question:decision?.question||decision?.classification?.question,error:errors.get(entry.transactionId)||(!decision?entry.status:undefined)};
+  });
+  if(audit.length!==37)fail('TARGET_QUALITY_RESULT_COUNT');
+  const auditFile='progressive-live-'+runId+'-target-quality.json';
+  fs.writeFileSync(path.join(dir,auditFile),JSON.stringify(audit,null,2),{mode:0o600,flag:'wx'});
+  report.targetQuality={auditFile,elapsedMs:performance.now()-started,
+   regainedQuestions:audit.filter(row=>row.previous==='waiting'&&row.question).length,
+   selectedFromWaiting:audit.filter(row=>row.previous==='waiting'&&row.categoryStatus==='selected').length,
+   controlMatches:audit.filter(row=>row.previous==='classified'&&row.category===row.oldCategory).length,
+   rejected:audit.filter(row=>row.error).length,rows:audit.length};
+  console.log(JSON.stringify({stage:'target-quality-finished',...report.targetQuality}));
+  return;
  }
  let pref;
  if(!preflightOnly){
@@ -152,6 +209,25 @@ let active=0,peak=0,finishRequested=false;
  }
  if(detailed){
   const ordinalByExternal=new Map(candidates.map((c,i)=>[c.externalTransactionId,i+1]));
+  const ordinalById=new Map(candidates.map((c,i)=>[c.id,i+1]));
+  const received=new Set();
+  const markReady=(entries)=>{
+   for(const entry of entries){
+    const ordinal=ordinalById.get(entry.transactionId);
+    if(!ordinal||entry.deferred||received.has(ordinal))continue;
+    received.add(ordinal);
+    detailed.mark(ordinal,'row.ready_to_enqueue');
+   }
+  };
+  const bulk=preview.bulkForAutomation.bind(preview);
+  preview.bulkForAutomation=async(user,request,admission)=>{
+   const result=await bulk(user,request,{...admission,onGroup:(entries,validate)=>{
+    markReady(entries);
+    return admission.onGroup(entries,validate);
+   }});
+   markReady(result.results);
+   return result;
+  };
   const prepare=classification.prepare.bind(classification);
   classification.prepare=(user,input)=>detailed.row(ordinalByExternal.get(input.externalTransactionId),'prepare',()=>prepare(user,input));
   const writeRow=processing.classifyPendingForAgent.bind(processing);
@@ -220,7 +296,7 @@ let active=0,peak=0,finishRequested=false;
     if(preflightOnly){send(403,{error:'PREFLIGHT_READ_ONLY'});return;}
     if(work){send(409,{error:'ALREADY_STARTED'});return;}
     clock=performance.now();detailed?.start(clock);report.measurementStartedAt=Date.now();send(200,{startedAt:report.measurementStartedAt});
-    work=(async()=>{try{const deadline=paired?Infinity:Date.now()+120000;for(let n=0;n<20&&Date.now()<deadline;n++){if(!(await automation.processApprovedBatch(owner,business,Number(pref.version),deadline)))break;const states=await selectedStates();if(!states.some(r=>['pending','retry'].includes(r.state)&&Number(r.n)>0))break;}report.workerCompletionMs=performance.now()-clock;await finish();if(paired&&report.pendingSelected!==0)fail('PAIRED_WORK_REMAINS');}catch(error){report.error={name:error.name,message:String(error.message).slice(0,240)};}finally{report.workFinishedAt=new Date().toISOString();checkpoint();console.log(JSON.stringify({stage:'worker-complete',ms:report.workerCompletionMs,saved:report.savedCount,outcomes:report.selectedOutcomes,error:report.error}));}})();
+    work=(async()=>{try{const deadline=paired?Infinity:Date.now()+120000;for(let n=0;n<20&&Date.now()<deadline;n++){if(!(await automation.processApprovedBatch(owner,business,Number(pref.version),deadline,paired?{overlapOutcomeChecks}:undefined)))break;const states=await selectedStates();if(!states.some(r=>['pending','retry'].includes(r.state)&&Number(r.n)>0))break;}report.workerCompletionMs=performance.now()-clock;await finish();if(paired&&report.pendingSelected!==0)fail('PAIRED_WORK_REMAINS');}catch(error){report.error={name:error.name,message:String(error.message).slice(0,240)};}finally{report.workFinishedAt=new Date().toISOString();checkpoint();console.log(JSON.stringify({stage:'worker-complete',ms:report.workerCompletionMs,saved:report.savedCount,outcomes:report.selectedOutcomes,error:report.error}));}})();
    }else send(404,{error:'NOT_FOUND'});
   }catch(error){console.error(JSON.stringify({stage:'bridge-error',route,code:error.code||error.name}));send(503,{error:String(error.code||error.name)});}
  });

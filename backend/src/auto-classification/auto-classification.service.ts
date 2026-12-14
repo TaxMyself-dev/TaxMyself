@@ -963,6 +963,7 @@ export class AutoClassificationService {
     business: string,
     consentVersion: number,
     admissionDeadline = Date.now() + 120_000,
+    diagnostic?: { overlapOutcomeChecks: boolean },
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
     const user = autoIdentity(owner);
@@ -1097,6 +1098,7 @@ export class AutoClassificationService {
           slim: SlimTransaction | null,
           manager: EntityManager,
           lockedOwner: User | null,
+          overlap = false,
         ) => {
           const [pref] = await manager.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
@@ -1131,19 +1133,34 @@ export class AutoClassificationService {
           );
           if (!source || source.usageType !== row.accountPurpose)
             throw new ConflictException('SOURCE_CHANGED');
-          const currentCatalog = await this.catalogFor(owner, business);
-          if (fingerprint(currentCatalog) !== catalogSnapshot)
-            throw new ConflictException('CATALOG_CHANGED');
-          const nowRules = await this.rules(owner, current, manager);
-          if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
-            throw new ConflictException('RULE_CHANGED');
-          const [item] = await manager.query(
-            'SELECT state FROM agent_auto_items WHERE owner_uid=? AND external_id=? FOR UPDATE',
-            [owner, row.externalId],
-          );
-          if (!item || !['pending', 'retry'].includes(item.state))
-            throw new ConflictException('ITEM_CHANGED');
-          return currentCatalog;
+          const checkCatalog = async () => {
+            const currentCatalog = await this.catalogFor(owner, business);
+            if (fingerprint(currentCatalog) !== catalogSnapshot)
+              throw new ConflictException('CATALOG_CHANGED');
+            return currentCatalog;
+          };
+          const checkLockedRow = async () => {
+            const nowRules = await this.rules(owner, current, manager);
+            if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
+              throw new ConflictException('RULE_CHANGED');
+            const [item] = await manager.query(
+              'SELECT state FROM agent_auto_items WHERE owner_uid=? AND external_id=? FOR UPDATE',
+              [owner, row.externalId],
+            );
+            if (!item || !['pending', 'retry'].includes(item.state))
+              throw new ConflictException('ITEM_CHANGED');
+          };
+          if (!overlap) {
+            const currentCatalog = await checkCatalog();
+            await checkLockedRow();
+            return currentCatalog;
+          }
+          // Catalog reads use the shared pool. The transaction still owns the
+          // row locks and waits for both checks before any update or rollback.
+          const [catalogCheck, rowCheck] = await Promise.allSettled([checkCatalog(), checkLockedRow()]);
+          if (catalogCheck.status === 'rejected') throw catalogCheck.reason;
+          if (rowCheck.status === 'rejected') throw rowCheck.reason;
+          return catalogCheck.value;
         };
         const saveOutcome = (
           state: string,
@@ -1154,7 +1171,7 @@ export class AutoClassificationService {
             owner,
             row.externalId,
             async (current, slim, manager, lockedOwner) => {
-              await assertWrite(current, slim, manager, lockedOwner);
+              await assertWrite(current, slim, manager, lockedOwner, diagnostic?.overlapOutcomeChecks);
               await manager.query(
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                 [state, reason, question, owner, row.externalId],

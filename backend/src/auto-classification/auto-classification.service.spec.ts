@@ -942,6 +942,41 @@ describe('standing-consent classifier', () => {
       'failed',
     ]);
   });
+  it.each([false, true])('waits for both overlapping outcome checks before any write (catalog changed: %s)', async (changed) => {
+    const f = progressive();
+    const readCatalog = f.catalogFor.getMockImplementation()!;
+    let startCatalog!: () => void;
+    let releaseCatalog!: () => void;
+    const started = new Promise<void>(resolve => { startCatalog = resolve; });
+    const gate = new Promise<void>(resolve => { releaseCatalog = resolve; });
+    const outcome = { transactionId: 1, status: 503 };
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_u, _b, admission) => {
+        f.catalogFor.mockImplementationOnce(async (...args) => {
+          startCatalog();
+          await gate;
+          return changed ? [] : readCatalog(...args);
+        });
+        const publication = admission.onGroup([outcome], async () => {});
+        try {
+          await started;
+          await new Promise(setImmediate);
+          expect(f.db.query.mock.calls.some(([sql]) =>
+            sql.startsWith('SELECT state FROM agent_auto_items') && sql.includes('FOR UPDATE'),
+          )).toBe(true);
+          expect(f.effects).toHaveLength(0);
+        } finally {
+          releaseCatalog();
+        }
+        await publication;
+        return { results: [outcome] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, { overlapOutcomeChecks: true });
+    expect(f.states.get('tx-1')).toBe(changed ? 'pending' : 'failed');
+    expect(f.effects).toHaveLength(changed ? 0 : 1);
+  });
   it.each([
     'consent',
     'source',

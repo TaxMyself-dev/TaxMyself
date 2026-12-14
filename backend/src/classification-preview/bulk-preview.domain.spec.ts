@@ -1,5 +1,6 @@
 import {
   assertBulkEntries,
+  groundedBulkSchema,
   bulkSchema,
   validateMany,
   BulkEntry,
@@ -30,6 +31,43 @@ const raw = () => ({
   })),
 });
 describe('bulk per-row contract', () => {
+  it('expresses a grounded business proposal and an unresolved purpose without fabricated evidence', () => {
+    const fixtures = entries();
+    for (const row of fixtures) row.input.catalog = [{
+      subCategoryId: 11, categoryId: 2, categoryName: 'עסק',
+      subCategoryName: 'תוכנות', isPrivate: false, mappingStatus: 'ready', reportScope: 'pnl',
+    }];
+    const business = {
+      purpose: 'business', status: 'selected', subCategoryId: 11, reason: 'ספק לעריכה',
+      profileEvidence: { sourceId: 'profile:activity', quote: 'עריכה' },
+      purchaseEvidence: { sourceId: 'transaction', quote: 'ספק 1' }, question: null,
+    };
+    const question = {
+      purpose: 'clarify', status: 'clarify', subCategoryId: null, reason: 'סוג החיוב חסר',
+      profileEvidence: null, purchaseEvidence: null, question: 'מה נרכש מהספק?',
+    };
+    const responses = [
+      { id: 1, decision: business },
+      { id: 2, decision: question },
+    ];
+    const schema = groundedBulkSchema(fixtures[0].input, [1, 2]);
+    const variants = schema.properties.results.items.properties.decision.anyOf;
+    expect(variants[0].properties.profileEvidence.type).toBe('object');
+    expect(variants[variants.length - 1].properties.status.enum).toEqual(['clarify']);
+    const outcomes = validateMany({ results: responses }, fixtures, 'grounded');
+    expect(outcomes[0].decision?.classification).toMatchObject({ status: 'selected', subCategoryId: 11 });
+    expect(outcomes[1].decision).toMatchObject({ purpose: 'clarify', question: question.question });
+
+    responses[0].decision = { ...business, purchaseEvidence: { sourceId: 'transaction', quote: 'ספק 2' } };
+    expect(validateMany({ results: responses }, fixtures, 'grounded')[0].error)
+      .toBe('UNGROUNDED_PREVIEW_EVIDENCE');
+    responses[0].decision = { ...business, profileEvidence: { sourceId: 'account', quote: 'חשבון 1' } };
+    expect(validateMany({ results: responses }, fixtures, 'grounded')[0].error)
+      .toBe('INVALID_GROUNDED_DECISION');
+    responses[1].decision = { ...question, status: 'unavailable' };
+    expect(validateMany({ results: responses }, fixtures, 'grounded')[1].error)
+      .toBe('INVALID_GROUNDED_DECISION');
+  });
   it('accepts exact independent row decisions and reversed output order', () => {
     const v = raw();
     v.results.reverse();
