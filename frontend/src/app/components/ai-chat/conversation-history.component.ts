@@ -23,7 +23,12 @@ import { ButtonComponent } from '../button/button.component';import { ButtonSize
     <app-p-button buttonText="מחיקה" [buttonSize]="small" [isLoading]="busy()===row.id" [disabled]="!!busy()" (onButtonClicked)="remove(row.id)" />
     <app-p-button buttonText="ביטול" [buttonSize]="small" variant="text" [disabled]="!!busy()" (onButtonClicked)="confirming.set(null)" /></div>}
   </article>} @empty { @if(!loading()&&!error()){<p>אין עדיין שיחות שמורות.</p>} }
- }</section>`,styles:[`section{margin-top:24px;padding-top:20px;border-top:1px solid #ebebeb}article{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #eee}app-conversation-name{flex:1;min-width:160px}.actions{display:flex;align-items:center}.confirmation{width:100%;background:#f6f7f8;padding:12px;border-radius:8px}[role=alert]{color:#a42727}`]})
+ }</section>`,styles:[`section{margin-top:24px;padding-top:20px;border-top:1px solid #ebebeb}article{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid #eee}app-conversation-name{flex:1;min-width:160px}.actions{display:flex;align-items:center}.confirmation{width:100%;background:#f6f7f8;padding:12px;border-radius:8px}[role=alert]{color:#a42727}
+ @media (max-width:768px) {
+   article{display:grid;grid-template-columns:minmax(0,1fr);align-items:start}
+   app-conversation-name{width:100%;min-width:0}
+   .confirmation{box-sizing:border-box}
+ }`]})
 export class ConversationHistoryComponent {
  readonly access=inject(MyAgentService);private readonly auth=inject(AngularFireAuth);private readonly store=inject(ConversationStore);private readonly panel=inject(AiChatService);private readonly router=inject(Router);
  readonly small=ButtonSize.AUTO;readonly label=conversationLabel;

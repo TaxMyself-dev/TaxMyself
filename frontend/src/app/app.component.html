@@ -21,10 +21,10 @@
   </div>
 }
 @if (showTopNav()) {
-  <app-p-topNav [menuItems]="menuItems()" [profile]="userData" [isAdmin]="realUserIsAdmin()" contentId="main-content"></app-p-topNav>
+  <app-p-topNav [menuItems]="menuItems()" [profile]="userData" [attr.inert]="genericService.isMobile() && aiChat.isOpen() ? '' : null" [isAdmin]="realUserIsAdmin()" contentId="main-content"></app-p-topNav>
 }
-<div class="app-workspace" [class.chat-open]="showTopNav() && aiChat.isOpen()" [class.chat-expanded]="aiChat.expanded()" [class.chat-resizing]="aiChat.resizing()" [style.--ai-chat-width.px]="aiChat.width()">
-<div class="app-content" [attr.inert]="showTopNav() && aiChat.expanded() ? '' : null">
+<div class="app-workspace" [class.chat-open]="showTopNav() && aiChat.isOpen()" [class.chat-expanded]="aiChat.expanded()" [class.chat-resizing]="aiChat.resizing()" [class.chat-mobile]="genericService.isMobile()" [style.--ai-chat-width.px]="aiChat.width()">
+<div class="app-content" [attr.inert]="showTopNav() && aiChat.isOpen() && (genericService.isMobile() || aiChat.expanded()) ? '' : null">
   <p-confirmdialog></p-confirmdialog>
 
   <app-upgrade-required-dialog />
@@ -63,7 +63,7 @@
   @if (showTopNav() && aiChat.owner()) {
     @for (owner of [aiChat.owner()]; track owner) {
       @defer (when aiChat.mounted()) {
-        @if (aiChat.mounted()) { <app-ai-chat class="workspace-chat" [hidden]="!aiChat.isOpen()" /> }
+        @if (aiChat.mounted()) { <app-ai-chat class="workspace-chat" [mobile]="genericService.isMobile()" [hidden]="!aiChat.isOpen()" /> }
       }
     }
   }

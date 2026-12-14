@@ -10,6 +10,7 @@ import { AiChatService } from './ai-chat.service';
 import { AiChatWarmupService } from './ai-chat-warmup.service';
 import { AiChatComponent } from './ai-chat.component';
 import { TopNavComponent } from '../topNav/topNav.component';
+import { SettingsMenuService } from '../../services/settings-menu.service';
 import { AccessService } from '../../services/access.service';
 import { AccessHandlerService } from '../../services/access-handler.service';
 import { RuntimeContextService } from '../../services/pwa/runtime-context.service';
@@ -22,8 +23,8 @@ class DashboardLayoutProbe {}
 @Component({standalone:true,imports:[AiChatComponent,DashboardLayoutProbe],
   styleUrls:['../../app.component.scss'],
   host:{style:'display:flex;position:relative;direction:rtl;width:1200px;height:600px;min-height:0'},
-  template:'<div class="app-workspace" [class.chat-open]="state.isOpen()" [class.chat-expanded]="state.expanded()" [style.--ai-chat-width.px]="state.width()"><div class="app-content"><app-dashboard-layout-probe/></div>@for(owner of [state.owner()];track owner){@if(owner && state.mounted()){<app-ai-chat class="workspace-chat" [hidden]="!state.isOpen()" />}}</div>'})
-class Host {readonly state=TestBed.inject(AiChatService);}
+  template:'<div class="app-workspace" [class.chat-open]="state.isOpen()" [class.chat-expanded]="state.expanded()" [class.chat-mobile]="mobile()" [style.--ai-chat-width.px]="state.width()"><div class="app-content"><app-dashboard-layout-probe/></div>@for(owner of [state.owner()];track owner){@if(owner && state.mounted()){<app-ai-chat class="workspace-chat" [mobile]="mobile()" [hidden]="!state.isOpen()" />}}</div>'})
+class Host {readonly state=TestBed.inject(AiChatService); readonly mobile=signal(false);}
 
 describe('AI chat panel',()=>{
   let owner: ReturnType<typeof signal<string|null>>;
@@ -35,6 +36,7 @@ describe('AI chat panel',()=>{
       {provide:MyAgentService,useValue:{context:owner,onboardingContext:owner,unread:signal(0),inbox:async()=>({items:[]})}},
       {provide:AngularFireAuth,useValue:{authState:of(null),idToken:of('token')}},
       {provide:ClientPanelService,useValue:{getSelectedClientId:()=>null,selectedClientId$:of(null)}},
+      {provide:SettingsMenuService,useValue:{isMobile:()=>false}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:false})}},
       {provide:AccessHandlerService,useValue:{}},
       {provide:RuntimeContextService,useValue:{isInstalledPwa:()=>false}},
@@ -119,6 +121,31 @@ describe('AI chat panel',()=>{
     expect(content.getBoundingClientRect().right).toBeLessThanOrEqual(panel.getBoundingClientRect().left+1);
     expect(getComputedStyle(panel).position).toBe('static');
     state.close();f.detectChanges();expect(Math.round(content.getBoundingClientRect().width)).toBe(1200);
+  });
+  it('overlays the mobile page without resizing it and keeps minimize and end available', async () => {
+    const f = TestBed.createComponent(Host);
+    const { state, mobile } = f.componentInstance;
+    mobile.set(true);
+    f.detectChanges();
+    const content = f.nativeElement.querySelector('.app-content') as HTMLElement;
+    const before = content.getBoundingClientRect();
+    state.open(); f.detectChanges();
+    await Promise.resolve(); f.detectChanges();
+    const panel = f.nativeElement.querySelector('app-ai-chat') as HTMLElement;
+    const bounds = panel.getBoundingClientRect();
+    expect(getComputedStyle(panel).position).toBe('fixed');
+    expect(bounds.width).toBeGreaterThan(window.innerWidth * 0.9);
+    expect(bounds.height).toBeGreaterThan(window.innerHeight * 0.8);
+    expect(content.getBoundingClientRect().width).toBe(before.width);
+    expect(content.getBoundingClientRect().left).toBe(before.left);
+    expect(panel.querySelector('[role="dialog"][aria-modal="true"]')).not.toBeNull();
+    expect(panel.querySelector('.chat-width-handle')).toBeNull();
+    expect(panel.querySelector('.close-chat button')).not.toBeNull();
+    panel.querySelector<HTMLButtonElement>('.minimize-chat button')!.click();
+    f.detectChanges();
+    expect(panel.hidden).toBeTrue();
+    expect(state.mounted()).toBeTrue();
+    f.destroy();
   });
   it('drags the RTL boundary, retains the live chat and stops resizing after release',()=>{
     const f=TestBed.createComponent(Host),state=f.componentInstance.state;f.detectChanges();state.open();f.detectChanges();
