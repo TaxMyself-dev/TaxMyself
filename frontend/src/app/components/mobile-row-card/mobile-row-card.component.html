@@ -64,10 +64,15 @@
       @for (col of summaryColumns(); track col.name) {
         <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
       }
-      @if (expanded()) {
-        @for (col of expandedColumns(); track col.name) {
-          <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
-        }
+      @if (hasExpanded()) {
+        <div class="mrc__extra" [class.mrc__extra--open]="expanded()"
+          [class.mrc__extra--animated]="styledFooter()" [attr.inert]="expanded() ? null : ''">
+          <div class="mrc__extra-fields">
+            @for (col of expandedColumns(); track col.name) {
+              <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
+            }
+          </div>
+        </div>
       }
     </div>
   }

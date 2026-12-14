@@ -36,6 +36,39 @@ describe('GenericTable unified row actions', () => {
     fixture.detectChanges();
   });
 
+
+  it('keeps the cashflow search enclosed with its icon outside the text area', fakeAsync(() => {
+    mobile.set(true);
+    fixture.componentRef.setInput('mobileSearchFirst', true);
+    fixture.componentRef.setInput('placeholderSearch', 'חיפוש');
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('.input-icon') as HTMLInputElement;
+    const icon = fixture.nativeElement.querySelector('p-inputicon') as HTMLElement;
+    const styles = getComputedStyle(input);
+    expect(styles.borderTopWidth).toBe('1px');
+    expect(styles.borderTopRightRadius).toBe('24px');
+    expect(parseFloat(styles.paddingInlineStart)).toBeGreaterThan(32);
+    expect(getComputedStyle(icon).pointerEvents).toBe('none');
+  }));
+
+  it('opens and collapses the cashflow detail region with the same card mounted', fakeAsync(() => {
+    mobile.set(true);
+    fixture.componentRef.setInput('mobileSearchFirst', true);
+    fixture.componentRef.setInput('mobileCardConfig', { primaryFields: ['name'], hiddenFields: [] });
+    fixture.componentRef.setInput('columnsTitle', ['name', 'sum', 'date', 'file'].map(name => ({ name, value: name })));
+    fixture.detectChanges(); tick(); fixture.detectChanges();
+    const details = fixture.nativeElement.querySelector('.mrc__extra') as HTMLElement;
+    const toggle = fixture.nativeElement.querySelector('.mrc__expand-btn') as HTMLButtonElement;
+    expect(details.classList.contains('mrc__extra--animated')).toBeTrue();
+    expect(details.hasAttribute('inert')).toBeTrue();
+    toggle.click(); fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(details.hasAttribute('inert')).toBeFalse();
+    toggle.click(); fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(details.hasAttribute('inert')).toBeTrue();
+  }));
+
   it('keeps the mobile section toggle usable across repeated collapse and reopen cycles', fakeAsync(() => {
     mobile.set(true);
     fixture.componentRef.setInput('mobileCardConfig', { primaryFields: ['name'], hiddenFields: [] });

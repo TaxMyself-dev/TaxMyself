@@ -395,6 +395,93 @@ app-root {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px);
 }
 
+// PrimeNG appends the drawer to body, outside the left-panel component host.
+@media (max-width: 768px) {
+  .app-left-panel-drawer.mobile-form-drawer {
+    width: 100vw !important;
+    height: 100dvh;
+
+    .p-drawer-header,
+    .p-drawer-content,
+    .p-drawer-footer {
+      padding-inline: 20px;
+    }
+
+    .p-drawer-header {
+      padding-block: 24px 18px;
+    }
+
+    .p-drawer-content {
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .p-drawer-footer {
+      border-top: 1px solid var(--p-content-border-color, #ebebeb);
+      padding-block: 16px max(16px, env(safe-area-inset-bottom, 0px));
+      box-shadow: none;
+    }
+
+    .wrap-header {
+      position: relative;
+      width: 100%;
+      padding-inline-end: 44px;
+    }
+
+    p.header-text {
+      font-size: 20px;
+      margin: 0 0 8px;
+    }
+
+    p.sub-header-text {
+      color: var(--p-text-muted-color, #767676);
+      font-size: 14px;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .wrap-header > .mobile-form-close {
+      display: block;
+      position: absolute;
+      inset-inline-end: 0;
+      top: 0;
+
+      .p-button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+
+    :is(.p-select, .p-multiselect, .p-datepicker, .p-inputtext) {
+      width: 100% !important;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    :is(.p-select, .p-multiselect, .p-inputtext) {
+      min-height: 46px;
+      border: 1px solid var(--p-content-border-color, #ebebeb) !important;
+      border-radius: 8px !important;
+      box-shadow: none;
+    }
+
+    .p-inputtext {
+      padding-inline: 12px !important;
+    }
+
+    :is(.p-select-label, .p-multiselect-label) {
+      font-size: 15px;
+      overflow: hidden !important;
+      text-overflow: ellipsis;
+    }
+
+    .p-drawer-footer [footer] .p-button {
+      width: 100% !important;
+      min-height: 48px;
+    }
+  }
+}
+
 .p-overlay {
   right: auto !important;
   z-index: 9999 !important;
