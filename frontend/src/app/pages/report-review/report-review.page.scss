@@ -1043,3 +1043,17 @@
   cursor: pointer;
 }
 .review-physical-document input { margin: 0; accent-color: #15803d; }
+
+@media (max-width: 768px) {
+  .report-review-page { padding-inline: 12px; }
+  .dialog-body, .dialog-body:not(.with-preview) { width: 100%; flex-direction: column; }
+  .dialog-body.with-preview .dialog-main { flex-basis: auto; }
+  .preview-panel { flex-basis: auto; }
+  .toolbar-row { flex-wrap: wrap; }
+
+  :host ::ng-deep .review-table app-mobile-row-card {
+    .review-select-cell { display: flex; align-items: center; gap: 8px; }
+    .supplier-name-input { white-space: normal; overflow-wrap: anywhere; }
+    .review-document-status { min-width: 0; }
+  }
+}
