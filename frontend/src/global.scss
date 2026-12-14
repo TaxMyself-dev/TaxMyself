@@ -482,6 +482,65 @@ app-root {
   }
 }
 
+.mobile-navigation-drawer.p-drawer {
+  .p-drawer-header {
+    min-height: 67px;
+    justify-content: flex-start;
+    direction: ltr;
+    padding: 8px 12px;
+  }
+
+  .p-drawer-content {
+    padding: 24px;
+  }
+
+  .mobile-navigation-profile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--p-content-border-color, #ebebeb);
+
+    p {
+      margin: 4px 0 0;
+      color: var(--p-text-muted-color, #767676);
+    }
+  }
+
+  .mobile-navigation-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    a, .p-button {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 58px;
+      color: var(--p-text-color, #363636);
+      padding: 0 4px;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 400;
+    }
+
+    .mobile-navigation-current {
+      font-weight: 600;
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--p-primary-color, #28836b);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.p-drawer-mask:has(.mobile-navigation-drawer) {
+  background: transparent;
+}
+
 .p-overlay {
   right: auto !important;
   z-index: 9999 !important;

@@ -1,6 +1,6 @@
 import { AiChatService } from '../ai-chat/ai-chat.service';
 import { MyAgentService } from '../my-agent/my-agent.service';
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
@@ -69,6 +69,38 @@ describe('settings navigation entry', () => {
       expect(navigate.calls.count()).toBe(alreadyInSettings ? 0 : 1);
     });
   }
+
+  it('keeps document creation off the mobile header and closes the drawer after choosing a route', fakeAsync(() => {
+    isMobile.set(true);
+    spyOn(TestBed.inject(AccessService), 'getFeatureState').and.returnValue({ visible: true } as any);
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.componentRef.setInput('menuItems', [{ label: 'תזרים', routerLink: '/transactions' }]);
+    fixture.detectChanges();
+    const header = fixture.nativeElement.querySelector('.mobile-top-nav') as HTMLElement;
+    expect(header.textContent).not.toContain('הפקת מסמך');
+    (header.querySelector('button[aria-label="פתיחת תפריט"]') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    tick();
+    fixture.detectChanges();
+    const drawer = document.body.querySelector('.mobile-navigation-drawer') as HTMLElement;
+    expect(drawer.textContent).toContain('הפקת מסמך');
+    expect(drawer.querySelector('button[aria-label="סגירת תפריט"]')).not.toBeNull();
+    const link = drawer.querySelector('a[href="/transactions"]') as HTMLAnchorElement;
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    link.click();
+    expect(fixture.componentInstance.mobileNavigationOpen()).toBeFalse();
+    fixture.destroy();
+    tick();
+  }));
+
+  it('retains the document button in the desktop header for an eligible user', () => {
+    spyOn(TestBed.inject(AccessService), 'getFeatureState').and.returnValue({ visible: true } as any);
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.p-menubar').textContent).toContain('הפקת מסמך');
+    expect(fixture.nativeElement.querySelector('.mobile-top-nav')).toBeNull();
+  });
+
   for (const admin of [false,true]) it(`retains installed-PWA refresh for admin=${admin}`, () => {
     installed.set(true);const f=TestBed.createComponent(TopNavComponent);f.componentRef.setInput('isAdmin',admin);f.detectChanges();
     const button=f.debugElement.queryAll(By.directive(ButtonComponent)).find(x=>x.componentInstance.icon()==='pi pi-refresh')!;
