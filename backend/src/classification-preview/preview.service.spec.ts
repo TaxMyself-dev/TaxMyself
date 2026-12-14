@@ -1252,6 +1252,36 @@ describe('approved profile prewarming', () => {
     await f.service.prewarmForOnboarding(user, '999410012');
     expect(f.model.activityMap).toHaveBeenCalledTimes(2);
   });
+  it('reuses the approved activity map across service restarts and replaces it after an edit', async () => {
+    const f = approved();
+    const originalQuery = f.db.query.getMockImplementation();
+    let cached: { key: string; map: string; owner: string; business: string; version: number } | undefined;
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('SELECT m.map_json')) {
+        const [owner, business, version, key] = args;
+        return cached && cached.owner === owner && cached.business === business &&
+          cached.version === version && cached.key === key ? [{ map_json: cached.map }] : [];
+      }
+      if (sql.startsWith('INSERT INTO agent_onboarding_activity_maps')) {
+        const [key, map, owner, business, version] = args;
+        cached = { key, map, owner, business, version };
+        return { affectedRows: 1 };
+      }
+      return originalQuery(sql, args);
+    });
+    const createService = () => new ClassificationPreviewService(f.db, f.domain, f.model, f.catalogs);
+    await f.service.prewarmForOnboarding(user, '999410012');
+    expect(cached?.version).toBe(f.profile.version);
+    const initialKey = cached?.key;
+    await createService().prewarmForOnboarding(user, '999410012');
+    expect(f.model.activityMap).toHaveBeenCalledTimes(1);
+
+    f.profile.version++;
+    await createService().prewarmForOnboarding(user, '999410012');
+    expect(f.model.activityMap).toHaveBeenCalledTimes(2);
+    expect(cached?.key).not.toBe(initialKey);
+    expect(cached?.version).toBe(f.profile.version);
+  });
   it('requires approved owner context and rechecks AI access after model work', async () => {
     const f = fixture();
     await expect(

@@ -81,6 +81,7 @@ const lockName = 'keepintax:auto-classification:v1';
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
+  private readonly initialOnboardingDispatches = new Map<string, string>();
   private readonly logger = new Logger(AutoClassificationService.name);
   constructor(
     private readonly db: DataSource,
@@ -257,7 +258,7 @@ export class AutoClassificationService {
     );
     return { ok: true };
   }
-  async start(user: AgentHarnessUser) {
+  async start(user: AgentHarnessUser, onboardingBusiness?: string) {
     await this.check(user);
     const result = await this.db.query(
       'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
@@ -265,6 +266,8 @@ export class AutoClassificationService {
     );
     if (!result.affectedRows)
       throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+    if (onboardingBusiness)
+      this.initialOnboardingDispatches.set(user.firebaseId, onboardingBusiness);
     // Start the requested owner now; the interval remains restart/retry recovery.
     void this.tick(user.firebaseId).catch(() =>
       this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'),
@@ -445,6 +448,8 @@ export class AutoClassificationService {
       if (!prefs.length) return;
       const pref = prefs[0],
         owner = pref.owner_uid;
+      const onboardingBusiness = this.initialOnboardingDispatches.get(owner);
+      this.initialOnboardingDispatches.delete(owner);
       // Fair rotation is reserved before slow work; no per-user unbounded drain.
       await this.db.query(
         'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 15 SECOND) WHERE owner_uid=?',
@@ -467,12 +472,13 @@ export class AutoClassificationService {
             "SELECT p.scope_key,MAX(f.value_text) AS value_text FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key<>'' AND f.status='active' AND f.statement LIKE ? GROUP BY p.scope_key ORDER BY p.scope_key LIMIT 10",
             [owner, APPROVED_BUSINESS_PREFIX + '%'],
           );
-          if (approved.length) {
+          if (approved.length || onboardingBusiness) {
             for (const entry of approved) {
-              if (!entry.value_text) continue;
-              // Drain bounded batches without a scheduler gap. Keep the same dedicated
-              // advisory connection, rechecking consent/profile/source at each batch.
-              const deadline = Date.now() + 120_000;
+              if (!entry.value_text || (onboardingBusiness && entry.scope_key !== onboardingBusiness))
+                continue;
+              // Explicit onboarding drains eligible rows in the date window even
+              // after the background admission deadline would have elapsed.
+              const deadline = onboardingBusiness ? Infinity : Date.now() + 120_000;
               for (
                 let batches = 0;
                 batches < 20 && Date.now() < deadline;
@@ -874,7 +880,7 @@ export class AutoClassificationService {
     }
     releaseOnboardingClassification(owner);
     const [dispatch, completeImport] = await Promise.all([
-      this.start(user),
+      this.start(user, business),
       this.hasCompleteOnboardingImport(owner).catch(() => false),
     ]);
     return { ...dispatch, bankImportIncomplete: !completeImport };

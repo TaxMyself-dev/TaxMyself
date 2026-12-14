@@ -204,6 +204,19 @@ card skip counts toward coverage for the same run, as does a successful source
 with zero transactions. The existing worker still requires verified source
 permissions, consent and the normal classification and write checks.
 
+An explicit classification click keeps admitting model groups for that business
+after the ordinary background worker's 120-second admission deadline. A group
+still contains at most 18 transactions and the rolling pool still has three
+slots. Writes run alongside model calls and the worker retains the existing
+owner/advisory checks, bounded pages of eligible rows and drain safety limit.
+
+Approving the business understanding prepares the activity map in the
+background. The onboarding automation stores one validated map per owned
+business profile and reloads it after restart. Reuse requires the same exact
+profile hash, version and map format. Profile changes invalidate the saved
+map. The optional table is installed separately and a cache failure falls
+back to normal map preparation.
+
 ## Simplified banking setup — 2026-12-13
 
 The banking step now shows a single connected-payment-method list with one shared

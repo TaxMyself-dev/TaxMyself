@@ -274,7 +274,7 @@ export class ClassificationPreviewService {
         if (current.profileSnapshotId !== snapshot.profileSnapshotId)
           throw new ConflictException('הפרופיל השתנה בזמן הכנת המפה');
       };
-      await this.activityFor(user, snapshot, live);
+      await this.activityFor(user, snapshot, live, true);
     });
     this.prewarms.set(user.firebaseId, work);
     void work
@@ -591,30 +591,70 @@ export class ClassificationPreviewService {
     user: AgentHarnessUser,
     snapshot: PreviewSnapshot,
     live: () => Promise<void>,
+    persist = false,
   ) {
     let activityMap: ActivityMap | undefined;
-    const cached = this.maps.get(snapshot.profileSnapshotId);
+    const key = persist
+      ? previewHash({ activityMapFormat: 1, profile: snapshot.profileSnapshotId })
+      : snapshot.profileSnapshotId;
+    const cached = this.maps.get(key);
     if (snapshot.profile.length) {
       if (cached && cached.expires > Date.now()) activityMap = cached.map;
       else {
-        let pending = this.pendingMaps.get(snapshot.profileSnapshotId);
+        let pending = this.pendingMaps.get(key);
         if (!pending) {
-          pending = this.model
-            .activityMap(snapshot.profile, snapshot.missingProfile, live, {
-              owner: user.firebaseId,
-              actor: user.actorFirebaseId,
-              business: snapshot.businessNumber,
-            })
-            .then((map) => validateActivityMap(map, snapshot.profile))
-            .finally(() => this.pendingMaps.delete(snapshot.profileSnapshotId));
-          this.pendingMaps.set(snapshot.profileSnapshotId, pending);
+          pending = (async () => {
+            if (persist) {
+              const stored = await this.readStoredActivityMap(user, snapshot, key);
+              if (stored) return stored;
+            }
+            const map = validateActivityMap(await this.model.activityMap(
+              snapshot.profile, snapshot.missingProfile, live, {
+                owner: user.firebaseId,
+                actor: user.actorFirebaseId,
+                business: snapshot.businessNumber,
+              },
+            ), snapshot.profile);
+            if (persist) {
+              await live();
+              await this.storeActivityMap(user, snapshot, key, map);
+            }
+            return map;
+          })().finally(() => this.pendingMaps.delete(key));
+          this.pendingMaps.set(key, pending);
         }
         activityMap = await pending;
       }
       await live();
-      this.rememberMap(snapshot.profileSnapshotId, activityMap);
+      this.rememberMap(key, activityMap);
     }
     return activityMap;
+  }
+
+  private async readStoredActivityMap(user: AgentHarnessUser, snapshot: PreviewSnapshot, key: string) {
+    try {
+      const [stored] = await this.db.query(
+        'SELECT m.map_json FROM agent_onboarding_activity_maps m JOIN agent_onboarding_profiles p ON p.id=m.profile_id WHERE p.owner_uid=? AND p.scope_key=? AND p.version=? AND m.profile_version=p.version AND m.profile_hash=?',
+        [user.firebaseId, snapshot.businessNumber, snapshot.profileVersion, key],
+      );
+      return stored ? validateActivityMap(decode(stored.map_json), snapshot.profile) : undefined;
+    } catch (error) {
+      if (error?.code !== 'ER_NO_SUCH_TABLE')
+        this.logger.warn('ONBOARDING_ACTIVITY_MAP_CACHE_READ_FAILED');
+      return undefined;
+    }
+  }
+
+  private async storeActivityMap(user: AgentHarnessUser, snapshot: PreviewSnapshot, key: string, map: ActivityMap) {
+    try {
+      await this.db.query(
+        'INSERT INTO agent_onboarding_activity_maps (profile_id,profile_version,profile_hash,map_json) SELECT p.id,p.version,?,? FROM agent_onboarding_profiles p WHERE p.owner_uid=? AND p.scope_key=? AND p.version=? ON DUPLICATE KEY UPDATE map_json=IF(VALUES(profile_version)>=profile_version,VALUES(map_json),map_json),profile_hash=IF(VALUES(profile_version)>=profile_version,VALUES(profile_hash),profile_hash),profile_version=GREATEST(profile_version,VALUES(profile_version))',
+        [key, JSON.stringify(map), user.firebaseId, snapshot.businessNumber, snapshot.profileVersion],
+      );
+    } catch (error) {
+      if (error?.code !== 'ER_NO_SUCH_TABLE')
+        this.logger.warn('ONBOARDING_ACTIVITY_MAP_CACHE_WRITE_FAILED');
+    }
   }
 
   private batchRequest(raw: unknown, limit: number) {
@@ -806,6 +846,7 @@ export class ClassificationPreviewService {
               user,
               snapshot,
               liveFor(eligible),
+              automation,
             );
             mapReady = true;
           } catch (error) {

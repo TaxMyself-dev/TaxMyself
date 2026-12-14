@@ -603,6 +603,36 @@ describe('standing-consent classifier', () => {
     expect(f.release).toHaveBeenCalledTimes(2);
     expect((f.service as any).busy).toBe(false);
   });
+  it('keeps onboarding admission open after two minutes, including when a busy worker defers the click', async () => {
+    const f = dispatcher();
+    jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
+    const read = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation((sql: string) =>
+      sql.startsWith('UPDATE agent_auto_preferences SET scan_cursor=0')
+        ? Promise.resolve({ affectedRows: 1 })
+        : read(sql),
+    );
+    const startTime = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(startTime);
+    try {
+      (f.service as any).busy = true;
+      await f.service.start(autoIdentity('owner'), 'biz');
+      expect(f.batch).not.toHaveBeenCalled();
+      (f.service as any).busy = false;
+      f.batch.mockImplementationOnce(async () => {
+        clock.mockReturnValue(startTime + 125_000);
+        return true;
+      }).mockResolvedValueOnce(undefined);
+      await f.service.tick();
+      expect(f.batch.mock.calls).toEqual([
+        ['owner', 'biz', 1, Infinity],
+        ['owner', 'biz', 1, Infinity],
+      ]);
+      expect(f.release).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('does not classify without the cross-process advisory lock', async () => {
     const f = dispatcher();
     f.lock.mockResolvedValue([{ acquired: 0 }]);
