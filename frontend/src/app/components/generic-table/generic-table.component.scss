@@ -655,8 +655,8 @@
     white-space: pre-wrap;
 }
 
-.table-container--search-first {
-    .input-title-container {
+.table-container--mobile {
+    .input-title-container:not(:empty) {
         display: grid;
         grid-template-columns: minmax(0, 1fr) auto;
         gap: 16px 8px;
@@ -664,9 +664,12 @@
     }
 
     .table-input-search {
-        grid-row: 2;
         grid-column: 1 / -1;
         width: 100%;
+    }
+
+    .input-title-container:has(.table-title, .mobile-section-toggle) .table-input-search {
+        grid-row: 2;
     }
 
     .input-icon.p-inputtext {

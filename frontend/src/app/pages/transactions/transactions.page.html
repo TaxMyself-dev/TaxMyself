@@ -61,9 +61,9 @@
         }
 
       </ng-template>
-      <app-generic-table [mobileSearchFirst]="true" [headerControls]="expenseFilters" (resetFilters)="resetFilters($event)" [arrayFilters]="filterData()"
+      <app-generic-table [headerControls]="expenseFilters" (resetFilters)="resetFilters($event)" [arrayFilters]="filterData()"
         [isLoadingState]="expenseLoading()" [snapshotReady]="expenseSnapshotReady()" [actions]="expenseRowActions"
-        [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הוצאות'" [columnsTitle]="fieldsNamesExpenses()"
+        [placeholderSearch]="'חיפוש שם עסק'" [title]="'הוצאות'" [columnsTitle]="fieldsNamesExpenses()"
         [dataTable]="filteredExpensesData()" [tableHeight]="'500px'" [virtualRows]="true"
         [emptyText]="tableEmptyText(expenseLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"
@@ -72,9 +72,9 @@
     </div>
     <!-- incomes table -->
     <div class="table-wrap">
-      <app-generic-table [mobileSearchFirst]="true" [incomeMode]="true"
+      <app-generic-table [incomeMode]="true"
         [isLoadingState]="incomeLoading()" [snapshotReady]="incomeSnapshotReady()"
-        [actions]="incomeRowActions" [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הכנסות'"
+        [actions]="incomeRowActions" [placeholderSearch]="'חיפוש שם עסק'" [title]="'הכנסות'"
         [columnsTitle]="fieldsNamesIncome()" [dataTable]="filteredIncomesData()" [tableHeight]="'500px'" [virtualRows]="true"
         [emptyText]="tableEmptyText(incomeLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"

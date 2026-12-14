@@ -153,11 +153,11 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .mrc__extra--animated {
+  .mrc__extra {
     transition: grid-template-rows 220ms ease, margin-block-start 220ms ease, visibility 0s linear 220ms;
   }
 
-  .mrc__extra--animated.mrc__extra--open {
+  .mrc__extra.mrc__extra--open {
     transition-delay: 0s;
   }
 }
@@ -225,22 +225,9 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  background: none;
-  border: none;
-  border-top: 1px solid #ebebeb;
   cursor: pointer;
   font-size: 13px;
-  color: #808080;
-  padding: 8px 0 0;
-  margin-top: 4px;
   width: 100%;
-
-  &:hover {
-    color: #363636;
-  }
-}
-
-.mrc__expand-btn--styled {
   min-height: 44px;
   margin-top: 8px;
   padding: 8px 12px;

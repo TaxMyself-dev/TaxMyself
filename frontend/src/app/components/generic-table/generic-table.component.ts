@@ -136,7 +136,6 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
   dataTable = input<IRowDataTable[]>([]);
   columnsTitle = input<IColumnDataTable<TFormColumns, TFormHebrewColumns>[]>([]);
   mobileCardConfig = input<IMobileCardConfig>();
-  mobileSearchFirst = input(false);
   headerControls = input<TemplateRef<unknown>>();
   /** When true, negative `sum` (expenses) renders red and positive (income) green; expects `__sumNumeric` on rows. */
   sumSignColors = input<boolean>(false);

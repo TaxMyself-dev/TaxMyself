@@ -8,7 +8,7 @@
 @if (!isMobile() && headerControls(); as controls) {
   <ng-container *ngTemplateOutlet="controls"></ng-container>
 }
-<div class="table-container" [class.table-container--search-first]="isMobile() && mobileSearchFirst()" [attr.aria-busy]="effectiveIsLoading()" [class.table-container--cards]="isMobile() && mobileCardConfig()">
+<div class="table-container" [class.table-container--mobile]="isMobile()" [attr.aria-busy]="effectiveIsLoading()" [class.table-container--cards]="isMobile() && mobileCardConfig()">
   <div class="table-header">
 
     <div class="input-title-container">
@@ -17,7 +17,7 @@
       }
       @if (placeholderSearch()) {
       <p-iconfield class="table-input-search">
-        <input class="input-icon" type="text" pInputText [attr.aria-label]="placeholderSearch()" [placeholder]="isMobile() && mobileSearchFirst() ? 'חיפוש שם עסק' : placeholderSearch()"
+        <input class="input-icon" type="text" pInputText [attr.aria-label]="placeholderSearch()" [placeholder]="placeholderSearch()"
           (input)="updateSearchTerm($event)" />
         <p-inputicon styleClass="pi pi-search" />
       </p-iconfield>
@@ -181,7 +181,6 @@
               [config]="mobileCardConfig()!"
               [actions]="getActionsForRow(row)"
               [searchTerm]="searchTerm()"
-              [styledFooter]="mobileSearchFirst()"
               [sumSignColors]="sumSignColors()"
               [unassignedBillRed]="unassignedBillRed()"
               [showCheckbox]="showCheckbox()"

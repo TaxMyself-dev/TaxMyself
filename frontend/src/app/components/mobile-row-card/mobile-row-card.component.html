@@ -66,7 +66,7 @@
       }
       @if (hasExpanded()) {
         <div class="mrc__extra" [class.mrc__extra--open]="expanded()"
-          [class.mrc__extra--animated]="styledFooter()" [attr.inert]="expanded() ? null : ''">
+          [attr.inert]="expanded() ? null : ''">
           <div class="mrc__extra-fields">
             @for (col of expandedColumns(); track col.name) {
               <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
@@ -79,7 +79,7 @@
 
   <!-- ─── Expand / collapse toggle ─────────────────────────────────────── -->
   @if (hasExpanded()) {
-    <button type="button" class="mrc__expand-btn" [class.mrc__expand-btn--styled]="styledFooter()"
+    <button type="button" class="mrc__expand-btn"
       [attr.aria-expanded]="expanded()" (click)="toggleExpand()">
       <i [class]="expanded() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"></i>
       <span>{{ expanded() ? 'פחות' : 'עוד פרטים' }}</span>
