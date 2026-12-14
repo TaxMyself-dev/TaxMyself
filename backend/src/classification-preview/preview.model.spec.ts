@@ -400,25 +400,55 @@ describe('purpose preview shared model transport', () => {
     expect(body.max_output_tokens).toBe(1800);
     expect(live).toHaveBeenCalledTimes(2);
   });
-  it('changes only the system instructions for the opt-in concise diagnostic', async () => {
-    const entries = [{ id: 1, input }];
-    const fetch = jest.fn(async (..._args: any[]) =>
-      response({ results: [{ id: 1, decision: decision() }] }),
-    );
+  it('compares the compact shape with the unchanged baseline and keeps row validation', async () => {
+    const catalog = [{
+      subCategoryId: 11, categoryId: 2, categoryName: 'עסק',
+      subCategoryName: 'תוכנות', isPrivate: false,
+      mappingStatus: 'ready' as const, reportScope: 'pnl',
+    }];
+    const activityMap = {
+      summary: 'עריכה', offerings: [], activities: [], operatingContext: [],
+      resources: [], unknowns: [],
+    };
+    const entries = [1, 2, 3, 4, 5, 6].map(id => ({ id, input: { ...input, activityMap, catalog } }));
+    const good = {
+      purpose: 'business', subCategoryId: 11, reason: 'תוכנה לעריכה',
+      evidence: decision().evidence, question: null,
+    };
+    const compactRows = [
+      good,
+      { ...good, subCategoryId: null, question: 'האם זו תוכנה או ציוד?' },
+      { ...good, subCategoryId: 999 },
+      { ...good, evidence: [{ sourceId: 'transaction', quote: 'טקסט שלא נשלח' }] },
+      { ...good, purpose: 'clarify', subCategoryId: null },
+      { ...good, question: 'למה שימש המנוי?' },
+    ];
+    const fetch = jest.fn(async (..._args: any[]) => response({
+      results: compactRows.map((decision, index) => ({ id: index + 1, decision })),
+    }));
     (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
     const model = new PurposePreviewModel();
     const live = async () => {};
     const coordinator = {} as import('../ai-quota/openai-quota').OpenAiQuotaCoordinator;
     await model.decideMany(entries, live);
-    await model.decideMany(entries, live, undefined, { concise: false, coordinator });
-    await model.decideMany(entries, live, undefined, { concise: true, coordinator });
-    const [production, baseline, concise] = fetch.mock.calls.map(
+    await model.decideMany(entries, live, undefined, { compact: false, coordinator });
+    const rows = await model.decideMany(entries, live, undefined, { compact: true, coordinator });
+    const [production, baseline, compact] = fetch.mock.calls.map(
       ([, request]) => JSON.parse(request.body),
     );
     expect(baseline).toEqual(production);
-    expect(concise.input[0].content).toContain(baseline.input[0].content);
-    expect(concise.input[0].content).toContain('one short sentence');
-    expect({ ...concise, input: [baseline.input[0], concise.input[1]] }).toEqual(baseline);
+    expect(compact.input[1]).toEqual(baseline.input[1]);
+    expect(compact.input[0].content).not.toContain('Return connection BEFORE final purpose');
+    expect(compact.input[0].content).not.toContain('missingInformation');
+    expect(compact.text.format.strict).toBe(true);
+    expect(compact.text.format.schema.properties.results.items.properties.decision.required)
+      .toEqual(['purpose', 'subCategoryId', 'reason', 'evidence', 'question']);
+    expect(rows[0].decision?.classification).toMatchObject({ status: 'selected', subCategoryId: 11 });
+    expect(rows[1].decision?.classification).toMatchObject({ status: 'clarify', question: 'האם זו תוכנה או ציוד?' });
+    expect(rows.slice(2).map(row => row.error)).toEqual([
+      'CATEGORY_PURPOSE_MISMATCH', 'UNGROUNDED_PREVIEW_EVIDENCE',
+      'INCONSISTENT_PREVIEW_OUTPUT', 'INVALID_COMPACT_DECISION',
+    ]);
     expect(createQuotaFetch).toHaveBeenNthCalledWith(1, 'interactive', { beforeSend: live });
     expect(createQuotaFetch).toHaveBeenNthCalledWith(3, 'interactive', { beforeSend: live, coordinator });
   });

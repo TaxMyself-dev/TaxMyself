@@ -4,6 +4,7 @@ import {
   bulkInput,
   MAX_PREVIEW_INPUT_CHARS,
   bulkSchema,
+  compactBulkSchema,
   validateMany,
   bulkInstructions,
 } from './bulk-preview.domain';
@@ -109,25 +110,22 @@ export class PurposePreviewModel {
     entries: BulkEntry[],
     live: () => Promise<void>,
     owner?: CostOwner,
-    diagnostic?: { concise: boolean; coordinator: OpenAiQuotaCoordinator },
+    diagnostic?: { compact: boolean; coordinator: OpenAiQuotaCoordinator },
   ) {
     assertBulkEntries(entries);
     const shared = entries[0].input;
+    const compact = diagnostic?.compact ?? false;
+    const ids = entries.map((entry) => entry.id);
     return this.structured(bulkInput(entries), live, owner, {
-      instructions: bulkInstructions(shared) + (diagnostic?.concise
-        ? '\nUse one short sentence per reason or connection explanation. Each field should give only its distinct, relevant point. Keep exact evidence quotations, required fields and complete clarification questions. Apply the same decision criteria.'
-        : ''),
-      schema: bulkSchema(
-        shared,
-        entries.map((e) => e.id),
-      ),
-      name: 'transaction_bulk_preview',
+      instructions: bulkInstructions(shared, compact),
+      schema: compact ? compactBulkSchema(shared, ids) : bulkSchema(shared, ids),
+      name: compact ? 'transaction_bulk_compact' : 'transaction_bulk_preview',
       operation: diagnostic
-        ? `purpose_category_bulk_diagnostic_${diagnostic.concise ? 'concise' : 'baseline'}`
+        ? `purpose_category_bulk_diagnostic_${compact ? 'compact' : 'baseline'}`
         : 'purpose_category_bulk_preview',
       coordinator: diagnostic?.coordinator,
       cap: 8192,
-      validate: (raw) => validateMany(raw, entries),
+      validate: (raw) => validateMany(raw, entries, compact),
     });
   }
   activityMap(

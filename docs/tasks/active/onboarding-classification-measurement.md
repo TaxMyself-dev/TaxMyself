@@ -19,6 +19,10 @@ polling cadence are unchanged.
 
 ## Controlled live-model comparison
 
+The first comparison below is from revision `56efb38f`, where the concise
+variant changed wording only. The script now runs the compact contract
+comparison documented at the end.
+
 Run from `backend` with DEV configuration, the authorized Cloud SQL connector
 and active Google Cloud application credentials:
 
@@ -72,3 +76,53 @@ browser time was measured for this frontend revision.
   required for the scoped instrumentation and diagnostic-only switch.
 - Schema, production paths, accounting rules and public contracts are unchanged.
   No local main integration, push or deployment.
+
+## Follow-up: compact response contract
+
+The opt-in diagnostic returns purpose, subcategory ID, one reason, exact
+source quotes, and a single nullable question. A null subcategory with a
+question means clarification, and a null subcategory without a question
+means no category is available. The diagnostic adapts these fields to the
+existing validator and retains allowed category, evidence and row-ID checks.
+The ordinary automation call and the interactive preview use the full contract.
+
+Same DEV command as above, session 76509, exit 0. Six actual `gpt-6-luna`
+requests. The model, transaction payload, profile, map, catalog, reasoning
+effort, token cap and quota coordination were the same within each cohort.
+The compact schema removed the verbose connection and duplicate fields and
+its instructions no longer requested them. All fixtures are synthetic, using
+one business profile. No customer data was read or changed.
+
+| Run | Rows | Contract | Request | Provider headers | Output tokens | Valid / expected |
+| ---: | ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | 18 | Baseline | 26.956 s | 26.605 s | 4553 | 18/18 |
+| 2 | 18 | Compact | 12.983 s | 12.684 s | 2187 | 18/18 |
+| 3 | 18 | Compact | 11.142 s | 10.851 s | 2166 | 18/18 |
+| 4 | 18 | Baseline | 27.314 s | 27.018 s | 5047 | 18/18 |
+| 5 | 6 | Compact | 6.573 s | 6.282 s | 940 | 6/6 |
+| 6 | 6 | Baseline | 14.123 s | 13.822 s | 2096 | 3/6 |
+
+In the 18-row comparison the mean fell from 27.135 s to 12.063 s
+(15.073 s, 55.5%). Average output use fell from 4800 to 2176.5 tokens (54.7%).
+The compact contract covered all expected questions, including distinguishing
+two business categories, asking for a split on a mixed purchase, and resolving
+unclear bank text. The baseline's three edge-case failures were
+`BUSINESS_CONTEXT_REQUIRED`: their evidence lacked the mandatory combination
+of profile and transaction/answer citations. The same rule passed all six
+compact rows. The single edge pair is insufficient to quantify accuracy
+improvement. No `quota.wait` events were observed. These are request metrics,
+with no end-to-end browser or import timing.
+
+Focused verification in `backend`:
+
+- `npm test -- --runInBand src/classification-preview/preview.model.spec.ts src/classification-preview/bulk-preview.domain.spec.ts`
+  (91445). The model tests passed (12). The domain suite initially hit a
+  TypeScript issue because the factored schema helper erased its input type.
+- `npm test -- --runInBand src/classification-preview/bulk-preview.domain.spec.ts`
+  (28515), exit 0, all 9 tests passed after using a type-preserving generic.
+  The change is erased
+  at runtime, so the provider measurements and earlier model-test results
+  still apply.
+- Durable command log: `%TEMP%/keepintax-compact-transport/verification.txt`.
+  Backend focused compilation only. The experiment does not change storage,
+  the public contract, deployment, or standard classification behavior.

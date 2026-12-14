@@ -45,7 +45,15 @@ const cases = [
   ['ספק רב תחומי — התיאור מכיל רק מספר הזמנה', 'clarify'],
 ];
 const story = 'סטודיו לתרגום מסמכים עבור לקוחות עסקיים';
-const entries = cases.map(([description], id) => ({
+const edgeCases = [
+  ['הוצאה עסקית של הסטודיו. בהזמנה חסר אם נרכש מנוי תוכנה או ציוד משרדי', 'business', null, 'clarify'],
+  ['עסקה אחת כוללת נייר למשרד התרגום ומצרכי מזון למשפחה, ללא פירוט הסכומים', 'mixed', null, 'clarify'],
+  ['פרמיה לביטוח רכב פרטי משפחתי שאינו משמש לעבודה', 'private', null, 'unavailable'],
+  ['חשבון ביתי; שירות קבלן משנה לתרגום תעודה עבור לקוח שמשלם לסטודיו', 'business', 13],
+  ['תשלום של הסטודיו עבור פרסום העסק ברדיו', 'business', null, 'unavailable'],
+  ['חנות כלבו; ההזמנה עשויה להיות מצרכים לבית או מדפסת לסטודיו ואין פירוט', 'clarify', null, 'clarify'],
+];
+const entriesFor = (fixture) => fixture.map(([description], id) => ({
   id,
   input: {
     amount: -(id + 3) * 17, currency: 'ILS', catalog,
@@ -58,23 +66,25 @@ const entries = cases.map(([description], id) => ({
 }));
 const elapsed = (start) => Math.round(performance.now() - start);
 
-function score(rows) {
+function score(rows, fixture) {
   return rows.map(({ id, decision, error }) => {
     if (!decision) return { id, error };
-    const [, purpose, categoryId] = cases[id];
+    const [, purpose, categoryId, expectedStatus] = fixture[id];
+    const question = decision.question || decision.classification?.question;
+    const needsQuestion = purpose === 'clarify' || expectedStatus === 'clarify';
     return {
       id,
       purposeCorrect: decision.purpose === purpose,
       categoryCorrect: categoryId == null
-        ? decision.classification?.subCategoryId == null
+        ? decision.classification?.subCategoryId == null &&
+          (!expectedStatus || decision.classification?.status === expectedStatus)
         : decision.classification?.status === 'selected' &&
           decision.classification?.subCategoryId === categoryId,
-      clarificationCorrect: purpose === 'clarify'
-        ? !!(decision.question || decision.classification?.question)
-        : !(decision.question || decision.classification?.question),
+      clarificationCorrect: Boolean(question) === needsQuestion,
       purpose: decision.purpose,
       subCategoryId: decision.classification?.subCategoryId,
-      question: decision.question || decision.classification?.question,
+      categoryStatus: decision.classification?.status,
+      question,
     };
   });
 }
@@ -101,8 +111,14 @@ async function main() {
       throw Error('DEV_DATABASE_REQUIRED');
     const coordinator = new OpenAiQuotaCoordinator(mysqlQuotaStore(pool));
     const costs = new AiCostsService({ query });
-    console.info(JSON.stringify({ model: agentModel(), rows: cases.length, order: ['baseline','concise','concise','baseline'] }));
-    for (const [index, concise] of [false, true, true, false].entries()) {
+    const plan = [
+      ['original', false], ['original', true], ['original', true], ['original', false],
+      ['edge', true], ['edge', false],
+    ];
+    console.info(JSON.stringify({ model: agentModel(), plan }));
+    for (const [index, [cohort, compact]] of plan.entries()) {
+      const fixture = cohort === 'edge' ? edgeCases : cases;
+      const entries = entriesFor(fixture);
       const phases = {};
       let units;
       const model = new PurposePreviewModel({
@@ -113,12 +129,12 @@ async function main() {
           })),
       });
       const start = performance.now();
-      const run = { run: index + 1, variant: concise ? 'concise' : 'baseline' };
+      const run = { run: index + 1, cohort, rows: entries.length, variant: compact ? 'compact' : 'baseline' };
       try {
         const rows = await withPerformanceProbe(({ phase, ms }) => {
           phases[phase] = (phases[phase] || 0) + ms;
-        }, () => model.decideMany(entries, async () => {}, {}, { concise, coordinator }));
-        const scores = score(rows);
+        }, () => model.decideMany(entries, async () => {}, {}, { compact, coordinator }));
+        const scores = score(rows, fixture);
         Object.assign(run, {
           purposeCorrect: scores.filter(row => row.purposeCorrect).length,
           categoryCorrect: scores.filter(row => row.categoryCorrect).length,

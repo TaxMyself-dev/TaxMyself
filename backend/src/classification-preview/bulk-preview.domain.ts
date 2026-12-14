@@ -128,6 +128,10 @@ export function bulkSchema(input: PurposeInput, ids: number[]) {
       },
     }),
   );
+  return bulkResultSchema(ids, { anyOf: variants });
+}
+
+function bulkResultSchema<T extends object>(ids: number[], decision: T) {
   return {
     type: 'object',
     additionalProperties: false,
@@ -143,16 +147,59 @@ export function bulkSchema(input: PurposeInput, ids: number[]) {
           required: ['id', 'decision'],
           properties: {
             id: { type: 'integer', enum: ids },
-            decision: { anyOf: variants },
+            decision,
           },
         },
       },
     },
   };
 }
+export function compactBulkSchema(input: PurposeInput, ids: number[]) {
+  if (!input.catalog) throw Error('COMPACT_CATALOG_REQUIRED');
+  return bulkResultSchema(ids, {
+    type: 'object',
+    additionalProperties: false,
+    required: ['purpose', 'subCategoryId', 'reason', 'evidence', 'question'],
+    properties: {
+      purpose: PURPOSE_SCHEMA.properties.purpose,
+      subCategoryId: categorySchema(input.catalog).properties.subCategoryId,
+      reason: PURPOSE_SCHEMA.properties.reason,
+      evidence: PURPOSE_SCHEMA.properties.evidence,
+      question: PURPOSE_SCHEMA.properties.question,
+    },
+  });
+}
+
+function validateCompactDecision(raw: unknown, input: PurposeInput) {
+  const value = raw as Pick<PreviewDecision, 'purpose' | 'reason' | 'evidence' | 'question'> & {
+    subCategoryId: number | null;
+  };
+  if (
+    !input.catalog || !value ||
+    Object.keys(value).sort().join(',') !== 'evidence,purpose,question,reason,subCategoryId' ||
+    (value.question !== null && (typeof value.question !== 'string' || !value.question.trim())) ||
+    (value.subCategoryId !== null && value.question !== null)
+  ) throw Error('INVALID_COMPACT_DECISION');
+  const { purpose, reason, evidence, question, subCategoryId } = value;
+  // The question carries the missing fact in this transport. Adapt only after
+  // checking the exact flat contract, then reuse category and evidence checks.
+  const missing = question === null ? [] : [question];
+  return validatePurpose({
+    purpose, reason, evidence,
+    question: purpose === 'clarify' ? question : null,
+    missingInformation: purpose === 'clarify' ? missing : [],
+    classification: {
+      status: subCategoryId !== null ? 'selected' : question !== null ? 'clarify' : 'unavailable',
+      subCategoryId, reason,
+      question, missingInformation: missing,
+    },
+  }, input, false);
+}
+
 export function validateMany(
   raw: unknown,
   entries: BulkEntry[],
+  compact = false,
 ): { id: number; decision?: PreviewDecision; error?: string }[] {
   const value = raw as { results: { id: number; decision: unknown }[] };
   if (
@@ -172,7 +219,9 @@ export function validateMany(
     try {
       return {
         id: row.id,
-        decision: validatePurpose(row.decision, entry.input),
+        decision: compact
+          ? validateCompactDecision(row.decision, entry.input)
+          : validatePurpose(row.decision, entry.input),
       };
     } catch (error) {
       return {
@@ -182,18 +231,33 @@ export function validateMany(
     }
   });
 }
-export function bulkInstructions(input: PurposeInput) {
+export function bulkInstructions(input: PurposeInput, compact = false) {
+  const purpose = compact
+    ? PREVIEW_INSTRUCTIONS.replace(
+        'a question and missingInformation describing the materially competing interpretations',
+        'one question that resolves the materially competing interpretations',
+      ).replace(
+        'Return business/private without a question when one interpretation dominates.',
+        'When the purpose is clear, ask only if information is needed to choose the category.',
+      )
+    : PREVIEW_INSTRUCTIONS;
+  const category = compact
+    ? CATEGORY_INSTRUCTIONS.replace(
+        /status selected requires.*?Empty catalog means unavailable\./,
+        'When selected, return the catalog subCategoryId and question:null. For a genuine ambiguity about purpose or category, return subCategoryId:null and one focused question identifying the missing fact. If no appropriate option exists without ambiguity, return null for both fields and explain the gap in reason. An empty catalog has no available category. Return one short reason for the decision.',
+      )
+    : CATEGORY_INSTRUCTIONS;
   return (
     (input.catalog
-      ? PREVIEW_INSTRUCTIONS.replace(
+      ? purpose.replace(
           'not a determination of accounting category, legal deductibility or VAT',
           'a purpose and catalog-category proposal, not a determination of legal deductibility or VAT',
         )
-      : PREVIEW_INSTRUCTIONS) +
+      : purpose) +
     (input.activityMap
-      ? '\n' + MAP_PURPOSE_INSTRUCTIONS + '\n' + CONNECTION_INSTRUCTIONS
+      ? '\n' + MAP_PURPOSE_INSTRUCTIONS + (compact ? '' : '\n' + CONNECTION_INSTRUCTIONS)
       : '') +
-    (input.catalog ? '\n' + CATEGORY_INSTRUCTIONS : '') +
+    (input.catalog ? '\n' + category : '') +
     '\nClassify each transaction independently using the shared profile, catalog and map. Sources belong ONLY to their own transaction; never borrow quotations, accounts, answers or details from a neighboring row. Return exactly one result per supplied id. Keep every reason/explanation concise. Preserve necessary clarification questions and exact evidence; do not remove a required question to save space. Different rows may have different purposes/categories. No automatic retries or writes.'
   );
 }
