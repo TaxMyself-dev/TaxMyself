@@ -58,7 +58,7 @@ describe('ShaamCallbackPage origin routing', () => {
     page.ngOnInit();
     page.navigateToDocCreate();
 
-    expect((page as any).router.navigate).toHaveBeenCalledWith(['/doc-create']);
+    expect((page as any).router.navigate).toHaveBeenCalledWith(['/doc-create'], {info: {resumeShaamDraft: true}});
   });
 
   it('returns a uniform-file authorization to the uniform-file page', () => {

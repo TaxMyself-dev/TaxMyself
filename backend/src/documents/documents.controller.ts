@@ -119,6 +119,16 @@ export class DocumentsController {
     return this.documentsService.getDocLinesByDocNumber(issuerBusinessNumber, docNumber);
   }
 
+  @Get('get-doc-details')
+  getDocDetails(
+    @Query('issuerBusinessNumber') issuerBusinessNumber: string,
+    @Query('docNumber') docNumber: string,
+    @Query('docType') docType: DocumentType,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.documentsService.getDocDetails(request.user.firebaseId, issuerBusinessNumber, docNumber, docType);
+  }
+
 
   @Get('get-setting-doc-by-type/:typeDoc')
   async getSettingDocByType(

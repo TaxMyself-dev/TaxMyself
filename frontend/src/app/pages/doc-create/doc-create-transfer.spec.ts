@@ -21,7 +21,7 @@ describe('document transfer details form', () => {
     ]});
     const builder = {buildDocCreateForm: () => new FormGroup({}), getBaseFieldsBySection: () => []};
     page = TestBed.runInInjectionContext(() => new DocCreatePage({} as any, {} as any, gs as any,
-      {} as any, {} as any, new FormBuilder(), builder as any, {} as DialogService));
+      {getCurrentNavigation: () => null} as any, {} as any, new FormBuilder(), builder as any, {} as DialogService));
     page.myForm = new FormGroup({
       GeneralDetails: new FormGroup({ docType: new FormControl(DocumentType.TAX_INVOICE), docDate: new FormControl(new Date()) }),
       UserDetails: new FormGroup({}), LineDetails: new FormGroup({}),
