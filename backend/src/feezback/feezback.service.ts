@@ -1048,10 +1048,11 @@ export class FeezbackService {
     return this.authService.getTppApiUrl();
   }
 
-  async createConsentLink(firebaseId: string, spouse = false) {
+  async createConsentLink(firebaseId: string, spouse = false, attempt?: string) {
     if (spouse && !(await this.getConnectionOptions(firebaseId)).offerSpouse) {
       throw new BadRequestException('Spouse connection requires an existing connection');
     }
+    if (attempt) return this.feezbackApiService.createConsentLink(firebaseId, spouse, attempt);
     return spouse ? this.feezbackApiService.createConsentLink(firebaseId, true)
       : this.feezbackApiService.createConsentLink(firebaseId);
   }

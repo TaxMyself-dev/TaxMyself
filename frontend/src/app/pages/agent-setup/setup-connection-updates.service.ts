@@ -1,6 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, Subscription } from 'rxjs';
+export interface ConnectionUpdate { revision: string; phase?: 'waiting' | 'processing' | 'ready' | 'failed'; }
+
 import { environment } from 'src/environments/environment';
 
 /** Authenticated long-poll: the server answers immediately after discovery,
@@ -8,7 +10,7 @@ import { environment } from 'src/environments/environment';
 @Injectable({ providedIn: 'root' })
 export class SetupConnectionUpdates {
   private readonly http = inject(HttpClient);
-  watch(): Observable<void> {
+  watch(attempt?: string): Observable<ConnectionUpdate> {
     return new Observable(subscriber => {
       let stopped = false;
       let revision: string | undefined;
@@ -19,15 +21,15 @@ export class SetupConnectionUpdates {
       };
       const read = () => {
         if (stopped) return;
-        request = this.http.get<{revision: string}>(
+        request = this.http.get<ConnectionUpdate>(
           environment.apiUrl.replace(/\/?$/, '/') + 'api/agent-setup/connection-updates',
-          { params: revision ? { after: revision } : {} },
+          { params: { ...(revision ? { after: revision } : {}), ...(attempt ? { attempt } : {}) } },
         ).subscribe({
           next: result => {
             if (typeof result?.revision !== 'string') { schedule(2000); return; }
             const changed = revision !== result.revision;
             revision = result.revision;
-            if (changed) subscriber.next();
+            if (changed) subscriber.next(result);
             schedule(0);
           },
           error: error => {

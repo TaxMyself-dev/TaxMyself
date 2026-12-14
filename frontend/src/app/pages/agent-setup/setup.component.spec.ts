@@ -1,4 +1,4 @@
-import { SetupConnectionUpdates } from './setup-connection-updates.service';
+import { ConnectionUpdate, SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
 import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from "@angular/core/testing";
@@ -496,8 +496,11 @@ describe("owner setup state and tenant boundaries", () => {
       business: "biz",
       path: "/",
       step: 0,
+      bankAttempt: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
+      bankConnected: true,
+      bankSources: [{ id:7, billId:null, active:true }],
     });
-    expect(navigate).toHaveBeenCalledWith("/billing/open-banking");
+    expect(navigate).toHaveBeenCalledWith(jasmine.stringMatching(/^\/billing\/open-banking\?onboardingAttempt=/));
   });
   it("does not navigate to a malformed saved return path", async () => {
     await load();
@@ -707,15 +710,72 @@ describe("owner setup state and tenant boundaries", () => {
 
   it('loads sources immediately on a server notification while preserving unsaved answers',async()=>{
     await load();component.visible.set(true);component.form.patchValue({activity:'טיוטה שלא נשמרה'});
-    const updates=new Subject<void>();
+    const updates=new Subject<ConnectionUpdate>();
     spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
-    (component as any).startPolling();updates.next();
+    (component as any).startPolling();updates.next({revision:'updated'});
     const updated={...data(),sources:[{id:99,name:'חשבון חדש',type:'bank',active:true,billId:null}],unassigned:[99]};
     http.expectOne(req=>req.url===base && req.params.get('businessNumber')==='biz').flush(updated);await fixture.whenStable();
     expect(component.form.controls.activity.value).toBe('טיוטה שלא נשמרה');
     expect(component.state()?.sources[0].id).toBe(99);
     expect(component.assignmentForm.controls['99']).toBeDefined();
     component.dismiss();expect(updates.observers.length).toBe(0);
+  });
+  it('persists the selected business or home purpose through the existing assignment API', async () => {
+    await load();
+    const bills=[...data().bills,{id:3,name:'עסק',businessNumber:'biz',usageType:'business'}];
+    component.state.set({...data(),bills});
+    const selected=component.setSourcePurpose(7,'business');
+    const request=http.expectOne(base+'/sources/7/assignment');
+    expect(request.request.body).toEqual({businessNumber:'biz',billId:3});
+    request.flush({});
+    await Promise.resolve();
+    http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});
+    await selected;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
+  });
+  it('keeps the old list hidden during processing and reveals the persisted list on notification', async () => {
+    await load();
+    component.visible.set(true);
+    component.form.patchValue({activity:'טיוטה'});
+    component.bankReturn.set({
+      owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now(),
+      connected:true, phase:'waiting', sources:[{id:7,billId:1,active:true}],
+    });
+    const updates = new Subject<ConnectionUpdate>();
+    spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
+    (component as any).startPolling();
+    updates.next({revision:'processing',phase:'processing'});
+    expect(component.bankWaiting()).toBeTrue();
+    expect(component.bankReturn()?.phase).toBe('processing');
+    http.expectNone(base);
+    updates.next({revision:'ready',phase:'ready'});
+    http.expectOne(req=>req.url===base).flush({
+      ...data(), sources:[{id:99,type:'CREDIT_CARD',name:'חדש',active:true,billId:null}],unassigned:[99],
+    });
+    await fixture.whenStable();
+    expect(component.bankWaiting()).toBeFalse();
+    expect(component.state()?.sources[0].id).toBe(99);
+    expect(component.form.controls.activity.value).toBe('טיוטה');
+    component.dismiss();
+    sessionStorage.removeItem('keepintax.setup.bank-return');
+  });
+  it('offers a permissions-only check after the return times out', async () => {
+    await load();
+    component.bankReturn.set({
+      owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now()-61_000,
+      connected:true, phase:'waiting', sources:[],
+    });
+    (component as any).startBankDeadline();
+    expect(component.bankMessage()).toBe('העדכון מהבנק עדיין לא התקבל');
+    expect(component.bankWaiting()).toBeFalse();
+    const checking=component.checkBankConnection();
+    const req=http.expectOne(r=>r.url.endsWith('/feezback/refresh-permissions'));
+    expect(req.request.body).toEqual({onboardingAttempt:'attempt'});
+    req.flush({complete:false});
+    await checking;
+    expect(component.bankReturn()?.phase).toBe('failed');
+    expect(component.bankReturn()?.connected).toBeTrue();
+    sessionStorage.removeItem('keepintax.setup.bank-return');
   });
   it('ignores notifications from a stale owner generation',async()=>{
     await load();component.visible.set(true);

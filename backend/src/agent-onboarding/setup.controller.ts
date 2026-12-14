@@ -1,3 +1,4 @@
+import { bankingAttemptPhase, isBankingAttempt } from '../feezback/onboarding-banking-progress';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { waitForBankingSources } from '../feezback/banking-source-updates';
 import {
@@ -121,11 +122,14 @@ export class SetupController {
   async connectionUpdates(
     @Req() req: AuthenticatedRequest,
     @Query('after') after?: string,
+    @Query('attempt') attempt?: string,
   ) {
     const user = identity(req);
     assertSelf(user);
     if (after !== undefined && (typeof after !== 'string' || after.length > 80))
       throw new BadRequestException('Invalid connection revision');
+    if (attempt !== undefined && !isBankingAttempt(attempt))
+      throw new BadRequestException('Invalid onboarding attempt');
     await this.domain.assertAiAccess(user);
     const abort = new AbortController();
     const close = () => abort.abort();
@@ -137,7 +141,7 @@ export class SetupController {
         abort.signal,
       );
       if (!abort.signal.aborted) await this.domain.assertAiAccess(user);
-      return { revision };
+      return attempt ? { revision, phase: bankingAttemptPhase(user.firebaseId, attempt) } : { revision };
     } finally {
       req.res?.off('close', close);
     }
