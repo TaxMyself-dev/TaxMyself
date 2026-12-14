@@ -80,7 +80,10 @@ export class FeezbackController {
     const attempt = trackBankingAttempt(firebaseId, body.onboardingAttempt, 'manual');
     try {
       const result = await this.feezbackService.refreshUserSources(firebaseId, 'permissions-refresh');
-      attempt?.finish(result);
+      if (attempt?.finish(result)) {
+        void this.feezbackService.prefetchOnboardingTransactions(firebaseId).catch(() =>
+          this.logger.warn('ONBOARDING_BANK_PREFETCH_FAILED'));
+      }
       return result;
     } catch (error) {
       attempt?.fail();

@@ -822,16 +822,40 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({...component.state()!,sources:[{...data().sources[0],active:false}]});await component.setSourcePurpose(7,'business');http.expectNone(base+'/sources/7/assignment');
   });
 
-  it('uses the coverage-aware bank path before starting classification and ignores a double click',async()=>{
+  it('waits for confirmed bank coverage, dispatches once and ignores a double click',async()=>{
     await load();component.state.set({...data(),businessUnderstood:true,missing:[],unassigned:[]});
     const collection=(component as any).collection;
-    const collect=spyOn(collection,'startBankForClassification').and.resolveTo();
+    let reportCoverage!: (complete: boolean) => void;
+    const collect=spyOn(collection,'startBankForClassification').and.returnValue(new Promise<boolean>(resolve=>reportCoverage=resolve));
     const start=jasmine.createSpy().and.resolveTo({queued:true});(component as any).agent.start=start;
     spyOn(component,'readResults').and.resolveTo();
-    const pending=component.collectAndClassify();const duplicate=component.collectAndClassify();
-    http.expectOne(environment.apiUrl+'api/agent-automation/onboarding/authorize').flush({authorized:true});
+    const authorizationUrl=environment.apiUrl+'api/agent-automation/onboarding/authorize';
+    const startUrl=environment.apiUrl+'api/agent-automation/onboarding/start';
+    const pending=component.collectAndClassify();
+    const duplicate=component.collectAndClassify();
+    http.expectNone(authorizationUrl);
+    http.expectNone(startUrl);
+    reportCoverage(true);
+    await Promise.resolve();
+    http.expectOne(authorizationUrl).flush({authorized:true});
+    await Promise.resolve();
+    await Promise.resolve();
+    const request=http.expectOne(startUrl);
+    expect(request.request.body).toEqual({businessNumber:'biz'});
+    request.flush({queued:true});
     await Promise.all([pending,duplicate]);
-    expect(collect).toHaveBeenCalledOnceWith('owner',false,[7]);expect(start).toHaveBeenCalledTimes(1);
+    expect(collect).toHaveBeenCalledOnceWith('owner',false,[7]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it('keeps classification inactive when the existing pull cannot prove coverage',async()=>{
+    await load();component.state.set({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+    spyOn((component as any).collection,'startBankForClassification').and.resolveTo(false);
+    await component.collectAndClassify();
+    http.expectNone(environment.apiUrl+'api/agent-automation/onboarding/authorize');
+    http.expectNone(environment.apiUrl+'api/agent-automation/onboarding/start');
+    expect(component.error()).toContain('לא התקבל אישור');
+    expect(component.classificationRequested()).toBeFalse();
   });
 
 });

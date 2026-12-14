@@ -182,7 +182,10 @@ export class FeezbackWebhookService {
       const result = readiness
         ? await this.feezbackService.refreshUserSources(owner, label, readiness)
         : await this.feezbackService.refreshUserSources(owner, label);
-      progress?.finish(result);
+      if (progress?.finish(result)) {
+        void this.feezbackService.prefetchOnboardingTransactions(owner).catch(() =>
+          this.logger.warn('ONBOARDING_BANK_PREFETCH_FAILED'));
+      }
     } catch (error) {
       progress?.fail();
       throw error;

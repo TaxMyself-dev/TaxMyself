@@ -181,6 +181,15 @@ Onboarding callback URLs include only the return status and attempt identifier.
 The server checks both callback URLs against Feezback's 128-character limit
 before signing the consent request.
 
+After an exact onboarding attempt verifies and saves its sources, the backend
+starts a bounded pull in the background. The window is the current Jerusalem
+calendar month and the previous two months, frozen when the pull starts.
+The classification button checks the completed run, date coverage and successful
+outcomes for the connected sources, including successful sources with zero
+transactions. The backend rechecks that evidence before dispatch. Partial pulls
+and expired or missing evidence prevent classification and do not launch a
+second pull from the button. Existing pull and consent fences still apply.
+
 ## Simplified banking setup — 2026-12-13
 
 The banking step now shows a single connected-payment-method list with one shared

@@ -7,6 +7,10 @@ import { TransactionsController } from '../transactions/transactions.controller'
 import { User } from '../users/user.entity';
 import { Source } from '../transactions/source.entity';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { onboardingWindow } from '../shared/onboarding-window';
+import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
+import { beginBankingAttempt } from './onboarding-banking-progress';
 
 describe('Open banking reliability regression', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -41,6 +45,14 @@ describe('Open banking reliability regression', () => {
     await expect(service.upsertSourceConsents('owner',[{type:'card',sourceId:'2',consentId:'old'}],new Date('2026-11-01'))).rejects.toBeInstanceOf(BankingBatchError);
     expect(state.update).not.toHaveBeenCalled();
   });
+  it('invalidates a previously successful pull when the provider resource changes', async () => {
+    const { service, state } = batch();
+    state.findOne.mockResolvedValue({ consentId: 'same', resourceId: 'previous', status: 'success', resultRunId: 'old-run' });
+    await service.upsertSourceConsents('owner', [{ type: 'card', sourceId: '2', consentId: 'same', resourceId: 'new' }]);
+    expect(state.update).toHaveBeenCalledWith(expect.any(Object), expect.objectContaining({
+      resourceId: 'new', status: 'not_synced', resultRunId: null,
+    }));
+  });
   it('only clears pointers in a fully verified source scope and preserves unknown consents', async () => {
     const {state}=batch();
     const rows=[
@@ -58,6 +70,38 @@ describe('Open banking reliability regression', () => {
     expect(state.update).toHaveBeenCalledTimes(1);
     expect(state.update.mock.calls[0][0].sourceRecordId).toBe(3);
   });
+  it('does not replace the bounded pull with a login sync during onboarding', async () => {
+    const owner = 'prefetch-login-test';
+    beginBankingAttempt(owner, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', 'primary', []);
+    const service = Object.create(FeezbackService.prototype) as any;
+    service.userSyncStateService = { getSyncState: jest.fn() };
+    await service.triggerFullSync(owner, 'login');
+    expect(service.userSyncStateService.getSyncState).not.toHaveBeenCalled();
+  });
+
+  it('starts only the Jerusalem onboarding window and reuses a fully covered run', async () => {
+    const service = Object.create(FeezbackService.prototype) as any;
+    service.onboardingPullWindow = new AsyncLocalStorage();
+    service.userSyncStateService = {
+      getSyncState: jest.fn().mockResolvedValue(null),
+      getSourceResults: jest.fn().mockResolvedValue([{ consentId: 'verified', status: 'success', resultRunId: 'recent' }]),
+    };
+    const owner = 'prefetch-range-test';
+    const expected = onboardingWindow();
+    service.triggerFullSync = jest.fn(async () => {
+      await Promise.resolve();
+      expect(service.getSyncWindow(owner)).toEqual(expected);
+    });
+    await service.prefetchOnboardingTransactions(owner);
+    expect(service.triggerFullSync).toHaveBeenCalledWith(owner, 'webhook');
+    recordFullSyncCoverage(owner, 'recent', expected.from, expected.to);
+    service.userSyncStateService.getSyncState.mockResolvedValue({
+      fullRunId: 'recent', fullProcessStatus: 'completed', fullResultStatus: 'success',
+    });
+    await service.prefetchOnboardingTransactions(owner);
+    expect(service.triggerFullSync).toHaveBeenCalledTimes(1);
+  });
+
   it('reports all 37 transactions with missing local links and still processes the eligible source', async () => {
     const service=Object.create(FeezbackService.prototype) as any;
     service.logger={error:jest.fn(),log:jest.fn()};

@@ -1,4 +1,6 @@
-import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
+import { fullSyncCoverage, recordFullSyncCoverage } from '../shared/full-sync-coverage';
+import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
+import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
 import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
@@ -112,6 +114,7 @@ export class FeezbackService {
   // It scopes existing source/transaction normalization without changing primary IDs.
   private readonly identityScope = new AsyncLocalStorage<string>();
   private readonly pullRunScope = new AsyncLocalStorage<string | undefined>();
+  private readonly onboardingPullWindow = new AsyncLocalStorage<ReturnType<typeof onboardingWindow>>();
 
   private get connectionRole(): ConnectionRole {
     return this.identityScope.getStore()?.endsWith('_sub_spouse') ? 'spouse' : 'primary';
@@ -1643,7 +1646,10 @@ export class FeezbackService {
     context: string,
   ): Promise<any> {
     return this.withConnectedUserLock(firebaseId, async () => {
-      transactions = transactions.filter(tx => experimentIncludes(firebaseId,tx.transactionDate));
+      const onboardingRange = this.onboardingPullWindow?.getStore();
+      transactions = transactions.filter(tx =>
+        experimentIncludes(firebaseId, tx.transactionDate) &&
+        (!onboardingRange || transactionWithinWindow(tx.transactionDate, onboardingRange)));
       const runId = this.pullRunScope?.getStore();
       if (runId && (await this.userSyncStateService.getSyncState(firebaseId))?.fullRunId !== runId)
         throw new BankingBatchError([bankingIssue(this.logger,'transaction_save',firebaseId,'pull_run_superseded')]);
@@ -2675,7 +2681,7 @@ export class FeezbackService {
   }
 
   private getSyncWindow(owner?: string): { from: string; to: string } {
-    const bounded = owner && experimentWindow(owner);
+    const bounded = this.onboardingPullWindow?.getStore() ?? (owner && experimentWindow(owner));
     if (bounded) return bounded;
     const today = new Date();
     const fmt = (d: Date) => d.toISOString().slice(0, 10);
@@ -2684,7 +2690,30 @@ export class FeezbackService {
     return { from: yearBack, to: todayStr };
   }
 
+  /** Only invoked after an exact onboarding attempt verifies and saves its sources. */
+  async prefetchOnboardingTransactions(firebaseId: string): Promise<void> {
+    if (devExperimentEnabled()) return;
+    const window = onboardingWindow();
+    const state = await this.userSyncStateService.getSyncState(firebaseId);
+    const coverage = fullSyncCoverage(firebaseId, state?.fullRunId);
+    if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
+        !state.fullSkipReason && coverage && coverage.from <= window.from && coverage.to >= window.to &&
+        (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
+    return this.onboardingPullWindow.run(window, () => this.triggerFullSync(firebaseId, 'webhook'));
+  }
+
+  private async hasOnboardingSourceCoverage(firebaseId: string, runId: string | null) {
+    if (!runId) return false;
+    const sources = (await this.userSyncStateService.getSourceResults(firebaseId))
+      .filter(source => FeezbackService.hasStoredConsent(source));
+    return sources.length > 0 && sources.every(source =>
+      source.status === 'success' && source.resultRunId === runId);
+  }
+
   async triggerFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual'): Promise<void> {
+    // The browser may sign in again on its way back from the provider. Keep
+    // that login from starting a yearly pull or overwriting the bounded run.
+    if (triggeredBy === 'login' && onboardingBankingBlocksClassification(firebaseId)) return;
     const masked = firebaseId?.length >= 8 ? firebaseId.substring(0, 8) + '...' : (firebaseId ?? '?');
 
 
@@ -2693,7 +2722,7 @@ export class FeezbackService {
 
     // Dev-only gate — FEEZBACK_MANUAL_SYNC_ONLY=true disables automatic syncs (login/webhook) in non-production.
     // Admin-panel pulls use getAndSaveBankTransactions directly and are not affected.
-    if (process.env.NODE_ENV !== 'production' && process.env.FEEZBACK_MANUAL_SYNC_ONLY === 'true' && triggeredBy !== 'manual') {
+    if (process.env.NODE_ENV !== 'production' && process.env.FEEZBACK_MANUAL_SYNC_ONLY === 'true' && triggeredBy !== 'manual' && !this.onboardingPullWindow?.getStore()) {
       console.log(`⏭️  [FullSync] Skipped — FEEZBACK_MANUAL_SYNC_ONLY=true (dev only) | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`);
       return;
     }
@@ -2714,10 +2743,8 @@ export class FeezbackService {
     });
 
     // NOTE: there is intentionally NO unprocessed-consent gate here. The
-    // webhook only runs discovery (refreshUserSources), never a sync, so a
-    // login/manual sync over the user's existing sources can't race it.
-    // hasUnprocessedConsentFlow is now used solely for post-consent dialog
-    // readiness (see postConsentSync) — do NOT re-add a sync gate on it.
+    // Only the onboarding webhook's verified attempt can schedule a bounded pull.
+    // The same per-owner database lock serializes it with ordinary pulls.
 
     // Atomically acquire the DB-level "sync running" lock. This is the
     // multi-replica safety net — the in-memory Map above only dedupes within
@@ -3267,12 +3294,13 @@ export class FeezbackService {
 
       if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(), pullStatus:finalResultStatus});
       console.log(`  DONE | ${result.rowsWritten} saved | total=${((Date.now() - tTotal) / 1000).toFixed(2)}s\n`);
+      if (finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId &&
+          (!this.onboardingPullWindow?.getStore() || await this.hasOnboardingSourceCoverage(firebaseId, runId)))
+        recordFullSyncCoverage(firebaseId, runId, window.from, window.to);
       await this.markConnectedSyncFinished(
         firebaseId, finalProcessStatus, finalResultStatus, result.rowsWritten,
         finalFailureReason, runId,
       );
-      if (finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId)
-        recordFullSyncCoverage(firebaseId, runId, window.from, window.to);
 
     } catch (err: any) {
       if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(),pullStatus:'failed'});

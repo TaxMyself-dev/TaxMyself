@@ -1,3 +1,6 @@
+import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
+import { onboardingWindow } from '../shared/onboarding-window';
+import { UserSyncState } from '../transactions/user-sync-state.entity';
 import {
   AutoClassificationService,
   autoIdentity,
@@ -463,6 +466,23 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
+  it('blocks a manual onboarding dispatch until the current run covers every linked source', async () => {
+    const f = setup(), owner = 'prefetch-dispatch-owner';
+    const window = onboardingWindow();
+    const stage = { fullProcessStatus: 'completed', fullResultStatus: 'success', fullRunId: 'current' };
+    const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous' }];
+    f.db.getRepository.mockImplementation(entity => entity === UserSyncState
+      ? { findOne: async () => stage } : { find: async () => rows });
+    const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
+    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    recordFullSyncCoverage(owner, 'current', window.from, window.to);
+    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    expect(start).not.toHaveBeenCalled();
+    rows[0].resultRunId = 'current';
+    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).resolves.toMatchObject({ queued: true });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
   it('requires an approved profile before onboarding consent can be recorded', async () => {
     const f = setup();
     // No approved fact supplied by this fixture: a complete old questionnaire alone is insufficient.

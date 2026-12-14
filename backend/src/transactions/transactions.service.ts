@@ -20,6 +20,7 @@ import { CatalogService } from 'src/bookkeeping/catalog.service';
 import { UpdateTransactionsDto } from './dtos/update-transactions.dto';
 import { CreateBillDto } from './dtos/create-bill.dto';
 import { Business } from 'src/business/business.entity';
+import { User } from '../users/user.entity';
 
 
 @Injectable()
@@ -188,43 +189,53 @@ export class TransactionsService {
       );
     }
 
-    const bill = await this.billRepo.findOne({ where: { id: billId, userId }, relations: ['sources'] });
-    if (!bill) {
-      throw new NotFoundException('Bill not found');
-    }
+    return this.sourceRepo.manager.transaction(async manager => {
+      // Prefetch persistence takes the same owner lock before reading source assignments.
+      const owner = await manager.getRepository(User).findOne({
+        where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' },
+      });
+      if (!owner) throw new NotFoundException('User not found');
+      const bills = manager.getRepository(Bill);
+      const sources = manager.getRepository(Source);
+      const cache = manager.getRepository(FullTransactionCache);
+      const bill = await bills.findOne({ where: { id: billId, userId }, relations: ['sources'] });
+      if (!bill) {
+        throw new NotFoundException('Bill not found');
+      }
 
-    const candidates = await this.sourceRepo.find({ where: sourceRecordId ? { userId, id: sourceRecordId, sourceName } : { userId, sourceName, sourceType } });
-    if (candidates.length > 1) throw new BadRequestException('Select a unique sourceRecordId');
-    const existing = candidates[0];
-    if (!existing) {
-      throw new NotFoundException(
-        `אמצעי התשלום "${sourceName}" לא נמצא בטבלת המקורות (source). ` +
-          'רק מקורות שכבר קיימים במערכת (למשל לאחר סנכרון בנקאות פתוחה) ניתן לשייך לחשבון.',
+      const candidates = await sources.find({ where: sourceRecordId ? { userId, id: sourceRecordId, sourceName } : { userId, sourceName, sourceType } });
+      if (candidates.length > 1) throw new BadRequestException('Select a unique sourceRecordId');
+      const existing = candidates[0];
+      if (!existing) {
+        throw new NotFoundException(
+          `אמצעי התשלום "${sourceName}" לא נמצא בטבלת המקורות (source). ` +
+            'רק מקורות שכבר קיימים במערכת (למשל לאחר סנכרון בנקאות פתוחה) ניתן לשייך לחשבון.',
+        );
+      }
+
+      if (existing.sourceType !== sourceType) {
+        throw new BadRequestException(
+          `סוג אמצעי התשלום לא תואם לרשומה השמורה (שמור: ${existing.sourceType}, התקבל: ${sourceType}).`,
+        );
+      }
+
+      existing.bill = bill;
+      await sources.save(existing);
+
+      // Backfill: update all full_transactions_cache rows that already carry this
+      // sourceRecordId so they become linked to the bill immediately.
+      // Cashflow views read the cache without updating saved classifications.
+      await cache.update(
+        { userId, sourceRecordId: existing.id },
+        {
+          billId: bill.id,
+          billName: bill.billName,
+          businessNumber: bill.businessNumber ?? null,
+        },
       );
-    }
 
-    if (existing.sourceType !== sourceType) {
-      throw new BadRequestException(
-        `סוג אמצעי התשלום לא תואם לרשומה השמורה (שמור: ${existing.sourceType}, התקבל: ${sourceType}).`,
-      );
-    }
-
-    existing.bill = bill;
-    await this.sourceRepo.save(existing);
-
-    // Backfill: update all full_transactions_cache rows that already carry this
-    // sourceRecordId so they become linked to the bill immediately.
-    // Cashflow views read the cache without updating saved classifications.
-    await this.cacheRepo.update(
-      { userId, sourceRecordId: existing.id },
-      {
-        billId: bill.id,
-        billName: bill.billName,
-        businessNumber: bill.businessNumber ?? null,
-      },
-    );
-
-    return existing;
+      return existing;
+    });
   }
 
 

@@ -8,7 +8,7 @@ import { AutoClassificationController } from '../auto-classification/auto-classi
 import { OnboardingAiGuard, OnboardingController } from './onboarding.controller';
 describe('onboarding admin/demo rollout', () => {
   const user: any = { actorFirebaseId: 'owner', firebaseId: 'owner' };
-  it.each(['authorizeOnboarding', 'onboardingResult', 'resetDemo'])('guards onboarding automation handler %s', handler => {
+  it.each(['authorizeOnboarding', 'startOnboarding', 'onboardingResult', 'resetDemo'])('guards onboarding automation handler %s', handler => {
     expect(Reflect.getMetadata(GUARDS_METADATA, AutoClassificationController.prototype[handler])).toEqual([OnboardingAiGuard]);
     expect(Reflect.getMetadata(GUARDS_METADATA, AutoClassificationController.prototype.status)).toBeUndefined();
   });

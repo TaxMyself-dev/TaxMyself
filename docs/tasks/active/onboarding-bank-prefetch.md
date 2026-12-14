@@ -1,0 +1,7 @@
+# Onboarding bank transaction prefetch
+
+- Base: local main `16911384`. Branch: `codex/onboarding-bank-prefetch`.
+- An exact verified Feezback onboarding attempt starts the existing owner-locked sync with the Jerusalem current month and two preceding months. The same frozen range applies to provider retries and ingestion. The ordinary connection settings and the DEV timing experiment retain their own paths.
+- Returning to the browser does not prove provider readiness. The owner can assign verified payment sources while their transactions are fetched. Assignment and ingestion serialize on the same owner row, and existing cached transactions are backfilled in the assignment transaction.
+- Explicit classification waits for the authoritative status and validates the same run, date range and successful outcomes for connected sources. The server repeats the coverage check before starting classification. Partial, stale or missing evidence does not start a replacement pull from the button. Coverage is local to the recording process, as is the correlated onboarding attempt; missing proof fails closed.
+- Runtime and schema scope: no schema migration, no real provider attempt in automated checks. Focused checks cover webhook dispatch and deduplication, date scoping and login interference, consent/resource changes, assignment locking, and classification with complete or incomplete evidence. Browser fixtures execute in desktop and mobile viewports.

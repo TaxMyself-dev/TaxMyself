@@ -9,7 +9,7 @@ const compactContextPattern = /^ob1_[A-Za-z0-9_-]{43}$/;
 const legacyContextPattern = /^([\w-]{1,128})_context_(.+)$/;
 const attempts = new Map<string, {
   id: string; context: string; role: Role; expiry: number; baseline: Set<string>;
-  phase: BankingAttemptPhase; revision: number;
+  phase: BankingAttemptPhase; revision: number; classificationStarted?: boolean;
 }>();
 const ownersByContext = new Map<string, string>();
 
@@ -63,6 +63,16 @@ export function beginBankingAttempt(owner: string, id: string, role: Role, basel
   if (attempts.size > 2048 && !oldest.done) removeAttempt(oldest.value);
 }
 
+export function onboardingBankingBlocksClassification(owner: string): boolean {
+  const attempt = attempts.get(owner);
+  return !!attempt && attempt.expiry > Date.now() && !attempt.classificationStarted;
+}
+
+export function releaseOnboardingClassification(owner: string) {
+  const attempt = attempts.get(owner);
+  if (attempt) attempt.classificationStarted = true;
+}
+
 export function bankingAttemptPhase(owner: string, id?: string) {
   return current(owner, id)?.phase;
 }
@@ -75,22 +85,24 @@ export function trackBankingAttempt(
   if (!attempt || attempt.phase === 'ready' || (options?.role && options.role !== attempt.role)) return;
   const revision = ++attempt.revision;
   function update(phase: BankingAttemptPhase) {
-    if (current(owner, id) !== attempt || revision !== attempt.revision || attempt.phase === phase) return;
+    if (current(owner, id) !== attempt || revision !== attempt.revision || attempt.phase === phase) return false;
     attempt.phase = phase;
     publishBankingSources(owner);
+    return true;
   }
   if (source === 'webhook' && !options?.terminal) update('processing');
   return {
     fail: () => update('failed'),
     finish(result: DisconnectionTargets) {
-      if (!result.complete || options?.terminal) { update('failed'); return; }
+      if (!result.complete || options?.terminal) { update('failed'); return false; }
       const relevant = result.consents.filter(consent =>
         consent.connectionRole === attempt.role &&
         (options?.consentId ? consent.consentId === options.consentId : !attempt.baseline.has(consent.consentId)));
       const verified = result.hasOpenBanking && relevant.some(consent =>
         consent.status.toLowerCase() === 'valid' && consent.sources.some(item => item.sourceRecordId !== null));
       const failed = relevant.some(consent => /failed|invalid|reject|revok|terminat|expired/i.test(consent.status));
-      update(verified ? 'ready' : failed ? 'failed' : 'waiting');
+      const changed = update(verified ? 'ready' : failed ? 'failed' : 'waiting');
+      return verified && changed;
     },
   };
 }

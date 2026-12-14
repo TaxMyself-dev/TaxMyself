@@ -148,19 +148,18 @@ export class UserSyncStateService {
         // Discovery (getUserAccounts) is the source of truth — when it provides
         // a fresh consentId / resourceId, overwrite the stored ones (consent
         // rotation changes consentId).
+        const changedPermission = (src.consentId && src.consentId !== existing.consentId) ||
+          (src.resourceId && src.resourceId !== existing.resourceId);
         const statusPatch: Partial<UserSourceSyncState> =
-          existing.status === 'skipped_direct'
-              ? { status: 'not_synced', error: null }
-              : src.consentId && src.consentId !== existing.consentId
-                ? { status: 'not_synced', error: null }
-              : {};
+          existing.status === 'skipped_direct' || changedPermission
+            ? { status: 'not_synced', error: null, resultRunId: null }
+            : {};
         const updated = await this.sourceRepo.update({ userId, sourceRecordId,
           consentVerifiedAt: existing.consentVerifiedAt ?? IsNull(),
           consentId: existing.consentId ?? IsNull(), resourceId: existing.resourceId ?? IsNull() }, {
           consentId: src.consentId ?? existing.consentId,
           resourceId: src.resourceId ?? existing.resourceId,
           consentVerifiedAt: verifiedAt,
-          ...((src.consentId && src.consentId !== existing.consentId) || Object.keys(statusPatch).length ? { resultRunId: null } : {}),
           ...statusPatch,
         });
         if (updated?.affected === 0) throw Object.assign(new Error('Stale consent snapshot'), { code: 'STALE_CONSENT_SNAPSHOT' });

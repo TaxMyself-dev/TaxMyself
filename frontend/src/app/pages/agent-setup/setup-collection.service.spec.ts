@@ -1,5 +1,5 @@
 import { signal } from '@angular/core';
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of, throwError } from 'rxjs';
@@ -35,33 +35,49 @@ describe('onboarding collection boundary',()=>{
     sync.getSyncResponse.and.returnValue(of(covered()));await service.startBankForClassification('owner',false,[7]);
     expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();expect(service.jobs()[0].state).toBe('success');
   });
-  it('pulls again for missing coverage, partial results, wrong run or newly linked source',async()=>{
+  it('refuses missing coverage, partial results, wrong run or a newly linked source without fetching again',async()=>{
     const missing=covered();delete (missing.fullSync as any).coverage;
     const partial=covered();partial.fullSync.resultStatus='partial_success';
     const wrongRun=covered();wrongRun.sourceResults[0].resultRunId='old';
     const short=covered();short.fullSync.coverage.from='2098-01-01';
     for(const response of [missing,partial,wrongRun,short]){
-      service.resetForOwner('owner');sync.getSyncResponse.and.returnValue(of(response));sync.triggerFreshFullSync.calls.reset();
-      await service.startBankForClassification('owner',false,[7]);expect(sync.triggerFreshFullSync).toHaveBeenCalled();
+      sync.getSyncResponse.and.returnValue(of(response));
+      expect(await service.startBankForClassification('owner',false,[7])).toBeFalse();
     }
-    service.resetForOwner('owner');sync.getSyncResponse.and.returnValue(of(covered()));sync.triggerFreshFullSync.calls.reset();
-    await service.startBankForClassification('owner',false,[7,8]);expect(sync.triggerFreshFullSync).toHaveBeenCalled();
-  });
-  it('reuses a running pull on repeated classification actions and refuses another owner',async()=>{
-    await service.startBankForClassification('owner',false,[7]);await service.startBankForClassification('owner',false,[7]);
-    expect(sync.triggerFreshFullSync).toHaveBeenCalledTimes(1);
-    await service.startBankForClassification('other',false,[7]);expect(sync.triggerFreshFullSync).toHaveBeenCalledTimes(1);
+    sync.getSyncResponse.and.returnValue(of(covered()));
+    expect(await service.startBankForClassification('owner',false,[7,8])).toBeFalse();
+    expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();
   });
 
+  it('waits for the active prefetch, then accepts zero-transaction source coverage from its run',fakeAsync(()=>{
+    const done=covered();
+    Object.assign(done.sourceResults[0],{transactionCount:0});
+    sync.getSyncResponse.and.returnValues(of({fullSync:{processStatus:'running'},sourceResults:[]}),of(done));
+    let result:boolean|undefined;
+    void service.startBankForClassification('owner',false,[7]).then(value=>result=value);
+    flushMicrotasks();
+    expect(result).toBeUndefined();
+    expect(service.jobs()[0].state).toBe('running');
+    tick(1000);
+    expect(result).toBeTrue();
+    expect(service.jobs()[0].state).toBe('success');
+    expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();
+  }));
+
+  it('never starts a pull for a different owner',async()=>{
+    expect(await service.startBankForClassification('other',false,[7])).toBeFalse();
+    expect(sync.getSyncResponse).not.toHaveBeenCalled();
+    expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();
+  });
 
   it('wakes classification exactly once after a new bank pull completes',async()=>{
-    await service.startBankForClassification('owner',false,[7]);await service.check();
+    await service.startBankForClassification('owner',false,[7],false);await service.check();
     const agent=TestBed.inject(MyAgentService);expect(agent.start).not.toHaveBeenCalled();
     sync.getSyncResponse.and.returnValue(of(stage('new')));await service.check();await service.check();
     expect(agent.start).toHaveBeenCalledTimes(1);
   });
   it('never wakes classification on a failed bank pull',async()=>{
-    await service.startBankForClassification('owner',false,[7]);await service.check();
+    await service.startBankForClassification('owner',false,[7],false);await service.check();
     sync.getSyncResponse.and.returnValue(of({fullSync:{runId:'new',processStatus:'failed',resultStatus:'failed'},sourceResults:[]}));
     await service.check();expect(TestBed.inject(MyAgentService).start).not.toHaveBeenCalled();
   });

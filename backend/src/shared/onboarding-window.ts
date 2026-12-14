@@ -18,12 +18,15 @@ export function onboardingDateSql(alias = 'c', now = new Date()) {
   return ` AND ${alias}.transactionDate >= '${from}' AND ${alias}.transactionDate < DATE_ADD('${to}', INTERVAL 1 DAY) `;
 }
 export function onboardingIncludes(date: Date | string, now = new Date()) {
+  return transactionWithinWindow(date, onboardingWindow(now));
+}
+export function transactionWithinWindow(date: Date | string, window: { from: string; to: string }) {
   const day =
     date instanceof Date
       ? Number.isNaN(date.getTime())
         ? ''
         : date.toISOString().slice(0, 10)
       : String(date || '').slice(0, 10);
-  const { from, to } = onboardingWindow(now);
+  const { from, to } = window;
   return /^\d{4}-\d{2}-\d{2}$/.test(day) && day >= from && day <= to;
 }

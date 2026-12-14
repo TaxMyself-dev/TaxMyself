@@ -527,19 +527,34 @@ export class SetupComponent implements OnDestroy {
         const experiment:any = await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-setup/experiment/start',{businessNumber:s.businessNumber}));
         shouldCollect = !experiment.run?.pullStatus;
       }
+      const ordinaryBanking = !s.devExperiment && !s.syntheticConnections;
+      if (ordinaryBanking) {
+        this.startPolling();
+        const complete = await this.collection.startBankForClassification(owner, false,
+          s.sources.filter(source => source.active).map(source => source.id));
+        if (!this.valid(owner, generation)) return;
+        if (!complete) {
+          this.error.set("לא התקבל אישור שכל התנועות בטווח נשמרו. אפשר לבדוק שוב את מצב החיבור.");
+          return;
+        }
+        this.bankCollectionStarted = true;
+      }
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       this.classificationRequested.set(true);
       this.startPolling();
-      if (shouldCollect) {
+      if (!ordinaryBanking && shouldCollect) {
         this.bankCollectionStarted = true;
-        if (s.devExperiment) await this.collection.startBankForClassification(owner, !!s.syntheticConnections, [], false);
-        else await this.collection.startBankForClassification(owner, !!s.syntheticConnections,
-          s.sources.filter(source => source.active).map(source => source.id));
+        await this.collection.startBankForClassification(owner, !!s.syntheticConnections, [], !s.devExperiment);
       }
       if (this.valid(owner, generation)) {
-        await this.agent.start();
-        await this.readResults();
+        if (ordinaryBanking) {
+          await firstValueFrom(this.http.post(environment.apiUrl + 'api/agent-automation/onboarding/start',
+            { businessNumber: s.businessNumber }));
+        } else {
+          await this.agent.start();
+        }
+        if (this.valid(owner, generation)) await this.readResults();
       }
     } catch {
       if (this.valid(owner, generation))
@@ -845,9 +860,7 @@ export class SetupComponent implements OnDestroy {
           : 3
       );
       this.openWhenClear();
-      this.awaitingBankReturn = this.state()?.syntheticConnections
-        ? !!marker && (marker.step ?? 1) === 1
-        : this.bankReturn()?.phase === 'ready' && !this.bankReturn()?.checkedManually;
+      this.awaitingBankReturn = !!this.state()?.syntheticConnections && !!marker && (marker.step ?? 1) === 1;
       if (this.awaitingBankReturn && !this.connectionFeedback())
         this.connectionFeedback.set(this.status()?.connected
           ? "החיבור אומת. אמצעי התשלום המחוברים מעודכנים ברשימה."
@@ -1083,7 +1096,7 @@ export class SetupComponent implements OnDestroy {
     } finally {
       if (this.valid(owner,generation)) {
         this.savingSourcePurpose.set(null);this.busy.set(false);
-        if (!this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
+        if (state.syntheticConnections && !this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
       }
     }
   }
@@ -1277,7 +1290,9 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) {
         this.status.set(status);
         this.mailCollectionStarted = true;
-        void this.collection.start(owner, !!this.state()?.syntheticConnections);
+        const synthetic = !!this.state()?.syntheticConnections;
+        const mailOnly = !synthetic && !this.state()?.devExperiment;
+        void this.collection.start(owner, synthetic, false, mailOnly);
         this.step.set(3);
         await this.readResults();
       }
@@ -1379,7 +1394,7 @@ export class SetupComponent implements OnDestroy {
     } finally {
       if (this.valid(owner, generation)) {
         this.busy.set(false);
-        if (this.status()?.enabled) void this.collectAndClassify();
+        if (this.state()?.syntheticConnections && this.status()?.enabled) void this.collectAndClassify();
       }
     }
   }
@@ -1594,7 +1609,6 @@ export class SetupComponent implements OnDestroy {
         const loaded = await this.load(this.state()?.businessNumber, owner, generation, true, reveal);
         if (loaded && reveal && this.valid(owner, generation) && this.bankReturn()?.attempt === attempt) {
           this.setBankPhase('ready');
-          this.awaitingBankReturn = !this.bankReturn()?.checkedManually;
           this.bankServerReady = false;
         }
       }

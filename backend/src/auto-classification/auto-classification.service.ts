@@ -1,7 +1,12 @@
+import { fullSyncCoverage } from '../shared/full-sync-coverage';
+import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
+import { UserSyncState } from '../transactions/user-sync-state.entity';
+import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
   onboardingIncludes,
+  onboardingWindow,
 } from '../shared/onboarding-window';
 import { withPerformanceProbe } from '../shared/performance-probe';
 import {
@@ -860,6 +865,26 @@ export class AutoClassificationService {
     });
     return { authorized: true };
   }
+  async startOnboarding(user: AgentHarnessUser, business: string) {
+    await this.check(user);
+    await this.domain.resolveBusiness(user, business);
+    const owner = user.firebaseId;
+    const [state, sources] = await Promise.all([
+      this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } }),
+      this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }),
+    ]);
+    const window = onboardingWindow();
+    const coverage = fullSyncCoverage(owner, state?.fullRunId);
+    const active = sources.filter(source => source.consentId?.trim());
+    if (state?.fullProcessStatus !== 'completed' || state.fullResultStatus !== 'success' ||
+        state.fullSkipReason || !coverage || coverage.from > window.from || coverage.to < window.to ||
+        !active.length || active.some(source => source.resultRunId !== state.fullRunId || source.status !== 'success')) {
+      throw new ConflictException('משיכת התנועות לטווח הנדרש עדיין לא הושלמה');
+    }
+    releaseOnboardingClassification(owner);
+    return this.start(user);
+  }
+
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {
     await this.check(user);
     await this.domain.resolveBusiness(user, business);
@@ -924,6 +949,7 @@ export class AutoClassificationService {
     consentVersion: number,
     admissionDeadline = Date.now() + 120_000,
   ) {
+    if (onboardingBankingBlocksClassification(owner)) return;
     const user = autoIdentity(owner);
     await this.check(user);
     if (!(await this.connected(owner))) return;

@@ -1,4 +1,4 @@
-import { bankingAttemptContext, bankingAttemptPhase, beginBankingAttempt, parseBankingAttemptContext, trackBankingAttempt } from './onboarding-banking-progress';
+import { bankingAttemptContext, bankingAttemptPhase, beginBankingAttempt, onboardingBankingBlocksClassification, releaseOnboardingClassification, parseBankingAttemptContext, trackBankingAttempt } from './onboarding-banking-progress';
 import { bankingRevision, waitForBankingSources } from './banking-source-updates';
 import { FeezbackWebhookService } from './webhook/feezback-webhook.service';
 import { extractFirebaseIdFromContext } from './utils/feezback-user.utils';
@@ -16,7 +16,7 @@ it('publishes processing before the matching webhook saves, then immediately pub
   beginBankingAttempt(owner, attempt, 'primary', ready('old').consents);
   let finish!: (value: DisconnectionTargets) => void;
   const discovery = new Promise<DisconnectionTargets>(resolve => { finish = resolve; });
-  const bank = { refreshUserSources: jest.fn().mockReturnValue(discovery) };
+  const bank = { refreshUserSources: jest.fn().mockReturnValue(discovery), prefetchOnboardingTransactions: jest.fn().mockResolvedValue(undefined) };
   const service = new FeezbackWebhookService(null, bank as any);
   const initial = waitForBankingSources(owner, bankingRevision(owner));
   const handling = (service as any).handleUserDataIsAvailable({
@@ -24,11 +24,21 @@ it('publishes processing before the matching webhook saves, then immediately pub
   });
   await initial;
   expect(bankingAttemptPhase(owner, attempt)).toBe('processing');
+  expect(bank.prefetchOnboardingTransactions).not.toHaveBeenCalled();
   const update = waitForBankingSources(owner, bankingRevision(owner));
   finish(ready('new'));
   await handling;
   await update;
   expect(bankingAttemptPhase(owner, attempt)).toBe('ready');
+  expect(bank.prefetchOnboardingTransactions).toHaveBeenCalledTimes(1);
+  expect(bank.prefetchOnboardingTransactions).toHaveBeenCalledWith(owner);
+  await (service as any).handleUserDataIsAvailable({
+    payload: { user: owner+'_sub', context: bankingAttemptContext(owner, attempt), consent: 'new' },
+  });
+  expect(bank.prefetchOnboardingTransactions).toHaveBeenCalledTimes(1);
+  expect(onboardingBankingBlocksClassification(owner)).toBe(true);
+  releaseOnboardingClassification(owner);
+  expect(onboardingBankingBlocksClassification(owner)).toBe(false);
 });
 
 it('uses only a matching owner, attempt and role and does not treat old permissions as a new connection', () => {
