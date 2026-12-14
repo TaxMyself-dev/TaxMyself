@@ -60,3 +60,42 @@
     }
   }
 }
+
+.mobile-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.period-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+
+  button {
+    min-height: 40px;
+    padding-inline: 12px;
+    border: 1px solid var(--p-content-border-color, #ebebeb);
+    border-radius: 24px;
+    background: var(--p-content-background, white);
+    color: inherit;
+  }
+
+  button[aria-pressed='true'] {
+    background: #e3f4ed;
+    color: #204f56;
+    border-color: #a3d5c4;
+  }
+}
+
+.filter-tab--sheet {
+  .filter-tab__fields { align-items: stretch; }
+  .filter-tab__fields > * { max-width: none; }
+}
+
+.filter-tab--sheet ::ng-deep :is(.p-select, .p-datepicker, .p-inputtext) {
+  width: 100% !important;
+  max-width: 100%;
+}

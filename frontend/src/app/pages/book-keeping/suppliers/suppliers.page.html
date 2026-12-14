@@ -2,7 +2,7 @@
 
     <!-- FILTER TAB -->
     @if (businessOptions.length > 1) {
-    <app-filter-tab [config]="filterConfig" [parentForm]="form" (apply)="onSubmit($event)">
+    <app-filter-tab [mobileSheet]="true" [config]="filterConfig" [parentForm]="form" (apply)="onSubmit($event)">
     </app-filter-tab>
     }
 

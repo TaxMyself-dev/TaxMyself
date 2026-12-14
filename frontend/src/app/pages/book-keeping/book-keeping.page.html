@@ -1,4 +1,28 @@
 <div class="my-documents-page">
+  @if (isMobile()) {
+    <header class="bookkeeping-mobile-header" dir="rtl">
+      <h1>הנהלת חשבונות</h1>
+      <app-p-button [buttonText]="activeSection()?.label ?? 'בחירת תת־מסך'" icon="pi pi-chevron-down"
+        iconPosition="left" [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.AUTO"
+        (onButtonClicked)="navigationOpen.set(true)" />
+    </header>
+    <p-dialog header="הנהלת חשבונות" closeAriaLabel="סגירת בחירת תת־מסך" position="bottom" appendTo="body" styleClass="mobile-bottom-sheet"
+    [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="true"
+    [blockScroll]="true" [focusOnShow]="false"
+    [closeButtonProps]="{ autofocus: true, severity: 'secondary', text: true, rounded: true }"
+      [visible]="navigationOpen()" (visibleChange)="navigationOpen.set($event)">
+      <nav class="bookkeeping-sheet-links" aria-label="תתי־מסכים בהנהלת חשבונות" dir="rtl">
+        @for (item of items(); track item.routerLink) {
+          <a [routerLink]="item.routerLink" (click)="navigationOpen.set(false)"
+            [class.active]="item.routerLink === activeRouterLink()"
+            [attr.aria-current]="item.routerLink === activeRouterLink() ? 'page' : null">
+            <i [class]="item.icon" aria-hidden="true"></i>
+            {{ item.label }}
+          </a>
+        }
+      </nav>
+    </p-dialog>
+  } @else {
   <p-tabs [value]="activeRouterLink()">
     <p-tablist>
       @for (item of items(); track item.routerLink) {
@@ -9,6 +33,7 @@
       }
     </p-tablist>
   </p-tabs>
+  }
 
   <div class="content-container">
     <router-outlet></router-outlet>

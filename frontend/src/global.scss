@@ -1146,3 +1146,23 @@ ion-content,
     --p-button-primary-hover-color: #d5d5d6;
   }
 }
+
+/* The dialog is appended to body so it can cover the app shell. */
+.p-dialog-bottom .mobile-bottom-sheet.p-dialog {
+  width:100%;
+  max-height:calc(100dvh - max(16px, env(safe-area-inset-top)));
+  margin:0;
+  border-radius:16px 16px 0 0;
+  background:#f9f9f9;
+  color:#363636;
+  font-family:'Simpler',Arial,sans-serif;
+  direction:rtl;
+
+  .p-dialog-header { padding:10px 16px 4px; }
+  .p-dialog-title { font-size:22px; font-weight:700; }
+  .p-dialog-content { padding:0 16px; overscroll-behavior:contain; }
+  .p-dialog-footer {
+    padding:4px 16px calc(8px + env(safe-area-inset-bottom));
+    border-top:1px solid #ebebeb;
+  }
+}
