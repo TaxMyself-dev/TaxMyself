@@ -1,6 +1,6 @@
 import { Injectable, effect, inject, signal, untracked } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
-import { firstValueFrom, timeout, timer } from "rxjs";
+import { firstValueFrom } from "rxjs";
 import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { IntegrationsService } from "../../services/integrations.service";
 import {
@@ -123,55 +123,12 @@ export class SetupCollectionService {
       pending: "עדיין אין אישור להשלמת האיסוף",
     }[state];
   }
-  /** The verified webhook starts the pull. This path only observes and validates it. */
-  async startBankForClassification(owner: string, synthetic: boolean, sourceIds: number[], allowReuse = true): Promise<boolean> {
-    if (owner !== this.agent.context()) return false;
+  /** Starts the isolated demo or development experiment pull. */
+  async startBankForClassification(owner: string, synthetic: boolean): Promise<void> {
+    if (owner !== this.agent.context()) return;
     this.bind(owner);
-    if (synthetic || !allowReuse) {
-      this.classifyAfterBank = !synthetic;
-      await this.start(owner, synthetic, true);
-      return this.valid(owner);
-    }
-    if (!sourceIds.length) return false;
-    const bank: SetupCollectionJob = {
-      key: 'bank', kind: 'bank', label: 'תנועות בנק וכרטיסי אשראי',
-      state: 'running', startedAt: new Date().toISOString(),
-    };
-    this.synthetic = false;
-    this.jobs.update(jobs => [bank, ...jobs.filter(job => job.kind !== 'bank')]);
-    const day = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit',
-    });
-    const deadline = Date.now() + 120_000;
-    let failure: SetupCollectionJob['state'] = 'pending';
-    try {
-      while (this.valid(owner) && Date.now() < deadline) {
-        const response = await firstValueFrom(this.sync.getSyncResponse().pipe(timeout(5_000)));
-        if (!this.valid(owner)) return false;
-        const stage = response?.fullSync;
-        const now = new Date();
-        const today = day.format(now);
-        const [year, month] = today.split('-').map(Number);
-        const from = new Date(Date.UTC(year, month - 3, 1)).toISOString().slice(0, 10);
-        const finished = stage?.finishedAt ? new Date(stage.finishedAt) : null;
-        if (stage?.processStatus === 'completed' && stage.resultStatus === 'success' && !stage.skipReason && stage.runId &&
-            stage.coverage && stage.coverage.from <= from && stage.coverage.to >= today &&
-            finished && Number.isFinite(finished.getTime()) && finished <= now && day.format(finished) === today &&
-            sourceIds.every(id => response?.sourceResults.some(source =>
-              source.sourceRecordId === id && !!source.consentId && source.resultRunId === stage.runId && source.status === 'success'))) {
-          this.update('bank', { state: 'success' });
-          return true;
-        }
-        if (stage?.processStatus !== 'running') {
-          failure = stage?.resultStatus === 'failed' || stage?.processStatus === 'failed' ? 'failed'
-            : stage?.resultStatus === 'partial_success' ? 'partial' : 'pending';
-          break;
-        }
-        await firstValueFrom(timer(1_000));
-      }
-    } catch { /* A failed status read does not establish coverage. */ }
-    if (this.valid(owner)) this.update('bank', { state: failure });
-    return false;
+    this.classifyAfterBank = !synthetic;
+    await this.start(owner, synthetic, true);
   }
   async start(
     owner: string,

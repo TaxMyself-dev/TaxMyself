@@ -196,11 +196,13 @@ return state on entry.
 After an exact onboarding attempt verifies and saves its sources, the backend
 starts a bounded pull in the background. The window is the current Jerusalem
 calendar month and the previous two months, frozen when the pull starts.
-The classification button checks the completed run, date coverage and successful
-outcomes for the connected sources, including successful sources with zero
-transactions. The backend rechecks that evidence before dispatch. Partial pulls
-and expired or missing evidence prevent classification and do not launch a
-second pull from the button. Existing pull and consent fences still apply.
+The classification button queues the existing worker against the eligible
+transactions already saved in the window, including when the pull is pending,
+partial, or its coverage is unavailable. The server returns incomplete coverage
+as a warning and the button does not launch a second pull. An intentional Direct
+card skip counts toward coverage for the same run, as does a successful source
+with zero transactions. The existing worker still requires verified source
+permissions, consent and the normal classification and write checks.
 
 ## Simplified banking setup — 2026-12-13
 

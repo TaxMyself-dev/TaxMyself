@@ -869,6 +869,18 @@ export class AutoClassificationService {
     await this.check(user);
     await this.domain.resolveBusiness(user, business);
     const owner = user.firebaseId;
+    if (!(await this.connected(owner))) {
+      throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
+    }
+    releaseOnboardingClassification(owner);
+    const [dispatch, completeImport] = await Promise.all([
+      this.start(user),
+      this.hasCompleteOnboardingImport(owner).catch(() => false),
+    ]);
+    return { ...dispatch, bankImportIncomplete: !completeImport };
+  }
+
+  private async hasCompleteOnboardingImport(owner: string): Promise<boolean> {
     const [state, sources] = await Promise.all([
       this.db.getRepository(UserSyncState).findOne({ where: { userId: owner } }),
       this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }),
@@ -876,13 +888,10 @@ export class AutoClassificationService {
     const window = onboardingWindow();
     const coverage = fullSyncCoverage(owner, state?.fullRunId);
     const active = sources.filter(source => source.consentId?.trim());
-    if (state?.fullProcessStatus !== 'completed' || state.fullResultStatus !== 'success' ||
-        state.fullSkipReason || !coverage || coverage.from > window.from || coverage.to < window.to ||
-        !active.length || active.some(source => source.resultRunId !== state.fullRunId || source.status !== 'success')) {
-      throw new ConflictException('משיכת התנועות לטווח הנדרש עדיין לא הושלמה');
-    }
-    releaseOnboardingClassification(owner);
-    return this.start(user);
+    return state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
+      !state.fullSkipReason && !!coverage && coverage.from <= window.from && coverage.to >= window.to &&
+      active.length > 0 && active.every(source => source.resultRunId === state.fullRunId &&
+        (source.status === 'success' || source.status === 'skipped_direct'));
   }
 
   async resetOnboardingDemo(user: AgentHarnessUser, business: string) {

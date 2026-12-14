@@ -1,6 +1,7 @@
 import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
+import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
 import {
   AutoClassificationService,
   autoIdentity,
@@ -466,21 +467,48 @@ describe('standing-consent classifier', () => {
       false,
     );
   });
-  it('blocks a manual onboarding dispatch until the current run covers every linked source', async () => {
+  it('dispatches available onboarding transactions and reports incomplete bank coverage separately', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const window = onboardingWindow();
-    const stage = { fullProcessStatus: 'completed', fullResultStatus: 'success', fullRunId: 'current' };
+    const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current' };
     const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous' }];
-    f.db.getRepository.mockImplementation(entity => entity === UserSyncState
-      ? { findOne: async () => stage } : { find: async () => rows });
+    const readSyncState = jest.fn(async () => stage);
+    const repository = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation((entity: any) => {
+      if (entity === UserSyncState) return { findOne: readSyncState };
+      if (entity === UserSourceSyncState) return { find: async () => rows };
+      return repository(entity);
+    });
     const start = jest.spyOn(f.service, 'start').mockResolvedValue({ queued: true, message: '' });
-    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    const dispatch = () => f.service.startOnboarding(autoIdentity(owner), 'biz');
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+
+    stage.fullProcessStatus = 'completed';
+    stage.fullResultStatus = 'success';
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+
     recordFullSyncCoverage(owner, 'current', window.from, window.to);
-    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).rejects.toBeInstanceOf(ConflictException);
-    expect(start).not.toHaveBeenCalled();
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+
     rows[0].resultRunId = 'current';
-    await expect(f.service.startOnboarding(autoIdentity(owner), 'biz')).resolves.toMatchObject({ queued: true });
-    expect(start).toHaveBeenCalledTimes(1);
+    rows.push({ consentId: 'direct', status: 'skipped_direct', resultRunId: 'current' });
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: false });
+
+    rows[0].status = 'failed';
+    stage.fullResultStatus = 'partial_success';
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+
+    readSyncState.mockRejectedValueOnce(new Error('sync state unavailable'));
+    await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
+    expect(start).toHaveBeenCalledTimes(6);
+  });
+
+  it('does not dispatch onboarding classification without an active banking connection', async () => {
+    const f = setup();
+    f.billing.hasModuleAccess.mockImplementation(async (_owner: string, module: string) => module !== 'OPEN_BANKING');
+    const start = jest.spyOn(f.service, 'start');
+    await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz')).rejects.toBeInstanceOf(ConflictException);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it('requires an approved profile before onboarding consent can be recorded', async () => {

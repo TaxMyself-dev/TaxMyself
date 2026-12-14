@@ -309,6 +309,7 @@ export class SetupComponent implements OnDestroy {
   duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
   readonly processing = signal(false);
+  readonly incompleteBankImportFor = signal<string | null>(null);
   private bankCollectionStarted = false;
   private awaitingBankReturn = false;
   readonly bankReturn = signal<SetupBankReturn | null>(null);
@@ -531,29 +532,21 @@ export class SetupComponent implements OnDestroy {
         shouldCollect = !experiment.run?.pullStatus;
       }
       const ordinaryBanking = !s.devExperiment && !s.syntheticConnections;
-      if (ordinaryBanking) {
-        this.startPolling();
-        const complete = await this.collection.startBankForClassification(owner, false,
-          s.sources.filter(source => source.active).map(source => source.id));
-        if (!this.valid(owner, generation)) return;
-        if (!complete) {
-          this.error.set("לא התקבל אישור שכל התנועות בטווח נשמרו. אפשר לבדוק שוב את מצב החיבור.");
-          return;
-        }
-        this.bankCollectionStarted = true;
-      }
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       this.classificationRequested.set(true);
       this.startPolling();
       if (!ordinaryBanking && shouldCollect) {
         this.bankCollectionStarted = true;
-        await this.collection.startBankForClassification(owner, !!s.syntheticConnections, [], !s.devExperiment);
+        await this.collection.startBankForClassification(owner, !!s.syntheticConnections);
       }
       if (this.valid(owner, generation)) {
         if (ordinaryBanking) {
-          await firstValueFrom(this.http.post(environment.apiUrl + 'api/agent-automation/onboarding/start',
+          const dispatch = await firstValueFrom(this.http.post<{ bankImportIncomplete: boolean }>(
+            environment.apiUrl + 'api/agent-automation/onboarding/start',
             { businessNumber: s.businessNumber }));
+          if (!this.valid(owner, generation)) return;
+          this.incompleteBankImportFor.set(dispatch.bankImportIncomplete ? s.businessNumber : null);
         } else {
           await this.agent.start();
         }
@@ -769,6 +762,7 @@ export class SetupComponent implements OnDestroy {
     this.resetConfirm.set(false);
     this.classificationRequested.set(false);
     this.processing.set(false);
+    this.incompleteBankImportFor.set(null);
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
     this.mailCollectionStarted = false;
