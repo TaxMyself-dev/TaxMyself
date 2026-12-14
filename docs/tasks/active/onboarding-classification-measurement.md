@@ -126,3 +126,93 @@ Focused verification in `backend`:
 - Durable command log: `%TEMP%/keepintax-compact-transport/verification.txt`.
   Backend focused compilation only. The experiment does not change storage,
   the public contract, deployment, or standard classification behavior.
+
+## Paired 234-row DEV replay
+
+The user authorized two temporary replays of the exact DEV cohort with backup
+and restoration. The original cohort contained 119 classified, 91 waiting,
+14 blocked, and 10 failed rows. The measurement uses the app's worker and
+saved-result query, a loopback-only authenticated measurement bridge, and the
+actual onboarding results component in Chrome with its normal polling. Timing
+begins when the measurement bridge receives the browser's start request,
+after account and mapping setup.
+
+The opt-in runner uses `--approved-paired-234 <owner-email> 234` with
+`LIVE_CLASSIFICATION_VARIANT=baseline` or `compact`. Run the read-only browser
+preflight using `LIVE_CLASSIFICATION_PREFLIGHT_ONLY=1`. The compact run requires
+the baseline's `cohortHash` in `LIVE_CLASSIFICATION_BASELINE_COHORT`. Both runs
+take the existing worker lock and verify the already-enabled consent without
+changing its value or version. The normal worker checks still run for every
+model send and write. The runner verifies the baseline and takes a private,
+ignored backup before any reset. It restores the selected items, cache overlay
+and original slim rows after each run, under the lock, and checks that the
+restored rows exactly match the backup. It only removes temporary classifications
+that were written successfully by the run and still meet the one-time automatic
+classification safeguards.
+
+The paired driver requires the first run to finish, restore 234 rows, and pass
+the protected-data and browser checks before starting the second run. Runtime
+logs are under `%TEMP%/keepintax-paired-234`; private row-level artifacts stay
+under the worktree's ignored `.test-tmp`.
+
+### Paired results, 2026-12-15
+
+Measured runner edits on base `e503d729`, using the same `gpt-6-luna` model,
+identical cohort hash, up to 18 rows per request, and peak concurrency of
+three. Both runs made 18 real model requests. No quota queue wait was recorded.
+The browser saw zero selected pending rows at completion in both runs.
+
+| Observation | Full response | Compact response |
+| --- | ---: | ---: |
+| First classification saved | 31.851 s | 17.181 s |
+| First new recognized expense visible | 35.409 s | 20.419 s |
+| Last model batch finished | 173.235 s | 92.881 s |
+| Worker finished | 207.826 s | 154.229 s |
+| Browser showed final results | 208.485 s | 154.564 s |
+| Classified | 117 | 124 |
+| Waiting for clarification | 91 | 57 |
+| Blocked | 19 | 13 |
+| Failed validation | 7 | 40 |
+
+The first visible expense appeared 14.990 s earlier (42%), and the final
+screen appeared 53.921 s earlier (26%). This is one paired replay. The
+timings include normal component polling, saving and validation; they exclude
+bank-data import, profile preparation, the backup and restoration.
+
+The final state matched for 170 of 234 rows. Of 108 rows saved by both,
+96 had the same subcategory ID. The remaining 12 had different category IDs.
+31 baseline questions became failures in the compact run. Compact validation
+rejected 34 with missing required business context citations, five for a
+category/purpose mismatch and one for an ungrounded quote. Full validation
+rejected three for missing business context and four for category/purpose
+mismatches. The evidence validator was the same in both variants.
+
+Reviewed 27 transaction pairs manually against the supplied bank description,
+business context and the reasons or questions: eight changed categories,
+five saved only by full, five saved only by compact, four changed unresolved
+outcomes, and five with matching saved categories. Clear consumer cases
+usually agreed in that review. Compact provided a sensible narrower category
+for an explicit card fee, and more cautious clarification on home electricity.
+It also treated two restaurant charges as deliveries without a delivery clue
+and proposed a software category for a generic transfer whose purchase was
+unclear. The full run supplied useful clarification questions for loan or
+card debits that the compact run marked failed. The sample is not independently
+labeled ground truth. The greater saved count alone is not evidence of
+preserved quality, and the paired run shows a clear clarification regression.
+
+Verification:
+
+- `node --check` on the runner and replay helper; existing write-scope and
+  consent guard tests via `node --test backend/scripts/lib/initial-classification-guard.test.cjs`,
+  3 passed. No app build was required for the diagnostic-only changes.
+- Read-only live Chrome preflight, session 46724, exit 0. Existing saved
+  counter 119 and exact guarded cohort of 234 verified before mutation.
+- Paired DEV runs, session 57597. Full run
+  `033df82c-3911-4460-8d6b-8b7865706e4e`, compact run
+  `a810acbc-ade2-4634-a9a3-06e01df6ca41`. Both exit 0 and both live Chrome
+  checks passed. The loopback bridge logged three transient result-read errors
+  during the full run and two during the compact run. Normal polling recovered
+  and observed completion in both cases.
+- Both runs confirmed restoration of all 234 rows against their original
+  backups. Protected data, financial inputs and out-of-scope rows passed
+  postchecks. No main integration, push or deployment.

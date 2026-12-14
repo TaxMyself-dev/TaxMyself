@@ -161,10 +161,30 @@ async function resetReplay({db,owner,business,ids,window,before,proof,authorizeD
       throw Error('RESET_CHANGED_ROW_COUNT');
     after=await capture(manager);
   });
-  return async () => db.transaction(async manager=>{
+  return async (completedWrites) => db.transaction(async manager=>{
     await lockOwner(manager);
-    if(!same(await capture(manager),after)) throw Error('RESET_RECOVERY_STALE');
-    for(const cache of savedCache){
+    const current = await capture(manager);
+    if (completedWrites) {
+      const omit = (records, fields) => records.map(row =>
+        Object.fromEntries(Object.entries(row).filter(([key]) => !fields.includes(key))));
+      if (!same(omit(current.cache, [...Object.keys(overlay), 'updatedAt']),
+          omit(oldCache, [...Object.keys(overlay), 'updatedAt'])) ||
+          !same(omit(current.items, [...Object.keys(itemState), 'updated_at']),
+          omit(oldItems, [...Object.keys(itemState), 'updated_at'])))
+        throw Error('RESET_RECOVERY_EXTERNAL_CHANGE');
+      const classifiedIds = current.cache.filter(c => completedWrites.has(c.externalTransactionId)).map(c => c.id);
+      if (current.slim.length !== classifiedIds.length ||
+          current.slim.some(s => !completedWrites.has(s.externalTransactionId)) ||
+          (classifiedIds.length && (await selectReplay(manager.query.bind(manager), owner, business, classifiedIds, window, true)).length !== classifiedIds.length))
+        throw Error('RESET_RECOVERY_UNSAFE_CLASSIFICATION');
+      if (current.slim.length) {
+        const sql = 'DELETE FROM slim_transactions WHERE userId=? AND businessNumber=? AND id IN ('+marks(current.slim)+')';
+        const params = [owner,business,...current.slim.map(s=>s.id)];
+        const deleted = await authorizeDelete(sql,params,()=>manager.query(sql,params));
+        if (deleted.affectedRows !== current.slim.length) throw Error('RESET_RECOVERY_DELETE');
+      }
+    } else if (!same(current,after)) throw Error('RESET_RECOVERY_STALE');
+    for(const cache of completedWrites ? oldCache : savedCache){
       const values=Object.fromEntries([...Object.keys(overlay),'updatedAt'].filter(key=>key in cache).map(key=>[key,cache[key]]));
       if(await update(manager,'full_transactions_cache',values,'userId=? AND id=?',[owner,cache.id])!==1)
         throw Error('RESET_RECOVERY_CACHE');
