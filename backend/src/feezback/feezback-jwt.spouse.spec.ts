@@ -17,6 +17,16 @@ describe('Feezback consent identity JWT', () => {
       userIdentifier: { type: 'ID', value: 'primary-id', editable: true }, context: 'owner_context',
     }) }), 'mock-private-key', { algorithm: 'RS512' });
   });
+  it('sends an onboarding context within the provider limit and preserves the attempt in the return URL', async () => {
+    const attempt = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const owner = 'x'.repeat(28);
+    await service.generateConsentJwt(owner, false, attempt);
+    const payload = (jwt.sign as jest.Mock).mock.calls[0][0];
+    expect(payload.flow.context.length).toBeLessThanOrEqual(50);
+    expect(payload.flow.context).not.toContain(owner);
+    expect(new URL(payload.flow.redirects.success, 'https://test.invalid').searchParams.get('onboardingAttempt')).toBe(attempt);
+  });
+
   it('reuses a fixed spouse SUB and pre-fills the spouse identity', async () => {
     await service.generateConsentJwt('owner', true); await service.generateConsentJwt('owner', true);
     expect(jwt.sign).toHaveBeenCalledTimes(2);

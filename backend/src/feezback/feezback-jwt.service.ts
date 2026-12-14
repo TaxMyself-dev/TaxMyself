@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as jwt from 'jsonwebtoken';
 import { User } from '../users/user.entity';
+import { bankingAttemptContext } from './onboarding-banking-progress';
 
 @Injectable()
 export class FeezbackJwtService {
@@ -144,7 +145,7 @@ export class FeezbackJwtService {
             "editable": true
           }
         } : {}),
-        "context": firebaseId + "_context" + (attempt ? "_"+attempt : ""),
+        "context": attempt ? bankingAttemptContext(firebaseId, attempt) : firebaseId + "_context",
         "redirects": redirects,
         "route": "onboarding",
         "userWasAuthenticated": true

@@ -1,20 +1,41 @@
+import { createHash } from 'node:crypto';
 import { publishBankingSources } from './banking-source-updates';
 import type { DisconnectionConsent, DisconnectionTargets } from './feezback-disconnection.service';
 
 export type BankingAttemptPhase = 'waiting' | 'processing' | 'ready' | 'failed';
 type Role = 'primary' | 'spouse';
 const attemptPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const contextPattern = /^([\w-]{1,128})_context_(.+)$/;
+const compactContextPattern = /^ob1_[A-Za-z0-9_-]{43}$/;
+const legacyContextPattern = /^([\w-]{1,128})_context_(.+)$/;
 const attempts = new Map<string, {
-  id: string; role: Role; expiry: number; baseline: Set<string>;
+  id: string; context: string; role: Role; expiry: number; baseline: Set<string>;
   phase: BankingAttemptPhase; revision: number;
 }>();
+const ownersByContext = new Map<string, string>();
 
 export const isBankingAttempt = (value: unknown): value is string =>
   typeof value === 'string' && attemptPattern.test(value);
 
+// Feezback echoes flow.context and limits it to 50 characters.
+export function bankingAttemptContext(owner: string, id: string): string {
+  const digest = createHash('sha256').update(owner).update('\0').update(id).digest('base64url');
+  return 'ob1_' + digest;
+}
+
+export function isCompactBankingAttemptContext(value: string): boolean {
+  return compactContextPattern.test(value);
+}
+
 export function parseBankingAttemptContext(value: unknown) {
-  const match = typeof value === 'string' ? contextPattern.exec(value) : null;
+  if (typeof value !== 'string') return null;
+  if (isCompactBankingAttemptContext(value)) {
+    const owner = ownersByContext.get(value);
+    const attempt = owner === undefined ? undefined : attempts.get(owner);
+    return owner !== undefined && attempt?.context === value && attempt.expiry > Date.now()
+      ? { owner, id: attempt.id }
+      : null;
+  }
+  const match = legacyContextPattern.exec(value);
   return match && isBankingAttempt(match[2]) ? { owner: match[1], id: match[2] } : null;
 }
 
@@ -24,13 +45,22 @@ function current(owner: string, id?: string) {
   return attempt;
 }
 
-export function beginBankingAttempt(owner: string, id: string, role: Role, baseline: DisconnectionConsent[]) {
+function removeAttempt(owner: string) {
+  const attempt = attempts.get(owner);
+  if (attempt) ownersByContext.delete(attempt.context);
   attempts.delete(owner);
+}
+
+export function beginBankingAttempt(owner: string, id: string, role: Role, baseline: DisconnectionConsent[]) {
+  removeAttempt(owner);
+  const context = bankingAttemptContext(owner, id);
   attempts.set(owner, {
-    id, role, expiry: Date.now() + 30 * 60_000, phase: 'waiting', revision: 0,
+    id, context, role, expiry: Date.now() + 30 * 60_000, phase: 'waiting', revision: 0,
     baseline: new Set(baseline.filter(consent => consent.connectionRole === role).map(consent => consent.consentId)),
   });
-  if (attempts.size > 2048) attempts.delete(attempts.keys().next().value);
+  ownersByContext.set(context, owner);
+  const oldest = attempts.keys().next();
+  if (attempts.size > 2048 && !oldest.done) removeAttempt(oldest.value);
 }
 
 export function bankingAttemptPhase(owner: string, id?: string) {

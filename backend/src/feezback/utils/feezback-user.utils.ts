@@ -1,4 +1,4 @@
-import { parseBankingAttemptContext } from '../onboarding-banking-progress';
+import { isCompactBankingAttemptContext, parseBankingAttemptContext } from '../onboarding-banking-progress';
 
 export interface ParsedUserIdentifier {
   firebaseId: string | null;
@@ -39,9 +39,10 @@ export function parseFeezbackUserIdentifier(userIdentifier?: string | null, fall
   };
 }
 
-export function extractFirebaseIdFromContext(context: string): string {
+export function extractFirebaseIdFromContext(context: string): string | null {
   const attempt = parseBankingAttemptContext(context);
   if (attempt) return attempt.owner;
+  if (isCompactBankingAttemptContext(context)) return null;
   if (context.endsWith('_context')) {
     return context.replace('_context', '');
   }

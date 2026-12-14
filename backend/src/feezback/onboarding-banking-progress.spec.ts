@@ -1,6 +1,7 @@
-import { bankingAttemptPhase, beginBankingAttempt, parseBankingAttemptContext, trackBankingAttempt } from './onboarding-banking-progress';
+import { bankingAttemptContext, bankingAttemptPhase, beginBankingAttempt, parseBankingAttemptContext, trackBankingAttempt } from './onboarding-banking-progress';
 import { bankingRevision, waitForBankingSources } from './banking-source-updates';
 import { FeezbackWebhookService } from './webhook/feezback-webhook.service';
+import { extractFirebaseIdFromContext } from './utils/feezback-user.utils';
 import type { DisconnectionTargets } from './feezback-disconnection.service';
 
 const attempt = 'aaabcabc-aaaa-bbbb-cccc-dddddddddddd';
@@ -19,7 +20,7 @@ it('publishes processing before the matching webhook saves, then immediately pub
   const service = new FeezbackWebhookService(null, bank as any);
   const initial = waitForBankingSources(owner, bankingRevision(owner));
   const handling = (service as any).handleUserDataIsAvailable({
-    payload: { user: owner+'_sub', context: owner+'_context_'+attempt, consent: 'new' },
+    payload: { user: owner+'_sub', context: bankingAttemptContext(owner, attempt), consent: 'new' },
   });
   await initial;
   expect(bankingAttemptPhase(owner, attempt)).toBe('processing');
@@ -34,6 +35,9 @@ it('uses only a matching owner, attempt and role and does not treat old permissi
   const owner = 'test-bank-isolation';
   beginBankingAttempt(owner, attempt, 'primary', ready('old').consents);
   expect(parseBankingAttemptContext(owner+'_context_'+attempt)).toEqual({ owner, id: attempt });
+  const otherContext = bankingAttemptContext('other', attempt);
+  expect(otherContext).not.toBe(bankingAttemptContext(owner, attempt));
+  expect(extractFirebaseIdFromContext(otherContext)).toBeNull();
   expect(trackBankingAttempt('other', attempt, 'webhook')).toBeUndefined();
   expect(trackBankingAttempt(owner, attempt, 'webhook', { role: 'spouse' })).toBeUndefined();
   trackBankingAttempt(owner, attempt, 'manual')?.finish(ready('old'));
@@ -53,6 +57,9 @@ it('keeps a failed or canceled additional attempt separate from existing permiss
   const late = trackBankingAttempt(owner, attempt, 'webhook');
   const next = 'bbbbbbbb-aaaa-bbbb-cccc-dddddddddddd';
   beginBankingAttempt(owner, next, 'primary', stored.consents);
+  expect(parseBankingAttemptContext(bankingAttemptContext(owner, attempt))).toBeNull();
+  expect(extractFirebaseIdFromContext(bankingAttemptContext(owner, attempt))).toBeNull();
+  expect(parseBankingAttemptContext(bankingAttemptContext(owner, next))).toEqual({ owner, id: next });
   late?.finish(ready('late'));
   expect(bankingAttemptPhase(owner, next)).toBe('waiting');
 });
