@@ -56,10 +56,12 @@ describe('new settings subscription navigation', () => {
 describe('new settings logout confirmation', () => {
   it('logs out only after explicit acceptance; cancel and dismiss keep the session', () => {
     const page: any = Object.create(SettingsNewPage.prototype);
+    page.settingsMenu = { isOpen: signal(true) };
     const confirm = jasmine.createSpy('confirm');
     page.confirmationService = { confirm };
     page.authService = { logout: jasmine.createSpy('logout') };
     page.confirmLogout();
+    expect(page.settingsMenu.isOpen()).toBeFalse();
     const options = confirm.calls.mostRecent().args[0];
     expect(options.key).toBe('settings-new-logout');
     expect(options.defaultFocus).toBe('reject');
@@ -128,6 +130,7 @@ describe('admin-only agent settings',()=>{
 describe('canonical settings OAuth return section',()=>{
  it('opens permissions after an existing tab=permissions callback instead of restoring another section',()=>{
   const page:any=Object.create(SettingsNewPage.prototype);
+  page.settingsMenu={isOpen:signal(false)};
   page.selectedTab='permissions';page.agentRoute={queryParamMap:of(convertToParamMap({})),snapshot:{queryParamMap:convertToParamMap({})}};
   page.navigationSession={open:()=>({context:'visit',section:'history'})};page.goTo=jasmine.createSpy();
   const parent=document.createElement('div');parent.appendChild(document.createElement('div'));page.scroller={nativeElement:parent};
