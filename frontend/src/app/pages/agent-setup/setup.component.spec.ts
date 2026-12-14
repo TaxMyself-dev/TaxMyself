@@ -16,6 +16,7 @@ import { StartupService } from "../../services/startup.service";
 import { IntegrationsService } from "../../services/integrations.service";
 import { environment } from "src/environments/environment";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
+import { captureSetupBankReturn, readSetupBankReturn } from "../../services/owner-setup-return";
 
 describe("owner setup state and tenant boundaries", () => {
   let fixture: ComponentFixture<SetupComponent>,
@@ -93,6 +94,8 @@ describe("owner setup state and tenant boundaries", () => {
   afterEach(() => {
     http.verify();
     sessionStorage.removeItem("keepintax.setup.return");
+    sessionStorage.removeItem("keepintax.setup.bank-return");
+    localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
     sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
     sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
   });
@@ -483,6 +486,7 @@ describe("owner setup state and tenant boundaries", () => {
   });
   it("preserves the owner, business and route before banking navigation", async () => {
     await load();
+    component.step.set(1);
     const navigate = spyOn(
       TestBed.inject(Router),
       "navigateByUrl"
@@ -495,12 +499,16 @@ describe("owner setup state and tenant boundaries", () => {
       owner: "owner",
       business: "biz",
       path: "/",
-      step: 0,
+      step: 1,
       bankAttempt: jasmine.stringMatching(/^[0-9a-f-]{36}$/),
+      startedAt: jasmine.any(Number),
       bankConnected: true,
       bankSources: [{ id:7, billId:null, active:true }],
     });
     expect(navigate).toHaveBeenCalledWith(jasmine.stringMatching(/^\/billing\/open-banking\?onboardingAttempt=/));
+    sessionStorage.removeItem("keepintax.setup.return");
+    expect(captureSetupBankReturn("owner", "success", marker.bankAttempt)).toBeTrue();
+    expect(readSetupBankReturn("owner")?.phase).toBe("waiting");
   });
   it("does not navigate to a malformed saved return path", async () => {
     await load();

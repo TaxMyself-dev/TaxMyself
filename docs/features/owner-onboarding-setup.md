@@ -181,6 +181,13 @@ Onboarding callback URLs include only the return status and attempt identifier.
 The server checks both callback URLs against Feezback's 128-character limit
 before signing the consent request.
 
+The banking launch keeps a 30-minute owner-bound browser record for the latest
+attempt so a Feezback return in another tab can still open the setup bank step.
+The dashboard checks the authenticated owner and exact attempt before entering
+the waiting or failure state. An expired or unmatched onboarding callback
+does not start the ordinary dashboard post-consent flow. Regular setup entry
+does not read the pending browser record or show the banking spinner.
+
 After an exact onboarding attempt verifies and saves its sources, the backend
 starts a bounded pull in the background. The window is the current Jerusalem
 calendar month and the previous two months, frozen when the pull starts.

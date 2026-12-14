@@ -1,5 +1,5 @@
 import { FeezbackService } from '../../services/feezback.service';
-import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, saveSetupBankReturn } from '../../services/owner-setup-return';
+import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn } from '../../services/owner-setup-return';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
@@ -1401,16 +1401,23 @@ export class SetupComponent implements OnDestroy {
   rememberReturn(bankAttempt?: string) {
     if (!this.owner || !this.state()) return;
     try {
-      sessionStorage.setItem(
-        RETURN_KEY,
-        JSON.stringify({
-          owner: this.owner,
-          business: this.state()!.businessNumber,
-          path: this.router.url,
-          step: this.step(),
-          ...(bankAttempt ? { bankAttempt, bankConnected: !!this.status()?.connected, bankSources: this.state()!.sources.map(({id,billId,active}) => ({id,billId,active})) } : {}),
-        })
-      );
+      const origin = {
+        owner: this.owner,
+        business: this.state()!.businessNumber,
+        path: this.router.url,
+        step: this.step(),
+      };
+      if (!bankAttempt) {
+        sessionStorage.setItem(RETURN_KEY, JSON.stringify(origin));
+        return;
+      }
+      const bankReturn = {
+        ...origin, bankAttempt, startedAt: Date.now(),
+        bankConnected: !!this.status()?.connected,
+        bankSources: this.state()!.sources.map(({ id, billId, active }) => ({ id, billId, active })),
+      };
+      sessionStorage.setItem(RETURN_KEY, JSON.stringify(bankReturn));
+      rememberPendingSetupBankReturn(bankReturn);
     } catch {
       this.error.set("לא ניתן לשמור את נקודת החזרה בדפדפן הזה.");
     }

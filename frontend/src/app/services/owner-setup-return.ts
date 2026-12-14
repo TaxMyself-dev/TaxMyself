@@ -1,5 +1,7 @@
 const BANK_RETURN_KEY = 'keepintax.setup.bank-return';
 const setupReturnKey = 'keepintax.setup.return';
+const pendingBankReturnPrefix = 'keepintax.setup.pending-bank-return:';
+const bankReturnLifetime = 30 * 60_000;
 export type BankReturnPhase = 'waiting' | 'processing' | 'delayed' | 'failed' | 'ready';
 export interface SetupBankReturn {
   owner: string;
@@ -13,18 +15,61 @@ export interface SetupBankReturn {
   checkedManually?: boolean;
 }
 
-export function captureSetupBankReturn(owner: string, status: string, attempt: string | null) {
+interface PendingBankReturn {
+  owner: string;
+  business: string;
+  path: string;
+  step: number;
+  bankAttempt: string;
+  bankSources: SetupBankReturn['sources'];
+  bankConnected: boolean;
+  startedAt?: number;
+}
+
+/** Feezback can return in a separate tab after the enrollment page is gone. */
+export function rememberPendingSetupBankReturn(marker: PendingBankReturn) {
   try {
-    const marker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');
-    if (!attempt || marker?.owner !== owner || marker.bankAttempt !== attempt || marker.step !== 1) return;
+    localStorage.setItem(pendingBankReturnPrefix + marker.owner, JSON.stringify({
+      ...marker, startedAt: Date.now(),
+    }));
+  } catch { /* Keep the same-tab return available when local storage is blocked. */ }
+}
+
+function readPendingBankReturn(owner: string): PendingBankReturn | null {
+  try {
+    const key = pendingBankReturnPrefix + owner;
+    const value = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!value) return null;
+    if (!Number.isFinite(value.startedAt) || Date.now() - value.startedAt >= bankReturnLifetime) {
+      localStorage.removeItem(key);
+      return null;
+    }
+    return value;
+  } catch { return null; }
+}
+
+export function captureSetupBankReturn(owner: string, status: 'success' | 'failure', attempt: string): boolean {
+  try {
+    const sessionMarker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');
+    const marker = readPendingBankReturn(owner) ?? sessionMarker;
+    if (!attempt || !isSafeSetupReturn(marker, owner, attempt) || marker.bankAttempt !== attempt || marker.step !== 1) {
+      return false;
+    }
+    if (marker.startedAt !== undefined && Date.now() - marker.startedAt >= bankReturnLifetime) return false;
     const previous = readSetupBankReturn(owner);
-    if (previous?.attempt === attempt) return;
-    saveSetupBankReturn({
-      owner, business: marker.business, attempt, returnedAt: Date.now(),
-      phase: status === 'failure' ? 'failed' : 'waiting',
-      sources: marker.bankSources || [], connected: marker.bankConnected === true,
-    });
-  } catch { /* The normal connection flow remains available without storage. */ }
+    if (previous?.attempt !== attempt) {
+      const flow: SetupBankReturn = {
+        owner, business: marker.business, attempt, returnedAt: Date.now(),
+        phase: status === 'failure' ? 'failed' : 'waiting',
+        sources: Array.isArray(marker.bankSources) ? marker.bankSources : [],
+        connected: marker.bankConnected === true,
+      };
+      sessionStorage.setItem(BANK_RETURN_KEY, JSON.stringify(flow));
+    }
+    if (sessionMarker?.owner === owner && sessionMarker.bankAttempt === attempt)
+      sessionStorage.removeItem(setupReturnKey);
+    return true;
+  } catch { return false; }
 }
 
 export function readSetupBankReturn(owner: string): SetupBankReturn | null {
@@ -33,7 +78,7 @@ export function readSetupBankReturn(owner: string): SetupBankReturn | null {
     return flow?.owner === owner && typeof flow.business === 'string' &&
       typeof flow.attempt === 'string' && Array.isArray(flow.sources) &&
       ['waiting','processing','delayed','failed','ready'].includes(flow.phase) &&
-      Number.isFinite(flow.returnedAt) && Date.now()-flow.returnedAt < 30*60_000 ? flow : null;
+      Number.isFinite(flow.returnedAt) && Date.now()-flow.returnedAt < bankReturnLifetime ? flow : null;
   } catch { return null; }
 }
 
@@ -60,9 +105,13 @@ export function pendingSetupBankAttempt(owner: string | undefined): string | und
 export function ownerSetupReturn(owner: string | null | undefined, attempt?: string | null): boolean {
   if (!owner) return false;
   try {
-    const marker = JSON.parse(sessionStorage.getItem('keepintax.setup.return') || 'null');
-    return marker?.owner === owner && (!marker.bankAttempt || marker.bankAttempt === attempt) && typeof marker.business === 'string' &&
-      typeof marker.path === 'string' && /^\/(?!\/)/.test(marker.path) &&
-      !/[\\\r\n]/.test(marker.path) && !marker.path.startsWith('/billing');
+    const marker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');
+    return isSafeSetupReturn(marker, owner, attempt);
   } catch { return false; }
+}
+
+function isSafeSetupReturn(marker: PendingBankReturn | null, owner: string, attempt?: string | null): marker is PendingBankReturn {
+  return marker?.owner === owner && (!marker.bankAttempt || marker.bankAttempt === attempt) &&
+    typeof marker.business === 'string' && typeof marker.path === 'string' && /^\/(?!\/)/.test(marker.path) &&
+    !/[\\\r\n]/.test(marker.path) && !marker.path.startsWith('/billing');
 }

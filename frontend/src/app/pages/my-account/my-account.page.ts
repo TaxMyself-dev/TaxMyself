@@ -656,11 +656,18 @@ export class MyAccountPage implements OnInit {
     const simulate = this.route.snapshot.queryParamMap.get('simulate') === 'true';
     const scenario = this.route.snapshot.queryParamMap.get('scenario') ?? 'success';
     if (status !== 'success' && status !== 'failure') return;
-    // Onboarding only discovers metadata now; its final step owns transaction import.
     const setupOwner = this.authService?.getCurrentAuthUser?.()?.uid;
     const setupAttempt = this.route.snapshot.queryParamMap.get('onboardingAttempt');
-    if (ownerSetupReturn(setupOwner, setupAttempt)) {
-      captureSetupBankReturn(setupOwner!, status, setupAttempt);
+    if (setupAttempt !== null) {
+      if (setupOwner && captureSetupBankReturn(setupOwner, status, setupAttempt)) {
+        this.openBankingNavigation.clear();
+        void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
+      } else {
+        void this.router.navigateByUrl('/my-account', { replaceUrl: true });
+      }
+      return;
+    }
+    if (ownerSetupReturn(setupOwner)) {
       this.openBankingNavigation.clear();
       void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
       return;
