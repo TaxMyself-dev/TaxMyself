@@ -104,6 +104,52 @@ describe("owner setup state and tenant boundaries", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  function captureBankCallback() {
+    sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
+      owner: "owner", business: "biz", path: "/", step: 1,
+      bankAttempt: "bank-callback", bankConnected: true, bankSources: [],
+    }));
+    expect(captureSetupBankReturn("owner", "success", "bank-callback")).toBeTrue();
+  }
+  function expectWaitingBankDialog() {
+    expect(component.visible()).toBeTrue();
+    expect(component.step()).toBe(1);
+    expect(component.bankReturn()?.phase).toBe("waiting");
+    const paymentArea: HTMLElement = document.querySelector(".payment-purposes")!;
+    expect(paymentArea.querySelector("p-progressSpinner")).not.toBeNull();
+    expect(paymentArea.textContent).toContain("ממתינים לאימות");
+  }
+  it("shows the waiting loader when the callback lands during the initial setup request", async () => {
+    const initialRequest = http.expectOne(base);
+    expect(component.busy()).toBeTrue();
+    expect(component.bankReturn()).toBeNull();
+
+    captureBankCallback();
+    expect(component.bankReturn()?.phase).toBe("waiting");
+    fixture.detectChanges();
+    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    initialRequest.flush(data());
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expectWaitingBankDialog();
+  });
+  it("shows the waiting loader when the callback was captured before the setup host loads", async () => {
+    await load();
+    fixture.destroy();
+    captureBankCallback();
+
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    const initialRequest = http.expectOne(req => req.url === base && req.params.get("businessNumber") === "biz");
+    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    initialRequest.flush(data());
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expectWaitingBankDialog();
+  });
   function completeAnswers() {
     component.form.patchValue({
       paidPremises:"no",businessTravelAbroad:"no",subcontractors:"no",imports:"no",deductedExpenses:"no",

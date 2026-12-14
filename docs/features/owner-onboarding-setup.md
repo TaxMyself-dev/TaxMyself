@@ -187,6 +187,11 @@ The dashboard checks the authenticated owner and exact attempt before entering
 the waiting or failure state. An expired or unmatched onboarding callback
 does not start the ordinary dashboard post-consent flow. Regular setup entry
 does not read the pending browser record or show the banking spinner.
+After storing a matching callback, the return handler notifies the existing
+setup host in the same tab. A setup load already in flight uses that updated
+connection state when it opens, and an open bank step shows the waiting state
+without a reload or webhook. If the host starts later, it reads the saved
+return state on entry.
 
 After an exact onboarding attempt verifies and saves its sources, the backend
 starts a bounded pull in the background. The window is the current Jerusalem

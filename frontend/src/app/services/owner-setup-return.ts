@@ -1,3 +1,5 @@
+import { Subject } from 'rxjs';
+
 const BANK_RETURN_KEY = 'keepintax.setup.bank-return';
 const setupReturnKey = 'keepintax.setup.return';
 const pendingBankReturnPrefix = 'keepintax.setup.pending-bank-return:';
@@ -14,6 +16,9 @@ export interface SetupBankReturn {
   connected: boolean;
   checkedManually?: boolean;
 }
+
+const capturedBankReturns = new Subject<SetupBankReturn>();
+export const setupBankReturnCaptured$ = capturedBankReturns.asObservable();
 
 interface PendingBankReturn {
   owner: string;
@@ -57,17 +62,19 @@ export function captureSetupBankReturn(owner: string, status: 'success' | 'failu
     }
     if (marker.startedAt !== undefined && Date.now() - marker.startedAt >= bankReturnLifetime) return false;
     const previous = readSetupBankReturn(owner);
+    let captured: SetupBankReturn | undefined;
     if (previous?.attempt !== attempt) {
-      const flow: SetupBankReturn = {
+      captured = {
         owner, business: marker.business, attempt, returnedAt: Date.now(),
         phase: status === 'failure' ? 'failed' : 'waiting',
         sources: Array.isArray(marker.bankSources) ? marker.bankSources : [],
         connected: marker.bankConnected === true,
       };
-      sessionStorage.setItem(BANK_RETURN_KEY, JSON.stringify(flow));
+      sessionStorage.setItem(BANK_RETURN_KEY, JSON.stringify(captured));
     }
     if (sessionMarker?.owner === owner && sessionMarker.bankAttempt === attempt)
       sessionStorage.removeItem(setupReturnKey);
+    if (captured) capturedBankReturns.next(captured);
     return true;
   } catch { return false; }
 }

@@ -6,6 +6,12 @@
   <nav class="steps" aria-label="שלבי ההגדרה">
     @for (label of steps; track $index) {<div class="step" [class.active]="step()===$index" [attr.aria-current]="step()===$index?'step':null"><span class="number">{{$index+1}}</span><app-p-button [buttonText]="label" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" variant="text" [disabled]="busy()" (onButtonClicked)="move($index)" /></div>}
   </nav>
+  <ng-template #bankWaitingNotice>
+    <div class="notice classification-status" role="status" aria-live="polite">
+      <p-progressSpinner ariaLabel="עדכון אמצעי התשלום" [style]="{width:'36px',height:'36px'}"/>
+      <p>{{checkingBank() ? 'בודקים את מצב החיבור…' : bankMessage()}}</p>
+    </div>
+  </ng-template>
   <div class="body" dir="rtl" [attr.aria-busy]="busy()">
   @if (state(); as data) {
     @if (data.businesses.length>1) {<div class="business-picker"><app-input-select [parentForm]="businessForm" controlName="number" labelText="העסק שמכינים עכשיו" [items]="businessOptions()" [showClear]="false" [disabled]="busy()" (onChangeInputSelect)="changeBusiness()" /></div>}
@@ -40,10 +46,7 @@
         <section class="payment-purposes" aria-label="אמצעי תשלום מחוברים">
           <h2>אמצעי תשלום מחוברים</h2>
           @if (bankWaiting()) {
-            <div class="notice classification-status" role="status" aria-live="polite">
-              <p-progressSpinner ariaLabel="עדכון אמצעי התשלום" [style]="{width:'36px',height:'36px'}"/>
-              <p>{{checkingBank() ? 'בודקים את מצב החיבור…' : bankMessage()}}</p>
-            </div>
+            <ng-container [ngTemplateOutlet]="bankWaitingNotice"/>
           } @else {
           @if (bankMessage()) {
             <div class="notice" role="status" aria-live="polite">
@@ -104,7 +107,11 @@
 
       }
     }
-  } @else {<p role="status">טוענים את הגדרות העסק…</p>}
+  } @else if (bankWaiting()) {
+    <ng-container [ngTemplateOutlet]="bankWaitingNotice"/>
+  } @else {
+    <p role="status">{{bankMessage() || 'טוענים את הגדרות העסק…'}}</p>
+  }
   @if (error()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
   <ng-template #footer><div class="footer"><app-p-button [buttonText]="step()?'חזרה':'אשלים בהמשך'" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="step()?move(step()-1):close()" /><span class="muted">ההתקדמות נשמרת במעבר בין השלבים וביציאה</span>@if (step()<3) {<app-p-button buttonText="ממשיכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state()" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיום והמשך לעבודה':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div></ng-template>

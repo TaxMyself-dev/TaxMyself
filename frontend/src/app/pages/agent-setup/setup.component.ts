@@ -1,5 +1,5 @@
 import { FeezbackService } from '../../services/feezback.service';
-import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn } from '../../services/owner-setup-return';
+import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn, setupBankReturnCaptured$ } from '../../services/owner-setup-return';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
@@ -17,6 +17,7 @@ import {
   signal,
 } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
+import { NgTemplateOutlet } from "@angular/common";
 import {
   FormControl,
   FormGroup,
@@ -142,6 +143,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    NgTemplateOutlet,
     UnderstandingPreviewComponent,
     DialogModule,
     CheckboxModule,
@@ -322,7 +324,8 @@ export class SetupComponent implements OnDestroy {
   }
   bankMessage() {
     const bank = this.bankReturn();
-    if (bank?.business !== this.state()?.businessNumber) return '';
+    const business = this.state()?.businessNumber;
+    if (business && bank?.business !== business) return '';
     switch (bank?.phase) {
       case 'waiting': return 'חזרת מתהליך החיבור. ממתינים לאימות ולעדכון החשבונות והכרטיסים שלך…';
       case 'processing': return 'האימות התקבל. מעדכנים את אמצעי התשלום…';
@@ -733,6 +736,21 @@ export class SetupComponent implements OnDestroy {
           void this.maybeOpen();
         })
     );
+    this.subscriptions.add(
+      setupBankReturnCaptured$.subscribe(flow => {
+        if (!this.valid(flow.owner, this.generation)) return;
+        this.bankReturn.set(flow);
+        this.bankServerReady = false;
+        this.checkingBank.set(false);
+        if (this.visible() && this.state()?.businessNumber === flow.business) {
+          this.step.set(1);
+          this.startPolling();
+        } else if (this.busy() && !this.state() && this.bankWaiting()) {
+          this.step.set(1);
+          this.openWhenClear();
+        }
+      })
+    );
     effect(() => {
       const owner = this.agent.context();
       this.startup.ready();
@@ -835,22 +853,33 @@ export class SetupComponent implements OnDestroy {
     this.bankReturn.set(bankReturn);
     const generation = this.generation;
     this.busy.set(true);
+    if (!this.state() && this.bankWaiting()) {
+      this.step.set(1);
+      this.openWhenClear();
+    }
     try {
       await this.load(marker?.business ?? bankReturn?.business, owner, generation);
       if (!this.valid(owner, generation)) return;
       const pending = this.status()?.businesses?.find((b) => b.missing.length);
       if (
-        !marker && !bankReturn &&
+        !marker && !this.bankReturn() &&
         !this.state()!.missing.length &&
         pending &&
         pending.number !== this.state()!.businessNumber
       )
         await this.load(pending.number, owner, generation);
       if (!this.valid(owner, generation)) return;
+      // The provider callback can be captured while an earlier setup load is in flight.
+      const callbackBusiness = this.bankReturn()?.business;
+      if (callbackBusiness && this.state()?.businessNumber !== callbackBusiness) {
+        await this.load(callbackBusiness, owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
+      const currentBankReturn = this.bankReturn();
       this.prompted = true;
-      if (!manual && !marker && !this.incomplete()) return;
+      if (!manual && !marker && !currentBankReturn && !this.incomplete()) return;
       this.step.set(
-        bankReturn && bankReturn.phase !== 'ready' ? 1 : marker
+        currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
           : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
@@ -859,7 +888,8 @@ export class SetupComponent implements OnDestroy {
           ? 1
           : 3
       );
-      this.openWhenClear();
+      if (this.visible()) this.startPolling();
+      else this.openWhenClear();
       this.awaitingBankReturn = !!this.state()?.syntheticConnections && !!marker && (marker.step ?? 1) === 1;
       if (this.awaitingBankReturn && !this.connectionFeedback())
         this.connectionFeedback.set(this.status()?.connected
@@ -916,7 +946,8 @@ export class SetupComponent implements OnDestroy {
     }
     this.visible.set(true);
     if (marker) this.clearReturn();
-    this.startPolling();
+    if (this.state()) this.startPolling();
+    else this.startBankDeadline();
   }
   private async load(
     business?: string,

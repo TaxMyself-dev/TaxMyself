@@ -14,6 +14,7 @@ import { SetupComponent } from "./setup.component";
 import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { StartupService } from "../../services/startup.service";
 import { IntegrationsService } from "../../services/integrations.service";
+import { captureSetupBankReturn } from "../../services/owner-setup-return";
 
 describe("owner setup actual modal composition", () => {
   let bodyDisplay: string;
@@ -26,6 +27,8 @@ describe("owner setup actual modal composition", () => {
     document.body.style.setProperty("display", "block", "important");
   });
   afterEach(() => {
+    sessionStorage.removeItem("keepintax.setup.return");
+    sessionStorage.removeItem("keepintax.setup.bank-return");
     if (bodyDisplay)
       document.body.style.setProperty("display", bodyDisplay, bodyPriority);
     else document.body.style.removeProperty("display");
@@ -135,8 +138,13 @@ describe("owner setup actual modal composition", () => {
     expect((table.querySelector('#source-home-8') as HTMLInputElement).disabled).toBeTrue();
     expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
-    const flow = {owner:'owner',business:'biz',attempt:'test',phase:'waiting' as const,returnedAt:Date.now(),sources:[],connected:true};
-    component.bankReturn.set(flow);fixture.detectChanges();
+    sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
+      owner: "owner", business: "biz", path: "/", step: 1,
+      bankAttempt: "test", bankConnected: true, bankSources: [],
+    }));
+    expect(captureSetupBankReturn("owner", "success", "test")).toBeTrue();
+    const flow = component.bankReturn()!;
+    fixture.detectChanges();
     expect(modal.querySelector('.payment-purpose-table')).toBeNull();
     const bankSpinner=modal.querySelector('.payment-purposes p-progressSpinner');
     expect(bankSpinner).not.toBeNull();
