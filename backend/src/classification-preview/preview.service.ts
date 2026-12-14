@@ -19,6 +19,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -83,6 +84,7 @@ export interface PreviewSnapshot {
 }
 @Injectable()
 export class ClassificationPreviewService {
+  private readonly logger = new Logger(ClassificationPreviewService.name);
   private readonly active = new Set<string>();
   private readonly prewarms = new Map<string, Promise<void>>();
   private readonly pendingMaps = new Map<string, Promise<ActivityMap>>();
@@ -652,10 +654,47 @@ export class ClassificationPreviewService {
     );
     return { body, requests };
   }
-  private failure(transactionId: number, error: any) {
+  private failure(
+    transactionId: number,
+    error: any,
+    stage?: 'prepare_row' | 'activity_map' | 'model_batch' | 'validate_row' | 'recheck',
+  ) {
     const status = [400, 403, 404, 409].includes(error?.getStatus?.())
       ? error.getStatus()
       : 503;
+    if (stage) {
+      const knownCodes = [
+        'PREVIEW_INPUT_TOO_LARGE', 'MODEL_NOT_CONFIGURED', 'PREVIEW_MODEL_UNAVAILABLE',
+        'PREVIEW_MODEL_INCOMPLETE', 'BULK_ROW_SET_INVALID', 'BULK_MISSING_RESULT',
+        'BULK_FOREIGN_ROW', 'INVALID_BULK_ROW', 'INVALID_PREVIEW_OUTPUT',
+        'INCONSISTENT_PREVIEW_OUTPUT', 'UNGROUNDED_PREVIEW_EVIDENCE',
+        'PREVIEW_EVIDENCE_REQUIRED', 'BUSINESS_CONTEXT_REQUIRED',
+        'MIXED_PURCHASE_EVIDENCE_REQUIRED', 'PRIVATE_PURCHASE_EVIDENCE_REQUIRED',
+        'INVALID_CATEGORY_PROPOSAL', 'CATEGORY_PURPOSE_MISMATCH',
+        'INCONSISTENT_CATEGORY_PROPOSAL', 'INVALID_ACTIVITY_MAP', 'EMPTY_ACTIVITY_MAP',
+        'INVALID_MAP_NODE', 'UNGROUNDED_MAP_NODE', 'INVALID_MAP_BASIS',
+        'UNLINKED_MAP_ACTIVITY', 'INVALID_MAP_CONTEXT', 'UNLINKED_MAP_RESOURCE',
+        'INVALID_MAP_UNKNOWN', 'INVALID_PURPOSE_CONNECTION',
+        'INVALID_RESOURCE_ACTIVITY_LINK', 'INVALID_MAP_RESOURCE_REFERENCE', 'MISSING',
+      ];
+      const reason = knownCodes.includes(error?.message) ? error.message
+        : ['AbortError', 'TimeoutError'].includes(error?.name) ? 'TIMEOUT_OR_ABORT'
+        : error instanceof SyntaxError ? 'INVALID_JSON'
+        : status === 409 ? 'DATA_OR_AUTHORIZATION_CHANGED'
+        : status === 403 ? 'FORBIDDEN'
+        : status === 404 ? 'ROW_NOT_FOUND'
+        : status === 400 ? 'INVALID_REQUEST'
+        : 'UNEXPECTED_ERROR';
+      this.logger.warn({
+        event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
+        transactionId, stage, status, reason,
+        providerHttpStatus: Number.isInteger(error?.providerHttpStatus) &&
+          error.providerHttpStatus >= 400 && error.providerHttpStatus <= 599
+          ? error.providerHttpStatus : undefined,
+        providerOutcome: ['refusal', 'max_output_tokens', 'content_filter', 'incomplete']
+          .includes(error?.providerOutcome) ? error.providerOutcome : undefined,
+      });
+    }
     return {
       transactionId,
       status,
@@ -715,7 +754,7 @@ export class ClassificationPreviewService {
               });
             else eligible.push({ row: prepared.row, input: prepared.input });
           } catch (error) {
-            results.push(this.failure(request.transactionId, error));
+            results.push(this.failure(request.transactionId, error, automation ? 'prepare_row' : undefined));
           }
         }
         // Share only concurrent checks, never cache authorization across model calls.
@@ -771,7 +810,7 @@ export class ClassificationPreviewService {
             mapReady = true;
           } catch (error) {
             for (const e of eligible)
-              results.push(this.failure(e.row.id, error));
+              results.push(this.failure(e.row.id, error, automation ? 'activity_map' : undefined));
           }
           if (mapReady) {
             const groups = planBulkGroups(
@@ -812,7 +851,7 @@ export class ClassificationPreviewService {
                   const outputs = group.map((e) => {
                     const item = decisions.find((d) => d.id === e.row.id);
                     if (item?.error)
-                      return this.failure(e.row.id, new Error(item.error));
+                      return this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined);
                     const decision = item?.decision;
                     if (!decision) throw Error('BULK_MISSING_RESULT');
                     return {
@@ -831,7 +870,7 @@ export class ClassificationPreviewService {
                   deliver(outputs, group);
                 } catch (error) {
                   deliver(
-                    group.map((e) => this.failure(e.row.id, error)),
+                    group.map((e) => this.failure(e.row.id, error, automation ? 'model_batch' : undefined)),
                     group,
                   );
                 }
@@ -853,7 +892,7 @@ export class ClassificationPreviewService {
               (r) => r.transactionId === request.transactionId,
             );
             if (!item)
-              return this.failure(request.transactionId, new Error('MISSING'));
+              return this.failure(request.transactionId, new Error('MISSING'), automation ? 'recheck' : undefined);
             if (
               !handed.has(request.transactionId) &&
               item.result &&
@@ -863,6 +902,7 @@ export class ClassificationPreviewService {
               return this.failure(
                 request.transactionId,
                 new ConflictException(),
+                automation ? 'recheck' : undefined,
               );
             return item;
           }),

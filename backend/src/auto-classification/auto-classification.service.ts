@@ -1163,6 +1163,15 @@ export class AutoClassificationService {
           const proposal = entry.result?.decision,
             choice = proposal?.classification;
           if (entry.status !== 200 || !proposal) {
+            if (entry.status === 200) {
+              this.logger.warn({
+                event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
+                transactionId: entry.transactionId,
+                stage: 'handoff',
+                status: entry.status,
+                reason: 'MISSING_DECISION',
+              });
+            }
             await saveOutcome(
               'failed',
               'בדיקת הסיווג לא הושלמה; לא הוצע סיווג',

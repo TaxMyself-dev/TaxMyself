@@ -867,12 +867,19 @@ describe('provider bulk preview', () => {
   it('bounds the internal window to 300 and preserves successful rolling groups after a provider failure', async () => {
     const f = setup(90),
       s = await f.service.readForAutomation(user, '999410012');
+    const warn = jest.spyOn((f.service as any).logger, 'warn').mockImplementation(() => {});
     f.model.decideMany.mockRejectedValueOnce(Error('RAW_SECRET'));
     const result = await f.service.bulkForAutomation(user, body(s));
     expect(f.model.decideMany).toHaveBeenCalledTimes(5);
     expect(result.results.filter((r) => r.status === 503)).toHaveLength(18);
     expect(result.results.filter((r) => r.status === 200)).toHaveLength(72);
     expect(JSON.stringify(result)).not.toContain('RAW_SECRET');
+    expect(warn).toHaveBeenCalledTimes(18);
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
+      stage: 'model_batch', status: 503, reason: 'UNEXPECTED_ERROR',
+    }));
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('RAW_SECRET');
     const tooMany = Array.from({ length: 301 }, (_, i) => ({
       ...body(s).requests[0],
       transactionId: i + 1,
@@ -1048,6 +1055,21 @@ describe('provider bulk preview', () => {
     expect(result.results.filter((r) => r.status === 503)).toHaveLength(18);
     expect(JSON.stringify(result)).not.toContain('RAW_PROVIDER_SECRET');
     expect(f.model.decideMany).toHaveBeenCalledTimes(3);
+  });
+  it('logs the safe provider status for automation while keeping the response generic', async () => {
+    const f = setup(18);
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const warn = jest.spyOn((f.service as any).logger, 'warn').mockImplementation(() => {});
+    f.model.decideMany.mockRejectedValueOnce(Object.assign(
+      Error('PREVIEW_MODEL_UNAVAILABLE'), { providerHttpStatus: 429 },
+    ));
+    const result = await f.service.bulkForAutomation(user, body(snapshot));
+    expect(warn).toHaveBeenCalledWith(expect.objectContaining({
+      event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
+      transactionId: snapshot.rows[0].id, stage: 'model_batch',
+      status: 503, reason: 'PREVIEW_MODEL_UNAVAILABLE', providerHttpStatus: 429,
+    }));
+    expect(JSON.stringify(result)).not.toContain('providerHttpStatus');
   });
   it('publishes no stale output after profile/catalog data changes', async () => {
     const f = setup(18),

@@ -297,3 +297,7 @@ ordinary cadence resumes, respecting unsaved edits/visibility. Owner/business
 result isolation, independent verified connection notifications and saved-only
 cache/table updates remain unchanged. Stops/restarts invalidate old timer work
 and clear both timers. No SSE/provider streaming or new API/server change.
+
+## Onboarding missing proposal diagnostics
+
+Search for `ONBOARDING_CLASSIFICATION_NO_PROPOSAL` in the backend log. It records the internal transaction ID, processing stage, status, and a known reason when available. Provider HTTP status and safe incomplete-output details are recorded when present. The log excludes transaction contents, raw provider errors and model output. The customer-facing failure text and the classification behavior stay the same.

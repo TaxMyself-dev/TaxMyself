@@ -189,7 +189,10 @@ export class PurposePreviewModel {
           },
         }),
       });
-      if (!response.ok) throw Error('PREVIEW_MODEL_UNAVAILABLE');
+      if (!response.ok)
+        throw Object.assign(Error('PREVIEW_MODEL_UNAVAILABLE'), {
+          providerHttpStatus: response.status,
+        });
       const body = (await timed('provider.body', () => response.json())) as any;
       if (report)
         await report({
@@ -209,8 +212,17 @@ export class PurposePreviewModel {
             !m.content?.length ||
             m.content.some((c: any) => c.type === 'refusal'),
         )
-      )
-        throw Error('PREVIEW_MODEL_INCOMPLETE');
+      ) {
+        const incompleteReason = body.incomplete_details?.reason;
+        const refused = messages.some((m: any) =>
+          m.content?.some((c: any) => c.type === 'refusal'),
+        );
+        throw Object.assign(Error('PREVIEW_MODEL_INCOMPLETE'), {
+          providerOutcome: refused ? 'refusal'
+            : incompleteReason === 'max_output_tokens' || incompleteReason === 'content_filter'
+            ? incompleteReason : 'incomplete',
+        });
+      }
       const text = messages
         .flatMap((m: any) => m.content)
         .filter((c: any) => c.type === 'output_text')
