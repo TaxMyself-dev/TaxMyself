@@ -177,6 +177,9 @@ Onboarding sends Feezback a 47-character opaque webhook context within its
 50-character limit. The server maps it to the current owner and attempt in
 memory. A superseded or expired context cannot update another attempt. If the
 server restarts, the existing manual permissions check still refreshes saved sources.
+Onboarding callback URLs include only the return status and attempt identifier.
+The server checks both callback URLs against Feezback's 128-character limit
+before signing the consent request.
 
 ## Simplified banking setup — 2026-12-13
 

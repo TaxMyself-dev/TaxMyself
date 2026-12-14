@@ -17,14 +17,41 @@ describe('Feezback consent identity JWT', () => {
       userIdentifier: { type: 'ID', value: 'primary-id', editable: true }, context: 'owner_context',
     }) }), 'mock-private-key', { algorithm: 'RS512' });
   });
-  it('sends an onboarding context within the provider limit and preserves the attempt in the return URL', async () => {
-    const attempt = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
-    const owner = 'x'.repeat(28);
-    await service.generateConsentJwt(owner, false, attempt);
-    const payload = (jwt.sign as jest.Mock).mock.calls[0][0];
-    expect(payload.flow.context.length).toBeLessThanOrEqual(50);
-    expect(payload.flow.context).not.toContain(owner);
-    expect(new URL(payload.flow.redirects.success, 'https://test.invalid').searchParams.get('onboardingAttempt')).toBe(attempt);
+  it.each(['http://localhost:4200', 'https://www.keepintax.co.il'])(
+    'keeps the onboarding context and all redirect URLs within the Feezback limits for %s',
+    async redirect => {
+      const env = jest.replaceProperty(process, 'env', { ...process.env, FEEZBACK_REDIRECT: redirect });
+      try {
+        const attempt = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+        const owner = 'x'.repeat(28);
+        await service.generateConsentJwt(owner, false, attempt);
+        const payload = (jwt.sign as jest.Mock).mock.calls[0][0];
+        expect(payload.flow.context.length).toBeLessThanOrEqual(50);
+        expect(payload.flow.context).not.toContain(owner);
+        for (const [name, status] of [['success', 'success'], ['failure', 'failure'], ['ttlExpired', 'failure']]) {
+          const redirectUrl = payload.flow.redirects[name];
+          expect(redirectUrl.length).toBeLessThanOrEqual(128);
+          const url = new URL(redirectUrl);
+          expect(url.origin).toBe(redirect);
+          expect(url.pathname).toBe('/my-account');
+          expect(Object.fromEntries(url.searchParams)).toEqual({ feezbackStatus: status, onboardingAttempt: attempt });
+        }
+      } finally {
+        env.restore();
+      }
+    },
+  );
+
+  it('rejects overlong onboarding redirect configuration before signing', async () => {
+    const redirect = 'https://' + 'a'.repeat(56) + '.example.test';
+    const env = jest.replaceProperty(process, 'env', { ...process.env, FEEZBACK_REDIRECT: redirect });
+    try {
+      await expect(service.generateConsentJwt('owner', false, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee'))
+        .rejects.toThrow('Feezback onboarding redirect exceeds 128 characters');
+      expect(jwt.sign).not.toHaveBeenCalled();
+    } finally {
+      env.restore();
+    }
   });
 
   it('reuses a fixed spouse SUB and pre-fills the spouse identity', async () => {

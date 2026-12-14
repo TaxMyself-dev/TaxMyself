@@ -67,21 +67,19 @@ export class FeezbackJwtService {
     ttlExpired: string;
   } {
 
-    const qs = (status: 'success' | 'failure') => {
-      const p = new URLSearchParams({
-        feezbackStatus: status,
-        context,
-        flowId,
-        ...(attempt ? { onboardingAttempt: attempt } : {}),
-      });
-      return p.toString();
+    const returnUrl = (status: 'success' | 'failure') => {
+      // The onboarding return handler reads the status and attempt only.
+      const params: Record<string, string> = attempt
+        ? { feezbackStatus: status, onboardingAttempt: attempt }
+        : { feezbackStatus: status, context, flowId };
+      return `${process.env.FEEZBACK_REDIRECT}/my-account?${new URLSearchParams(params)}`;
     };
-
-    return {
-      success: `${process.env.FEEZBACK_REDIRECT}/my-account?${qs('success')}`,
-      failure: `${process.env.FEEZBACK_REDIRECT}/my-account?${qs('failure')}`,
-      ttlExpired: `${process.env.FEEZBACK_REDIRECT}/my-account?${qs('failure')}`,
-    };
+    const success = returnUrl('success');
+    const failure = returnUrl('failure');
+    if (attempt && (success.length > 128 || failure.length > 128)) {
+      throw new Error('Feezback onboarding redirect exceeds 128 characters. Check FEEZBACK_REDIRECT.');
+    }
+    return { success, failure, ttlExpired: failure };
   }
 
   async generateConsentJwt(firebaseId: string, spouse = false, attempt?: string): Promise<string> {
