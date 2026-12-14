@@ -9,7 +9,9 @@ import {
   UnderstandingPreview,
 } from "./understanding-preview.component";
 import {
+  afterRender,
   Component,
+  ElementRef,
   effect,
   inject,
   NgZone,
@@ -308,6 +310,17 @@ export class SetupComponent implements OnDestroy {
   readonly results = signal<any>(null);
   duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
+  private readonly setupHost = inject(ElementRef<HTMLElement>);
+  private classificationTiming?: {
+    id: string;
+    business: string;
+    started: number;
+    baselineKnown: boolean;
+    savedBefore: number;
+    rowsBefore: Map<string, number>;
+    savedLogged: boolean;
+    rowLogged: boolean;
+  };
   readonly processing = signal(false);
   readonly incompleteBankImportFor = signal<string | null>(null);
   private bankCollectionStarted = false;
@@ -511,7 +524,7 @@ export class SetupComponent implements OnDestroy {
       )
     );
   }
-  async collectAndClassify() {
+  async collectAndClassify(fromClick = false) {
     const owner = this.owner,
       generation = this.generation,
       s = this.state();
@@ -523,6 +536,24 @@ export class SetupComponent implements OnDestroy {
       this.processing()
     )
       return;
+    if (fromClick) {
+      const rowsBefore = new Map<string, number>();
+      for (const row of this.results()?.rows ?? []) {
+        const key = JSON.stringify(row);
+        rowsBefore.set(key, (rowsBefore.get(key) ?? 0) + 1);
+      }
+      this.classificationTiming = {
+        id: crypto.randomUUID(),
+        business: s.businessNumber,
+        started: performance.now(),
+        baselineKnown: !!this.results(),
+        savedBefore: this.resultCount(['classified']),
+        rowsBefore,
+        savedLogged: false,
+        rowLogged: false,
+      };
+      this.logClassificationTiming('clicked');
+    }
     this.processing.set(true);
     this.error.set("");
     try {
@@ -553,8 +584,10 @@ export class SetupComponent implements OnDestroy {
         if (this.valid(owner, generation)) await this.readResults();
       }
     } catch {
-      if (this.valid(owner, generation))
+      if (this.valid(owner, generation)) {
+        if (fromClick) this.classificationTiming = undefined;
         this.error.set("האיסוף או הפעלת הסיווג לא הושלמו. אפשר לנסות שוב.");
+      }
     } finally {
       if (this.valid(owner, generation)) this.processing.set(false);
     }
@@ -573,6 +606,46 @@ export class SetupComponent implements OnDestroy {
     finally { if(this.valid(owner,generation)) this.busy.set(false); }
   }
   private resultRead?: { key: string; promise: Promise<void> };
+  private logClassificationTiming(milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered') {
+    const timing = this.classificationTiming;
+    if (!timing) return;
+    console.info('ONBOARDING_CLASSIFICATION_TIMING', {
+      runId: timing.id, milestone,
+      elapsedMs: Math.round(performance.now() - timing.started),
+      observedAt: new Date().toISOString(),
+      baselineKnown: timing.baselineKnown,
+    });
+  }
+  private observeRenderedClassification() {
+    const timing = this.classificationTiming;
+    if (!timing || timing.business !== this.state()?.businessNumber ||
+        !this.visible() || document.visibilityState === 'hidden' || !this.results()) return;
+    const shown = (selector: string) =>
+      !!this.setupHost.nativeElement.querySelector(selector)?.getClientRects().length;
+    if (!timing.savedLogged && this.resultCount(['classified']) > timing.savedBefore &&
+        shown('.classification-progress:not(.warning)')) {
+      timing.savedLogged = true;
+      this.logClassificationTiming('saved_counter_rendered');
+    }
+    if (!timing.rowLogged && this.step() === 3) {
+      const remaining = new Map(timing.rowsBefore);
+      const renderedRows = this.setupHost.nativeElement.querySelectorAll('.source-row');
+      const hasNewRenderedRow = this.results().rows.some((row: unknown, index: number) => {
+        const key = JSON.stringify(row);
+        const previous = remaining.get(key) ?? 0;
+        if (previous > 0) {
+          remaining.set(key, previous - 1);
+          return false;
+        }
+        return !!renderedRows[index]?.getClientRects().length;
+      });
+      if (hasNewRenderedRow) {
+        timing.rowLogged = true;
+        this.logClassificationTiming('first_expense_row_rendered');
+      }
+    }
+    if (timing.savedLogged && timing.rowLogged) this.classificationTiming = undefined;
+  }
   resultCount(states: string[]) {
     return (this.results()?.counts || []).reduce((sum: number, row: any) => {
       const count = Number(row.count);
@@ -693,6 +766,7 @@ export class SetupComponent implements OnDestroy {
   private readSerial = 0;
   private dirty = false;
   constructor() {
+    afterRender({ read: () => this.observeRenderedClassification() });
     this.subscriptions.add(
       this.reportingForm.valueChanges.subscribe(() => {
         this.dirty = true;
@@ -762,6 +836,7 @@ export class SetupComponent implements OnDestroy {
     this.resetConfirm.set(false);
     this.classificationRequested.set(false);
     this.processing.set(false);
+    this.classificationTiming = undefined;
     this.incompleteBankImportFor.set(null);
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;

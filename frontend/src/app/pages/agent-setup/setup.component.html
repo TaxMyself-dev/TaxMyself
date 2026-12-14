@@ -77,7 +77,7 @@
           }
           }
         </section>
-        <div class="choices"><app-p-button buttonText="איסוף וסיווג התנועות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || processing() || !canEnable() || !data.businessUnderstood" (onButtonClicked)="collectAndClassify()"/></div>
+        <div class="choices"><app-p-button buttonText="איסוף וסיווג התנועות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || processing() || !canEnable() || !data.businessUnderstood" (onButtonClicked)="collectAndClassify(true)"/></div>
         @if (classificationRequested() || processing()) {
           <div class="notice classification-status" role="status" aria-live="polite">
             @if (classificationActive()) {

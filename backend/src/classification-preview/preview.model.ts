@@ -21,6 +21,7 @@ import {
 import { PreviewSource } from './preview.domain';
 import { Injectable, Optional } from '@nestjs/common';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
+import type { OpenAiQuotaCoordinator } from '../ai-quota/openai-quota';
 import { positive } from '../ai-quota/ai-config';
 import { getAgentModelId } from '../agent-harness/agent-model.config';
 import { AiCostsService, CostOwner } from '../ai-costs/ai-costs.service';
@@ -108,17 +109,23 @@ export class PurposePreviewModel {
     entries: BulkEntry[],
     live: () => Promise<void>,
     owner?: CostOwner,
+    diagnostic?: { concise: boolean; coordinator: OpenAiQuotaCoordinator },
   ) {
     assertBulkEntries(entries);
     const shared = entries[0].input;
     return this.structured(bulkInput(entries), live, owner, {
-      instructions: bulkInstructions(shared),
+      instructions: bulkInstructions(shared) + (diagnostic?.concise
+        ? '\nUse one short sentence per reason or connection explanation. Each field should give only its distinct, relevant point. Keep exact evidence quotations, required fields and complete clarification questions. Apply the same decision criteria.'
+        : ''),
       schema: bulkSchema(
         shared,
         entries.map((e) => e.id),
       ),
       name: 'transaction_bulk_preview',
-      operation: 'purpose_category_bulk_preview',
+      operation: diagnostic
+        ? `purpose_category_bulk_diagnostic_${diagnostic.concise ? 'concise' : 'baseline'}`
+        : 'purpose_category_bulk_preview',
+      coordinator: diagnostic?.coordinator,
       cap: 8192,
       validate: (raw) => validateMany(raw, entries),
     });
@@ -148,6 +155,7 @@ export class PurposePreviewModel {
       name: string;
       operation: string;
       cap: number;
+      coordinator?: OpenAiQuotaCoordinator;
       validate: (raw: unknown) => T;
     },
   ): Promise<T> {
@@ -160,6 +168,7 @@ export class PurposePreviewModel {
       if (!process.env.OPENAI_API_KEY) throw Error('MODEL_NOT_CONFIGURED');
       const response = await createQuotaFetch('interactive', {
         beforeSend: live,
+        ...(settings.coordinator && { coordinator: settings.coordinator }),
       })('https://api.openai.com/v1/responses', {
         method: 'POST',
         signal: AbortSignal.timeout(60000),

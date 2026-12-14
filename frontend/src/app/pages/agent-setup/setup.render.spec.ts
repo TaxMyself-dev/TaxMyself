@@ -176,12 +176,48 @@ describe("owner setup actual modal composition", () => {
     expect(modal.textContent).toContain('1.5 שניות');
     expect(modal.textContent).toContain('ללא משיכה שנתית');
     expect(component.duration(null)).toBe('טרם הסתיים');
-    component.step.set(3);component.classificationRequested.set(true);
+    const timingLog = spyOn(console, 'info');
+    const milestones = () => timingLog.calls.allArgs()
+      .filter(([event]) => event === 'ONBOARDING_CLASSIFICATION_TIMING')
+      .map(([, timing]) => timing);
+    component.step.set(1);
+    component.classificationRequested.set(false);
+    const stateBeforeClassification = component.state()!;
+    component.state.set({...stateBeforeClassification, businessUnderstood:true, missing:[]});
+    component.status.set({...component.status()!, connected:true, businesses:[]});
+    const previousRow = {merchantName:'ספק קודם',category:'עסק',subCategory:'ציוד',amount:-12,currency:'ILS'};
+    component.results.set({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
+    const authorize = spyOn(component,'authorizeAutomation').and.resolveTo();
+    fixture.detectChanges();
+    const start = Array.from(modal.querySelectorAll('button')).find(
+      button => button.textContent?.includes('איסוף וסיווג התנועות'),
+    )!;
+    expect(start.disabled).toBeFalse();
+    start.click();
+    await Promise.resolve();
+    expect(authorize).toHaveBeenCalled();
+    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'))
+      .flush({bankImportIncomplete:false});
+    await Promise.resolve();
+    await Promise.resolve();
+    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
+      .flush({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
+    await fixture.whenStable();
+    component.step.set(3);fixture.detectChanges();
+    expect(milestones().map(event => event.milestone)).toEqual(['clicked']);
+    component.results.set({pending:35,counts:[{state:'classified',count:2}],rows:[previousRow]});
+    fixture.detectChanges();
+    expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
     component.results.set({pending:36,counts:[{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]});
     fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const progress=modal.querySelector('.classification-progress') as HTMLElement;
     expect(progress.textContent).toContain('נשמרו 18 סיווגים');
     expect(modal.textContent).toContain('ספק מהבקשה המהירה');
+    expect(milestones().map(event => event.milestone)).toEqual([
+      'clicked','saved_counter_rendered','first_expense_row_rendered',
+    ]);
+    expect(new Set(milestones().map(event => event.runId)).size).toBe(1);
+    expect(milestones().every(event => event.baselineKnown && event.elapsedMs >= 0)).toBeTrue();
     expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
     const progressBounds=progress.getBoundingClientRect(), dialogBounds=modal.getBoundingClientRect();
     expect(progressBounds.width).toBeGreaterThan(100);expect(progressBounds.height).toBeGreaterThan(0);
@@ -197,6 +233,7 @@ describe("owner setup actual modal composition", () => {
     console.log('PROGRESSIVE_RENDER_VERIFIED',window.innerWidth,finalProgress.width,finalProgress.height);
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
     expect(component.classificationActive()).toBeFalse();
+    component.state.set(stateBeforeClassification);
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
     expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();

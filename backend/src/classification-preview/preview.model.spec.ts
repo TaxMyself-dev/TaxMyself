@@ -400,6 +400,28 @@ describe('purpose preview shared model transport', () => {
     expect(body.max_output_tokens).toBe(1800);
     expect(live).toHaveBeenCalledTimes(2);
   });
+  it('changes only the system instructions for the opt-in concise diagnostic', async () => {
+    const entries = [{ id: 1, input }];
+    const fetch = jest.fn(async (..._args: any[]) =>
+      response({ results: [{ id: 1, decision: decision() }] }),
+    );
+    (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+    const model = new PurposePreviewModel();
+    const live = async () => {};
+    const coordinator = {} as import('../ai-quota/openai-quota').OpenAiQuotaCoordinator;
+    await model.decideMany(entries, live);
+    await model.decideMany(entries, live, undefined, { concise: false, coordinator });
+    await model.decideMany(entries, live, undefined, { concise: true, coordinator });
+    const [production, baseline, concise] = fetch.mock.calls.map(
+      ([, request]) => JSON.parse(request.body),
+    );
+    expect(baseline).toEqual(production);
+    expect(concise.input[0].content).toContain(baseline.input[0].content);
+    expect(concise.input[0].content).toContain('one short sentence');
+    expect({ ...concise, input: [baseline.input[0], concise.input[1]] }).toEqual(baseline);
+    expect(createQuotaFetch).toHaveBeenNthCalledWith(1, 'interactive', { beforeSend: live });
+    expect(createQuotaFetch).toHaveBeenNthCalledWith(3, 'interactive', { beforeSend: live, coordinator });
+  });
   it('retains validated rows and flags borrowed evidence without accepting the invalid row or retrying', async () => {
     const entries = [
       { id: 1, input },
