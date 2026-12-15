@@ -1,0 +1,108 @@
+import { HttpClient } from '@angular/common/http';
+import { Component, computed, Directive, inject, input } from '@angular/core';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { catchError, map, of, startWith, switchMap, timeout } from 'rxjs';
+import { environment } from 'src/environments/environment';
+
+interface Identity {
+  id: number;
+  deleted: boolean;
+  code?: string;
+  product?: string;
+  kind?: 'DEBIT' | 'CREDIT';
+  last4?: string;
+  accountId?: number;
+  accountLast4?: string;
+}
+
+const providers: Record<string, string> = {
+  '12': 'בנק הפועלים', '10': 'בנק לאומי', '10P': 'Pepper', '11': 'בנק דיסקונט',
+  '20': 'מזרחי טפחות', '17': 'מרכנתיל', '31': 'הבנק הבינלאומי', '14': 'אוצר החייל',
+  '13': 'בנק אגוד', '04': 'בנק יהב', '54': 'בנק ירושלים', '46': 'בנק מסד',
+  '10023': 'כאל', '10033': 'MAX', '12002': 'ישראכרט', '12011': 'אמריקן אקספרס',
+};
+
+// Keep provider data scoped to this list. Cancel pending requests when the source IDs change.
+@Directive({selector: '[paymentList]', standalone: true, exportAs: 'paymentList'})
+export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number}> {
+  private readonly http = inject(HttpClient);
+  readonly paymentList = input.required<T[]>();
+  private id(row: T): number { return row.sourceRecordId ?? Number(row.id); }
+  private readonly key = computed(() => JSON.stringify(this.paymentList().map(row => this.id(row))));
+  private readonly response = toSignal(toObservable(this.key).pipe(switchMap(key =>
+    key === '[]' ? of(null) : this.http.get<Identity[]>(environment.apiUrl + 'feezback/source-identities').pipe(
+      timeout(12000),
+      map(items => ({key, items: new Map(items.map(item => [item.id, item]))})),
+      startWith(null), catchError(() => of(null)),
+    )
+  )));
+  identity(row: T): Identity | undefined {
+    const result = this.response();
+    return result?.key === this.key() ? result.items.get(this.id(row)) : undefined;
+  }
+  readonly visible = computed(() => {
+    const rows = this.paymentList().filter(row => !this.identity(row)?.deleted);
+    const ids = new Set(rows.map(row => this.id(row)));
+    const children = new Map<number, T[]>();
+    const roots = rows.filter(row => {
+      const parent = this.identity(row)?.accountId;
+      if (!parent || !ids.has(parent)) return true;
+      if (!children.has(parent)) children.set(parent, []);
+      children.get(parent)!.push(row);
+      return false;
+    });
+    return roots.flatMap(row => [row, ...(children.get(this.id(row)) ?? [])]);
+  });
+}
+
+@Component({
+  selector: 'app-payment-identity', standalone: true,
+  template: `
+    @if (logo(); as url) {
+      <img [src]="url" alt="" width="32" height="32" />
+    } @else {
+      <i aria-hidden="true" [class]="card() ? 'pi pi-credit-card' : 'pi pi-building-columns'"></i>
+    }
+    <span class="copy">
+      <strong>{{ provider() || type() }}</strong>
+      <span>{{ details() }} @if (digits()) { <bdi dir="ltr">•••• {{ digits() }}{{ currency() }}</bdi> }</span>
+      @if (card() && identity()?.accountLast4) {
+        <span>חשבון עו״ש <bdi dir="ltr">•••• {{ identity()?.accountLast4 }}</bdi></span>
+      }
+    </span>
+  `,
+  styles: [`
+    :host { display:flex; align-items:center; gap:10px; text-align:start; line-height:1.35; font-weight:400; }
+    img,i { flex:none; border-radius:9px; object-fit:contain; }
+    i { display:grid; place-items:center; width:32px; height:32px; background:#eaf4f0; color:#236051; }
+    .copy { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; color:#536a65; font-size:14px; }
+    strong { color:#183e39; font-size:16px; font-weight:600; }
+    bdi { white-space:nowrap; font-variant-numeric:tabular-nums; }
+    @media(max-width:540px) {
+      :host { gap:6px; align-items:flex-start; }
+      img,i { width:24px; height:24px; }
+      .copy { font-size:12px; } strong { font-size:14px; }
+    }
+  `],
+})
+export class PaymentIdentityComponent {
+  readonly identity = input<Identity>();
+  readonly name = input.required<string>();
+  readonly card = input.required<boolean>();
+  readonly direct = input(false);
+  readonly provider = computed(() => providers[this.identity()?.code ?? '']);
+  readonly logo = computed(() => {
+    const code = this.identity()?.code;
+    return this.provider() && !['14','31','46'].includes(code) ? 'assets/banks/' + code + '.png' : '';
+  });
+  readonly digits = computed(() => this.identity()?.last4 || this.name()?.match(/(\d{4})(?!.*\d)/)?.[1]);
+  readonly currency = computed(() => this.name()?.match(/(?:-[A-Z]{3}|[$€£¥])$/)?.[0]?.replace('-XXX','') ?? '');
+  readonly type = computed(() => !this.card() ? 'חשבון עו״ש' :
+    (this.identity()?.kind === 'DEBIT' || this.direct()) ? 'כרטיס דיירקט' : 'כרטיס אשראי');
+  readonly details = computed(() => {
+    const product = this.identity()?.product;
+    if (!this.card()) return this.provider() ? this.type() : '';
+    if (product && product !== this.type()) return this.provider() ? this.type() + ' · ' + product : product;
+    return this.provider() ? this.type() : '';
+  });
+}

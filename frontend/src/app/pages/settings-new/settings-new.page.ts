@@ -1,3 +1,4 @@
+import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
 import { transferFields, transferBankOptions, TransferDetails, trimmedTransferDetails } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { ConversationHistoryComponent } from '../../components/ai-chat/conversation-history.component';
@@ -39,7 +40,7 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {

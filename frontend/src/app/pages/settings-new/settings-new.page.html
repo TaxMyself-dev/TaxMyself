@@ -286,10 +286,10 @@
           @if (bankingActivated()) {
             @if (hasOpenBankingAccess()) {
               @if (accountSourcesLoading()) { <p class="empty-state" role="status">טוען חשבונות...</p> }
-              <div class="connection-list">
-                @for (row of accountSourcesTableData(); track row['sourceRecordId'] ?? row.id) {
+              <div class="connection-list" [paymentList]="accountSourcesTableData()" #payments="paymentList">
+                @for (row of payments.visible(); track row['sourceRecordId'] ?? row.id) {
                   <article class="connection-card banking-source">
-                    <h4 class="banking-source-number"><bdi>{{ row['sourceName'] }}</bdi></h4>
+                    <h4 class="banking-source-number"><app-payment-identity [identity]="payments.identity(row)" [name]="row['sourceName']" [card]="row['sourceType'] === 'CREDIT_CARD'" [direct]="row['isDirect']" /></h4>
                     <dl class="banking-details">
                       <div><dt>סטטוס</dt><dd><span class="connection-badge" [class.connected]="row['hasConsent']">{{ row['consentStatus'] }}</span></dd></div>
                       <div><dt>סוג</dt><dd>{{ row['sourceTypeLabel'] }}</dd></div>

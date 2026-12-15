@@ -124,9 +124,23 @@ describe("owner setup actual modal composition", () => {
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות מייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
-    component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'5678',type:'BANK_ACCOUNT',active:false,billId:null}],unassigned:[]});
-    fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+    component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
+    fixture.detectChanges();
+    http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([
+      {id:7, code:'12', product:'מסטרקארד פלטינה', last4:'1234', accountId:8, accountLast4:'5678'},
+      {id:8, code:'12', last4:'5678'},
+      {id:9, deleted:true},
+    ]);
+    fixture.detectChanges();
+    await fixture.whenStable(); fixture.detectChanges();
     const table=modal.querySelector('.payment-purpose-table') as HTMLTableElement;
+    expect(table.textContent).not.toContain('1235678');
+    expect(table.textContent).not.toContain('9999');
+    expect(table.rows[2].getAttribute('data-source-id')).toBe('8');
+    expect(table.textContent).toContain('בנק הפועלים');
+    expect(table.textContent).toContain('מסטרקארד פלטינה');
+    expect(table.rows[3].textContent).toContain('5678');
+    expect(table.querySelectorAll('app-payment-identity img').length).toBe(2);
     expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('p-checkbox').length).toBe(4);
     expect(table.querySelectorAll('th[colspan="2"]').length).toBe(1);expect(table.textContent).toContain('למה אמצעי התשלום משמש');
     expect(modal.querySelector('.accounts')).toBeNull();expect(modal.querySelector('app-input-select[placeholder="בחר חשבון"]')).toBeNull();
