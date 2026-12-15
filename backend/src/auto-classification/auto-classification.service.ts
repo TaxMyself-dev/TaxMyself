@@ -81,7 +81,7 @@ export const autoIdentity = (owner: string): AgentHarnessUser => ({
 const lockName = 'keepintax:auto-classification:v1';
 
 type OnboardingModelLabel = 'business' | 'private' | 'clarification';
-interface OnboardingResultRow {
+export interface OnboardingResultRow {
   id: number;
   label: OnboardingModelLabel;
   merchantName: string;
