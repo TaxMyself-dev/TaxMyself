@@ -583,6 +583,7 @@ describe('standing-consent classifier', () => {
       .mockResolvedValue(undefined);
     await f.service.tick('owner');
     expect(f.batch).toHaveBeenCalledTimes(3);
+    expect(f.batch.mock.calls.every((call) => call[4] === undefined)).toBe(true);
     expect(f.db.query).toHaveBeenCalledWith(
       expect.stringContaining('owner_uid=? LIMIT 1'),
       ['owner'],
@@ -603,7 +604,8 @@ describe('standing-consent classifier', () => {
     expect(f.release).toHaveBeenCalledTimes(2);
     expect((f.service as any).busy).toBe(false);
   });
-  it('keeps onboarding admission open after two minutes, including when a busy worker defers the click', async () => {
+  it.each(['keepintax-dev', 'keepintax-prod'])('keeps onboarding admission open after two minutes and scopes the measured path to DEV (%s)', async (database) => {
+    process.env.DB_DATABASE = database;
     const f = dispatcher();
     jest.spyOn(f.service as any, 'check').mockResolvedValue(undefined);
     const read = f.db.query.getMockImplementation();
@@ -624,9 +626,12 @@ describe('standing-consent classifier', () => {
         return true;
       }).mockResolvedValueOnce(undefined);
       await f.service.tick();
+      const expectedOptions = database === 'keepintax-dev'
+        ? { groundedResponse: true, overlapOutcomeChecks: true }
+        : undefined;
       expect(f.batch.mock.calls).toEqual([
-        ['owner', 'biz', 1, Infinity],
-        ['owner', 'biz', 1, Infinity],
+        ['owner', 'biz', 1, Infinity, expectedOptions],
+        ['owner', 'biz', 1, Infinity, expectedOptions],
       ]);
       expect(f.release).toHaveBeenCalledTimes(1);
     } finally {

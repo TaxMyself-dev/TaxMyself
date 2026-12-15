@@ -765,6 +765,20 @@ describe('provider bulk preview', () => {
       Array(18).fill(200),
     );
   });
+  it('uses the grounded response only when the automation worker requests it', async () => {
+    const f = setup(2);
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    await expect(f.service.bulk(user, body(snapshot), false, { groundedResponse: true }))
+      .rejects.toThrow('INTERNAL_HANDOFF_ONLY');
+    await f.service.bulkForAutomation(user, body(snapshot), { groundedResponse: true });
+    expect(f.model.decideMany).toHaveBeenCalledWith(
+      expect.any(Array), expect.any(Function), expect.objectContaining({ owner: user.firebaseId }),
+      { compact: 'grounded' },
+    );
+    f.model.decideMany.mockClear();
+    await f.service.bulkForAutomation(user, body(snapshot));
+    expect(f.model.decideMany.mock.calls[0]).toHaveLength(3);
+  });
   it('refills automation beyond 54 immediately, keeps 18-row calls and waits before unlocking', async () => {
     const f = setup(90),
       s = await f.service.readForAutomation(user, '999410012');

@@ -325,3 +325,31 @@ failure, and restored all 234 rows. No deployment, main integration or push.
 - Durable record `%TEMP%/keepintax-compact-clarification/verification.txt`.
   Row-level audits remain in ignored `.test-tmp`. No broad release build
   was required for the opt-in backend and diagnostic changes.
+
+## Local main for manual DEV verification
+
+Elazar approved local main integration for personal testing on 2026-12-15.
+The explicit onboarding classification dispatch on `keepintax-dev` now
+selects the grounded compact response and overlaps catalog and row-state
+checks for outcome-only writes. The browser action must start an eligible
+run. Previously finalized results are displayed as before. Background
+dispatch, the public preview and non-DEV databases retain the original
+transport and write order. The existing quota coordinator is used at runtime.
+No database schema or local launch configuration changes.
+
+Local main pre-integration configuration was checked with
+`node frontend/scripts/start-local.js --print-config`, the backend's
+`node -r dotenv/config` effective environment, and an active port check.
+Frontend 4200, backend 3000, API `http://localhost:3000/`, database
+`keepintax-dev`. Both ports were free at the check. Manual local verification
+has not yet been performed, and no remote update is authorized.
+
+Focused backend integration checks at the activation candidate, session 87656:
+`npm test -- --runInBand` on the auto-classification service, preview service,
+preview model and bulk domain specs with the selector
+`keeps onboarding admission open|continues approved batches|overlapping outcome checks|ready classification ahead|does not persist after external|grounded response|grounded business proposal|compact shape`.
+All 20 selected tests passed (104 outside the selector), including both the
+DEV dispatch and the non-DEV fallback. Earlier Chrome render checks apply
+to the unchanged frontend source. The task was verified locally; the previous
+234-row benchmark used the diagnostic harness. The activation test still uses
+the ordinary application's own connections and quota setup in manual DEV.

@@ -111,11 +111,11 @@ export class PurposePreviewModel {
     entries: BulkEntry[],
     live: () => Promise<void>,
     owner?: CostOwner,
-    diagnostic?: { compact: boolean | 'grounded'; coordinator: OpenAiQuotaCoordinator },
+    options?: { compact: boolean | 'grounded'; coordinator?: OpenAiQuotaCoordinator },
   ) {
     assertBulkEntries(entries);
     const shared = entries[0].input;
-    const compact = diagnostic?.compact ?? false;
+    const compact = options?.compact ?? false;
     const ids = entries.map((entry) => entry.id);
     return this.structured(bulkInput(entries), live, owner, {
       instructions: bulkInstructions(shared, compact),
@@ -124,10 +124,10 @@ export class PurposePreviewModel {
         : compact ? compactBulkSchema(shared, ids) : bulkSchema(shared, ids),
       name: compact === 'grounded' ? 'transaction_bulk_grounded'
         : compact ? 'transaction_bulk_compact' : 'transaction_bulk_preview',
-      operation: diagnostic
+      operation: options?.coordinator
         ? `purpose_category_bulk_diagnostic_${compact === 'grounded' ? 'grounded' : compact ? 'compact' : 'baseline'}`
-        : 'purpose_category_bulk_preview',
-      coordinator: diagnostic?.coordinator,
+        : compact === 'grounded' ? 'purpose_category_bulk_onboarding_grounded' : 'purpose_category_bulk_preview',
+      coordinator: options?.coordinator,
       cap: 8192,
       validate: (raw) => validateMany(raw, entries, compact),
     });

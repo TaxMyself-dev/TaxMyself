@@ -479,6 +479,9 @@ export class AutoClassificationService {
               // Explicit onboarding drains eligible rows in the date window even
               // after the background admission deadline would have elapsed.
               const deadline = onboardingBusiness ? Infinity : Date.now() + 120_000;
+              const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
+                ? { groundedResponse: true, overlapOutcomeChecks: true }
+                : undefined;
               for (
                 let batches = 0;
                 batches < 20 && Date.now() < deadline;
@@ -490,6 +493,7 @@ export class AutoClassificationService {
                     entry.scope_key,
                     Number(pref.version),
                     deadline,
+                    options,
                   ))
                 )
                   break;
@@ -963,7 +967,7 @@ export class AutoClassificationService {
     business: string,
     consentVersion: number,
     admissionDeadline = Date.now() + 120_000,
-    diagnostic?: { overlapOutcomeChecks: boolean },
+    options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean },
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
     const user = autoIdentity(owner);
@@ -1171,7 +1175,7 @@ export class AutoClassificationService {
             owner,
             row.externalId,
             async (current, slim, manager, lockedOwner) => {
-              await assertWrite(current, slim, manager, lockedOwner, diagnostic?.overlapOutcomeChecks);
+              await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
               await manager.query(
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                 [state, reason, question, owner, row.externalId],
@@ -1326,6 +1330,7 @@ export class AutoClassificationService {
             user,
             { businessNumber: business, requests },
             {
+              groundedResponse: options?.groundedResponse,
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
                   if (handed.has(entry.transactionId)) return false;

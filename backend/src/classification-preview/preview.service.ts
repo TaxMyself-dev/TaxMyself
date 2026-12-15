@@ -44,6 +44,7 @@ export interface AutomationBulkAdmission {
   /** Internal worker only: fresh consent/profile checks, never an HTTP option. */
   beforeSend?: () => Promise<void>;
   canStart?: () => boolean;
+  groundedResponse?: boolean;
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -762,7 +763,7 @@ export class ClassificationPreviewService {
   ) {
     assertSelf(user);
     const { body, requests } = this.batchRequest(raw, automation ? 300 : 54);
-    if (!automation && admission.onGroup)
+    if (!automation && (admission.onGroup || admission.groundedResponse))
       throw new BadRequestException('INTERNAL_HANDOFF_ONLY');
     return this.exclusive(user, async () => {
       const publications: Promise<void>[] = [];
@@ -878,11 +879,14 @@ export class ClassificationPreviewService {
                 try {
                   if (oversized) throw Error('PREVIEW_INPUT_TOO_LARGE');
                   const live = liveFor(group);
-                  const decisions = await this.model.decideMany(group, live, {
+                  const owner = {
                     owner: user.firebaseId,
                     actor: user.actorFirebaseId,
                     business: body.businessNumber,
-                  });
+                  };
+                  const decisions = admission.groundedResponse
+                    ? await this.model.decideMany(group, live, owner, { compact: 'grounded' })
+                    : await this.model.decideMany(group, live, owner);
                   await live();
                   if (
                     decisions.length !== group.length ||
