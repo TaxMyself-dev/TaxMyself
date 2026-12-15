@@ -59,6 +59,8 @@ describe('effective pending classification reconciliation', () => {
       expect(q).toContain('e.isReported');
       expect(q).toContain('userId');
       expect(q).toContain('businessNumber');
+      expect(q).toContain('CASE WHEN `privateOverride` = true THEN 0 ELSE :law_vatPercent END');
+      expect(q).toContain('CASE WHEN `privateOverride` = true THEN 0 ELSE :law_taxPercent END');
     }
     expect(pendingSql[0]).toContain('\u0060sub_category_id\u0060');
     expect(pendingSql[1]).toContain('s.confirmed = true OR s.isLocked = true');

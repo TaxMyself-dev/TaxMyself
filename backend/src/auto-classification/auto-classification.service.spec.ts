@@ -665,7 +665,7 @@ describe('standing-consent classifier', () => {
       approvalStatus: 'APPROVED',
       category: { name: 'office' },
       name: 'software',
-      account: { vatPercent: 42 },
+      account: { vatPercent: 42, isActive: true, reportScope: 'pnl' },
     };
     let bankConnected = true;
     const modules = new Set([ModuleName.AI, ModuleName.OPEN_BANKING]);
@@ -786,6 +786,7 @@ describe('standing-consent classifier', () => {
           if (out.dto) {
             committed.push(tx);
             cache.category = out.dto.category;
+            cache.privateOverride = out.dto.privateOverride;
           }
           return out.result;
         } finally {
@@ -834,6 +835,21 @@ describe('standing-consent classifier', () => {
       },
     };
   }
+  it('passes a private decision with an ordinary expense label to the one-time writer', async () => {
+    const f = progressive();
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const entry = f.entry(1);
+        entry.result.decision.purpose = 'private';
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.caches[0]).toMatchObject({ category: 'office', privateOverride: true });
+    expect(f.effects[0].args).toContain('software');
+  });
   it('validates a selected category from the catalog already read for write freshness', async () => {
     const f = progressive();
     (f.service as any).preview = {

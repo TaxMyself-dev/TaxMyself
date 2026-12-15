@@ -26,7 +26,7 @@ export async function resetDemoClassifications(db: DataSource, owner: string, bu
     await runner.query('UPDATE agent_auto_preferences SET enabled=false,version=version+1,scan_cursor=0,last_error=NULL WHERE owner_uid=?', [owner]);
     await runner.query('DELETE FROM agent_auto_items WHERE owner_uid=?', [owner]);
     await runner.query('DELETE FROM slim_transactions WHERE userId=?', [owner]);
-    await runner.query("UPDATE full_transactions_cache SET category=NULL,subCategory=NULL,sub_category_id=NULL,classificationSource=NULL,classificationType=NULL,isRecognized=false,vatPercent=0,taxPercent=0,isEquipment=false,reductionPercent=0,vatReportingDate=NULL,annualReportingYear=NULL,reportScope='pnl' WHERE userId=?", [owner]);
+    await runner.query("UPDATE full_transactions_cache SET category=NULL,subCategory=NULL,sub_category_id=NULL,classificationSource=NULL,classificationType=NULL,privateOverride=false,isRecognized=false,vatPercent=0,taxPercent=0,isEquipment=false,reductionPercent=0,vatReportingDate=NULL,annualReportingYear=NULL,reportScope='pnl' WHERE userId=?", [owner]);
     await runner.commitTransaction();
     return {reset:true, transactions:cache.length};
   } catch (error) { if (runner.isTransactionActive) await runner.rollbackTransaction(); throw error; }

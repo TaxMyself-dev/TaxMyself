@@ -57,6 +57,14 @@ describe('catalog proposal integrity', () => {
     (purpose) =>
       expect(() => validateCategory(selected(), catalog, purpose)).toThrow(),
   );
+  it('allows an ordinary mapped category for private automation only', () => {
+    expect(validateCategory(selected(), catalog, 'private', true)).toMatchObject({ subCategoryId: 11 });
+    for (const option of [
+      { ...catalog[0], reportScope: 'technical' },
+      { ...catalog[0], reportScope: 'annual' },
+      { ...catalog[0], mappingStatus: 'missing_mapping' as const },
+    ]) expect(() => validateCategory(selected(), [option], 'private', true)).toThrow('CATEGORY_PURPOSE_MISMATCH');
+  });
   it('accepts private ID for private purpose', () =>
     expect(
       validateCategory({ ...selected(), subCategoryId: 12 }, catalog, 'private')

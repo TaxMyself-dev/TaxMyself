@@ -94,6 +94,10 @@ export class FullTransactionCache {
   @Column({ type: 'boolean', default: false })
   isRecognized: boolean;
 
+  /** Projection of the slim decision, including deduplicated provider IDs. */
+  @Column({ type: 'boolean', default: false })
+  privateOverride: boolean;
+
   @Column({ type: 'int', default: 0 })
   vatPercent: number;
 

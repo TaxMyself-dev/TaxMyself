@@ -4,7 +4,7 @@ const path = require('node:path');
 
 const overlay = {
   category:null, subCategory:null, sub_category_id:null, classificationSource:null,
-  classificationType:null, isRecognized:0, vatPercent:0, taxPercent:0,
+  classificationType:null, privateOverride:0, isRecognized:0, vatPercent:0, taxPercent:0,
   isEquipment:0, reductionPercent:0, vatReportingDate:null, annualReportingYear:null,
   reportScope:'pnl',
 };
@@ -154,7 +154,8 @@ async function resetReplay({db,owner,business,ids,window,before,proof,authorizeD
     const sql='DELETE FROM slim_transactions WHERE userId=? AND businessNumber=? AND id IN ('+marks(oldSlim)+')';
     const params=[owner,business,...oldSlim.map(s=>s.id)];
     const deleted=await authorizeDelete(sql,params,()=>manager.query(sql,params));
-    const cacheCount=await update(manager,'full_transactions_cache',overlay,'userId=? AND businessNumber=? AND id IN ('+marks(savedIds)+')',[owner,business,...savedIds]);
+    const cacheOverlay=Object.fromEntries(Object.entries(overlay).filter(([key])=>key in locked.cache[0]));
+    const cacheCount=await update(manager,'full_transactions_cache',cacheOverlay,'userId=? AND businessNumber=? AND id IN ('+marks(savedIds)+')',[owner,business,...savedIds]);
     const stateClause=proof ? "state IN ('classified','waiting','blocked','failed')" : "state='classified'";
     const itemCount=await update(manager,'agent_auto_items',{...itemState,updated_at:new Date()}, 'owner_uid=? AND business_number=? AND '+stateClause+' AND external_id IN ('+marks(external)+')',[owner,business,...external]);
     if(deleted.affectedRows!==savedIds.length || cacheCount!==savedIds.length || itemCount!==ids.length)

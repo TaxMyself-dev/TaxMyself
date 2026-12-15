@@ -1562,7 +1562,7 @@ export class ExpensesService {
 
     async effectiveTransactionClassification(
         userId: string, businessNumber: string | null,
-        input: { subCategoryId?: number | null; category: string; subCategory: string },
+        input: { subCategoryId?: number | null; category: string; subCategory: string; privateOverride?: boolean },
     ) {
         const ctx = await this.catalogContextService.forUser(userId, businessNumber);
         // Validate the supplied pointer before resolving its same-named override.
@@ -1570,7 +1570,10 @@ export class ExpensesService {
             await this.resolveTransactionSubCategory(userId, businessNumber, input.category, input.subCategory, input.subCategoryId);
         const resolved = await this.catalogService.resolveByName(input.category, input.subCategory, ctx);
         if (!resolved) throw new BadRequestException('תת־הקטגוריה אינה זמינה בקטלוג העסק');
-        return transactionClassification(resolved);
+        if (input.privateOverride && (
+            resolved.subCategory.category.type !== CategoryType.EXPENSE || resolved.reportScope !== ExpenseReportScope.PNL
+        )) throw new BadRequestException('אפשר לסמן כפרטית רק תנועה בתת־קטגוריית הוצאה רגילה');
+        return transactionClassification(resolved, input.privateOverride);
     }
 
     async resolveTransactionSubCategory(userId: string, businessNumber: string | null, category: string, name: string, id: number): Promise<SubCategory> {

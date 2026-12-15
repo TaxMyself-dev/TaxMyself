@@ -4,6 +4,8 @@ import { Type } from 'class-transformer';
 export class ClassifyTransactionDto {
   @IsOptional() @IsInt() @Min(1) subCategoryId?: number;
 
+  @IsOptional() @IsBoolean() privateOverride?: boolean;
+
 
   @IsString()
   externalTransactionId: string;

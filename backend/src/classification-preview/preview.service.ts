@@ -870,7 +870,7 @@ export class ClassificationPreviewService {
               eligible.map(({ row, input }) => ({
                 row,
                 id: row.id,
-                input: { ...input, ...(activityMap ? { activityMap } : {}) },
+                input: { ...input, ...(activityMap ? { activityMap } : {}), ...(automation && { allowPrivateOverride: true }) },
               })),
             );
             const plannedAt = trace?.clock() ?? 0;

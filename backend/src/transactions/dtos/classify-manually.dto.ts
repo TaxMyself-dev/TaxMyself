@@ -11,6 +11,8 @@ import { ExpenseReportScope } from 'src/enum';
 export class ClassifyManuallyDto {
   @IsOptional() @IsInt() @Min(1) subCategoryId?: number;
 
+  @IsOptional() @IsBoolean() privateOverride?: boolean;
+
   @IsString()
   @IsNotEmpty()
   externalTransactionId: string;

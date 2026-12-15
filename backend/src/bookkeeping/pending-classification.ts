@@ -9,9 +9,17 @@ import { Bill } from '../transactions/bill.entity';
 import { Expense } from '../expenses/expenses.entity';
 import { ExpenseApprovalStatus, RecognitionType } from '../enum';
 
-/** Transaction/rule columns are a read model of the effective subcategory.
- * Only approval freezes that model. ONE_TIME selects a subcategory, not old law. */
-export function transactionClassification(resolved: ResolvedSubCategory) {
+const PRIVATE_TREATMENT = {
+  vatPercent: 0,
+  taxPercent: 0,
+  reductionPercent: 0,
+  isEquipment: false,
+  isRecognized: false,
+} as const;
+
+/** Resolve current category identity and accounting defaults. A private
+ * decision is scoped to one transaction and takes precedence over the law. */
+export function transactionClassification(resolved: ResolvedSubCategory, privateOverride = false) {
   return {
     category: resolved.subCategory.category.name,
     subCategory: resolved.subCategory.name,
@@ -22,6 +30,7 @@ export function transactionClassification(resolved: ResolvedSubCategory) {
     isEquipment: resolved.isEquipment ?? false,
     isRecognized: !resolved.subCategory.isPrivate && resolved.recognitionType === RecognitionType.RECOGNIZED,
     reportScope: resolved.reportScope,
+    ...(privateOverride ? PRIVATE_TREATMENT : {}),
   };
 }
 
@@ -77,17 +86,22 @@ export async function reconcilePendingClassifications(
         if (!resolved) continue;
         const patch = transactionClassification(resolved);
         // Do not rewrite unchanged rows or updatedAt on every list request.
-        const changed = Object.keys(patch).map(key => {
-          const column = manager.getRepository(SlimTransaction).metadata.findColumnWithPropertyName(key)!;
-          return 'NOT (' + escape(column.databaseName) + ' <=> :law_' + key + ')';
-        }).join(' OR ');
         const lawParams = Object.fromEntries(Object.entries(patch).map(([k,v]) => ['law_' + k,v]));
         for (const entity of [SlimTransaction, FullTransactionCache]) {
           const repo = manager.getRepository(entity);
           const table = escape(repo.metadata.tableName);
-          const changes = entity === SlimTransaction ? changed : Object.keys(patch).map(key =>
-            'NOT (' + escape(repo.metadata.findColumnWithPropertyName(key)!.databaseName) + ' <=> :law_' + key + ')').join(' OR ');
-          await repo.createQueryBuilder().update(entity).set(patch)
+          const privateColumn = escape(repo.metadata.findColumnWithPropertyName('privateOverride')!.databaseName);
+          const values = Object.fromEntries(Object.keys(patch).map(key => [
+            key,
+            key in PRIVATE_TREATMENT
+              ? `CASE WHEN ${privateColumn} = true THEN 0 ELSE :law_${key} END`
+              : `:law_${key}`,
+          ]));
+          const changes = Object.entries(values).map(([key, value]) =>
+            'NOT (' + escape(repo.metadata.findColumnWithPropertyName(key)!.databaseName) + ' <=> ' + value + ')').join(' OR ');
+          const pendingPatch = { ...patch };
+          for (const key of Object.keys(PRIVATE_TREATMENT)) pendingPatch[key] = () => values[key];
+          await repo.createQueryBuilder().update(entity).set(pendingPatch)
             .where('userId = :userId AND (businessNumber = :businessNumber OR (businessNumber IS NULL AND billId IN (:...billIds)))', { userId, businessNumber, billIds: billIds.length ? billIds : [-1] })
             .andWhere('category = :category AND subCategory = :subCategory', { category: pair.category, subCategory: pair.subCategory })
             .andWhere('confirmed = false AND isLocked = false')

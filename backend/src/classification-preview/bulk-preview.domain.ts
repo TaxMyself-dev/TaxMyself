@@ -11,7 +11,9 @@ import {
 } from './preview.domain';
 import {
   categorySchema,
+  categoryMatchesPurpose,
   CATEGORY_INSTRUCTIONS,
+  PRIVATE_OVERRIDE_INSTRUCTIONS,
 } from './category-preview.domain';
 export interface BulkEntry {
   id: number;
@@ -34,6 +36,8 @@ export function bulkInput(entries: readonly BulkEntry[]) {
             label: option.categoryName + '/' + option.subCategoryName,
             isPrivate: option.isPrivate,
             reportScope: option.reportScope,
+            ...(shared.allowPrivateOverride && option.reportScope === 'pnl' &&
+              option.mappingStatus === 'missing_mapping' && { missingMapping: true }),
           })),
         }
       : {}),
@@ -88,6 +92,7 @@ export function assertBulkEntries(entries: BulkEntry[]) {
       profile: profileOf(input),
       map: input.activityMap,
       catalog: input.catalog,
+      allowPrivateOverride: input.allowPrivateOverride,
     });
   if (entries.some((e) => common(e.input) !== common(entries[0].input)))
     throw Error('BULK_CONTEXT_MISMATCH');
@@ -190,7 +195,7 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[]) {
         purpose: { type: 'string', enum: [purpose] },
         status: purpose === 'clarify' ? { type: 'string', enum: ['clarify'] } : status,
         subCategoryId: ['business', 'private'].includes(purpose)
-          ? categorySchema(input.catalog!.filter(option => option.isPrivate === (purpose === 'private'))).properties.subCategoryId
+          ? categorySchema(input.catalog!.filter(option => categoryMatchesPurpose(option, purpose, input.allowPrivateOverride))).properties.subCategoryId
           : nil,
         reason: PURPOSE_SCHEMA.properties.reason,
         profileEvidence: purpose === 'business' ? profile : nil,
@@ -299,12 +304,15 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
         'When the purpose is clear, ask only if information is needed to choose the category.',
       )
     : PREVIEW_INSTRUCTIONS;
+  const categoryInstructions = input.allowPrivateOverride
+    ? CATEGORY_INSTRUCTIONS.replace('For private choose a private option.', PRIVATE_OVERRIDE_INSTRUCTIONS)
+    : CATEGORY_INSTRUCTIONS;
   const category = compact
-    ? CATEGORY_INSTRUCTIONS.replace(
+    ? categoryInstructions.replace(
         /status selected requires.*?Empty catalog means unavailable\./,
         'When selected, return the catalog subCategoryId and question:null. For a genuine ambiguity about purpose or category, return subCategoryId:null and one focused question identifying the missing fact. If no appropriate option exists without ambiguity, return null for both fields and explain the gap in reason. An empty catalog has no available category. Return one short reason for the decision.',
       )
-    : CATEGORY_INSTRUCTIONS;
+    : categoryInstructions;
   return (
     (input.catalog
       ? purpose.replace(

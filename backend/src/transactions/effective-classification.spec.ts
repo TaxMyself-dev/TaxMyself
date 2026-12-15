@@ -1,5 +1,7 @@
 import { TransactionProcessingService } from './transaction-processing.service';
 import { ClassificationType } from './enums/classification-type.enum';
+import { ExpensesService } from '../expenses/expenses.service';
+import { CategoryType, ExpenseReportScope, RecognitionType } from '../enum';
 
 describe('effective transaction classification and approval boundary', () => {
   function fixture(confirmed: boolean, isLocked = false) {
@@ -98,6 +100,70 @@ describe('effective transaction classification and approval boundary', () => {
     await expect(service.classifyManually('owner', dto, false)).rejects.toMatchObject({ status: 423 });
     expect(service.upsertSlimTransactions).not.toHaveBeenCalled();
   });
+  it.each(['USER', 'SYSTEM'])('saves %s private fuel and reapplies it on a repeated pull', async (origin) => {
+    const { service, dto, personal } = fixture(false);
+    const expenseService = Object.create(ExpensesService.prototype);
+    const resolved = {
+      ...personal,
+      subCategory: { id: 91, name: 'fuel', isPrivate: false, category: { name: 'vehicle', type: CategoryType.EXPENSE } },
+      reportScope: ExpenseReportScope.PNL,
+      recognitionType: RecognitionType.RECOGNIZED,
+    };
+    Object.assign(expenseService, {
+      catalogContextService: { forUser: jest.fn() },
+      catalogService: {
+        resolveByName: jest.fn().mockResolvedValue(resolved),
+        refreshPendingClassifications: jest.fn(),
+      },
+    });
+    service.expensesService = expenseService;
+    await service.classifyManually('owner', { ...dto, privateOverride: true }, origin === 'SYSTEM', origin);
+    const [[slim]] = service.upsertSlimTransactions.mock.calls[0];
+    const expected = {
+      category: 'vehicle', subCategory: 'fuel', subCategoryId: 91,
+      vatPercent: 0, taxPercent: 0, reductionPercent: 0, isRecognized: false,
+      privateOverride: true, classificationType: ClassificationType.ONE_TIME, classificationSource: origin,
+    };
+    expect(slim).toMatchObject(expected);
+    expect(service.cacheRepo.update).toHaveBeenCalledWith(
+      { userId: 'owner', externalTransactionId: 'tx' }, expect.objectContaining(expected),
+    );
+
+    const builder: any = {};
+    for (const method of ['insert', 'into', 'values', 'orUpdate', 'updateEntity', 'select', 'where', 'andWhere'])
+      builder[method] = jest.fn().mockReturnValue(builder);
+    builder.execute = jest.fn().mockResolvedValue({ affected: 1 });
+    builder.getCount = jest.fn().mockResolvedValue(1);
+    Object.assign(service, {
+      buildBillMap: jest.fn().mockResolvedValue(new Map()),
+      loadSlimMap: jest.fn().mockResolvedValue(new Map([['tx', slim]])),
+      rulesRepo: { find: jest.fn().mockResolvedValue([]) },
+      cacheRepo: {
+        createQueryBuilder: () => builder,
+        metadata: { findColumnWithPropertyName: (key: string) => ({ databaseName: key }) },
+        find: jest.fn().mockResolvedValue([{
+          externalTransactionId: 'tx', paymentIdentifier: 'card',
+          merchantName: 'station', amount: -100, transactionDate: '2026-11-18',
+        }]),
+      },
+      slimRepo: { find: jest.fn().mockResolvedValue([slim]), update: jest.fn() },
+      updateCacheState: jest.fn(),
+    });
+    const tx = {
+      billId: 2, merchantName: 'station', amount: -100, currency: 'ILS',
+      paymentIdentifier: 'card', transactionDate: new Date('2026-11-18'),
+    };
+    await service.process('owner', [
+      { ...tx, externalTransactionId: 'tx' },
+      { ...tx, externalTransactionId: 'changed-provider-id' },
+    ]);
+    expect(builder.values).toHaveBeenCalledWith([
+      expect.objectContaining({ ...expected, externalTransactionId: 'tx' }),
+      expect.objectContaining({ ...expected, externalTransactionId: 'changed-provider-id' }),
+    ]);
+    expect(expenseService.catalogService.resolveByName).toHaveBeenCalledTimes(1);
+  });
+
   it('resolves future rule matches per business, with one lookup per label and business', async () => {
     const service: any = Object.create(TransactionProcessingService.prototype);
     const builder: any = {};

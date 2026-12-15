@@ -105,6 +105,7 @@ export class TransactionsService {
 
     // ── 3. Apply updates to cache rows (read model / display data) ───────────
     for (const row of cacheRows) {
+      if (row.privateOverride) continue;
       if (category !== undefined)        row.category = category;
       if (subCategory !== undefined)     row.subCategory = subCategory;
       if (isRecognized !== undefined)    row.isRecognized = isRecognized;
@@ -123,7 +124,7 @@ export class TransactionsService {
     const slimToSave: SlimTransaction[] = [];
     for (const row of cacheRows) {
       const slim = slimMap.get(row.externalTransactionId);
-      if (!slim) continue;
+      if (!slim || slim.privateOverride) continue;
 
       if (category !== undefined)        slim.category = category;
       if (subCategory !== undefined)     slim.subCategory = subCategory;
@@ -458,6 +459,9 @@ export class TransactionsService {
     if (excluded > 0) throw new BadRequestException('לא ניתן לאשר חיובי בנק שהוחרגו מהתזרים');
     await this.catalogService.refreshPendingClassifications({ userId });
     cacheRows = await this.cacheRepo.findBy({ id: In(cacheIds), userId });
+    if (cacheRows.some(row => row.privateOverride)) {
+      throw new BadRequestException('לא ניתן לאשר תנועה שסומנה כפרטית כהוצאה עסקית');
+    }
 
     // Load existing slim rows so we can use the period label already stamped
     // at classification time. Confirm-trans no longer (re)computes the period;

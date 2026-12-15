@@ -38,6 +38,7 @@ export interface PreviewSource {
 }
 export interface PurposeInput {
   catalog?: CategoryOption[];
+  allowPrivateOverride?: boolean;
   activityMap?: ActivityMap;
   sources: PreviewSource[];
   amount: number;
@@ -230,7 +231,7 @@ export function validatePurpose(
   )
     throw Error('PRIVATE_PURCHASE_EVIDENCE_REQUIRED');
   const classification = input.catalog
-    ? validateCategory(v.classification, input.catalog, v.purpose)
+    ? validateCategory(v.classification, input.catalog, v.purpose, input.allowPrivateOverride)
     : undefined;
   if (requireConnection)
     return {

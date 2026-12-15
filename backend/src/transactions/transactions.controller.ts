@@ -793,7 +793,7 @@ export class TransactionsController {
 
     if (dto.isSingleUpdate) {
       // ONE_TIME manual classification
-      await this.processingService.classifyManually(userId, {
+      const classification = {
         externalTransactionId,
         category: dto.category,
         subCategory: dto.subCategory,
@@ -803,11 +803,20 @@ export class TransactionsController {
         reductionPercent: dto.reductionPercent ?? 0,
         isEquipment: dto.isEquipment ?? false,
         isRecognized: dto.isRecognized ?? false,
+        privateOverride: dto.privateOverride,
         businessNumber: dto.businessNumber ?? null,
         // Late-arrival reassignment — set by the frontend after the user
         // picks an alternative from the "natural period locked" dialog.
         targetPeriodLabel: dto.targetPeriodLabel,
-      }, classificationOnly);
+      };
+      if (dto.privateOverride || cacheRow.privateOverride) {
+        await this.processingService.classifyPendingForAgent(userId, externalTransactionId, async () => ({
+          result: undefined,
+          dto: classification,
+        }));
+      } else {
+        await this.processingService.classifyManually(userId, classification, classificationOnly);
+      }
       return;
     }
 

@@ -31,6 +31,31 @@ const raw = () => ({
   })),
 });
 describe('bulk per-row contract', () => {
+  it('exposes a regular mapped expense to the grounded private automation response', () => {
+    const [entry] = entries();
+    entry.input.allowPrivateOverride = true;
+    const fuel = {
+      subCategoryId: 11, categoryId: 2, categoryName: 'רכב',
+      subCategoryName: 'דלק', isPrivate: false, mappingStatus: 'ready' as const, reportScope: 'pnl',
+    };
+    entry.input.catalog = [fuel, { ...fuel, subCategoryId: 12, reportScope: 'technical' }];
+    const schema = groundedBulkSchema(entry.input, [entry.id]);
+    const variants = schema.properties.results.items.properties.decision.anyOf;
+    const privateVariant = variants.find(v => v.properties.purpose.enum[0] === 'private');
+    expect(privateVariant.properties.subCategoryId).toEqual({
+      anyOf: [{ type: 'integer', enum: [11] }, { type: 'null' }],
+    });
+    const result = validateMany({ results: [{
+      id: entry.id,
+      decision: {
+        purpose: 'private', status: 'selected', subCategoryId: 11, reason: 'דלק לשימוש פרטי',
+        profileEvidence: null, purchaseEvidence: { sourceId: 'transaction', quote: 'ספק 1' }, question: null,
+      },
+    }] }, [entry], 'grounded');
+    expect(result[0].decision).toMatchObject({
+      purpose: 'private', classification: { subCategoryId: 11, subCategoryName: 'דלק' },
+    });
+  });
   it('expresses a grounded business proposal and an unresolved purpose without fabricated evidence', () => {
     const fixtures = entries();
     for (const row of fixtures) row.input.catalog = [{

@@ -132,6 +132,7 @@ export class ClassifyTranComponent implements OnInit {
       categoryName: ['', Validators.required],
       subCategoryName: ['', Validators.required],
       isSingleUpdate: [false],
+      privateOverride: [false],
       isRecognized: [false],
       isEquipment: [false],
       taxPercent: [null, [Validators.min(0), Validators.max(100)]],
@@ -202,13 +203,15 @@ export class ClassifyTranComponent implements OnInit {
     const reportScope = this.selectedSubCategory()?.reportScope ?? 'pnl';
 
     if (isSingle) {
+      const privateOverride = this.canMarkPrivate() && raw.privateOverride === true;
       Object.assign(formData, {
-        isRecognized: !!raw.isRecognized,
-        vatPercent: +(raw.vatPercent ?? 0),
-        taxPercent: +(raw.taxPercent ?? 0),
-        isEquipment: !!raw.isEquipment,
-        reductionPercent: +(raw.reductionPercent ?? 0),
-        isExpense: !!raw.isExpense,
+        privateOverride,
+        isRecognized: !privateOverride && !!raw.isRecognized,
+        vatPercent: privateOverride ? 0 : +(raw.vatPercent ?? 0),
+        taxPercent: privateOverride ? 0 : +(raw.taxPercent ?? 0),
+        isEquipment: !privateOverride && !!raw.isEquipment,
+        reductionPercent: privateOverride ? 0 : +(raw.reductionPercent ?? 0),
+        isExpense: !privateOverride && !!raw.isExpense,
         reportScope,
       });
     } else {
@@ -354,7 +357,7 @@ export class ClassifyTranComponent implements OnInit {
   }
 
   getSubCategory(event: string | boolean, forceRecreateSelect = false): void {
-    this.myForm.patchValue({ subCategoryName: '' });
+    this.myForm.patchValue({ subCategoryName: '', privateOverride: false });
     this.selectedSubCategory.set(null);
     const bn = this.resolveBusinessNumberForSubcategories();
     const isEq = this.expenseDataService.getSubCategory(
@@ -402,12 +405,19 @@ export class ClassifyTranComponent implements OnInit {
     });
   }
 
+  canMarkPrivate(): boolean {
+    const category = this.selectedSubCategory();
+    return !this.incomeMode() && !!category?.isExpense &&
+      (category.reportScope ?? 'pnl') === 'pnl';
+  }
+
   onCheckboxClicked(event: any): void {
-    this.myForm.patchValue({ isSingleUpdate: event.checked });
+    this.myForm.patchValue({ isSingleUpdate: event.checked, ...(event.checked ? {} : { privateOverride: false }) });
     this.toggleDetailControls(!!event.checked);
   }
 
   subCategorySelected(event: string | boolean): void {
+    this.myForm.patchValue({ privateOverride: false });
     this.selectedSubCategory.set(this.originalSubCategoryList().find((item) => item.subCategoryName === event) || null);
     const sub = this.selectedSubCategory();
     if (sub) {

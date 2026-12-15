@@ -727,6 +727,10 @@ export class TransactionProcessingService {
       );
     }
 
+    const privateOverride = dto.privateOverride === true;
+    if (privateOverride && slim?.confirmed) {
+      throw new ConflictException('יש לבטל את אישור ההוצאה לפני סימון התנועה כפרטית');
+    }
     if (!slim?.confirmed) dto = { ...dto, ...await this.expensesService.effectiveTransactionClassification(
       userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, dto) };
 
@@ -749,6 +753,7 @@ export class TransactionProcessingService {
         userId,
         externalTransactionId: dto.externalTransactionId,
         billId: cacheRow.billId,
+        privateOverride,
         classificationType: ClassificationType.ONE_TIME,
         classificationRuleId: null,
         classificationSource: origin,
@@ -786,6 +791,7 @@ export class TransactionProcessingService {
         isEquipment: dto.isEquipment,
         isRecognized: dto.isRecognized,
         reportScope: dto.reportScope ?? ExpenseReportScope.PNL,
+        privateOverride,
         classificationType: ClassificationType.ONE_TIME,
         classificationSource: origin,
         vatReportingDate: periodLabel,
@@ -974,6 +980,7 @@ export class TransactionProcessingService {
         userId,
         externalTransactionId: dto.externalTransactionId,
         billId: cacheRow.billId,
+        privateOverride: false,
         classificationType: ClassificationType.RULE,
         classificationRuleId: savedRule.id,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
@@ -1010,6 +1017,7 @@ export class TransactionProcessingService {
         isEquipment: dto.isEquipment,
         isRecognized: dto.isRecognized,
         reportScope: dto.reportScope ?? ExpenseReportScope.PNL,
+        privateOverride: false,
         classificationType: ClassificationType.RULE,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
         vatReportingDate: focusPeriodLabel,
@@ -1830,6 +1838,7 @@ export class TransactionProcessingService {
       reductionPercent: 0,
       isEquipment: false,
       isRecognized: false,
+      privateOverride: false,
       reportScope: ExpenseReportScope.PNL,
       confirmed: false,
       vatReportingDate: null,
@@ -1854,6 +1863,7 @@ export class TransactionProcessingService {
       reductionPercent: slim.reductionPercent,
       isEquipment: slim.isEquipment,
       isRecognized: slim.isRecognized,
+      privateOverride: slim.privateOverride === true,
       reportScope: slim.reportScope,
       confirmed: slim.confirmed,
       vatReportingDate: slim.vatReportingDate,
@@ -1914,6 +1924,7 @@ export class TransactionProcessingService {
       category: row.category,
       subCategory: row.subCategory,
       isRecognized: row.isRecognized,
+      privateOverride: row.privateOverride === true,
       reportScope: row.reportScope,
       vatPercent: row.vatPercent,
       taxPercent: row.taxPercent,
@@ -2207,6 +2218,7 @@ export class TransactionProcessingService {
             subCategory: null,
             subCategoryId: null,
             classificationType: null,
+            privateOverride: false,
             isRecognized: false,
             reportScope: ExpenseReportScope.PNL,
             vatPercent: 0,

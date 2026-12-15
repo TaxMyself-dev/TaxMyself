@@ -3418,3 +3418,31 @@ SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
 FROM information_schema.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription'
   AND COLUMN_NAME = 'billing_catalog';
+
+-- One-time private decision and its bank-cache projection. Existing rows keep catalog treatment.
+
+SET @private_override_sql = IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'slim_transactions'
+      AND COLUMN_NAME = 'privateOverride'
+  ),
+  'SELECT ''slim_transactions.privateOverride already present''',
+  'ALTER TABLE slim_transactions ADD COLUMN privateOverride BOOLEAN NOT NULL DEFAULT FALSE'
+);
+PREPARE private_override_statement FROM @private_override_sql;
+EXECUTE private_override_statement;
+DEALLOCATE PREPARE private_override_statement;
+
+SET @private_override_sql = IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'full_transactions_cache'
+      AND COLUMN_NAME = 'privateOverride'
+  ),
+  'SELECT ''full_transactions_cache.privateOverride already present''',
+  'ALTER TABLE full_transactions_cache ADD COLUMN privateOverride BOOLEAN NOT NULL DEFAULT FALSE'
+);
+PREPARE private_override_statement FROM @private_override_sql;
+EXECUTE private_override_statement;
+DEALLOCATE PREPARE private_override_statement;

@@ -119,6 +119,10 @@ export class SlimTransaction {
   @Column({ type: 'boolean', default: false })
   isRecognized: boolean;
 
+  /** Explicit private treatment for this transaction. */
+  @Column({ type: 'boolean', default: false })
+  privateOverride: boolean;
+
   /** Report scope carried from rule/manual classification → snapshot to Expense. */
   @Column({ type: 'enum', enum: ExpenseReportScope, default: ExpenseReportScope.PNL })
   reportScope: ExpenseReportScope;

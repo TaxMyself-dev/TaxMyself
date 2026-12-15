@@ -87,7 +87,7 @@
         <!-- Once a recognized-expense subcategory is selected, replace the
              "Add new category" button with the no-VAT shortcut so the next
              likely action sits in the same spot. -->
-        @if (selectedSubCategory()?.isRecognized) {
+        @if (selectedSubCategory()?.isRecognized && !(myForm.get('isSingleUpdate')?.value && canMarkPrivate() && myForm.get('privateOverride')?.value)) {
           <div class="no-vat-toggle">
             <p-checkbox
               formControlName="noVat"
@@ -96,7 +96,7 @@
               (onChange)="onNoVatToggle($event)" />
             <label for="noVat" class="ml-2">ללא מע״מ</label>
           </div>
-        } @else {
+        } @else if (!selectedSubCategory()?.isRecognized) {
           <app-p-button
             [buttonText]="'הוסף קטגוריה חדשה'"
             [variant]="'text'"
@@ -109,12 +109,20 @@
     </div>
 
     <div class="subCategory-details-container">
-      @if (selectedSubCategory() !== null && selectedSubCategoryEntries().length > 2) {
+      @if (myForm.get('isSingleUpdate')?.value && canMarkPrivate()) {
+        <div class="no-vat-toggle">
+          <p-checkbox formControlName="privateOverride" inputId="privateOverride" [binary]="true" />
+          <label for="privateOverride" class="ml-2">תנועה פרטית</label>
+        </div>
+      }
+      @if (myForm.get('isSingleUpdate')?.value && canMarkPrivate() && myForm.get('privateOverride')?.value) {
+        <p>תת־הקטגוריה תישמר עם 0% הכרה למס ולמע״מ.</p>
+      } @else if (selectedSubCategory() !== null && selectedSubCategoryEntries().length > 2) {
         <div class="subcategory-details" [formGroup]="myForm">
           @for (item of selectedSubCategoryEntries(); track item.key) {
             <div class="detail-row">
               <strong>{{ displayHebrew[item.key] }}</strong>
-              @if (myForm.get('isSingleUpdate')?.value && (item.key !== 'categoryName' && item.key !== 'subCategoryName')) {
+              @if (myForm.get('isSingleUpdate')?.value && (item.key !== 'categoryName' && item.key !== 'subCategoryName') && (item.key !== 'isRecognized' || !canMarkPrivate())) {
                 @if (typeof item.value === 'boolean') {
                   <p-checkbox [binary]="true" [inputId]="item.key" [formControlName]="item.key"></p-checkbox>
                 } @else {

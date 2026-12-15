@@ -32,6 +32,7 @@ import {
 } from './demo-classification-reset';
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
+import { categoryMatchesPurpose } from '../classification-preview/category-preview.domain';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
 import { setupReportingMissing } from '../agent-onboarding/setup.domain';
@@ -1287,14 +1288,14 @@ export class AutoClassificationService {
                 const target = currentCatalog.find(
                   (subcategory) => subcategory.id === choice.subCategoryId,
                 );
-                if (
-                  !target ||
-                  target.isPrivate !== (proposal.purpose === 'private') ||
-                  (!target.isPrivate &&
-                    (!target.account || target.approvalStatus !== ApprovalStatus.APPROVED))
-                )
-                  throw new ConflictException('CATEGORY_CHANGED');
+                const mapped = target?.account && target.approvalStatus === ApprovalStatus.APPROVED;
+                if (!target || (!target.isPrivate && !mapped) || !categoryMatchesPurpose({
+                  isPrivate: target.isPrivate,
+                  mappingStatus: mapped && target.account?.isActive ? 'ready' : 'missing_mapping',
+                  reportScope: target.account?.reportScope ?? null,
+                }, proposal.purpose, true)) throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
+                if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;
                 await timed('write.update_status', () => manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [

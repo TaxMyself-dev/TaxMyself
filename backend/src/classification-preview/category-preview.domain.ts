@@ -20,6 +20,22 @@ export interface CategoryProposal {
   mappingStatus?: CategoryOption['mappingStatus'];
   reportScope?: string | null;
 }
+export function categoryMatchesPurpose(
+  option: Pick<CategoryOption, 'isPrivate' | 'mappingStatus' | 'reportScope'>,
+  purpose: string,
+  allowPrivateOverride = false,
+): boolean {
+  if (purpose === 'business') return !option.isPrivate;
+  return purpose === 'private' && (
+    option.isPrivate || (
+      allowPrivateOverride && option.mappingStatus === 'ready' && option.reportScope === 'pnl'
+    )
+  );
+}
+
+export const PRIVATE_OVERRIDE_INSTRUCTIONS =
+  'For private choose the most specific matching private option or ordinary mapped P&L expense option. The expense label does not change the private purpose. Options marked missingMapping and technical or annual-only options are not private substitutes.';
+
 export function categorySchema(options: CategoryOption[]) {
   return {
     type: 'object',
@@ -51,6 +67,7 @@ export function validateCategory(
   raw: unknown,
   options: CategoryOption[],
   purpose: string,
+  allowPrivateOverride = false,
 ): CategoryProposal {
   const v = raw as CategoryProposal;
   const text = (s: unknown, max: number) =>
@@ -76,8 +93,7 @@ export function validateCategory(
       !option ||
       v.question !== null ||
       v.missingInformation.length ||
-      !['business', 'private'].includes(purpose) ||
-      option.isPrivate !== (purpose === 'private')
+      !categoryMatchesPurpose(option, purpose, allowPrivateOverride)
     )
       throw Error('CATEGORY_PURPOSE_MISMATCH');
     return {
