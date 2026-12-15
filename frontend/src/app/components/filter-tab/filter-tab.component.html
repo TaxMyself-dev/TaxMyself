@@ -1,16 +1,6 @@
 @if (useSheet()) {
   <div class="mobile-filters" dir="rtl">
-    @if (periodField(); as period) {
-      <div class="period-presets" role="group" aria-label="תקופות מהירות">
-        @for (preset of presets; track preset.key) {
-          @if (period.allowedPeriodModes?.includes(preset.mode) ?? true) {
-            <button type="button" [attr.aria-pressed]="activePreset() === preset.key"
-              (click)="applyPreset(preset)">{{ preset.label }}</button>
-          }
-        }
-      </div>
-    }
-    <app-p-button buttonText="סינון" icon="pi pi-filter" [buttonColor]="buttonColor.WHITE"
+    <app-p-button buttonText="סינון" [iconOnly]="true" icon="pi pi-filter" [buttonColor]="buttonColor.WHITE"
       [buttonSize]="buttonSize.AUTO" (onButtonClicked)="openSheet()" />
   </div>
   <p-dialog header="סינון" closeAriaLabel="סגירת סינון" position="bottom" appendTo="body" styleClass="mobile-bottom-sheet"

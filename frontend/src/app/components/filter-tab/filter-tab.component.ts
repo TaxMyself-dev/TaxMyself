@@ -8,7 +8,7 @@ import { ButtonComponent } from '../button/button.component';
 import { ISelectItem } from 'src/app/shared/interface';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
 import { DialogModule } from 'primeng/dialog';
-import { inputsSize, ReportingPeriodType } from 'src/app/shared/enums';
+import { inputsSize } from 'src/app/shared/enums';
 import { GenericService } from 'src/app/services/generic.service';
 
 @Component({
@@ -40,13 +40,6 @@ export class FilterTabComponent {
   mobileSheet = input(false);
   readonly useSheet = computed(() => this.mobileSheet() && this.isMobile());
   readonly draft = signal<FormGroup | null>(null);
-  readonly activePreset = signal<string | null>(null);
-  readonly periodField = computed(() => this.config().find(field => field.type === 'period'));
-  readonly presets = [
-    { key: 'current', label: 'החודש', mode: ReportingPeriodType.MONTHLY, offset: 0 },
-    { key: 'previous', label: 'חודש קודם', mode: ReportingPeriodType.MONTHLY, offset: -1 },
-    { key: 'year', label: 'השנה', mode: ReportingPeriodType.ANNUAL, offset: 0 },
-  ];
   private readonly periodControls = ['periodMode', 'year', 'month', 'startDate', 'endDate'];
 
   openSheet(): void {
@@ -66,25 +59,7 @@ export class FilterTabComponent {
       if (form.get(key)) form.get(key)!.setValue(source.value);
       else form.addControl(key, new FormControl(source.value, source.validator));
     }
-    this.activePreset.set(null);
     this.draft.set(null);
-    this.onApply();
-  }
-
-  applyPreset(preset: typeof this.presets[number]): void {
-    const form = this.parentForm();
-    const today = new Date();
-    const period = new Date(today.getFullYear(), today.getMonth() + preset.offset, 1);
-    for (const key of ['startDate', 'endDate', ...(preset.mode === ReportingPeriodType.ANNUAL ? ['month'] : [])]) {
-      form.removeControl(key);
-    }
-    const values = { periodMode: preset.mode, year: period.getFullYear(),
-      ...(preset.mode === ReportingPeriodType.MONTHLY ? { month: String(period.getMonth() + 1) } : {}) };
-    for (const [key, value] of Object.entries(values)) {
-      if (form.get(key)) form.get(key)!.setValue(value);
-      else form.addControl(key, new FormControl(value, Validators.required));
-    }
-    this.activePreset.set(preset.key);
     this.onApply();
   }
 

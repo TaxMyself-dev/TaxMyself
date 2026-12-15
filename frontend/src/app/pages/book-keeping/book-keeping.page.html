@@ -1,11 +1,13 @@
 <div class="my-documents-page">
-  @if (isMobile()) {
-    <header class="bookkeeping-mobile-header" dir="rtl">
-      <h1>הנהלת חשבונות</h1>
+  <header class="bookkeeping-header" dir="rtl">
+    <h1>הנהלת חשבונות</h1>
+    @if (isMobile()) {
       <app-p-button [buttonText]="activeSection()?.label ?? 'בחירת תת־מסך'" icon="pi pi-chevron-down"
         iconPosition="left" [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.AUTO"
         (onButtonClicked)="navigationOpen.set(true)" />
-    </header>
+    }
+  </header>
+  @if (isMobile()) {
     <p-dialog header="הנהלת חשבונות" closeAriaLabel="סגירת בחירת תת־מסך" position="bottom" appendTo="body" styleClass="mobile-bottom-sheet"
     [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="true"
     [blockScroll]="true" [focusOnShow]="false"

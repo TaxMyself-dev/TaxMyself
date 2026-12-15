@@ -9,9 +9,36 @@
   align-items: stretch;
 }
 
-.bookkeeping-mobile-header {
-  padding: 20px 20px 8px;
-  h1 { margin: 0 0 12px; font-size: 24px; }
+.bookkeeping-header {
+  padding: 50px 48px 0;
+
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 550;
+    color: #363636;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .bookkeeping-header h1 { color: #fff; }
+}
+
+@media (max-width: 768px) {
+  .bookkeeping-header {
+    padding: 50px 20px 8px;
+
+    h1 { font-size: 24px; }
+
+    app-p-button {
+      display: inline-flex;
+      margin-block-start: 12px;
+    }
+
+    app-p-button ::ng-deep .p-button {
+      padding-inline-start: 0;
+    }
+  }
 }
 
 .bookkeeping-sheet-links {
