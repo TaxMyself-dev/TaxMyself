@@ -26,6 +26,7 @@
     @switch (step()) {
       @case (0) {
         <h1>נכיר את העסק שלך</h1><p class="lead">חמש שאלות בסיסיות שיעזרו לעוזר להבין מה עסקי ומה פרטי ונדרשות להפעלת הסיווג. לעסק שאינו פטור נדרשת גם תקופת דיווח מע״מ. התיאור החופשי וההקלטה בסוף הם לבחירתך.</p>
+        @if (introductionNotice()) {<p class="notice" role="status">{{introductionNotice()}}</p>}
         @if (data.classificationPreviewEnabled || data.syntheticConnections) {<div class="choices"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || voice.active" (onButtonClicked)="openClassificationPreview()" /></div>}
         <div class="identity"><div><small>שם העסק</small><strong>{{businessName()}}</strong></div><div><small>סוג העסק</small><strong>{{businessType()}}</strong></div><span>מההרשמה · לקריאה בלבד</span></div>
         <div class="question"><app-input-text [parentForm]="form" controlName="activity" labelText="במה העסק עוסק?" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" /></div>
@@ -66,9 +67,23 @@
               <tbody>@for (source of data.sources; track source.id) {
                 <tr [attr.data-source-id]="source.id" [class.inactive]="!source.active">
                   <th scope="row"><strong>{{sourceLabel(source)}}</strong><span class="badge" [class.warning]="!source.active">{{source.active?'פעיל':'לא פעיל'}}</span>@if (source.active && !sourcePurpose(source)) {<small>בחר שימוש עיקרי</small>}</th>
-                  <td><p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='business'" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='business'" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לעסק — '+sourceLabel(source)" [inputId]="'source-business-'+source.id" (onChange)="$event.checked && setSourcePurpose(source.id,'business')"/></td>
-                  <td><p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='home'" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='home'" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לבית — '+sourceLabel(source)" [inputId]="'source-home-'+source.id" (onChange)="$event.checked && setSourcePurpose(source.id,'home')"/></td>
+                  <td>
+                    <p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לעסק — '+sourceLabel(source)" [inputId]="'source-business-'+source.id" (onChange)="$event.checked && chooseSourceBusiness(source)"/>
+                    @if (data.businesses.length>1 && sourcePurpose(source)==='business' && choosingSourceBusiness()!==source.id) {
+                      <span class="payment-business-name">{{sourceBusinessName(source)}}</span>
+                      @if (source.active) {<app-p-button buttonText="שינוי עסק" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="chooseSourceBusiness(source)" />}
+                    }
+                  </td>
+                  <td><p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לבית — '+sourceLabel(source)" [inputId]="'source-home-'+source.id" (onChange)="$event.checked && setSourcePurpose(source.id,'home')"/></td>
                 </tr>
+                @if (choosingSourceBusiness()===source.id) {
+                  <tr><td colspan="3">
+                    <div class="payment-business-picker">
+                      <app-input-select [parentForm]="sourceBusinessForm" controlName="number" labelText="לאיזה עסק לשייך?" [ariaLabel]="'בחירת עסק — '+sourceLabel(source)" [items]="businessOptions()" [showClear]="false" [disabled]="busy()" (onChangeInputSelect)="assignSelectedSourceBusiness(source.id,$event)" />
+                      <app-p-button buttonText="ביטול" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choosingSourceBusiness.set(null)" />
+                    </div>
+                  </td></tr>
+                }
               }</tbody>
             </table>
             <p class="muted">בחר אפשרות אחת לכל אמצעי תשלום פעיל. הבחירה עוזרת לסיווג; כל תנועה נבדקת גם לפי ההקשר שלה.</p>

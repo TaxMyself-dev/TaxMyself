@@ -627,6 +627,58 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(component.understandingDialog()).toBeFalse();
   });
+  it("opens the next introduction before allowing banking", async () => {
+    await load();
+    const first = { number: 'biz', name: 'נגרות', type: 'EXEMPT', introductionReady: true };
+    const second = { number: 'second', name: 'שובל', type: 'EXEMPT', introductionReady: false };
+    component.state.set({ ...data(), businesses: [first, second], businessUnderstood:false, missing:[] });
+    const loadBusiness = spyOn(component as any, 'load').and.callFake(async (business: string) => {
+      component.state.set({
+        ...data(), businessNumber: business, businesses: [first, second],
+        businessUnderstood: business === 'biz', missing: [],
+      });
+      return true;
+    });
+    const accounts = spyOn(component, 'ensureAccounts').and.resolveTo();
+    component.step.set(0);
+    component.understanding.set({ output: profile(), continuation: 'signed-ready' });
+    const approval = component.acceptUnderstanding();
+    const confirmation = http.expectOne(base+'/understanding/accept');
+    expect(confirmation.request.body.businessNumber).toBe('biz');
+    confirmation.flush({});
+    await approval;
+    expect(component.step()).toBe(0);
+    expect(loadBusiness).toHaveBeenCalledWith('second', 'owner', jasmine.any(Number));
+    expect(component.introductionNotice()).toContain('שובל');
+    expect(accounts).not.toHaveBeenCalled();
+    component.requestBank();
+    await fixture.whenStable();
+    expect(component.bankConsentVisible()).toBeFalse();
+    component.state.set({ ...component.state()!, businessUnderstood:true, missing:[] });
+    await component.move(1);
+    expect(component.step()).toBe(1);
+    expect(accounts).toHaveBeenCalledTimes(1);
+  });
+  it('uses the selected business bill without switching the setup context', async () => {
+    await load();
+    const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
+    const bills = [...data().bills, { id:13, name:'עסק שני', businessNumber:'second', usageType:'business' }];
+    const state = { ...data(), businesses, bills };
+    component.state.set(state);
+    component.chooseSourceBusiness(state.sources[0]);
+    expect(component.choosingSourceBusiness()).toBe(7);
+    http.expectNone(base+'/sources/7/assignment');
+    const selected = component.assignSelectedSourceBusiness(7, 'second');
+    const request = http.expectOne(base+'/sources/7/assignment');
+    expect(request.request.body).toEqual({ businessNumber:'second', billId:13 });
+    request.flush({});
+    await Promise.resolve();
+    http.expectOne(req => req.url===base && req.params.get('businessNumber')==='biz')
+      .flush({ ...state, sources:[{ ...state.sources[0], billId:13 }], unassigned:[] });
+    await selected;
+    expect(component.state()?.businessNumber).toBe('biz');
+    expect(component.sourceBusinessName(component.state()!.sources[0])).toBe('עסק שני');
+  });
   it("still allows development navigation with incomplete answers without enabling automation", async () => {
     await load();
     const moving = component.move(1);

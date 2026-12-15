@@ -142,6 +142,12 @@ export class FeezbackController {
     await this.enrollment!.assertCanConnect({ subjectFirebaseId: firebaseId,
       actorFirebaseId: req.user?.actorFirebaseId ?? null, isDelegatedAccess: req.isDelegatedAccess,
       isAdminImpersonation: req.isAdminImpersonation });
+    if (body.onboardingAttempt !== undefined) {
+      if (!isBankingAttempt(body.onboardingAttempt) || req.user?.actorFirebaseId !== firebaseId ||
+          req.isDelegatedAccess || req.isAdminImpersonation)
+        throw new BadRequestException('Invalid onboarding attempt');
+      await this.feezbackService.assertOnboardingIntroductions(firebaseId);
+    }
 
     // Create the onboarding link without prerequisite provider reads. Connection
     // proof remains in post-consent/webhook discovery and pending recovery.
@@ -172,9 +178,6 @@ export class FeezbackController {
     }
 
     if (body.onboardingAttempt !== undefined) {
-      if (!isBankingAttempt(body.onboardingAttempt) || req.user?.actorFirebaseId !== firebaseId ||
-          req.isDelegatedAccess || req.isAdminImpersonation)
-        throw new BadRequestException('Invalid onboarding attempt');
       const stored = await this.disconnection!.storedTargets(firebaseId);
       beginBankingAttempt(firebaseId, body.onboardingAttempt, body.spouse ? 'spouse' : 'primary', stored.consents);
       return this.feezbackService.createConsentLink(firebaseId, body.spouse === true, body.onboardingAttempt);

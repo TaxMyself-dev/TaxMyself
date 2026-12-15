@@ -10,7 +10,8 @@ import { connectionOperation } from './consent/connection-operation';
 import { BankingBatchError, BankingIssue, bankingIssue, issueFromReason } from './core/open-banking-issue';
 import type { DisconnectionTargets } from './feezback-disconnection.service';
 import { usesSyntheticOpenBanking } from '../demo-data/profiles';
-import { BadRequestException, BadGatewayException, forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { BadRequestException, BadGatewayException, ConflictException, forwardRef, Inject, Injectable, Logger, Optional } from '@nestjs/common';
+import { readBusinessIntroductions } from '../agent-onboarding/business-introductions';
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
 import { validConnectedSources, connectedSourcesWithCurrentConsent } from './consent/open-banking-connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -1049,6 +1050,13 @@ export class FeezbackService {
 
   getTppApiUrl(): string {
     return this.authService.getTppApiUrl();
+  }
+
+  async assertOnboardingIntroductions(firebaseId: string) {
+    const manager = this.userRepository.manager;
+    const intros = await readBusinessIntroductions(manager.query.bind(manager), firebaseId);
+    if (intros.size > 1 && [...intros.values()].some(ready => !ready))
+      throw new ConflictException('צריך להשלים את ההיכרות עם כל העסקים לפני חיבור הבנק.');
   }
 
   async createConsentLink(firebaseId: string, spouse = false, attempt?: string) {

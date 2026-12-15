@@ -12,6 +12,7 @@ describe('Feezback onboarding link', () => {
       getUserSyncState: jest.fn().mockResolvedValue(null),
       markConsentInitiated: jest.fn().mockResolvedValue(undefined),
       createConsentLink: jest.fn().mockResolvedValue({ link: 'https://example.test/onboarding' }),
+      assertOnboardingIntroductions: jest.fn().mockResolvedValue(undefined),
     };
     enrollment = {
       assertCanConnect: jest.fn().mockResolvedValue(undefined),
@@ -24,10 +25,21 @@ describe('Feezback onboarding link', () => {
     await expect(controller.createConsentLink(request)).resolves.toEqual({ link: 'https://example.test/onboarding' });
     expect(enrollment.assertCanConnect).toHaveBeenCalledWith(expect.objectContaining({ subjectFirebaseId: 'owner' }));
     expect(provider.refreshUserSources).not.toHaveBeenCalled();
+    expect(provider.assertOnboardingIntroductions).not.toHaveBeenCalled();
     expect(provider.markConsentInitiated).toHaveBeenCalledWith('owner');
     expect(provider.createConsentLink).toHaveBeenCalledWith('owner');
   });
 
+  it('blocks onboarding before a consent stamp when a business introduction is incomplete', async () => {
+    provider.assertOnboardingIntroductions.mockRejectedValue(new Error('Complete each introduction'));
+    const onboardingOwner = { user: { firebaseId: 'owner', actorFirebaseId: 'owner' } };
+    await expect(controller.createConsentLink(onboardingOwner as any, {
+      onboardingAttempt: 'd7857622-314e-481b-9719-e88d811a042d',
+    })).rejects.toThrow('Complete each introduction');
+    expect(provider.assertOnboardingIntroductions).toHaveBeenCalledWith('owner');
+    expect(provider.markConsentInitiated).not.toHaveBeenCalled();
+    expect(provider.createConsentLink).not.toHaveBeenCalled();
+  });
   it('does not send a provider request when the saved-card prerequisite fails', async () => {
     enrollment.assertCanConnect.mockRejectedValue(new Error('Card required'));
     await expect(controller.createConsentLink(request)).rejects.toThrow('Card required');

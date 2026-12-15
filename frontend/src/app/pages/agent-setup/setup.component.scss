@@ -358,6 +358,9 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
 .payment-purpose-table tbody small { display:block;color:#a16a36;margin-top:6px; }
 .payment-purpose-table td { text-align:center; }
 .payment-purpose-table .inactive { color:#738581; }
+.payment-business-name { display:block; overflow-wrap:anywhere; }
+.payment-business-picker { display:flex; align-items:end; gap:8px; text-align:start; }
+.payment-business-picker app-input-select { flex:1; min-width:0; }
 @media(max-width:600px) {
   .payment-purpose-table .payment-name-column { width:48%; }
   .payment-purpose-table th,.payment-purpose-table td { padding:12px 5px;font-size:12px; }

@@ -138,6 +138,23 @@ describe("owner setup actual modal composition", () => {
     expect((table.querySelector('#source-home-8') as HTMLInputElement).disabled).toBeTrue();
     expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
+    const singleBusiness = component.state()!;
+    component.state.set({
+      ...singleBusiness,
+      businesses: [...singleBusiness.businesses, { number:'next', name:'עסק נוסף', type:'EXEMPT', introductionReady:true }],
+    });
+    fixture.detectChanges();
+    const changeBusiness = Array.from(table.querySelectorAll('button'))
+      .find(button => button.textContent?.includes('שינוי עסק'))!;
+    expect(changeBusiness).toBeDefined();
+    changeBusiness.click();fixture.detectChanges();
+    const picker = table.querySelector('.payment-business-picker') as HTMLElement;
+    expect(picker.querySelector('app-input-select')).not.toBeNull();
+    expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
+    expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
+    component.choosingSourceBusiness.set(null);
+    component.state.set(singleBusiness);
+    fixture.detectChanges();
     sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
       owner: "owner", business: "biz", path: "/", step: 1,
       bankAttempt: "test", bankConnected: true, bankSources: [],

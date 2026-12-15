@@ -71,6 +71,7 @@ import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
 import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
+import { readBusinessIntroductions } from './business-introductions';
 
 class VersionDto {
   @IsInt() person: number;
@@ -181,6 +182,8 @@ export class SetupController {
           lock: { mode: 'pessimistic_write' },
         }),
         repo = manager.getRepository(Bill);
+      const selected = scope.directory.find((b) => b.businessNumber === scope.business);
+      const businessName = selected?.businessName || scope.business;
       for (const [usageType, prefix] of [
         ['business', 'העסק של '],
         ['home', 'הבית של '],
@@ -198,7 +201,9 @@ export class SetupController {
               userId: scope.owner,
               businessNumber: scope.business,
               usageType,
-              billName: prefix + (owner?.fName || 'שלי'),
+              billName: scope.directory.length > 1
+                ? (usageType === 'business' ? businessName : prefix + (owner?.fName || 'שלי') + ' · ' + businessName)
+                : prefix + (owner?.fName || 'שלי'),
             }),
           );
       }
@@ -217,6 +222,9 @@ export class SetupController {
       requested ?? owned[0]?.businessNumber,
     );
     const snapshot = await this.profiles.readMemory(user, scope.business);
+    const introductions = scope.directory.length > 1
+      ? await readBusinessIntroductions(this.db.query.bind(this.db), scope.owner)
+      : undefined;
     const owner = await this.db.getRepository(User).findOne({
       where: { firebaseId: scope.owner },
       select: ['fName', 'spouseFName', 'email'],
@@ -253,6 +261,9 @@ export class SetupController {
         name: b.businessName || b.businessNumber,
         type: b.businessType,
         vatReportingType: b.vatReportingType ?? null,
+        introductionReady: introductions
+          ? introductions.get(b.businessNumber) === true
+          : !!approvedBusinessFact(snapshot.facts),
       })),
       ownerName: owner?.fName || '',
       spouseName: owner?.spouseFName || '',

@@ -310,6 +310,17 @@ describe('owner setup API', () => {
     ).rejects.toThrow();
     expect(f.transactions.addSourceToBill).not.toHaveBeenCalled();
   });
+  it('reports introduction readiness separately for each owned business', async () => {
+    const f = fixture();
+    f.scope.directory.push({ businessNumber: 'second', businessName: 'עסק שני', businessType: 'EXEMPT' });
+    f.db.query.mockImplementation(async (sql) => sql.includes('AS understood') ? [
+      { businessNumber: 'biz', businessType: 'LICENSED', vatReportingType: 'MONTHLY_REPORT', understood: 1 },
+      { businessNumber: 'second', businessType: 'EXEMPT', vatReportingType: null, understood: 0 },
+    ] : []);
+    const result = await f.service.read(req, 'biz');
+    expect(result.businesses.map(b => [b.number, b.introductionReady]))
+      .toEqual([['biz', true], ['second', false]]);
+  });
   it('creates owner-scoped business/home defaults idempotently under the owner lock', async () => {
     const f = fixture(),
       saved: any[] = [];
