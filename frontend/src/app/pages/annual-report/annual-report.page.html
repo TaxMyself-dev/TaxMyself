@@ -30,6 +30,17 @@
   } @else if (!report()) {
     <p class="empty-text">לא ניתן לטעון את הדוח</p>
   } @else {
+    @if (report()?.transactionCandidates?.length) {
+      <section class="wizard-section">
+        <h2>תנועות לבדיקה בדוח השנתי</h2>
+        <p>התנועות זמינות לבדיקה מול האסמכתאות.</p>
+        <ul>
+          @for (candidate of report()?.transactionCandidates ?? []; track candidate.id) {
+            <li>{{ candidate.date | date:'dd/MM/yyyy' }} · {{ candidate.merchant }} · {{ candidate.subCategory }} · {{ candidate.amount | currency:candidate.currency }}</li>
+          }
+        </ul>
+      </section>
+    }
     <!-- ============== WAITING_FOR_DOCS — wizard ============== -->
     @if (report()!.status === AnnualReportStatus.WAITING_FOR_DOCS) {
       <nav class="wizard-tabs">

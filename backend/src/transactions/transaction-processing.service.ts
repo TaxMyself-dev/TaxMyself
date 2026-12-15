@@ -739,13 +739,9 @@ export class TransactionProcessingService {
     //     Use the EFFECTIVE business number (override if supplied) so the
     //     cadence + locked-sibling check come from the destination business.
     const businessNumberFinal = dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber ?? null;
-    const periodLabel = await this.resolveStampPeriod(
-      userId,
-      cacheRow,
-      dto.targetPeriodLabel,
-      businessNumberFinal,
-      locked?.slim,
-    );
+    const periodLabel = origin === 'SYSTEM' && dto.reportScope === ExpenseReportScope.ANNUAL
+      ? null
+      : await this.resolveStampPeriod(userId, cacheRow, dto.targetPeriodLabel, businessNumberFinal, locked?.slim);
 
     // 4. Upsert slim with ONE_TIME.
     await this.upsertSlimTransactions([

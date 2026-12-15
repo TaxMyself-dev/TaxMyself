@@ -5,7 +5,7 @@ import {
 } from './category-preview.domain';
 import type { ActivityMap } from './activity-map.domain';
 import { createHash } from 'node:crypto';
-export type Purpose = 'business' | 'private' | 'mixed' | 'clarify';
+export type Purpose = 'business' | 'private' | 'annual' | 'mixed' | 'clarify';
 export interface PreviewEvidence {
   sourceId: string;
   quote: string;
@@ -39,6 +39,7 @@ export interface PreviewSource {
 export interface PurposeInput {
   catalog?: CategoryOption[];
   allowPrivateOverride?: boolean;
+  annualRouting?: { businessCreditCard: boolean };
   activityMap?: ActivityMap;
   sources: PreviewSource[];
   amount: number;
@@ -179,7 +180,7 @@ export function validatePurpose(
         (requireConnection
           ? 'connection,evidence,missingInformation,purpose,question,reason'
           : 'evidence,missingInformation,purpose,question,reason') ||
-    !['business', 'private', 'mixed', 'clarify'].includes(v.purpose) ||
+    (!['business', 'private', 'mixed', 'clarify'].includes(v.purpose) && !(v.purpose === 'annual' && input.annualRouting)) ||
     !text(v.reason, 1500) ||
     !Array.isArray(v.missingInformation) ||
     v.missingInformation.length > 5 ||
@@ -224,14 +225,14 @@ export function validatePurpose(
   )
     throw Error('MIXED_PURCHASE_EVIDENCE_REQUIRED');
   if (
-    v.purpose === 'private' &&
+    (v.purpose === 'private' || v.purpose === 'annual') &&
     !v.evidence.some(
       (e) => e.sourceId === 'transaction' || e.sourceId === 'answer',
     )
   )
     throw Error('PRIVATE_PURCHASE_EVIDENCE_REQUIRED');
   const classification = input.catalog
-    ? validateCategory(v.classification, input.catalog, v.purpose, input.allowPrivateOverride)
+    ? validateCategory(v.classification, input.catalog, v.purpose, input.allowPrivateOverride, input.annualRouting)
     : undefined;
   if (requireConnection)
     return {

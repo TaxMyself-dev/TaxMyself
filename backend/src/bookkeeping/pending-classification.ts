@@ -7,9 +7,9 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
 import { Bill } from '../transactions/bill.entity';
 import { Expense } from '../expenses/expenses.entity';
-import { ExpenseApprovalStatus, RecognitionType } from '../enum';
+import { ExpenseApprovalStatus, ExpenseReportScope, RecognitionType } from '../enum';
 
-const PRIVATE_TREATMENT = {
+const NO_RECOGNITION = {
   vatPercent: 0,
   taxPercent: 0,
   reductionPercent: 0,
@@ -30,7 +30,7 @@ export function transactionClassification(resolved: ResolvedSubCategory, private
     isEquipment: resolved.isEquipment ?? false,
     isRecognized: !resolved.subCategory.isPrivate && resolved.recognitionType === RecognitionType.RECOGNIZED,
     reportScope: resolved.reportScope,
-    ...(privateOverride ? PRIVATE_TREATMENT : {}),
+    ...(privateOverride || resolved.reportScope === ExpenseReportScope.ANNUAL ? NO_RECOGNITION : {}),
   };
 }
 
@@ -93,14 +93,14 @@ export async function reconcilePendingClassifications(
           const privateColumn = escape(repo.metadata.findColumnWithPropertyName('privateOverride')!.databaseName);
           const values = Object.fromEntries(Object.keys(patch).map(key => [
             key,
-            key in PRIVATE_TREATMENT
+            key in NO_RECOGNITION
               ? `CASE WHEN ${privateColumn} = true THEN 0 ELSE :law_${key} END`
               : `:law_${key}`,
           ]));
           const changes = Object.entries(values).map(([key, value]) =>
             'NOT (' + escape(repo.metadata.findColumnWithPropertyName(key)!.databaseName) + ' <=> ' + value + ')').join(' OR ');
           const pendingPatch = { ...patch };
-          for (const key of Object.keys(PRIVATE_TREATMENT)) pendingPatch[key] = () => values[key];
+          for (const key of Object.keys(NO_RECOGNITION)) pendingPatch[key] = () => values[key];
           await repo.createQueryBuilder().update(entity).set(pendingPatch)
             .where('userId = :userId AND (businessNumber = :businessNumber OR (businessNumber IS NULL AND billId IN (:...billIds)))', { userId, businessNumber, billIds: billIds.length ? billIds : [-1] })
             .andWhere('category = :category AND subCategory = :subCategory', { category: pair.category, subCategory: pair.subCategory })

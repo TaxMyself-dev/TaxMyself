@@ -70,6 +70,7 @@ export interface PreviewRow {
   accountId: number | null;
   accountName: string | null;
   accountPurpose: string;
+  sourceType?: string;
   accountBusiness: string | null;
   currentCategory: string | null;
   currentSubCategory: string | null;
@@ -209,7 +210,7 @@ export class ClassificationPreviewService {
         'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
       );
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
           ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
@@ -232,6 +233,7 @@ export class ClassificationPreviewService {
         accountId: r.accountId == null ? null : Number(r.accountId),
         accountName: r.accountName,
         accountPurpose: r.accountPurpose || 'unknown',
+        sourceType: r.sourceType,
         accountBusiness: r.accountBusiness,
         currentCategory: r.currentCategory,
         currentSubCategory: r.currentSubCategory,
@@ -873,7 +875,14 @@ export class ClassificationPreviewService {
               eligible.map(({ row, input }) => ({
                 row,
                 id: row.id,
-                input: { ...input, ...(activityMap ? { activityMap } : {}), ...(automation && { allowPrivateOverride: true }) },
+                input: {
+                  ...input,
+                  ...(activityMap ? { activityMap } : {}),
+                  ...(automation && {
+                    allowPrivateOverride: true,
+                    annualRouting: { businessCreditCard: row.accountPurpose === 'business' && row.sourceType === 'CREDIT_CARD' },
+                  }),
+                },
               })),
             );
             const plannedAt = trace?.clock() ?? 0;

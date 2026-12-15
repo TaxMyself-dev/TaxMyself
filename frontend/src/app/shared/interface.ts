@@ -102,6 +102,7 @@ export interface IAnnualReport {
     createdAt: string;
     updatedAt: string;
     files: IAnnualReportFile[];
+    transactionCandidates?: { id: number; date: string; merchant: string; subCategory: string; amount: number; currency: string }[];
 }
 
 export interface ICategory {

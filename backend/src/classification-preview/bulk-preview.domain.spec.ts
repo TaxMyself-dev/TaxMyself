@@ -31,6 +31,38 @@ const raw = () => ({
   })),
 });
 describe('bulk per-row contract', () => {
+  it.each([
+    ['צדקה לכולם', false, 40, false],
+    ['תרומה לצדקה לכולם', false, 40, false],
+    ['הפקדה לפנסיה', false, 41, false],
+    ['הפקדות קופ״ג', true, 42, false],
+    ['הפקדות קופ״ג', false, 42, true],
+  ] as const)('checks annual routing for %s (business card: %s)', (transaction, businessCreditCard, id, rejected) => {
+    const [entry] = entries();
+    entry.input.sources = [{ id: 'transaction', text: transaction }];
+    entry.input.annualRouting = { businessCreditCard };
+    entry.input.catalog = ['תרומות מוכרות', 'הפקדה לפנסיה', 'הפקדה לגמל – סוג לבדיקה'].map((name, index) => ({
+      subCategoryId: 40 + index, categoryId: 1, categoryName: 'החזרי מס ודוח שנתי',
+      subCategoryName: name, reportScope: 'annual', mappingStatus: 'ready', isPrivate: false,
+      unspecifiedAnnualDeposit: index === 2,
+    }));
+    const schema = groundedBulkSchema(entry.input, [entry.id]);
+    expect(schema.properties.results.items.properties.decision.anyOf.map(v => v.properties.purpose.enum[0])).toContain('annual');
+    const decision = {
+      purpose: 'annual', status: 'selected', subCategoryId: id, reason: transaction,
+      question: null, profileEvidence: null, purchaseEvidence: { sourceId: 'transaction', quote: transaction },
+    };
+    const [result] = validateMany({ results: [{ id: entry.id, decision }] }, [entry], 'grounded');
+    if (!rejected) {
+      expect(result.decision).toMatchObject({ purpose: 'annual', classification: { subCategoryId: id, reportScope: 'annual' } });
+      return;
+    }
+    expect(result.error).toBe('CATEGORY_PURPOSE_MISMATCH');
+    const clarify = { ...decision, purpose: 'clarify', status: 'clarify', subCategoryId: null,
+      purchaseEvidence: null, question: 'לאיזו קופה בוצעה ההפקדה?' };
+    expect(validateMany({ results: [{ id: entry.id, decision: clarify }] }, [entry], 'grounded')[0].decision)
+      .toMatchObject({ purpose: 'clarify', classification: { status: 'clarify' } });
+  });
   it('exposes a regular mapped expense to the grounded private automation response', () => {
     const [entry] = entries();
     entry.input.allowPrivateOverride = true;

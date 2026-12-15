@@ -7,6 +7,7 @@ export interface CategoryOption {
   isPrivate: boolean;
   mappingStatus: 'ready' | 'private' | 'missing_mapping';
   reportScope: string | null;
+  unspecifiedAnnualDeposit?: boolean;
 }
 export interface CategoryProposal {
   status: 'selected' | 'clarify' | 'unavailable';
@@ -24,8 +25,10 @@ export function categoryMatchesPurpose(
   option: Pick<CategoryOption, 'isPrivate' | 'mappingStatus' | 'reportScope'>,
   purpose: string,
   allowPrivateOverride = false,
+  allowAnnual = false,
 ): boolean {
-  if (purpose === 'business') return !option.isPrivate;
+  if (purpose === 'annual') return allowAnnual && !option.isPrivate && option.reportScope === 'annual' && option.mappingStatus === 'ready';
+  if (purpose === 'business') return !option.isPrivate && (!allowAnnual || option.reportScope !== 'annual');
   return purpose === 'private' && (
     option.isPrivate || (
       allowPrivateOverride && option.mappingStatus === 'ready' && option.reportScope === 'pnl'
@@ -68,6 +71,7 @@ export function validateCategory(
   options: CategoryOption[],
   purpose: string,
   allowPrivateOverride = false,
+  annualRouting?: { businessCreditCard: boolean },
 ): CategoryProposal {
   const v = raw as CategoryProposal;
   const text = (s: unknown, max: number) =>
@@ -93,7 +97,8 @@ export function validateCategory(
       !option ||
       v.question !== null ||
       v.missingInformation.length ||
-      !categoryMatchesPurpose(option, purpose, allowPrivateOverride)
+      !categoryMatchesPurpose(option, purpose, allowPrivateOverride, !!annualRouting) ||
+      (option.unspecifiedAnnualDeposit === true && !annualRouting?.businessCreditCard)
     )
       throw Error('CATEGORY_PURPOSE_MISMATCH');
     return {

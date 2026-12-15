@@ -36,6 +36,7 @@ export function bulkInput(entries: readonly BulkEntry[]) {
             label: option.categoryName + '/' + option.subCategoryName,
             isPrivate: option.isPrivate,
             reportScope: option.reportScope,
+            ...(shared.annualRouting && option.unspecifiedAnnualDeposit && { unspecifiedAnnualDeposit: true }),
             ...(shared.allowPrivateOverride && option.reportScope === 'pnl' &&
               option.mappingStatus === 'missing_mapping' && { missingMapping: true }),
           })),
@@ -45,6 +46,7 @@ export function bulkInput(entries: readonly BulkEntry[]) {
       id,
       amount: input.amount,
       currency: input.currency,
+      ...(input.annualRouting && { businessCreditCard: input.annualRouting.businessCreditCard }),
       sources: input.sources.filter(
         (source) => !source.id.startsWith('profile:'),
       ),
@@ -93,6 +95,7 @@ export function assertBulkEntries(entries: BulkEntry[]) {
       map: input.activityMap,
       catalog: input.catalog,
       allowPrivateOverride: input.allowPrivateOverride,
+      annualRouting: !!input.annualRouting,
     });
   if (entries.some((e) => common(e.input) !== common(entries[0].input)))
     throw Error('BULK_CONTEXT_MISMATCH');
@@ -113,7 +116,7 @@ export function bulkSchema(input: PurposeInput, ids: number[]) {
     : base;
   // Encode existing purpose/question invariants in the transport contract,
   // rather than accepting a question on a decided purpose and discarding it later.
-  const variants = ['business', 'private', 'mixed', 'clarify'].map(
+  const variants = bulkPurposes(input).map(
     (purpose) => ({
       ...decision,
       properties: {
@@ -159,6 +162,10 @@ function bulkResultSchema<T extends object>(ids: number[], decision: T) {
     },
   };
 }
+function bulkPurposes(input: PurposeInput) {
+  return ['business', 'private', 'mixed', 'clarify', ...(input.annualRouting ? ['annual'] : [])];
+}
+
 export function compactBulkSchema(input: PurposeInput, ids: number[]) {
   if (!input.catalog) throw Error('COMPACT_CATALOG_REQUIRED');
   return bulkResultSchema(ids, {
@@ -166,7 +173,7 @@ export function compactBulkSchema(input: PurposeInput, ids: number[]) {
     additionalProperties: false,
     required: ['purpose', 'subCategoryId', 'reason', 'evidence', 'question'],
     properties: {
-      purpose: PURPOSE_SCHEMA.properties.purpose,
+      purpose: { type: 'string', enum: bulkPurposes(input) },
       subCategoryId: categorySchema(input.catalog).properties.subCategoryId,
       reason: PURPOSE_SCHEMA.properties.reason,
       evidence: PURPOSE_SCHEMA.properties.evidence,
@@ -186,7 +193,7 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[]) {
   const purchase = citation(['transaction', 'answer']);
   const nil = { type: 'null' };
   const status = { type: 'string', enum: ['selected', 'clarify', 'unavailable'] };
-  const variants = ['business', 'private', 'mixed', 'clarify']
+  const variants = bulkPurposes(input)
     .filter(purpose => purpose !== 'business' || profileIds.length)
     .map(purpose => ({
       type: 'object', additionalProperties: false,
@@ -194,8 +201,8 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[]) {
       properties: {
         purpose: { type: 'string', enum: [purpose] },
         status: purpose === 'clarify' ? { type: 'string', enum: ['clarify'] } : status,
-        subCategoryId: ['business', 'private'].includes(purpose)
-          ? categorySchema(input.catalog!.filter(option => categoryMatchesPurpose(option, purpose, input.allowPrivateOverride))).properties.subCategoryId
+        subCategoryId: ['business', 'private', 'annual'].includes(purpose)
+          ? categorySchema(input.catalog!.filter(option => categoryMatchesPurpose(option, purpose, input.allowPrivateOverride, !!input.annualRouting))).properties.subCategoryId
           : nil,
         reason: PURPOSE_SCHEMA.properties.reason,
         profileEvidence: purpose === 'business' ? profile : nil,
@@ -326,6 +333,9 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
     (input.catalog ? '\n' + category : '') +
     (compact === 'grounded'
       ? '\nUse explicit status selected, clarify, or unavailable. For business, cite one exact short quote from this business profile in profileEvidence and one short exact quote from this transaction or answer in purchaseEvidence. For private or mixed, cite the transaction or answer in purchaseEvidence and set profileEvidence to null. An account purpose alone is not a purchase quote. When you cannot ground the purpose, use purpose:clarify, status:clarify, null evidence and subCategoryId, and ask one question about the missing fact. When the purpose is grounded but category is unclear, retain the grounded purpose and its evidence, use status:clarify, subCategoryId:null and ask the one category question. Transfers, card settlements, deposits, and loan repayments require a focused question if their nature or use is unknown. A generic provident-fund deposit label does not establish pension or training-fund subtype. Do not infer the item from the merchant alone when the category needs more detail; for example a restaurant charge does not establish delivery. A reference number or payment method does not identify the purchase.'
+      : '') +
+    (input.annualRouting
+      ? '\nAnnual-report routing takes precedence over business/private purpose when the transaction evidence supports an annual catalog item. Return purpose:annual with the matching mapped annual subCategoryId and an exact transaction or answer quote. For grounded output set profileEvidence:null. An identifiable donation goes to the annual donation category. An explicitly identified pension or training-fund contribution goes to its specific annual category, regardless of payment source. A generic provident-fund deposit establishes a deposit, but never proves pension or training-fund subtype. If businessCreditCard is true, select the annual category marked unspecifiedAnnualDeposit for this generic deposit unless the evidence strongly indicates it is outside annual reporting. Otherwise ask the focused subtype question. The card flag alone cannot turn an unidentified charge into a deposit. Annual routing is for review, never certify eligibility, invent a subtype, or claim a deduction or VAT.'
       : '') +
     '\nClassify each transaction independently using the shared profile, catalog and map. Sources belong ONLY to their own transaction; never borrow quotations, accounts, answers or details from a neighboring row. Return exactly one result per supplied id. Keep every reason/explanation concise. Preserve necessary clarification questions and exact evidence; do not remove a required question to save space. Different rows may have different purposes/categories. No automatic retries or writes.'
   );

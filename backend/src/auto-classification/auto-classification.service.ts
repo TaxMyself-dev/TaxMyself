@@ -33,6 +33,7 @@ import {
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
 import { categoryMatchesPurpose } from '../classification-preview/category-preview.domain';
+import { AnnualReport, AnnualReportStatus } from '../annual-report/annual-report.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
 import { setupReportingMissing } from '../agent-onboarding/setup.domain';
@@ -80,7 +81,7 @@ export const autoIdentity = (owner: string): AgentHarnessUser => ({
 });
 const lockName = 'keepintax:auto-classification:v1';
 
-type OnboardingModelLabel = 'business' | 'private' | 'clarification';
+type OnboardingModelLabel = 'business' | 'private' | 'annual' | 'clarification';
 export interface OnboardingResultRow {
   id: number;
   label: OnboardingModelLabel;
@@ -1051,7 +1052,7 @@ export class AutoClassificationService {
     const results = new Map(this.pendingOnboardingResults.get(resultScope));
     for (const row of rows) {
       const id = Number(row.id), label = row.modelLabel;
-      if (label !== 'business' && label !== 'private' && label !== 'clarification') continue;
+      if (label !== 'business' && label !== 'private' && label !== 'annual' && label !== 'clarification') continue;
       if ((label === 'clarification') !== (row.state === 'waiting')) continue;
       results.set(id, {
         id, label, merchantName: row.merchantName, amount: row.amount, currency: row.currency,
@@ -1245,7 +1246,7 @@ export class AutoClassificationService {
           decision.classification?.status === 'unavailable')
         return null;
       if (!isClassification(entry)) return 'clarification';
-      return decision.purpose === 'private' ? 'private' : 'business';
+      return decision.purpose === 'private' || decision.purpose === 'annual' ? decision.purpose : 'business';
     };
     const persistEntry = async (entry: any) => {
         if (entry.deferred) return;
@@ -1285,12 +1286,12 @@ export class AutoClassificationService {
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
           const [source] = await manager.query(
-            'SELECT s.id,b.usageType FROM source s JOIN bill b ON b.id=s.billId AND b.userId=s.userId JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
+            'SELECT s.id,s.sourceType,b.usageType FROM source s JOIN bill b ON b.id=s.billId AND b.userId=s.userId JOIN user_source_sync_state us ON us.sourceRecordId=s.id AND us.userId=s.userId AND us.consentId IS NOT NULL WHERE s.id=? AND s.userId=? AND b.id=? AND b.businessNumber=? AND ' +
               ACTIVE_SETUP_SOURCE_SQL +
               ' FOR UPDATE',
             [current.sourceRecordId, owner, current.billId, business],
           );
-          if (!source || source.usageType !== row.accountPurpose)
+          if (!source || source.usageType !== row.accountPurpose || (row.sourceType && source.sourceType !== row.sourceType))
             throw new ConflictException('SOURCE_CHANGED');
           const checkCatalog = async () => {
             const currentCatalog = await timed('write.catalog_freshness', () => this.catalogFor(owner, business));
@@ -1392,7 +1393,17 @@ export class AutoClassificationService {
                   isPrivate: target.isPrivate,
                   mappingStatus: mapped && target.account?.isActive ? 'ready' : 'missing_mapping',
                   reportScope: target.account?.reportScope ?? null,
-                }, proposal.purpose, true)) throw new ConflictException('CATEGORY_CHANGED');
+                }, proposal.purpose, true, true)) throw new ConflictException('CATEGORY_CHANGED');
+                if (proposal.purpose === 'annual') {
+                  if (target.systemKey === 'ANNUAL_UNSPECIFIED_DEPOSIT' &&
+                    (row.accountPurpose !== 'business' || row.sourceType !== 'CREDIT_CARD'))
+                    throw new ConflictException('ANNUAL_DEPOSIT_SOURCE_CHANGED');
+                  const reported = await manager.getRepository(AnnualReport).findOne({
+                    where: { clientFirebaseId: owner, businessNumber: business,
+                      taxYear: new Date(current.transactionDate).getUTCFullYear(), status: AnnualReportStatus.REPORTED },
+                  });
+                  if (reported) throw new ConflictException('ANNUAL_REPORT_ALREADY_REPORTED');
+                }
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
                 if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;
                 await timed('write.update_status', () => manager.query(
