@@ -203,7 +203,7 @@ describe("owner setup actual modal composition", () => {
     const stateBeforeClassification = component.state()!;
     component.state.set({...stateBeforeClassification, businessUnderstood:true, missing:[]});
     component.status.set({...component.status()!, connected:true, businesses:[]});
-    const previousRow = {merchantName:'ספק קודם',category:'עסק',subCategory:'ציוד',amount:-12,currency:'ILS'};
+    const previousRow = {id:40,merchantName:'ספק קודם',category:'עסק',subCategory:'ציוד',amount:-12,currency:'ILS'};
     component.results.set({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
     const authorize = spyOn(component,'authorizeAutomation').and.resolveTo();
     fixture.detectChanges();
@@ -240,48 +240,62 @@ describe("owner setup actual modal composition", () => {
     const expense = {id:43,merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'};
     const preview = {...expense,label:'business',saving:true};
     const question = {id:41,merchantName:'תנועה להבהרה',label:'clarification',amount:-18,currency:'ILS',saving:true};
+    component.results.set({...component.results(),importedRows:[expense]});
+    fixture.detectChanges();
+    const incoming = modal.querySelector('.classification-card > .classification-row');
+    expect(incoming?.textContent).toContain('בתהליך בדיקה');
     component.results.set({...component.results(),decisions:[preview,question]});
     fixture.detectChanges();
-    expect(modal.querySelectorAll('.classification-saving').length).toBe(2);
-    expect(modal.querySelector('.classification-row')?.textContent).toContain('עסקית');
-    expect(modal.querySelector('.classification-row-actions')).toBeNull();
+    expect(modal.querySelector('.classification-card > .classification-row')).toBe(incoming);
+    expect(modal.querySelector('.classification-total')?.textContent).toContain('12');
+    expect(modal.querySelector('.classification-total')?.textContent).toContain('1 הוצאות');
+    expect(modal.querySelector('.classification-state')?.textContent).toContain('מנתחים את התנועות שלך');
     expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
 
     const counts = [{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}];
-    const saved = {...preview,saving:false,itemId:'item-43',recognized:true};
-    component.results.set({pending:36,counts,rows:[expense],decisions:[saved,question]});
+    const saved = {...preview,saving:false,itemId:'item-43',recognized:true,paymentSource:'ישראכרט 8742'};
+    const second = {id:44,merchantName:'ספק שני',category:'עסק',subCategory:'ציוד',amount:-700,currency:'ILS',taxPercent:0,vatPercent:18};
+    const savedQuestion = {...question,saving:false,itemId:'item-41',question:'למה שימשה התנועה?'};
+    const imported = Array.from({length:5}, (_, index) => ({
+      id:50 + index, merchantName:'תנועה שהתקבלה', amount:-20, currency:'ILS',
+    }));
+    component.results.set({pending:36,counts,rows:[{...expense,taxPercent:30,vatPercent:0,paymentSource:saved.paymentSource},second],
+      decisions:[saved,savedQuestion],importedRows:imported,importedCount:12});
     fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const progress=modal.querySelector('.classification-progress') as HTMLElement;
     expect(progress.textContent).toContain('נשמרו 18 סיווגים');
-    expect(modal.textContent).toContain('ספק מהבקשה המהירה');
-    expect(modal.querySelectorAll('.classification-row-actions button').length).toBe(1);
-    expect(modal.querySelector<HTMLButtonElement>('.classification-row-actions button')?.disabled).toBeFalse();
-    expect(modal.querySelectorAll('.classification-saving').length).toBe(1);
-    expect(modal.querySelector('.classification-saving')?.textContent).toContain('ממתין לשמירה');
-    expect(modal.textContent).toContain('נדרשת הבהרה');
+    expect(modal.querySelector('.classification-total')?.textContent).toContain('750');
+    expect(modal.querySelector('.classification-total')?.textContent).toContain('2 הוצאות');
+    expect(modal.querySelectorAll('.classification-card > .classification-row').length).toBe(5);
+    const details = modal.querySelector<HTMLDetailsElement>('.classification-details')!;
+    const group = details.querySelector<HTMLDetailsElement>('.classification-group')!;
+    expect(details.open).toBeFalse();
+    details.open = true;
+    expect(group.open).toBeFalse();
+    group.open = true;
+    expect(group.querySelector('summary')?.textContent).toContain('750');
+    expect(group.textContent).toContain('ישראכרט 8742');
+    expect(group.textContent).toContain('ציוד');
+    expect(group.textContent).toContain('ספק מהבקשה המהירה');
+    const card = modal.querySelector<HTMLElement>('.classification-card')!;
+    const cardBounds = card.getBoundingClientRect(), groupBounds = group.getBoundingClientRect();
+    expect(cardBounds.width).toBeGreaterThan(240);
+    expect(groupBounds.height).toBeGreaterThan(60);
+    expect(groupBounds.left).toBeGreaterThanOrEqual(cardBounds.left);
+    expect(groupBounds.right).toBeLessThanOrEqual(cardBounds.right);
+    expect(details.textContent).toContain('נבדוק בהמשך');
+    details.open = false;
+
+    component.results.set({...component.results(), importedRows: []});
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
     expect(milestones().map(event => event.milestone)).toEqual([
       'clicked','saved_counter_rendered','first_expense_row_rendered',
     ]);
     expectTiming('first_expense_row_rendered');
-    const savedQuestion = {...question,saving:false,itemId:'item-41',question:'למה שימשה התנועה?'};
-    component.results.set({...component.results(),decisions:[saved,savedQuestion]});
-    fixture.detectChanges();
-    expect(modal.querySelector('.classification-saving')).toBeNull();
-    modal.querySelectorAll<HTMLButtonElement>('.classification-row-actions button')[1].click();
-    fixture.detectChanges();
-    expect(document.querySelector('label[for="setup-classification-answer"]')?.textContent)
-      .toContain('למה שימשה התנועה?');
-    component.clarificationAnswer.setValue('נרכשה תוכנה לעסק');
-    const submitting = component.replyToClassification();
-    expect(TestBed.inject(MyAgentService).reply).toHaveBeenCalledWith('item-41', 'נרכשה תוכנה לעסק');
-    await Promise.resolve();
-    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
-      .flush({...component.results(),decisions:[saved]});
-    await submitting;
-    fixture.detectChanges();
     expect(new Set(milestones().map(event => event.runId)).size).toBe(1);
     expect(milestones().every(event => event.baselineKnown && event.elapsedMs >= 0)).toBeTrue();
-    expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
     const progressBounds=progress.getBoundingClientRect(), dialogBounds=modal.getBoundingClientRect();
     expect(progressBounds.width).toBeGreaterThan(100);expect(progressBounds.height).toBeGreaterThan(0);
     expect(progressBounds.left).toBeGreaterThanOrEqual(dialogBounds.left-1);

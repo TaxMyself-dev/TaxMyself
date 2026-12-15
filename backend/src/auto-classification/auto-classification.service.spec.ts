@@ -835,6 +835,34 @@ describe('standing-consent classifier', () => {
       },
     };
   }
+  it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
+    const f = progressive();
+    const account = { isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl' };
+    f.catalogFor.mockResolvedValue([
+      { id: 1, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 30, vatPercent: 0 } },
+      { id: 2, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 18 } },
+      { id: 3, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 0 } },
+      { id: 4, approvalStatus: 'APPROVED', account: { ...account, recognitionType: 'NOT_APPLICABLE', reportScope: 'technical' } },
+    ]);
+    f.db.query.mockImplementation(async (sql, args) => {
+      expect(args).toEqual(['owner', 'biz']);
+      if (sql.startsWith('SELECT c.id,i.id AS itemId')) {
+        return [
+          { id: 1, state: 'classified', subCategoryId: 1, amount: '-1000.00', paymentSource: 'Card 8742' },
+          { id: 2, state: 'classified', subCategoryId: 2, amount: '-700.00' },
+          { id: 3, state: 'classified', subCategoryId: 3, amount: '-500.00' },
+          { id: 5, state: 'classified', subCategoryId: 4, amount: '-1700.00' },
+        ];
+      }
+      if (sql.includes('LIMIT 5')) return [{ id: 4, amount: '-50.00' }];
+      return [{ count: 1 }];
+    });
+    const result = await f.service.onboardingResult(autoIdentity('owner'), 'biz');
+    expect(result.rows.map(({amount}) => amount)).toEqual(['-1000.00', '-700.00']);
+    expect(result.rows[0].paymentSource).toBe('Card 8742');
+    expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
+  });
+
   it('passes a private decision with an ordinary expense label to the one-time writer', async () => {
     const f = progressive();
     (f.service as any).preview = {

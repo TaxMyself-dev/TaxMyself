@@ -323,3 +323,20 @@ and clear both timers.
 ## Onboarding missing proposal diagnostics
 
 Search for `ONBOARDING_CLASSIFICATION_NO_PROPOSAL` in the backend log. It records the internal transaction ID, processing stage, status, and a known reason when available. Provider HTTP status and safe incomplete-output details are recorded when present. The log excludes transaction contents, raw provider errors and model output. The customer-facing failure text and the classification behavior stay the same.
+
+## Onboarding results card
+
+The owner-scoped result poll supplies the saved recognized-expense rows, up to
+five imported examples awaiting classification, the imported count and the
+window. The card shows up to five live examples. The total and category detail
+use the same saved rows and count each transaction once at the full charge when
+its existing recognition rule qualifies for income tax or VAT. The technical
+catalog treatment excludes classified credit-card settlements and own-account
+transfers. Existing ILS normalization is used when available. Unconverted
+amounts are displayed separately by currency. The card presents preliminary
+classification and performs no deduction or VAT calculations.
+
+Detail starts collapsed. Business categories expand in place to five rows with
+up to 20 additional rows per action. Saved private and clarification decisions
+appear in their own read-only groups when available. Clarification replies
+remain available in the agent settings. The mail step keeps its existing flow.

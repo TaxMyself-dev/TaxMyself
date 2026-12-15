@@ -111,28 +111,86 @@
         <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
       }
       @case (3) {
-        <h1>תוצאות סיווג התנועות</h1>
-        @if(classificationActive()) {<p-progressSpinner ariaLabel="איסוף וסיווג בתהליך" [style]="{width:'36px',height:'36px'}"/><p role="status">אוספים תנועות ומסווגים לפי הפרופיל שלך. התוצאות מתעדכנות כאן תוך כדי התהליך.</p>}
-        @if(results() && !classificationActive()) {<p role="status">העיבוד הסתיים.</p>}
-        @for(row of classificationRows(); track row.id ?? $index) {
-          <article class="source-row classification-row" [attr.data-saved-expense]="row.recognized && !row.saving ? row.id ?? '' : null">
-            <div>
-              <strong>{{row.merchantName}}</strong>
-              <p class="classification-label">{{classificationLabels[row.label]}}</p>
-              @if (row.category && row.subCategory) {<small>{{row.category}} / {{row.subCategory}}</small>}
-            </div>
-            <div class="classification-row-controls">
-              <strong>{{row.amount}} {{row.currency}}</strong>
-              @if (row.saving) {
-                <span class="classification-saving"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i>ממתין לשמירה</span>
-              } @else if (row.itemId) {
-                <app-p-button class="classification-row-actions" [buttonText]="'פעולות לתנועה — ' + row.merchantName" icon="pi pi-ellipsis-v" [iconOnly]="true" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="openResultActions(row)" />
-              }
-            </div>
-          </article>
-        } @empty {
-          @if(results()) {<p class="notice">עדיין אין תוצאות סיווג להצגה.</p>}
+        <h1>{{classificationActive() ? 'אנחנו כבר על זה.' : 'תוצאות בדיקת התנועות'}}</h1>
+        @if (results()?.importedCount; as importedCount) {
+          <p class="lead">כבר קיבלנו {{importedCount}} תנועות מהבנק והאשראי.
+            @if (results()?.window; as window) {
+              <span>{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</span>
+            }
+          </p>
         }
+        @let summary = resultSummary();
+        <section class="classification-card" aria-label="תוצאות הסיווג">
+          @if (summary.count) {
+            <div class="classification-total">
+              <p>הוצאות מוכרות שזיהינו עד עכשיו</p>
+              <strong><bdi>{{summary.total}}</bdi></strong>
+              <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
+            </div>
+          }
+          @if (summary.examples.length) {
+            <h2>{{classificationActive() ? 'הנה כמה מהתנועות שקיבלנו' : 'דוגמאות לתנועות שבדקנו'}}</h2>
+            @for (row of summary.examples; track row.id) {
+              <article class="classification-row" [attr.data-saved-expense]="row.recognized && !row.saving ? row.id : null">
+                <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
+                @if (row.label && !row.saving && (row.label !== 'business' || row.recognized)) {
+                  <span class="classification-label" [attr.data-label]="row.label">{{classificationLabels[row.label]}}</span>
+                } @else if (classificationActive() && (!row.label || row.saving)) {
+                  <span class="classification-pending">בתהליך בדיקה</span>
+                }
+              </article>
+            }
+          } @else if (results() && !classificationActive()) {
+            <p>עדיין אין תוצאות סיווג להצגה.</p>
+          }
+          <div class="classification-state" role="status">
+            @if (classificationActive()) {
+              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מנתחים את התנועות שלך
+            } @else if (results()) {
+              @if (resultCount(['blocked','failed']) || results().experiment?.run?.pullStatus === 'failed') {
+                התוצאות חלקיות. חלק מהתנועות עדיין לא נבדקו.
+              } @else if (summary.count) {
+                העיבוד הסתיים.
+              } @else if (summary.examples.length) {
+                הבדיקה הסתיימה. עדיין לא זוהו הוצאות מוכרות.
+              }
+            }
+          </div>
+          @if (summary.groups.length) {
+            <details class="classification-details">
+              <summary><span class="show-details">לצפייה בפירוט ההוצאות</span><span class="hide-details">להסתיר את הפירוט</span></summary>
+              @for (group of summary.groups; track group.key) {
+                <details class="classification-group">
+                  <summary>
+                    <strong>{{group.name}}</strong>
+                    <span>{{group.rows.length}} תנועות</span>
+                    @if (group.total) {<bdi>{{group.total}}</bdi>}
+                  </summary>
+                  @for (row of group.rows.slice(0, resultLimits()[group.key] ?? 5); track row.id) {
+                    <article class="classification-row">
+                      <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
+                    </article>
+                  }
+                  @if (group.rows.length > (resultLimits()[group.key] ?? 5)) {
+                    <app-p-button [buttonText]="'ועוד ' + (group.rows.length - (resultLimits()[group.key] ?? 5))"
+                      [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="showMoreResults(group.key)" />
+                  }
+                </details>
+              }
+            </details>
+          }
+        </section>
+        <ng-template #resultTransaction let-row>
+          <div class="classification-merchant">
+            <strong>{{row.merchantName || 'תנועה'}}</strong>
+            <small>
+              @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
+              @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
+              @if (row.subCategory) {<span>{{row.subCategory}}</span>}
+            </small>
+          </div>
+          <bdi class="classification-amount">{{resultAmount(row)}}</bdi>
+        </ng-template>
         @if(results()?.canReset) {
           @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetConfirm.set(true)"/>}
           @else {<div class="notice"><p>לאפס את סיווגי הדמו ואת שאלות הסוכן? ההיכרות, החיבורים והשיוכים יישמרו. הסיווג יתחיל מחדש רק לאחר שתפעיל אותו.</p><app-p-button buttonText="אישור איפוס הדמו" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetDemoClassification()"/><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="resetConfirm.set(false)"/></div>}
@@ -156,18 +214,4 @@
 
 <p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
 <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
-</p-dialog>
-
-<p-dialog header="פרטי התנועה" [visible]="visible() && !!resultActionRow()" (visibleChange)="!$event && resultActionId.set(null)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}">
-  @if (resultActionRow(); as row) {
-    <p><strong>{{row.merchantName}}</strong> · {{row.amount}} {{row.currency}}</p>
-    <p>{{classificationLabels[row.label]}}</p>
-    @if (row.category && row.subCategory) {<p>{{row.category}} / {{row.subCategory}}</p>}
-    @if (row.label === 'clarification' && row.question) {
-      <label for="setup-classification-answer">{{row.question}}</label>
-      <textarea pTextarea id="setup-classification-answer" [formControl]="clarificationAnswer" maxlength="1500" rows="3"></textarea>
-      <app-p-button buttonText="שליחת תשובה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="clarificationBusy()" [disabled]="clarificationBusy() || !clarificationAnswer.value.trim() || clarificationAnswer.invalid" (onButtonClicked)="replyToClassification()"/>
-    }
-    @if (clarificationError()) {<p class="error" role="alert">{{clarificationError()}}</p>}
-  }
 </p-dialog>

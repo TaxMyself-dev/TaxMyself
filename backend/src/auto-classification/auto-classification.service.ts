@@ -88,6 +88,8 @@ interface OnboardingResultRow {
   amount: number;
   currency: string | null;
   transactionDate: Date;
+  paymentSource?: string | null;
+  activityAt?: Date;
   saving: boolean;
   itemId?: string;
   category?: string;
@@ -957,9 +959,9 @@ export class AutoClassificationService {
         .map((s) => s.id),
     );
     const rows = await this.db.query(
-      "SELECT c.id,i.id AS itemId,i.state,i.question,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
-        ' ORDER BY c.transactionDate DESC LIMIT 300',
+        ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
     );
     const counts = await this.db.query(
@@ -973,6 +975,25 @@ export class AutoClassificationService {
         (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [user.firebaseId, business],
     );
+    const imports = await this.db.query(
+      'SELECT COUNT(*) AS count FROM full_transactions_cache c WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL' +
+        (onboardingDateSql() + experimentDateSql(user.firebaseId)),
+      [user.firebaseId, business],
+    );
+    const importedRows = Number(pending.count) > 0 ? await this.db.query(
+      `SELECT c.id,c.merchantName,c.amount,c.currency,c.transactionDate,
+          COALESCE(src.sourceName,c.billName) AS paymentSource
+        FROM full_transactions_cache c
+        LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId
+        LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId
+        LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId
+        WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false
+          AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='')
+          AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
+        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        ' ORDER BY c.id DESC LIMIT 5',
+      [user.firebaseId, business],
+    ) : [];
     await this.check(user);
     const recognized = rows.filter((row) => row.state === 'classified' && allowed.has(Number(row.subCategoryId)));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
@@ -983,19 +1004,24 @@ export class AutoClassificationService {
       if ((label === 'clarification') !== (row.state === 'waiting')) continue;
       results.set(id, {
         id, label, merchantName: row.merchantName, amount: row.amount, currency: row.currency,
-        transactionDate: row.transactionDate, saving: false, itemId: row.itemId,
+        transactionDate: row.transactionDate, paymentSource: row.paymentSource, activityAt: row.activityAt,
+        saving: false, itemId: row.itemId,
         category: row.category, subCategory: row.subCategory, question: row.question,
         recognized: recognizedIds.has(id),
       });
     }
+    const experiment = await experimentReport(this.db, user.firebaseId, business);
     return {
       rows: recognized,
+      window: experiment?.window ?? onboardingWindow(),
+      importedRows,
+      importedCount: Number(imports[0]?.count ?? 0),
       decisions: Array.from(results.values()).sort((a, b) => b.id - a.id),
       counts,
       pending: Number(pending.count),
       canReset: !!demoResetIdentity(user.firebaseId, business),
       scope: 'eligibleImportedTransactions',
-      experiment: await experimentReport(this.db, user.firebaseId, business),
+      experiment,
       notice:
         'הכרה אפשרית לפי הגדרות הסיווג. קיזוז מע״מ תלוי במסמך ובנתוני המע״מ שלו.',
     };
@@ -1356,7 +1382,7 @@ export class AutoClassificationService {
         pendingResults.set(entry.transactionId, {
           id: entry.transactionId, label, merchantName: row.merchantName,
           amount: row.amount, currency: row.currency, transactionDate: row.transactionDate,
-          saving: true,
+          paymentSource: row.billName, activityAt: new Date(), saving: true,
         });
         this.pendingOnboardingResults.set(resultScope, pendingResults);
       }

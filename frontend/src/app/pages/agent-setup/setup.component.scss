@@ -217,27 +217,107 @@ p {
 .source-row.unassigned {
   background: #fffaf3;
 }
-.classification-label {
-  margin: 4px 0 0;
+.classification-card {
+  --results-ink: #19494d;
+  --results-line: #e4ebe7;
+  border: 1px solid var(--results-line);
+  border-radius: 20px;
+  padding: clamp(14px, 3vw, 26px);
+  color: var(--results-ink);
+  margin-block: 16px;
 }
-.classification-row-controls,
-.classification-saving {
-  display: flex;
+.classification-total p {
+  margin: 4px 0;
+  color: #516761;
+}
+.classification-total strong {
+  display: block;
+  font-size: clamp(28px, 7vw, 48px);
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.classification-card h2 {
+  margin: 20px 0 6px;
+  font-size: 14px;
+}
+.classification-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-block-end: 1px solid var(--results-line);
 }
-.classification-row-controls {
-  justify-content: space-between;
+.classification-merchant {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.classification-merchant small {
+  color: #516761;
+  display: flex;
   flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-block-start: 3px;
 }
-.classification-saving {
+.classification-amount {
+  font-weight: 700;
+}
+.classification-label {
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 12px;
+  background: #eef3f2;
+  font-size: 12px;
+  color: #344a47;
+  animation: classification-label-in 350ms ease-out;
+}
+.classification-label[data-label='business'] { background: #e4f3d6; }
+.classification-label[data-label='clarification'] { background: #edf0fa; }
+.classification-pending {
+  color: #516761;
+  font-size: 12px;
+}
+.classification-state {
+  margin-block: 12px;
   color: #516761;
   font-size: 13px;
 }
-#setup-classification-answer {
-  display: block;
-  width: 100%;
-  margin: 8px 0;
+.classification-details summary {
+  cursor: pointer;
+  padding: 10px 0;
+}
+.classification-details > summary {
+  text-decoration: underline;
+  font-size: 14px;
+}
+.classification-details .hide-details,
+.classification-details[open] > summary .show-details {
+  display: none;
+}
+.classification-details[open] > summary .hide-details {
+  display: inline;
+}
+.classification-group {
+  border-block-start: 1px solid var(--results-line);
+}
+.classification-group summary > * {
+  margin-inline-end: 10px;
+}
+.classification-group summary span {
+  color: #516761;
+  font-size: 13px;
+}
+.classification-group summary bdi {
+  font-weight: 700;
+}
+@keyframes classification-label-in {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .classification-label,
+  .classification-state .pi-spin { animation: none; }
 }
 .notice {
   font-size: 13px;

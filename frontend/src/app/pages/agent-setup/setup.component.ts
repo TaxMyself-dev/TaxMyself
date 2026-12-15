@@ -20,7 +20,7 @@ import {
   signal,
 } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
-import { NgTemplateOutlet } from "@angular/common";
+import { DatePipe, NgTemplateOutlet } from "@angular/common";
 import {
   FormControl,
   FormGroup,
@@ -30,7 +30,6 @@ import {
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
 import { firstValueFrom, Subscription, filter, timeout } from "rxjs";
-import { TextareaModule } from "primeng/textarea";
 import { AgentVoice } from "../dev-agent/agent-voice";
 import { CheckboxModule } from "primeng/checkbox";
 import { SetupCollectionService } from "./setup-collection.service";
@@ -79,17 +78,37 @@ interface Answers {
   employees: string;
 }
 interface SetupClassificationResult {
-  id?: number;
-  label: 'business' | 'private' | 'clarification';
+  id: number;
+  label?: 'business' | 'private' | 'clarification';
   merchantName: string;
-  amount: number;
+  amount: number | string;
   currency: string | null;
-  saving: boolean;
-  itemId?: string;
+  ilsAmount?: number | string | null;
+  transactionDate?: string;
+  activityAt?: string;
+  recognized?: boolean;
+  paymentSource?: string;
+  saving?: boolean;
   category?: string;
   subCategory?: string;
-  question?: string;
-  recognized?: boolean;
+}
+const amountFormatters = new Map<string, Intl.NumberFormat>();
+function formatAmount(amount: number, currency: string) {
+  let formatter = amountFormatters.get(currency);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('he-IL', { style: 'currency', currency, minimumFractionDigits: 0 });
+    amountFormatters.set(currency, formatter);
+  }
+  return formatter.format(amount);
+}
+function formatTotals(rows: SetupClassificationResult[]) {
+  const cents = new Map<string, number>();
+  for (const row of rows) {
+    const currency = row.ilsAmount != null ? 'ILS' : row.currency || 'ILS';
+    const amount = Math.abs(Number(row.ilsAmount ?? row.amount));
+    cents.set(currency, (cents.get(currency) ?? 0) + Math.round(amount * 100));
+  }
+  return [...cents].map(([currency, amount]) => formatAmount(amount / 100, currency)).join(' + ');
 }
 interface SetupState {
   businessUnderstood?: boolean;
@@ -161,10 +180,10 @@ export function connectionReturnMessage(url: string): string {
   standalone: true,
   imports: [
     NgTemplateOutlet,
+    DatePipe,
     UnderstandingPreviewComponent,
     DialogModule,
     CheckboxModule,
-    TextareaModule,
     FormsModule,
     ProgressSpinnerModule,
     ReactiveFormsModule,
@@ -332,44 +351,52 @@ export class SetupComponent implements OnDestroy {
   readonly resetConfirm = signal(false);
   classificationActive() { if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing(); return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
   readonly results = signal<any>(null);
-  readonly classificationRows = computed<SetupClassificationResult[]>(() => this.results()?.decisions ?? []);
-  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
-  readonly resultActionId = signal<number | null>(null);
-  readonly resultActionRow = computed(() =>
-    this.classificationRows().find(row => row.id === this.resultActionId() && !row.saving && row.itemId));
-  readonly clarificationAnswer = new FormControl('', { nonNullable: true, validators: Validators.maxLength(1500) });
-  readonly clarificationBusy = signal(false);
-  readonly clarificationError = signal('');
+  readonly resultLimits = signal<Record<string, number>>({});
+  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נבדוק בהמשך' };
+  readonly resultSummary = computed(() => {
+    const result = this.results();
+    const recognized = new Map<number, SetupClassificationResult>();
+    const decisions = new Map<number, SetupClassificationResult>();
+    for (const row of result?.importedRows ?? []) decisions.set(row.id, row);
+    for (const row of result?.decisions ?? []) decisions.set(row.id, { ...decisions.get(row.id), ...row });
 
-  openResultActions(row: SetupClassificationResult) {
-    if (row.saving || !row.id || !row.itemId) return;
-    this.clarificationAnswer.reset();
-    this.clarificationError.set('');
-    this.resultActionId.set(row.id);
-  }
-
-  async replyToClassification() {
-    const row = this.resultActionRow(), owner = this.owner, generation = this.generation;
-    const business = this.state()?.businessNumber;
-    const answer = this.clarificationAnswer.value.trim();
-    if (!row?.itemId || row.label !== 'clarification' || !owner || !answer ||
-        this.clarificationAnswer.invalid || this.clarificationBusy()) return;
-    const current = () => this.valid(owner, generation) && this.state()?.businessNumber === business;
-    this.clarificationBusy.set(true);
-    this.clarificationError.set('');
-    try {
-      await this.agent.reply(row.itemId, answer);
-      if (current() && this.resultActionId() === row.id) {
-        this.resultActionId.set(null);
-        await this.readResults();
-      }
-    } catch {
-      if (current() && this.resultActionId() === row.id)
-        this.clarificationError.set('לא הצלחנו לשמור את התשובה. אפשר לנסות שוב.');
-    } finally {
-      this.clarificationBusy.set(false);
+    const categories = new Map<string, SetupClassificationResult[]>();
+    for (const row of result?.rows ?? []) recognized.set(row.id, row);
+    for (const row of recognized.values()) {
+      decisions.set(row.id, { ...decisions.get(row.id), ...row, label: 'business', saving: false, recognized: true });
+      const name = row.category || 'הוצאות מוכרות';
+      if (!categories.has(name)) categories.set(name, []);
+      categories.get(name)!.push(row);
     }
+
+    const groups = [...categories].map(([name, rows]) => ({
+      key: 'category:' + name, name, rows, total: formatTotals(rows),
+    }));
+    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
+      const rows = [...decisions.values()].filter(row => row.label === label && !row.saving);
+      if (rows.length) groups.push({ key: label, name, rows, total: '' });
+    }
+    for (const group of groups) {
+      group.rows.sort((a, b) => (a.activityAt ?? '').localeCompare(b.activityAt ?? '') || a.id - b.id);
+    }
+    // Keep space for a newly arrived transaction while showing the latest decisions.
+    const byId = [...decisions.values()].sort((a, b) => b.id - a.id);
+    const recent = byId.filter(row => row.activityAt).sort((a, b) => b.activityAt!.localeCompare(a.activityAt!));
+    const unclassified = byId.find(row => !row.label);
+    const examples = [...new Map(
+      [...(unclassified ? [unclassified] : []), ...recent, ...byId].map(row => [row.id, row]),
+    ).values()].slice(0, 5).sort((a, b) => b.id - a.id);
+    return { examples, groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
+  });
+
+  resultAmount(row: SetupClassificationResult) {
+    return formatAmount(Math.abs(Number(row.amount)), row.currency || 'ILS');
   }
+
+  showMoreResults(key: string) {
+    this.resultLimits.update(limits => ({ ...limits, [key]: (limits[key] ?? 5) + 20 }));
+  }
+
   duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
   private readonly setupHost = inject(ElementRef<HTMLElement>);
@@ -949,7 +976,7 @@ export class SetupComponent implements OnDestroy {
     this.bankReturn.set(null); this.bankServerReady = false; this.checkingBank.set(false);
     this.owner = owner;
     this.results.set(null);
-    this.resultActionId.set(null);
+    this.resultLimits.set({});
     this.resultSignature = null;
     this.resetConfirm.set(false);
     this.classificationRequested.set(false);
@@ -1200,7 +1227,7 @@ export class SetupComponent implements OnDestroy {
       this.clearUnderstanding();
     if (this.state()?.businessNumber !== state.businessNumber) {
       this.results.set(null);
-      this.resultActionId.set(null);
+      this.resultLimits.set({});
       this.resultSignature = null;
       this.resetConfirm.set(false);
     }
