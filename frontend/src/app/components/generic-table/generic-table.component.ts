@@ -137,6 +137,7 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
   columnsTitle = input<IColumnDataTable<TFormColumns, TFormHebrewColumns>[]>([]);
   mobileCardConfig = input<IMobileCardConfig>();
   headerControls = input<TemplateRef<unknown>>();
+  inlineMobileHeaderControls = input(false);
   /** When true, negative `sum` (expenses) renders red and positive (income) green; expects `__sumNumeric` on rows. */
   sumSignColors = input<boolean>(false);
   /** When true, unlinked account column shows fixed "לא משוייך" in red (My Account unclassified). */

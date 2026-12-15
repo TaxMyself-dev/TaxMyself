@@ -11,7 +11,8 @@
 <div class="table-container" [class.table-container--mobile]="isMobile()" [attr.aria-busy]="effectiveIsLoading()" [class.table-container--cards]="isMobile() && mobileCardConfig()">
   <div class="table-header">
 
-    <div class="input-title-container">
+    <div class="input-title-container"
+      [class.input-title-container--inline-controls]="isMobile() && inlineMobileHeaderControls() && headerControls()">
       @if (title()) {
       <p class="table-title">{{title()}}</p>
       }
@@ -21,6 +22,9 @@
           (input)="updateSearchTerm($event)" />
         <p-inputicon styleClass="pi pi-search" />
       </p-iconfield>
+      }
+      @if (isMobile() && inlineMobileHeaderControls() && headerControls(); as controls) {
+        <ng-container *ngTemplateOutlet="controls"></ng-container>
       }
       <!-- Mobile-only section toggle -->
       @if (isMobile() && mobileCardConfig()) {
@@ -41,7 +45,7 @@
       </button>
       }
     </div>
-    @if (isMobile() && headerControls(); as controls) {
+    @if (isMobile() && !inlineMobileHeaderControls() && headerControls(); as controls) {
       <ng-container *ngTemplateOutlet="controls"></ng-container>
     }
     <!-- @for (filter of iterableArrayFilter(); track filter.periodType + filter.year) { -->

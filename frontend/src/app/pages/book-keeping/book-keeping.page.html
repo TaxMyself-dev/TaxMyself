@@ -2,6 +2,7 @@
   <header class="bookkeeping-header" dir="rtl">
     <h1>הנהלת חשבונות</h1>
     @if (isMobile()) {
+      <i class="pi pi-angle-left bookkeeping-path-separator" aria-hidden="true"></i>
       <app-p-button [buttonText]="activeSection()?.label ?? 'בחירת תת־מסך'" icon="pi pi-chevron-down"
         iconPosition="left" [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.AUTO"
         (onButtonClicked)="navigationOpen.set(true)" />

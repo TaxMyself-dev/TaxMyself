@@ -26,17 +26,22 @@
 
 @media (max-width: 768px) {
   .bookkeeping-header {
-    padding: 50px 20px 8px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    padding: 20px 20px 0;
 
-    h1 { font-size: 24px; }
+    h1 { font-size: 20px; }
 
-    app-p-button {
-      display: inline-flex;
-      margin-block-start: 12px;
+    .bookkeeping-path-separator {
+      font-size: 12px;
     }
 
     app-p-button ::ng-deep .p-button {
-      padding-inline-start: 0;
+      min-height: 44px;
+      padding-inline: 0;
+      font-size: 14px;
     }
   }
 }

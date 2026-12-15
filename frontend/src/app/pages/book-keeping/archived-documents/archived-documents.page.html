@@ -1,13 +1,14 @@
 <div class="table-block">
     <h2 class="table-title">הארכיון שלי</h2>
 
-    <!-- FILTER TAB -->
-    <app-filter-tab [mobileSheet]="true" [config]="filterConfig" [parentForm]="form" (apply)="onSubmit($event)">
-    </app-filter-tab>
+    <ng-template #filters>
+        <app-filter-tab [mobileSheet]="true" [config]="filterConfig" [parentForm]="form" (apply)="onSubmit($event)">
+        </app-filter-tab>
+    </ng-template>
 
     @if (retryFeedback()) { <p class="retry-feedback" role="status" aria-live="polite">{{retryFeedback()}}</p> }
     <!-- ARCHIVE TABLE -->
-    <app-generic-table class="table" [isLoadingState]="isLoadingDataTable()" [columnsTitle]="archivedDocsTableFields()"
+    <app-generic-table [headerControls]="filters" [inlineMobileHeaderControls]="true" class="table" [isLoadingState]="isLoadingDataTable()" [columnsTitle]="archivedDocsTableFields()"
         [dataTable]="filteredItems()" [placeholderSearch]="'חיפוש חופשי בטבלה'"
         [searchColumns]="archiveSearchColumns" [actions]="fileActions()" [showCheckbox]="false" [selectionModeCheckBox]="'multiple'" [selectionKey]="'archiveSelectionKey'"
         [tableHeight]="'500px'" [mobileCardConfig]="mobileCardConfig">
