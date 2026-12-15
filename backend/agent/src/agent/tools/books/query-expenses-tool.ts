@@ -10,7 +10,7 @@ import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-conte
 
 // The agent's read of the user's expenses (KeepInTaxBooks): totals for a
 // range, by category, supplier or month, and the expenses themselves. It
-// answers questions like "how much did I spend on fuel this year?". It reads
+// answers questions like "how much fuel was booked this year?". It reads
 // what the expenses page reads, as the data owner the request acts for, and
 // changes nothing.
 
@@ -29,7 +29,7 @@ const filterText = (description: string) =>
 
 export const queryExpensesTool = tool({
   description:
-    "Read the user's expenses in KeepInTax for a date range (by the expense's date), in one of their businesses (the one named, else the conversation's) or, with businessNumbers or allBusinesses, in several, each with its subtotal and a combined total computed for you: the totals the reports count (approved and booked; paid, VAT recognized, recognized for income tax), optionally grouped, the expenses themselves, and apart what is not counted (waiting for review, private, rejected). Use it for any question about what they spent, on what or with whom. Words the user uses for a kind of expense (fuel, phone) go in search, which matches the category, sub-category, supplier and note; when nothing matches, the result lists the categories the range has, to search again with one of them.",
+    "Read the user's expenses in KeepInTax for a date range (by the expense's date), in one of their businesses (the one named, else the conversation's) or, with businessNumbers or allBusinesses, in several, each with its subtotal and a combined total computed for you: the totals the reports count (approved and booked; paid, VAT recognized, recognized for income tax), optionally grouped, the expenses themselves, and apart what is not counted (waiting for review, private, rejected). Use for recorded expenses, review status and accounting amounts. For everyday spending, use queryTransactions. Words the user uses for a kind of expense (fuel, phone) go in search, which matches the category, sub-category, supplier and note; when nothing matches, the result lists the categories the range has, to search again with one of them.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       from: isoDate.annotate({

@@ -1,3 +1,4 @@
+import { IsIsraeliId } from 'src/shared/israeli-id';
 import { IsEmail, IsString, Length, Matches } from 'class-validator';
 
 export class UpdateBillingPayerProfileDto {
@@ -6,8 +7,7 @@ export class UpdateBillingPayerProfileDto {
   fullName: string;
 
   @IsString()
-  @Length(5, 32)
-  @Matches(/^\d+$/, { message: 'identityNumber must contain digits only' })
+  @IsIsraeliId()
   identityNumber: string;
 
   @IsEmail()

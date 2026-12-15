@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "skipLibCheck": true, "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/shared/israeli-id.spec.ts",
+    "src/app/pages/settings-new/settings-new.page.spec.ts",
+    "src/app/pages/settings-new/settings-new-field.component.spec.ts",
+    "src/app/pages/settings-new/settings-new-subscription.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

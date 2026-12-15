@@ -130,8 +130,13 @@ describe("the books and reports tools", () => {
     assert.isFalse(agentToolReturnsBookNumbers("listTrackingTasks"));
   });
 
-  it("load through tool search (books, reports); queryExpenses stays loaded", () => {
+  it("keep payments and expenses loaded and defer other reads", () => {
     for (const name of newReads) {
+      if (name === "queryTransactions") {
+        assert.isUndefined(agentToolNamespaceName(name));
+        continue;
+      }
+
       assert.strictEqual(
         agentToolNamespaceName(name),
         reportReads.has(name) ? "reports" : "books",
@@ -157,6 +162,7 @@ describe("the books and reports tools", () => {
         ...range,
         direction: "out",
         state: "unclassified",
+        searchIn: "merchant",
         groupBy: "merchant",
         includeRows: true,
       }),
@@ -171,6 +177,7 @@ describe("the books and reports tools", () => {
     ]);
 
     const refused = await Promise.all([
+      valid("queryTransactions", { ...range, searchIn: "unknown" }),
       valid("queryTransactions", { ...range, direction: "sideways" }),
       valid("queryTransactions", { from: "01/01/2026", to: "2026-10-04" }),
       valid("queryIssuedDocuments", { ...range, docType: "INVOICE" }),
@@ -331,6 +338,17 @@ describe("the evals' report reads (fake ports)", () => {
           search: "דלק",
         });
 
+        const categorized = yield* books.queryTransactions({
+          ...thisYear,
+          direction: "out",
+          search: "דלק",
+          searchIn: "classification",
+        });
+
+        assert.deepStrictEqual(categorized.moneyOut, { count: 3, sum: 1108.4 });
+        assert.deepStrictEqual(categorized.unclassifiedMerchants?.groups, [
+          { key: "WeWork", count: 1, moneyIn: 0, moneyOut: 1250 },
+        ]);
         assert.isFalse(fuel.bankData.lastSyncSucceeded);
         assert.isFalse(fuel.complete);
 

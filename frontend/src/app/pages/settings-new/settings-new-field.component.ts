@@ -41,7 +41,7 @@ export interface SettingsField {
             [attr.max]="field.type === 'number' ? 100 : null" />
       }
       @if (!readonly && field.positiveIntegerMax == null && group.get(field.key)?.invalid && group.get(field.key)?.touched) {
-        <small role="alert">{{ group.get(field.key)?.hasError('required') ? 'שדה חובה' : 'יש להזין ערך תקין' }}</small>
+        <small role="alert">{{ group.get(field.key)?.getError('israeliId') ?? (group.get(field.key)?.hasError('required') ? 'שדה חובה' : 'יש להזין ערך תקין') }}</small>
       }
     </div>`,
   styles: [`

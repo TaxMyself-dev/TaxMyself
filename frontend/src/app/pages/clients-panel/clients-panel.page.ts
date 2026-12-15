@@ -1,3 +1,4 @@
+import { ISRAELI_ID_ERROR, isValidIsraeliId } from 'src/app/shared/israeli-id';
 import { ISRAELI_PHONE_ERROR, isValidIsraeliPhone } from 'src/app/shared/israeli-phone';
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
@@ -486,6 +487,7 @@ export class ClientPanelPage implements OnInit {
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) err['email'] = 'כתובת אימייל לא חוקית';
     if (!phone) err['phone'] = 'פלאפון חובה';
     else if (!isValidIsraeliPhone(form.phone)) err['phone'] = ISRAELI_PHONE_ERROR;
+    if (form.id && !isValidIsraeliId(form.id)) err['id'] = ISRAELI_ID_ERROR;
     this.createClientErrors.set(err);
     return Object.keys(err).length === 0;
   }
