@@ -56,10 +56,6 @@
             }
           </li>
         }
-        <li>
-          <a routerLink="/settings" [queryParams]="{ section: 'account' }"
-            (click)="mobileNavigationOpen.set(false)">פרופיל אישי</a>
-        </li>
         @if (!isOnDocCreate() && access.createDocument().visible) {
           <li><app-p-button buttonText="הפקת מסמך" variant="text" (onButtonClicked)="onCreateDocumentClick()" /></li>
         }

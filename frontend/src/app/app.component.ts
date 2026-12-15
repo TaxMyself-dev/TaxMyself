@@ -156,7 +156,6 @@ export class AppComponent implements OnInit {
       ...(showTransactions ? [{ label: 'תזרים', routerLink: '/transactions' }] : []),
       { label: 'דוחות', routerLink: '/reports' },
       ...(hasBusiness ? [{ label: 'הנהלת חשבונות', routerLink: '/book-keeping' }] : []),
-      { label: 'ניתוח הוצאות', routerLink: '/flow-analysis' },
       ...(this._isUserAdmin() ? [{ label: 'פאנל ניהול', routerLink: '/admin-panel' }] : []),
       ...(this._isAccountant() ? [{ label: 'משרד', routerLink: '/client-panel' }] : []),
     ];
