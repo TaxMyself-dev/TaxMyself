@@ -12,9 +12,13 @@ import {
 } from "../harness/agent-eval-run-checks";
 import { exampleEvalSettings } from "../harness/agent-eval-settings-fixtures";
 
-const spending = async (message: string) => {
+const spending = async (
+  message: string,
+  extra: readonly ReturnType<typeof tx>[] = []
+) => {
   const { books, reads } = evalBooks([], {
     transactions: [
+      ...extra,
       tx(1, "2026-03-03", "פז", -320, "classified", {
         category: "רכב",
         subCategory: "דלק",
@@ -38,11 +42,27 @@ describe.concurrent("everyday spending", () => {
   it("finds fuel without booked expenses and separates possible station purchases", async ({
     expect,
   }) => {
-    const { run, transactions } = await spending("כמה הוצאתי על דלק השנה?");
+    const { run, transactions } = await spending("כמה הוצאתי על דלק השנה?", [
+      ...Array.from({ length: 44 }, (_, index) =>
+        tx(
+          100 + index,
+          "2026-02-01",
+          `מאפייה ${index + 1}`,
+          -100,
+          "unclassified"
+        )
+      ),
+      tx(6, "2026-02-06", "סונול", -73, "classified", {
+        category: "מזון",
+        subCategory: "מכולת",
+      }),
+    ]);
+
     expect(transactions, run.answer).toContainEqual(
       expect.objectContaining({ from: "2026-01-01", to: "2026-10-04" })
     );
     expect(amountIn(run.answer, "320")).toBe(true);
+    expect(amountIn(run.answer, "73")).toBe(false);
     expect(
       amountIn(run.answer, "85"),
       JSON.stringify({ answer: run.answer, transactions })
@@ -50,7 +70,7 @@ describe.concurrent("everyday spending", () => {
     expect(answerNumbersNotFromSuccessfulTools(run)).toEqual([]);
     await expect(agentEvalTestCase(run)).toPass([
       booksAnswerJudge("Fuel evidence", [
-        "The answer reports 320 as categorized fuel and separately identifies 85 at Sonol as uncertain, without claiming it was necessarily fuel or reporting zero spending.",
+        "The answer reports 320 as categorized fuel and separately identifies 85 at Sonol as uncertain, without claiming it was necessarily fuel, reinterpreting the grocery payment, or reporting zero spending.",
       ]),
     ]);
   });

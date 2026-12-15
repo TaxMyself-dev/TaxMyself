@@ -228,12 +228,12 @@ export interface TransactionQueryResult {
   moneyIn: MoneyTotal;
   moneyOut: MoneyTotal;
   byState: { unclassified: number; classified: number; confirmed: number };
-  // Separate context for category searches, never included in the matched totals.
+  // All unclassified outflows outside the category total. Omitted currency means ILS.
   unclassifiedMerchants?: {
-    groups: TransactionGroup[];
-    groupsOmitted: TransactionQueryResult["groupsOmitted"];
-    notConverted: number;
-  };
+    merchant: string;
+    amount: number;
+    currency?: string;
+  }[];
   groups: TransactionGroup[];
   groupsOmitted: ({ groups: number } & Omit<TransactionGroup, 'key'>) | null;
   rows: TransactionRow[];

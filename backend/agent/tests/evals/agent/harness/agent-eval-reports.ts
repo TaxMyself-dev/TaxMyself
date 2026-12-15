@@ -822,15 +822,30 @@ const merchantContext = (
     )
   );
 
+  const merchants = new Map<
+    string,
+    { merchant: string; currency: string; total: number }
+  >();
+
+  for (const one of unclassified) {
+    const currency = one.ils === null ? one.currency : ils;
+    const merchant = one.merchant || "—";
+    const key = JSON.stringify([merchant, currency]);
+    const entry = merchants.get(key) ?? { merchant, currency, total: 0 };
+
+    entry.total += agorot(one.ils ?? Math.abs(one.amount));
+    merchants.set(key, entry);
+  }
+
   return {
-    unclassifiedMerchants: {
-      groups: transactionGroups(
-        unclassified.filter((one) => one.ils !== null),
-        "merchant"
-      ),
-      groupsOmitted: null,
-      notConverted: unclassified.filter((one) => one.ils === null).length,
-    },
+    unclassifiedMerchants: Array.from(
+      merchants.values(),
+      ({ merchant, currency, total }) => ({
+        merchant,
+        amount: total / 100,
+        ...(currency !== ils && { currency }),
+      })
+    ),
   };
 };
 

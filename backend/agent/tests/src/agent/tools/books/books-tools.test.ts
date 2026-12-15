@@ -346,8 +346,8 @@ describe("the evals' report reads (fake ports)", () => {
         });
 
         assert.deepStrictEqual(categorized.moneyOut, { count: 3, sum: 1108.4 });
-        assert.deepStrictEqual(categorized.unclassifiedMerchants?.groups, [
-          { key: "WeWork", count: 1, moneyIn: 0, moneyOut: 1250 },
+        assert.deepStrictEqual(categorized.unclassifiedMerchants, [
+          { merchant: "WeWork", amount: 1250 },
         ]);
         assert.isFalse(fuel.bankData.lastSyncSucceeded);
         assert.isFalse(fuel.complete);

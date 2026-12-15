@@ -257,12 +257,12 @@ export interface TransactionQueryResult {
     readonly classified: number;
     readonly confirmed: number;
   };
-  // Separate context for category searches, never included in the matched totals.
-  readonly unclassifiedMerchants?: {
-    readonly groups: readonly TransactionGroup[];
-    readonly groupsOmitted: TransactionQueryResult["groupsOmitted"];
-    readonly notConverted: number;
-  };
+  // All unclassified outflows outside the category total. Omitted currency means ILS.
+  readonly unclassifiedMerchants?: readonly {
+    readonly merchant: string;
+    readonly amount: number;
+    readonly currency?: string;
+  }[];
   readonly groups: readonly TransactionGroup[];
   readonly groupsOmitted:
     | ({ readonly groups: number } & Omit<TransactionGroup, "key">)

@@ -320,10 +320,15 @@ export class AgentBooksService {
     let notLinked = 0;
     let notConverted = 0;
     const includeMerchants =
-      query.searchIn === 'classification' && !!query.search &&
-      direction !== 'in' && state === 'all';
-    const unclassified: TransactionRow[] = [];
-    let unclassifiedNotConverted = 0;
+      query.searchIn === 'classification' &&
+      !!query.search &&
+      direction !== 'in' &&
+      state === 'all';
+    // Separate from paged report groups. Aggregate before creating detail rows.
+    const unclassified = new Map<
+      string,
+      { merchant: string; currency: string; minorUnits: number }
+    >();
     const matched: TransactionRow[] = [];
     const amounts = new Map<TransactionRow, number>();
 
@@ -355,7 +360,8 @@ export class AgentBooksService {
           ? [raw.category, raw.subCategory]
           : [raw.name, raw.note2, raw.category, raw.subCategory];
       const haystack = fields.map(normalized).join(' ');
-      const contextOnly = includeMerchants && rowState === 'unclassified' && Number(raw.sum) < 0;
+      const contextOnly =
+        includeMerchants && rowState === 'unclassified' && Number(raw.sum) < 0;
       if (!contextOnly && !everyWord(haystack, query.search)) continue;
       if (
         query.account &&
@@ -373,9 +379,17 @@ export class AgentBooksService {
           : raw.ilsAmount == null
           ? null
           : Math.abs(agorot(raw.ilsAmount));
+      if (contextOnly) {
+        const merchant = raw.name || '—';
+        const unit = ils === null ? currency : 'ILS';
+        const key = JSON.stringify([merchant, unit]);
+        const entry = unclassified.get(key) ?? { merchant, currency: unit, minorUnits: 0 };
+        entry.minorUnits += ils ?? Math.abs(agorot(raw.sum));
+        unclassified.set(key, entry);
+        continue;
+      }
       if (ils === null) {
-        if (contextOnly) unclassifiedNotConverted += 1;
-        else notConverted += 1;
+        notConverted += 1;
         continue;
       }
 
@@ -393,8 +407,7 @@ export class AgentBooksService {
         subCategory: raw.subCategory ?? null,
         state: rowState,
       };
-      if (contextOnly) unclassified.push(row);
-      else matched.push(row);
+      matched.push(row);
       amounts.set(row, signed * ils);
     }
 
@@ -423,10 +436,14 @@ export class AgentBooksService {
       moneyOut,
       byState,
       ...(includeMerchants && {
-        unclassifiedMerchants: {
-          ...this.transactionGroups(unclassified, amounts, 'merchant'),
-          notConverted: unclassifiedNotConverted,
-        },
+        unclassifiedMerchants: Array.from(
+          unclassified.values(),
+          ({ merchant, currency, minorUnits }) => ({
+            merchant,
+            amount: minorUnits / 100,
+            ...(currency !== 'ILS' && { currency }),
+          }),
+        ),
       }),
       groups,
       groupsOmitted,
