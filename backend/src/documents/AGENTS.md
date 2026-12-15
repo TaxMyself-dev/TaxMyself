@@ -103,6 +103,10 @@ Shared analysis queue: inbound AI entry points register durable work in `documen
   gross value may be rebuilt only from that line's validated net and VAT values.
 - `POST /documents/create-doc`, `POST /documents/preview-doc` — validate + transform a `CreateDocDto`, persist header/lines/payments, generate PDF, post a journal entry (via bookkeeping) for revenue-generating types.
 - `GET /documents/get-docs`, `GET /documents/get-doc-lines` — list/filter issued documents.
+- `GET /documents/get-doc-details` reads a non-draft header, lines and payments
+  for receipt-cancellation prefill. It verifies the effective user's business
+  ownership before resolving the exact issuer/type/number, then scopes both
+  child collections to that issuer and general index. It performs no writes.
 - `GET|POST /documents/get-setting-doc-by-type/:typeDoc`, `setting-initial-index` — manage per-business running-number counters.
 - `POST /documents/rollback`, `POST /documents/finalize-allocation`, `PATCH /documents/update-status` — document lifecycle/allocation-number operations.
 - `GET /documents/get-docs` returns issued and pending-allocation documents but

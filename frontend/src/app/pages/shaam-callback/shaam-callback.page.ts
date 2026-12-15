@@ -100,7 +100,7 @@ export class ShaamCallbackPage implements OnInit {
     // Route guards load and await the authoritative billing/access state. A
     // synchronous feature check here used to ignore the first click after the
     // full-page OAuth round trip while that state was still loading.
-    this.router.navigate(['/doc-create']);
+    this.router.navigate(['/doc-create'], { info: { resumeShaamDraft: true } });
   }
 
   navigateToSettings(): void {
