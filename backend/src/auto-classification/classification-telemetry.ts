@@ -1,5 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import { withPerformanceProbe } from '../shared/performance-probe';
 
@@ -11,10 +14,45 @@ export const CLASSIFICATION_MILESTONES = [
 const limit = 600;
 const rounded = (ms: number) => Math.round(ms * 10) / 10;
 const scopes = new AsyncLocalStorage<ClassificationTelemetry>();
+let localWrites = Promise.resolve();
+let pendingLocalWrites = 0;
+let localLogWarning = false;
+let readyDirectory: string | undefined;
+
+function warnLocalLog() {
+  if (localLogWarning) return;
+  localLogWarning = true;
+  try { console.warn('ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE'); } catch { /* best effort */ }
+}
+
+function appendLocalLog(line: string, utcDate: string) {
+  if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.K_SERVICE ||
+      process.env.NODE_ENV === 'test') return;
+  if (pendingLocalWrites >= 2048) {
+    warnLocalLog();
+    return;
+  }
+  const stateHome = process.env.LOCALAPPDATA || join(homedir(), '.local', 'state');
+  const directory = join(stateHome, 'Keepintax', 'logs', 'classification-dev');
+  pendingLocalWrites++;
+  localWrites = localWrites.then(async () => {
+    if (readyDirectory !== directory) {
+      await mkdir(directory, { recursive: true, mode: 0o700 });
+      readyDirectory = directory;
+    }
+    await appendFile(join(directory, utcDate + '.jsonl'), line + '\n', { mode: 0o600 });
+  }).catch(() => {
+    readyDirectory = undefined;
+    warnLocalLog();
+  }).finally(() => { pendingLocalWrites--; });
+}
 
 export function emitClassification(fields: Record<string, unknown>) {
   try {
-    console.info(JSON.stringify({ severity: 'INFO', component: 'onboarding_classification', ...fields }));
+    const loggedAt = new Date().toISOString();
+    const line = JSON.stringify({ severity: 'INFO', component: 'onboarding_classification', ...fields, loggedAt });
+    appendLocalLog(line, loggedAt.slice(0, 10));
+    console.info(line);
   } catch {
     // Logging is best-effort and cannot affect classification.
   }
@@ -37,6 +75,7 @@ export class ClassificationTelemetry {
   private activeModel = 0;
   private peakModel = 0;
   private firstSavedMs?: number;
+  private lastClassificationProviderResponseMs?: number;
 
   constructor(readonly origin: 'explicit' | 'background', id?: string) {
     this.runId = id && CLASSIFICATION_RUN_ID.test(id) ? id : randomUUID();
@@ -55,6 +94,11 @@ export class ClassificationTelemetry {
   }
   queued(depth: number) { this.peakQueued = Math.max(this.peakQueued, depth); }
   firstSave() { this.firstSavedMs ??= rounded(this.clock() - this.created); }
+  providerResponse(operation: string) {
+    const atMs = rounded(this.clock() - this.created);
+    if (operation !== 'activity_map') this.lastClassificationProviderResponseMs = atMs;
+    emitClassification({ event: 'provider_response', runId: this.runId, origin: this.origin, operation, atMs });
+  }
   private detail(event: string, fields: Record<string, unknown>) {
     if (this.details.length >= limit) {
       this.dropped++;
@@ -139,6 +183,7 @@ export class ClassificationTelemetry {
         event: 'finished', runId: this.runId, origin: this.origin, ok, error, elapsedMs,
         dispatchWaitMs, requestToQueueMs, workerPreparationMs, firstSavedMs: this.firstSavedMs, counts: this.counts, phases: this.phases,
         peakQueuedWriteTasks: this.peakQueued, peakModelGroups: this.peakModel, pendingDispatches,
+        lastClassificationProviderResponseMs: this.lastClassificationProviderResponseMs,
         processCpuMs: rounded((cpuDelta.user + cpuDelta.system) / 1000),
         eventLoopUtilization: performance.eventLoopUtilization(elu).utilization,
         eventLoopDelayP99Ms: Number.isFinite(loop.mean) ? rounded(loop.percentile(99) / 1e6) : null,

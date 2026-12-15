@@ -31,6 +31,12 @@ structured events.
 
 Look for structured stdout records with component equal to
 onboarding_classification and the runId from the browser console.
+When a local backend uses the DEV database, it also appends these events to
+`%LOCALAPPDATA%/Keepintax/logs/classification-dev/YYYY-MM-DD.jsonl` on Windows.
+On other systems the default is `~/.local/state/Keepintax/logs/classification-dev/`.
+Filenames use UTC dates. Files are local and persist across terminal sessions.
+Local writes are asynchronous and a storage failure leaves classification and
+stdout logging active. Cloud Run continues to use structured stdout.
 For example, where structured stdout is collected as JSON in Cloud Logging:
 
     jsonPayload.component="onboarding_classification"
@@ -40,6 +46,10 @@ For example, where structured stdout is collected as JSON in Cloud Logging:
   error counts, model usage, first successful save, total time, process CPU
   and Node event-loop utilization/delay during the server run. The CPU
   numbers measure the backend process and can include work from other requests.
+- A `provider_response` event is emitted when the provider JSON body becomes
+  available, before accounting callbacks, freshness checks and validation.
+  The summary records the latest such classification response, excluding
+  activity maps. A parsed response may still be incomplete or rejected.
 - Model group records separate slot wait, quota work, provider wait/body,
   and revalidation where those spans are recorded by the real transport.
   Provider response timing includes the network and the provider's work.

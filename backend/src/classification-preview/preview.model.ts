@@ -207,6 +207,7 @@ export class PurposePreviewModel {
         });
       const body = (await timed('provider.body', () => response.json())) as any;
       const trace = classificationTelemetry();
+      trace?.providerResponse(settings.operation);
       if (trace && Number.isSafeInteger(body.usage?.input_tokens))
         trace.count('model_input_tokens', body.usage.input_tokens);
       if (trace && Number.isSafeInteger(body.usage?.output_tokens))

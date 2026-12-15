@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { AutoClassificationController } from './auto-classification.controller';
 import { ClassificationTelemetry } from './classification-telemetry';
 import { timed } from '../shared/performance-probe';
@@ -41,6 +45,44 @@ describe('onboarding classification telemetry', () => {
     await expect(failed.run(async () => { throw Error('sensitive payload'); })).rejects.toThrow('sensitive payload');
     expect(records().find(x => x.event === 'finished')).toMatchObject({error: true, ok: false});
     expect(JSON.stringify(records())).not.toContain('sensitive payload');
+  });
+
+  it('persists local DEV events and records the classification response before later work', async () => {
+    const localAppData = await mkdtemp(join(tmpdir(), 'classification-dev-log-'));
+    const environment = jest.replaceProperty(process, 'env', {
+      ...process.env, DB_DATABASE: 'keepintax-dev', K_SERVICE: '', LOCALAPPDATA: localAppData,
+      NODE_ENV: 'development',
+    });
+    const directory = join(localAppData, 'Keepintax', 'logs', 'classification-dev');
+    try {
+      const telemetry = new ClassificationTelemetry('explicit', runId);
+      telemetry.announce();
+      await telemetry.run(async () => {
+        telemetry.providerResponse('activity_map');
+        telemetry.providerResponse('transaction_bulk');
+        expect(records()[3]).toMatchObject({ event: 'provider_response', operation: 'transaction_bulk' });
+      });
+
+      let stored: string[] = [];
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const files = await readdir(directory).catch(() => []);
+        const contents = await Promise.all(files.sort().map(file => readFile(join(directory, file), 'utf8')));
+        stored = contents.flatMap(file => file.split('\n').slice(0, -1));
+        if (stored.some(line => line.includes('"event":"finished"'))) break;
+        await delay(10);
+      }
+      const events = stored.map(line => JSON.parse(line));
+      const response = events.find(event => event.operation === 'transaction_bulk');
+      const finished = events.find(event => event.event === 'finished');
+      expect(events.map(event => event.event)).toEqual([
+        'queued', 'started', 'provider_response', 'provider_response', 'finished',
+      ]);
+      expect(finished.lastClassificationProviderResponseMs).toBe(response.atMs);
+      expect(events.every(event => event.runId === runId && typeof event.loggedAt === 'string')).toBe(true);
+    } finally {
+      environment.restore();
+      await rm(localAppData, { recursive: true, force: true });
+    }
   });
 
   it('accepts only bounded browser measurements from the real owner and logs only fixed fields', () => {
