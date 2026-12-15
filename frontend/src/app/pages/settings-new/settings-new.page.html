@@ -287,6 +287,9 @@
             @if (hasOpenBankingAccess()) {
               @if (accountSourcesLoading()) { <p class="empty-state" role="status">טוען חשבונות...</p> }
               <div class="connection-list" [paymentList]="accountSourcesTableData()" #payments="paymentList">
+                @if (payments.notice(); as message) {
+                  <p class="empty-state" role="status" style="grid-column: 1 / -1">{{ message }}</p>
+                }
                 @for (row of payments.visible(); track row['sourceRecordId'] ?? row.id) {
                   <article class="connection-card banking-source">
                     <h4 class="banking-source-number"><app-payment-identity [identity]="payments.identity(row)" [name]="row['sourceName']" [card]="row['sourceType'] === 'CREDIT_CARD'" [direct]="row['isDirect']" /></h4>

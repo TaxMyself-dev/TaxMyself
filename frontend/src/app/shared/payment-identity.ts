@@ -24,7 +24,7 @@ const providers: Record<string, string> = {
 
 // Keep provider data scoped to this list. Cancel pending requests when the source IDs change.
 @Directive({selector: '[paymentList]', standalone: true, exportAs: 'paymentList'})
-export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number}> {
+export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number; active?: boolean; hasConsent?: boolean}> {
   private readonly http = inject(HttpClient);
   readonly paymentList = input.required<T[]>();
   private id(row: T): number { return row.sourceRecordId ?? Number(row.id); }
@@ -33,13 +33,23 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
     key === '[]' ? of(null) : this.http.get<Identity[]>(environment.apiUrl + 'feezback/source-identities').pipe(
       timeout(12000),
       map(items => ({key, items: new Map(items.map(item => [item.id, item]))})),
-      startWith(null), catchError(() => of(null)),
+      startWith(null), catchError(() => of({key, items: new Map<number, Identity>()})),
     )
   )));
   identity(row: T): Identity | undefined {
     const result = this.response();
     return result?.key === this.key() ? result.items.get(this.id(row)) : undefined;
   }
+  readonly notice = computed(() => {
+    const connected = this.paymentList().filter(row => row.active || row.hasConsent);
+    if (!connected.length) return '';
+    if (this.response()?.key !== this.key()) return 'טוען את שמות הבנקים וחברות האשראי…';
+    const missing = connected.some(row => {
+      const item = this.identity(row);
+      return !item?.deleted && !providers[item?.code ?? ''];
+    });
+    return missing ? 'חלק מפרטי הזיהוי לא התקבלו. אפשר לנסות שוב בטעינה מחדש של המסך.' : '';
+  });
   readonly visible = computed(() => {
     const rows = this.paymentList().filter(row => !this.identity(row)?.deleted);
     const ids = new Set(rows.map(row => this.id(row)));

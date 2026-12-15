@@ -30,3 +30,10 @@ third-party images is necessary.
 
 Focused checks use the backend source-identity Jest spec and the frontend
 tsconfig.payment-identity.spec.json with the desktop and mobile Karma launchers.
+
+Local verification: when file-based signing is configured, make sure the signing
+key path resolves from the backend working directory. A missing key prevents
+both list reads, even when stored connections are active. Keep keys outside Git.
+Both screens show pending identification and a retry hint for missing provider
+labels while retaining masked numbers and controls. The render test checks
+the bank name and exact local icon path for both a bank and its linked card.

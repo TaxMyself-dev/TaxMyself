@@ -126,6 +126,7 @@ describe("owner setup actual modal composition", () => {
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
     fixture.detectChanges();
+    expect(modal.textContent).toContain('טוען את שמות הבנקים');
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([
       {id:7, code:'12', product:'מסטרקארד פלטינה', last4:'1234', accountId:8, accountLast4:'5678'},
       {id:8, code:'12', last4:'5678'},
@@ -137,7 +138,11 @@ describe("owner setup actual modal composition", () => {
     expect(table.textContent).not.toContain('1235678');
     expect(table.textContent).not.toContain('9999');
     expect(table.rows[2].getAttribute('data-source-id')).toBe('8');
-    expect(table.textContent).toContain('בנק הפועלים');
+    expect(modal.textContent).not.toContain('טוען את שמות הבנקים');
+    for (const row of [table.rows[2], table.rows[3]]) {
+      expect(row.querySelector('app-payment-identity strong')?.textContent).toBe('בנק הפועלים');
+      expect(row.querySelector('img')?.getAttribute('src')).toBe('assets/banks/12.png');
+    }
     expect(table.textContent).toContain('מסטרקארד פלטינה');
     expect(table.rows[3].textContent).toContain('5678');
     expect(table.querySelectorAll('app-payment-identity img').length).toBe(2);
@@ -157,6 +162,13 @@ describe("owner setup actual modal composition", () => {
     component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
     expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
+    component.state.update(s => ({...s!, sources: s!.sources.filter(source => source.id === 7)}));
+    fixture.detectChanges();
+    http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('חלק מפרטי הזיהוי לא התקבלו');
+    expect(table.textContent).toContain('1234');
+    expect(table.textContent).not.toContain('בנק הפועלים');
     component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
     component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
     fixture.detectChanges();

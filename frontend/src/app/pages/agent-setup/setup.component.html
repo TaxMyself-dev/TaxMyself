@@ -36,6 +36,7 @@
         <div class="connection"><span class="source-icon" aria-hidden="true">▤</span><div><h2>בנק וכרטיסי אשראי</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback. התנאים וההרשאות יוצגו במסלול החיבור.</p><app-p-button [buttonText]="status()?.connected?'חיבור נוסף':'חיבור לבנקאות פתוחה'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div><span class="badge">{{status()?.connected?'מחובר':'טרם אומת חיבור'}}</span></div>
         <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
           <h2>אמצעי תשלום מחוברים</h2>
+          @if (payments.notice(); as message) { <p class="muted" role="status">{{ message }}</p> }
           @if (payments.visible().length) {
             <table class="payment-purpose-table">
               <colgroup><col class="payment-name-column"/><col/><col/></colgroup>
