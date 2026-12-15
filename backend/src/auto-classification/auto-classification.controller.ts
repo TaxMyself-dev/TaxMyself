@@ -1,6 +1,7 @@
 import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
 import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -17,6 +18,8 @@ import {
   AutoClassificationService,
   autoIdentity,
 } from './auto-classification.service';
+import { assertSelf } from './auto-classification.policy';
+import { CLASSIFICATION_MILESTONES, CLASSIFICATION_RUN_ID, emitClassification } from './classification-telemetry';
 class ConsentDto {
   @IsBoolean() enabled: boolean;
 }
@@ -48,9 +51,24 @@ export class AutoClassificationController {
   @UseGuards(OnboardingAiGuard)
   @Post('onboarding/start') startOnboarding(
     @Req() r: AuthenticatedRequest,
-    @Body() body: { businessNumber: string },
+    @Body() body: { businessNumber: string; classificationRunId?: string },
   ) {
-    return this.service.startOnboarding(identity(r), body.businessNumber);
+    return this.service.startOnboarding(identity(r), body.businessNumber, body.classificationRunId);
+  }
+  @UseGuards(OnboardingAiGuard)
+  @Post('onboarding/timing') onboardingTiming(
+    @Req() r: AuthenticatedRequest,
+    @Body() body: { runId?: unknown; milestone?: unknown; elapsedMs?: unknown; baselineKnown?: unknown },
+  ) {
+    assertSelf(identity(r));
+    const { runId, milestone, elapsedMs, baselineKnown } = body ?? {};
+    if (typeof runId !== 'string' || !CLASSIFICATION_RUN_ID.test(runId) ||
+        !CLASSIFICATION_MILESTONES.some(allowed => allowed === milestone) ||
+        typeof elapsedMs !== 'number' || !Number.isSafeInteger(elapsedMs) ||
+        elapsedMs < 0 || elapsedMs > 3_600_000 || typeof baselineKnown !== 'boolean')
+      throw new BadRequestException('Invalid classification timing');
+    emitClassification({ event: 'browser', runId, milestone, elapsedMs, baselineKnown });
+    return { recorded: true };
   }
   @UseGuards(OnboardingAiGuard)
   @Get('onboarding/result') onboardingResult(

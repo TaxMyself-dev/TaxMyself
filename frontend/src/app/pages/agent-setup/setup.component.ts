@@ -330,6 +330,10 @@ export class SetupComponent implements OnDestroy {
     rowsBefore: Map<string, number>;
     savedLogged: boolean;
     rowLogged: boolean;
+    dispatched?: boolean;
+    resultAfterDispatch?: boolean;
+    completedLogged?: boolean;
+    beforeAck?: { milestone: 'saved_counter_rendered' | 'first_expense_row_rendered'; elapsedMs: number }[];
   };
   readonly processing = signal(false);
   readonly incompleteBankImportFor = signal<string | null>(null);
@@ -592,10 +596,20 @@ export class SetupComponent implements OnDestroy {
       }
       if (this.valid(owner, generation)) {
         if (ordinaryBanking) {
-          const dispatch = await firstValueFrom(this.http.post<{ bankImportIncomplete: boolean }>(
+          const timing = fromClick ? this.classificationTiming : undefined;
+          const dispatch = await firstValueFrom(this.http.post<{
+            bankImportIncomplete: boolean; classificationRunId?: string;
+          }>(
             environment.apiUrl + 'api/agent-automation/onboarding/start',
-            { businessNumber: s.businessNumber }));
+            { businessNumber: s.businessNumber, ...(timing ? { classificationRunId: timing.id } : {}) }));
           if (!this.valid(owner, generation)) return;
+          if (timing && timing === this.classificationTiming && dispatch.classificationRunId === timing.id) {
+            timing.dispatched = true;
+            this.sendClassificationTiming('clicked', 0);
+            for (const event of timing.beforeAck ?? [])
+              this.sendClassificationTiming(event.milestone, event.elapsedMs);
+            timing.beforeAck = undefined;
+          }
           this.incompleteBankImportFor.set(dispatch.bankImportIncomplete ? s.businessNumber : null);
         } else {
           await this.agent.start();
@@ -625,15 +639,31 @@ export class SetupComponent implements OnDestroy {
     finally { if(this.valid(owner,generation)) this.busy.set(false); }
   }
   private resultRead?: { key: string; promise: Promise<void> };
-  private logClassificationTiming(milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered') {
+  private sendClassificationTiming(
+    milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'completed_rendered',
+    elapsedMs: number,
+  ) {
+    const timing = this.classificationTiming;
+    if (!timing?.dispatched || elapsedMs > 3_600_000) return;
+    this.http.post(environment.apiUrl + 'api/agent-automation/onboarding/timing', {
+      runId: timing.id, milestone, elapsedMs, baselineKnown: timing.baselineKnown,
+    }).subscribe({ error: () => undefined });
+  }
+  private logClassificationTiming(milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'completed_rendered') {
     const timing = this.classificationTiming;
     if (!timing) return;
+    const elapsedMs = Math.round(performance.now() - timing.started);
     console.info('ONBOARDING_CLASSIFICATION_TIMING', {
       runId: timing.id, milestone,
-      elapsedMs: Math.round(performance.now() - timing.started),
+      elapsedMs,
       observedAt: new Date().toISOString(),
       baselineKnown: timing.baselineKnown,
     });
+    if (milestone !== 'clicked') {
+      if (timing.dispatched) this.sendClassificationTiming(milestone, elapsedMs);
+      else if (milestone !== 'completed_rendered')
+        (timing.beforeAck ??= []).push({ milestone, elapsedMs });
+    }
   }
   private observeRenderedClassification() {
     const timing = this.classificationTiming;
@@ -663,7 +693,13 @@ export class SetupComponent implements OnDestroy {
         this.logClassificationTiming('first_expense_row_rendered');
       }
     }
-    if (timing.savedLogged && timing.rowLogged) this.classificationTiming = undefined;
+    if (timing.resultAfterDispatch && !timing.completedLogged && !this.classificationActive() &&
+        shown('.classification-progress:not(.warning)')) {
+      timing.completedLogged = true;
+      this.logClassificationTiming('completed_rendered');
+    }
+    if (timing.savedLogged && timing.rowLogged && timing.completedLogged)
+      this.classificationTiming = undefined;
   }
   resultCount(states: string[]) {
     return (this.results()?.counts || []).reduce((sum: number, row: any) => {
@@ -678,6 +714,7 @@ export class SetupComponent implements OnDestroy {
     if (!s || !owner) return;
     const key = JSON.stringify([owner, generation, s.businessNumber]);
     if (this.resultRead?.key === key) return this.resultRead.promise;
+    const timing = this.classificationTiming?.dispatched ? this.classificationTiming : undefined;
     const promise = (async () => {
     try {
       const result = await firstValueFrom(
@@ -688,6 +725,8 @@ export class SetupComponent implements OnDestroy {
       );
       if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber) {
         const signature = JSON.stringify([s.businessNumber,result.counts,result.rows]);
+        if (timing && this.classificationTiming === timing && timing.business === s.businessNumber)
+          timing.resultAfterDispatch = true;
         this.results.set(result);
         if (signature !== this.resultSignature) {
           this.resultSignature = signature;

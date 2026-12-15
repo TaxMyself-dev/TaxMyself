@@ -8,7 +8,8 @@ import {
   onboardingIncludes,
   onboardingWindow,
 } from '../shared/onboarding-window';
-import { withPerformanceProbe } from '../shared/performance-probe';
+import { timed, withPerformanceProbe } from '../shared/performance-probe';
+import { ClassificationTelemetry, classificationTelemetry, emitClassification } from './classification-telemetry';
 import {
   experimentReadyOwners,
   devExperimentEnabled,
@@ -81,7 +82,7 @@ const lockName = 'keepintax:auto-classification:v1';
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
-  private readonly initialOnboardingDispatches = new Map<string, string>();
+  private readonly initialOnboardingDispatches = new Map<string, { business: string; telemetry: ClassificationTelemetry }>();
   private readonly logger = new Logger(AutoClassificationService.name);
   constructor(
     private readonly db: DataSource,
@@ -258,7 +259,7 @@ export class AutoClassificationService {
     );
     return { ok: true };
   }
-  async start(user: AgentHarnessUser, onboardingBusiness?: string) {
+  async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry) {
     await this.check(user);
     const result = await this.db.query(
       'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
@@ -266,8 +267,13 @@ export class AutoClassificationService {
     );
     if (!result.affectedRows)
       throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
-    if (onboardingBusiness)
-      this.initialOnboardingDispatches.set(user.firebaseId, onboardingBusiness);
+    if (onboardingBusiness) {
+      const trace = telemetry ?? new ClassificationTelemetry('explicit');
+      const previous = this.initialOnboardingDispatches.get(user.firebaseId);
+      if (previous) emitClassification({ event: 'superseded', runId: previous.telemetry.runId, origin: 'explicit' });
+      this.initialOnboardingDispatches.set(user.firebaseId, { business: onboardingBusiness, telemetry: trace });
+      trace.announce();
+    }
     // Start the requested owner now; the interval remains restart/retry recovery.
     void this.tick(user.firebaseId).catch(() =>
       this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'),
@@ -448,8 +454,10 @@ export class AutoClassificationService {
       if (!prefs.length) return;
       const pref = prefs[0],
         owner = pref.owner_uid;
-      const onboardingBusiness = this.initialOnboardingDispatches.get(owner);
+      const onboarding = this.initialOnboardingDispatches.get(owner);
+      const onboardingBusiness = onboarding?.business;
       this.initialOnboardingDispatches.delete(owner);
+      onboarding?.telemetry.claim();
       // Fair rotation is reserved before slow work; no per-user unbounded drain.
       await this.db.query(
         'UPDATE agent_auto_preferences SET next_scan_at=DATE_ADD(NOW(3),INTERVAL 15 SECOND) WHERE owner_uid=?',
@@ -482,22 +490,16 @@ export class AutoClassificationService {
               const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
                 ? { groundedResponse: true, overlapOutcomeChecks: true }
                 : undefined;
-              for (
-                let batches = 0;
-                batches < 20 && Date.now() < deadline;
-                batches++
-              ) {
-                if (
-                  !(await this.processApprovedBatch(
-                    owner,
-                    entry.scope_key,
-                    Number(pref.version),
-                    deadline,
-                    options,
-                  ))
-                )
-                  break;
-              }
+              const run = async () => {
+                for (let batches = 0; batches < 20 && Date.now() < deadline; batches++) {
+                  if (!(await this.processApprovedBatch(
+                    owner, entry.scope_key, Number(pref.version), deadline, options,
+                  ))) break;
+                  classificationTelemetry()?.count('completed_batches');
+                }
+              };
+              const trace = onboarding?.telemetry ?? new ClassificationTelemetry('background');
+              await trace.run(run, this.initialOnboardingDispatches.size);
             }
             return;
           }
@@ -875,7 +877,8 @@ export class AutoClassificationService {
     });
     return { authorized: true };
   }
-  async startOnboarding(user: AgentHarnessUser, business: string) {
+  async startOnboarding(user: AgentHarnessUser, business: string, runId?: string) {
+    const telemetry = new ClassificationTelemetry('explicit', runId);
     await this.check(user);
     await this.domain.resolveBusiness(user, business);
     const owner = user.firebaseId;
@@ -884,10 +887,11 @@ export class AutoClassificationService {
     }
     releaseOnboardingClassification(owner);
     const [dispatch, completeImport] = await Promise.all([
-      this.start(user, business),
+      this.start(user, business, telemetry),
       this.hasCompleteOnboardingImport(owner).catch(() => false),
     ]);
-    return { ...dispatch, bankImportIncomplete: !completeImport };
+    emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, bankImportIncomplete: !completeImport });
+    return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
   }
 
   private async hasCompleteOnboardingImport(owner: string): Promise<boolean> {
@@ -970,6 +974,7 @@ export class AutoClassificationService {
     options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean },
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
+    const trace = classificationTelemetry();
     const user = autoIdentity(owner);
     await this.check(user);
     if (!(await this.connected(owner))) return;
@@ -985,7 +990,7 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return;
     if (!experimentClassificationReady(owner, business)) return;
-    const snapshot = await this.preview.readForAutomation(user, business);
+    const snapshot = await timed('prepare.snapshot', () => this.preview.readForAutomation(user, business));
     if (!snapshot.rows.length) return;
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
@@ -1013,6 +1018,7 @@ export class AutoClassificationService {
       )
       .slice(0, 300);
     if (!eligible.length) return;
+    trace?.count('eligible', eligible.length);
     const experiment = experimentRun(owner);
     if (experiment && !experiment.classificationStartedAt)
       changeExperiment(owner, { classificationStartedAt: Date.now() });
@@ -1025,20 +1031,21 @@ export class AutoClassificationService {
       where: { userId: owner, id: In(eligible.map((row) => row.id)) },
     });
     const loadedById = new Map(loaded.map((cache) => [cache.id, cache]));
-    const preparedRules = await loadWindowRules(
+    const preparedRules = await timed('prepare.rules', () => loadWindowRules(
       this.db,
       owner,
       eligible
         .map((row) => loadedById.get(row.id))
         .filter((cache) => cache?.userId === owner),
-    );
+    ));
     for (const row of eligible) {
       const cache = loadedById.get(row.id);
       if (!cache || cache.userId !== owner) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
       if (this.processing.automaticRule(cache, rules)) {
-        await this.process(owner, row.id, consentVersion);
+        trace?.count('rule_rows');
+        await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion));
         continue;
       }
       caches.set(row.id, cache);
@@ -1081,7 +1088,8 @@ export class AutoClassificationService {
         [owner, ...longAnswers],
       );
     if (!requests.length) return;
-    const catalogSnapshot = fingerprint(await this.catalogFor(owner, business));
+    const catalogSnapshot = fingerprint(await timed('prepare.catalog', () => this.catalogFor(owner, business)));
+    trace?.count('requested_model_rows', requests.length);
     const isClassification = (entry: any) => {
       const decision = entry.result?.decision;
       return (
@@ -1091,12 +1099,11 @@ export class AutoClassificationService {
         decision.purpose !== 'mixed'
       );
     };
-    const persistEntries = async (entries: readonly any[]) => {
-      for (const entry of entries) {
-        if (entry.deferred) continue;
+    const persistEntry = async (entry: any) => {
+        if (entry.deferred) return;
         const row = snapshot.rows.find((r) => r.id === entry.transactionId),
           cache = row && caches.get(row.id);
-        if (!row || !cache) continue;
+        if (!row || !cache) return;
         const assertWrite = async (
           current: FullTransactionCache,
           slim: SlimTransaction | null,
@@ -1104,10 +1111,10 @@ export class AutoClassificationService {
           lockedOwner: User | null,
           overlap = false,
         ) => {
-          const [pref] = await manager.query(
+          const [pref] = await timed('write.lock_consent', () => manager.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
             [owner],
-          );
+          ));
           if (
             !pref?.enabled ||
             Number(pref.version) !== consentVersion ||
@@ -1124,9 +1131,9 @@ export class AutoClassificationService {
             throw new ConflictException('CLASSIFICATION_STALE');
           if (lockedOwner?.firebaseId !== owner || !lockedOwner.hasOpenBanking)
             throw new ConflictException('BANKING_CHANGED');
-          if (!(await this.billing.hasModulesAccess(owner, [ModuleName.AI, ModuleName.OPEN_BANKING])))
+          if (!(await timed('write.check_modules', () => this.billing.hasModulesAccess(owner, [ModuleName.AI, ModuleName.OPEN_BANKING]))))
             throw new ForbiddenException('AI and Open Banking access required');
-          const latest = await this.profile(owner, business, manager, true);
+          const latest = await timed('write.lock_profile', () => this.profile(owner, business, manager, true));
           if (latest.missing.length || latest.version !== profile.version)
             throw new ConflictException('PROFILE_CHANGED');
           const [source] = await manager.query(
@@ -1138,19 +1145,19 @@ export class AutoClassificationService {
           if (!source || source.usageType !== row.accountPurpose)
             throw new ConflictException('SOURCE_CHANGED');
           const checkCatalog = async () => {
-            const currentCatalog = await this.catalogFor(owner, business);
+            const currentCatalog = await timed('write.catalog_freshness', () => this.catalogFor(owner, business));
             if (fingerprint(currentCatalog) !== catalogSnapshot)
               throw new ConflictException('CATALOG_CHANGED');
             return currentCatalog;
           };
           const checkLockedRow = async () => {
-            const nowRules = await this.rules(owner, current, manager);
+            const nowRules = await timed('write.rule_freshness', () => this.rules(owner, current, manager));
             if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
               throw new ConflictException('RULE_CHANGED');
-            const [item] = await manager.query(
+            const [item] = await timed('write.lock_outcome', () => manager.query(
               'SELECT state FROM agent_auto_items WHERE owner_uid=? AND external_id=? FOR UPDATE',
               [owner, row.externalId],
-            );
+            ));
             if (!item || !['pending', 'retry'].includes(item.state))
               throw new ConflictException('ITEM_CHANGED');
           };
@@ -1166,25 +1173,27 @@ export class AutoClassificationService {
           if (rowCheck.status === 'rejected') throw rowCheck.reason;
           return catalogCheck.value;
         };
-        const saveOutcome = (
+        const saveOutcome = async (
           state: string,
           reason: string,
           question: string | null = null,
-        ) =>
-          this.processing.classifyPendingForAgent(
+        ) => {
+          await this.processing.classifyPendingForAgent(
             owner,
             row.externalId,
             async (current, slim, manager, lockedOwner) => {
               await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
-              await manager.query(
+              await timed('write.update_status', () => manager.query(
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                 [state, reason, question, owner, row.externalId],
-              );
+              ));
               return { result: { state } };
             },
             true,
             { oneTime: true },
           );
+          trace?.count(state);
+        };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
           const proposal = entry.result?.decision,
@@ -1203,11 +1212,11 @@ export class AutoClassificationService {
               'failed',
               'בדיקת הסיווג לא הושלמה; לא הוצע סיווג',
             );
-            continue;
+            return;
           }
           if (choice?.status === 'unavailable') {
             await saveOutcome('blocked', choice.reason);
-            continue;
+            return;
           }
           if (!isClassification(entry)) {
             const question =
@@ -1219,7 +1228,7 @@ export class AutoClassificationService {
               choice?.reason || proposal.reason,
               question,
             );
-            continue;
+            return;
           }
           try {
             await this.processing.classifyPendingForAgent(
@@ -1238,7 +1247,7 @@ export class AutoClassificationService {
                 )
                   throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
-                await manager.query(
+                await timed('write.update_status', () => manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [
                     proposal.reason,
@@ -1247,13 +1256,16 @@ export class AutoClassificationService {
                     owner,
                     row.externalId,
                   ],
-                );
+                ));
                 return { dto, result: { classified: true } };
               },
               true,
               { oneTime: true },
             );
+            trace?.count('classified');
+            trace?.firstSave();
           } catch (error) {
+            trace?.count('classification_write_rejected');
             await saveOutcome(
               'blocked',
               'הנתונים השתנו או שהסיווג מחייב בדיקה',
@@ -1262,9 +1274,9 @@ export class AutoClassificationService {
           }
         } catch {
           // External edits/revocation remain authoritative; never overwrite them with an outcome.
+          trace?.count('write_errors');
           this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
         }
-      }
     };
     const handed = new Set<number>();
     const classificationWrites: (() => Promise<void>)[] = [];
@@ -1288,6 +1300,7 @@ export class AutoClassificationService {
     ) => {
       const ready = entries.filter((entry) => !entry.deferred);
       if (!ready.length) return;
+      const enqueuedAt = trace?.clock() ?? 0;
       let validation: Promise<void> | undefined;
       const enqueue = (
         queue: typeof classificationWrites,
@@ -1298,13 +1311,23 @@ export class AutoClassificationService {
             try {
               // Validate the complete group once, before any row in it changes.
               // Each later write still runs its own checks inside the DB transaction.
-              if (validate) await (validation ??= validate());
-              await persistEntries(rows);
+              if (validate) await (validation ??= timed('write.group_freshness', validate));
+              for (const row of rows) {
+                if (!trace) {
+                  await persistEntry(row);
+                  continue;
+                }
+                const kind = isClassification(row) ? 'classified'
+                  : row.status !== 200 || !row.result?.decision ? 'failed'
+                  : row.result.decision.classification?.status === 'unavailable' ? 'blocked' : 'waiting';
+                await trace.write(kind, enqueuedAt, () => persistEntry(row));
+              }
               resolve();
             } catch (error) {
               reject(error);
             }
           });
+          trace?.queued(classificationWrites.length + outcomeWrites.length);
         });
       const selected = ready.filter(isClassification);
       const writes = selected.length

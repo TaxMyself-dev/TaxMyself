@@ -14,6 +14,7 @@ import {
   categorySchema,
 } from './category-preview.domain';
 import { timed } from '../shared/performance-probe';
+import { classificationTelemetry } from '../auto-classification/classification-telemetry';
 import {
   ActivityMap,
   ACTIVITY_MAP_INSTRUCTIONS,
@@ -205,6 +206,11 @@ export class PurposePreviewModel {
           providerHttpStatus: response.status,
         });
       const body = (await timed('provider.body', () => response.json())) as any;
+      const trace = classificationTelemetry();
+      if (trace && Number.isSafeInteger(body.usage?.input_tokens))
+        trace.count('model_input_tokens', body.usage.input_tokens);
+      if (trace && Number.isSafeInteger(body.usage?.output_tokens))
+        trace.count('model_output_tokens', body.usage.output_tokens);
       if (report)
         await report({
           units: openAiUnits(body.usage, false, model),

@@ -10,6 +10,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, In, Repository, Between, MoreThanOrEqual, LessThanOrEqual, Brackets } from 'typeorm';
 import { subYears } from 'date-fns';
+import { performance } from 'node:perf_hooks';
+import { recordPerformance, timed } from '../shared/performance-probe';
 
 import { SlimTransaction } from './slim-transaction.entity';
 import { FullTransactionCache } from './full-transaction-cache.entity';
@@ -622,17 +624,19 @@ export class TransactionProcessingService {
     automatic?: { existingRuleId?: number; oneTime?: boolean },
   ): Promise<T> {
     if(automatic && isSingleUpdate && !automatic.oneTime)throw new BadRequestException('Automatic classification only creates permanent rules');
-    return this.dataSource.transaction(async (manager) => {
-      const owner = await manager.getRepository(User).findOne({ where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' } });
-      const cache = await manager.getRepository(FullTransactionCache).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } });
+    const opening = performance.now();
+    return timed('write.db_transaction', () => this.dataSource.transaction(async (manager) => {
+      recordPerformance('write.db_transaction_open', performance.now() - opening);
+      const owner = await timed('write.lock_owner', () => manager.getRepository(User).findOne({ where: { firebaseId: userId }, lock: { mode: 'pessimistic_write' } }));
+      const cache = await timed('write.lock_cache', () => manager.getRepository(FullTransactionCache).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } }));
       if (!cache) throw new NotFoundException('CLASSIFICATION_STALE: transaction no longer available');
-      const slim = await manager.getRepository(SlimTransaction).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } });
+      const slim = await timed('write.lock_existing_classification', () => manager.getRepository(SlimTransaction).findOne({ where: { userId, externalTransactionId }, lock: { mode: 'pessimistic_write' } }));
       if (slim?.confirmed || cache.confirmed)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved transaction');
-      const expense = await manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } });
+      const expense = await timed('write.check_related_expense', () => manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } }));
       if (expense?.approvalStatus === ExpenseApprovalStatus.APPROVED || expense?.approvedAt || expense?.isReported)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved expense');
-      const { result, dto } = await preflight(cache, slim, manager, owner);
+      const { result, dto } = await timed('write.preflight', () => preflight(cache, slim, manager, owner));
       if (dto) {
         const scoped = new TransactionProcessingService(
           manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
@@ -645,7 +649,7 @@ export class TransactionProcessingService {
           if (automatic?.oneTime) {
             if (dto.externalTransactionId !== externalTransactionId)
               throw new ConflictException('CLASSIFICATION_STALE: transaction does not match locked row');
-            await scoped.classifyManually(userId, dto, true, 'SYSTEM', { cache, slim });
+            await timed('write.apply_classification', () => scoped.classifyManually(userId, dto, true, 'SYSTEM', { cache, slim }));
           } else await scoped.classifyManually(userId, dto, true);
         }
         else {
@@ -658,7 +662,7 @@ export class TransactionProcessingService {
         }
       }
       return result;
-    });
+    }));
   }
 
   /**

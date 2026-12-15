@@ -1,4 +1,6 @@
 import { forEachConcurrent } from '../shared/for-each-concurrent';
+import { timed } from '../shared/performance-probe';
+import { classificationTelemetry } from '../auto-classification/classification-telemetry';
 import { onboardingDateSql } from '../shared/onboarding-window';
 import {
   devExperimentEnabled,
@@ -600,15 +602,22 @@ export class ClassificationPreviewService {
       : snapshot.profileSnapshotId;
     const cached = this.maps.get(key);
     if (snapshot.profile.length) {
-      if (cached && cached.expires > Date.now()) activityMap = cached.map;
+      if (cached && cached.expires > Date.now()) {
+        classificationTelemetry()?.count('activity_map_memory_hit');
+        activityMap = cached.map;
+      }
       else {
         let pending = this.pendingMaps.get(key);
         if (!pending) {
           pending = (async () => {
             if (persist) {
-              const stored = await this.readStoredActivityMap(user, snapshot, key);
-              if (stored) return stored;
+              const stored = await timed('activity_map.storage_read', () => this.readStoredActivityMap(user, snapshot, key));
+              if (stored) {
+                classificationTelemetry()?.count('activity_map_storage_hit');
+                return stored;
+              }
             }
+            classificationTelemetry()?.count('activity_map_generated');
             const map = validateActivityMap(await this.model.activityMap(
               snapshot.profile, snapshot.missingProfile, live, {
                 owner: user.firebaseId,
@@ -840,17 +849,19 @@ export class ClassificationPreviewService {
           eligible.length = 0;
         }
         if (eligible.length) {
+          const trace = classificationTelemetry();
           let activityMap: ActivityMap | undefined;
           let mapReady = false;
           try {
-            activityMap = await this.activityFor(
+            activityMap = await timed('activity_map.prepare', () => this.activityFor(
               user,
               snapshot,
               liveFor(eligible),
               automation,
-            );
+            ));
             mapReady = true;
           } catch (error) {
+            trace?.count('activity_map_errors');
             for (const e of eligible)
               results.push(this.failure(e.row.id, error, automation ? 'activity_map' : undefined));
           }
@@ -862,6 +873,7 @@ export class ClassificationPreviewService {
                 input: { ...input, ...(activityMap ? { activityMap } : {}) },
               })),
             );
+            const plannedAt = trace?.clock() ?? 0;
             await forEachConcurrent(
               groups,
               3,
@@ -884,10 +896,16 @@ export class ClassificationPreviewService {
                     actor: user.actorFirebaseId,
                     business: body.businessNumber,
                   };
-                  const decisions = admission.groundedResponse
-                    ? await this.model.decideMany(group, live, owner, { compact: 'grounded' })
-                    : await this.model.decideMany(group, live, owner);
-                  await live();
+                  const decide = async () => {
+                    const response = admission.groundedResponse
+                      ? await this.model.decideMany(group, live, owner, { compact: 'grounded' })
+                      : await this.model.decideMany(group, live, owner);
+                    await timed('model.fresh_after_response', live);
+                    return response;
+                  };
+                  const decisions = trace
+                    ? await trace.group(group.length, plannedAt, decide)
+                    : await decide();
                   if (
                     decisions.length !== group.length ||
                     new Set(decisions.map((d) => d.id)).size !== group.length
@@ -895,8 +913,10 @@ export class ClassificationPreviewService {
                     throw Error('BULK_ROW_SET_INVALID');
                   const outputs = group.map((e) => {
                     const item = decisions.find((d) => d.id === e.row.id);
-                    if (item?.error)
+                    if (item?.error) {
+                      trace?.count('model_row_errors');
                       return this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined);
+                    }
                     const decision = item?.decision;
                     if (!decision) throw Error('BULK_MISSING_RESULT');
                     return {

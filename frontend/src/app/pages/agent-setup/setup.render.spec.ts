@@ -213,10 +213,20 @@ describe("owner setup actual modal composition", () => {
     start.click();
     await Promise.resolve();
     expect(authorize).toHaveBeenCalled();
-    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'))
-      .flush({bankImportIncomplete:false});
+    const dispatch = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'));
+    const runId = dispatch.request.body.classificationRunId;
+    expect(runId).toMatch(/^[0-9a-f-]{36}$/);
+    dispatch.flush({bankImportIncomplete:false, classificationRunId:runId});
     await Promise.resolve();
     await Promise.resolve();
+    const expectTiming = (milestone: string) => {
+      const request = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/timing') &&
+        r.body.milestone === milestone);
+      expect(request.request.body.runId).toBe(runId);
+      expect(request.request.body.elapsedMs).toBeGreaterThanOrEqual(0);
+      request.flush({recorded:true});
+    };
+    expectTiming('clicked');
     http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
       .flush({pending:36,counts:[{state:'classified',count:1}],rows:[previousRow]});
     await fixture.whenStable();
@@ -225,6 +235,7 @@ describe("owner setup actual modal composition", () => {
     component.results.set({pending:35,counts:[{state:'classified',count:2}],rows:[previousRow]});
     fixture.detectChanges();
     expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
+    expectTiming('saved_counter_rendered');
     component.results.set({pending:36,counts:[{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]});
     fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const progress=modal.querySelector('.classification-progress') as HTMLElement;
@@ -233,6 +244,7 @@ describe("owner setup actual modal composition", () => {
     expect(milestones().map(event => event.milestone)).toEqual([
       'clicked','saved_counter_rendered','first_expense_row_rendered',
     ]);
+    expectTiming('first_expense_row_rendered');
     expect(new Set(milestones().map(event => event.runId)).size).toBe(1);
     expect(milestones().every(event => event.baselineKnown && event.elapsedMs >= 0)).toBeTrue();
     expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
@@ -248,6 +260,14 @@ describe("owner setup actual modal composition", () => {
     expect(finalProgress.left).toBeGreaterThanOrEqual(finalDialog.left-1);
     expect(finalProgress.right).toBeLessThanOrEqual(finalDialog.right+1);
     console.log('PROGRESSIVE_RENDER_VERIFIED',window.innerWidth,finalProgress.width,finalProgress.height);
+    const settled = component.readResults();
+    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
+      .flush({...component.results(),pending:0});
+    await settled;
+    fixture.detectChanges();
+    expectTiming('completed_rendered');
+    fixture.detectChanges();
+    http.expectNone(r => r.url.endsWith('/api/agent-automation/onboarding/timing'));
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
     expect(component.classificationActive()).toBeFalse();
     component.state.set(stateBeforeClassification);

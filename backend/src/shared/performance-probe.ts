@@ -9,7 +9,16 @@ const probes = new AsyncLocalStorage<(sample: PerformanceSample) => void>();
 export const withPerformanceProbe = <T>(
   sink: (sample: PerformanceSample) => void,
   work: () => Promise<T>,
-) => probes.run(sink, work);
+) => {
+  const outer = probes.getStore();
+  return probes.run(sample => {
+    try { sink(sample); } catch { /* best effort */ }
+    outer?.(sample);
+  }, work);
+};
+export function recordPerformance(phase: string, ms: number) {
+  try { probes.getStore()?.({ phase, ms }); } catch { /* best effort */ }
+}
 export async function timed<T>(
   phase: string,
   work: () => Promise<T>,
