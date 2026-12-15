@@ -485,6 +485,28 @@ suite('automatic classifier on disposable real MySQL', () => {
       new Set([...first.items, ...second.items].map((r) => r.id)).size,
     ).toBe(55);
   });
+  it('paginates only the notices included in the unread counter', async () => {
+    for (let i = 0; i < 55; i++) {
+      await db.query(
+        `INSERT INTO agent_auto_items
+         (id,owner_uid,external_id,business_number,state,display_json,updated_at,read_at)
+         VALUES (?,?,?,?,?,JSON_OBJECT(),'2026-11-19 12:00:00.000',?)`,
+        [
+          randomUUID(), owner, 'unread-' + i, business,
+          i < 54 ? 'waiting' : 'resolved',
+          i === 53 ? new Date() : null,
+        ],
+      );
+    }
+    const first = await service.inbox(autoIdentity(owner), undefined, true);
+    const next = await service.inbox(autoIdentity(owner), first.nextCursor, true);
+    const items = [...first.items, ...next.items];
+    expect(first.items).toHaveLength(50);
+    expect(next.hasMore).toBe(false);
+    expect(first.unread).toBe(53);
+    expect(new Set(items.map(item => item.id)).size).toBe(first.unread);
+    expect(items.every(item => !item.read_at && item.state === 'waiting')).toBe(true);
+  });
   it('closes a question after manual classification and removes its unread badge', async () => {
     const row = await transaction('resolved');
     model.decide.mockResolvedValue({

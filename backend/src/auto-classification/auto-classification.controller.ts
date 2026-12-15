@@ -71,8 +71,9 @@ export class AutoClassificationController {
   @Get('notifications') inbox(
     @Req() r: AuthenticatedRequest,
     @Query('before') before?: string,
+    @Query('unreadOnly') unreadOnly?: string,
   ) {
-    return this.service.inbox(identity(r), before);
+    return this.service.inbox(identity(r), before, unreadOnly === 'true');
   }
   @Get('notifications/:id') notice(
     @Req() r: AuthenticatedRequest,

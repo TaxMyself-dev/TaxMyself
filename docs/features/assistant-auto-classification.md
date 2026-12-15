@@ -91,7 +91,9 @@ explicit source type, then refreshes readiness after successful association.
 New settings rule tables show original creator and latest editor. Transaction
 tables show סווג על ידי; historical unknown sources remain unknown.
 
-The shared top navigation bell lists recent unread messages and links to
+The shared top navigation bell pages through the same unread notices counted
+by its badge. Scrolling near the end or choosing to load more fetches the next
+page. Each notice links to
 `/settings-new?section=agent&notice=<owned-id>`. A focused old notice is fetched
 with owner scope even when outside the first page. Read status and resolution
 are independent. Compound timestamp+ID cursors preserve equal-time notices.
