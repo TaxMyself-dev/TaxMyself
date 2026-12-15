@@ -158,11 +158,12 @@ export class SettingsFormBase implements OnInit {
   connectingShaamBusinessNumber = signal<string | null>(null);
 
   /** Flat IRowDataTable rows derived from accountSources for GenericTable. */
-  accountSourcesTableData = computed<IRowDataTable[]>(() =>
+  accountSourcesTableData = computed(() =>
     this.accountSources().map(s => ({
       id: s.sourceRecordId?.toString() ?? s.sourceName,
       sourceRecordId: s.sourceRecordId,
       sourceName: s.sourceName,
+      sourceType: s.sourceType,
       hasConsent: s.hasConsent,
       connectionRoleLabel: s.connectionRole === 'spouse' ? 'בן/בת הזוג' : 'ראשי',
       sourceTypeLabel: this.getSourceTypeLabel(s.sourceType, s.isDirect),
