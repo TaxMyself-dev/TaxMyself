@@ -881,6 +881,12 @@ describe('provider bulk preview', () => {
   it('bounds the internal window to 300 and preserves successful rolling groups after a provider failure', async () => {
     const f = setup(90),
       s = await f.service.readForAutomation(user, '999410012');
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.startsWith('SELECT m.map_json')) return [];
+      if (sql.startsWith('INSERT INTO agent_onboarding_activity_maps')) return { affectedRows: 1 };
+      return query(sql, args);
+    });
     const warn = jest.spyOn((f.service as any).logger, 'warn').mockImplementation(() => {});
     f.model.decideMany.mockRejectedValueOnce(Error('RAW_SECRET'));
     const result = await f.service.bulkForAutomation(user, body(s));
