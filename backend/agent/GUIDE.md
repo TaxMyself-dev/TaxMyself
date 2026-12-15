@@ -146,6 +146,10 @@ Who reaches what, and where it is enforced:
 | Revoked access: new requests are refused by the guard (403). An answer already running is checked again before every tool call and before each business of a multi-business query: its next read fails with `ACCESS_REVOKED`, a multi-business query returns nothing of what it read, and the next step tells the model to use nothing read earlier. Text the model already streamed before the revocation is not withdrawn | `AgentDomainService.assertAccessStillHolds` |
 | Legacy rows (no data owner) are kept, never matched, never reassigned | `resolveAgentUserId` reads `data_owner_firebase_id = ?` |
 
+## Spending and bookkeeping
+
+Interpret the conversation before choosing a read. Both queryTransactions and queryExpenses are available up front. Everyday spending uses outgoing bank/card transactions across all states. For a named merchant, use `searchIn: "merchant"`. For a purchase type, use `searchIn: "classification"` (category and sub-category) and inspect the separate `unclassifiedMerchants` groups (up to 40 by outgoing amount, scoped to the same business, account and period, with omissions reported). Default search covers both plus notes. A merchant can suggest a purchase without proving it. Report uncertain matches separately and avoid summing overlapping reads. Outflows are gross as recorded by the cash-flow source. They do not establish net consumption. Booked amounts, review status and tax recognition use the books. The model selects the measure and the service aggregates each read.
+
 ## queryExpenses
 
 Reads through `ExpensesService.getExpensesByUserID` as the data owner, for a range of expense dates (inclusive, at most 10 years), in:
@@ -178,7 +182,7 @@ Amounts are ₪ with VAT included, summed in agorot, so groups (the 40 largest, 
 | `listUpcomingReports` | Pure `TasksGeneratorService.expectedReportPeriods` plus stored workflows and submission marks. It inserts no tasks/workflows. Without `businessNumber` it lists every owned business; `activeBusiness` is the conversation's business (filled in by the agent), else the only one, else null; never the page header. Only `queryExpenses` adds money across businesses. Due dates follow the generator's existing rule. Overdue means not marked as reported in KeepInTax, not proof of non-filing with the authority. |
 | `getReportReadiness` | `ReportReviewService.getReportPreview(..., { readOnly: true })` and pending expenses. Inbox processing, pairing and matching are skipped. Foreign figures require recorded ILS conversion; otherwise the shekel amount is null and the original currency is retained. |
 
-The new tools load through the deferred `books` and `reports` namespaces; `queryExpenses` remains loaded as before. Returned row/group/catalog lists are bounded, with omission counts. Totals cover all matching rows, not just the displayed portion. Reports preserve the existing builders' tax and accounting calculations; Phase 3 adds no schema or migrations.
+The other reads load through the deferred `books` and `reports` namespaces. Returned row/group/catalog lists are bounded, with omission counts. Totals cover all matching rows, not just the displayed portion. Reports preserve the existing builders' tax and accounting calculations; Phase 3 adds no schema or migrations.
 
 Registry/context wiring is in `app-agent-tools.ts`, `agent-tool-search.ts`, `agent-tool-traits.ts`, `app-agent.ts` and the server domain/ports adapter.
 

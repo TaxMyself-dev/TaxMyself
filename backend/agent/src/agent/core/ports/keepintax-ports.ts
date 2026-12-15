@@ -196,6 +196,7 @@ export interface TransactionQuery {
   readonly businessNumber?: string;
   readonly direction?: (typeof transactionDirections)[number];
   readonly search?: string;
+  readonly searchIn?: "all" | "merchant" | "classification";
   readonly account?: string;
   readonly state?: (typeof transactionStates)[number];
   readonly groupBy?: (typeof transactionGroupings)[number];
@@ -235,6 +236,7 @@ export interface TransactionQueryResult {
   readonly filters: {
     readonly direction: string;
     readonly search: string | null;
+    readonly searchIn?: "all" | "merchant" | "classification";
     readonly account: string | null;
     readonly state: string;
   };
@@ -254,6 +256,12 @@ export interface TransactionQueryResult {
     readonly unclassified: number;
     readonly classified: number;
     readonly confirmed: number;
+  };
+  // Separate context for category searches, never included in the matched totals.
+  readonly unclassifiedMerchants?: {
+    readonly groups: readonly TransactionGroup[];
+    readonly groupsOmitted: TransactionQueryResult["groupsOmitted"];
+    readonly notConverted: number;
   };
   readonly groups: readonly TransactionGroup[];
   readonly groupsOmitted:

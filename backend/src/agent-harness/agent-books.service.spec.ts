@@ -425,6 +425,62 @@ describe('AgentBooksService.queryTransactions', () => {
     ]);
   });
 
+  it('separates classification from merchant evidence across all booking states', async () => {
+    const { service } = setup({
+      cache: {
+        expenses: [
+          cacheRow({ id: 1, sum: '-10' }),
+          cacheRow({ id: 2, sum: '-20', confirmed: true }),
+          cacheRow({
+            id: 3,
+            name: 'דלק',
+            category: null,
+            subCategory: null,
+            sum: '-40',
+          }),
+          cacheRow({
+            id: 4,
+            name: 'מכולת',
+            note2: 'דלק',
+            category: 'מזון',
+            subCategory: null,
+            sum: '-80',
+          }),
+        ],
+      },
+    });
+    const books = service.forUser(owner);
+    const query = { ...range, direction: 'out' as const, search: 'דלק' };
+    const fuel = await books.queryTransactions({
+      ...query,
+      searchIn: 'classification',
+    });
+    expect(fuel.moneyOut).toEqual({ count: 2, sum: 30 });
+    expect(fuel.filters.searchIn).toBe('classification');
+    expect(fuel.unclassifiedMerchants?.groups).toEqual([
+      { key: 'דלק', count: 1, moneyIn: 0, moneyOut: 40 },
+    ]);
+    const absent = await books.queryTransactions({
+      ...query, search: 'בנזין', searchIn: 'classification',
+    });
+    expect(absent.moneyOut.count).toBe(0);
+    expect(absent.unclassifiedMerchants).toEqual(fuel.unclassifiedMerchants);
+    const otherAccount = await books.queryTransactions({
+      ...query, account: 'other', searchIn: 'classification',
+    });
+    expect(otherAccount.unclassifiedMerchants?.groups).toEqual([]);
+    const merchant = await books.queryTransactions({
+      ...query,
+      searchIn: 'merchant',
+      state: 'unclassified',
+    });
+    expect(merchant.moneyOut).toEqual({ count: 1, sum: 40 });
+    expect((await books.queryTransactions(query)).moneyOut).toEqual({
+      count: 4,
+      sum: 150,
+    });
+  });
+
   it('filters by direction, every search word, account and state', async () => {
     const { service, transactionProcessing } = setup({
       cache: {

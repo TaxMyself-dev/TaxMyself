@@ -264,6 +264,7 @@ export class AgentBooksService {
     const filters = {
       direction,
       search: query.search ?? null,
+      searchIn: query.searchIn ?? 'all',
       account: query.account ?? null,
       state,
     };
@@ -318,6 +319,11 @@ export class AgentBooksService {
 
     let notLinked = 0;
     let notConverted = 0;
+    const includeMerchants =
+      query.searchIn === 'classification' && !!query.search &&
+      direction !== 'in' && state === 'all';
+    const unclassified: TransactionRow[] = [];
+    let unclassifiedNotConverted = 0;
     const matched: TransactionRow[] = [];
     const amounts = new Map<TransactionRow, number>();
 
@@ -342,10 +348,15 @@ export class AgentBooksService {
         : 'unclassified';
       if (state !== 'all' && rowState !== state) continue;
 
-      const haystack = [raw.name, raw.note2, raw.category, raw.subCategory]
-        .map(normalized)
-        .join(' ');
-      if (!everyWord(haystack, query.search)) continue;
+      const fields =
+        query.searchIn === 'merchant'
+          ? [raw.name]
+          : query.searchIn === 'classification'
+          ? [raw.category, raw.subCategory]
+          : [raw.name, raw.note2, raw.category, raw.subCategory];
+      const haystack = fields.map(normalized).join(' ');
+      const contextOnly = includeMerchants && rowState === 'unclassified' && Number(raw.sum) < 0;
+      if (!contextOnly && !everyWord(haystack, query.search)) continue;
       if (
         query.account &&
         !normalized(raw.billName).includes(normalized(query.account)) &&
@@ -363,7 +374,8 @@ export class AgentBooksService {
           ? null
           : Math.abs(agorot(raw.ilsAmount));
       if (ils === null) {
-        notConverted += 1;
+        if (contextOnly) unclassifiedNotConverted += 1;
+        else notConverted += 1;
         continue;
       }
 
@@ -381,7 +393,8 @@ export class AgentBooksService {
         subCategory: raw.subCategory ?? null,
         state: rowState,
       };
-      matched.push(row);
+      if (contextOnly) unclassified.push(row);
+      else matched.push(row);
       amounts.set(row, signed * ils);
     }
 
@@ -409,6 +422,12 @@ export class AgentBooksService {
       moneyIn,
       moneyOut,
       byState,
+      ...(includeMerchants && {
+        unclassifiedMerchants: {
+          ...this.transactionGroups(unclassified, amounts, 'merchant'),
+          notConverted: unclassifiedNotConverted,
+        },
+      }),
       groups,
       groupsOmitted,
       rows: listed,

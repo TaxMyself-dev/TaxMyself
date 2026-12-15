@@ -1236,7 +1236,7 @@
   },
   {
     "name": "queryExpenses",
-    "description": "Read the user's expenses in KeepInTax for a date range (by the expense's date), in one of their businesses (the one named, else the conversation's) or, with businessNumbers or allBusinesses, in several, each with its subtotal and a combined total computed for you: the totals the reports count (approved and booked; paid, VAT recognized, recognized for income tax), optionally grouped, the expenses themselves, and apart what is not counted (waiting for review, private, rejected). Use it for any question about what they spent, on what or with whom. Words the user uses for a kind of expense (fuel, phone) go in search, which matches the category, sub-category, supplier and note; when nothing matches, the result lists the categories the range has, to search again with one of them.",
+    "description": "Read the user's expenses in KeepInTax for a date range (by the expense's date), in one of their businesses (the one named, else the conversation's) or, with businessNumbers or allBusinesses, in several, each with its subtotal and a combined total computed for you: the totals the reports count (approved and booked; paid, VAT recognized, recognized for income tax), optionally grouped, the expenses themselves, and apart what is not counted (waiting for review, private, rejected). Use for recorded expenses, review status and accounting amounts. For everyday spending, use queryTransactions. Words the user uses for a kind of expense (fuel, phone) go in search, which matches the category, sub-category, supplier and note; when nothing matches, the result lists the categories the range has, to search again with one of them.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1317,14 +1317,7 @@
   },
   {
     "name": "queryTransactions",
-    "description": "Read the user's bank and card transactions in KeepInTax for a date range, in one business (the one named, else the conversation's), as the transactions page shows them: money in and money out (₪, absolute amounts), how many are unclassified, classified or confirmed as expenses, optionally grouped, and the transactions themselves. bankData says what the last bank sync recorded; complete is false when the totals may leave something out (notConverted transactions are not in them). When an account filter matches nothing, accountsInRange lists the account names to read again with. Use it for questions about what came in or went out of the account, payments to a merchant, or transactions still to classify; for expenses as booked, use queryExpenses.",
-    "openai": {
-      "namespace": {
-        "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
-      },
-      "deferLoading": true
-    },
+    "description": "Read the user's bank and card transactions in KeepInTax for a date range, in one business (the one named, else the conversation's), as the transactions page shows them: money in and money out (₪, absolute amounts), how many are unclassified, classified or confirmed as expenses, optionally grouped, and the transactions themselves. bankData says what the last bank sync recorded; complete is false when the totals may leave something out (notConverted transactions are not in them). When an account filter matches nothing, accountsInRange lists the account names to read again with. Use for everyday spending, category and merchant payments across all states, including unclassified transactions, or money in and out; for expenses as booked, use queryExpenses. For overall spending use direction out without a state filter. Describe gross recorded outflows, not net purchases if transfers, card settlements or refunds may affect them. For a named merchant use searchIn merchant. For a purchase type use searchIn classification across all states. Inspect unclassifiedMerchants: these are separate outgoing payments outside the total. Report plausible matches by name and amount as uncertain even when the category has matches (a gas station can sell groceries). Ignore unrelated merchants. Mention omitted groups or conversions if relevant. Never add overlapping results, treat a text match alone as proof of category, or infer zero spending from missing classifications or incomplete data.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1356,7 +1349,16 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
-          "description": "Words to find in the merchant, the note, the category or the sub-category; every word must match"
+          "description": "Every word must match within the selected search fields"
+        },
+        "searchIn": {
+          "type": "string",
+          "enum": [
+            "all",
+            "merchant",
+            "classification"
+          ],
+          "description": "Limit search to the merchant name (even without classification), or classification (category and sub-category across states). Default all also searches notes and can mix evidence."
         },
         "account": {
           "type": "string",
@@ -1402,7 +1404,7 @@
     "openai": {
       "namespace": {
         "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
+        "description": "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers."
       },
       "deferLoading": true
     },
@@ -1464,7 +1466,7 @@
     "openai": {
       "namespace": {
         "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
+        "description": "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers."
       },
       "deferLoading": true
     },
@@ -1490,7 +1492,7 @@
     "openai": {
       "namespace": {
         "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
+        "description": "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers."
       },
       "deferLoading": true
     },
@@ -1559,7 +1561,7 @@
     "openai": {
       "namespace": {
         "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
+        "description": "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers."
       },
       "deferLoading": true
     },
@@ -1587,7 +1589,7 @@
     "openai": {
       "namespace": {
         "name": "books",
-        "description": "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers."
+        "description": "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers."
       },
       "deferLoading": true
     },
