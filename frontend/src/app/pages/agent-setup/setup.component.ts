@@ -11,6 +11,7 @@ import {
 import {
   afterRender,
   Component,
+  computed,
   ElementRef,
   effect,
   inject,
@@ -76,6 +77,19 @@ interface Answers {
   materials: string;
   materialDetails: string;
   employees: string;
+}
+interface SetupClassificationResult {
+  id?: number;
+  label: 'business' | 'private' | 'clarification';
+  merchantName: string;
+  amount: number;
+  currency: string | null;
+  saving: boolean;
+  itemId?: string;
+  category?: string;
+  subCategory?: string;
+  question?: string;
+  recognized?: boolean;
 }
 interface SetupState {
   businessUnderstood?: boolean;
@@ -318,6 +332,44 @@ export class SetupComponent implements OnDestroy {
   readonly resetConfirm = signal(false);
   classificationActive() { if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing(); return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
   readonly results = signal<any>(null);
+  readonly classificationRows = computed<SetupClassificationResult[]>(() => this.results()?.decisions ?? []);
+  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
+  readonly resultActionId = signal<number | null>(null);
+  readonly resultActionRow = computed(() =>
+    this.classificationRows().find(row => row.id === this.resultActionId() && !row.saving && row.itemId));
+  readonly clarificationAnswer = new FormControl('', { nonNullable: true, validators: Validators.maxLength(1500) });
+  readonly clarificationBusy = signal(false);
+  readonly clarificationError = signal('');
+
+  openResultActions(row: SetupClassificationResult) {
+    if (row.saving || !row.id || !row.itemId) return;
+    this.clarificationAnswer.reset();
+    this.clarificationError.set('');
+    this.resultActionId.set(row.id);
+  }
+
+  async replyToClassification() {
+    const row = this.resultActionRow(), owner = this.owner, generation = this.generation;
+    const business = this.state()?.businessNumber;
+    const answer = this.clarificationAnswer.value.trim();
+    if (!row?.itemId || row.label !== 'clarification' || !owner || !answer ||
+        this.clarificationAnswer.invalid || this.clarificationBusy()) return;
+    const current = () => this.valid(owner, generation) && this.state()?.businessNumber === business;
+    this.clarificationBusy.set(true);
+    this.clarificationError.set('');
+    try {
+      await this.agent.reply(row.itemId, answer);
+      if (current() && this.resultActionId() === row.id) {
+        this.resultActionId.set(null);
+        await this.readResults();
+      }
+    } catch {
+      if (current() && this.resultActionId() === row.id)
+        this.clarificationError.set('לא הצלחנו לשמור את התשובה. אפשר לנסות שוב.');
+    } finally {
+      this.clarificationBusy.set(false);
+    }
+  }
   duration(ms: number | null | undefined) { return ms == null ? 'טרם הסתיים' : (ms/1000).toFixed(1)+' שניות'; }
   readonly classificationRequested = signal(false);
   private readonly setupHost = inject(ElementRef<HTMLElement>);
@@ -678,15 +730,17 @@ export class SetupComponent implements OnDestroy {
     }
     if (!timing.rowLogged && this.step() === 3) {
       const remaining = new Map(timing.rowsBefore);
-      const renderedRows = this.setupHost.nativeElement.querySelectorAll('.source-row');
-      const hasNewRenderedRow = this.results().rows.some((row: unknown, index: number) => {
+      const renderedRows = this.setupHost.nativeElement.querySelectorAll('[data-saved-expense]');
+      const hasNewRenderedRow = this.results().rows.some((row: { id?: number }, index: number) => {
         const key = JSON.stringify(row);
         const previous = remaining.get(key) ?? 0;
         if (previous > 0) {
           remaining.set(key, previous - 1);
           return false;
         }
-        return !!renderedRows[index]?.getClientRects().length;
+        const element = row.id == null ? renderedRows[index] :
+          this.setupHost.nativeElement.querySelector('[data-saved-expense="' + Number(row.id) + '"]');
+        return !!element?.getClientRects().length;
       });
       if (hasNewRenderedRow) {
         timing.rowLogged = true;
@@ -752,7 +806,7 @@ export class SetupComponent implements OnDestroy {
     "העסק שלך",
     "בנקאות פתוחה וחשבונות",
     "חיבור מיילים",
-    "הוצאות שמצאנו",
+    "תוצאות הסיווג",
   ];
   readonly additionalQuestions = additionalQuestions;
   readonly yesNo = [
@@ -895,6 +949,7 @@ export class SetupComponent implements OnDestroy {
     this.bankReturn.set(null); this.bankServerReady = false; this.checkingBank.set(false);
     this.owner = owner;
     this.results.set(null);
+    this.resultActionId.set(null);
     this.resultSignature = null;
     this.resetConfirm.set(false);
     this.classificationRequested.set(false);
@@ -1143,7 +1198,12 @@ export class SetupComponent implements OnDestroy {
       JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
     )
       this.clearUnderstanding();
-    if (this.state()?.businessNumber !== state.businessNumber) { this.results.set(null); this.resultSignature=null; this.resetConfirm.set(false); }
+    if (this.state()?.businessNumber !== state.businessNumber) {
+      this.results.set(null);
+      this.resultActionId.set(null);
+      this.resultSignature = null;
+      this.resetConfirm.set(false);
+    }
     this.state.set(state);
     const period =
       state.businesses.find((b) => b.number === state.businessNumber)

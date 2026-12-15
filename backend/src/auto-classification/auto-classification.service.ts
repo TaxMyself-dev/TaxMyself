@@ -79,10 +79,27 @@ export const autoIdentity = (owner: string): AgentHarnessUser => ({
 });
 const lockName = 'keepintax:auto-classification:v1';
 
+type OnboardingModelLabel = 'business' | 'private' | 'clarification';
+interface OnboardingResultRow {
+  id: number;
+  label: OnboardingModelLabel;
+  merchantName: string;
+  amount: number;
+  currency: string | null;
+  transactionDate: Date;
+  saving: boolean;
+  itemId?: string;
+  category?: string;
+  subCategory?: string;
+  question?: string;
+  recognized?: boolean;
+}
+
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
   private readonly initialOnboardingDispatches = new Map<string, { business: string; telemetry: ClassificationTelemetry }>();
+  private readonly pendingOnboardingResults = new Map<string, Map<number, OnboardingResultRow>>();
   private readonly logger = new Logger(AutoClassificationService.name);
   constructor(
     private readonly db: DataSource,
@@ -922,6 +939,7 @@ export class AutoClassificationService {
     )
       throw new BadRequestException('נדרש עסק');
     await this.domain.resolveBusiness(user, business);
+    const pendingResults = Array.from(this.pendingOnboardingResults.get(JSON.stringify([user.firebaseId, business]))?.values() ?? []);
     const catalog = await this.catalogFor(user.firebaseId, business);
     const allowed = new Set(
       catalog
@@ -938,7 +956,7 @@ export class AutoClassificationService {
         .map((s) => s.id),
     );
     const rows = await this.db.query(
-      "SELECT s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id JOIN full_transactions_cache c ON c.userId=s.userId AND c.externalTransactionId=s.externalTransactionId WHERE i.owner_uid=? AND i.business_number=? AND i.state='classified' AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM' " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.transactionDate DESC LIMIT 300',
       [user.firebaseId, business],
@@ -955,8 +973,23 @@ export class AutoClassificationService {
       [user.firebaseId, business],
     );
     await this.check(user);
+    const recognized = rows.filter((row) => row.state === 'classified' && allowed.has(Number(row.subCategoryId)));
+    const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
+    const results = new Map(pendingResults.map((row) => [row.id, row]));
+    for (const row of rows) {
+      const id = Number(row.id), label = row.modelLabel;
+      if (label !== 'business' && label !== 'private' && label !== 'clarification') continue;
+      if ((label === 'clarification') !== (row.state === 'waiting')) continue;
+      results.set(id, {
+        id, label, merchantName: row.merchantName, amount: row.amount, currency: row.currency,
+        transactionDate: row.transactionDate, saving: false, itemId: row.itemId,
+        category: row.category, subCategory: row.subCategory, question: row.question,
+        recognized: recognizedIds.has(id),
+      });
+    }
     return {
-      rows: rows.filter((r) => allowed.has(Number(r.subCategoryId))),
+      rows: recognized,
+      decisions: Array.from(results.values()).sort((a, b) => b.id - a.id),
       counts,
       pending: Number(pending.count),
       canReset: !!demoResetIdentity(user.firebaseId, business),
@@ -1099,6 +1132,21 @@ export class AutoClassificationService {
         decision.purpose !== 'mixed'
       );
     };
+    const resultScope = JSON.stringify([owner, business]);
+    const pendingResults = new Map<number, OnboardingResultRow>();
+    const clearPending = (id: number) => {
+      pendingResults.delete(id);
+      if (!pendingResults.size && this.pendingOnboardingResults.get(resultScope) === pendingResults)
+        this.pendingOnboardingResults.delete(resultScope);
+    };
+    const labelFor = (entry: any): OnboardingModelLabel | null => {
+      const decision = entry.result?.decision;
+      if (entry.status !== 200 || entry.result?.modelCalled !== true || !decision ||
+          decision.classification?.status === 'unavailable')
+        return null;
+      if (!isClassification(entry)) return 'clarification';
+      return decision.purpose === 'private' ? 'private' : 'business';
+    };
     const persistEntry = async (entry: any) => {
         if (entry.deferred) return;
         const row = snapshot.rows.find((r) => r.id === entry.transactionId),
@@ -1184,8 +1232,8 @@ export class AutoClassificationService {
             async (current, slim, manager, lockedOwner) => {
               await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
               await timed('write.update_status', () => manager.query(
-                "UPDATE agent_auto_items SET state=?,reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-                [state, reason, question, owner, row.externalId],
+                "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                [state, reason, question, state === 'waiting' ? labelFor(entry) : null, owner, row.externalId],
               ));
               return { result: { state } };
             },
@@ -1248,11 +1296,12 @@ export class AutoClassificationService {
                   throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
                 await timed('write.update_status', () => manager.query(
-                  "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                  "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [
                     proposal.reason,
                     dto.category,
                     dto.subCategory,
+                    labelFor(entry),
                     owner,
                     row.externalId,
                   ],
@@ -1300,6 +1349,16 @@ export class AutoClassificationService {
     ) => {
       const ready = entries.filter((entry) => !entry.deferred);
       if (!ready.length) return;
+      for (const entry of ready) {
+        const label = labelFor(entry), row = caches.get(entry.transactionId);
+        if (!label || !row) continue;
+        pendingResults.set(entry.transactionId, {
+          id: entry.transactionId, label, merchantName: row.merchantName,
+          amount: row.amount, currency: row.currency, transactionDate: row.transactionDate,
+          saving: true,
+        });
+        this.pendingOnboardingResults.set(resultScope, pendingResults);
+      }
       const enqueuedAt = trace?.clock() ?? 0;
       let validation: Promise<void> | undefined;
       const enqueue = (
@@ -1313,17 +1372,22 @@ export class AutoClassificationService {
               // Each later write still runs its own checks inside the DB transaction.
               if (validate) await (validation ??= timed('write.group_freshness', validate));
               for (const row of rows) {
-                if (!trace) {
-                  await persistEntry(row);
-                  continue;
+                try {
+                  if (!trace) {
+                    await persistEntry(row);
+                    continue;
+                  }
+                  const kind = isClassification(row) ? 'classified'
+                    : row.status !== 200 || !row.result?.decision ? 'failed'
+                    : row.result.decision.classification?.status === 'unavailable' ? 'blocked' : 'waiting';
+                  await trace.write(kind, enqueuedAt, () => persistEntry(row));
+                } finally {
+                  clearPending(row.transactionId);
                 }
-                const kind = isClassification(row) ? 'classified'
-                  : row.status !== 200 || !row.result?.decision ? 'failed'
-                  : row.result.decision.classification?.status === 'unavailable' ? 'blocked' : 'waiting';
-                await trace.write(kind, enqueuedAt, () => persistEntry(row));
               }
               resolve();
             } catch (error) {
+              for (const row of rows) clearPending(row.transactionId);
               reject(error);
             }
           });

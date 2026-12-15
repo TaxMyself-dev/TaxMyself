@@ -302,14 +302,23 @@ or18/54/all throughput claim is made by this acceptance runner.
 
 ## Active classification result polling — 2026-12-13
 
-While classification/collection is active, saved classification results are read
-every second. Scheduled full setup/profile reconciliation is paused. Both fast
+While classification/collection is active, the existing one-second poll reads saved results
+along with the model labels that passed validation and are awaiting persistence.
+The result list shows business, private, and clarification labels as responses
+arrive. Each row opens its actions after its own commit. A saved clarification
+uses the existing owner-scoped reply endpoint. Rejected writes clear the
+temporary label and keep the existing failure counts. Model provenance is
+recorded in the existing item metadata by the same guarded status update.
+Older rows without that marker stay available in their existing views.
+Pending labels are process-local; a poll served by a different instance can
+show an item after its commit. No additional model calls or writes are issued.
+Scheduled full setup/profile reconciliation is paused. Both fast
 results and ordinary four-second idle reconciliation share an in-flight gate;
 slow reads skip ticks rather than creating a backlog. After completion the
 ordinary cadence resumes, respecting unsaved edits/visibility. Owner/business
 result isolation, independent verified connection notifications and saved-only
 cache/table updates remain unchanged. Stops/restarts invalidate old timer work
-and clear both timers. No SSE/provider streaming or new API/server change.
+and clear both timers.
 
 ## Onboarding missing proposal diagnostics
 

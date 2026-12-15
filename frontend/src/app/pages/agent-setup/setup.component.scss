@@ -217,6 +217,28 @@ p {
 .source-row.unassigned {
   background: #fffaf3;
 }
+.classification-label {
+  margin: 4px 0 0;
+}
+.classification-row-controls,
+.classification-saving {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.classification-row-controls {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.classification-saving {
+  color: #516761;
+  font-size: 13px;
+}
+#setup-classification-answer {
+  display: block;
+  width: 100%;
+  margin: 8px 0;
+}
 .notice {
   font-size: 13px;
   line-height: 1.8;

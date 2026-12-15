@@ -709,6 +709,19 @@ describe('standing-consent classifier', () => {
         : baseRepo(entity),
     );
     f.db.query.mockImplementation(async (sql: string, args: any[]) => {
+      if (sql.startsWith('SELECT c.id,i.id AS itemId')) {
+        return args[0] === 'owner' && args[1] === 'biz'
+          ? rows.flatMap((row) => {
+              const state = states.get(row.externalId);
+              return state === 'classified' ? [{
+                id: row.id, itemId: 'item-' + row.id, state, merchantName: row.merchant,
+                modelLabel: 'business', amount: row.amount,
+              }] : [];
+            })
+          : [];
+      }
+      if (sql.startsWith('SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN'))
+        return [{ count: 3 }];
       if (
         sql.startsWith('SELECT pref.enabled') ||
         sql.startsWith('SELECT enabled,version') ||
@@ -784,6 +797,7 @@ describe('standing-consent classifier', () => {
       transactionId: id,
       status: 200,
       result: {
+        modelCalled: true,
         decision: {
           purpose: 'business',
           reason: 'software',
@@ -919,6 +933,12 @@ describe('standing-consent classifier', () => {
             [failed(4), f.entry(3)],
             validateSelected,
           );
+          const read = (owner: string, business: string) => f.service.onboardingResult(autoIdentity(owner), business);
+          expect((await read('owner', 'biz')).decisions).toEqual([
+            expect.objectContaining({ id: 3, label: 'business', saving: true }),
+          ]);
+          expect((await read('owner', 'other-business')).decisions).toEqual([]);
+          expect((await read('other-owner', 'biz')).decisions).toEqual([]);
           releaseFirst();
           await new Promise(setImmediate);
           // tx-2 is still blocked and bulkForAutomation has not returned.
@@ -926,6 +946,9 @@ describe('standing-consent classifier', () => {
           expect(f.committed).toEqual(['tx-3']);
           expect(f.states.get('tx-2')).toBe('pending');
           expect(f.states.get('tx-4')).toBe('pending');
+          expect((await read('owner', 'biz')).decisions).toEqual([
+            expect.objectContaining({ id: 3, label: 'business', saving: false, itemId: 'item-3' }),
+          ]);
           releaseSecond();
           await Promise.all([failures, ready]);
           return { results: [failed(1), failed(2), f.entry(3), failed(4)] };

@@ -100,7 +100,7 @@
             } @else {
               <p>בדיקת התנועות הסתיימה. נמצאו {{results().rows.length}} הוצאות עסקיות להצגה. שאלות או תקלות שנותרו מופיעות באזור הסוכן בהגדרות.</p>
             }
-            <app-p-button buttonText="הצגת ההוצאות שנמצאו" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="move(3)"/>
+            <app-p-button buttonText="הצגת תוצאות הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="move(3)"/>
           </div>
         }
         <p class="muted">לאחר חיבור מאומת, היכרות מאושרת ושיוך האמצעים, נאסוף ונסווג את התנועות. מקרים לא ברורים יופיעו באזור הסוכן בהגדרות.</p>
@@ -111,13 +111,28 @@
         <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
       }
       @case (3) {
-        <h1>הנה ההוצאות שהמערכת מצאה לעסק שלך</h1>
+        <h1>תוצאות סיווג התנועות</h1>
         @if(classificationActive()) {<p-progressSpinner ariaLabel="איסוף וסיווג בתהליך" [style]="{width:'36px',height:'36px'}"/><p role="status">אוספים תנועות ומסווגים לפי הפרופיל שלך. התוצאות מתעדכנות כאן תוך כדי התהליך.</p>}
-        @if(results() && !classificationActive()) {<p role="status">העיבוד הסתיים. נמצאו {{results().rows.length}} הוצאות עסקיות להצגה. שאלות או תקלות שנותרו מופיעות באזור הסוכן בהגדרות.</p>}
-        <p class="muted">מוצגות רק תנועות שסווגו ונמצאה להן הגדרת הכרה עסקית. שאלות להשלמה ממתינות באזור הסוכן בהגדרות.</p>
-        @for(row of results()?.rows || []; track $index){<article class="source-row"><div><strong>{{row.merchantName}}</strong><p>{{row.category}} / {{row.subCategory}}</p><small>מוכרת לפי הגדרות הסיווג; כפוף למסמך ולבדיקה הנדרשת</small></div><strong>{{row.amount}} {{row.currency}}</strong></article>}
-        @if(results() && !results().rows.length){<p class="notice">עדיין אין הוצאות עסקיות להצגה. אם האיסוף או הסיווג מתבצעים, הרשימה תתעדכן בהמשך.</p>}
-        <p class="muted">{{results()?.notice}}</p>
+        @if(results() && !classificationActive()) {<p role="status">העיבוד הסתיים.</p>}
+        @for(row of classificationRows(); track row.id ?? $index) {
+          <article class="source-row classification-row" [attr.data-saved-expense]="row.recognized && !row.saving ? row.id ?? '' : null">
+            <div>
+              <strong>{{row.merchantName}}</strong>
+              <p class="classification-label">{{classificationLabels[row.label]}}</p>
+              @if (row.category && row.subCategory) {<small>{{row.category}} / {{row.subCategory}}</small>}
+            </div>
+            <div class="classification-row-controls">
+              <strong>{{row.amount}} {{row.currency}}</strong>
+              @if (row.saving) {
+                <span class="classification-saving"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i>ממתין לשמירה</span>
+              } @else if (row.itemId) {
+                <app-p-button class="classification-row-actions" [buttonText]="'פעולות לתנועה — ' + row.merchantName" icon="pi pi-ellipsis-v" [iconOnly]="true" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="openResultActions(row)" />
+              }
+            </div>
+          </article>
+        } @empty {
+          @if(results()) {<p class="notice">עדיין אין תוצאות סיווג להצגה.</p>}
+        }
         @if(results()?.canReset) {
           @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetConfirm.set(true)"/>}
           @else {<div class="notice"><p>לאפס את סיווגי הדמו ואת שאלות הסוכן? ההיכרות, החיבורים והשיוכים יישמרו. הסיווג יתחיל מחדש רק לאחר שתפעיל אותו.</p><app-p-button buttonText="אישור איפוס הדמו" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetDemoClassification()"/><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="resetConfirm.set(false)"/></div>}
@@ -141,4 +156,18 @@
 
 <p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
 <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
+</p-dialog>
+
+<p-dialog header="פרטי התנועה" [visible]="visible() && !!resultActionRow()" (visibleChange)="!$event && resultActionId.set(null)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}">
+  @if (resultActionRow(); as row) {
+    <p><strong>{{row.merchantName}}</strong> · {{row.amount}} {{row.currency}}</p>
+    <p>{{classificationLabels[row.label]}}</p>
+    @if (row.category && row.subCategory) {<p>{{row.category}} / {{row.subCategory}}</p>}
+    @if (row.label === 'clarification' && row.question) {
+      <label for="setup-classification-answer">{{row.question}}</label>
+      <textarea pTextarea id="setup-classification-answer" [formControl]="clarificationAnswer" maxlength="1500" rows="3"></textarea>
+      <app-p-button buttonText="שליחת תשובה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="clarificationBusy()" [disabled]="clarificationBusy() || !clarificationAnswer.value.trim() || clarificationAnswer.invalid" (onButtonClicked)="replyToClassification()"/>
+    }
+    @if (clarificationError()) {<p class="error" role="alert">{{clarificationError()}}</p>}
+  }
 </p-dialog>

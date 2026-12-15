@@ -58,6 +58,7 @@ describe("owner setup actual modal composition", () => {
           provide: MyAgentService,
           useValue: {
             context: () => "owner",
+            reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
               connected: true,
               enabled: false,
@@ -184,7 +185,7 @@ describe("owner setup actual modal composition", () => {
     expect(fixture.nativeElement.querySelector('.collection-progress')).toBeNull();
     component.results.set({pending:0,rows:[{merchantName:'ספק'}]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('נמצאו 1 הוצאות עסקיות');
-    expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת ההוצאות שנמצאו');
+    expect(modal.querySelector('.classification-status')?.textContent).toContain('הצגת תוצאות הסיווג');
     component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
     component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
     fixture.detectChanges();
@@ -236,15 +237,48 @@ describe("owner setup actual modal composition", () => {
     fixture.detectChanges();
     expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
     expectTiming('saved_counter_rendered');
-    component.results.set({pending:36,counts:[{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]});
+    const expense = {id:43,merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'};
+    const preview = {...expense,label:'business',saving:true};
+    const question = {id:41,merchantName:'תנועה להבהרה',label:'clarification',amount:-18,currency:'ILS',saving:true};
+    component.results.set({...component.results(),decisions:[preview,question]});
+    fixture.detectChanges();
+    expect(modal.querySelectorAll('.classification-saving').length).toBe(2);
+    expect(modal.querySelector('.classification-row')?.textContent).toContain('עסקית');
+    expect(modal.querySelector('.classification-row-actions')).toBeNull();
+    expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
+
+    const counts = [{state:'classified',count:18},{state:'waiting',count:2},{state:'failed',count:1}];
+    const saved = {...preview,saving:false,itemId:'item-43',recognized:true};
+    component.results.set({pending:36,counts,rows:[expense],decisions:[saved,question]});
     fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const progress=modal.querySelector('.classification-progress') as HTMLElement;
     expect(progress.textContent).toContain('נשמרו 18 סיווגים');
     expect(modal.textContent).toContain('ספק מהבקשה המהירה');
+    expect(modal.querySelectorAll('.classification-row-actions button').length).toBe(1);
+    expect(modal.querySelector<HTMLButtonElement>('.classification-row-actions button')?.disabled).toBeFalse();
+    expect(modal.querySelectorAll('.classification-saving').length).toBe(1);
+    expect(modal.querySelector('.classification-saving')?.textContent).toContain('ממתין לשמירה');
+    expect(modal.textContent).toContain('נדרשת הבהרה');
     expect(milestones().map(event => event.milestone)).toEqual([
       'clicked','saved_counter_rendered','first_expense_row_rendered',
     ]);
     expectTiming('first_expense_row_rendered');
+    const savedQuestion = {...question,saving:false,itemId:'item-41',question:'למה שימשה התנועה?'};
+    component.results.set({...component.results(),decisions:[saved,savedQuestion]});
+    fixture.detectChanges();
+    expect(modal.querySelector('.classification-saving')).toBeNull();
+    modal.querySelectorAll<HTMLButtonElement>('.classification-row-actions button')[1].click();
+    fixture.detectChanges();
+    expect(document.querySelector('label[for="setup-classification-answer"]')?.textContent)
+      .toContain('למה שימשה התנועה?');
+    component.clarificationAnswer.setValue('נרכשה תוכנה לעסק');
+    const submitting = component.replyToClassification();
+    expect(TestBed.inject(MyAgentService).reply).toHaveBeenCalledWith('item-41', 'נרכשה תוכנה לעסק');
+    await Promise.resolve();
+    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
+      .flush({...component.results(),decisions:[saved]});
+    await submitting;
+    fixture.detectChanges();
     expect(new Set(milestones().map(event => event.runId)).size).toBe(1);
     expect(milestones().every(event => event.baselineKnown && event.elapsedMs >= 0)).toBeTrue();
     expect(modal.querySelector('p-progressSpinner')).not.toBeNull();
