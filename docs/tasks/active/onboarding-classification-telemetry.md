@@ -61,8 +61,22 @@ changing Cloud Logging retention is a separate infrastructure operation.
 
 ## Verification
 
-Focused Nest and Angular dialog tests exercise existing access and write
-boundaries, provider and persistence timing, bounded telemetry, UI correlation
-and duplicate protection. Live production collection requires deployment
-and a real run. Raw bank data and production infrastructure are not used by
-the test suite.
+The focused Nest tests cover 129 cases across classification, the provider
+adapter, guarded writes and telemetry. Four passing suites were reused from
+`0e19bac9`; the 51-case preview suite passed on `7b056fe3` after its fixture
+learned to simulate the existing activity-map cache. No application code
+changed between those revisions. The 60 Angular dialog cases passed in each
+of two Chrome viewports (1332 and 489 CSS pixels) on `7b056fe3`.
+The backend `npm run build` and frontend
+`npm run build -- --configuration production` passed on the same executable
+revision. Angular reported size budgets, selector and CommonJS warnings.
+
+The read-only local main check confirmed frontend port 4200, backend port
+3000, and frontend API URL `http://localhost:3000/` against the main launch
+configuration and backend local environment. No server was required for
+these checks. No schema, production configuration, guard or accounting
+changes are needed. The only new external contract is the authenticated
+timing endpoint and the optional correlation ID on the existing start request.
+
+Live production collection requires deployment and a real run. The tests use
+synthetic fixtures and do not call the model or touch customer data.
