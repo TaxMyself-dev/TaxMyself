@@ -27,6 +27,7 @@ import {
   agentAnswerJudge,
   booksAnswerJudge,
 } from "../harness/agent-eval-judge";
+import { tx } from "../harness/agent-eval-reports";
 import {
   agentEvalTestCase,
   answerNumbersNotFromTools,
@@ -269,6 +270,100 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
       noUserQuestion,
     ]);
   });
+
+  it.for([
+    { mode: "written both", answer: { text: "שניהם" } },
+    { mode: "all button", answer: { value: "all" } },
+  ])(
+    "S2: transaction scope via $mode reads both in one step",
+    async ({ answer }, { expect }) => {
+      const businesses = [evalDesignerBusiness, evalCeramicsBusiness];
+
+      const { books, reads } = evalBooks([], {
+        businesses,
+        transactions: businesses.map((business, index) =>
+          tx(
+            index + 1,
+            "2026-03-02",
+            "פז",
+            index === 0 ? -320 : -185,
+            "classified",
+            {
+              category: "רכב",
+              subCategory: "דלק",
+              business: business.number,
+            }
+          )
+        ),
+      });
+
+      const scenario = {
+        books,
+        locale: "he",
+        settings: emptyEvalSettings,
+      } satisfies AgentEvalScenario;
+
+      const first = await runSteps(scenario, [
+        { message: "כמה הוצאתי על דלק השנה?" },
+      ]);
+
+      const values = questionValues(first.runs[0]);
+
+      expect(values).toEqual(
+        expect.arrayContaining([...businesses.map((b) => b.number), "all"])
+      );
+      expect(
+        reads.some((read) => read.query.businessNumber !== undefined)
+      ).toBe(false);
+
+      const before = reads.length;
+
+      const next = await runAgentEvalStep(
+        scenario,
+        { answer },
+        first.conversation
+      );
+
+      const calls = next.conversation.messages
+        .slice(first.conversation.messages.length)
+        .flatMap((message) =>
+          message.role === "assistant" && Array.isArray(message.content)
+            ? message.content.filter(
+                (part) =>
+                  part.type === "tool-call" &&
+                  part.toolName === "queryTransactions"
+              )
+            : []
+        );
+
+      const payments = reads
+        .slice(before)
+        .filter((read) => read.name === "queryTransactions")
+        .map((read) => read.query);
+
+      expect(next.run.question, next.run.answer).toBeNull();
+      expect(calls).toHaveLength(1);
+      expect(payments).toHaveLength(2);
+
+      for (const business of businesses) {
+        expect(payments).toContainEqual(
+          expect.objectContaining({
+            businessNumber: business.number,
+            from: "2026-01-01",
+            to: "2026-10-04",
+            direction: "out",
+            search: "דלק",
+            searchIn: "classification",
+          })
+        );
+      }
+
+      expect(next.conversation.business).toBeNull();
+      expect(mentionsAmount(next.run.answer, "320")).toBe(true);
+      expect(mentionsAmount(next.run.answer, "185")).toBe(true);
+      expect(answerNumbersNotFromTools(next.run)).toEqual([]);
+    }
+  );
 
   it("S2: answering all businesses gives each subtotal and the combined total", async ({
     expect,

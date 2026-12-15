@@ -1,6 +1,6 @@
-import type { Effect } from "effect";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import type { KeepInTaxBooks } from "@/agent/core/ports/keepintax-ports";
 import { appRuntime } from "@/server/runtime/app-runtime.server";
 
 import { trimmedLengthString } from "../../../../backend/shared/schema/trimmed-length-string";
@@ -16,6 +16,96 @@ export const businessNumberInput = Schema.optionalKey(
       "One of the user's businesses, its number from <businesses> in the user context: the one the user named or chose. Left out: the business this conversation is about, else their only one, else BUSINESS_REQUIRED",
   })
 );
+
+/** Multi-business scope belongs only to independent reads, never action preparation. */
+export const readBusinessInputs = {
+  businessNumber: businessNumberInput,
+  businessNumbers: Schema.optionalKey(
+    Schema.Array(Schema.String.check(Schema.isPattern(/^\d{5,12}$/u)))
+      .check(Schema.isMinLength(2), Schema.isMaxLength(20))
+      .annotate({
+        description: "Selected business numbers. Reads run in parallel.",
+      })
+  ),
+  allBusinesses: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "True only when the user chose all businesses, including both of two.",
+    })
+  ),
+};
+
+class BusinessScopeError extends Error {
+  override readonly name = "BusinessScopeError";
+  readonly _tag = "BusinessScopeError";
+}
+
+interface ReadScope {
+  readonly businessNumber?: string;
+  readonly businessNumbers?: readonly string[];
+  readonly allBusinesses?: boolean;
+}
+
+/**
+ * Resolve the entire selection before reading, then run the existing authorized
+ * port per business. A failure (including revoked access) fails the whole batch.
+ *
+ * @param books - Request-bound directory.
+ * @param read - Single-business read.
+ * @param query - Filters and optional explicit scope.
+ * @returns A single result or the ordered results without a synthetic total.
+ */
+export const scopedBooksRead = <Q extends ReadScope, Answer>(
+  books: Pick<KeepInTaxBooks, "listBusinesses">,
+  read: (
+    input: Omit<Q, "businessNumbers" | "allBusinesses"> & {
+      readonly businessNumber?: string;
+    }
+  ) => Effect.Effect<Answer, Error>,
+  query: Q
+) =>
+  Effect.gen(function* resolveScope() {
+    const { businessNumbers, allBusinesses, ...filters } = query;
+
+    if (businessNumbers === undefined && allBusinesses !== true) {
+      return yield* read(filters);
+    }
+
+    if (
+      query.businessNumber !== undefined ||
+      (businessNumbers !== undefined && allBusinesses === true)
+    ) {
+      return yield* Effect.fail(
+        new BusinessScopeError(
+          "EXPENSE_SCOPE_INVALID: select exactly one business scope"
+        )
+      );
+    }
+
+    const { businesses } = yield* books.listBusinesses();
+    const owned = new Set(businesses.map(({ number }) => number));
+    const selected = [...new Set(businessNumbers ?? owned)];
+
+    if (
+      selected.length === 0 ||
+      selected.some((number) => !owned.has(number))
+    ) {
+      return yield* Effect.fail(
+        new BusinessScopeError(
+          "BUSINESS_NOT_FOUND: selection outside this directory"
+        )
+      );
+    }
+
+    const results = yield* Effect.all(
+      selected.map((businessNumber) =>
+        Effect.suspend(() => read({ ...filters, businessNumber }))
+      ),
+      { concurrency: 4 }
+    );
+
+    return { businesses: results };
+  });
 
 const isoDate = Schema.String.check(
   Schema.isPattern(/^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u)

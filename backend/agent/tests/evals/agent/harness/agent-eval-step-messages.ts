@@ -126,7 +126,7 @@ const carriedBusiness = (business: AgentEvalStepBusiness) =>
  * @returns The business after the press, or null.
  */
 export const agentEvalBusinessAfterChoice = (
-  answer: AgentQuestionAnswer,
+  answer: AgentQuestionAnswer | { text: string },
   business: AgentEvalStepBusiness
 ) => {
   const choice = {
@@ -214,11 +214,31 @@ export const openAgentEvalQuestion = (
   return calls.at(-1) ?? null;
 };
 
+const evalQuestionAnswer = (
+  input: AgentQuestionInput,
+  submitted: { text: string } | { value: string }
+) => {
+  const answer =
+    "text" in submitted
+      ? { text: submitted.text.trim() }
+      : agentQuestionAnswerFor(input, submitted.value);
+
+  if (
+    answer === null ||
+    ("text" in answer &&
+      (answer.text.length === 0 || answer.text.length > 2000))
+  ) {
+    throw new Error("AGENT_EVAL_HARNESS_ERROR: invalid question answer");
+  }
+
+  return answer;
+};
+
 // The open question's result, as the chat writes it: the answer picked, or
 // superseded by a typed message.
 const agentEvalQuestionResult = (
   question: AgentEvalOpenQuestion,
-  answer: AgentQuestionAnswer | null
+  answer: AgentQuestionAnswer | { text: string } | null
 ): ModelMessage => ({
   role: "tool",
   content: [
@@ -228,10 +248,7 @@ const agentEvalQuestionResult = (
       toolName: "askUserQuestion",
       output: {
         type: "json",
-        value:
-          answer === null
-            ? { superseded: true }
-            : { value: answer.value, label: answer.label },
+        value: answer === null ? { superseded: true } : { ...answer },
       },
     },
   ],
@@ -273,22 +290,17 @@ export const agentEvalStepMessages = async (
   const open = openAgentEvalQuestion(earlier.messages);
 
   if ("answer" in step) {
-    const answer =
-      open === null
-        ? null
-        : agentQuestionAnswerFor(open.input, step.answer.value);
-
-    if (open === null || answer === null) {
-      throw new Error(
-        `AGENT_EVAL_HARNESS_ERROR: no open question takes the value ${step.answer.value}`
-      );
+    if (open === null) {
+      throw new Error("AGENT_EVAL_HARNESS_ERROR: no open question");
     }
+
+    const answer = evalQuestionAnswer(open.input, step.answer);
 
     return {
       current: agentEvalBusinessAfterChoice(answer, business),
       stored: earlier.stored,
       messages: [agentEvalQuestionResult(open, answer)],
-      input: `[pressed "${answer.label}"]`,
+      input: "text" in answer ? answer.text : `[pressed "${answer.label}"]`,
       origin: "question-answer",
     };
   }

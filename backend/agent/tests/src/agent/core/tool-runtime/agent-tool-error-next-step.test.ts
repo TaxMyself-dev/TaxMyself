@@ -56,6 +56,32 @@ const failure = async (name: string, message: string) => {
 };
 
 describe("agent tool error next step", () => {
+  it("offers all businesses for reads without expanding actions", async () => {
+    const reason = "BUSINESS_REQUIRED: several businesses";
+
+    const names = [
+      "queryTransactions",
+      "getVatSummary",
+      "queryExpenses",
+      "listClients",
+    ];
+
+    const messages = await Promise.all(
+      names.map(async (name) => await failure(name, reason))
+    );
+
+    for (const message of messages) {
+      assert.include(message, "allBusinesses");
+      assert.include(message, "businessNumbers");
+      assert.include(message, "written answer");
+    }
+
+    const action = await failure("prepareTransactionClassification", reason);
+
+    assert.notInclude(action, "allBusinesses");
+    assert.include(action, "single business");
+  });
+
   it("keeps the exact classification block reason and explains confirmed correctly", async () => {
     const reason =
       "CLASSIFICATION_BLOCKED: This transaction has already been transferred to an expense (confirmed).";

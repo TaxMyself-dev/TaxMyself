@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 
+import { keepInTaxBooksReads } from "../ports/keepintax-ports";
 import { patchAgentTools } from "./agent-tool-patch";
 import { agentToolLeavesNoTrace } from "./agent-tool-traits";
 
@@ -57,9 +58,7 @@ const agentToolErrorNextSteps = new Map([
   ],
   [
     "BUSINESS_REQUIRED",
-    // KeepInTax (Phase 3.1, A18): the question's options carry the
-    // business numbers as values, so the answer names the business.
-    'The user has several businesses and this read named none. If the user\u0027s message names exactly one of the businesses listed here (by its name, a clear part of it, or its number), read again with businessNumber set to its number, without asking. Otherwise ask which one with askUserQuestion: one option per business from this error, its name as the label and its number as the value; for queryExpenses also an option for all of them, value "all". Ask nothing else. With the answer, read again with the same range and filters: businessNumber set to the chosen value, or allBusinesses for "all".',
+    "Use the uniquely selected businessNumber from the directory. If unclear, ask which single business with askUserQuestion, using business names and numbers.",
   ],
   [
     "EXPENSE_SCOPE_INVALID",
@@ -124,7 +123,22 @@ const agentToolErrorText = (message: string) =>
 const agentUnknownOutcomeNextStep =
   "This action's outcome is unknown: check its current state before doing it again.";
 
+const businessReads: ReadonlySet<string> = new Set(keepInTaxBooksReads);
+
+const businessReadRecovery = (name: string) => {
+  const selection =
+    'Honor the businesses already named or selected, including a written answer. If unclear, askUserQuestion once with business names as labels, numbers as values and an "all" option (כל העסקים). For more than five businesses offer "all" and invite typed names. Repeat the original read with the same dates and filters. Use businessNumber for one. ';
+
+  return name === "listUpcomingReports"
+    ? `${selection}Omit businessNumber for all. For a named subset, call once per number in parallel.`
+    : `${selection}Use one call with businessNumbers for a subset or allBusinesses: true for all. Never ask which to start with.`;
+};
+
 const agentToolErrorNextStep = (toolName: string, message: string) => {
+  if (message.startsWith("BUSINESS_REQUIRED:") && businessReads.has(toolName)) {
+    return businessReadRecovery(toolName);
+  }
+
   const known = agentErrorNextStepByCode(message);
 
   return (
