@@ -283,7 +283,7 @@ describe("owner setup actual modal composition", () => {
     expect(groupBounds.height).toBeGreaterThan(60);
     expect(groupBounds.left).toBeGreaterThanOrEqual(cardBounds.left);
     expect(groupBounds.right).toBeLessThanOrEqual(cardBounds.right);
-    expect(details.textContent).toContain('נבדוק בהמשך');
+    expect(details.textContent).toContain('נדרשת הבהרה');
     details.open = false;
 
     component.results.set({...component.results(), importedRows: []});
@@ -310,9 +310,21 @@ describe("owner setup actual modal composition", () => {
     console.log('PROGRESSIVE_RENDER_VERIFIED',window.innerWidth,finalProgress.width,finalProgress.height);
     const settled = component.readResults();
     http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
-      .flush({...component.results(),pending:0});
+      .flush({...component.results(),pending:36,analysis:{runId,status:'complete',saving:true,lastRowId:45}});
     await settled;
     fixture.detectChanges();
+    expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
+    expectTiming('first_model_label_rendered');
+    const last = {id:45,merchantName:'תוצאת המודל האחרונה',amount:-19,currency:'ILS',label:'private'};
+    const arriving = component.readResults();
+    http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/result'))
+      .flush({...component.results(),decisions:[saved,savedQuestion,last]});
+    await arriving;
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(modal.querySelector('[data-analysis-label="45"]')?.textContent).toContain('פרטית');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו');
     expectTiming('completed_rendered');
     fixture.detectChanges();
     http.expectNone(r => r.url.endsWith('/api/agent-automation/onboarding/timing'));

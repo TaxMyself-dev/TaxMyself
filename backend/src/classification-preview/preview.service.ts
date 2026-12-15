@@ -47,6 +47,7 @@ export interface AutomationBulkAdmission {
   beforeSend?: () => Promise<void>;
   canStart?: () => boolean;
   groundedResponse?: boolean;
+  excludeTransactionIds?: readonly number[];
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -111,14 +112,15 @@ export class ClassificationPreviewService {
   read(user: AgentHarnessUser, businessNumber?: string) {
     return this.readContext(user, businessNumber, false);
   }
-  readForAutomation(user: AgentHarnessUser, businessNumber: string) {
-    return this.readContext(user, businessNumber, true);
+  readForAutomation(user: AgentHarnessUser, businessNumber: string, excluded: readonly number[] = []) {
+    return this.readContext(user, businessNumber, true, false, excluded);
   }
   private async readContext(
     user: AgentHarnessUser,
     businessNumber?: string,
     automation = false,
     profileOnly = false,
+    excluded: readonly number[] = [],
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
     if (!automation && process.env.DB_DATABASE !== 'keepintax-dev')
@@ -213,8 +215,9 @@ export class ClassificationPreviewService {
           : ''
       } ${
         automation ? experimentDateSql(user.firebaseId) : ''
-      } ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
-      [user.firebaseId, businessNumber],
+      } ${excluded.length ? 'AND c.id NOT IN (' + excluded.map(() => '?').join(',') + ')' : ''}
+      ORDER BY c.transactionDate DESC,c.id DESC LIMIT 300`,
+      [user.firebaseId, businessNumber, ...excluded],
     );
     const mapped = rows.map((r: any): PreviewRow => {
       const row = {
@@ -779,14 +782,14 @@ export class ClassificationPreviewService {
       const handed = new Set<number>();
       try {
         const snapshot = await (automation
-          ? this.readForAutomation(user, body.businessNumber)
+          ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds)
           : this.read(user, body.businessNumber));
         let pending: Promise<PreviewSnapshot> | undefined;
         const fresh = () =>
           pending ??
           (pending = (
             automation
-              ? this.readForAutomation(user, body.businessNumber)
+              ? this.readForAutomation(user, body.businessNumber, admission.excludeTransactionIds)
               : this.read(user, body.businessNumber)
           ).finally(() => {
             pending = undefined;

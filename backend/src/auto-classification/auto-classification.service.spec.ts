@@ -285,6 +285,11 @@ describe('standing-consent classifier', () => {
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
   });
+  it('does not call the model if a rule queued for saving vanished', async () => {
+    const f = setup();
+    await expect(f.service.process('owner', 1, 1, true)).resolves.toBe('skip');
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
   it('reuses an existing rule without asking the model', async () => {
     const f = setup();
     f.processing.automaticRule.mockReturnValue({
@@ -630,8 +635,8 @@ describe('standing-consent classifier', () => {
         ? { groundedResponse: true, overlapOutcomeChecks: true }
         : undefined;
       expect(f.batch.mock.calls).toEqual([
-        ['owner', 'biz', 1, Infinity, expectedOptions],
-        ['owner', 'biz', 1, Infinity, expectedOptions],
+        ['owner', 'biz', 1, Infinity, expectedOptions, expect.objectContaining({ status: 'complete' })],
+        ['owner', 'biz', 1, Infinity, expectedOptions, expect.objectContaining({ status: 'complete' })],
       ]);
       expect(f.release).toHaveBeenCalledTimes(1);
     } finally {
@@ -899,6 +904,30 @@ describe('standing-consent classifier', () => {
       ModuleName.OPEN_BANKING,
     ]);
     expect(f.effects[0].args).toContain('software');
+  });
+  it('publishes deferred analysis groups before writing results or status rows', async () => {
+    const f = progressive();
+    const analysis = {
+      runId: 'sample', status: 'running' as const, saving: false,
+      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
+    };
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        await admission.onGroup([f.entry(1)], async () => {});
+        expect(analysis.rows.get(1)).toMatchObject({ label: 'business' });
+        expect(f.processing.classifyPendingForAgent).not.toHaveBeenCalled();
+        expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT IGNORE INTO agent_auto_items'), expect.anything());
+        await admission.onGroup([f.entry(2)], async () => {});
+        expect(f.committed).toEqual([]);
+        return { results: [f.entry(1), f.entry(2)] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(f.committed).toEqual([]);
+    expect([...analysis.rows.keys()]).toEqual([1, 2]);
+    for (const write of analysis.writes) await write();
+    expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
   it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
     const f = progressive();

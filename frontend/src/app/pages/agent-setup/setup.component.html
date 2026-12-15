@@ -20,7 +20,7 @@
     }
     @if (results()?.experiment; as experiment) {<div class="notice" role="status"><strong>ניסוי DEV · {{experiment.window?.from}} עד {{experiment.window?.to}} · ללא משיכה שנתית</strong>@if (experiment.run; as run) {<p>משיכה ושמירה: {{duration(run.pullMs)}} · סיווג: {{duration(run.classificationMs)}} · זמן כולל: {{duration(run.totalMs)}}</p><p>סיווג ראשון: {{duration(run.firstClassifiedMs)}} · הוצאה עסקית ראשונה: {{duration(run.firstRecognizedMs)}}</p><p>תנועות בטווח: {{run.counts?.imported || 0}} · סווגו בריצה: {{run.counts?.classified || 0}} · ממתינות: {{run.counts?.pending || 0}} · להבהרה: {{run.counts?.waiting || 0}} · חסומות/נכשלו: {{run.counts?.unresolved || 0}}</p><p>קריאות ספק: {{duration(run.samples?.['provider.pull'] || 0)}} · שמירה: {{duration(run.samples?.['database.ingest'] || 0)}} · המתנת מכסה: {{duration(run.samples?.['quota.wait'] || 0)}}</p><p>מצב משיכה: {{run.pullStatus || 'ממתינה'}}. זמני הסיום נצפים במחזור עדכון; סיווג ראשון אינו בהכרח הוצאה מוכרת. אין זמן סיום שנתי בניסוי זה.</p>}</div>}
     @if (step() !== 1 && step() !== 3 && classificationActive()) {<div class="notice" role="status"><p-progressSpinner ariaLabel="הסיווג ממשיך ברקע" [style]="{width:'36px',height:'36px'}"/><span>הסיווג ממשיך ברקע. ההוצאות שיימצאו יופיעו אוטומטית במסך התוצאות.</span></div>}
-    @if (results() && (classificationRequested() || step() === 3)) {
+    @if (results() && !analysis() && (classificationRequested() || step() === 3)) {
       <p class="notice classification-progress" role="status" aria-live="polite">נשמרו {{resultCount(['classified'])}} סיווגים · ממתינות {{results().pending || 0}} · להבהרה {{resultCount(['waiting'])}} · לא הושלמו {{resultCount(['blocked','failed'])}}</p>
     }
     @switch (step()) {
@@ -97,6 +97,10 @@
           <div class="notice classification-status" role="status" aria-live="polite">
             @if (classificationActive()) {
               <p-progressSpinner ariaLabel="איסוף וסיווג בתהליך" [style]="{width:'36px',height:'36px'}"/><p>האיסוף והסיווג בתהליך. זה עשוי לקחת כדקה–שתיים; אפשר להמשיך לחיבור המייל בינתיים.</p>
+            } @else if (analysis()?.status === 'complete') {
+              <p>בדיקת התנועות הסתיימה.</p>
+            } @else if (analysis()?.status === 'failed') {
+              <p>בדיקת התנועות הופסקה.</p>
             } @else {
               <p>בדיקת התנועות הסתיימה. נמצאו {{results().rows.length}} הוצאות עסקיות להצגה. שאלות או תקלות שנותרו מופיעות באזור הסוכן בהגדרות.</p>
             }
@@ -131,10 +135,10 @@
           @if (summary.examples.length) {
             <h2>{{classificationActive() ? 'הנה כמה מהתנועות שקיבלנו' : 'דוגמאות לתנועות שבדקנו'}}</h2>
             @for (row of summary.examples; track row.id) {
-              <article class="classification-row" [attr.data-saved-expense]="row.recognized && !row.saving ? row.id : null">
+              <article class="classification-row" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
                 <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
-                @if (row.label && !row.saving && (row.label !== 'business' || row.recognized)) {
-                  <span class="classification-label" [attr.data-label]="row.label">{{classificationLabels[row.label]}}</span>
+                @if (row.label && (analysis() || (!row.saving && (row.label !== 'business' || row.recognized)))) {
+                  <span class="classification-label" [attr.data-label]="row.label" [attr.data-analysis-label]="analysis() ? row.id : null">{{classificationLabels[row.label]}}</span>
                 } @else if (classificationActive() && (!row.label || row.saving)) {
                   <span class="classification-pending">בתהליך בדיקה</span>
                 }
@@ -146,6 +150,10 @@
           <div class="classification-state" role="status">
             @if (classificationActive()) {
               <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מנתחים את התנועות שלך
+            } @else if (analysis()?.status === 'complete' && renderedAnalysis() === analysis()?.runId) {
+              <span data-analysis-complete>סיימנו לבדוק את התנועות.@if (analysis()?.incomplete) { לחלק מהתנועות לא התקבלה תוצאה.}</span>
+            } @else if (analysis()?.status === 'failed') {
+              הניתוח הופסק. מוצגות התוצאות שהתקבלו עד כה.
             } @else if (results()) {
               @if (resultCount(['blocked','failed']) || results().experiment?.run?.pullStatus === 'failed') {
                 התוצאות חלקיות. חלק מהתנועות עדיין לא נבדקו.
@@ -169,6 +177,7 @@
                   @for (row of group.rows.slice(0, resultLimits()[group.key] ?? 5); track row.id) {
                     <article class="classification-row">
                       <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
+                      @if (analysis() && row.label) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
                     </article>
                   }
                   @if (group.rows.length > (resultLimits()[group.key] ?? 5)) {
@@ -192,7 +201,7 @@
           <bdi class="classification-amount">{{resultAmount(row)}}</bdi>
         </ng-template>
         @if(results()?.canReset) {
-          @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetConfirm.set(true)"/>}
+          @if(!resetConfirm()) {<app-p-button buttonText="איפוס הסיווגים והתחלה מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive() || !!analysis()?.saving" (onButtonClicked)="resetConfirm.set(true)"/>}
           @else {<div class="notice"><p>לאפס את סיווגי הדמו ואת שאלות הסוכן? ההיכרות, החיבורים והשיוכים יישמרו. הסיווג יתחיל מחדש רק לאחר שתפעיל אותו.</p><app-p-button buttonText="אישור איפוס הדמו" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || classificationActive()" (onButtonClicked)="resetDemoClassification()"/><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="resetConfirm.set(false)"/></div>}
         }
 

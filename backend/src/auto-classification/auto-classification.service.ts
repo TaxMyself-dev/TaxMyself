@@ -86,6 +86,7 @@ export interface OnboardingResultRow {
   label: OnboardingModelLabel;
   merchantName: string;
   amount: number;
+  ilsAmount?: number | null;
   currency: string | null;
   transactionDate: Date;
   paymentSource?: string | null;
@@ -98,10 +99,30 @@ export interface OnboardingResultRow {
   recognized?: boolean;
 }
 
+interface DeferredOnboardingAnalysis {
+  runId: string;
+  status: 'running' | 'complete' | 'failed';
+  saving: boolean;
+  rows: Map<number, OnboardingResultRow>;
+  lastRowId?: number;
+  more?: boolean;
+  incomplete?: boolean;
+  visited: Set<number>;
+  writes: (() => Promise<unknown>)[];
+}
+
+function recognizedOnboardingCategory(category?: { isPrivate?: boolean; approvalStatus?: ApprovalStatus; account?: { isActive?: boolean; recognitionType?: string; reportScope?: string; taxPercent?: unknown; vatPercent?: unknown } | null }) {
+  return !!category && !category.isPrivate && category.approvalStatus === ApprovalStatus.APPROVED &&
+    !!category.account?.isActive && category.account.recognitionType === 'RECOGNIZED' &&
+    category.account.reportScope === 'pnl' &&
+    (Number(category.account.taxPercent) > 0 || Number(category.account.vatPercent) > 0);
+}
+
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
-  private readonly initialOnboardingDispatches = new Map<string, { business: string; telemetry: ClassificationTelemetry }>();
+  private readonly initialOnboardingDispatches = new Map<string, { business: string; telemetry: ClassificationTelemetry; analysis: DeferredOnboardingAnalysis }>();
+  private readonly onboardingAnalyses = new Map<string, DeferredOnboardingAnalysis>();
   private readonly pendingOnboardingResults = new Map<string, Map<number, OnboardingResultRow>>();
   private readonly logger = new Logger(AutoClassificationService.name);
   constructor(
@@ -291,7 +312,15 @@ export class AutoClassificationService {
       const trace = telemetry ?? new ClassificationTelemetry('explicit');
       const previous = this.initialOnboardingDispatches.get(user.firebaseId);
       if (previous) emitClassification({ event: 'superseded', runId: previous.telemetry.runId, origin: 'explicit' });
-      this.initialOnboardingDispatches.set(user.firebaseId, { business: onboardingBusiness, telemetry: trace });
+      const key = JSON.stringify([user.firebaseId, onboardingBusiness]);
+      const analysis: DeferredOnboardingAnalysis = {
+        runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
+      };
+      this.onboardingAnalyses.delete(key);
+      this.onboardingAnalyses.set(key, analysis);
+      if (this.onboardingAnalyses.size > 100)
+        this.onboardingAnalyses.delete(this.onboardingAnalyses.keys().next().value!);
+      this.initialOnboardingDispatches.set(user.firebaseId, { business: onboardingBusiness, telemetry: trace, analysis });
       trace.announce();
     }
     // Start the requested owner now; the interval remains restart/retry recovery.
@@ -439,6 +468,7 @@ export class AutoClassificationService {
     this.busy = true;
     const runner = this.db.createQueryRunner();
     let locked = false;
+    let claimedAnalysis: DeferredOnboardingAnalysis | undefined;
     try {
       await runner.connect();
       locked =
@@ -475,6 +505,7 @@ export class AutoClassificationService {
       const pref = prefs[0],
         owner = pref.owner_uid;
       const onboarding = this.initialOnboardingDispatches.get(owner);
+      claimedAnalysis = onboarding?.analysis;
       const onboardingBusiness = onboarding?.business;
       this.initialOnboardingDispatches.delete(owner);
       onboarding?.telemetry.claim();
@@ -510,12 +541,37 @@ export class AutoClassificationService {
               const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
                 ? { groundedResponse: true, overlapOutcomeChecks: true }
                 : undefined;
+              const analysis = onboarding?.analysis;
               const run = async () => {
-                for (let batches = 0; batches < 20 && Date.now() < deadline; batches++) {
-                  if (!(await this.processApprovedBatch(
-                    owner, entry.scope_key, Number(pref.version), deadline, options,
-                  ))) break;
-                  classificationTelemetry()?.count('completed_batches');
+                try {
+                  let batches = 0;
+                  for (; batches < 20 && Date.now() < deadline; batches++) {
+                    if (!(await this.processApprovedBatch(
+                      owner, entry.scope_key, Number(pref.version), deadline, options, analysis,
+                    ))) break;
+                    classificationTelemetry()?.count('completed_batches');
+                    if (analysis?.more === false) break;
+                  }
+                  if (analysis) {
+                    analysis.incomplete ||= batches === 20;
+                    analysis.status = 'complete';
+                    analysis.saving = analysis.writes.length > 0;
+                    emitClassification({ event: 'analysis_finished', runId: analysis.runId, rows: analysis.rows.size, incomplete: analysis.incomplete });
+                    if (analysis.saving) emitClassification({ event: 'saving_started', runId: analysis.runId });
+                    for (const write of analysis.writes) {
+                      try { await write(); }
+                      catch { classificationTelemetry()?.count('write_errors'); }
+                    }
+                  }
+                } catch (error) {
+                  if (analysis) analysis.status = 'failed';
+                  throw error;
+                } finally {
+                  if (analysis) {
+                    analysis.saving = false;
+                    analysis.writes.length = 0;
+                    analysis.visited.clear();
+                  }
                 }
               };
               const trace = onboarding?.telemetry ?? new ClassificationTelemetry('background');
@@ -571,6 +627,7 @@ export class AutoClassificationService {
     } catch {
       this.logger.warn('AUTO_CLASSIFICATION_WORKER_UNAVAILABLE');
     } finally {
+      if (claimedAnalysis?.status === 'running') claimedAnalysis.status = 'failed';
       if (locked)
         await runner
           .query('SELECT RELEASE_LOCK(?)', [lockName])
@@ -617,6 +674,7 @@ export class AutoClassificationService {
     owner: string,
     id: number,
     consentVersion: number,
+    ruleOnly = false,
   ): Promise<'model' | 'skip'> {
     const user = autoIdentity(owner);
     await this.check(user);
@@ -688,6 +746,7 @@ export class AutoClassificationService {
       return 'skip';
     }
     const rule = this.processing.automaticRule(cache, rules);
+    if (!rule && ruleOnly) return 'skip';
     if (rule?.businessNumber && rule.businessNumber !== business) {
       await this.issue(
         item.id,
@@ -942,20 +1001,12 @@ export class AutoClassificationService {
     )
       throw new BadRequestException('נדרש עסק');
     await this.domain.resolveBusiness(user, business);
-    const pendingResults = Array.from(this.pendingOnboardingResults.get(JSON.stringify([user.firebaseId, business]))?.values() ?? []);
+    const resultScope = JSON.stringify([user.firebaseId, business]);
+    const analysis = this.onboardingAnalyses.get(resultScope);
     const catalog = await this.catalogFor(user.firebaseId, business);
     const allowed = new Set(
       catalog
-        .filter(
-          (s) =>
-            !s.isPrivate &&
-            s.approvalStatus === ApprovalStatus.APPROVED &&
-            s.account?.isActive &&
-            s.account.recognitionType === 'RECOGNIZED' &&
-            s.account.reportScope === 'pnl' &&
-            (Number(s.account.taxPercent) > 0 ||
-              Number(s.account.vatPercent) > 0),
-        )
+        .filter(recognizedOnboardingCategory)
         .map((s) => s.id),
     );
     const rows = await this.db.query(
@@ -997,7 +1048,7 @@ export class AutoClassificationService {
     await this.check(user);
     const recognized = rows.filter((row) => row.state === 'classified' && allowed.has(Number(row.subCategoryId)));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
-    const results = new Map(pendingResults.map((row) => [row.id, row]));
+    const results = new Map(this.pendingOnboardingResults.get(resultScope));
     for (const row of rows) {
       const id = Number(row.id), label = row.modelLabel;
       if (label !== 'business' && label !== 'private' && label !== 'clarification') continue;
@@ -1011,12 +1062,19 @@ export class AutoClassificationService {
       });
     }
     const experiment = await experimentReport(this.db, user.firebaseId, business);
+    // Copy the milestone and its results together, after the database reads.
+    const analysisResult = analysis && {
+      runId: analysis.runId, status: analysis.status, saving: analysis.saving,
+      lastRowId: analysis.lastRowId, incomplete: analysis.incomplete ?? false,
+    };
+    const decisions = analysis ? [...analysis.rows.values()] : [...results.values()];
     return {
       rows: recognized,
       window: experiment?.window ?? onboardingWindow(),
       importedRows,
       importedCount: Number(imports[0]?.count ?? 0),
-      decisions: Array.from(results.values()).sort((a, b) => b.id - a.id),
+      decisions: decisions.sort((a, b) => b.id - a.id),
+      analysis: analysisResult,
       counts,
       pending: Number(pending.count),
       canReset: !!demoResetIdentity(user.firebaseId, business),
@@ -1032,6 +1090,7 @@ export class AutoClassificationService {
     consentVersion: number,
     admissionDeadline = Date.now() + 120_000,
     options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean },
+    analysis?: DeferredOnboardingAnalysis,
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
     const trace = classificationTelemetry();
@@ -1050,8 +1109,13 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return;
     if (!experimentClassificationReady(owner, business)) return;
-    const snapshot = await timed('prepare.snapshot', () => this.preview.readForAutomation(user, business));
+    const excluded = analysis && [...analysis.visited];
+    const snapshot = await timed('prepare.snapshot', () => excluded?.length
+      ? this.preview.readForAutomation(user, business, excluded)
+      : this.preview.readForAutomation(user, business));
+    if (analysis) analysis.more = snapshot.rows.length === 300;
     if (!snapshot.rows.length) return;
+    for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
       'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
@@ -1077,7 +1141,7 @@ export class AutoClassificationService {
           ),
       )
       .slice(0, 300);
-    if (!eligible.length) return;
+    if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
     trace?.count('eligible', eligible.length);
     const experiment = experimentRun(owner);
     if (experiment && !experiment.classificationStartedAt)
@@ -1105,7 +1169,11 @@ export class AutoClassificationService {
       if (!rules) throw Error('MISSING_PREPARED_RULES');
       if (this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
-        await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion));
+        if (analysis) {
+          analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
+        } else {
+          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion));
+        }
         continue;
       }
       caches.set(row.id, cache);
@@ -1134,21 +1202,26 @@ export class AutoClassificationService {
         ...(answer ? { answer } : {}),
       });
     }
-    if (pendingItems.length)
-      await this.db.query(
-        'INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES ' +
-          pendingItems.map(() => '(?,?,?,?,?)').join(','),
-        pendingItems.flat(),
-      );
-    if (longAnswers.length)
-      await this.db.query(
-        "UPDATE agent_auto_items SET state='waiting',question='אפשר לקצר את התשובה לעד 1500 תווים?',updated_at=NOW(3) WHERE owner_uid=? AND state IN ('pending','retry') AND external_id IN (" +
-          longAnswers.map(() => '?').join(',') +
-          ')',
-        [owner, ...longAnswers],
-      );
-    if (!requests.length) return;
-    const catalogSnapshot = fingerprint(await timed('prepare.catalog', () => this.catalogFor(owner, business)));
+    const prepareWrites = async () => {
+      if (pendingItems.length)
+        await this.db.query(
+          'INSERT IGNORE INTO agent_auto_items(id,owner_uid,external_id,business_number,display_json) VALUES ' +
+            pendingItems.map(() => '(?,?,?,?,?)').join(','),
+          pendingItems.flat(),
+        );
+      if (longAnswers.length)
+        await this.db.query(
+          "UPDATE agent_auto_items SET state='waiting',question='אפשר לקצר את התשובה לעד 1500 תווים?',updated_at=NOW(3) WHERE owner_uid=? AND state IN ('pending','retry') AND external_id IN (" +
+            longAnswers.map(() => '?').join(',') +
+            ')',
+          [owner, ...longAnswers],
+        );
+    };
+    if (analysis) analysis.writes.push(prepareWrites);
+    else await prepareWrites();
+    if (!requests.length) return !!analysis && snapshot.rows.length === 300;
+    const catalog = await timed('prepare.catalog', () => this.catalogFor(owner, business));
+    const catalogSnapshot = fingerprint(catalog);
     trace?.count('requested_model_rows', requests.length);
     const isClassification = (entry: any) => {
       const decision = entry.result?.decision;
@@ -1370,15 +1443,23 @@ export class AutoClassificationService {
       }
     };
 
-    const enqueueWrites = async (
-      entries: readonly any[],
-      validate?: () => Promise<void>,
-    ) => {
-      const ready = entries.filter((entry) => !entry.deferred);
-      if (!ready.length) return;
+    const publish = (ready: readonly any[]) => {
       for (const entry of ready) {
         const label = labelFor(entry), row = caches.get(entry.transactionId);
         if (!label || !row) continue;
+        const category = catalog.find(item => item.id === entry.result.decision.classification?.subCategoryId);
+        if (analysis) {
+          analysis.rows.set(entry.transactionId, {
+            id: entry.transactionId, label, merchantName: row.merchantName,
+            amount: row.amount, currency: row.currency, transactionDate: row.transactionDate,
+            ilsAmount: row.ilsAmount,
+            paymentSource: row.billName, activityAt: new Date(), saving: false,
+            category: category?.category?.name, subCategory: category?.name,
+            recognized: label === 'business' && recognizedOnboardingCategory(category),
+          });
+          analysis.lastRowId = entry.transactionId;
+          continue;
+        }
         pendingResults.set(entry.transactionId, {
           id: entry.transactionId, label, merchantName: row.merchantName,
           amount: row.amount, currency: row.currency, transactionDate: row.transactionDate,
@@ -1386,6 +1467,9 @@ export class AutoClassificationService {
         });
         this.pendingOnboardingResults.set(resultScope, pendingResults);
       }
+    };
+    const enqueueWrites = async (ready: readonly any[], validate?: () => Promise<void>) => {
+      if (!ready.length) return;
       const enqueuedAt = trace?.clock() ?? 0;
       let validation: Promise<void> | undefined;
       const enqueue = (
@@ -1435,6 +1519,15 @@ export class AutoClassificationService {
       );
       if (failed) throw failed.reason;
     };
+    const acceptGroup = async (entries: readonly any[], validate?: () => Promise<void>) => {
+      const ready = entries.filter(entry => !entry.deferred);
+      publish(ready);
+      if (analysis) {
+        analysis.incomplete ||= entries.some(entry => !labelFor(entry));
+        if (ready.length) analysis.writes.push(() => enqueueWrites(ready, validate));
+      }
+      else await enqueueWrites(ready, validate);
+    };
     let batch;
     try {
       batch = await withPerformanceProbe(
@@ -1445,13 +1538,14 @@ export class AutoClassificationService {
             { businessNumber: business, requests },
             {
               groundedResponse: options?.groundedResponse,
+              ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
                   if (handed.has(entry.transactionId)) return false;
                   handed.add(entry.transactionId);
                   return true;
                 });
-                return enqueueWrites(unique, validate);
+                return acceptGroup(unique, validate);
               },
               canStart: () => Date.now() < admissionDeadline,
               beforeSend: async () => {
@@ -1477,7 +1571,7 @@ export class AutoClassificationService {
     } finally {
       await draining;
     }
-    await enqueueWrites(
+    await acceptGroup(
       batch.results.filter((entry) => !handed.has(entry.transactionId)),
     );
     return true;

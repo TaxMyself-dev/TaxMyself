@@ -77,6 +77,7 @@ interface Answers {
   materialDetails: string;
   employees: string;
 }
+type ClassificationTimingMilestone = 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'first_model_label_rendered' | 'completed_rendered';
 interface SetupClassificationResult {
   id: number;
   label?: 'business' | 'private' | 'clarification';
@@ -349,21 +350,40 @@ export class SetupComponent implements OnDestroy {
   private readonly transactions = inject(TransactionsService);
   private resultSignature: string | null = null;
   readonly resetConfirm = signal(false);
-  classificationActive() { if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing(); return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') || (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) || (this.classificationRequested() && !this.results()); }
+  classificationActive() {
+    const analysis = this.analysis();
+    if (analysis) return analysis.status === 'running' ||
+      (analysis.status === 'complete' && this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
+    if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
+    return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') ||
+      (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) ||
+      (this.classificationRequested() && !this.results());
+  }
   readonly results = signal<any>(null);
+  private readonly requestedAnalysis = signal<string | null>(null);
+  readonly renderedAnalysis = signal<string | null>(null);
+  readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean} | null>(() => {
+    const analysis = this.results()?.analysis;
+    if (!analysis || (this.requestedAnalysis() && analysis.runId !== this.requestedAnalysis())) return null;
+    return analysis;
+  });
   readonly resultLimits = signal<Record<string, number>>({});
-  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נבדוק בהמשך' };
+  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
   readonly resultSummary = computed(() => {
     const result = this.results();
     const recognized = new Map<number, SetupClassificationResult>();
     const decisions = new Map<number, SetupClassificationResult>();
-    for (const row of result?.importedRows ?? []) decisions.set(row.id, row);
-    for (const row of result?.decisions ?? []) decisions.set(row.id, { ...decisions.get(row.id), ...row });
+    const analysis = this.analysis();
+    if (!analysis)
+      for (const row of result?.importedRows ?? []) decisions.set(row.id, row);
+    for (const row of result?.decisions ?? [])
+      if (row.label) decisions.set(row.id, row);
 
     const categories = new Map<string, SetupClassificationResult[]>();
-    for (const row of result?.rows ?? []) recognized.set(row.id, row);
+    const recognizedRows = analysis ? [...decisions.values()].filter(row => row.recognized) : result?.rows ?? [];
+    for (const row of recognizedRows) recognized.set(row.id, row);
     for (const row of recognized.values()) {
-      decisions.set(row.id, { ...decisions.get(row.id), ...row, label: 'business', saving: false, recognized: true });
+      if (!analysis) decisions.set(row.id, { ...decisions.get(row.id), ...row, label: 'business', saving: false, recognized: true });
       const name = row.category || 'הוצאות מוכרות';
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
@@ -372,19 +392,18 @@ export class SetupComponent implements OnDestroy {
     const groups = [...categories].map(([name, rows]) => ({
       key: 'category:' + name, name, rows, total: formatTotals(rows),
     }));
-    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
-      const rows = [...decisions.values()].filter(row => row.label === label && !row.saving);
+    for (const [label, name] of [['business', 'תנועות עסקיות'], ['private', 'הוצאות פרטיות'], ['clarification', 'נדרשת הבהרה']] as const) {
+      const rows = [...decisions.values()].filter(row => row.label === label && (analysis || !row.saving) && !recognized.has(row.id));
       if (rows.length) groups.push({ key: label, name, rows, total: '' });
     }
     for (const group of groups) {
       group.rows.sort((a, b) => (a.activityAt ?? '').localeCompare(b.activityAt ?? '') || a.id - b.id);
     }
-    // Keep space for a newly arrived transaction while showing the latest decisions.
     const byId = [...decisions.values()].sort((a, b) => b.id - a.id);
     const recent = byId.filter(row => row.activityAt).sort((a, b) => b.activityAt!.localeCompare(a.activityAt!));
-    const unclassified = byId.find(row => !row.label);
+    const last = analysis?.lastRowId == null ? byId.find(row => !row.label) : decisions.get(analysis.lastRowId);
     const examples = [...new Map(
-      [...(unclassified ? [unclassified] : []), ...recent, ...byId].map(row => [row.id, row]),
+      [...(last ? [last] : []), ...recent, ...byId].map(row => [row.id, row]),
     ).values()].slice(0, 5).sort((a, b) => b.id - a.id);
     return { examples, groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
   });
@@ -409,6 +428,7 @@ export class SetupComponent implements OnDestroy {
     rowsBefore: Map<string, number>;
     savedLogged: boolean;
     rowLogged: boolean;
+    labelLogged?: boolean;
     dispatched?: boolean;
     resultAfterDispatch?: boolean;
     completedLogged?: boolean;
@@ -654,6 +674,8 @@ export class SetupComponent implements OnDestroy {
         savedLogged: false,
         rowLogged: false,
       };
+      if (!s.devExperiment && !s.syntheticConnections) this.requestedAnalysis.set(this.classificationTiming.id);
+      this.renderedAnalysis.set(null);
       this.logClassificationTiming('clicked');
     }
     this.processing.set(true);
@@ -682,6 +704,7 @@ export class SetupComponent implements OnDestroy {
             environment.apiUrl + 'api/agent-automation/onboarding/start',
             { businessNumber: s.businessNumber, ...(timing ? { classificationRunId: timing.id } : {}) }));
           if (!this.valid(owner, generation)) return;
+          if (dispatch.classificationRunId) this.requestedAnalysis.set(dispatch.classificationRunId);
           if (timing && timing === this.classificationTiming && dispatch.classificationRunId === timing.id) {
             timing.dispatched = true;
             this.sendClassificationTiming('clicked', 0);
@@ -697,7 +720,10 @@ export class SetupComponent implements OnDestroy {
       }
     } catch {
       if (this.valid(owner, generation)) {
-        if (fromClick) this.classificationTiming = undefined;
+        if (fromClick) {
+          this.classificationTiming = undefined;
+          this.requestedAnalysis.set(null);
+        }
         this.error.set("האיסוף או הפעלת הסיווג לא הושלמו. אפשר לנסות שוב.");
       }
     } finally {
@@ -706,7 +732,7 @@ export class SetupComponent implements OnDestroy {
   }
   async resetDemoClassification() {
     const state = this.state(), owner = this.owner, generation = this.generation;
-    if (!state || !owner || !this.results()?.canReset || !this.resetConfirm() || this.busy() || this.classificationActive()) return;
+    if (!state || !owner || !this.results()?.canReset || !this.resetConfirm() || this.busy() || this.classificationActive() || this.analysis()?.saving) return;
     this.busy.set(true); this.error.set('');
     try {
       await firstValueFrom(this.http.post(environment.apiUrl+'api/agent-automation/onboarding/reset-demo', {businessNumber:state.businessNumber}));
@@ -719,7 +745,7 @@ export class SetupComponent implements OnDestroy {
   }
   private resultRead?: { key: string; promise: Promise<void> };
   private sendClassificationTiming(
-    milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'completed_rendered',
+    milestone: ClassificationTimingMilestone,
     elapsedMs: number,
   ) {
     const timing = this.classificationTiming;
@@ -728,7 +754,7 @@ export class SetupComponent implements OnDestroy {
       runId: timing.id, milestone, elapsedMs, baselineKnown: timing.baselineKnown,
     }).subscribe({ error: () => undefined });
   }
-  private logClassificationTiming(milestone: 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'completed_rendered') {
+  private logClassificationTiming(milestone: ClassificationTimingMilestone) {
     const timing = this.classificationTiming;
     if (!timing) return;
     const elapsedMs = Math.round(performance.now() - timing.started);
@@ -740,16 +766,27 @@ export class SetupComponent implements OnDestroy {
     });
     if (milestone !== 'clicked') {
       if (timing.dispatched) this.sendClassificationTiming(milestone, elapsedMs);
-      else if (milestone !== 'completed_rendered')
+      else if (milestone === 'saved_counter_rendered' || milestone === 'first_expense_row_rendered')
         (timing.beforeAck ??= []).push({ milestone, elapsedMs });
     }
   }
   private observeRenderedClassification() {
+    const analysis = this.analysis();
+    const host = this.setupHost.nativeElement;
+    const resultsVisible = this.step() === 3 && this.visible() && document.visibilityState !== 'hidden';
+    if (analysis?.status === 'complete' && resultsVisible && this.renderedAnalysis() !== analysis.runId &&
+        host.querySelector('.classification-card')?.getClientRects().length &&
+        (analysis.lastRowId == null || host.querySelector('[data-analysis-label="' + analysis.lastRowId + '"]')?.getClientRects().length))
+      this.renderedAnalysis.set(analysis.runId);
     const timing = this.classificationTiming;
     if (!timing || timing.business !== this.state()?.businessNumber ||
         !this.visible() || document.visibilityState === 'hidden' || !this.results()) return;
     const shown = (selector: string) =>
       !!this.setupHost.nativeElement.querySelector(selector)?.getClientRects().length;
+    if (analysis?.runId === timing.id && resultsVisible && !timing.labelLogged && shown('[data-analysis-label]')) {
+      timing.labelLogged = true;
+      this.logClassificationTiming('first_model_label_rendered');
+    }
     if (!timing.savedLogged && this.resultCount(['classified']) > timing.savedBefore &&
         shown('.classification-progress:not(.warning)')) {
       timing.savedLogged = true;
@@ -775,7 +812,7 @@ export class SetupComponent implements OnDestroy {
       }
     }
     if (timing.resultAfterDispatch && !timing.completedLogged && !this.classificationActive() &&
-        shown('.classification-progress:not(.warning)')) {
+        (analysis ? resultsVisible && shown('[data-analysis-complete]') : shown('.classification-progress:not(.warning)'))) {
       timing.completedLogged = true;
       this.logClassificationTiming('completed_rendered');
     }
@@ -982,6 +1019,8 @@ export class SetupComponent implements OnDestroy {
     this.classificationRequested.set(false);
     this.processing.set(false);
     this.classificationTiming = undefined;
+    this.requestedAnalysis.set(null);
+    this.renderedAnalysis.set(null);
     this.incompleteBankImportFor.set(null);
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
@@ -1228,6 +1267,8 @@ export class SetupComponent implements OnDestroy {
     if (this.state()?.businessNumber !== state.businessNumber) {
       this.results.set(null);
       this.resultLimits.set({});
+      this.requestedAnalysis.set(null);
+      this.renderedAnalysis.set(null);
       this.resultSignature = null;
       this.resetConfirm.set(false);
     }

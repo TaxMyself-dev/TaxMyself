@@ -8,7 +8,7 @@ import { withPerformanceProbe } from '../shared/performance-probe';
 
 export const CLASSIFICATION_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const CLASSIFICATION_MILESTONES = [
-  'clicked', 'saved_counter_rendered', 'first_expense_row_rendered', 'completed_rendered',
+  'clicked', 'saved_counter_rendered', 'first_expense_row_rendered', 'first_model_label_rendered', 'completed_rendered',
 ] as const;
 
 const limit = 600;

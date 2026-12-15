@@ -340,3 +340,20 @@ Detail starts collapsed. Business categories expand in place to five rows with
 up to 20 additional rows per action. Saved private and clarification decisions
 appear in their own read-only groups when available. Clarification replies
 remain available in the agent settings. The mail step keeps its existing flow.
+
+## Explicit onboarding analysis and deferred saving
+
+Explicit onboarding publishes validated model labels to the one-second result
+poll as groups return. Its read-only card displays labeled results only. It
+shows completion after rendering the latest available result from the final
+analysis payload, with partial results indicated when a group or row failed.
+The worker defers classification and outcome writes until all admitted groups
+finish, including later pages of the existing 300-row batch window. Existing
+write-time checks still run. Quota and activity-map operations retain their
+existing behavior. Closing the dialog does not stop the backend worker.
+
+Progress is local to the worker instance. If the poll reaches another instance
+or the worker restarts, it can fall back to the saved results and legacy
+progress. Logs distinguish first model label rendered, analysis finished,
+saving started, completion rendered and worker finished. No migrations are
+required.
