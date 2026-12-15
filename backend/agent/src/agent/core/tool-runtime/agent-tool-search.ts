@@ -40,9 +40,8 @@ const agentToolNamespaces = [
   {
     name: "books",
     description:
-      "The user's books beyond expenses: bank and card transactions (money in and out), the invoices and receipts their business issued, their expense categories, and their customers.",
+      "Classify bank and card transactions, read issued invoices and receipts, expense categories and customers.",
     tools: [
-      "queryTransactions",
       "prepareTransactionClassification",
       "startAutomaticClassification",
       "queryIssuedDocuments",

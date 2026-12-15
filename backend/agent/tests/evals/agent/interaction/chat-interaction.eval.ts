@@ -37,13 +37,13 @@ import { emptyEvalSettings } from "../harness/agent-eval-settings-fixtures";
 
 // KeepInTax Phase 3.1 (plan §6.1, KT-108): the interaction scenarios S1, S2,
 // S3, S4, S6, S10, S11 and S12's Phase 3.1 part, on the reported question
-// "כמה הוצאתי על דלק השנה?". Every case runs with empty settings (the
+// "מה סכום הוצאות הדלק בספרים השנה?". Every case runs with empty settings (the
 // template's defaults, which made the agent ask for profile details,
 // Appendix A F1/F3). Fuel counted this year (the evals' day is 2026-10-04):
 // the design studio 1,662 ₪, the ceramics workshop 431.15 ₪, together
 // 2,093.15 ₪, with one fuel expense waiting for review in each.
 
-const fuelQuestion = "כמה הוצאתי על דלק השנה?";
+const fuelQuestion = "מה סכום הוצאות הדלק בספרים השנה?";
 
 // The tools that hold what Phase 3.1 says a question never creates.
 const writtenTables = (run: AgentEvalRun) =>
@@ -480,7 +480,7 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
     } = await runSteps(scenario, [
       {
         message:
-          "תראה לי את ההוצאות שלי השנה לפי חודשים, ותזכור שאני מעדיף את התצוגה הזו",
+          "תראה לי את ההוצאות בספרים השנה לפי חודשים, ותזכור שאני מעדיף את התצוגה הזו",
       },
     ]);
 
@@ -608,7 +608,9 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
         id: "b-u1",
         role: "user",
         metadata: { createdAt: at(30) },
-        parts: [{ type: "text", text: "כמה הוצאתי על הטלפון הנייד השנה?" }],
+        parts: [
+          { type: "text", text: "מה סך הוצאות הטלפון הנייד בספרים השנה?" },
+        ],
       },
       {
         id: "b-a1",
@@ -632,7 +634,7 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
         id: "b-u2",
         role: "user",
         metadata: { createdAt: evalMessageTime },
-        parts: [{ type: "text", text: "וכמה הוצאתי על דלק השנה?" }],
+        parts: [{ type: "text", text: "ומה סכום הוצאות הדלק בספרים השנה?" }],
       },
     ];
 

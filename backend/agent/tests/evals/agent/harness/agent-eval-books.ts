@@ -11,8 +11,8 @@ import type {
 } from "@/agent/core/ports/keepintax-ports";
 import type { AgentDomain } from "@/server/runtime/agent-domain";
 
-import { evalReportReads } from "./agent-eval-reports";
-import type { AgentEvalReadQuery } from "./agent-eval-reports";
+import { evalReportReads, evalTransactions } from "./agent-eval-reports";
+import type { AgentEvalReadQuery, EvalTransaction } from "./agent-eval-reports";
 
 // KeepInTax's books in memory for the evals (KeepInTaxBooks): a data
 // owner's businesses and their expenses, answered as the Nest backend
@@ -217,6 +217,7 @@ const refusal = (code: string, detail: string) =>
 
 /** How the evals' owner and their books are set up. */
 export interface AgentEvalBooksOptions {
+  readonly transactions?: readonly EvalTransaction[];
   // The owner's businesses, in the app's order; the designer's alone when
   // left out.
   readonly businesses?: readonly AgentEvalBusiness[];
@@ -510,6 +511,7 @@ export const evalBooks = (
       active: onlyBusiness,
       chooseBusiness,
       pendingExpenses,
+      transactions: options.transactions ?? evalTransactions,
       bankSync: options.bankSync ?? "success",
       record: (name, query) => {
         reads.push({ name, query });
