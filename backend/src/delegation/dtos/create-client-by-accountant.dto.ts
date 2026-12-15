@@ -1,3 +1,4 @@
+import { IsIsraeliId } from 'src/shared/israeli-id';
 import { IsIsraeliPhone } from 'src/shared/israeli-phone';
 import { IsEmail, IsOptional, IsString, IsNotEmpty, IsEnum, Matches } from 'class-validator';
 import { BusinessType } from 'src/enum';
@@ -34,6 +35,7 @@ export class CreateClientByAccountantDto {
 
   @IsOptional()
   @IsString()
+  @IsIsraeliId()
   id?: string;
 
   /** תאריך לידה (YYYY-MM-DD או ISO string) */

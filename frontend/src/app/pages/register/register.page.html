@@ -83,7 +83,7 @@
               <!-------id number------->
               <app-input-text [controlName]="registerFormControls.ID" labelText="תעודת זהות" [placeholder]="'000000000'"
                 [parentForm]="personalForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN" [customStyle]="'rounded-border'"
-                [errorText]="'נא הכנס מספר באורך 9 ספרות'"></app-input-text>
+                [errorText]="idError"></app-input-text>
             </div>
             <!-- Second line -->
             <div class="section-one">
@@ -141,7 +141,7 @@
               <!-------id number------->
               <app-input-text [controlName]="registerFormControls.SPOUSEID" labelText="תעודת זהות"
                 [placeholder]="'000000000'" [parentForm]="spouseForm" [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"
-                [customStyle]="'rounded-border'" [errorText]="'נא הכנס מספר באורך 9 ספרות'"></app-input-text>
+                [customStyle]="'rounded-border'" [errorText]="idError"></app-input-text>
             </div>
             <!-- Second line -->
             <div class="section-one">

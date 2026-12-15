@@ -1,3 +1,4 @@
+import { israeliIdValidator } from 'src/app/shared/israeli-id';
 import { allOrNoTransferDetails, transferFields } from '../../shared/transfer-details';
 import { OpenBankingManagementComponent } from 'src/app/components/open-banking-management/open-banking-management.component';
 import { savedConsentLabel, BankingSupportError, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
@@ -616,6 +617,10 @@ export class SettingsFormBase implements OnInit {
     this.genericService.updateBusinessLogoCache(id, path);
   }
   updatePersonalDetails(): void {
+    if (this.personalFormGroup.invalid) {
+      this.personalFormGroup.markAllAsTouched();
+      return;
+    }
     this.savingPersonal.set(true);
     const v = this.personalFormGroup.getRawValue();
     const payload = {
@@ -636,6 +641,10 @@ export class SettingsFormBase implements OnInit {
   }
 
   updateSpouseDetails(): void {
+    if (this.spouseFormGroup.invalid) {
+      this.spouseFormGroup.markAllAsTouched();
+      return;
+    }
     this.savingSpouse.set(true);
     const v = this.spouseFormGroup.getRawValue();
     const payload = {
@@ -1159,7 +1168,7 @@ export class SettingsFormBase implements OnInit {
     return this.fb.group({
       fName:            this.fb.nonNullable.control(''),
       lName:            this.fb.nonNullable.control(''),
-      id:               this.fb.nonNullable.control(''),
+      id:               this.fb.nonNullable.control('', israeliIdValidator),
       email:            this.fb.nonNullable.control('', Validators.email),
       phone:            this.fb.nonNullable.control('', israeliPhoneValidator()),
       // Stored as Date for future app-input-date migration.
@@ -1176,7 +1185,7 @@ export class SettingsFormBase implements OnInit {
     return this.fb.group({
       spouseFName:            this.fb.nonNullable.control(''),
       spouseLName:            this.fb.nonNullable.control(''),
-      spouseId:               this.fb.nonNullable.control(''),
+      spouseId:               this.fb.nonNullable.control('', israeliIdValidator),
       spouseEmail:            this.fb.nonNullable.control('', Validators.email),
       spousePhone:            this.fb.nonNullable.control('', israeliPhoneValidator()),
       // Stored as Date for future app-input-date migration.

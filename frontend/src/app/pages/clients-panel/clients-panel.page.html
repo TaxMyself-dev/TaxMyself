@@ -47,6 +47,9 @@
     <div class="form-field">
       <label class="form-label">תעודת זהות</label>
       <input type="text" class="form-input" [(ngModel)]="createClientFormData.id" placeholder="ת.ז." />
+      @if (createClientErrors()['id']) {
+        <span class="form-error" role="alert">{{ createClientErrors()['id'] }}</span>
+      }
     </div>
     <div class="form-field">
       <label class="form-label">כתובת</label>
