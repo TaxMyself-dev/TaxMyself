@@ -260,7 +260,7 @@ describe("owner setup actual modal composition", () => {
       id:50 + index, merchantName:'תנועה שהתקבלה', amount:-20, currency:'ILS',
     }));
     component.results.set({pending:36,counts,rows:[{...expense,taxPercent:30,vatPercent:0,paymentSource:saved.paymentSource},second],
-      decisions:[saved,savedQuestion],importedRows:imported,importedCount:12});
+      decisions:[saved,savedQuestion],importedRows:imported,importedCount:73,importedOutgoingCount:65});
     fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
     const progress=modal.querySelector('.classification-progress') as HTMLElement;
     expect(progress.textContent).toContain('נשמרו 18 סיווגים');
@@ -284,8 +284,9 @@ describe("owner setup actual modal composition", () => {
     expect(groupBounds.left).toBeGreaterThanOrEqual(cardBounds.left);
     expect(groupBounds.right).toBeLessThanOrEqual(cardBounds.right);
     expect(details.textContent).toContain('נדרשת הבהרה');
-    expect(details.textContent).toContain('הוצאות פרטיות');
-    expect(details.textContent).toContain('עדיין אין תנועות שסווגו כפרטיות.');
+    expect(details.textContent).not.toContain('הוצאות פרטיות');
+    expect(modal.querySelector('.lead')?.textContent).toContain('65 תנועות יוצאות');
+    expect(modal.querySelector('.lead')?.textContent).not.toContain('73');
     details.open = false;
 
     component.results.set({...component.results(), importedRows: []});

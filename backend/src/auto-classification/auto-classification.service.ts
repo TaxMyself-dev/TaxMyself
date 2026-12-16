@@ -1077,7 +1077,7 @@ export class AutoClassificationService {
       [user.firebaseId, business],
     );
     const imports = await this.db.query(
-      'SELECT COUNT(*) AS count FROM full_transactions_cache c WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL' +
+      'SELECT COUNT(*) AS count, SUM(c.amount < 0) AS outgoingCount FROM full_transactions_cache c WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL' +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [user.firebaseId, business],
     );
@@ -1132,6 +1132,7 @@ export class AutoClassificationService {
       window: experiment?.window ?? onboardingWindow(),
       importedRows,
       importedCount: Number(imports[0]?.count ?? 0),
+      importedOutgoingCount: Number(imports[0]?.outgoingCount ?? 0),
       decisions: decisions.sort((a, b) => b.id - a.id),
       analysis: analysisResult,
       counts,

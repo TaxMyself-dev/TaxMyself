@@ -395,7 +395,7 @@ export class SetupComponent implements OnDestroy {
     }));
     for (const [label, name] of [['business', 'תנועות עסקיות'], ['private', 'הוצאות פרטיות'], ['clarification', 'נדרשת הבהרה']] as const) {
       const rows = [...decisions.values()].filter(row => row.label === label && (analysis || !row.saving) && !recognized.has(row.id));
-      if (rows.length || (label === 'private' && result)) groups.push({
+      if (rows.length) groups.push({
         key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
       });
     }

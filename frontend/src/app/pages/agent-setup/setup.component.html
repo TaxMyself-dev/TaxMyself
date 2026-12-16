@@ -116,8 +116,9 @@
       }
       @case (3) {
         <h1>{{classificationActive() ? 'אנחנו כבר על זה.' : 'תוצאות בדיקת התנועות'}}</h1>
-        @if (results()?.importedCount; as importedCount) {
-          <p class="lead">כבר קיבלנו {{importedCount}} תנועות מהבנק והאשראי.
+        @let outgoingCount = results()?.importedOutgoingCount;
+        @if (outgoingCount != null) {
+          <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
             @if (results()?.window; as window) {
               <span>{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</span>
             }
@@ -174,9 +175,6 @@
                     <span>{{group.rows.length}} תנועות</span>
                     @if (group.total) {<bdi>{{group.total}}</bdi>}
                   </summary>
-                  @if (group.key === 'private' && !group.rows.length) {
-                    <p>עדיין אין תנועות שסווגו כפרטיות.</p>
-                  }
                   @for (row of group.rows.slice(0, resultLimits()[group.key] ?? 5); track row.id) {
                     <article class="classification-row">
                       <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />

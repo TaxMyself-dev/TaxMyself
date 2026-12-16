@@ -871,12 +871,15 @@ describe('standing-consent classifier', () => {
         ];
       }
       if (sql.includes('LIMIT 5')) return [{ id: 4, amount: '-50.00' }];
+      if (sql.includes('SUM(c.amount < 0)')) return [{ count: '73', outgoingCount: '65' }];
       return [{ count: 1 }];
     });
     const result = await f.service.onboardingResult(autoIdentity('owner'), 'biz');
     expect(result.rows.map(({amount}) => amount)).toEqual(['-1000.00', '-700.00']);
     expect(result.rows[0].paymentSource).toBe('Card 8742');
     expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
+    expect(result.importedCount).toBe(73);
+    expect(result.importedOutgoingCount).toBe(65);
     expect(result.decisions.map(({ id, label, recognized }) => ({ id, label, recognized }))).toEqual(
       [8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),
     );
