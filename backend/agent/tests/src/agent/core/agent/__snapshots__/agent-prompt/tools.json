@@ -1,7 +1,7 @@
 [
   {
     "name": "createClient",
-    "description": "Save a customer shared by ALL businesses of the data owner, independently of documents. The goal is a useful contact with minimal unnecessary questions. When a document recipient is not saved, offer customer creation with the details already supplied; saving is optional and requires approval. A name is required; Israeli ID/tax number, phone, email and address are optional and must come from the user. A bare creation request needs an identifying detail, not a customer-list read. Focused listClients lookup prevents duplicates once the customer is identifiable. When only a name was supplied, normally offer useful optional details once before presenting approval; an explicit request to save only the name or a previously declined offer needs no further question. Reuse supplied details and never invent or demand optional data. Do not duplicate or overwrite a customer. The existing approval card displays these exact collected details before saving. No business required; claim success only after the saved identity is returned.",
+    "description": "Save a customer in one business after approval. When a document recipient is not saved, offer to save supplied details in the issuing business. Name is required. Israeli ID/tax number, phone, email and address are optional and must come from the user. Offer optional details once when only a name is given, then honor name-only requests or declined offers. To check duplicates, search with listClients in the same business once the customer is identifiable. Claim success after the saved identity is returned.",
     "openai": {
       "namespace": {
         "name": "documents",
@@ -13,6 +13,9 @@
       "type": "object",
       "properties": {
         "name": {
+          "type": "string"
+        },
+        "businessNumber": {
           "type": "string"
         },
         "id": {
@@ -29,14 +32,15 @@
         }
       },
       "required": [
-        "name"
+        "name",
+        "businessNumber"
       ],
       "additionalProperties": false
     }
   },
   {
     "name": "updateClient",
-    "description": "Update an existing customer permanently across ALL businesses of the data owner, independently of documents. Identify the customer using listClients; resolve ambiguous matches with the user. Supply clientRowId, only the changed contact fields in changes, and their current values from listClients in expected (use empty string for absent values). Omitted fields are preserved; empty string clears an optional field only when requested. User-provided corrections or permanent contact details belong in the customer record; a one-document delivery address belongs only in the draft. Infer this distinction from context and clarify genuine ambiguity. Never invent details or silently replace conflicting data. The approval card displays the exact patch and prior values before saving. No business required. A conflict requires rereading the customer and renewed approval. Existing drafts and issued documents are not rewritten; use the returned saved details for subsequent draft work. Claim success only after status=updated.",
+    "description": "Update a customer in one business after approval. Identify the customer with listClients in that business. Supply clientRowId, changed contact fields, and expected prior values (empty string for absent values). Preserve omitted fields. Clear an optional field only when requested. A one-document delivery address belongs on the draft. Resolve ambiguous matches with the user. On conflict, reread the customer and request renewed approval. Claim success after status=updated.",
     "openai": {
       "namespace": {
         "name": "documents",
@@ -51,6 +55,9 @@
           "type": "integer",
           "minimum": -9007199254740991,
           "maximum": 9007199254740991
+        },
+        "businessNumber": {
+          "type": "string"
         },
         "changes": {
           "type": "object",
@@ -97,6 +104,7 @@
       },
       "required": [
         "clientRowId",
+        "businessNumber",
         "changes",
         "expected"
       ],
@@ -105,7 +113,7 @@
   },
   {
     "name": "prepareDocumentDraft",
-    "description": "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients across the owner's businesses; no match: offer to save the customer using createClient with supplied details, without making customer creation mandatory for the draft. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. For new drafts set sendEmailToRecipient=true by default, without asking whether to send; honor an explicit opt-out and preserve existing delivery preference on edits. Reuse the saved customer email; ask for the email only when delivery is enabled and no usable address is known. Use already supplied addresses. Permanent customer contact updates use updateClient with approval; document-only delivery addresses remain on the draft. Email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
+    "description": "Validate and calculate a PARTIAL document draft without saving or issuing. Supports all seven types. Use a confirmed clientRowId from listClients for the issuing business; no match: offer to save the customer using createClient with supplied details, without making customer creation mandatory for the draft. Amount sum is per unit, discount per line, VAT choice INCLUDE/EXCLUDE/WITHOUT; do not calculate derived totals. Dates YYYY-MM-DD, currency is editor currency code. New draft defaults: docDate=today in Asia/Jerusalem using the current turn's server-supplied time, unitQuantity=1 per item when the user gave no different value. Apply these without asking; honor stated dates/quantities and preserve existing draft values on edits. These defaults do not imply a payment date or payment received. Other values require user-provided data or verified business defaults. Ask grouped questions about returned missing/errors. For new drafts set sendEmailToRecipient=true by default, without asking whether to send; honor an explicit opt-out and preserve existing delivery preference on edits. Reuse the saved customer email; ask for the email only when delivery is enabled and no usable address is known. Use already supplied addresses. Permanent customer contact updates use updateClient with approval; document-only delivery addresses remain on the draft. Email is only sent after user issuance in the editor. Receipt/payment details must be real, never infer payment received. No official numbering/allocation fields.",
     "openai": {
       "namespace": {
         "name": "documents",

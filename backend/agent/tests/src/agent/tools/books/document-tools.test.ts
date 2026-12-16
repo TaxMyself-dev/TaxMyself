@@ -1,4 +1,4 @@
-import { validateUIMessages } from "ai";
+import { asSchema, validateUIMessages } from "ai";
 import { Effect } from "effect";
 import { describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,28 @@ import {
 import { appAgentTools } from "@/agent/core/tool-runtime/app-agent-tools";
 
 describe("document tools boundaries", () => {
+  it.each([
+    {
+      tool: "createClient",
+      validate: asSchema(appAgentTools.createClient.inputSchema).validate,
+      input: { name: "Test" },
+    },
+    {
+      tool: "updateClient",
+      validate: asSchema(appAgentTools.updateClient.inputSchema).validate,
+      input: {
+        clientRowId: 4,
+        changes: { email: "new@example.com" },
+        expected: { email: "" },
+      },
+    },
+  ] as const)("$tool requires a business number", async ({ validate, input }) => {
+    expect((await validate?.(input))?.success).toBe(false);
+    expect(
+      (await validate?.({ ...input, businessNumber: "123456789" }))?.success
+    ).toBe(true);
+  });
+
   it("requires customer approval and denies suggested follow-up writes", () => {
     expect(agentToolNeedsApproval("createClient")).toBe(true);
     expect(agentToolNeedsApproval("saveDocumentDraft")).toBe(false);
