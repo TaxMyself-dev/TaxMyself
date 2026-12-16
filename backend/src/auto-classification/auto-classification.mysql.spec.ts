@@ -176,6 +176,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     for (const name of [
       '2026-11-19_agent_onboarding.sql',
       '2026-11-19_auto_classification.sql',
+      '2026-12-16_agent_auto_audit.sql',
     ]) {
       const sql = readFileSync(
         join(__dirname, '../../scripts/migrations', name),
@@ -256,6 +257,7 @@ suite('automatic classifier on disposable real MySQL', () => {
   }, 60000);
   beforeEach(async () => {
     for (const table of [
+      'agent_auto_audit_events',
       'agent_auto_items',
       'agent_auto_preferences',
       'agent_onboarding_profiles',
@@ -337,6 +339,11 @@ suite('automatic classifier on disposable real MySQL', () => {
     expect(
       (await db.query('SELECT state FROM agent_auto_items'))[0].state,
     ).toBe('classified');
+    const audit = await db.query('SELECT owner_uid,event,transaction_id,outcome,sub_category_id FROM agent_auto_audit_events');
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({ owner_uid: owner, event: 'outcome', outcome: 'classified' });
+    expect(Number(audit[0].transaction_id)).toBe(row.id);
+    expect(Number(audit[0].sub_category_id)).toBe(category.id);
   });
   it('applies the created rule to older history in bounded separate transactions', async () => {
     const first = await transaction('new');
@@ -373,8 +380,8 @@ suite('automatic classifier on disposable real MySQL', () => {
         original(
           o,
           t,
-          async (c, s, m) => {
-            const result = await pre(c, s, m);
+          async (c, s, m, lockedOwner) => {
+            const result = await pre(c, s, m, lockedOwner);
             await m.query(
               "SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='test rollback'",
             );
@@ -395,6 +402,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     expect(
       (await db.query('SELECT state FROM agent_auto_items'))[0].state,
     ).toBe('retry');
+    expect(await db.query('SELECT id FROM agent_auto_audit_events')).toEqual([]);
   });
   it('revocation during real model work prevents a write', async () => {
     const row = await transaction('revoke');

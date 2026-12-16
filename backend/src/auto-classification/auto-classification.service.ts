@@ -9,6 +9,7 @@ import {
   onboardingWindow,
 } from '../shared/onboarding-window';
 import { timed, withPerformanceProbe } from '../shared/performance-probe';
+import { appendClassificationAudit } from './classification-audit';
 import { ClassificationTelemetry, classificationTelemetry, emitClassification } from './classification-telemetry';
 import {
   experimentReadyOwners,
@@ -41,6 +42,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -302,16 +304,24 @@ export class AutoClassificationService {
   }
   async start(user: AgentHarnessUser, onboardingBusiness?: string, telemetry?: ClassificationTelemetry) {
     await this.check(user);
-    const result = await this.db.query(
-      'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
-      [user.firebaseId],
-    );
-    if (!result.affectedRows)
-      throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+    const update = async (db: DataSource | EntityManager) => {
+      const result = await db.query(
+        'UPDATE agent_auto_preferences SET scan_cursor=0,next_scan_at=NOW(3) WHERE owner_uid=? AND enabled=true',
+        [user.firebaseId],
+      );
+      if (!result.affectedRows)
+        throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
+      if (onboardingBusiness && telemetry) {
+        await appendClassificationAudit(db, {
+          owner: user.firebaseId, runId: telemetry.runId, business: onboardingBusiness, event: 'queued',
+        });
+      }
+    };
+    if (onboardingBusiness && telemetry) await this.db.transaction(update);
+    else await update(this.db);
     if (onboardingBusiness) {
       const trace = telemetry ?? new ClassificationTelemetry('explicit');
       const previous = this.initialOnboardingDispatches.get(user.firebaseId);
-      if (previous) emitClassification({ event: 'superseded', runId: previous.telemetry.runId, origin: 'explicit' });
       const key = JSON.stringify([user.firebaseId, onboardingBusiness]);
       const analysis: DeferredOnboardingAnalysis = {
         runId: trace.runId, status: 'running', saving: false, rows: new Map(), visited: new Set(), writes: [],
@@ -322,6 +332,12 @@ export class AutoClassificationService {
         this.onboardingAnalyses.delete(this.onboardingAnalyses.keys().next().value!);
       this.initialOnboardingDispatches.set(user.firebaseId, { business: onboardingBusiness, telemetry: trace, analysis });
       trace.announce();
+      if (previous) {
+        emitClassification({ event: 'superseded', runId: previous.telemetry.runId, origin: 'explicit' });
+        await appendClassificationAudit(this.db, {
+          owner: user.firebaseId, business: previous.business, runId: previous.telemetry.runId, event: 'superseded',
+        }).catch(() => this.logger.warn('CLASSIFICATION_SUPERSESSION_AUDIT_UNAVAILABLE'));
+      }
     }
     // Start the requested owner now; the interval remains restart/retry recovery.
     void this.tick(user.firebaseId).catch(() =>
@@ -575,7 +591,21 @@ export class AutoClassificationService {
                 }
               };
               const trace = onboarding?.telemetry ?? new ClassificationTelemetry('background');
-              await trace.run(run, this.initialOnboardingDispatches.size);
+              const audit = { owner, business: entry.scope_key, runId: trace.runId };
+              const started = trace.clock();
+              let outcome = 'failed';
+              // Idle background scans create no run history.
+              if (onboarding) await appendClassificationAudit(this.db, { ...audit, event: 'started' });
+              try {
+                await trace.run(run, this.initialOnboardingDispatches.size);
+                outcome = analysis?.incomplete ? 'partial' : 'complete';
+              } finally {
+                if (onboarding || trace.hasWork() || outcome === 'failed') {
+                  await appendClassificationAudit(this.db, {
+                    ...audit, event: 'finished', outcome, elapsedMs: trace.clock() - started,
+                  });
+                }
+              }
             }
             return;
           }
@@ -892,11 +922,18 @@ export class AutoClassificationService {
             `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
             [reason, dto.category, dto.subCategory, item.id, owner],
           );
+          const trace = classificationTelemetry();
+          await appendClassificationAudit(manager, {
+            owner, business, runId: trace?.runId ?? randomUUID(),
+            event: 'outcome', transactionId: id, outcome: 'classified', subCategoryId: target.id,
+          });
           return { dto, result: { status: 'classified' } };
         },
         false,
         { existingRuleId: rule?.id },
       );
+      classificationTelemetry()?.count('classified');
+      classificationTelemetry()?.firstSave();
     } catch (error) {
       const attempts = Number(item.attempts) + 1;
       const permanent =
@@ -956,21 +993,33 @@ export class AutoClassificationService {
     });
     return { authorized: true };
   }
-  async startOnboarding(user: AgentHarnessUser, business: string, runId?: string) {
+  async startOnboarding(user: AgentHarnessUser, business: string, runId?: string, requestId?: string) {
     const telemetry = new ClassificationTelemetry('explicit', runId);
-    await this.check(user);
-    await this.domain.resolveBusiness(user, business);
     const owner = user.firebaseId;
-    if (!(await this.connected(owner))) {
-      throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
+    const audit = { owner, runId: telemetry.runId };
+    emitClassification({ event: 'onboarding_start_requested', runId: telemetry.runId, requestId });
+    try {
+      await appendClassificationAudit(this.db, { ...audit, event: 'requested' });
+      await this.check(user);
+      await this.domain.resolveBusiness(user, business);
+      if (!(await this.connected(owner))) {
+        throw new ConflictException('נדרש חיבור פעיל לבנקאות פתוחה');
+      }
+      releaseOnboardingClassification(owner);
+      const [dispatch, completeImport] = await Promise.all([
+        this.start(user, business, telemetry),
+        this.hasCompleteOnboardingImport(owner).catch(() => false),
+      ]);
+      emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, requestId, bankImportIncomplete: !completeImport });
+      return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
+    } catch (error) {
+      const status = error instanceof HttpException ? error.getStatus() : 500;
+      emitClassification({ event: 'onboarding_start_rejected', runId: telemetry.runId, requestId, status });
+      await appendClassificationAudit(this.db, {
+        ...audit, event: 'rejected', outcome: String(status),
+      }).catch(() => this.logger.warn('CLASSIFICATION_REJECTION_AUDIT_UNAVAILABLE'));
+      throw error;
     }
-    releaseOnboardingClassification(owner);
-    const [dispatch, completeImport] = await Promise.all([
-      this.start(user, business, telemetry),
-      this.hasCompleteOnboardingImport(owner).catch(() => false),
-    ]);
-    emitClassification({ event: 'onboarding_start_ack', runId: telemetry.runId, bankImportIncomplete: !completeImport });
-    return { ...dispatch, bankImportIncomplete: !completeImport, classificationRunId: telemetry.runId };
   }
 
   private async hasCompleteOnboardingImport(owner: string): Promise<boolean> {
@@ -1335,6 +1384,10 @@ export class AutoClassificationService {
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                 [state, reason, question, state === 'waiting' ? labelFor(entry) : null, owner, row.externalId],
               ));
+              await appendClassificationAudit(manager, {
+                owner, business, runId: trace?.runId ?? randomUUID(),
+                event: 'outcome', transactionId: row.id, outcome: state,
+              });
               return { result: { state } };
             },
             true,
@@ -1406,6 +1459,10 @@ export class AutoClassificationService {
                     row.externalId,
                   ],
                 ));
+                await appendClassificationAudit(manager, {
+                  owner, business, runId: trace?.runId ?? randomUUID(),
+                  event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
+                });
                 return { dto, result: { classified: true } };
               },
               true,

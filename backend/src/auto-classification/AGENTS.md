@@ -87,3 +87,23 @@ item state freshly checked under locks. Stale external edits never overwritten.
 Selected IDs are re-resolved from the authoritative catalog as before. No DTO is
 returned for nonselected outcomes, so those writes never create classifications.
 Progressive callbacks are internal only, not public transport/streaming flags.
+
+## Audit history
+
+Apply `backend/scripts/migrations/2026-12-16_agent_auto_audit.sql` to each
+target database before deploying this revision. The application does not create
+the table on startup. A missing audit table prevents audited classification
+writes, including on DEV. The destination is an InnoDB journal keyed by owner
+and run ID. Restrict access to the same operators and database accounts that
+can access transaction classification data.
+
+An explicit onboarding dispatch records a request before readiness checks and
+records rejection or queue admission. The queue entry and preference change
+commit together. A classified transaction and its audit outcome commit in the
+same transaction. Approved-model outcomes also register blocked, failed, and
+clarification states. Run and request events continue to use the existing
+structured stdout and local DEV file sinks. Failed result reads record their
+HTTP status and duration, including auth failures, without query strings or
+payloads. A request interrupted by a restart can have a request or queue entry
+without a final entry. Logs from before the journal cannot be matched reliably
+to an account by their UUID alone.

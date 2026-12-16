@@ -53,7 +53,9 @@ export class AutoClassificationController {
     @Req() r: AuthenticatedRequest,
     @Body() body: { businessNumber: string; classificationRunId?: string },
   ) {
-    return this.service.startOnboarding(identity(r), body.businessNumber, body.classificationRunId);
+    return this.service.startOnboarding(
+      identity(r), body?.businessNumber, body?.classificationRunId, r.res?.locals.classificationRequestId,
+    );
   }
   @UseGuards(OnboardingAiGuard)
   @Post('onboarding/timing') onboardingTiming(

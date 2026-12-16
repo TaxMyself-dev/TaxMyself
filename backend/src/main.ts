@@ -6,6 +6,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import * as bodyParser from 'body-parser';
 import { HttpExceptionFilter } from './filters/http-exception.filter';
+import { classificationRequestAudit } from './auto-classification/classification-request-audit';
 import { startupTiming } from './startup-timing';
 
 async function bootstrap() {
@@ -27,6 +28,7 @@ async function bootstrap() {
     require(require('path').join(__dirname, '../scripts/qa/billing-recovery-faults.cjs'))
       .install(app, process.env.BILLING_DEV_RECOVERY_PROBE_CONFIG);
   }
+  app.use(classificationRequestAudit);
   app.use((req: any, res: any, next: () => void) => {
     if (!isAllowedDevCompletionRequest(req.method, req.path)) {
       return res.status(503).json({ status: 'dev_completion_only', message: 'Only readiness and authenticated completion routes are enabled' });

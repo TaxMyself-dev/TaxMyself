@@ -82,6 +82,7 @@ export class ClassificationTelemetry {
   }
 
   clock() { return performance.now(); }
+  hasWork() { return !!(this.counts.eligible || this.counts.classified || this.counts.failed); }
   count(kind: string, count = 1) {
     if (Number.isFinite(count) && count >= 0) this.counts[kind] = (this.counts[kind] ?? 0) + count;
   }

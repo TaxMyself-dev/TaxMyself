@@ -514,6 +514,13 @@ describe('standing-consent classifier', () => {
     const start = jest.spyOn(f.service, 'start');
     await expect(f.service.startOnboarding(autoIdentity('owner'), 'biz')).rejects.toBeInstanceOf(ConflictException);
     expect(start).not.toHaveBeenCalled();
+    const audits = f.db.query.mock.calls
+      .filter(([sql]) => String(sql).includes('INSERT INTO agent_auto_audit_events'))
+      .map(([, params]) => params);
+    expect(audits.map(params => params[3])).toEqual(['requested', 'rejected']);
+    expect(audits[0][0]).toBe('owner');
+    expect(audits[1][1]).toBe(audits[0][1]);
+    expect(audits[1][5]).toBe('409');
   });
 
   it('requires an approved profile before onboarding consent can be recorded', async () => {
