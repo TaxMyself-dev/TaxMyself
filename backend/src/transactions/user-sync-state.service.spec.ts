@@ -154,14 +154,17 @@ describe('UserSyncStateService terminal state cleanup', () => {
 
   it('clears stale failure and skip fields after a successful sync', async () => {
     const { service, repo } = makeService();
-    await service.markSyncFinished('user-1', 'completed', 'success', 42);
+    await service.markSyncFinished('user-1', 'completed', 'success', 42, undefined, 'run', { from: '2026-10-01', to: '2026-12-16' });
 
     expect(repo.update).toHaveBeenCalledWith(
-      { userId: 'user-1' },
+      { userId: 'user-1', fullRunId: 'run' },
       expect.objectContaining({
         fullProcessStatus: 'completed',
         fullResultStatus: 'success',
         fullRowsWritten: 42,
+        fullCoverageRunId: 'run',
+        fullCoverageFrom: '2026-10-01',
+        fullCoverageTo: '2026-12-16',
         fullSkipReason: null,
         fullFailureReason: null,
       }),

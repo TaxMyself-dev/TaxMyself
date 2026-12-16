@@ -268,13 +268,18 @@ export class UserSyncStateService {
     rowsWritten: number,
     failureReason?: string,
     runId?: string,
+    coverage?: { from: string; to: string },
   ): Promise<void> {
+    const confirmedCoverage = runId && processStatus === 'completed' && resultStatus === 'success' ? coverage : undefined;
     const traceFinishedAt = new Date();
     const traceUpdate = await this.repo.update({ userId, ...(runId ? {fullRunId:runId} : {}) }, {
       fullProcessStatus: processStatus,
       fullResultStatus: resultStatus,
       fullRowsWritten: rowsWritten,
       fullFinishedAt: traceFinishedAt,
+      fullCoverageRunId: confirmedCoverage ? runId : null,
+      fullCoverageFrom: confirmedCoverage?.from ?? null,
+      fullCoverageTo: confirmedCoverage?.to ?? null,
       fullSkipReason: null,
       fullFailureReason: failureReason ? failureReason.slice(0, 255) : null,
     });

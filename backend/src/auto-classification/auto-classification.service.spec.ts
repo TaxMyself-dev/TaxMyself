@@ -1,4 +1,3 @@
-import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
@@ -475,7 +474,8 @@ describe('standing-consent classifier', () => {
   it('dispatches available onboarding transactions and reports incomplete bank coverage separately', async () => {
     const f = setup(), owner = 'prefetch-dispatch-owner';
     const window = onboardingWindow();
-    const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current' };
+    const stage = { fullProcessStatus: 'running', fullResultStatus: 'none', fullRunId: 'current',
+      fullCoverageRunId: null as string | null, fullCoverageFrom: window.from, fullCoverageTo: window.to };
     const rows = [{ consentId: 'verified', status: 'success', resultRunId: 'previous' }];
     const readSyncState = jest.fn(async () => stage);
     const repository = f.db.getRepository.getMockImplementation();
@@ -492,7 +492,7 @@ describe('standing-consent classifier', () => {
     stage.fullResultStatus = 'success';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
-    recordFullSyncCoverage(owner, 'current', window.from, window.to);
+    stage.fullCoverageRunId = 'current';
     await expect(dispatch()).resolves.toMatchObject({ queued: true, bankImportIncomplete: true });
 
     rows[0].resultRunId = 'current';

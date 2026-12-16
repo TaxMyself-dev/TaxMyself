@@ -9,7 +9,6 @@ import { Source } from '../transactions/source.entity';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { onboardingWindow } from '../shared/onboarding-window';
-import { recordFullSyncCoverage } from '../shared/full-sync-coverage';
 import { beginBankingAttempt } from './onboarding-banking-progress';
 
 describe('Open banking reliability regression', () => {
@@ -94,9 +93,9 @@ describe('Open banking reliability regression', () => {
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledWith(owner, 'webhook');
-    recordFullSyncCoverage(owner, 'recent', expected.from, expected.to);
     service.userSyncStateService.getSyncState.mockResolvedValue({
       fullRunId: 'recent', fullProcessStatus: 'completed', fullResultStatus: 'success',
+      fullCoverageRunId: 'recent', fullCoverageFrom: expected.from, fullCoverageTo: expected.to,
     });
     await service.prefetchOnboardingTransactions(owner);
     expect(service.triggerFullSync).toHaveBeenCalledTimes(1);

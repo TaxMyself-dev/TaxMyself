@@ -1,4 +1,4 @@
-import { fullSyncCoverage, recordFullSyncCoverage } from '../shared/full-sync-coverage';
+import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
 import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
 import { publishBankingSources } from './banking-source-updates';
@@ -2703,7 +2703,7 @@ export class FeezbackService {
     if (devExperimentEnabled()) return;
     const window = onboardingWindow();
     const state = await this.userSyncStateService.getSyncState(firebaseId);
-    const coverage = fullSyncCoverage(firebaseId, state?.fullRunId);
+    const coverage = fullSyncCoverage(state);
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
         !state.fullSkipReason && coverage && coverage.from <= window.from && coverage.to >= window.to &&
         (await this.hasOnboardingSourceCoverage(firebaseId, state.fullRunId))) return;
@@ -3302,12 +3302,12 @@ export class FeezbackService {
 
       if (devExperimentEnabled()) changeExperiment(firebaseId, {pullFinishedAt:Date.now(), pullStatus:finalResultStatus});
       console.log(`  DONE | ${result.rowsWritten} saved | total=${((Date.now() - tTotal) / 1000).toFixed(2)}s\n`);
-      if (finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId &&
-          (!this.onboardingPullWindow?.getStore() || await this.hasOnboardingSourceCoverage(firebaseId, runId)))
-        recordFullSyncCoverage(firebaseId, runId, window.from, window.to);
+      const coverage = finalProcessStatus === 'completed' && finalResultStatus === 'success' && runId &&
+        (!this.onboardingPullWindow?.getStore() || await this.hasOnboardingSourceCoverage(firebaseId, runId))
+        ? { from: window.from, to: window.to } : undefined;
       await this.markConnectedSyncFinished(
         firebaseId, finalProcessStatus, finalResultStatus, result.rowsWritten,
-        finalFailureReason, runId,
+        finalFailureReason, runId, ...(coverage ? [coverage] as const : []),
       );
 
     } catch (err: any) {

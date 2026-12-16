@@ -164,7 +164,7 @@ export class TransactionsController {
     return {
       fullSync: {
         runId: state.fullProcessStatus==='empty' ? null : state.fullRunId ?? null,
-        coverage: state.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' ? fullSyncCoverage(userId, state.fullRunId) : null,
+        coverage: fullSyncCoverage(state),
         processStatus: toFrontendStatus(state.fullProcessStatus),
         resultStatus:  state.fullResultStatus,
         rowsWritten:   state.fullRowsWritten,

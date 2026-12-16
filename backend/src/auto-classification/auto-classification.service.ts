@@ -1028,7 +1028,7 @@ export class AutoClassificationService {
       this.db.getRepository(UserSourceSyncState).find({ where: { userId: owner } }),
     ]);
     const window = onboardingWindow();
-    const coverage = fullSyncCoverage(owner, state?.fullRunId);
+    const coverage = fullSyncCoverage(state);
     const active = sources.filter(source => source.consentId?.trim());
     return state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
       !state.fullSkipReason && !!coverage && coverage.from <= window.from && coverage.to >= window.to &&

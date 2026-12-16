@@ -3463,3 +3463,9 @@ CREATE TABLE IF NOT EXISTS agent_auto_audit_events (
   KEY agent_auto_audit_owner_time (owner_uid, created_at, id),
   KEY agent_auto_audit_run (run_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Persist the successful bank pull date range for its exact run.
+ALTER TABLE user_sync_state
+  ADD COLUMN fullCoverageRunId varchar(36) NULL,
+  ADD COLUMN fullCoverageFrom date NULL,
+  ADD COLUMN fullCoverageTo date NULL;

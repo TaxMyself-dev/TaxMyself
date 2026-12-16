@@ -66,6 +66,15 @@ export class UserSyncState {
   @Column({ type: 'varchar', length: 36, nullable: true })
   fullRunId: string | null;
 
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  fullCoverageRunId: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  fullCoverageFrom: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  fullCoverageTo: string | null;
+
   @Column({ type: 'timestamp', nullable: true })
   fullFinishedAt: Date | null;
 
