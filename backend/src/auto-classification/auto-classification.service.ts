@@ -1528,7 +1528,7 @@ export class AutoClassificationService {
                 return { dto, result: { classified: true, ruleId: undefined as number | undefined } };
               },
               !shared,
-              shared ? { existingRuleId: shared.ruleId, matchCurrency: shared.charge.currency } : { oneTime: true },
+              shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
             if (createRule) shared.ruleId = saved.ruleId;
             trace?.count('classified');

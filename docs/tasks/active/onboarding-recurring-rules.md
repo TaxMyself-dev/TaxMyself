@@ -6,16 +6,16 @@ Base is local main `a2fcec67`. Work is isolated in `codex/onboarding-recurring-r
 
 - Exact same-account monthly business debits share one model decision whether they appear together or in separate pages of the explicit onboarding run.
 - A validated match creates one SYSTEM rule through the existing protected write. Later matching debits use the rule without a model call.
-- Another description, amount, currency, or account and refunds cannot inherit the new rule. An ambiguous model result leaves other rows eligible for individual decisions.
+- Another description, amount or account and refunds cannot inherit the new rule. An ambiguous model result leaves other rows eligible for individual decisions.
 - If a rule fails to save, its dependent rows remain pending for ordinary recovery.
 
 ## Verification scope
 
-Run the auto-classification service, real MySQL auto-classification, preview service, and transaction classification suites in the backend. The database suite targets only a disposable loopback `auto_classification_test` schema and runs the currency migration. Run the backend production build once after local verification.
+Run the auto-classification service, real MySQL auto-classification, preview service, and transaction classification suites in the backend. The database suite targets only a disposable loopback `auto_classification_test` schema. Run the backend production build once after local verification.
 
 ## DEV handoff
 
-Apply `backend/scripts/migrations/2026-12-16_classification_rule_currency.sql` to DEV before starting the updated backend there. Existing rule currency is null and preserves legacy matching. No frontend contract changes. Local testing does not measure end-user model latency or bank-import timing.
+The revised feature uses the existing rule schema. No frontend contract changes. Local testing does not measure end-user model latency or bank-import timing.
 
 ## Local evidence
 
@@ -23,3 +23,6 @@ Apply `backend/scripts/migrations/2026-12-16_classification_rule_currency.sql` t
 - `npm test -- --silent --runInBand --runTestsByPath src/auto-classification/auto-classification.service.spec.ts src/auto-classification/auto-classification.mysql.spec.ts` passed all 57 worker tests on the final worker code. MySQL failed in setup because the legacy fixture missed the `materials` column.
 - `npm test -- --silent --runInBand --runTestsByPath src/auto-classification/auto-classification.mysql.spec.ts` passed all 12 tests on disposable MySQL 8.4 after the fixture started applying the onboarding setup migration and seeding the required profile and source data.
 - `npm run build` passed on the final backend source (exit 0).
+
+The currency correction keeps the exact amount and description constraints. A currency change alone does not split otherwise identical recurring transactions or affect rule matching.
+- After removing currency, `npm test -- --silent --runInBand --runTestsByPath src/auto-classification/auto-classification.service.spec.ts src/auto-classification/auto-classification.mysql.spec.ts src/transactions/agent-classification-transaction.spec.ts` passed all 82 tests. `npm run build` passed (exit 0).

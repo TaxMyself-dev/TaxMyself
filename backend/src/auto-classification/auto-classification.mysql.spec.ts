@@ -185,9 +185,6 @@ suite('automatic classifier on disposable real MySQL', () => {
         true,
       );
     await runner.release();
-    // Recreate the pre-migration rule schema on the disposable database.
-    await db.query('ALTER TABLE classified_transactions DROP COLUMN matchCurrency');
-    await db.query(readFileSync(join(__dirname, '../../scripts/migrations/2026-12-16_classification_rule_currency.sql'), 'utf8'));
     for (const name of [
       '2026-11-19_agent_onboarding.sql',
       '2026-11-19_auto_classification.sql',
@@ -383,13 +380,13 @@ suite('automatic classifier on disposable real MySQL', () => {
           commentPattern: 'Monthly hosting', commentMatchType: 'equals', minAbsSum: 50, maxAbsSum: 50,
         },
         result: { ruleId: undefined as number | undefined },
-      }), false, { matchCurrency: 'ILS' },
+      }), false, {},
     );
     expect(saved.ruleId).toEqual(expect.any(Number));
     expect(await db.getRepository(ClassifiedTransactions).findOneBy({ id: saved.ruleId })).toMatchObject({
-      createdBySource: 'SYSTEM', matchCurrency: 'ILS', commentPattern: 'Monthly hosting',
+      createdBySource: 'SYSTEM', commentPattern: 'Monthly hosting',
     });
-    const later = await transaction('recurring-later', { note: 'Monthly hosting', currency: 'ILS' });
+    const later = await transaction('recurring-later', { note: 'Monthly hosting', currency: 'USD' });
     await service.process(owner, later.id, 1);
     expect(model.decide).not.toHaveBeenCalled();
     expect(await db.getRepository(SlimTransaction).findOneBy({ userId: owner, externalTransactionId: 'recurring-later' })).toMatchObject({

@@ -799,8 +799,8 @@ describe('standing-consent classifier', () => {
             committed.push(tx);
             cache.category = out.dto.category;
             cache.privateOverride = out.dto.privateOverride;
-            if (single === false && automatic?.matchCurrency && !automatic.existingRuleId) {
-              const rule = { ...out.dto, id: 501, updatedBySource: 'SYSTEM', matchCurrency: automatic.matchCurrency };
+            if (single === false && automatic && !automatic.existingRuleId) {
+              const rule = { ...out.dto, id: 501, updatedBySource: 'SYSTEM' };
               rules = [...rules, rule];
               Object.assign(out.result, { ruleId: rule.id });
               f.processing.automaticRule.mockReturnValue(rule);
@@ -953,7 +953,7 @@ describe('standing-consent classifier', () => {
     secondMonth.setUTCMonth(secondMonth.getUTCMonth() + 1);
     const second = secondMonth.toISOString().slice(0, 10);
     f.caches.forEach((cache, index) => Object.assign(cache, {
-      note: index === 2 ? 'One-off purchase' : 'Monthly hosting', currency: 'ILS',
+      note: index === 2 ? 'One-off purchase' : 'Monthly hosting', currency: index === 0 ? 'ILS' : 'USD',
       transactionDate: [from, second, second, to][index],
       amount: -49.9,
     }));
@@ -979,10 +979,10 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
     expect(f.processing.classifyPendingForAgent.mock.calls.map(([, tx, , single, options]) => [tx, single, options])).toEqual([
-      ['tx-1', false, { existingRuleId: undefined, matchCurrency: 'ILS' }],
-      ['tx-2', false, { existingRuleId: 501, matchCurrency: 'ILS' }],
+      ['tx-1', false, { existingRuleId: undefined }],
+      ['tx-2', false, { existingRuleId: 501 }],
       ['tx-3', true, { oneTime: true }],
-      ['tx-4', false, { existingRuleId: 501, matchCurrency: 'ILS' }],
+      ['tx-4', false, { existingRuleId: 501 }],
     ]);
   });
 

@@ -621,7 +621,7 @@ export class TransactionProcessingService {
       owner: User | null,
     ) => Promise<{ result: T; dto?: ClassifyManuallyDto }>,
     isSingleUpdate = true,
-    automatic?: { existingRuleId?: number; oneTime?: boolean; matchCurrency?: string },
+    automatic?: { existingRuleId?: number; oneTime?: boolean },
   ): Promise<T> {
     if(automatic && isSingleUpdate && !automatic.oneTime)throw new BadRequestException('Automatic classification only creates permanent rules');
     const opening = performance.now();
@@ -851,7 +851,7 @@ export class TransactionProcessingService {
     dto: ClassifyWithRuleDto,
     classificationOnly = false,
     agentBusinessNumber?: string,
-    automatic?: { existingRuleId?: number; matchCurrency?: string },
+    automatic?: { existingRuleId?: number },
   ): Promise<ClassifyWithRuleResult> {
     // 1. Locate in cache.
     const cacheRow = await this.cacheRepo.findOne({
@@ -915,7 +915,6 @@ export class TransactionProcessingService {
       transactionName: cacheRow.merchantName,
       startDate: dto.startDate ?? null,
       endDate: dto.endDate ?? null,
-      matchCurrency: automatic?.matchCurrency ?? null,
       minAbsSum: dto.minAbsSum ?? null,
       maxAbsSum: dto.maxAbsSum ?? null,
       commentPattern: dto.commentPattern ?? null,
@@ -1754,7 +1753,11 @@ export class TransactionProcessingService {
     const matching = rules.filter((rule) => {
       if (rule.billId !== tx.billId) return false;
       if (rule.transactionName !== tx.merchantName) return false;
-      if (rule.matchCurrency && (rule.matchCurrency !== tx.currency || !(tx.amount < 0))) return false;
+      // The automatic recurring-charge rule uses exact amount and description constraints.
+      const recurringDebit = rule.createdBySource === 'SYSTEM' &&
+        rule.commentMatchType === 'equals' && !!rule.commentPattern &&
+        rule.minAbsSum != null && rule.minAbsSum === rule.maxAbsSum;
+      if (recurringDebit && !(tx.amount < 0)) return false;
 
       // commentPattern: if rule defines it, transaction note must match.
       if (rule.commentPattern !== null && rule.commentPattern !== undefined) {
