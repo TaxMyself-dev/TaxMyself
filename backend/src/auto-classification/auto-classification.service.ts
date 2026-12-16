@@ -760,6 +760,10 @@ export class AutoClassificationService {
       [owner, cache.externalTransactionId],
     );
     if (!['pending', 'retry'].includes(item.state)) return 'skip';
+    const audit = {
+      owner, business, runId: classificationTelemetry()?.runId ?? randomUUID(),
+      event: 'outcome' as const, transactionId: id,
+    };
     const catalog = await this.catalogFor(owner, business);
     const rules = await this.rules(owner, cache);
     if (
@@ -772,6 +776,7 @@ export class AutoClassificationService {
         item.id,
         'המידע דורש בדיקה לפני יצירת כלל קבוע',
         'אפשר לבדוק ולסווג את התנועה בצ׳אט.',
+        audit,
       );
       return 'skip';
     }
@@ -782,6 +787,7 @@ export class AutoClassificationService {
         item.id,
         'קיים כלל המשייך את התנועה לעסק אחר',
         'יש לבדוק את שיוך העסק בצ׳אט.',
+        audit,
       );
       return 'skip';
     }
@@ -830,7 +836,7 @@ export class AutoClassificationService {
           String(item.id),
         );
         if (result.kind === 'clarify') {
-          await this.issue(item.id, result.reason, result.question);
+          await this.issue(item.id, result.reason, result.question, audit, 'model');
           return 'model';
         }
         chosen = result.subCategoryId;
@@ -842,6 +848,7 @@ export class AutoClassificationService {
           item.id,
           'לכלל הקיים חסר סיווג זמין בקטלוג',
           'יש לבדוק את הכלל והקטגוריה בצ׳אט.',
+          audit,
         );
         return usedModel ? 'model' : 'skip';
       }
@@ -922,10 +929,13 @@ export class AutoClassificationService {
             `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
             [reason, dto.category, dto.subCategory, item.id, owner],
           );
-          const trace = classificationTelemetry();
           await appendClassificationAudit(manager, {
-            owner, business, runId: trace?.runId ?? randomUUID(),
-            event: 'outcome', transactionId: id, outcome: 'classified', subCategoryId: target.id,
+            ...audit, outcome: 'classified', subCategoryId: target.id,
+            decision: {
+              label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
+              source: usedModel ? 'model' : 'rule', reason, question: null,
+              ...(usedModel ? { modelReason: reason } : {}),
+            },
           });
           return { dto, result: { status: 'classified' } };
         },
@@ -956,11 +966,25 @@ export class AutoClassificationService {
     }
     return usedModel ? 'model' : 'skip';
   }
-  private async issue(id: string, reason: string, question: string) {
-    await this.db.query(
-      `UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE id=? AND state IN ('pending','retry')`,
-      [reason, question, id],
-    );
+  private async issue(
+    id: string, reason: string, question: string,
+    audit: { owner: string; business: string; runId: string; event: 'outcome'; transactionId: number },
+    source: 'model' | 'system' = 'system',
+  ) {
+    await this.db.transaction(async (manager) => {
+      const result = await manager.query(
+        "UPDATE agent_auto_items SET state='waiting',reason=?,question=?,read_at=NULL,updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('pending','retry')",
+        [reason, question, id, audit.owner],
+      );
+      if (result.affectedRows !== 1) return;
+      await appendClassificationAudit(manager, {
+        ...audit, outcome: 'waiting',
+        decision: {
+          label: 'clarification', source, reason, question,
+          ...(source === 'model' ? { modelReason: reason, modelQuestion: question } : {}),
+        },
+      });
+    });
   }
   async authorizeOnboarding(user: AgentHarnessUser, business: string) {
     await this.check(user);
@@ -1381,6 +1405,14 @@ export class AutoClassificationService {
           if (rowCheck.status === 'rejected') throw rowCheck.reason;
           return catalogCheck.value;
         };
+        const proposal = entry.result?.decision;
+        const choice = proposal?.classification;
+        const fromModel = entry.status === 200 && entry.result?.modelCalled === true && !!proposal;
+        const modelDetails = fromModel ? {
+          modelPurpose: proposal.purpose,
+          modelReason: proposal.reason,
+          modelQuestion: proposal.question ?? choice?.question ?? undefined,
+        } : {};
         const saveOutcome = async (
           state: string,
           reason: string,
@@ -1398,6 +1430,10 @@ export class AutoClassificationService {
               await appendClassificationAudit(manager, {
                 owner, business, runId: trace?.runId ?? randomUUID(),
                 event: 'outcome', transactionId: row.id, outcome: state,
+                decision: {
+                  label: state === 'waiting' ? 'clarification' : null,
+                  source: fromModel ? 'model' : 'system', reason, question, ...modelDetails,
+                },
               });
               return { result: { state } };
             },
@@ -1408,8 +1444,6 @@ export class AutoClassificationService {
         };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
-          const proposal = entry.result?.decision,
-            choice = proposal?.classification;
           if (entry.status !== 200 || !proposal) {
             if (entry.status === 200) {
               this.logger.warn({
@@ -1473,6 +1507,11 @@ export class AutoClassificationService {
                 await appendClassificationAudit(manager, {
                   owner, business, runId: trace?.runId ?? randomUUID(),
                   event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
+                  decision: {
+                    label: proposal.purpose === 'private' ? 'private' : 'business',
+                    source: fromModel ? 'model' : 'system', reason: proposal.reason,
+                    question: null, ...modelDetails,
+                  },
                 });
                 return { dto, result: { classified: true } };
               },

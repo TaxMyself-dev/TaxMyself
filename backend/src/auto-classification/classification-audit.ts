@@ -1,5 +1,15 @@
 import { DataSource, EntityManager } from 'typeorm';
 
+interface ClassificationDecisionSnapshot {
+  label: 'business' | 'private' | 'clarification' | null;
+  reason: string;
+  question: string | null;
+  source: 'model' | 'rule' | 'system';
+  modelPurpose?: 'business' | 'private' | 'mixed' | 'clarify';
+  modelReason?: string;
+  modelQuestion?: string;
+}
+
 interface ClassificationAuditEvent {
   owner: string;
   runId: string;
@@ -9,6 +19,7 @@ interface ClassificationAuditEvent {
   outcome?: string;
   subCategoryId?: number;
   elapsedMs?: number;
+  decision?: ClassificationDecisionSnapshot;
 }
 
 export async function appendClassificationAudit(
@@ -17,12 +28,13 @@ export async function appendClassificationAudit(
 ): Promise<void> {
   await db.query(
     `INSERT INTO agent_auto_audit_events
-       (owner_uid,run_id,business_number,event,transaction_id,outcome,sub_category_id,elapsed_ms)
-     VALUES (?,?,?,?,?,?,?,?)`,
+       (owner_uid,run_id,business_number,event,transaction_id,outcome,sub_category_id,elapsed_ms,decision_json)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
     [
       record.owner, record.runId, record.business ?? null, record.event,
       record.transactionId ?? null, record.outcome ?? null, record.subCategoryId ?? null,
       record.elapsedMs === undefined ? null : Math.round(record.elapsedMs),
+      record.decision ? JSON.stringify(record.decision) : null,
     ],
   );
 }

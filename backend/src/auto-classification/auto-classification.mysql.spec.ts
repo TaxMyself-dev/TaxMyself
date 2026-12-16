@@ -189,6 +189,15 @@ suite('automatic classifier on disposable real MySQL', () => {
         .filter(Boolean))
         if (statement.startsWith('CREATE TABLE')) await db.query(statement);
     }
+    const decisionColumns = await db.query(
+      "SHOW COLUMNS FROM agent_auto_audit_events LIKE 'decision_json'",
+    );
+    if (!decisionColumns.length) {
+      await db.query(readFileSync(
+        join(__dirname, '../../scripts/migrations/2026-12-16_agent_auto_decision_snapshots.sql'),
+        'utf8',
+      ));
+    }
     const shared: any = {
       buildReportPeriodLabel: () => '2026',
       nextOpenPeriodLabels: () => [],

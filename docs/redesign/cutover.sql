@@ -3469,3 +3469,7 @@ ALTER TABLE user_sync_state
   ADD COLUMN fullCoverageRunId varchar(36) NULL,
   ADD COLUMN fullCoverageFrom date NULL,
   ADD COLUMN fullCoverageTo date NULL;
+
+-- Persist the final decision and model explanation on each classification outcome.
+ALTER TABLE agent_auto_audit_events
+  ADD COLUMN decision_json json NULL;

@@ -84,6 +84,7 @@ describe('standing-consent classifier', () => {
         if (sql.startsWith('SELECT * FROM agent_auto_preferences'))
           return [{ enabled: true, version: 1 }];
         if (sql.startsWith('SELECT state')) return [{ state: item.state }];
+        if (sql.startsWith("UPDATE agent_auto_items SET state='waiting'")) return { affectedRows: 1 };
         return [];
       }),
       getRepository: jest.fn((entity: any) =>
@@ -99,6 +100,7 @@ describe('standing-consent classifier', () => {
             },
       ),
     };
+    db.transaction = jest.fn(async work => work(db));
     const domain: any = {
       assertAiAccess: jest.fn(async () => undefined),
       resolveBusiness: jest.fn(async () => ({})),
@@ -226,8 +228,13 @@ describe('standing-consent classifier', () => {
     expect(f.write).not.toHaveBeenCalled();
     expect(f.db.query).toHaveBeenCalledWith(
       expect.stringContaining("state='waiting'"),
-      ['חסר פירוט', 'מה נרכש?', 'item'],
+      ['חסר פירוט', 'מה נרכש?', 'item', 'owner'],
     );
+    const audit = f.db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO agent_auto_audit_events'));
+    expect(JSON.parse(audit?.[1][8])).toEqual({
+      label: 'clarification', source: 'model', reason: 'חסר פירוט', question: 'מה נרכש?',
+      modelReason: 'חסר פירוט', modelQuestion: 'מה נרכש?',
+    });
   });
   it('does not run a model with missing profile fields', async () => {
     const f = setup();
@@ -899,6 +906,36 @@ describe('standing-consent classifier', () => {
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.caches[0]).toMatchObject({ category: 'office', privateOverride: true });
     expect(f.effects[0].args).toContain('software');
+    const audit = f.db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO agent_auto_audit_events'));
+    expect(audit?.[1].slice(4, 7)).toEqual([1, 'classified', 5]);
+    expect(JSON.parse(audit?.[1][8])).toEqual({
+      label: 'private', source: 'model', reason: 'software', question: null,
+      modelPurpose: 'private', modelReason: 'software',
+    });
+  });
+  it('journals the model reason and final clarification question for an onboarding outcome', async () => {
+    const f = progressive();
+    const entry = f.entry(1);
+    Object.assign(entry.result.decision, {
+      purpose: 'clarify',
+      reason: 'מטרת התשלום אינה ידועה',
+      classification: { status: 'clarify', reason: 'חסר מה נרכש', question: 'מה נרכש?' },
+    });
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    const audit = f.db.query.mock.calls.find(([sql]) => sql.includes('INSERT INTO agent_auto_audit_events'));
+    expect(audit?.[1].slice(4, 7)).toEqual([1, 'waiting', null]);
+    expect(JSON.parse(audit?.[1][8])).toEqual({
+      label: 'clarification', source: 'model', reason: 'חסר מה נרכש', question: 'מה נרכש?',
+      modelPurpose: 'clarify', modelReason: 'מטרת התשלום אינה ידועה', modelQuestion: 'מה נרכש?',
+    });
   });
   it('validates a selected category from the catalog already read for write freshness', async () => {
     const f = progressive();
