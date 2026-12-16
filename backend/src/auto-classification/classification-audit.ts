@@ -1,4 +1,5 @@
 import { DataSource, EntityManager } from 'typeorm';
+import type { AppliedAutomaticRule } from '../transactions/transaction-processing.service';
 
 interface ClassificationDecisionSnapshot {
   label: 'business' | 'private' | 'clarification' | null;
@@ -8,6 +9,7 @@ interface ClassificationDecisionSnapshot {
   modelPurpose?: 'business' | 'private' | 'mixed' | 'clarify';
   modelReason?: string;
   modelQuestion?: string;
+  rule?: AppliedAutomaticRule;
 }
 
 interface ClassificationAuditEvent {

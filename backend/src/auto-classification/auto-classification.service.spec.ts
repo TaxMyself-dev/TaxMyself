@@ -134,6 +134,10 @@ describe('standing-consent classifier', () => {
         ) => {
           const result = await preflight({ ...cache }, null, db);
           write(result.dto, single, automatic);
+          await result.afterClassification?.(single ? undefined : {
+            id: automatic.existingRuleId ?? 501,
+            action: automatic.existingRuleId ? 'applied' : 'created',
+          });
           return result.result;
         },
       ),
@@ -813,6 +817,10 @@ describe('standing-consent classifier', () => {
               f.processing.automaticRule.mockReturnValue(rule);
             }
           }
+          await out.afterClassification?.(single ? undefined : {
+            id: automatic.existingRuleId ?? out.result.ruleId,
+            action: automatic.existingRuleId ? 'applied' : 'created',
+          });
           return out.result;
         } finally {
           activeWrites--;
@@ -1030,6 +1038,15 @@ describe('standing-consent classifier', () => {
       ['tx-2', false, { existingRuleId: 501 }],
       ['tx-3', true, { oneTime: true }],
       ['tx-4', false, { existingRuleId: 501 }],
+    ]);
+    const outcomes = f.db.query.mock.calls.filter(([sql, params]) =>
+      sql.includes('INSERT INTO agent_auto_audit_events') && params[5] === 'classified',
+    );
+    expect(outcomes.map(([, params]) => [params[4], JSON.parse(params[8]).rule])).toEqual([
+      [1, { id: 501, action: 'created' }],
+      [2, { id: 501, action: 'applied' }],
+      [3, undefined],
+      [4, { id: 501, action: 'applied' }],
     ]);
   });
 

@@ -63,6 +63,11 @@ interface BillInfo {
  *  - Manage user_transaction_cache_state lifecycle.
  *  - Implement classifyManually() with VAT lock and billId guard.
  */
+export interface AppliedAutomaticRule {
+  id: number;
+  action: 'created' | 'applied';
+}
+
 @Injectable()
 export class TransactionProcessingService {
   private readonly logger = new Logger(TransactionProcessingService.name);
@@ -619,7 +624,11 @@ export class TransactionProcessingService {
       slim: SlimTransaction | null,
       manager: EntityManager,
       owner: User | null,
-    ) => Promise<{ result: T; dto?: ClassifyManuallyDto }>,
+    ) => Promise<{
+      result: T;
+      dto?: ClassifyManuallyDto;
+      afterClassification?: (rule?: AppliedAutomaticRule) => Promise<void>;
+    }>,
     isSingleUpdate = true,
     automatic?: { existingRuleId?: number; oneTime?: boolean },
   ): Promise<T> {
@@ -636,8 +645,9 @@ export class TransactionProcessingService {
       const expense = await timed('write.check_related_expense', () => manager.getRepository(Expense).findOne({ where: { userId, externalTransactionId } }));
       if (expense?.approvalStatus === ExpenseApprovalStatus.APPROVED || expense?.approvedAt || expense?.isReported)
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved expense');
-      const { result, dto } = await timed('write.preflight', () => preflight(cache, slim, manager, owner));
+      const { result, dto, afterClassification } = await timed('write.preflight', () => preflight(cache, slim, manager, owner));
       if (dto) {
+        let rule: AppliedAutomaticRule | undefined;
         const scoped = new TransactionProcessingService(
           manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
           manager.getRepository(UserTransactionCacheState), manager.getRepository(ClassifiedTransactions),
@@ -657,9 +667,14 @@ export class TransactionProcessingService {
             ? await scoped.classifyWithRule(userId,{...dto,confirmOverride:false},true,cache.businessNumber,automatic)
             : await scoped.classifyWithRule(userId,{...dto,confirmOverride:true},true,cache.businessNumber);
           if (applied.status !== 'applied') throw new ConflictException('CLASSIFICATION_BLOCKED: ' + applied.message);
+          if (automatic && afterClassification) {
+            if (applied.ruleId == null) throw new ConflictException('CLASSIFICATION_RULE_MISSING');
+            rule = { id: applied.ruleId, action: automatic.existingRuleId ? 'applied' : 'created' };
+          }
           if (result !== null && typeof result === 'object')
             Object.assign(result, { ruleId: applied.ruleId, backfillCount: applied.backfillCount });
         }
+        await afterClassification?.(rule);
       }
       return result;
     }));

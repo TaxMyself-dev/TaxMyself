@@ -97,6 +97,45 @@ describe('agent classification transaction boundary', () => {
     );
     expect(result).toMatchObject({ ruleId: 7, backfillCount: 2 });
   });
+  it.each([
+    [undefined, 'created'],
+    [7, 'applied'],
+  ])('audits the actual automatic rule after a successful write (existing: %s)', async (existingRuleId, action) => {
+    const f = setup();
+    let wrote = false;
+    jest.spyOn(TransactionProcessingService.prototype, 'classifyWithRule')
+      .mockImplementation(async () => {
+        wrote = true;
+        return { status: 'applied', ruleId: 7, message: 'done' };
+      });
+    const audit = jest.fn(async () => { expect(wrote).toBe(true); });
+    await f.service.classifyPendingForAgent(
+      'owner', 'tx',
+      async () => ({
+        dto: { externalTransactionId: 'tx' } as any,
+        result: {},
+        afterClassification: audit,
+      }),
+      false, { existingRuleId },
+    );
+    expect(audit).toHaveBeenCalledWith({ id: 7, action });
+  });
+  it('does not report a rule when the underlying write is rejected', async () => {
+    const f = setup();
+    jest.spyOn(TransactionProcessingService.prototype, 'classifyWithRule')
+      .mockResolvedValue({ status: 'confirm_rule_override', message: 'already exists' });
+    const audit = jest.fn();
+    await expect(f.service.classifyPendingForAgent(
+      'owner', 'tx',
+      async () => ({
+        dto: { externalTransactionId: 'tx' } as any,
+        result: {},
+        afterClassification: audit,
+      }),
+      false, {},
+    )).rejects.toThrow('already exists');
+    expect(audit).not.toHaveBeenCalled();
+  });
   it('blocks an approved cache row before agent preflight even if slim is missing', async () => {
     const f = setup();
     Object.assign(f.cache, { confirmed: true });

@@ -943,15 +943,18 @@ export class AutoClassificationService {
             `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
             [reason, dto.category, dto.subCategory, item.id, owner],
           );
-          await appendClassificationAudit(manager, {
-            ...audit, outcome: 'classified', subCategoryId: target.id,
-            decision: {
-              label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
-              source: usedModel ? 'model' : 'rule', reason, question: null,
-              ...(usedModel ? { modelReason: reason } : {}),
-            },
-          });
-          return { dto, result: { status: 'classified' } };
+          return {
+            dto, result: { status: 'classified' },
+            afterClassification: appliedRule => appendClassificationAudit(manager, {
+              ...audit, outcome: 'classified', subCategoryId: target.id,
+              decision: {
+                label: target.isPrivate || dto.privateOverride ? 'private' : 'business',
+                source: usedModel ? 'model' : 'rule', reason, question: null,
+                ...(usedModel ? { modelReason: reason } : {}),
+                rule: appliedRule,
+              },
+            }),
+          };
         },
         false,
         { existingRuleId: rule?.id },
@@ -1566,16 +1569,18 @@ export class AutoClassificationService {
                     row.externalId,
                   ],
                 ));
-                await appendClassificationAudit(manager, {
-                  owner, business, runId: trace?.runId ?? randomUUID(),
-                  event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
-                  decision: {
-                    label: proposal.purpose === 'private' ? 'private' : 'business',
-                    source: fromModel ? 'model' : 'system', reason: proposal.reason,
-                    question: null, ...modelDetails,
-                  },
-                });
-                return { dto, result: { classified: true, ruleId: undefined as number | undefined } };
+                return {
+                  dto, result: { classified: true, ruleId: undefined as number | undefined },
+                  afterClassification: appliedRule => appendClassificationAudit(manager, {
+                    owner, business, runId: trace?.runId ?? randomUUID(),
+                    event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
+                    decision: {
+                      label: proposal.purpose === 'private' ? 'private' : 'business',
+                      source: fromModel ? 'model' : 'system', reason: proposal.reason,
+                      question: null, ...modelDetails, rule: appliedRule,
+                    },
+                  }),
+                };
               },
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
