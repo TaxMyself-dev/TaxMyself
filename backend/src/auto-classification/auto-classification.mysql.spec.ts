@@ -18,6 +18,8 @@ import {
   autoIdentity,
 } from './auto-classification.service';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
+import { ADDITIONAL_SETUP_QUESTIONS, emptySetup, setupValues } from '../agent-onboarding/setup.domain';
+import { BusinessType, VATReportingType } from '../enum';
 import { randomUUID } from 'crypto';
 
 const url = process.env.AUTO_CLASSIFICATION_TEST_MYSQL_URL;
@@ -118,6 +120,8 @@ suite('automatic classifier on disposable real MySQL', () => {
   }
   async function profile() {
     for (const scope of ['', business]) {
+      const id = randomUUID();
+      const answers = setupValues({ ...emptySetup(), activity: 'מנוי תוכנה לעבודה', workplace: 'home', vehicle: 'no', materials: 'no', employees: 'no' });
       const fields = Object.fromEntries(FIELDS.map((f) => [f.key, 'known']));
       const cols = FIELDS.filter(
         (f) => f.scope === (scope ? 'business' : 'person'),
@@ -127,14 +131,22 @@ suite('automatic classifier on disposable real MySQL', () => {
           ',',
         )}) VALUES (?,?,?,?,?,${cols.map(() => '?').join(',')})`,
         [
-          randomUUID(),
+          id,
           owner,
           scope,
           JSON.stringify(fields),
           'העסק משתמש במנוי תוכנה לעבודה בלבד',
-          ...cols.map(() => 'מידע מפורש'),
+          ...cols.map((key) => answers[key] ?? 'מידע מפורש'),
         ],
       );
+      if (scope) {
+        for (const { key } of ADDITIONAL_SETUP_QUESTIONS) {
+          await db.query(
+            "INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id) VALUES (?,?,'business',?,?,'known','assert','unknown','synthetic',?)",
+            [randomUUID(), id, 'שאלת היכרות נוספת: ' + key + ': תשובה', JSON.stringify({ choice: 'no', detail: '' }), randomUUID()],
+          );
+        }
+      }
     }
   }
   beforeAll(async () => {
@@ -173,6 +185,9 @@ suite('automatic classifier on disposable real MySQL', () => {
         true,
       );
     await runner.release();
+    // Recreate the pre-migration rule schema on the disposable database.
+    await db.query('ALTER TABLE classified_transactions DROP COLUMN matchCurrency');
+    await db.query(readFileSync(join(__dirname, '../../scripts/migrations/2026-12-16_classification_rule_currency.sql'), 'utf8'));
     for (const name of [
       '2026-11-19_agent_onboarding.sql',
       '2026-11-19_auto_classification.sql',
@@ -188,6 +203,14 @@ suite('automatic classifier on disposable real MySQL', () => {
         .map((s) => s.trim())
         .filter(Boolean))
         if (statement.startsWith('CREATE TABLE')) await db.query(statement);
+    }
+    const setupMigration = db.createQueryRunner();
+    try {
+      const sql = readFileSync(join(__dirname, '../../scripts/migrations/2026-12-02_onboarding_setup.sql'), 'utf8');
+      for (const statement of sql.replace(/^\s*--.*$/gm, '').split(';').map(s => s.trim()).filter(Boolean))
+        await setupMigration.query(statement);
+    } finally {
+      await setupMigration.release();
     }
     const shared: any = {
       buildReportPeriodLabel: () => '2026',
@@ -260,6 +283,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       'agent_auto_audit_events',
       'agent_auto_items',
       'agent_auto_preferences',
+      'agent_onboarding_facts',
       'agent_onboarding_profiles',
       'slim_transactions',
       'classified_transactions',
@@ -281,12 +305,15 @@ suite('automatic classifier on disposable real MySQL', () => {
       firebaseId: owner,
       businessNumber: business,
       businessName: 'עסק בדיקה',
+      businessType: BusinessType.LICENSED,
+      vatReportingType: VATReportingType.MONTHLY_REPORT,
     });
     billId = (
       await seed(Bill, {
         userId: owner,
         businessNumber: business,
         billName: 'חשבון בדיקה',
+        usageType: 'business',
       })
     ).id;
     sourceId = (
@@ -304,6 +331,7 @@ suite('automatic classifier on disposable real MySQL', () => {
       sourceId: '1234',
       type: 'card',
       consentId: 'verified-consent',
+      resourceId: 'verified-resource',
     });
     await profile();
     await service.consent(autoIdentity(owner), true);
@@ -345,6 +373,31 @@ suite('automatic classifier on disposable real MySQL', () => {
     expect(Number(audit[0].transaction_id)).toBe(row.id);
     expect(Number(audit[0].sub_category_id)).toBe(category.id);
   });
+  it('persists a constrained SYSTEM rule and applies it to a later debit without the model', async () => {
+    await transaction('recurring-first', { note: 'Monthly hosting', currency: 'ILS' });
+    const saved = await processing.classifyPendingForAgent(
+      owner, 'recurring-first', async () => ({
+        dto: {
+          externalTransactionId: 'recurring-first', businessNumber: business,
+          ...law, reportScope: law.reportScope as any,
+          commentPattern: 'Monthly hosting', commentMatchType: 'equals', minAbsSum: 50, maxAbsSum: 50,
+        },
+        result: { ruleId: undefined as number | undefined },
+      }), false, { matchCurrency: 'ILS' },
+    );
+    expect(saved.ruleId).toEqual(expect.any(Number));
+    expect(await db.getRepository(ClassifiedTransactions).findOneBy({ id: saved.ruleId })).toMatchObject({
+      createdBySource: 'SYSTEM', matchCurrency: 'ILS', commentPattern: 'Monthly hosting',
+    });
+    const later = await transaction('recurring-later', { note: 'Monthly hosting', currency: 'ILS' });
+    await service.process(owner, later.id, 1);
+    expect(model.decide).not.toHaveBeenCalled();
+    expect(await db.getRepository(SlimTransaction).findOneBy({ userId: owner, externalTransactionId: 'recurring-later' })).toMatchObject({
+      classificationRuleId: saved.ruleId, classificationType: 'RULE', classificationSource: 'SYSTEM',
+    });
+    expect(await db.getRepository(ClassifiedTransactions).count()).toBe(1);
+  });
+
   it('applies the created rule to older history in bounded separate transactions', async () => {
     const first = await transaction('new');
     const old = await transaction('old', {

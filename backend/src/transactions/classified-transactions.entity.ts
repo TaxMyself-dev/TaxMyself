@@ -88,6 +88,9 @@ export class ClassifiedTransactions {
   @Column({ nullable: true, default: null })
   commentPattern: string | null;
 
+  @Column({ type: 'varchar', length: 3, nullable: true, default: null })
+  matchCurrency: string | null;
+
   @Column({
     type: 'enum',
     enum: ['equals', 'contains'],

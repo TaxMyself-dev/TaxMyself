@@ -271,3 +271,18 @@ describe('agent rule scope and identity', () => {
       expect(where[field]._type).toBe('isNull');
   });
 });
+
+
+describe('onboarding recurring rule matching', () => {
+  const service = Object.create(TransactionProcessingService.prototype) as TransactionProcessingService;
+  const row = { billId: 7, merchantName: 'Vendor', note: 'Monthly plan', amount: -49.9, currency: 'ILS', transactionDate: '2026-12-15' };
+  const rule = { id: 1, billId: 7, transactionName: 'Vendor', commentPattern: 'Monthly plan', commentMatchType: 'equals', minAbsSum: 49.9, maxAbsSum: 49.9, matchCurrency: 'ILS' };
+
+  it('matches a subsequent month and rejects inexact charges', () => {
+    expect(service.automaticRule(row as any, [rule as any])).toBe(rule);
+    for (const change of [{ note: 'One-off' }, { amount: -50 }, { currency: 'USD' }, { amount: 49.9 }, { billId: 8 }]) {
+      expect(service.automaticRule({ ...row, ...change } as any, [rule as any])).toBeNull();
+    }
+    expect(service.automaticRule({ ...row, currency: 'USD' } as any, [{ ...rule, matchCurrency: null } as any])).not.toBeNull();
+  });
+});

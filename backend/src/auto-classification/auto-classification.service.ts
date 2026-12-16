@@ -2,6 +2,7 @@ import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
+import { recurringCharge } from './onboarding-recurring';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
@@ -101,6 +102,13 @@ export interface OnboardingResultRow {
   recognized?: boolean;
 }
 
+interface OnboardingRecurringRule {
+  leaderId: number;
+  charge: NonNullable<ReturnType<typeof recurringCharge>>;
+  decision: any;
+  ruleId?: number;
+}
+
 interface DeferredOnboardingAnalysis {
   runId: string;
   status: 'running' | 'complete' | 'failed';
@@ -110,6 +118,9 @@ interface DeferredOnboardingAnalysis {
   more?: boolean;
   incomplete?: boolean;
   visited: Set<number>;
+  recurring?: Map<string, OnboardingRecurringRule>;
+  recurringCandidates?: Map<string, OnboardingRecurringRule>;
+  recurringById?: Map<number, OnboardingRecurringRule>;
   writes: (() => Promise<unknown>)[];
 }
 
@@ -587,6 +598,9 @@ export class AutoClassificationService {
                     analysis.saving = false;
                     analysis.writes.length = 0;
                     analysis.visited.clear();
+                    analysis.recurring?.clear();
+                    analysis.recurringCandidates?.clear();
+                    analysis.recurringById?.clear();
                   }
                 }
               };
@@ -1271,7 +1285,44 @@ export class AutoClassificationService {
     if (!requests.length) return !!analysis && snapshot.rows.length === 300;
     const catalog = await timed('prepare.catalog', () => this.catalogFor(owner, business));
     const catalogSnapshot = fingerprint(catalog);
-    trace?.count('requested_model_rows', requests.length);
+    const recurring = analysis && (analysis.recurring ??= new Map());
+    const candidates = analysis && (analysis.recurringCandidates ??= new Map());
+    const families = new Map<string, { ids: number[]; months: Set<string> }>();
+    const chargeById = analysis ? (analysis.recurringById ??= new Map()) : new Map<number, OnboardingRecurringRule>();
+    const followers = new Map<number, number[]>();
+    const recurringMonths = new Map<number, string[]>();
+    const skipModel = new Set<number>();
+    const reused: any[] = [];
+    if (recurring) {
+      for (const request of requests) {
+        const charge = recurringCharge(caches.get(request.transactionId)!, request.answer);
+        if (!charge) continue;
+        const family = families.get(charge.key) ?? { ids: [], months: new Set<string>() };
+        family.ids.push(request.transactionId);
+        family.months.add(charge.month);
+        families.set(charge.key, family);
+      }
+      for (const [key, { ids, months }] of families) {
+        const candidate = candidates?.get(key);
+        const confirmed = recurring.get(key) ?? (candidate && [...months].some(month => month !== candidate.charge.month) ? candidate : undefined);
+        if (confirmed) {
+          recurring.set(key, confirmed);
+          candidates?.delete(key);
+          chargeById.set(confirmed.leaderId, confirmed);
+          for (const transactionId of ids) {
+            chargeById.set(transactionId, confirmed);
+            skipModel.add(transactionId);
+            reused.push({ ...confirmed.decision, transactionId });
+          }
+          continue;
+        }
+        if (months.size < 2) continue;
+        const [leader, ...rest] = ids;
+        recurringMonths.set(leader, [...months].sort());
+        followers.set(leader, rest);
+        rest.forEach(id => skipModel.add(id));
+      }
+    }
     const isClassification = (entry: any) => {
       const decision = entry.result?.decision;
       return (
@@ -1301,6 +1352,9 @@ export class AutoClassificationService {
         const row = snapshot.rows.find((r) => r.id === entry.transactionId),
           cache = row && caches.get(row.id);
         if (!row || !cache) return;
+        const shared = chargeById.get(entry.transactionId);
+        const createRule = shared?.leaderId === entry.transactionId;
+        if (shared && !createRule && !shared.ruleId) return;
         const assertWrite = async (
           current: FullTransactionCache,
           slim: SlimTransaction | null,
@@ -1349,8 +1403,15 @@ export class AutoClassificationService {
           };
           const checkLockedRow = async () => {
             const nowRules = await timed('write.rule_freshness', () => this.rules(owner, current, manager));
-            if (fingerprint(nowRules) !== ruleSnapshots.get(row.id))
+            const runRuleIds = new Set(Array.from(recurring?.values() ?? [], rule => rule.ruleId));
+            if (fingerprint(nowRules.filter(rule => !runRuleIds.has(rule.id))) !== ruleSnapshots.get(row.id))
               throw new ConflictException('RULE_CHANGED');
+            if (shared?.ruleId) {
+              const matched = this.processing.automaticRule(current, nowRules);
+              if (matched?.id !== shared.ruleId || matched.updatedBySource !== 'SYSTEM' ||
+                  matched.subCategoryId !== entry.result.decision.classification.subCategoryId)
+                throw new ConflictException('RULE_CHANGED');
+            }
             const [item] = await timed('write.lock_outcome', () => manager.query(
               'SELECT state FROM agent_auto_items WHERE owner_uid=? AND external_id=? FOR UPDATE',
               [owner, row.externalId],
@@ -1432,7 +1493,7 @@ export class AutoClassificationService {
             return;
           }
           try {
-            await this.processing.classifyPendingForAgent(
+            const saved = await this.processing.classifyPendingForAgent(
               owner,
               row.externalId,
               async (current, slim, manager, lockedOwner) => {
@@ -1448,6 +1509,7 @@ export class AutoClassificationService {
                 }, proposal.purpose, true)) throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
                 if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;
+                if (createRule) Object.assign(dto, shared.charge.constraints);
                 await timed('write.update_status', () => manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [
@@ -1463,11 +1525,12 @@ export class AutoClassificationService {
                   owner, business, runId: trace?.runId ?? randomUUID(),
                   event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
                 });
-                return { dto, result: { classified: true } };
+                return { dto, result: { classified: true, ruleId: undefined as number | undefined } };
               },
-              true,
-              { oneTime: true },
+              !shared,
+              shared ? { existingRuleId: shared.ruleId, matchCurrency: shared.charge.currency } : { oneTime: true },
             );
+            if (createRule) shared.ruleId = saved.ruleId;
             trace?.count('classified');
             trace?.firstSave();
           } catch (error) {
@@ -1585,16 +1648,40 @@ export class AutoClassificationService {
       }
       else await enqueueWrites(ready, validate);
     };
-    let batch;
-    try {
-      batch = await withPerformanceProbe(
+    const remaining = new Set<number>();
+    const expand = (entries: readonly any[]) => entries.flatMap(entry => {
+      const ids = followers.get(entry.transactionId);
+      followers.delete(entry.transactionId);
+      const cache = caches.get(entry.transactionId);
+      const request = requests.find(request => request.transactionId === entry.transactionId);
+      const charge = cache && request && recurringCharge(cache, request.answer);
+      if (!recurring || !charge || !isClassification(entry) || !entry.result.modelCalled || entry.result.decision.purpose !== 'business') {
+        ids?.forEach(id => remaining.add(id));
+        return [entry];
+      }
+      const shared = { leaderId: entry.transactionId, charge, decision: entry };
+      if (!ids) {
+        // A later page may provide the second month, while writes are still deferred.
+        if (!candidates?.has(charge.key)) candidates?.set(charge.key, shared);
+        return [entry];
+      }
+      recurring.set(charge.key, shared);
+      candidates?.delete(charge.key);
+      for (const id of [entry.transactionId, ...ids]) chargeById.set(id, shared);
+      return [entry, ...ids.map(transactionId => ({ ...entry, transactionId }))];
+    });
+    const classify = async (selected: typeof requests) => {
+      if (!selected.length) return;
+      trace?.count('requested_model_rows', selected.length);
+      const batch = await withPerformanceProbe(
         (sample) => experimentSample(owner, sample.phase, sample.ms),
         () =>
           this.preview.bulkForAutomation(
             user,
-            { businessNumber: business, requests },
+            { businessNumber: business, requests: selected },
             {
               groundedResponse: options?.groundedResponse,
+              recurringMonths,
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
@@ -1602,7 +1689,7 @@ export class AutoClassificationService {
                   handed.add(entry.transactionId);
                   return true;
                 });
-                return acceptGroup(unique, validate);
+                return acceptGroup(expand(unique), validate);
               },
               canStart: () => Date.now() < admissionDeadline,
               beforeSend: async () => {
@@ -1625,12 +1712,15 @@ export class AutoClassificationService {
             },
           ),
       );
+      await acceptGroup(expand(batch.results.filter((entry) => !handed.has(entry.transactionId))));
+    };
+    try {
+      await acceptGroup(reused);
+      await classify(requests.filter(request => !skipModel.has(request.transactionId)));
+      await classify(requests.filter(request => remaining.has(request.transactionId)));
     } finally {
       await draining;
     }
-    await acceptGroup(
-      batch.results.filter((entry) => !handed.has(entry.transactionId)),
-    );
     return true;
   }
 }
