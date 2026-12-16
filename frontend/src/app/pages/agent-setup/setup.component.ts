@@ -161,6 +161,7 @@ const empty = (): Answers => ({
   employees: "",
   employeesOther: "",
 });
+const RESULTS_REFRESH_ERROR = "לא הצלחנו לעדכן את התוצאות כרגע";
 const RETURN_KEY = "keepintax.setup.return";
 const REMINDER_DISMISSED_KEY = "keepintax.setup.reminder.dismissed:";
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
@@ -846,6 +847,7 @@ export class SetupComponent implements OnDestroy {
         if (timing && this.classificationTiming === timing && timing.business === s.businessNumber)
           timing.resultAfterDispatch = true;
         this.results.set(result);
+        if (this.error() === RESULTS_REFRESH_ERROR) this.error.set("");
         if (signature !== this.resultSignature) {
           this.resultSignature = signature;
           this.transactionCache.invalidate(JSON.stringify([owner,null,s.businessNumber]));
@@ -854,7 +856,7 @@ export class SetupComponent implements OnDestroy {
       }
     } catch {
       if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber)
-        this.error.set("לא הצלחנו לעדכן את התוצאות כרגע");
+        this.error.set(RESULTS_REFRESH_ERROR);
     }
     })();
     this.resultRead = { key, promise };

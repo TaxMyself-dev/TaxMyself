@@ -729,8 +729,25 @@ describe("owner setup state and tenant boundaries", () => {
     const failed=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'temporary'});await failed;
     expect(component.results()).toEqual(result);fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
+    const refreshError = 'לא הצלחנו לעדכן את התוצאות כרגע';
+    expect(fixture.nativeElement.textContent).toContain(refreshError);
+    const recovered = component.readResults();
+    http.expectOne(r => r.url.endsWith('/onboarding/result')).flush(result);
+    await recovered;
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain(refreshError);
+    expect(changed).toHaveBeenCalledTimes(1);
+
     const done=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({...result,pending:0,counts:[{state:'classified',count:19},{state:'failed',count:1}]});await done;
     fixture.detectChanges();expect(component.classificationActive()).toBeFalse();expect(component.resultCount(['classified'])).toBe(19);
+  });
+  it('preserves an unrelated setup error when results refresh successfully', async () => {
+    await load();
+    const reading = component.readResults();
+    component.error.set('לא הצלחנו לשמור את הפרטים');
+    http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({pending: 0, counts: [], rows: []});
+    await reading;
+    expect(component.error()).toBe('לא הצלחנו לשמור את הפרטים');
   });
   it('ignores a late result after the selected business changes',async()=>{
     await load(); const changed=spyOn((component as any).transactions,'notifyClassificationChanged');
