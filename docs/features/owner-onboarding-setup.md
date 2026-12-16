@@ -357,3 +357,9 @@ or the worker restarts, it can fall back to the saved results and legacy
 progress. Logs distinguish first model label rendered, analysis finished,
 saving started, completion rendered and worker finished. No migrations are
 required.
+
+### Recurring charges during explicit onboarding
+
+When eligible debits in the same analysis window match on account, merchant, exact nonempty description, exact amount across two calendar months, onboarding sends one representative with the observed months when available. A selected business category lets matching rows share that decision. If the second month first appears on a later page, the run can reuse the earlier selected decision once the second month confirms the pattern. Other model outcomes leave the remaining rows eligible for individual analysis. Unmatched charges keep their individual classification path.
+
+The guarded save creates a constrained SYSTEM rule with the representative transaction, then attaches validated matches to the rule. If rule creation fails, sibling rows remain pending. Rules continue to apply through the ordinary transaction matcher. Onboarding generates debit rules using the existing description and amount constraints.

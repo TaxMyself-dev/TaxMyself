@@ -1753,6 +1753,11 @@ export class TransactionProcessingService {
     const matching = rules.filter((rule) => {
       if (rule.billId !== tx.billId) return false;
       if (rule.transactionName !== tx.merchantName) return false;
+      // The automatic recurring-charge rule uses exact amount and description constraints.
+      const recurringDebit = rule.createdBySource === 'SYSTEM' &&
+        rule.commentMatchType === 'equals' && !!rule.commentPattern &&
+        rule.minAbsSum != null && rule.minAbsSum === rule.maxAbsSum;
+      if (recurringDebit && !(tx.amount < 0)) return false;
 
       // commentPattern: if rule defines it, transaction note must match.
       if (rule.commentPattern !== null && rule.commentPattern !== undefined) {

@@ -48,6 +48,7 @@ export interface AutomationBulkAdmission {
   canStart?: () => boolean;
   groundedResponse?: boolean;
   excludeTransactionIds?: readonly number[];
+  recurringMonths?: ReadonlyMap<number, readonly string[]>;
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -805,7 +806,12 @@ export class ClassificationPreviewService {
                 status: 200,
                 result: prepared.blocked,
               });
-            else eligible.push({ row: prepared.row, input: prepared.input });
+            else {
+              const months = admission.recurringMonths?.get(prepared.row.id);
+              if (months?.length)
+                prepared.input.sources.push({ id: 'recurrence', text: 'Equivalent charges in calendar months: ' + months.join(', ') });
+              eligible.push({ row: prepared.row, input: prepared.input });
+            }
           } catch (error) {
             results.push(this.failure(request.transactionId, error, automation ? 'prepare_row' : undefined));
           }

@@ -771,7 +771,7 @@ describe('standing-consent classifier', () => {
       peakWrites = 0;
     let beforeWrite = async (_tx: string) => {};
     f.processing.classifyPendingForAgent.mockImplementation(
-      async (_owner, tx, preflight) => {
+      async (_owner, tx, preflight, single, automatic) => {
         peakWrites = Math.max(peakWrites, ++activeWrites);
         try {
           await beforeWrite(tx);
@@ -806,6 +806,12 @@ describe('standing-consent classifier', () => {
             committed.push(tx);
             cache.category = out.dto.category;
             cache.privateOverride = out.dto.privateOverride;
+            if (single === false && automatic && !automatic.existingRuleId) {
+              const rule = { ...out.dto, id: 501, updatedBySource: 'SYSTEM' };
+              rules = [...rules, rule];
+              Object.assign(out.result, { ruleId: rule.id });
+              f.processing.automaticRule.mockReturnValue(rule);
+            }
           }
           return out.result;
         } finally {
@@ -983,6 +989,50 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
+  it.each([false, true])('classifies monthly duplicates once and saves one rule (separate pages: %s)', async (separate) => {
+    const f = progressive();
+    const analysis = {
+      runId: 'synthetic-recurring', status: 'running' as const, saving: false,
+      rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
+    };
+    const { from, to } = onboardingWindow();
+    const secondMonth = new Date(from);
+    secondMonth.setUTCMonth(secondMonth.getUTCMonth() + 1);
+    const second = secondMonth.toISOString().slice(0, 10);
+    f.caches.forEach((cache, index) => Object.assign(cache, {
+      note: index === 2 ? 'One-off purchase' : 'Monthly hosting', currency: index === 0 ? 'ILS' : 'USD',
+      transactionDate: [from, second, second, to][index],
+      amount: -49.9,
+    }));
+    let page = separate ? f.rows.slice(0, 1) : f.rows.slice(0, 3);
+    const bulk = jest.fn(async (_user, body, admission) => {
+      if (!separate) expect(admission.recurringMonths.get(1)).toEqual([from.slice(0, 7), second.slice(0, 7)]);
+      const results = body.requests.map(({ transactionId }) => f.entry(transactionId));
+      await admission.onGroup(results, async () => {});
+      return { results };
+    });
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: page }), bulkForAutomation: bulk };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(bulk.mock.calls[0][1].requests.map(r => r.transactionId)).toEqual(separate ? [1] : [1, 3]);
+    if (separate) {
+      page = f.rows.slice(1, 3);
+      await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+      expect(bulk.mock.calls[1][1].requests.map(r => r.transactionId)).toEqual([3]);
+    }
+    page = f.rows.slice(3);
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
+    expect(bulk).toHaveBeenCalledTimes(separate ? 2 : 1);
+    expect(f.committed).toEqual([]);
+    for (const write of analysis.writes) await write();
+    expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
+    expect(f.processing.classifyPendingForAgent.mock.calls.map(([, tx, , single, options]) => [tx, single, options])).toEqual([
+      ['tx-1', false, { existingRuleId: undefined }],
+      ['tx-2', false, { existingRuleId: 501 }],
+      ['tx-3', true, { oneTime: true }],
+      ['tx-4', false, { existingRuleId: 501 }],
+    ]);
+  });
+
   it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
     const f = progressive();
     let release!: () => void;
