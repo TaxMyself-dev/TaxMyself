@@ -1,3 +1,4 @@
+import { AiChatWarmupService } from '../../components/ai-chat/ai-chat-warmup.service';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NEVER } from 'rxjs';
@@ -11,10 +12,19 @@ import { NetworkStatusService } from '../../services/pwa/network-status.service'
 import { AppRefreshService } from '../../services/pwa/app-refresh.service';
 import { DocumentRetryMonitor } from '../../services/document-retry-monitor.service';
 describe('main AI menu',()=>{
+  it('includes ordinary AI owners in development while preserving owner context', () => {
+    const context = signal<string | null>('entitled-regular');
+    const service: MyAgentService = Object.create(MyAgentService.prototype);
+    spyOn(service, 'context').and.callFake(context);
+    expect(service.onboardingContext()).toBe('entitled-regular');
+    context.set(null);
+    expect(service.onboardingContext()).toBeNull();
+  });
   it('requires admin/demo rollout eligibility even when ordinary AI access is present',()=>{
     const owner=signal<string|null>(null);
     const rolloutOwner=signal<string|null>(null);
     TestBed.configureTestingModule({providers:[
+      {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:DocumentRetryMonitor,useValue:{}},
       {provide:MyAgentService,useValue:{context:owner,onboardingContext:rolloutOwner}},
       {provide:GenericService,useValue:{businesses:signal([])}},

@@ -115,6 +115,13 @@ connection, explicit consent, complete onboarding and source/business ownership
 requirements remain independent. Revoked access pauses background processing
 with AI_MODULE_REQUIRED. No accounting/classification semantics change.
 
+## Development access
+
+Development builds show the AI menu, chat button and setup to all signed-in
+owners with the AI module. The server allows the same setup access on
+`keepintax-dev`. Owner and module checks also apply to direct requests.
+Production keeps its administrator and registered-demo rollout.
+
 ## Granting access
 
 In the admin subscription-plan editor, AI is an additional included-module

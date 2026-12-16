@@ -34,7 +34,7 @@ export class MyAgentService {
  /** Onboarding rollout only; ordinary AI access remains independent. */
  onboardingContext(): string | null {
   const owner=this.context();
-  if(!owner)return null;
+  if(!owner || environment.enableAiOnboardingForAllEntitledOwners)return owner;
   const profile=this.auth.getRealUserDataFromLocalStorage();
   return profile?.firebaseId===owner && (profile.role?.includes('ADMIN') || profile.isDemo===true) ? owner : null;
  }

@@ -40,6 +40,21 @@ describe('onboarding admin/demo rollout', () => {
     await expect(domain.assertOnboardingAccess(user)).rejects.toThrow('limited to administrators');
     await expect(domain.assertAiAccess(user)).resolves.toBeUndefined();
   });
+  it('allows an ordinary entitled owner in dev and still requires AI access', async () => {
+    const { domain, hasModuleAccess } = setup({ role: ['REGULAR'], email: 'customer@example.test' });
+    const previous = process.env.DB_DATABASE;
+    process.env.DB_DATABASE = 'keepintax-dev';
+    try {
+      await expect(domain.assertOnboardingAccess(user)).resolves.toBeUndefined();
+      hasModuleAccess.mockResolvedValue(false);
+      await expect(domain.assertOnboardingAccess(user)).rejects.toThrow('AI module access');
+      await expect(domain.assertOnboardingAccess({ ...user, isDelegatedAccess: true }))
+        .rejects.toThrow('account owner');
+    } finally {
+      if (previous === undefined) delete process.env.DB_DATABASE;
+      else process.env.DB_DATABASE = previous;
+    }
+  });
   it.each([
     { isDelegatedAccess: true }, { isAdminImpersonation: true }, { firebaseId: 'represented' },
   ])('never borrows represented-client privileges: %p', async changes => {

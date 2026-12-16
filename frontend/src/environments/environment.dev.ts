@@ -3,6 +3,7 @@
 // project. `production: true` enables prod mode and the service worker — it
 // does NOT mean production resources.
 export const environment = {
+  enableAiOnboardingForAllEntitledOwners: true,
   production: true,
   enableDevTools: true,
   agentDevPage: true,

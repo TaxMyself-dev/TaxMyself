@@ -3,6 +3,7 @@
 // Reach the development backend on the same computer serving the frontend.
 
 export const environment = {
+  enableAiOnboardingForAllEntitledOwners: true,
   production: false,
   enableDevTools: true,
   requireMfa: false,

@@ -1,4 +1,5 @@
 export const environment = {
+  enableAiOnboardingForAllEntitledOwners: false,
   production: true,
   enableDevTools: false,
   // Turn on only after SMS MFA, billing, the Israel SMS region policy and

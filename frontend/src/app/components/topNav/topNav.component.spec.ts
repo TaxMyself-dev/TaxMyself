@@ -1,3 +1,4 @@
+import { AiChatWarmupService } from '../ai-chat/ai-chat-warmup.service';
 import { MyAgentService } from '../my-agent/my-agent.service';
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
@@ -19,6 +20,7 @@ describe('settings navigation entry', () => {
   beforeEach(() => {
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
     TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
+      {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:AccessService,useValue:{getFeatureState:()=>({visible:false})}},
       {provide:AccessHandlerService,useValue:{}},
       {provide:RuntimeContextService,useValue:{isInstalledPwa:installed}},

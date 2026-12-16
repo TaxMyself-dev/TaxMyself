@@ -4,6 +4,7 @@
 // The list of file replacements can be found in `angular.json`.
 
 export const environment = {
+  enableAiOnboardingForAllEntitledOwners: true,
   production: false,
   enableDevTools: true,
   // The AI agent's test page (/dev/agent); local development only.
