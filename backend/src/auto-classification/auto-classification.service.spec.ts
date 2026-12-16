@@ -855,6 +855,7 @@ describe('standing-consent classifier', () => {
       { id: 2, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 18 } },
       { id: 3, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 0, vatPercent: 0 } },
       { id: 4, approvalStatus: 'APPROVED', account: { ...account, recognitionType: 'NOT_APPLICABLE', reportScope: 'technical' } },
+      { id: 6, isPrivate: true },
     ]);
     f.db.query.mockImplementation(async (sql, args) => {
       expect(args).toEqual(['owner', 'biz']);
@@ -864,6 +865,9 @@ describe('standing-consent classifier', () => {
           { id: 2, state: 'classified', subCategoryId: 2, amount: '-700.00' },
           { id: 3, state: 'classified', subCategoryId: 3, amount: '-500.00' },
           { id: 5, state: 'classified', subCategoryId: 4, amount: '-1700.00' },
+          { id: 6, state: 'classified', subCategoryId: 6, amount: '-15.00' },
+          { id: 7, state: 'classified', subCategoryId: 1, amount: '-25.00', privateOverride: true },
+          { id: 8, state: 'classified', subCategoryId: 1, amount: '-35.00', modelLabel: 'private' },
         ];
       }
       if (sql.includes('LIMIT 5')) return [{ id: 4, amount: '-50.00' }];
@@ -873,6 +877,9 @@ describe('standing-consent classifier', () => {
     expect(result.rows.map(({amount}) => amount)).toEqual(['-1000.00', '-700.00']);
     expect(result.rows[0].paymentSource).toBe('Card 8742');
     expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
+    expect(result.decisions.map(({ id, label, recognized }) => ({ id, label, recognized }))).toEqual(
+      [8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),
+    );
   });
 
   it('passes a private decision with an ordinary expense label to the one-time writer', async () => {

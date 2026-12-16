@@ -284,6 +284,8 @@ describe("owner setup actual modal composition", () => {
     expect(groupBounds.left).toBeGreaterThanOrEqual(cardBounds.left);
     expect(groupBounds.right).toBeLessThanOrEqual(cardBounds.right);
     expect(details.textContent).toContain('נדרשת הבהרה');
+    expect(details.textContent).toContain('הוצאות פרטיות');
+    expect(details.textContent).toContain('עדיין אין תנועות שסווגו כפרטיות.');
     details.open = false;
 
     component.results.set({...component.results(), importedRows: []});
@@ -326,7 +328,13 @@ describe("owner setup actual modal composition", () => {
     expect(modal.querySelector('[data-analysis-label="45"]')?.textContent).toContain('פרטית');
     expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו');
     expectTiming('completed_rendered');
+    component.results.set({ ...component.results(), analysis: null });
     fixture.detectChanges();
+    const privateGroup = Array.from(modal.querySelectorAll('.classification-group')).find(
+      group => group.querySelector('summary')?.textContent?.includes('הוצאות פרטיות'),
+    );
+    expect(privateGroup?.textContent).toContain('תוצאת המודל האחרונה');
+    expect(privateGroup?.querySelector('.classification-label')?.textContent).toContain('פרטית');
     http.expectNone(r => r.url.endsWith('/api/agent-automation/onboarding/timing'));
     component.results.set({pending:18,rows:[],experiment:{run:{pullStatus:'failed'}}});
     expect(component.classificationActive()).toBeFalse();

@@ -1053,13 +1053,14 @@ export class AutoClassificationService {
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
     const catalog = await this.catalogFor(user.firebaseId, business);
+    const privateCategories = new Set(catalog.filter(category => category.isPrivate).map(category => category.id));
     const allowed = new Set(
       catalog
         .filter(recognizedOnboardingCategory)
         .map((s) => s.id),
     );
     const rows = await this.db.query(
-      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
@@ -1095,11 +1096,13 @@ export class AutoClassificationService {
       [user.firebaseId, business],
     ) : [];
     await this.check(user);
-    const recognized = rows.filter((row) => row.state === 'classified' && allowed.has(Number(row.subCategoryId)));
+    const isPrivate = (row: (typeof rows)[number]) => row.state === 'classified' &&
+      (row.modelLabel === 'private' || Number(row.privateOverride) === 1 || privateCategories.has(Number(row.subCategoryId)));
+    const recognized = rows.filter(row => row.state === 'classified' && !isPrivate(row) && allowed.has(Number(row.subCategoryId)));
     const recognizedIds = new Set(recognized.map((row) => Number(row.id)));
     const results = new Map(this.pendingOnboardingResults.get(resultScope));
     for (const row of rows) {
-      const id = Number(row.id), label = row.modelLabel;
+      const id = Number(row.id), label = isPrivate(row) ? 'private' : row.modelLabel;
       if (label !== 'business' && label !== 'private' && label !== 'clarification') continue;
       if ((label === 'clarification') !== (row.state === 'waiting')) continue;
       results.set(id, {
@@ -1116,7 +1119,14 @@ export class AutoClassificationService {
       runId: analysis.runId, status: analysis.status, saving: analysis.saving,
       lastRowId: analysis.lastRowId, incomplete: analysis.incomplete ?? false,
     };
-    const decisions = analysis ? [...analysis.rows.values()] : [...results.values()];
+    if (analysis) {
+      for (const [id, row] of results) if (row.label !== 'private' || row.saving) results.delete(id);
+      for (const [id, row] of analysis.rows) {
+        if (results.has(id)) continue;
+        results.set(id, row);
+      }
+    }
+    const decisions = [...results.values()];
     return {
       rows: recognized,
       window: experiment?.window ?? onboardingWindow(),

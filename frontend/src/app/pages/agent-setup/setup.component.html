@@ -174,10 +174,13 @@
                     <span>{{group.rows.length}} תנועות</span>
                     @if (group.total) {<bdi>{{group.total}}</bdi>}
                   </summary>
+                  @if (group.key === 'private' && !group.rows.length) {
+                    <p>עדיין אין תנועות שסווגו כפרטיות.</p>
+                  }
                   @for (row of group.rows.slice(0, resultLimits()[group.key] ?? 5); track row.id) {
                     <article class="classification-row">
                       <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
-                      @if (analysis() && row.label) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
+                      @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
                     </article>
                   }
                   @if (group.rows.length > (resultLimits()[group.key] ?? 5)) {
