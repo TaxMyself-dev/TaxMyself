@@ -62,7 +62,10 @@ export class EmailPipelineResetService {
     if (process.env.NODE_ENV === 'production' || process.env.COMPOSIO_ENVIRONMENT !== 'dev') throw new ForbiddenException('RESET_DEV_ONLY');
     if (!body || body.confirm !== true || (body.trashDrive !== undefined && typeof body.trashDrive !== 'boolean') || Object.keys(body).some(k => !['confirm','trashDrive'].includes(k))) throw new BadRequestException('RESET_EXPLICIT_CONFIRMATION_REQUIRED');
     const [identity] = await this.store.query('SELECT DATABASE() db');
-    if (identity.db !== 'keepintax-dev') throw new ForbiddenException('RESET_DEV_ONLY');
+    const isolatedMailDb = identity?.db === 'keepintax-dev-ob-mail' &&
+      process.env.DB_DATABASE === identity.db && process.env.LOCAL_EMAIL_JOBS === 'true';
+    if (identity?.db !== 'keepintax-dev' && !isolatedMailDb) throw new ForbiddenException('RESET_DEV_ONLY');
+    if (isolatedMailDb && body.trashDrive) throw new ForbiddenException('RESET_DRIVE_DISABLED_FOR_ISOLATED_DB');
     const run = await this.store.owned(id, owner);
     if (run.state === 'RESET') return { id, alreadyReset: true };
     const report = await this.store.report(id, owner);

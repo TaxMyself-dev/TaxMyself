@@ -4,12 +4,12 @@ import { EmailMessageCache } from '../integrations/providers/email-message-cache
 import { pipelineTrace } from './email-pipeline.telemetry';
 
 const emptyGraph=()=>({imports:[],jobs:[],extracted:[],protected:[],references:0});
-function fixture(withFile=false) {
+function fixture(withFile=false, database='keepintax-dev') {
   let model:any={run:{id:'run',owner:'owner',integration_id:1,business:'b',query_text:'q',options_json:{stopAfter:'STORE',sources:'attachments',concurrency:2},state:'PAUSED',stage_index:7,started_at:new Date('2026-12-10T08:00:00Z'),updated_at:new Date('2026-12-10T08:01:00Z'),lease_token:null,lease_live:0},artifacts:2,events:[],imports:withFile?[{id:42,email_run_id:'run',firebase_id:'owner',business_number:'b',drive_file_id:'file',email_upload_tag:'tag',email_work_state:'PIPELINE_HELD',preexisting:0,lease_live:0}]:[],jobs:[],extracted:[],protected:[],foreign:{id:99,unchanged:true}};
   const calls:any[]=[];let sequence=0;let failDelete=false;let references=0;
   const query=jest.fn(async(sql:string,p:any[]=[])=>{
     calls.push([sql,p]);
-    if(sql==='SELECT DATABASE() db')return[{db:'keepintax-dev'}];
+    if(sql==='SELECT DATABASE() db')return[{db:database}];
     if(sql.startsWith('SELECT details_json')&&sql.includes("outcome='REPORT_SNAPSHOT'"))return model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT').slice(0,1);
     if(sql.startsWith('SELECT id FROM email_pipeline_events')&&sql.includes("outcome='REPORT_SNAPSHOT'"))return model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT').slice(0,1);
     if(sql.includes("outcome='RESET_DRIVE_INTENT'")&&sql.startsWith('SELECT'))return model.events.filter(e=>e.outcome==='RESET_DRIVE_INTENT');
@@ -61,6 +61,36 @@ describe('manual cumulative reset (offline transactional fixture)',()=>{
   it('is idempotent and never overwrites the original report',async()=>{const t=fixture();await t.service.reset('owner','run',{confirm:true});const n=t.calls.filter(([s])=>s.startsWith('DELETE')).length;await t.service.reset('owner','run',{confirm:true});expect(t.calls.filter(([s])=>s.startsWith('DELETE'))).toHaveLength(n);expect(t.model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT')).toHaveLength(1);});
   it('removes only the retained test job/claim, leaving original data intact',async()=>{const t=fixture(true);t.model.jobs=[{id:'job',state:'COMPLETED',claim_id:7,lease_live:0}];t.model.extracted=[{id:7,status:'pending_review',preexisting:0}];await t.service.reset('owner','run',{confirm:true});expect(t.model.jobs).toEqual([]);expect(t.model.extracted).toEqual([]);expect(t.model.foreign.unchanged).toBe(true);expect(t.calls.find(([s])=>s.startsWith('DELETE FROM document_processing_jobs'))[1]).toEqual([['job'],'owner','run']);});
   it.each(['production','development'])('requires exact DEV identity; NODE_ENV=%s',async env=>{const t=fixture();process.env.NODE_ENV=env;if(env==='development')process.env.COMPOSIO_ENVIRONMENT='prod';await expect(t.service.reset('owner','run',{confirm:true})).rejects.toThrow('RESET_DEV_ONLY');expect(t.query).not.toHaveBeenCalled();});
+  it('resets an isolated mail run locally and preserves Drive and the report', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    const t = fixture(true, 'keepintax-dev-ob-mail');
+    const result = await t.service.reset('owner', 'run', { confirm: true });
+    expect(result).toMatchObject({ reportPreserved: true, driveTrashed: 0, driveLeftForManualCleanup: 1 });
+    expect(t.model.run.state).toBe('RESET');
+    expect(t.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
+  });
+
+  it('refuses Drive trash in the isolated mail schema before updating records', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    const t = fixture(true, 'keepintax-dev-ob-mail');
+    await expect(t.service.reset('owner', 'run', { confirm: true, trashDrive: true }))
+      .rejects.toThrow('RESET_DRIVE_DISABLED_FOR_ISOLATED_DB');
+    expect(t.query).toHaveBeenCalledTimes(1);
+    expect(t.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
+    expect(t.drive.setIntakeFileTrashed).not.toHaveBeenCalled();
+  });
+
+  it.each([['keepintax-dev-ob-mail', 'false'], ['another-db', 'true']])(
+    'rejects unexpected reset target %s when local jobs are %s', async (db, localJobs) => {
+      process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+      process.env.LOCAL_EMAIL_JOBS = localJobs;
+      const t = fixture(false, db);
+      await expect(t.service.reset('owner', 'run', { confirm: true })).rejects.toThrow('RESET_DEV_ONLY');
+      expect(t.query).toHaveBeenCalledTimes(1);
+    },
+  );
   it('rejects foreign owners without touching data or Drive',async()=>{const t=fixture();await expect(t.service.reset('other','run',{confirm:true})).rejects.toThrow('Run unavailable');expect(t.calls.some(([s])=>s.startsWith('UPDATE')||s.startsWith('DELETE'))).toBe(false);expect(t.drive.getIntakeFileMetadata).not.toHaveBeenCalled();});
   it.each(['RUNNING','lease'])('refuses to reset active or not-yet-drained work: %s',async state=>{const t=fixture();if(state==='lease')t.model.run.lease_live=1;else t.model.run.state=state;await expect(t.service.reset('owner','run',{confirm:true})).rejects.toThrow('RESET_WORK_STILL_ACTIVE');expect(t.model.artifacts).toBe(2);expect(t.model.events).toEqual([]);});
   it('defaults to leaving Drive files for manual cleanup',async()=>{const t=fixture(true);const result=await t.service.reset('owner','run',{confirm:true});expect(result.driveLeftForManualCleanup).toBe(1);expect(t.drive.getIntakeFileMetadata).not.toHaveBeenCalled();expect(t.model.imports).toEqual([]);});
