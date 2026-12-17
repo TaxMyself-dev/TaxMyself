@@ -46,6 +46,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
   ) {}
   @Cron('*/2 * * * * *', { name: 'documentAiDispatch' })
   async tick() {
+    await this.dispatchAvailable();
+  }
+
+  async tickEmail() {
+    await this.dispatchAvailable('GMAIL');
+  }
+
+  private async dispatchAvailable(purpose?: 'GMAIL') {
     if (schedulerDispatch() || this.stopping || this.dispatching) return;
     this.dispatching = true;
     try {
@@ -58,8 +66,8 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         this.active.size < profile.concurrency &&
         admitted++ < profile.concurrency
       ) {
-        const completion = await this.store.claimCompletion(profile);
-        const job = completion || (await this.store.claimNext(profile));
+        const completion = await this.store.claimCompletion(profile, undefined, purpose);
+        const job = completion || (await this.store.claimNext(profile, undefined, purpose));
         if (!job) break;
         const task = this.run(job, profile)
           .catch(() =>

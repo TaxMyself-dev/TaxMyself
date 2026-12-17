@@ -344,6 +344,7 @@ export class DocumentAiStore {
   async claimNext(
     p: CapacityProfile,
     target?: { id: string; generation: string },
+    purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker, 'q');
     const claimScope = emailAnalysisScope(this.emailWorker);
@@ -382,9 +383,10 @@ export class DocumentAiStore {
          AND NOT EXISTS (SELECT 1 FROM document_processing_jobs active WHERE active.owner=q.owner AND active.business=q.business AND active.content_hash=q.content_hash
            AND active.policy_version=q.policy_version AND (active.state IN ('UNKNOWN','IN_FLIGHT') OR (active.state='PREPARING' AND active.lease_expires_at>UTC_TIMESTAMP(3))))
          ${scope.sql}
+         ${purpose ? 'AND q.purpose=?' : ''}
          GROUP BY q.owner,q.business,q.interactive) h ON h.head=j.sequence
         ORDER BY j.sequence`,
-        [p.key, p.provider, ...scope.params],
+        [p.key, p.provider, ...scope.params, ...(purpose ? [purpose] : [])],
         m,
       );
       const selected = chooseJob(heads, state);
@@ -676,6 +678,7 @@ export class DocumentAiStore {
   async claimCompletion(
     p: CapacityProfile,
     target?: { id: string; generation: string },
+    purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker);
     return this.db.transaction(async (m) => {
@@ -700,8 +703,9 @@ export class DocumentAiStore {
       const rows = await this.query(
         "SELECT * FROM document_processing_jobs WHERE capacity_key=? AND state='RESULT_SAVED' AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3)) AND completion_attempts<5 AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3)) " +
           scope.sql +
+          (purpose ? ' AND purpose=?' : '') +
           ' ORDER BY sequence LIMIT 1 FOR UPDATE',
-        [p.key, ...scope.params],
+        [p.key, ...scope.params, ...(purpose ? [purpose] : [])],
         m,
       );
       if (

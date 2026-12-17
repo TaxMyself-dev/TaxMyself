@@ -387,3 +387,20 @@ it('recovers an actual committed save whose acknowledgement was lost without rec
     ),
   ).toHaveLength(1);
 });
+
+it('limits local mail admission and completion to GMAIL jobs in SQL', async () => {
+  const query = jest.fn(async (sql: string, _params: unknown[]) => {
+    if (sql.includes('state_json FROM')) return [{ state_json: null }];
+    if (sql.includes('now_ms')) return [{ now_ms: 1000 }];
+    if (sql.includes('legacy_count')) return [{ legacy_count: 0 }];
+    if (sql.includes('COUNT(*) AS active')) return [{ active: 0 }];
+    return [];
+  });
+  const store = new DocumentAiStore({ transaction: (fn: any) => fn({ query }) } as any);
+  await expect(store.claimNext(profile, undefined, 'GMAIL')).resolves.toBeNull();
+  await expect(store.claimCompletion(profile, undefined, 'GMAIL')).resolves.toBeNull();
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('AND q.purpose=?'),
+    [profile.key, profile.provider, 'GMAIL']);
+  expect(query).toHaveBeenCalledWith(expect.stringContaining('AND purpose=?'),
+    [profile.key, 'GMAIL']);
+});

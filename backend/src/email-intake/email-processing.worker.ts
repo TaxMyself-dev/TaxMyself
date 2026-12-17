@@ -1,3 +1,4 @@
+import { emailWorkerLock } from './email-worker-scope';
 import { EmailProcessingWake } from './email-processing-wake';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { writeEmailWorkAudit } from './email-work-audit';
@@ -80,14 +81,14 @@ export class EmailProcessingWorker {
                   (
                     await runner.query(
                       'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
-                      ['gmail-durable-slot:' + slot],
+                      [emailWorkerLock('gmail-durable-slot:' + slot)],
                     )
                   )[0]?.owned,
                 ) === 1
               : Number(
                   (
                     await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
-                      'gmail-durable-slot:' + slot,
+                      emailWorkerLock('gmail-durable-slot:' + slot),
                     ])
                   )[0]?.acquired,
                 ) === 1;
@@ -128,7 +129,7 @@ export class EmailProcessingWorker {
             try {
               if (held && !exclusive)
                 await runner.query('SELECT RELEASE_LOCK(?)', [
-                  'gmail-durable-slot:' + slot,
+                  emailWorkerLock('gmail-durable-slot:' + slot),
                 ]);
             } finally {
               if (!exclusive || !held) {
@@ -197,14 +198,14 @@ export class EmailProcessingWorker {
             (
               await runner.query(
                 'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
-                ['gmail-durable-slot:' + slot],
+                [emailWorkerLock('gmail-durable-slot:' + slot)],
               )
             )[0]?.owned,
           ) === 1
         : Number(
             (
               await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
-                'gmail-durable-slot:' + slot,
+                emailWorkerLock('gmail-durable-slot:' + slot),
               ])
             )[0]?.acquired,
           ) === 1;
@@ -218,7 +219,7 @@ export class EmailProcessingWorker {
       try {
         if (!reused && held)
           await runner.query('SELECT RELEASE_LOCK(?)', [
-            'gmail-durable-slot:' + slot,
+            emailWorkerLock('gmail-durable-slot:' + slot),
           ]);
       } finally {
         try {
@@ -240,7 +241,7 @@ export class EmailProcessingWorker {
       slots.map(async ([slot, runner]) => {
         try {
           await runner.query('SELECT RELEASE_LOCK(?)', [
-            'gmail-durable-slot:' + slot,
+            emailWorkerLock('gmail-durable-slot:' + slot),
           ]);
         } finally {
           await runner.release();

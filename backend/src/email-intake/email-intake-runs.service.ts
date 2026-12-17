@@ -1,3 +1,4 @@
+import { emailWorkerLock } from './email-worker-scope';
 import { emailBrowserConcurrency } from './email-pull-capacity';
 import { drainEmailLanes } from './email-pull-lanes';
 import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
@@ -169,7 +170,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             (
               await runner.query(
                 'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
-                ['gmail-durable-scan'],
+                [emailWorkerLock('gmail-durable-scan')],
               )
             )[0]?.owned,
           ) === 1;
@@ -178,7 +179,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           Number(
             (
               await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
-                'gmail-durable-scan',
+                emailWorkerLock('gmail-durable-scan'),
               ])
             )[0]?.acquired,
           ) === 1;
@@ -213,7 +214,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     } finally {
       try {
         if (held && !exclusive)
-          await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-scan']);
+          await runner.query('SELECT RELEASE_LOCK(?)', [emailWorkerLock('gmail-durable-scan')]);
       } finally {
         try {
           if (!exclusive || !held) {
@@ -232,7 +233,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     this.exclusiveRunner = undefined;
     if (!runner) return;
     try {
-      await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-scan']);
+      await runner.query('SELECT RELEASE_LOCK(?)', [emailWorkerLock('gmail-durable-scan')]);
     } finally {
       await runner.release();
     }

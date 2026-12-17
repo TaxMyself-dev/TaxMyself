@@ -68,3 +68,8 @@ export function emailProtectedOperationScope(
     params: root.params,
   };
 }
+
+/** The isolated OB mail schema has its own scan and processing capacity. */
+export function emailWorkerLock(name: string): string {
+  return process.env.LOCAL_EMAIL_JOBS === 'true' ? 'keepintax-dev-ob-mail:' + name : name;
+}

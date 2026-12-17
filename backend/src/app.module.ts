@@ -4,6 +4,7 @@ import { Module, Logger } from '@nestjs/common';
 import { FeezbackLifecycle } from './feezback/lifecycle/feezback-lifecycle.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
+import { LocalEmailJobs } from './email-intake/local-email-jobs.service';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ReadinessService } from './readiness.service';
@@ -227,7 +228,7 @@ new Logger('Bootstrap').log(
     ...(process.env.NODE_ENV !== 'production' && process.env.WHATSAPP_DEV_ENABLED === 'true' ? [WhatsappDevelopmentModule] : []),
     HttpModule, UsersModule, ReportsModule, ExpensesModule, TransactionsModule, BusinessModule, SharedModule, MailModule, DelegationModule, DocumentsModule, ClientsModule, BookkeepingModule, FeezbackModule, ShaamModule, FeezbackWebhookModule, AccountantTasksModule, AnnualReportModule, ReportWorkflowModule, NotificationsModule, DemoDataModule, GoogleDriveModule, BillingModule, IntegrationsModule, DocumentImportModule, InboundEmailModule, DepreciationModule, AgentHarnessModule],
   controllers: [AppController],
-  providers: [AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
+  providers: [LocalEmailJobs, AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
 })
 export class AppModule {
 
