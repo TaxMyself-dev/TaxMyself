@@ -75,7 +75,9 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-  align-items: end;
+
+  // Keep both the labels and inputs aligned when a label wraps.
+  .field-input { margin-top: auto; }
 }
 .field-label {
   font-size: 0.8rem;

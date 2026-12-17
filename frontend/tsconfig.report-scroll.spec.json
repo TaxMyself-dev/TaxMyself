@@ -1,7 +1,13 @@
 {
   "extends": "./tsconfig.spec.json",
-  "compilerOptions": { "types": ["jasmine", "node"] },
+  "compilerOptions": {
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
   "include": [
+    "src/app/pages/reports/mobile-journeys.spec.ts",
     "src/app/pages/ledger-report/ledger-report.layout.spec.ts",
     "src/app/pages/reports/reports-back-button.component.spec.ts",
     "src/app/pages/report-review/report-review-table.layout.spec.ts",
@@ -9,6 +15,17 @@
     "src/app/pages/vat-report-journal/vat-report-journal.page.spec.ts",
     "src/app/pages/advance-income-tax-report/advance-income-tax-report.page.spec.ts",
     "src/app/pages/uniform-file/uniform-file.page.spec.ts",
+    "src/app/pages/reports/reports.page.spec.ts",
+    "src/app/pages/report-review/report-review-evidence.spec.ts",
+    "src/app/pages/report-review/report-review-rejection.spec.ts",
+    "src/app/pages/report-review/report-review-vat-breakdown.spec.ts",
+    "src/app/pages/report-review/report-review-view-mode.spec.ts",
+    "src/app/components/table-row-actions-menu/table-row-actions-menu.component.spec.ts",
+    "src/app/components/generic-table/table-actions.spec.ts",
+    "src/app/components/report-review-edit-dialog/report-review-edit-dialog.layout.spec.ts",
+    "src/app/shared/report-filter-navigation.spec.ts",
+    "src/app/shared/report-period-defaults.spec.ts",
+    "src/app/shared/vat-report-eligibility.spec.ts",
     "src/**/*.d.ts"
   ]
 }

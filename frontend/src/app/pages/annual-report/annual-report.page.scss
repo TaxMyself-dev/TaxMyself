@@ -387,3 +387,11 @@
   font-weight: 600;
   color: #1a1a1a;
 }
+
+@media (max-width: 768px) {
+  .annual-report-page { padding: 12px 16px; }
+  .doc-file-item, .doc-row-header { flex-wrap: wrap; }
+  .doc-file-cat { min-width: 0; flex-basis: 100%; }
+  .link-btn { min-width: 0; flex: 1 1 120px; overflow-wrap: anywhere; }
+  .file-actions { flex-shrink: 0; }
+}

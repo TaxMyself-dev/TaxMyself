@@ -41,12 +41,13 @@
     </p>
   </div>
 
-  <!-- FILTER TAB -->
-  <app-filter-tab
-    [config]="filterConfig"
-    [parentForm]="form"
-    (apply)="onSubmit($event)">
-  </app-filter-tab>
+  @if (filterConfig.length) {
+    <app-filter-tab
+      [config]="filterConfig"
+      [parentForm]="form"
+      (apply)="onSubmit($event)">
+    </app-filter-tab>
+  }
 
   @if (reportBusinessName()) {
     <h2 class="vat-report-business-title">

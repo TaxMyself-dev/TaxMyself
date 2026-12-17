@@ -66,3 +66,52 @@ node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=fal
 The rendered Angular dialog test uses mock services and opens the plus button,
 adds a second card, then checks widths 296, 336 and 366px for horizontal
 overflow and accessible footer actions. No physical device or live save test.
+
+## Mobile report journeys
+
+Base `15eaf054`, branch `codex/report-scroll`. Reproduce from frontend using Node 20.20.2.
+
+```sh
+node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.report-scroll.spec.json $(node -e "for(const path of require('./tsconfig.report-scroll.spec.json').include) if(path.endsWith('.spec.ts')) console.log('--include='+path)")
+git diff --cached --check
+```
+
+The 18 journeys run real Angular templates inside a resized Chrome Headless
+Karma iframe. Each screen has two configurations. The fixtures combine
+single-business and multi-business accounts, client and accountant roles,
+and eligible and ineligible VAT selections. They do not sign in to two real accounts.
+Widths are 320, 360 and 390 CSS pixels with 640px height. Widths vary by step.
+The test clicks rendered HTML controls, sets reactive filter values and checks
+the selected business, scrolling, horizontal overflow, dialogs and router requests.
+It intercepts navigation and external calls. Any unexpected Angular HTTP request
+fails verification.
+
+| Screen | Checked paths |
+| --- | --- |
+| Report chooser | Every visible card, both five and six destinations |
+| VAT | Monthly and bimonthly businesses, empty and 24-row data, stored attachment preview, download and delete cancellation, payment link, PDF, mark and cancel, skip or open review |
+| Profit and loss | Empty and populated sections, small business checkbox, PDF, mark and cancel, both pre-flight choices |
+| Advance tax | Exempt and licensed field sets, last payment row |
+| Uniform file | Date range, empty and populated summaries, collapse and expand, ZIP request, disconnected and connected submission and polling |
+| Depreciation | No assets and 24 assets, management permission, edit and Excel button dispatch, PDF request |
+| Ledger | Empty and 24 movements, detail dialog, print dispatch, Excel workbook creation, adding and removing cards, three entry types, failed save and cancellation |
+| Review | Seeded document rows, regular and professional views, edit, classify and reject dialogs, selection, permission loss, bulk approval and skip |
+| Annual | Conditional questions, back and forward, long filename upload, preview, download, removal and cancellation, completion and accountant reporting toggles |
+
+This covers UI behavior only. Review starts with seeded rows. Tests do not
+exercise actual bank or Drive ingestion, OCR, external OAuth, live submission,
+payment, file quality, or persistence. The ledger print and depreciation
+Excel and asset edit buttons stop at handler dispatch. Browser emulation
+does not cover native keyboards, device file pickers or physical touch.
+The legacy annual-report.page.spec.ts still uses an undefined async helper.
+The journey tests compile the annual module and exercise the wizard instead.
+
+Final focused run on the staged application and tests passed 108/108 including
+18 journeys and 109 layout measurements. An earlier 105/108 run exposed
+a test fixture offset on both chooser variants and a desktop VAT label
+alignment error. The fixture now matches the viewport origin and the VAT
+fields stretch labels while aligning inputs. No assertion thresholds changed.
+The last chooser card ends at 608px on a 640px screen. The ledger detail
+dialog shrank from 415px to 366px at 390px width. The annual removal prompt
+fits at 296px on a 320px screen. VAT filters mount after eligibility resolves,
+so two eligible businesses have a registered selector control.
