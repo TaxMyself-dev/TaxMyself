@@ -448,9 +448,14 @@ function Remove-ReleaseDirectory {
   Remove-Item -LiteralPath $resolved -Recurse -Force
 }
 
-function Invoke-SmokePreflight {
+function Initialize-ReleaseBuildCache {
   $script:BuildCacheDirectory = Join-Path $logDirectory 'build-cache'
   $script:BuildCacheKey = Get-BuildInputKey
+}
+
+function Invoke-SmokePreflight {
+  if (!$linuxVideoPreflight) { return }
+  Initialize-ReleaseBuildCache
   Push-Location $smokeDirectory
   try {
     Install-LockedDependencies 'smoke-tests'
@@ -461,6 +466,7 @@ function Invoke-SmokePreflight {
 function Invoke-LocalReleaseVerification {
   # Install exactly the locked backend dependencies, run the full Jest suite,
   # and prove the Nest production bundle compiles before touching the cloud.
+  if (!$linuxVideoPreflight) { Initialize-ReleaseBuildCache }
   try { Initialize-ReleaseProgress $logDirectory $Target ([bool]$SkipLocalTests) } catch { Write-ReleaseLog 'Progress history unavailable; deployment continues' }
 
   if ($deployBackend) { Invoke-Stage 'Backend dependencies, tests, and production build' {
@@ -513,6 +519,7 @@ function Invoke-LocalReleaseVerification {
   Invoke-Stage 'Smoke dependencies and local configuration tests' {
     Push-Location $smokeDirectory
     try {
+      if (!$linuxVideoPreflight) { Install-LockedDependencies 'smoke-tests' }
       if ($SkipLocalTests) {
         Write-Output 'Skipping smoke configuration unit tests by explicit operator request'
       } else {
@@ -523,6 +530,8 @@ function Invoke-LocalReleaseVerification {
 
 }
 
+# Windows PowerShell 5.1 has no automatic IsLinux variable under strict mode.
+$linuxVideoPreflight = (Get-Variable -Name IsLinux -ValueOnly -ErrorAction SilentlyContinue) -eq $true
 $deployBackend = $Target -in @('Full', 'Backend')
 $deployFrontend = $Target -in @('Full', 'Frontend')
 
@@ -581,7 +590,7 @@ try {
       Set-Location $repositoryRoot
       $dirty = Invoke-NativeCapture $script:GitCommand @('status', '--porcelain')
       if ($dirty.Trim()) { throw 'Local release verification requires a clean committed checkout' }
-      Invoke-SmokePreflight
+      if ($linuxVideoPreflight) { Invoke-SmokePreflight } else { $null = Get-CommandName 'node' }
     }
     Invoke-LocalReleaseVerification
     Assert-BuildInputsUnchanged

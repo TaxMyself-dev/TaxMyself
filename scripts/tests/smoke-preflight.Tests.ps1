@@ -11,7 +11,12 @@ $stage = $ast.Find({ param($n)
     $n.CommandElements[1].Value -eq 'Preflight: clean main branch and required tools'
 }, $true)
 if ($stage.Extent.Text -notmatch '(?m)^    Invoke-SmokePreflight\s*$') { throw 'Missing deployment video gate' }
-foreach ($name in @('Invoke-SmokePreflight','Invoke-Native')) {
+$platform = $ast.Find({ param($n)
+  $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$linuxVideoPreflight'
+}, $true)
+. ([scriptblock]::Create($platform.Extent.Text))
+$hostLinux = $linuxVideoPreflight
+foreach ($name in @('Initialize-ReleaseBuildCache','Invoke-SmokePreflight','Invoke-LocalReleaseVerification','Invoke-Native')) {
   $definition = $ast.Find({ param($n)
     $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name
   }, $true)
@@ -27,6 +32,21 @@ function Write-ReleaseLog($Line) { $script:lines += $Line }
 $script:lines = @()
 $script:installed = $false
 $original = $PWD.Path
+# Exercise the original non-Linux path without running application builds.
+function Initialize-ReleaseProgress {}
+function Invoke-Stage($Name, [scriptblock]$Action) { & $Action }
+$deployBackend = $deployFrontend = $false
+$Target = 'Full'
+$linuxVideoPreflight = $false
+$script:BuildCacheKey = $null
+Invoke-SmokePreflight
+if ($script:installed -or $script:BuildCacheKey) { throw 'Non-Linux preflight prepared smoke dependencies' }
+Invoke-LocalReleaseVerification | Out-Null
+if (!$script:installed -or $script:BuildCacheKey -ne 'fixture') { throw 'Missing non-Linux setup' }
+Write-Output 'Non-Linux path deferred smoke setup until local verification'
+if (!$hostLinux) { return }
+$linuxVideoPreflight = $true
+$script:installed = $false
 Invoke-SmokePreflight
 if (!$script:installed -or $PWD.Path -ne $original) { throw 'Dependency setup or location restore failed' }
 $previous = $env:PLAYWRIGHT_BROWSERS_PATH

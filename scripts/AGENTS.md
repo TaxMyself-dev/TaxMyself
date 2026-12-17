@@ -42,10 +42,12 @@ The verification/cache fixtures run offline; do not launch the full application
 suite or an actual deployment merely to test these PowerShell orchestration changes.
 
 1. Require a clean `main` exactly matching `origin/main` and authenticated
-   deployment sessions. Preflight installs or validates locked smoke dependencies
+   deployment sessions. On Linux only, preflight installs or validates locked smoke dependencies
    and records a temporary blank page with the selected Playwright browser on
    every target, including VerifyOnly and SkipLocalTests. If FFmpeg is missing,
    run `npx playwright install ffmpeg` from `smoke-tests` as the deployment user.
+   Other platforms keep dependency setup in the smoke stage and do not launch
+   a browser during preflight.
 2. Allocate `rYYYYMMDD-HHmmss-NNNN` from prior script-created Cloud Run
    revision names.
 3. Verify/build locally, deploy a zero-traffic candidate from a clean Git
