@@ -47,3 +47,22 @@ node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=fal
 node_modules/.bin/ngc -p tsconfig.app.json --noEmit
 git diff --cached --check
 ```
+
+## Ledger manual journal entry
+
+Base 92555133. Reproduced on localhost:4200 at 360×640. The journal entry
+dialog measured 600px wide and started at x=-120. Cancelled without saving.
+Cap the dialog to the viewport, disable dragging and resizing, and stack
+fields when its content area is narrow. No accounting or save logic changed.
+
+The initial run missed the new spec due to an incorrect working directory.
+After adding it to the focused configuration the following passed from frontend
+using Node 20.20.2 (1/1, existing reactive forms disabled attribute warning).
+
+```sh
+node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.report-scroll.spec.json --include=src/app/pages/ledger-report/ledger-report.layout.spec.ts
+```
+
+The rendered Angular dialog test uses mock services and opens the plus button,
+adds a second card, then checks widths 296, 336 and 366px for horizontal
+overflow and accessible footer actions. No physical device or live save test.

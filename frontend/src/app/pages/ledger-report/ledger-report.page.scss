@@ -102,6 +102,7 @@
 
 // ── Manual journal entry modal ───────────────────────────────────────────────
 .je-modal {
+  container-type: inline-size;
   text-align: right;
 
   .je-entry-card {
@@ -115,8 +116,45 @@
 
   .je-card-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.75rem 1rem;
+  }
+
+  .je-card-grid > *,
+  .je-field input {
+    min-width: 0;
+  }
+
+  .je-card-grid ::ng-deep {
+    .p-select, .p-datepicker, .p-datepicker-input {
+      width: 100%;
+      min-width: 0;
+    }
+
+    .p-select-label {
+      min-width: 0;
+      overflow: hidden !important;
+      text-overflow: ellipsis;
+    }
+  }
+
+  @container (max-width: 600px) {
+    .je-card-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .je-entry-card {
+      padding: 1rem 0.75rem;
+    }
+
+    .je-field input:not([type="checkbox"]) {
+      min-height: 40px;
+      font-size: 1rem;
+    }
+
+    .je-footer {
+      flex-wrap: wrap;
+    }
   }
 
   .je-field {

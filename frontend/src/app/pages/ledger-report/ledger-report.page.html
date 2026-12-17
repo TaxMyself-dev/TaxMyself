@@ -225,7 +225,9 @@
     header="פקודת יומן ידנית"
     [(visible)]="showJournalEntryModal"
     [modal]="true"
-    [style]="{ width: '760px' }"
+    [style]="{ width: 'min(760px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }"
+    [draggable]="false"
+    [resizable]="false"
     (onHide)="closeJournalEntryModal()">
 
     <div dir="rtl" class="je-modal">
