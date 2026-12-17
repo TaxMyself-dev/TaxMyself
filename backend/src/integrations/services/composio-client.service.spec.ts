@@ -1,4 +1,5 @@
 import { ComposioClientService, ComposioSdk } from './composio-client.service';
+import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailProviderError } from '../providers/email-provider.error';
 
 describe('Composio read-only SDK boundary', () => {
@@ -71,6 +72,16 @@ describe('Composio read-only SDK boundary', () => {
     expect(sdk.tools.execute).toHaveBeenCalledTimes(1);
   });
 
+  it('records separate account and fetch timings for staged Gmail reads', async () => {
+    const record = jest.fn().mockResolvedValue(undefined);
+    await pipelineTrace.run({runId:'run',stage:'READ',record}, () =>
+      service.execute(account,'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',{message_id:'m'}),
+    );
+    const succeeded = record.mock.calls.filter(([outcome])=>outcome==='DEPENDENCY_SUCCEEDED');
+    expect(succeeded.map(([,input])=> input.reason)).toEqual([
+      'GMAIL_ACCOUNT_CHECK', 'GMAIL_MESSAGE_FETCH', 'MAIL_PROVIDER_GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
+    ]);
+  });
   it('rejects a write tool even if passed outside TypeScript', async () => {
     await expect(service.execute(account, 'GMAIL_SEND_EMAIL' as any, {})).rejects.toMatchObject({ category: 'ACCESS' });
     expect(sdk.tools.execute).not.toHaveBeenCalled();

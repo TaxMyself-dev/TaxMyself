@@ -33,6 +33,18 @@ describe('staged email settings',()=>{
     expect(table.textContent).not.toContain('1,113.8');
     f.destroy();
   });
+  it('shows separate Gmail provider measurements only for runs that have them', () => {
+    const f = create();
+    f.componentInstance.available.set(true);
+    f.componentInstance.report.set({...report(),readProviderTimings:{accountCheckMs:12500,messageFetchMs:96000}});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('אימות הרשאה: 12.5');
+    expect(f.nativeElement.textContent).toContain('קריאת הודעות: 96.0');
+    f.componentInstance.report.set(report());
+    f.detectChanges();
+    expect(f.nativeElement.textContent).not.toContain('זמני ספק בשלב הקריאה');
+    f.destroy();
+  });
   it('warns about AI costs and atomically saved results',()=>{const f=create();f.componentInstance.available.set(true);f.detectChanges();expect(f.nativeElement.textContent).toContain('בתשלום');expect(f.nativeElement.textContent).toContain('שמירת תשובת AI');f.destroy();});
   it('shows connection loss without claiming the server stopped',fakeAsync(()=>{const f=create(),c=f.componentInstance;c.available.set(true);c.selectRun('run');tick(0);http.expectOne(r=>r.url.endsWith('/email-pipeline/run')).flush({}, {status:503,statusText:'Unavailable'});f.detectChanges();expect(f.nativeElement.textContent).toContain('לא ניתן לקבוע אם הריצה ממשיכה');expect(c.disconnected()).toBeTrue();f.destroy();}));
   it('does not reset just by opening the reset dialog and Drive starts unchecked',()=>{const f=create(),c=f.componentInstance;c.report.set(report());c.openReset();expect(c.resetVisible()).toBeTrue();expect(c.resetForm.controls.trashDrive.value).toBeFalse();http.expectNone(r=>r.method==='POST');f.destroy();});

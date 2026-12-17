@@ -28,6 +28,13 @@
         <p>ההמתנה להפעלת העיבוד כוללת את ההמתנה להפעלה הראשונה ולחידוש העבודה בין קבוצות. אין לחבר אותה לזמן שחלף.</p>
         <div class="pipeline-table"><table><caption>תוצאות לפי שלב</caption><thead><tr><th>שלב</th><th>הצליח</th><th>נכשל</th><th>דולג</th><th>זמן שחלף</th><th>המתנה להפעלת העיבוד</th></tr></thead>
           <tbody>@for (s of stages; track s.value) {@if (metric(s.value); as m) {<tr><th>{{s.name}}</th><td>{{m.succeeded}}</td><td>{{m.failed}}</td><td>{{m.skipped}}</td><td>{{(m.wallMs||0)/1000|number:'1.1-1'}} שנ׳</td><td>{{m.dispatchWaitMs == null ? '—' : ((m.dispatchWaitMs/1000|number:'1.1-1') + ' שנ׳')}}</td></tr>}}</tbody></table></div>
+        @if (r.readProviderTimings; as timing) {
+          <p><strong>זמני ספק בשלב הקריאה</strong>
+            @if (timing.accountCheckMs != null) { · אימות הרשאה: {{timing.accountCheckMs/1000|number:'1.1-1'}} שנ׳ }
+            @if (timing.messageFetchMs != null) { · קריאת הודעות: {{timing.messageFetchMs/1000|number:'1.1-1'}} שנ׳ }
+          </p>
+          <p>כל זמן נמדד בשעון. אימות וקריאה יכולים לחפוף בין הודעות.</p>
+        }
         <details>
           <summary>אירועים אחרונים ופירוט שגיאות</summary>
           <ol>@for (event of r.events; track event.id) {

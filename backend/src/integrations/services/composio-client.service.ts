@@ -1,4 +1,4 @@
-import { pipelineTimed } from '../../email-intake/email-pipeline.telemetry';
+import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { EmailAccountContext, EmailToolkit } from '../providers/email-provider';
@@ -151,13 +151,18 @@ export class ComposioClientService {
     const toolkit = account.toolkit || 'gmail';
     const allowed: readonly string[] = toolkit === 'outlook' ? OUTLOOK_READ_TOOLS : GMAIL_READ_TOOLS;
     if (!allowed.includes(tool)) throw new EmailProviderError('ACCESS');
-    if (toolkit === 'gmail' && tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
-      await this.assertGmailMessageAccount(account);
-    } else {
-      await this.assertAccount(account);
-    }
+    const gmailMessage = toolkit === 'gmail' && tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
+    const measureRead = gmailMessage && pipelineTrace.getStore()?.stage === 'READ';
+    const verify = () => gmailMessage ? this.assertGmailMessageAccount(account) : this.assertAccount(account);
+    if (measureRead) await pipelineTimed('GMAIL_ACCOUNT_CHECK', verify);
+    else await verify();
     const version = process.env[toolkit === 'outlook' ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
     if (!version || !/^\d{8}_\d+$/.test(version)) throw new EmailProviderError('CONFIG');
+    const fetch = () => this.fetchTool(account, toolkit, tool, version, args);
+    return measureRead ? pipelineTimed('GMAIL_MESSAGE_FETCH', fetch) : fetch();
+  }
+
+  private async fetchTool(account: EmailAccountContext, toolkit: EmailToolkit, tool: EmailReadTool, version: string, args: Record<string, unknown>) {
     for (let attempt = 0; ; attempt++) {
       try {
         const result = objectValue(await this.client().tools.execute(tool, {

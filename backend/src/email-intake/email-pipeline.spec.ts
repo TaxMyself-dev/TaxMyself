@@ -10,7 +10,7 @@ import { EmailIntakeStore } from './email-intake.store';
 
 function fixture(stage = 0) {
   const query = jest.fn().mockResolvedValue([]);
-  const store: any = { query, db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
+  const store: any = { query, recordBatch: jest.fn().mockResolvedValue(undefined), db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
   const reader: any = { durablePage: jest.fn().mockResolvedValue({ ids: ['m1','m2'] }), durableParts: jest.fn().mockResolvedValue([]), durableDownload: jest.fn().mockResolvedValue(Buffer.from('file')), assertLinkedSource: jest.fn().mockResolvedValue('https://example.org/file') };
   const integrations: any = { findOwnedByIdOrThrow: jest.fn().mockResolvedValue({ status:'ACTIVE', connectionBackend:'COMPOSIO' }) };
   const routing: any = { initial: jest.fn().mockResolvedValue({ initialBusiness:'b' }), assertImportedAllowed:jest.fn() };
@@ -145,6 +145,16 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableParts).toHaveBeenCalledTimes(4);
     expect(f.query.mock.calls.some(([sql])=>sql.includes('SET stage_index=?'))).toBe(false);
   });
+  it('stores each READ batch together rather than writing a trace event during a request', async () => {
+    const f = fixture(1);
+    f.query.mockResolvedValueOnce([{id:'first',message_id:'a'},{id:'second',message_id:'b'}]);
+    await f.service.step(f.run);
+    expect(f.store.recordBatch).toHaveBeenCalledTimes(1);
+    expect(f.store.recordBatch).toHaveBeenCalledWith(f.run,'READ',expect.arrayContaining([
+      expect.objectContaining({outcome:'WAIT_FINISHED',input:expect.objectContaining({itemId:'first'}),at:expect.any(Date)}),
+      expect.objectContaining({outcome:'WAIT_FINISHED',input:expect.objectContaining({itemId:'second'}),at:expect.any(Date)}),
+    ]));
+  });
   it('FILTER records a disabled link as skipped',async()=>{
     const f=fixture(2);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'link',part_path:'link:x',metadata_json:{}}]:[]);await f.service.step(f.run);
     expect(f.store.event).toHaveBeenCalledWith(f.run,'FILTER','SKIPPED',{itemId:'link',reason:'SOURCE_DISABLED'});expect(f.links.download).not.toHaveBeenCalled();
@@ -230,4 +240,41 @@ describe('diagnostic access and telemetry',()=>{
   it('records dependency failure without leaking the provider message',async()=>{const record=jest.fn().mockResolvedValue(undefined);await expect(pipelineTrace.run({runId:'r',stage:'READ',record},()=>pipelineTimed('MAIL_PROVIDER',async()=>{throw Object.assign(Error('secret'),{code:'ECONNRESET'});}))).rejects.toThrow('secret');expect(record).toHaveBeenCalledWith('DEPENDENCY_FAILED',expect.objectContaining({code:'ECONNRESET',reason:'MAIL_PROVIDER'}));expect(JSON.stringify(record.mock.calls)).not.toContain('secret');});
   it('does not access schema when diagnostics are disabled',async()=>{const original=process.env.EMAIL_PIPELINE_ENABLED;delete process.env.EMAIL_PIPELINE_ENABLED;const db:any={query:jest.fn()};try{expect(await new EmailPipelineStore(db).available()).toBe(false);expect(db.query).not.toHaveBeenCalled();}finally{if(original===undefined)delete process.env.EMAIL_PIPELINE_ENABLED;else process.env.EMAIL_PIPELINE_ENABLED=original;}});
   it('clamps event times and allowlists fields',async()=>{const db:any={query:jest.fn().mockResolvedValue([])};const store=new EmailPipelineStore(db);await store.event({id:'r'} as any,'LIST','SUCCEEDED',{elapsedMs:-1,waitMs:-2,secret:'must not leak'} as any);expect(db.query.mock.calls[0][1].slice(4,6)).toEqual([0,0]);expect(JSON.stringify(db.query.mock.calls)).not.toContain('must not leak');});
+});
+
+describe('Gmail diagnostics in the run report', () => {
+  it('counts overlapping calls once per metric and leaves old runs without new measurements', async () => {
+    const spans = [
+      {reason:'GMAIL_ACCOUNT_CHECK',elapsedMs:100,at:new Date(100)},
+      {reason:'GMAIL_ACCOUNT_CHECK',elapsedMs:100,at:new Date(140)},
+      {reason:'GMAIL_MESSAGE_FETCH',elapsedMs:300,at:new Date(450)},
+      {reason:'GMAIL_MESSAGE_FETCH',elapsedMs:100,at:new Date(470)},
+    ];
+    const db:any = {query:jest.fn(async (sql: string) => {
+      if (sql.startsWith('SELECT TIMESTAMPDIFF')) return [{elapsedMs:600}];
+      if (sql.startsWith('SELECT stage,MIN')) return [{stage:'READ'}];
+      if (sql.startsWith('SELECT at,elapsed_ms')) return spans;
+      if (sql.startsWith('SELECT MAX(at)')) return [{}];
+      return [];
+    })};
+    const store = new EmailPipelineStore(db);
+    jest.spyOn(store,'owned').mockResolvedValue({id:'run',state:'PAUSED'} as any);
+    expect((await store.report('run','owner')).readProviderTimings).toEqual({accountCheckMs:140,messageFetchMs:320});
+    spans.length = 0;
+    expect((await store.report('run','owner')).readProviderTimings).toBeUndefined();
+  });
+
+  it('writes attributed events with their original timestamps using one database call', async () => {
+    const db:any = {query:jest.fn().mockResolvedValue(undefined)};
+    const store = new EmailPipelineStore(db);
+    const first = new Date(123);
+    const second = new Date(456);
+    await store.recordBatch({id:'run'} as any,'READ',[
+      {outcome:'DEPENDENCY_STARTED',input:{reason:'GMAIL_ACCOUNT_CHECK'},at:first},
+      {outcome:'DEPENDENCY_SUCCEEDED',input:{reason:'GMAIL_ACCOUNT_CHECK',elapsedMs:333},at:second},
+    ]);
+    expect(db.query).toHaveBeenCalledTimes(1);
+    expect(db.query.mock.calls[0][1][7]).toBe(first);
+    expect(db.query.mock.calls[0][1][15]).toBe(second);
+  });
 });

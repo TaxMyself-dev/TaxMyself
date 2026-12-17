@@ -18,6 +18,7 @@ export const PIPELINE_LABELS = [
   ['ANALYZE','ניתוח AI ושמירת תשובה'],['COMPLETE','השלמת הטיפול במסמכים'],
 ];
 export interface PipelineReport {
+  readProviderTimings?: { accountCheckMs?: number; messageFetchMs?: number };
   run: { id:string; state:string; stageIndex:number; options:{stopAfter:string;sources:string;concurrency:number};startedAt:string;updatedAt:string;expiresAt:string;originalState?:string;resetAt?:string;leaseActive?:boolean;fromDate?:string;toDate?:string;elapsedMs?:number;lastProgressAt?:string };
   stages:{stage:string;firstAt:string;lastAt:string;succeeded:number;failed:number;skipped:number;operationMs:number;waitMs:number;wallMs?:number;dispatchWaitMs?:number}[];
   counts:{kind:string;state:string;count:number}[];

@@ -3,7 +3,7 @@ import { Optional } from '@nestjs/common';
 import { Injectable, ConflictException, BadRequestException, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
-import { EmailPipelineStore, PipelineRun, PipelineEventInput, jsonValue } from './email-pipeline.store';
+import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
 import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
@@ -122,11 +122,21 @@ export class EmailPipelineService {
   }
   private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>) {
     const stage = EMAIL_STAGES[run.stage_index]; const admitted = performance.now();
-    await pipelinePool(rows, run.options_json.concurrency, async row => {
-      await this.store.event(run, stage, 'WAIT_FINISHED', { itemId: row.id, waitMs: performance.now() - admitted, reason: 'LOCAL_CONCURRENCY_SLOT' });
-      try { await this.store.measured(run, stage, () => operation(row), row.id); }
-      catch (error) { await this.change(run, row.id, 'FAILED'); }
-    });
+    const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
+    try {
+      await pipelinePool(rows, run.options_json.concurrency, async row => {
+        const record = async (outcome: string, input: PipelineEventInput) => {
+          const event = { ...input, itemId: row.id };
+          if (events) events.push({ outcome, input: event, at: new Date() });
+          else await this.store.event(run, stage, outcome, event);
+        };
+        await record('WAIT_FINISHED', { waitMs: performance.now() - admitted, reason: 'LOCAL_CONCURRENCY_SLOT' });
+        try { await this.store.measured(run, stage, () => operation(row), row.id, undefined, record); }
+        catch (error) { await this.change(run, row.id, 'FAILED'); }
+      });
+    } finally {
+      if (events?.length) await this.store.recordBatch(run, stage, events);
+    }
   }
   private async listPages(run: PipelineRun, integration: UserIntegration) {
     const deadline = performance.now() + 30_000;

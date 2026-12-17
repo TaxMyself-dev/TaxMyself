@@ -11,6 +11,8 @@ export interface PipelineRun {
 }
 export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number };
 
+export interface BufferedPipelineEvent { outcome: string; input: PipelineEventInput; at: Date }
+
 export const jsonValue = <T = any>(value: any): T => typeof value === 'string' ? JSON.parse(value) : value;
 @Injectable()
 export class EmailPipelineStore {
@@ -42,9 +44,52 @@ export class EmailPipelineStore {
     if (!current) throw new ConflictException('PIPELINE_LEASE_LOST');
   }
   async event(run: PipelineRun, stage: EmailStage, outcome: string, input: PipelineEventInput = {}, at?: Date) {
+    await this.db.query("INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json,at) VALUES (?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)))",
+      this.eventValues(run, stage, outcome, input, at));
+  }
+
+  async recordBatch(run: PipelineRun, stage: EmailStage, events: BufferedPipelineEvent[]) {
+    if (!events.length) return;
+    const placeholders = events.map(() => "(?,?,?,?,?,?,?,?)").join(",");
+    const params = events.flatMap(({ outcome, input, at }) => this.eventValues(run, stage, outcome, input, at));
+    try {
+      await this.db.query("INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json,at) VALUES " + placeholders, params);
+    } catch (error) {
+      throw Object.assign(new Error("PIPELINE_TELEMETRY_WRITE_FAILED"), { cause: error });
+    }
+  }
+
+  private eventValues(run: PipelineRun, stage: EmailStage, outcome: string, input: PipelineEventInput, at?: Date) {
     // Explicit allowlist: never persist provider messages, SQL, filenames, mail content or URLs.
     const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes } = input;
-    await this.db.query('INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json,at) VALUES (?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)))', [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes }), at ?? null]);
+    return [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes }), at ?? null];
+  }
+
+  private async readProviderTimings(id: string) {
+    const rows: { reason: string; at: Date; elapsedMs: number }[] = await this.query(
+      "SELECT at,elapsed_ms elapsedMs,JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) reason FROM email_pipeline_events WHERE run_id=? AND stage='READ' AND outcome IN ('DEPENDENCY_SUCCEEDED','DEPENDENCY_FAILED') AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) IN ('GMAIL_ACCOUNT_CHECK','GMAIL_MESSAGE_FETCH')",
+      [id],
+    );
+    if (!rows.length) return undefined;
+    return {
+      accountCheckMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_ACCOUNT_CHECK')),
+      messageFetchMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_MESSAGE_FETCH')),
+    };
+  }
+
+  private activeTime(rows: { at: Date; elapsedMs: number }[]) {
+    if (!rows.length) return undefined;
+    const intervals = rows.map(row => {
+      const end = new Date(row.at).getTime();
+      return { start: end - Number(row.elapsedMs), end };
+    }).sort((a, b) => a.start - b.start);
+    let total = 0;
+    let previousEnd = intervals[0].start;
+    for (const { start, end } of intervals) {
+      total += Math.max(0, end - Math.max(start, previousEnd));
+      previousEnd = Math.max(previousEnd, end);
+    }
+    return total;
   }
   async measured<T>(run: PipelineRun, stage: EmailStage, operation: () => Promise<T>, itemId?: string, reason?: string,
     record: PipelineTrace['record'] = (outcome, input) => this.event(run, stage, outcome, input),
@@ -96,8 +141,9 @@ export class EmailPipelineStore {
       ...tail,
     };
     const counts = await this.query('SELECT kind,state,COUNT(*) count FROM email_pipeline_artifacts WHERE run_id=? GROUP BY kind,state', [id]);
+    const readProviderTimings = stages.some(stage => stage.stage === 'READ') ? await this.readProviderTimings(id) : undefined;
     const [progress] = await this.query("SELECT MAX(at) lastProgressAt FROM email_pipeline_events WHERE run_id=? AND outcome IN ('SUCCEEDED','SKIPPED','STAGE_FINISHED','BYTES')", [id]);
-    return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,...tail };
+    return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,readProviderTimings,...tail };
   }
   async comparisons(owner: string, integrationId: number) {
     const rows = await this.query('SELECT id FROM email_pipeline_runs WHERE owner=? AND integration_id=? ORDER BY started_at DESC LIMIT 10', [owner,integrationId]);
