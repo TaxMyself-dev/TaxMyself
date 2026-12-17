@@ -17,7 +17,7 @@ function fixture(withFile=false, database='keepintax-dev') {
     if(sql.startsWith('SELECT id FROM email_pipeline_runs'))return model.run.state==='RESETTING'&&model.run.lease_token===p[2]?[{id:'run'}]:[];
     if(sql.startsWith('SELECT TIMESTAMPDIFF'))return[{elapsedMs:model.clock||12345,leaseActive:model.run.lease_live,fromDate:'2026-10-01',toDate:'2026-12-10'}];
     if(sql.startsWith('SELECT id,stage,item_id'))return [...model.events].filter(e=>p.length===1||e.id>p[1]).slice(-100).map(e=>({...e,details:e.details_json,at:'2026-12-10T08:01:00Z'}));
-    if(sql.startsWith('SELECT stage,MIN'))return[{stage:'LIST',wallMs:12000,operationMs:11200,waitMs:800,succeeded:2,failed:0,skipped:0}];
+    if(sql.startsWith('SELECT stage,MIN'))return[{stage:'LIST',wallMs:12000,operationMs:11200,waitMs:800,dispatchWaitMs:300,succeeded:2,failed:0,skipped:0}];
     if(sql.startsWith('SELECT kind,state'))return model.artifacts?[{kind:'message',state:'READ',count:model.artifacts}]:[];
     if(sql.startsWith('SELECT MAX(at)'))return[{lastProgressAt:'2026-12-10T08:01:00Z'}];
     if(sql.startsWith('SELECT d.*'))return structuredClone(model.imports);
@@ -57,6 +57,16 @@ describe('manual cumulative reset (offline transactional fixture)',()=>{
     expect(after.stages).toEqual(before.stages);expect(after.counts).toEqual(before.counts);expect(after.run.elapsedMs).toBe(before.run.elapsedMs);
     expect(t.model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT')).toHaveLength(1);expect(t.calls.some(([s])=>s.startsWith('DELETE FROM email_pipeline_events'))).toBe(false);
     expect(t.drive.setIntakeFileTrashed).not.toHaveBeenCalled();
+  });
+  it('uses original dispatch events to fill a legacy snapshot without changing its archived timings', async () => {
+    const t = fixture();
+    await t.service.reset('owner', 'run', {confirm:true});
+    const snapshot = t.model.events.find(event => event.outcome === 'REPORT_SNAPSHOT').details_json.report;
+    delete snapshot.stages[0].dispatchWaitMs;
+    snapshot.stages[0].wallMs = 14000;
+    const report = await t.store.report('run', 'owner');
+    expect(report.stages[0]).toMatchObject({wallMs:14000,dispatchWaitMs:300});
+    expect(t.calls.some(([sql]) => sql.includes('WORKER_DISPATCH_OR_LEASE_WAIT') && sql.includes('dispatchWaitMs'))).toBe(true);
   });
   it('is idempotent and never overwrites the original report',async()=>{const t=fixture();await t.service.reset('owner','run',{confirm:true});const n=t.calls.filter(([s])=>s.startsWith('DELETE')).length;await t.service.reset('owner','run',{confirm:true});expect(t.calls.filter(([s])=>s.startsWith('DELETE'))).toHaveLength(n);expect(t.model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT')).toHaveLength(1);});
   it('removes only the retained test job/claim, leaving original data intact',async()=>{const t=fixture(true);t.model.jobs=[{id:'job',state:'COMPLETED',claim_id:7,lease_live:0}];t.model.extracted=[{id:7,status:'pending_review',preexisting:0}];await t.service.reset('owner','run',{confirm:true});expect(t.model.jobs).toEqual([]);expect(t.model.extracted).toEqual([]);expect(t.model.foreign.unchanged).toBe(true);expect(t.calls.find(([s])=>s.startsWith('DELETE FROM document_processing_jobs'))[1]).toEqual([['job'],'owner','run']);});

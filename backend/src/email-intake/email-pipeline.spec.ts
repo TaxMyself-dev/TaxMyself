@@ -125,9 +125,25 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
   });
   it('rejects a repeated provider cursor instead of looping',async()=>{const f=fixture();f.run.cursor='same';f.reader.durablePage.mockResolvedValue({ids:[],nextPageToken:'same'});await expect(f.service.step(f.run)).rejects.toThrow('REPEATED_PAGE_CURSOR');});
-  it('READ discovers attachment metadata without downloading or selecting links',async()=>{
-    const f=fixture(1);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'m',message_id:'m'}]:[]);f.reader.durableParts.mockResolvedValue([{path:'root.1',filename:'x.pdf',mimeType:'application/pdf'}]);
-    await f.service.step(f.run);expect(f.reader.durableParts).toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.links.download).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+  it('reads successive batches in one step and only discovers attachment metadata', async () => {
+    const f = fixture(1);
+    const batches = [[{id:'first',message_id:'a'}],[{id:'second',message_id:'b'}],[]];
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? batches.shift() : []);
+    f.reader.durableParts.mockResolvedValue([{path:'root.1',filename:'x.pdf',mimeType:'application/pdf'}]);
+    await f.service.step(f.run);
+    expect(f.reader.durableParts.mock.calls.map(call => call[1])).toEqual(['a','b']);
+    expect(f.reader.durableDownload).not.toHaveBeenCalled();
+    expect(f.links.download).not.toHaveBeenCalled();
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[2,'PAUSED','run','lease']);
+  });
+  it('yields after four READ batches and leaves the stage active for the next tick', async () => {
+    const f = fixture(1);
+    let batch = 0;
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id')
+      ? [{id:String(++batch),message_id:String(batch)}] : []);
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledTimes(4);
+    expect(f.query.mock.calls.some(([sql])=>sql.includes('SET stage_index=?'))).toBe(false);
   });
   it('FILTER records a disabled link as skipped',async()=>{
     const f=fixture(2);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'link',part_path:'link:x',metadata_json:{}}]:[]);await f.service.step(f.run);

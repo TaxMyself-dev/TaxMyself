@@ -25,9 +25,9 @@
         @if (r.run.state==='RESET') {<p>נתוני העבודה נמחקו באיפוס יזום. הזמנים, הכמויות והשגיאות של הריצה המקורית נשמרו להשוואה.</p>}
         <p>זמן שחלף בריצה: {{(r.run.elapsedMs||0)/1000|number:'1.1-1'}} שניות. @if (r.run.lastProgressAt) { התקדמות אחרונה: {{r.run.lastProgressAt|date:'HH:mm:ss'}} }</p>
         @if (r.run.state==='RUNNING') {<p>שלב נוכחי: {{label(stages[r.run.stageIndex]?.value||'COMPLETE')}}</p>}
-        <p>זמן פעולות מצטבר עשוי להיות גדול מהזמן שחלף, בגלל מקביליות. זמן בקשת מסד או ספק כולל תקשורת ועבודה מרחוק; הוא אינו מדידה של המתנה בלבד.</p>
-        <div class="pipeline-table"><table><caption>תוצאות לפי שלב</caption><thead><tr><th>שלב</th><th>הצליח</th><th>נכשל</th><th>דולג</th><th>זמן שחלף</th><th>זמן פעולות מצטבר</th><th>המתנה למקום פנוי</th></tr></thead>
-          <tbody>@for (s of stages; track s.value) {@if (metric(s.value); as m) {<tr><th>{{s.name}}</th><td>{{m.succeeded}}</td><td>{{m.failed}}</td><td>{{m.skipped}}</td><td>{{(m.wallMs||0)/1000|number:'1.1-1'}} שנ׳</td><td>{{m.operationMs/1000|number:'1.1-1'}} שנ׳</td><td>{{m.waitMs/1000|number:'1.1-1'}} שנ׳</td></tr>}}</tbody></table></div>
+        <p>ההמתנה להפעלת העיבוד כוללת את ההמתנה להפעלה הראשונה ולחידוש העבודה בין קבוצות. אין לחבר אותה לזמן שחלף.</p>
+        <div class="pipeline-table"><table><caption>תוצאות לפי שלב</caption><thead><tr><th>שלב</th><th>הצליח</th><th>נכשל</th><th>דולג</th><th>זמן שחלף</th><th>המתנה להפעלת העיבוד</th></tr></thead>
+          <tbody>@for (s of stages; track s.value) {@if (metric(s.value); as m) {<tr><th>{{s.name}}</th><td>{{m.succeeded}}</td><td>{{m.failed}}</td><td>{{m.skipped}}</td><td>{{(m.wallMs||0)/1000|number:'1.1-1'}} שנ׳</td><td>{{m.dispatchWaitMs == null ? '—' : ((m.dispatchWaitMs/1000|number:'1.1-1') + ' שנ׳')}}</td></tr>}}</tbody></table></div>
         <details>
           <summary>אירועים אחרונים ופירוט שגיאות</summary>
           <ol>@for (event of r.events; track event.id) {

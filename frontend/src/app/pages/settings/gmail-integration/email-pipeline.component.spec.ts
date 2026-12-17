@@ -20,6 +20,19 @@ describe('staged email settings',()=>{
   });
   it('does not start a second run while paused',()=>{const f=create(),c=f.componentInstance;c.report.set(report());c.start();http.expectNone(r=>r.method==='POST');f.destroy();});
   it('clearly distinguishes an intentional pause from an active run',()=>{const f=create(),c=f.componentInstance;c.available.set(true);c.report.set(report());f.detectChanges();expect(f.nativeElement.textContent).toContain('הבדיקה הסתיימה בשלב שנבחר');expect(f.nativeElement.textContent).toContain('אפס נתוני הבדיקה');expect(f.nativeElement.textContent).not.toContain('המשך מאותם נתונים');f.destroy();});
+  it('shows elapsed time and dispatch wait without displaying sums across messages', () => {
+    const f = create();
+    f.componentInstance.available.set(true);
+    f.componentInstance.report.set({...report(),stages:[{stage:'READ',firstAt:'',lastAt:'',succeeded:320,failed:0,skipped:0,wallMs:161500,operationMs:489200,waitMs:1113800,dispatchWaitMs:27100}]});
+    f.detectChanges();
+    const table = f.nativeElement.querySelector('.pipeline-table');
+    expect(table.textContent).toContain('המתנה להפעלת העיבוד');
+    expect(table.textContent).toContain('161.5');
+    expect(table.textContent).toContain('27.1');
+    expect(table.textContent).not.toContain('489.2');
+    expect(table.textContent).not.toContain('1,113.8');
+    f.destroy();
+  });
   it('warns about AI costs and atomically saved results',()=>{const f=create();f.componentInstance.available.set(true);f.detectChanges();expect(f.nativeElement.textContent).toContain('בתשלום');expect(f.nativeElement.textContent).toContain('שמירת תשובת AI');f.destroy();});
   it('shows connection loss without claiming the server stopped',fakeAsync(()=>{const f=create(),c=f.componentInstance;c.available.set(true);c.selectRun('run');tick(0);http.expectOne(r=>r.url.endsWith('/email-pipeline/run')).flush({}, {status:503,statusText:'Unavailable'});f.detectChanges();expect(f.nativeElement.textContent).toContain('לא ניתן לקבוע אם הריצה ממשיכה');expect(c.disconnected()).toBeTrue();f.destroy();}));
   it('does not reset just by opening the reset dialog and Drive starts unchecked',()=>{const f=create(),c=f.componentInstance;c.report.set(report());c.openReset();expect(c.resetVisible()).toBeTrue();expect(c.resetForm.controls.trashDrive.value).toBeFalse();http.expectNone(r=>r.method==='POST');f.destroy();});

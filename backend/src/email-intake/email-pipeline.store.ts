@@ -70,12 +70,19 @@ export class EmailPipelineStore {
     const events = await this.query('SELECT id,stage,item_id itemId,outcome,elapsed_ms elapsedMs,wait_ms waitMs,details_json details,at FROM email_pipeline_events WHERE run_id=?' + (after === undefined ? ' ORDER BY id DESC LIMIT 100' : ' AND id>? ORDER BY id LIMIT 100'), after === undefined ? [id] : [id, after]);
     if (after === undefined) events.reverse();
     const tail = { events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
-    if (archived && ['RESET','RESETTING','RESET_FAILED'].includes(run.state)) return {
+    const useArchive = archived && ['RESET','RESETTING','RESET_FAILED'].includes(run.state);
+    const stages = !useArchive || archived.stages.some(stage => stage.dispatchWaitMs == null)
+      ? await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs,SUM(CASE WHEN outcome='WAIT_FINISHED' AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason'))='WORKER_DISPATCH_OR_LEASE_WAIT' THEN wait_ms ELSE 0 END) dispatchWaitMs FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET' GROUP BY stage", [id])
+      : [];
+    if (useArchive) return {
       ...archived,
+      stages: archived.stages.map(stage => ({
+        ...stage,
+        dispatchWaitMs: stage.dispatchWaitMs ?? stages.find(current => current.stage === stage.stage)?.dispatchWaitMs,
+      })),
       run: { ...archived.run, originalState: archived.run.state, state: run.state, resetAt: run.updated_at, leaseActive: !!Number(clock.leaseActive) },
       ...tail,
     };
-    const stages = await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET' GROUP BY stage", [id]);
     const counts = await this.query('SELECT kind,state,COUNT(*) count FROM email_pipeline_artifacts WHERE run_id=? GROUP BY kind,state', [id]);
     const [progress] = await this.query("SELECT MAX(at) lastProgressAt FROM email_pipeline_events WHERE run_id=? AND outcome IN ('SUCCEEDED','SKIPPED','STAGE_FINISHED','BYTES')", [id]);
     return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,...tail };

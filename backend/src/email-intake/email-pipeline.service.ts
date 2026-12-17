@@ -189,16 +189,20 @@ export class EmailPipelineService {
     if (integration.status !== 'ACTIVE') throw new Error('MAILBOX_INACTIVE');
     if (stage === 'LIST') return this.listPages(run, integration);
     if (stage === 'READ') {
-      const rows = await this.rows(run, 'DISCOVERED', 'message');
-      if (!rows.length) return this.advance(run);
-      await this.itemOperations(run, rows, async row => {
-        const parts = await this.reader.durableParts(integration, row.message_id);
-        await this.store.db.transaction(async manager => {
-          await this.store.fence(run, manager);
-          for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
-          await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
+      const deadline = performance.now() + 30_000;
+      for (let batch = 0; batch < 4 && performance.now() < deadline; batch++) {
+        const rows = await this.rows(run, 'DISCOVERED', 'message');
+        if (!rows.length) return this.advance(run);
+        await this.itemOperations(run, rows, async row => {
+          const parts = await this.reader.durableParts(integration, row.message_id);
+          await this.store.db.transaction(async manager => {
+            await this.store.fence(run, manager);
+            for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
+            await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
+          });
         });
-      }); return;
+      }
+      return;
     }
     if (stage === 'FILTER') {
       const rows = await this.rows(run, 'FOUND'); if (!rows.length) return this.advance(run);
