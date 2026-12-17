@@ -173,6 +173,7 @@ export class ChangePaymentMethodDialogComponent {
   /** Two-way bound dialog visibility (parent opens; dialog closes itself). */
   readonly visible = model(false);
   readonly saved = output<void>();
+  readonly hostedRedirect = output<void>();
   readonly returnToEnrollment = input(false);
 
   private readonly masterFrame =
@@ -700,6 +701,7 @@ export class ChangePaymentMethodDialogComponent {
       sessionStorage.setItem('tm.cardcomFlow', 'CHANGE_PM');
       if (this.returnToEnrollment()) sessionStorage.setItem('tm.openBankingEnrollmentReturn', '1');
     }
+    this.hostedRedirect.emit();
     window.location.href = url;
   }
 }

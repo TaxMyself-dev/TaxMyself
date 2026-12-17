@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
 import { of, throwError } from 'rxjs';
+import { AuthService } from 'src/app/services/auth.service';
 import { BillingStateService } from 'src/app/services/billing-state.service';
 import { FeezbackService } from 'src/app/services/feezback.service';
 import { OpenBankingEnrollmentService } from 'src/app/services/open-banking-enrollment.service';
@@ -8,6 +9,8 @@ import { OpenBankingPage } from './open-banking.page';
 
 describe('OpenBankingPage', () => {
   let page: OpenBankingPage, enrollment: any, billing: any, feezback: any, router: any;
+  let route: { snapshot: { queryParamMap: ReturnType<typeof convertToParamMap> } };
+  let ownerId: string;
   const options = () => ({ plans: [{ id: 5, name: 'Banking', amountAgorot: 6372, quote: 'quote', currency: 'ILS' }],
     nonBankingPlans: [{ id: 4, name: 'Basic' }], trialEnd: '2099-11-07T07:14:48Z', status: 'TRIAL',
     hasSavedCard: false, complimentary: false, enrollment: null });
@@ -18,7 +21,12 @@ describe('OpenBankingPage', () => {
     feezback = { connectionOptions: jasmine.createSpy().and.returnValue(of({ offerSpouse: false })), createConsentLink: jasmine.createSpy().and.returnValue(of(null)) };
     router = { navigate: jasmine.createSpy().and.resolveTo(true), navigateByUrl: jasmine.createSpy().and.resolveTo(true),
       getCurrentNavigation: () => ({ previousNavigation: { finalUrl: '/transactions?tab=bank' } }), serializeUrl: (url: string) => url };
+    route = { snapshot: { queryParamMap: convertToParamMap({}) } };
+    ownerId = 'owner';
+    sessionStorage.removeItem('tm.openBankingHostedQuote');
     TestBed.configureTestingModule({ providers: [
+      { provide: ActivatedRoute, useValue: route },
+      { provide: AuthService, useValue: { getCurrentAuthUser: () => ({ uid: ownerId }) } },
       { provide: OpenBankingEnrollmentService, useValue: enrollment }, { provide: BillingStateService, useValue: billing },
       { provide: FeezbackService, useValue: feezback }, { provide: Router, useValue: router },
     ] });
@@ -68,10 +76,14 @@ describe('OpenBankingPage', () => {
     feezback.connectionOptions.and.returnValue(of({ offerSpouse: true }));
     await page.retryLoad(); expect(page.error()).toBe(''); expect(page.identityDialog()).toBeTrue();
   });
-  it('returns to the origin when card collection is dismissed', async () => {
+  it('returns to the origin on card dismissal without saving an enrollment', async () => {
+    await page.choosePlan(5);
+    expect(page.cardDialog()).toBeTrue();
     page.onCardDialogChange(false);
     await Promise.resolve();
     expect(router.navigateByUrl).toHaveBeenCalledOnceWith('/transactions?tab=bank', { replaceUrl: true });
+    expect(enrollment.prepare).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('tm.openBankingHostedQuote')).toBeNull();
   });
   it('does not treat a successful card save as cancellation', async () => {
     page.onCardDialogChange(false);
@@ -82,10 +94,39 @@ describe('OpenBankingPage', () => {
     page.selectedPlanId = null; await page.continue(); expect(enrollment.prepare).not.toHaveBeenCalled();
     expect(feezback.createConsentLink).not.toHaveBeenCalled(); expect(page.cardDialog()).toBeFalse();
   });
-  it('saves the chosen quote before opening token-only card collection', async () => {
-    await page.continue();
+  it('resumes the same approved quote after a verified hosted card save', async () => {
+    const connect = spyOn<any>(page, 'connect').and.resolveTo();
+    await page.choosePlan(5);
+    page.onHostedCardRedirect();
+    expect(enrollment.prepare).not.toHaveBeenCalled();
+    route.snapshot.queryParamMap = convertToParamMap({ resumeCard: '1' });
+    enrollment.options.and.resolveTo({ ...options(), hasSavedCard: true });
+    await page.ngOnInit();
     expect(enrollment.prepare).toHaveBeenCalledOnceWith(5, 'quote');
-    expect(page.cardDialog()).toBeTrue(); expect(feezback.createConsentLink).not.toHaveBeenCalled();
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('tm.openBankingHostedQuote')).toBeNull();
+  });
+  it('requests a new approval if the quote changed during hosted card collection', async () => {
+    await page.choosePlan(5);
+    page.onHostedCardRedirect();
+    route.snapshot.queryParamMap = convertToParamMap({ resumeCard: '1' });
+    const updated = options();
+    updated.plans[0].quote = 'new quote';
+    enrollment.options.and.resolveTo({ ...updated, hasSavedCard: true });
+    await page.ngOnInit();
+    expect(enrollment.prepare).not.toHaveBeenCalled();
+    expect(feezback.connectionOptions).not.toHaveBeenCalled();
+    expect(page.error()).toContain('לאשר את ההצטרפות');
+  });
+  it('does not reuse an earlier account’s approval after a hosted card return', async () => {
+    await page.choosePlan(5);
+    page.onHostedCardRedirect();
+    ownerId = 'other-owner';
+    route.snapshot.queryParamMap = convertToParamMap({ resumeCard: '1' });
+    enrollment.options.and.resolveTo({ ...options(), hasSavedCard: true });
+    await page.ngOnInit();
+    expect(enrollment.prepare).not.toHaveBeenCalled();
+    expect(feezback.connectionOptions).not.toHaveBeenCalled();
   });
   it('does not enter Feezback merely because a replacement card was saved', async () => {
     await page.cardSaved(); expect(feezback.createConsentLink).not.toHaveBeenCalled();
@@ -94,9 +135,10 @@ describe('OpenBankingPage', () => {
     const connect = spyOn<any>(page, 'connect').and.resolveTo();
     await page.choosePlan(5);
     expect(page.cardDialog()).toBeTrue();
-    expect(enrollment.prepare).toHaveBeenCalledOnceWith(5, 'quote');
+    expect(enrollment.prepare).not.toHaveBeenCalled();
     expect(connect).not.toHaveBeenCalled();
     await page.cardSaved();
+    expect(enrollment.prepare).toHaveBeenCalledOnceWith(5, 'quote');
     expect(connect).toHaveBeenCalledTimes(1);
   });
   it('rejects represented-user enrollment', async () => {
@@ -104,6 +146,7 @@ describe('OpenBankingPage', () => {
     await page.continue(); expect(enrollment.prepare).not.toHaveBeenCalled();
   });
   it('suppresses a concurrent prepare', async () => {
+    page.options.set({ ...options(), hasSavedCard: true });
     let finish!: () => void;
     enrollment.prepare.and.returnValue(new Promise<void>(resolve => finish = resolve));
     const first = page.continue(); await page.continue();
@@ -114,7 +157,8 @@ describe('OpenBankingPage', () => {
     await page.cancel(); expect(enrollment.cancel).toHaveBeenCalledOnceWith(42, 4);
     expect(billing.reloadBillingStateQuietly).toHaveBeenCalled(); expect(router.navigate).toHaveBeenCalled();
   });
-  it('keeps preparation failure visible and never opens CardCom', async () => {
+  it('keeps preparation failure visible when a card is already saved', async () => {
+    page.options.set({ ...options(), hasSavedCard: true });
     enrollment.prepare.and.rejectWith({ error: { message: 'quote changed' } });
     await page.continue(); expect(router.navigateByUrl).not.toHaveBeenCalled();
     expect(page.error()).toContain('לאשר את ההצטרפות'); expect(page.error()).not.toContain('quote changed');

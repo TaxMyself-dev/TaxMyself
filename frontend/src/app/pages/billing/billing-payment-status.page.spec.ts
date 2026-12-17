@@ -31,8 +31,10 @@ describe('BillingPaymentStatusPage', () => {
 
   it('checks the exact returned checkout and stays off the dashboard while pending', async () => {
     const page = create({ lowprofilecode: 'lp-1' });
+    expect(page.paymentPending()).toBeFalse();
     page.ngOnInit();
     await Promise.resolve(); await Promise.resolve();
+    expect(page.paymentPending()).toBeTrue();
     expect(billing.getCheckoutResolution).toHaveBeenCalledWith('lp-1');
     expect(router.navigate).not.toHaveBeenCalled();
     expect(page.terminal()).toBeNull();
@@ -80,6 +82,7 @@ describe('BillingPaymentStatusPage', () => {
     billing.getCheckoutResolution.and.resolveTo({ status: 'UNPAID', flow: 'RECOVERY', lowProfileId: 'old' });
     await page.checkNow();
     expect(page.terminal()).toBe('UNPAID');
+    expect(page.paymentPending()).toBeFalse();
     expect((page as any).timer).toBeNull();
     page.continueToPayment();
     expect(sessionStorage.getItem('tm.checkoutLowProfileId')).toBeNull();

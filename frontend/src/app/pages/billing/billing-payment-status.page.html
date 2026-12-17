@@ -24,7 +24,11 @@
         <p>התשלום התקבל והשלמת המנוי מתעכבת. אפשר לבדוק שוב. אין צורך בתשלום נוסף.</p>
         <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
       } @else {
-        <p>יש להמתין בזמן שאנחנו מאמתים את התשלום ומשלימים את הפעלת המנוי.</p>
+        @if (paymentPending()) {
+          <p>בקשת התשלום התקבלה והטיפול בה עדיין נמשך. אין צורך לשלוח תשלום נוסף.</p>
+        } @else {
+          <p>בודקים את מצב התשלום.</p>
+        }
         <div class="spinner" aria-label="טוען"></div>
       }
     }

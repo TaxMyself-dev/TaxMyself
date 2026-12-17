@@ -50,10 +50,15 @@ describe('zero-price service periods', () => {
     }));
   });
   it.each(['PREPARE', 'READY'])('cannot bypass %s enrollment for an initial free period', async command => {
-    Object.assign(sub, { status: SubscriptionStatus.TRIAL, currentPeriodStart: null, currentPeriodEnd: null });
+    Object.assign(sub, { status: SubscriptionStatus.TRIAL, currentPeriodStart: null, currentPeriodEnd: null, paymentMethodId: 5 });
     manager.find.mockResolvedValue([{ metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command } }]);
     await expect(applyZeroPricePeriod(manager, { ...input(), initial: true })).rejects.toThrow('ההצטרפות');
     expect(manager.update).not.toHaveBeenCalled();
+  });
+  it('allows a free initial period after an abandoned legacy enrollment without a card', async () => {
+    Object.assign(sub, { status: SubscriptionStatus.TRIAL_EXPIRED, currentPeriodStart: null, currentPeriodEnd: null, paymentMethodId: null });
+    manager.find.mockResolvedValue([{ metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command: 'PREPARE' } }]);
+    await expect(applyZeroPricePeriod(manager, { ...input(), initial: true })).resolves.toBe(true);
   });
   it.each([BillingObligation, BillingAttempt])('cannot bypass unpaid debt or pending payment %s', blocked => {
     manager.findOne.mockImplementation(async entity => entity === Subscription ? sub : entity === SubscriptionPlan ? plan : entity === blocked ? {} : null);

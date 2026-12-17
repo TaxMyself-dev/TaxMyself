@@ -225,8 +225,10 @@ renewal runner, manual renewal or lifecycle read promotes READY once; the first
 period uses its frozen approved price and the existing canonical token renewal
 obligation/attempt, declines, receipt and post-capture recovery. Activation is
 an agreement to start paid service, not evidence of a captured payment.
-Unresolved initial checkout excludes enrollment, and PREPARE/READY excludes a
-parallel hosted initial checkout under the same subscription lock.
+Unresolved initial checkout excludes enrollment. READY and PREPARE with a saved
+card exclude a parallel initial checkout under the same subscription lock.
+Legacy PREPARE without a saved card is hidden from owner billing state and
+allows ordinary checkout. New PREPARE requires a saved card.
 
 Before the boundary cancellation selects a non-banking plan, clears the future
 automatic charge and preserves the original free trial and saved card. Purchase

@@ -22,7 +22,10 @@ export async function applyZeroPricePeriod(manager: EntityManager, input: { subs
     const commands = await manager.find(BillingEvent, { where: { subscriptionId: sub.id,
       eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
     const enrollment = commands.find(e => e.metadata?.policy === 'OPEN_BANKING_TRIAL_V1');
-    if (['PREPARE', 'READY'].includes(enrollment?.metadata?.command)) throw new ConflictException('יש לבטל את ההצטרפות העתידית לפני בחירת תוכנית אחרת');
+    if (enrollment?.metadata?.command === 'READY' ||
+      (enrollment?.metadata?.command === 'PREPARE' && sub.paymentMethodId)) {
+      throw new ConflictException('יש לבטל את ההצטרפות העתידית לפני בחירת תוכנית אחרת');
+    }
   }
   if (input.initial ? ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status) || !!sub.currentPeriodStart || !!sub.currentPeriodEnd
     : sub.status !== SubscriptionStatus.ACTIVE || sub.planId !== input.planId || !sub.nextBillingDate) {

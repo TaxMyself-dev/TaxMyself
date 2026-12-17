@@ -22,7 +22,7 @@
     }
     @if (billing.billingState()?.openBankingEnrollment) {
       <section class="plan-change-panel">
-        <p>קיימת הצטרפות לבנקאות פתוחה. אפשר להשלים אותה או לעבור לתוכנית ללא בנקאות פתוחה לפני רכישה אחרת.</p>
+        <p>כבר אישרת תנאי מנוי לחיבור הבנק בתקופת הניסיון. אפשר לנהל את ההצטרפות לפני שבוחרים תוכנית אחרת.</p>
         <a routerLink="/billing/open-banking">ניהול ההצטרפות</a>
       </section>
     }
@@ -74,7 +74,7 @@
         @for (plan of plans(); track plan.id) {
 
           <app-plan-card [plan]="plan"
-            [disabled]="checkingOutPlanId() !== null || confirmingChange() || !!billing.billingState()?.pendingCancellation || (billing.effectiveStatus() === 'ACTIVE' && plan.id === currentPlanId()) || billing.hasBillingOverride()"
+            [disabled]="checkingOutPlanId() !== null || confirmingChange() || !!billing.billingState()?.pendingCancellation || (billing.effectiveStatus() === 'ACTIVE' && plan.id === currentPlanId()) || billing.hasBillingOverride() || !!billing.billingState()?.openBankingEnrollment"
             [busy]="checkingOutPlanId() === plan.id"
             [buttonLabel]="billing.effectiveStatus() === 'ACTIVE' ? (plan.id === currentPlanId() ? 'התוכנית הנוכחית שלך' : 'בחירת תוכנית זו') : 'התחל עכשיו'"
             (action)="checkout(plan.id)" />

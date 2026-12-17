@@ -55,5 +55,5 @@
       </section>
     </div>
   }
-  <app-change-payment-method-dialog [visible]="cardDialog()" (visibleChange)="onCardDialogChange($event)" [returnToEnrollment]="true" (saved)="cardSaved()" />
+  <app-change-payment-method-dialog [visible]="cardDialog()" (visibleChange)="onCardDialogChange($event)" [returnToEnrollment]="true" (saved)="cardSaved()" (hostedRedirect)="onHostedCardRedirect()" />
 </main>

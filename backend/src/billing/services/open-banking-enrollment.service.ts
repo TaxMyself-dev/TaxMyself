@@ -63,7 +63,8 @@ export class OpenBankingEnrollmentService {
       ? SubscriptionStatus.TRIAL_EXPIRED : sub.status;
     return { plans: priced, nonBankingPlans, trialEnd: sub.trialEnd, status, hasSavedCard: !!sub.paymentMethodId,
       complimentary: sub.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL,
-      enrollment: ['PREPARE', 'READY'].includes(command?.metadata?.command) ? {
+      enrollment: (command?.metadata?.command === 'READY' ||
+        (command?.metadata?.command === 'PREPARE' && !!sub.paymentMethodId)) ? {
         eventId: command!.id, planId: command!.metadata!.planId, status: command!.metadata!.command,
         firstBillingAt: command!.metadata!.trialEnd } : null };
   }
@@ -88,6 +89,7 @@ export class OpenBankingEnrollmentService {
       }
       const options = await this.options(sub.firebaseId);
       if (!options.plans.some(plan => plan.id === planId)) throw new ConflictException('יש לבחור תוכנית הכוללת בנקאות פתוחה.');
+      if (!sub.paymentMethodId) throw new ConflictException('יש לשמור כרטיס לפני אישור ההצטרפות לבנקאות פתוחה.');
       const plan = await manager.findOneOrFail(SubscriptionPlan, { where: { id: planId, isActive: true }, lock: { mode: 'pessimistic_read' } });
       if (!isPlanInCatalog(sub.billingCatalog, plan)) throw new ConflictException('Plan is outside the subscription catalog');
       const snapshot = await this.quote(sub, plan);

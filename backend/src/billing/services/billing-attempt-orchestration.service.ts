@@ -721,7 +721,8 @@ export class BillingAttemptOrchestrationService {
               metadata: Raw(column => `JSON_UNQUOTE(JSON_EXTRACT(${column}, '$.policy')) = :obPolicy`,
                 { obPolicy: 'OPEN_BANKING_TRIAL_V1' }) }, order: { id: 'DESC' },
           });
-          if (['PREPARE', 'READY'].includes(enrollment?.metadata?.command)) {
+          if (enrollment?.metadata?.command === 'READY' ||
+            (enrollment?.metadata?.command === 'PREPARE' && subscription.paymentMethodId)) {
             throw new ConflictException('יש לבטל את ההצטרפות לבנקאות פתוחה לפני התחלת רכישה אחרת.');
           }
           if (subscription.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL ||

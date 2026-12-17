@@ -47,8 +47,8 @@ describe('Open banking trial enrollment', () => {
   it('can prepare and preserve a zero-price banking agreement without crashing options', async () => {
     (service as any).pricing.calculateCheckoutPrice.mockResolvedValue({ finalAmountAgorot: 0, amountBeforeVatAgorot: 0, vatAmountAgorot: 0, currency: 'ILS' });
     const options = await service.options('owner');
-    await service.prepare(owner, 5, options.plans[0].quote);
     sub.paymentMethodId = 1;
+    await service.prepare(owner, 5, options.plans[0].quote);
     await service.connectionVerified('owner');
     jest.setSystemTime(end);
     expect(await service.activateDue(7)).toBe(true);
@@ -95,9 +95,15 @@ describe('Open banking trial enrollment', () => {
     expect(sub.status).toBe('TRIAL'); expect(sub.planId).toBeNull(); expect(sub.nextBillingDate).toBeNull();
     expect(debts).toEqual([]);
   });
-  it('requires a card before entering Feezback and does not trust only a prepared event', async () => {
-    await prepare(); await expect(service.assertCanConnect(owner)).rejects.toThrow('כרטיס');
-    sub.paymentMethodId = 1; await service.assertCanConnect(owner);
+  it('requires a saved card before writing approval and ignores legacy approval without a card', async () => {
+    await expect(prepare()).rejects.toThrow('כרטיס');
+    expect(events).toEqual([]);
+    sub.paymentMethodId = 1;
+    await prepare();
+    await service.assertCanConnect(owner);
+    sub.paymentMethodId = null;
+    expect((await service.options('owner')).enrollment).toBeNull();
+    await expect(service.assertCanConnect(owner)).rejects.toThrow('כרטיס');
     expect(sub.status).toBe('TRIAL');
   });
   it('deduplicates approval and verified connection, preserving the original trial end', async () => {
@@ -150,6 +156,7 @@ describe('Open banking trial enrollment', () => {
   });
   it('rejects a stale price quote or modified trial end', async () => {
     const options = await service.options('owner'); sub.trialEnd = new Date('2026-11-08T07:14:48Z');
+    sub.paymentMethodId = 1;
     await expect(service.prepare(owner, 5, options.plans[0].quote)).rejects.toThrow('השתנו');
   });
   it('rechecks a saved-card pending connection, but not an abandoned old enrollment', async () => {

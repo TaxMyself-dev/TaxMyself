@@ -301,6 +301,16 @@ describe('BillingAttemptOrchestrationService', () => {
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
   });
 
+  it('allows initial checkout after an abandoned legacy enrollment without a card', async () => {
+    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL_EXPIRED,
+      currentPeriodStart: null, currentPeriodEnd: null, paymentMethodId: null })
+      .mockResolvedValueOnce({ metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command: 'PREPARE' } });
+    await expect(service.createOrGetAttempt({ ...openInput(), paymentMethodId: undefined, enforceInitialPurchase: true,
+      kind: BillingObligationKind.CHECKOUT, trigger: BillingAttemptTrigger.CHECKOUT,
+      chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED })).resolves.toBeDefined();
+    expect(queryRunner.commitTransaction).toHaveBeenCalled();
+  });
+
   it.each(['same-plan', 'due', 'retry', 'canceled'])('rejects ineligible upgrade %s before provider submission', async reason => {
     const sub = { ...subscription(), status: SubscriptionStatus.ACTIVE, planId: 2,
       currentPeriodStart: new Date('2026-09-01'), currentPeriodEnd: new Date('2099-10-01'),

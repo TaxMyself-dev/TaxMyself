@@ -15,6 +15,7 @@ import { ButtonColor } from '../../components/button/button.enum';
 export class BillingPaymentStatusPage implements OnInit {
   readonly buttonColor = ButtonColor;
   readonly checking = signal(true);
+  readonly paymentPending = signal(false);
   readonly delayed = signal(false);
   readonly terminal = signal<'UNPAID' | 'UNAVAILABLE' | 'REVIEW' | 'SUCCESS_BLOCKED' | null>(null);
   readonly flow = signal<'PLANS' | 'RECOVERY'>('PLANS');
@@ -58,6 +59,7 @@ export class BillingPaymentStatusPage implements OnInit {
   }
 
   private async applyResult(result: CheckoutResolutionStatus): Promise<void> {
+    this.paymentPending.set(result.status === 'PENDING');
     this.flow.set(result.flow);
     if (result.lowProfileId) {
       this.lowProfileId = result.lowProfileId;

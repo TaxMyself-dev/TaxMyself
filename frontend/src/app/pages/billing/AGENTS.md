@@ -27,10 +27,11 @@ collapses to one centered column without changing checkout behavior.
   only server-eligible OPEN_BANKING plans, original trial end and the quoted
   first monthly price including VAT. Shared PlanCardComponent renders the same
   features, badge and styling as the pricing page. Its visible CTA accepts the
-  displayed recurring terms and writes PREPARE without a checkbox; existing
-  saved cards can be reused/replaced. CardCom token-only
-  dialog completion, not browser submission, precedes Feezback consent link.
-  Hosted fallback returns to enrollment only after backend-confirmed card save.
+  displayed recurring terms without a checkbox. The app writes PREPARE only
+  with an existing saved card or after a verified token-only card save.
+  Hosted fallback retains the approved quote in the current tab and compares
+  it with current options after verified card save. Closing the form creates
+  no enrollment.
   The separate non-banking plan/cancellation section was removed from this
   enrollment page at owner request. The cancellation API remains available;
   canceling PREPARE/READY preserves trial and withdraws automatic billing.

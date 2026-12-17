@@ -51,11 +51,17 @@ export class OpenBankingPage implements OnInit {
       await this.continue();
       return;
     }
-    if (this.route?.snapshot.queryParamMap.get('resumeCard') === '1' &&
-      this.options()?.hasSavedCard && this.options()?.enrollment && this.options()?.status === 'TRIAL') {
-      this.continueAfterCard = true;
+    if (resumingCard) {
+      const approvedQuote = sessionStorage.getItem('tm.openBankingHostedQuote');
+      sessionStorage.removeItem('tm.openBankingHostedQuote');
       await this.router.navigate([], { queryParams: { resumeCard: null }, queryParamsHandling: 'merge', replaceUrl: true });
-      await this.cardSaved();
+      const options = this.options();
+      if (options?.status !== 'TRIAL' || !options.hasSavedCard) return;
+      const ownerId = this.auth?.getCurrentAuthUser()?.uid;
+      const approvedPlan = ownerId && options.plans.find(plan => approvedQuote === ownerId + ':' + plan.quote);
+      if (approvedPlan) await this.choosePlan(approvedPlan.id);
+      else if (!approvedQuote && options.enrollment) await this.continue();
+      else this.showFailure('prepare');
     }
   }
   async load() {
@@ -104,23 +110,31 @@ export class OpenBankingPage implements OnInit {
     if (!options || this.busy()) return;
     if (this.billing.hasBillingOverride()) { await this.navigation.returnToOrigin(); return; }
     const plan = options.plans.find(p => p.id === this.selectedPlanId);
-    if (!options.complimentary && options.status !== 'ACTIVE' && !plan) return;
-    this.busy.set(true); this.error.set('');
-    let failureStep: 'prepare' | 'options' = 'prepare';
-    try {
-      if (!options.complimentary && options.status !== 'ACTIVE') await this.enrollment.prepare(plan!.id, plan!.quote);
-      failureStep = 'options';
-      const updated = await this.enrollment.options();
-      this.options.set(updated);
-      if (!updated.complimentary && !updated.hasSavedCard && updated.status !== 'ACTIVE') {
+    if (!options.complimentary && options.status !== 'ACTIVE') {
+      if (!plan || options.status !== 'TRIAL') return;
+      if (!options.hasSavedCard) {
+        this.error.set('');
         this.continueAfterCard = true;
         this.cardDialog.set(true);
         return;
       }
+    }
+    this.busy.set(true); this.error.set('');
+    try {
+      if (!options.complimentary && options.status !== 'ACTIVE' && plan) {
+        await this.enrollment.prepare(plan.id, plan.quote);
+      }
       await this.connect();
     } catch (error) {
-      if (!this.error()) this.showFailure(failureStep, error);
+      if (!this.error()) this.showFailure('prepare', error);
     } finally { this.busy.set(false); }
+  }
+  onHostedCardRedirect() {
+    sessionStorage.removeItem('tm.openBankingHostedQuote');
+    if (!this.continueAfterCard) return;
+    const plan = this.options()?.plans.find(candidate => candidate.id === this.selectedPlanId);
+    const ownerId = this.auth?.getCurrentAuthUser()?.uid;
+    if (plan && ownerId) sessionStorage.setItem('tm.openBankingHostedQuote', ownerId + ':' + plan.quote);
   }
   onCardDialogChange(visible: boolean) {
     this.cardDialog.set(visible);
@@ -128,17 +142,20 @@ export class OpenBankingPage implements OnInit {
     this.cardSaveHandled = false;
     // The dialog closes immediately before emitting saved in the same turn.
     queueMicrotask(() => {
-      if (!this.cardSaveHandled) void this.cancelConnection();
+      if (!this.cardSaveHandled) {
+        this.continueAfterCard = false;
+        void this.cancelConnection();
+      }
     });
   }
   async cardSaved() {
     this.cardSaveHandled = true;
     if (!this.continueAfterCard) { await this.load(); return; }
     this.continueAfterCard = false;
-    this.busy.set(true); this.error.set('');
-    try { await this.connect(); }
-    catch (error) { if (!this.error()) this.showFailure('connection-options', error); }
-    finally { this.busy.set(false); }
+    const options = this.options();
+    if (!options) return;
+    this.options.set({ ...options, hasSavedCard: true });
+    await this.continue();
   }
   private async connect() {
     let options: { offerSpouse: boolean };
