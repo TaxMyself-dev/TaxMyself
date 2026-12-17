@@ -292,9 +292,26 @@ ion-item.selected {
 // The panel participates in layout so the page remains usable beside it.
 .app-workspace { position: relative; display: flex; flex: 1 1 0; min-height: 0; width: 100%; overflow-x: auto; }
 .app-workspace > .app-content { min-width: 0; }
-.app-workspace.chat-open:not(.chat-expanded) > .app-content { flex: 1 1 0; width: 0; min-width: 320px; }
+.app-workspace.chat-open:not(.chat-expanded, .chat-mobile) > .app-content { flex: 1 1 0; width: 0; min-width: 320px; }
 .workspace-chat { flex: 0 0 var(--ai-chat-width, 421px); width: var(--ai-chat-width, 421px); order: -1; }
 .workspace-chat[hidden] { display: none; }
-.app-workspace.chat-expanded > .app-content { display: none; }
-.app-workspace.chat-expanded > .workspace-chat { flex: 1 1 100%; width: 100%; }
+.app-workspace.chat-expanded:not(.chat-mobile) > .app-content { display: none; }
+.app-workspace.chat-expanded:not(.chat-mobile) > .workspace-chat { flex: 1 1 100%; width: 100%; }
 .app-workspace.chat-resizing { cursor: col-resize; user-select: none; }
+
+.app-workspace.chat-mobile > .workspace-chat:not([hidden]) {
+    --chat-gutter: 8px;
+    position: fixed;
+    z-index: 1050;
+    inset: calc(var(--chat-visible-top, 0px) + var(--chat-gutter)) var(--chat-gutter) auto;
+    width: auto;
+    height: calc(var(--chat-visible-height, 100dvh) - 2 * var(--chat-gutter));
+    overflow: hidden;
+    border-radius: 16px;
+    box-shadow: 0 0 0 100vmax rgb(26 38 65 / 32%), 0 12px 32px rgb(26 38 65 / 20%);
+}
+
+.app-workspace.chat-mobile.chat-expanded > .workspace-chat:not([hidden]) {
+    --chat-gutter: 0px;
+    border-radius: 0;
+}

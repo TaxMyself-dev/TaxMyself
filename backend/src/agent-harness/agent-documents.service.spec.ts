@@ -268,6 +268,22 @@ describe('customer updates', () => {
     expect(s.domain.resolveBusiness).toHaveBeenCalled();
     await expect(s.service.updateClient(user,{...patch(),changes:{email:'other@example.com'}})).rejects.toMatchObject({status:409});
   });
+  it('blocks updates and draft use of a customer from another business of the same owner', async () => {
+    const s = await existing();
+    expect(s.clients()[0]).toMatchObject({ businessNumber: 'b', clientRowId: 1 });
+    s.domain.resolveBusiness.mockResolvedValue({
+      business: { businessNumber: 'other', businessType: BusinessType.LICENSED },
+    });
+
+    await expect(
+      s.service.updateClient(user, { ...patch(), businessNumber: 'other' }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      s.service.prepare(user, { ...input(), businessNumber: 'other', clientRowId: 1 }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(s.clientRepo.save).not.toHaveBeenCalled();
+    expect(s.rows()).toHaveLength(0);
+  });
   it('rejects stale contact values, foreign ownership and duplicate names',async()=>{
     const s=await existing();
     await expect(s.service.updateClient(user,{...patch(),expected:{email:'old@example.com'}})).rejects.toMatchObject({status:409});

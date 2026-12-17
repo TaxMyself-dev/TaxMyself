@@ -1,6 +1,4 @@
-<div class="settings-layout" dir="rtl">
-  <aside class="settings-sidebar" aria-label="ניווט הגדרות">
-    <h1>הגדרות</h1>
+<ng-template #settingsLinks>
     <button class="group-toggle" type="button" [attr.aria-expanded]="personalExpanded()"
       aria-controls="personal-links" (click)="personalExpanded.set(!personalExpanded())">
       <span><img src="assets/settings-new/user.svg" width="16" height="16" alt="" />הגדרות אישיות</span>
@@ -8,7 +6,7 @@
     </button>
     <nav id="personal-links" [hidden]="!personalExpanded()">
       @for (link of personalLinks; track link.key) {
-        <button type="button" [class.active]="activeSection() === link.key" [attr.aria-current]="activeSection() === link.key ? 'location' : null" (click)="goTo(link.key)">{{ link.label }}</button>
+        <button type="button" [class.active]="activeSection() === link.key" [attr.aria-current]="activeSection() === link.key ? 'location' : null" (click)="selectSettingsSection(link.key)">{{ link.label }}</button>
       }
     </nav>
     <button class="group-toggle" type="button" [attr.aria-expanded]="subscriptionExpanded()" aria-controls="subscription-links" (click)="subscriptionExpanded.set(!subscriptionExpanded())">
@@ -17,11 +15,39 @@
     </button>
     <nav id="subscription-links" [hidden]="!subscriptionExpanded()">
       @for (link of subscriptionLinks; track link.key) {
-        <button type="button" [class.active]="activeSection() === link.key" [attr.aria-current]="activeSection() === link.key ? 'location' : null" (click)="goTo(link.key)">{{ link.label }}</button>
+        <button type="button" [class.active]="activeSection() === link.key" [attr.aria-current]="activeSection() === link.key ? 'location' : null" (click)="selectSettingsSection(link.key)">{{ link.label }}</button>
       }
     </nav>
+</ng-template>
+
+<ng-template #settingsLogout>
     <button class="logout" type="button" (click)="confirmLogout()"><img src="assets/settings-new/logout.svg" width="12" height="12" alt="" />התנתקות</button>
-  </aside>
+</ng-template>
+
+<div class="settings-layout" dir="rtl">
+  @if (!settingsMenu.isMobile()) {
+    <aside class="settings-sidebar settings-navigation" aria-label="ניווט הגדרות">
+      <h1>הגדרות</h1>
+      <ng-container *ngTemplateOutlet="settingsLinks" />
+      <ng-container *ngTemplateOutlet="settingsLogout" />
+    </aside>
+  } @else {
+    <p-dialog header="הגדרות" closeAriaLabel="סגירת הגדרות" position="bottom" appendTo="body" styleClass="settings-mobile-sheet mobile-bottom-sheet"
+      [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="true"
+      [blockScroll]="true" [focusOnShow]="false"
+      [closeButtonProps]="{ autofocus: true, severity: 'secondary', text: true, rounded: true }"
+      [visible]="settingsMenu.isOpen()"
+      (visibleChange)="settingsMenu.isOpen.set($event)">
+      <div class="settings-navigation settings-sheet-links" dir="rtl" aria-label="ניווט הגדרות">
+        <ng-container *ngTemplateOutlet="settingsLinks" />
+      </div>
+      <ng-template #footer>
+        <div class="settings-navigation settings-sheet-footer" dir="rtl">
+          <ng-container *ngTemplateOutlet="settingsLogout" />
+        </div>
+      </ng-template>
+    </p-dialog>
+  }
 
   <main #scroller class="settings-scroll" (scroll)="onScroll()" (wheel)="stopRestoringSection($event)" (touchstart)="stopRestoringSection($event)" (pointerdown)="stopRestoringSection($event)" (keydown)="stopRestoringSection($event)" aria-label="הגדרות אישיות">
     <div class="settings-content">
@@ -286,10 +312,13 @@
           @if (bankingActivated()) {
             @if (hasOpenBankingAccess()) {
               @if (accountSourcesLoading()) { <p class="empty-state" role="status">טוען חשבונות...</p> }
-              <div class="connection-list">
-                @for (row of accountSourcesTableData(); track row['sourceRecordId'] ?? row.id) {
+              <div class="connection-list" [paymentList]="accountSourcesTableData()" #payments="paymentList">
+                @if (payments.notice(); as message) {
+                  <p class="empty-state" role="status" style="grid-column: 1 / -1">{{ message }}</p>
+                }
+                @for (row of payments.visible(); track row['sourceRecordId'] ?? row.id) {
                   <article class="connection-card banking-source">
-                    <h4 class="banking-source-number"><bdi>{{ row['sourceName'] }}</bdi></h4>
+                    <h4 class="banking-source-number"><app-payment-identity [identity]="payments.identity(row)" [name]="row['sourceName']" [card]="row['sourceType'] === 'CREDIT_CARD'" [direct]="row['isDirect']" /></h4>
                     <dl class="banking-details">
                       <div><dt>סטטוס</dt><dd><span class="connection-badge" [class.connected]="row['hasConsent']">{{ row['consentStatus'] }}</span></dd></div>
                       <div><dt>סוג</dt><dd>{{ row['sourceTypeLabel'] }}</dd></div>

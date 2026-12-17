@@ -6,7 +6,7 @@ import { InputTextComponent } from '../input-text/input-text.component';
  template: `
  @if(editing){
   <fieldset [disabled]="busy" (keydown)="key($event)">
-   <label #editor><span class="sr-only">שם השיחה</span><app-input-text [value]="draft" (onInputText)="draft=$event" /></label>
+   <label #editor><span class="sr-only">שם השיחה</span><app-input-text ariaLabel="שם השיחה" [value]="draft" (onInputText)="draft=$event" /></label>
    <app-p-button buttonText="שמירה" [buttonSize]="small" [disabled]="busy || !draft.trim() || draft.trim().length>120" [isLoading]="busy" (onButtonClicked)="save()" />
    <app-p-button buttonText="ביטול" [buttonSize]="small" [disabled]="busy" variant="text" (onButtonClicked)="editing=false" />
   </fieldset>
@@ -23,6 +23,12 @@ import { InputTextComponent } from '../input-text/input-text.component';
  :host ::ng-deep input{width:100%;box-sizing:border-box;min-width:0}
  .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
  [role=alert]{font-size:12px;color:#a42727;width:100%}
+ @media (max-width: 768px) {
+   .name{white-space:normal;overflow-wrap:anywhere}
+   fieldset{display:grid;grid-template-columns:auto auto 1fr;gap:8px}
+   label{grid-column:1 / -1;min-width:0}
+   :host ::ng-deep input{min-height:40px}
+ }
  `]})
 export class ConversationNameComponent implements OnChanges {
  @Input() title='שיחה חדשה';@Input() conversationId='';@Input() disabled=false;

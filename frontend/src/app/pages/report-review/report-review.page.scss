@@ -391,76 +391,6 @@
   cursor: help;
 }
 
-// Compact icon-buttons for the actions column. Square, no background by
-// default, hover state hints at intent (red for destructive, blue for
-// link). Pi-icons render at the cell's font size, ~14px here.
-.icon-act {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 22px;
-  margin: 0 1px;
-  padding: 0;
-  border: 1px solid #d1d5db;
-  border-radius: 4px;
-  background: white;
-  color: #4b5563;
-  cursor: pointer;
-  font-size: 0.8rem;
-  line-height: 1;
-
-  &:hover:not(:disabled) { background: #f3f4f6; }
-  &:disabled { opacity: 0.45; cursor: not-allowed; }
-
-  &.icon-archive:hover:not(:disabled) {
-    background: #fef3c7;
-    color: #92400e;
-    border-color: #fcd34d;
-  }
-  &.icon-delete:hover:not(:disabled) {
-    background: #fee2e2;
-    color: #b91c1c;
-    border-color: #fca5a5;
-  }
-  &.icon-link:hover:not(:disabled) {
-    background: #dbeafe;
-    color: #1d4ed8;
-    border-color: #93c5fd;
-  }
-  // Edit (pencil) — unlocks the row's classification fields.
-  &.icon-edit:hover:not(:disabled) {
-    background: #e0e7ff;
-    color: #4338ca;
-    border-color: #a5b4fc;
-  }
-  // Drive preview (eye) — blue hover, matching the preview panel accent.
-  &.icon-preview {
-    color: #1d4ed8;
-    &:hover:not(:disabled) {
-      background: #dbeafe;
-      color: #1e40af;
-      border-color: #93c5fd;
-    }
-  }
-  // Upload (tx_only "העלה מסמך") — green hover hints the constructive
-  // intent (creating a new doc), distinct from the blue link icon which
-  // pairs with something existing.
-  &.icon-upload:hover:not(:disabled) {
-    background: #dcfce7;
-    color: #15803d;
-    border-color: #86efac;
-  }
-  // Unpair (split a paired invoice↔receipt row back into two) — purple
-  // hover to distinguish from the link icon used on tx_only rows (same
-  // pi-link glyph, opposite intent — splitting vs joining).
-  &.icon-unpair:hover:not(:disabled) {
-    background: #f3e8ff;
-    color: #7e22ce;
-    border-color: #d8b4fe;
-  }
-}
-
 // Native file input must be in the DOM (so the row's reference is
 // stable) but not visible — clicking the upload button opens the picker
 // programmatically via #docFileInput.click().
@@ -1043,3 +973,17 @@
   cursor: pointer;
 }
 .review-physical-document input { margin: 0; accent-color: #15803d; }
+
+@media (max-width: 768px) {
+  .report-review-page { padding-inline: 12px; }
+  .dialog-body, .dialog-body:not(.with-preview) { width: 100%; flex-direction: column; }
+  .dialog-body.with-preview .dialog-main { flex-basis: auto; }
+  .preview-panel { flex-basis: auto; }
+  .toolbar-row { flex-wrap: wrap; }
+
+  :host ::ng-deep .review-table app-mobile-row-card {
+    .review-select-cell { display: flex; align-items: center; gap: 8px; }
+    .supplier-name-input { white-space: normal; overflow-wrap: anywhere; }
+    .review-document-status { min-width: 0; }
+  }
+}

@@ -4,7 +4,10 @@
 
     <!-- TABLE ACTIONS -->
     <div class="table-actions">
-        @if (businessOptions().length > 1) {
+        @if (businessOptions().length > 1 && isMobile()) {
+            <app-filter-tab [config]="businessFilters" [parentForm]="businessForm" [mobileSheet]="true"
+                (apply)="fetchClients()" />
+        } @else if (businessOptions().length > 1) {
             <app-input-select [parentForm]="businessForm" controlName="businessNumber"
                 labelText="עסק" placeholder="בחר עסק" [items]="businessOptions()"
                 (onChangeInputSelect)="fetchClients()">

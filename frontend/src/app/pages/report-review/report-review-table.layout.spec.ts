@@ -14,14 +14,16 @@ import { BusinessType } from 'src/app/shared/enums';
 
 describe('expense review rendered table', () => {
   let hydrated: boolean;
+  const mobile = signal(false);
   beforeEach(async () => {
+    mobile.set(false);
     hydrated = document.documentElement.classList.contains('hydrated');
     document.documentElement.classList.add('hydrated');
     await TestBed.configureTestingModule({
       imports: [ReportReviewPageModule, NoopAnimationsModule],
       providers: [provideHttpClient(), provideRouter([]), MessageService,
         { provide: AuthService, useValue: { getRealUserDataFromLocalStorage: () => null, isViewingDemoUser: () => true } },
-        { provide: GenericService, useValue: { isMobile: signal(false), businesses: signal([{ businessNumber: 'demo', businessType: BusinessType.EXEMPT }]) } },
+        { provide: GenericService, useValue: { isMobile: mobile, businesses: signal([{ businessNumber: 'demo', businessType: BusinessType.EXEMPT }]) } },
         { provide: ExpenseDataService, useValue: {} },
         { provide: ReportReviewService, useValue: {} },
       ],
@@ -58,4 +60,42 @@ describe('expense review rendered table', () => {
     expect(Math.abs((amount.left + amount.right) / 2 - (status.left + status.right) / 2)).toBeLessThan(210);
     expect(root.textContent).toContain('מוכר למס');
   });
+  it('keeps review actions and guarded selection in the mobile cards', async () => {
+    mobile.set(true);
+    const fixture = TestBed.createComponent(ReportReviewPage);
+    const page = fixture.componentInstance;
+    page.businessNumber.set('demo');
+    page.mode.set('with_banking');
+    const row = {
+      rowKey: 'doc:1', type: 'doc_only', documentId: 1, supplier: 'ספק דמו',
+      amount: 354, sourceAmountMissing: false, taxPercent: 100, vatPercent: 0,
+      category: 'עסק', subCategory: 'הוצאות משרד', mappingStatus: 'READY',
+      extractionStatus: 'complete', date: '2026-01-19', documentType: 'tax_invoice_receipt',
+      currency: 'ILS', selected: false,
+    };
+    page.rows.set([row, { ...row, rowKey: 'doc:2', documentId: 2, supplier: 'ספק נוסף' }] as any);
+    spyOn(page, 'canApprove').and.callFake(value => value.rowKey === 'doc:1');
+    const select = spyOn(page, 'onRowSelectedChange');
+    const root = fixture.nativeElement as HTMLElement;
+    root.style.cssText = 'display:block;width:390px;direction:rtl';
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const cards = root.querySelectorAll('app-mobile-row-card');
+    expect(cards.length).toBe(2);
+    expect(root.querySelector('.review-table table')).toBeNull();
+    const first = cards[0].querySelector<HTMLInputElement>('input[aria-label="בחר שורה לאישור"]')!;
+    const second = cards[1].querySelector<HTMLInputElement>('input[aria-label="בחר שורה לאישור"]')!;
+    expect(first.disabled).toBeFalse();
+    expect(second.disabled).toBeTrue();
+    first.click();
+    expect(select).toHaveBeenCalledWith(jasmine.objectContaining({ rowKey: 'doc:1' }), true);
+    expect(cards[0].querySelector('.review-document-link')).not.toBeNull();
+    expect(cards[0].querySelector('.review-document-status')).not.toBeNull();
+    const expand = cards[0].querySelector<HTMLButtonElement>('.mrc__expand-btn')!;
+    expand.click(); fixture.detectChanges();
+    expect(expand.getAttribute('aria-expanded')).toBe('true');
+    expect(cards[0].querySelector('.review-tax-recognition')).not.toBeNull();
+  });
+
 });

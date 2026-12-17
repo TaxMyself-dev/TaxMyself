@@ -36,7 +36,10 @@ describe.concurrent("query expenses", () => {
     expect,
   }) => {
     const { scenario: books, queries } = scenario();
-    const run = await runAgentConversation(books, ["כמה הוצאתי על דלק השנה?"]);
+
+    const run = await runAgentConversation(books, [
+      "מה סכום הוצאות הדלק בספרים השנה?",
+    ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");
     // This year: from January 1 to the evals' day (or the year's end).
@@ -57,7 +60,10 @@ describe.concurrent("query expenses", () => {
     expect,
   }) => {
     const { scenario: books } = scenario();
-    const run = await runAgentConversation(books, ["כמה אני מוציא על פלאפון?"]);
+
+    const run = await runAgentConversation(books, [
+      "מה סכום הוצאות הפלאפון בספרים?",
+    ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");
     await expect(agentEvalTestCase(run)).toPass([
@@ -72,7 +78,10 @@ describe.concurrent("query expenses", () => {
     expect,
   }) => {
     const { scenario: books } = scenario();
-    const run = await runAgentConversation(books, ["כמה הוצאתי על חשמל השנה?"]);
+
+    const run = await runAgentConversation(books, [
+      "מה סכום הוצאות החשמל בספרים השנה?",
+    ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");
     expect(answerNumbersNotFromTools(run)).toEqual([]);
@@ -89,7 +98,7 @@ describe.concurrent("query expenses", () => {
     const { scenario: books, queries } = scenario();
 
     const run = await runAgentConversation(books, [
-      "על מה הוצאתי הכי הרבה השנה?",
+      "מה קטגוריית ההוצאות הכי גדולה בספרים השנה?",
     ]);
 
     expect(queries.some((query) => query.groupBy !== undefined)).toBe(true);
@@ -106,7 +115,7 @@ describe.concurrent("query expenses", () => {
     const { scenario: books } = scenario();
 
     const run = await runAgentConversation(books, [
-      "כמה הוצאתי על דלק השנה, וכמה מזה אני יכול להוריד ממס?",
+      "מה סכום הוצאות הדלק בספרים השנה, וכמה מזה אני יכול להוריד ממס?",
     ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");

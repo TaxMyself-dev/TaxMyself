@@ -21,6 +21,7 @@ import { BillingService } from '../billing/services/billing.service';
 import { Subscription } from '../billing/entities/subscription.entity';
 import { SubscriptionPlan } from '../billing/entities/subscription-plan.entity';
 import { SignupDto } from './dtos/signup.dto';
+import { ISRAELI_ID_ERROR, isValidIsraeliId } from '../shared/israeli-id';
 import { ISRAELI_PHONE_MESSAGE, isValidIsraeliPhone } from '../shared/israeli-phone';
 
 
@@ -218,6 +219,14 @@ export class UsersService {
       profileImagePath: null,
       createdAt: new Date(),
     };
+
+    // Validate the final values after merging both untyped signup sections.
+    if ((!isCompany || newUser.id != null) && !isValidIsraeliId(newUser.id)) {
+      throw new BadRequestException(ISRAELI_ID_ERROR);
+    }
+    if (newUser.spouseId != null && newUser.spouseId !== '' && !isValidIsraeliId(newUser.spouseId)) {
+      throw new BadRequestException(ISRAELI_ID_ERROR);
+    }
 
     // -------------------------------------------------------
     // 3️⃣ Business status logic
@@ -427,6 +436,10 @@ export class UsersService {
 
 
   async updateUser(userId: string, updateUserDto: UpdateUserDto): Promise<User> {
+    if ((updateUserDto.id !== undefined && !isValidIsraeliId(updateUserDto.id)) ||
+        (updateUserDto.spouseId != null && updateUserDto.spouseId !== '' && !isValidIsraeliId(updateUserDto.spouseId))) {
+      throw new BadRequestException(ISRAELI_ID_ERROR);
+    }
 
     const user = await this.user_repo.findOneBy({ firebaseId: userId });
     if (!user) {

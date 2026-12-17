@@ -425,6 +425,96 @@ describe('AgentBooksService.queryTransactions', () => {
     ]);
   });
 
+  it('separates classification from merchant evidence across all booking states', async () => {
+    const { service } = setup({
+      cache: {
+        expenses: [
+          cacheRow({ id: 1, sum: '-10' }),
+          cacheRow({ id: 2, sum: '-20', confirmed: true }),
+          cacheRow({
+            id: 3,
+            name: 'דלק',
+            category: null,
+            subCategory: null,
+            sum: '-40',
+          }),
+          cacheRow({
+            id: 4,
+            name: 'מכולת',
+            note2: 'דלק',
+            category: 'מזון',
+            subCategory: null,
+            sum: '-80',
+          }),
+        ],
+      },
+    });
+    const books = service.forUser(owner);
+    const query = { ...range, direction: 'out' as const, search: 'דלק' };
+    const fuel = await books.queryTransactions({
+      ...query,
+      searchIn: 'classification',
+    });
+    expect(fuel.moneyOut).toEqual({ count: 2, sum: 30 });
+    expect(fuel.filters.searchIn).toBe('classification');
+    expect(fuel.unclassifiedMerchants).toEqual([
+      { merchant: 'דלק', amount: 40 },
+    ]);
+    const absent = await books.queryTransactions({
+      ...query, search: 'בנזין', searchIn: 'classification',
+    });
+    expect(absent.moneyOut.count).toBe(0);
+    expect(absent.unclassifiedMerchants).toEqual(fuel.unclassifiedMerchants);
+    const otherAccount = await books.queryTransactions({
+      ...query, account: 'other', searchIn: 'classification',
+    });
+    expect(otherAccount.unclassifiedMerchants).toEqual([]);
+    const merchant = await books.queryTransactions({
+      ...query,
+      searchIn: 'merchant',
+      state: 'unclassified',
+    });
+    expect(merchant.moneyOut).toEqual({ count: 1, sum: 40 });
+    expect((await books.queryTransactions(query)).moneyOut).toEqual({
+      count: 4,
+      sum: 150,
+    });
+  });
+
+  it('keeps every unclassified merchant separate from other categories and bounded report groups', async () => {
+    const pending = (id: number, name: string, sum: string, extra = {}) =>
+      cacheRow({ id, name, sum, category: null, subCategory: null, ...extra });
+    const { service } = setup({
+      cache: {
+        expenses: [
+          ...Array.from({ length: 44 }, (_, i) => pending(i + 1, 'חנות ' + i, '-100')),
+          pending(45, 'סונול', '-0.10'),
+          pending(46, 'סונול', '-0.20'),
+          pending(47, 'סונול', '-77', { businessNumber: '222222222' }),
+          pending(48, 'סונול', '-88', { userId: 'another' }),
+          pending(49, 'סונול', '-99', { billName: 'ויזה' }),
+          pending(50, 'סונול', '-9', { confirmed: true }),
+          cacheRow({ id: 51, name: 'סונול', sum: '-43', category: 'מזון', subCategory: null }),
+          cacheRow({ id: 52, name: 'פז', sum: '-125' }),
+          pending(53, 'Foreign', '-12.34', { currency: 'USD' }),
+          pending(54, 'סונול', '-3', { currency: 'USD', ilsAmount: '10.12' }),
+        ],
+      },
+    });
+    const books = service.forUser(owner);
+    const query = { ...range, account: 'לאומי', direction: 'out' as const };
+    const result = await books.queryTransactions({
+      ...query, search: 'דלק', searchIn: 'classification',
+    });
+    expect(result.moneyOut).toEqual({ count: 1, sum: 125 });
+    expect(result.unclassifiedMerchants).toHaveLength(46);
+    expect(result.unclassifiedMerchants).toContainEqual({ merchant: 'סונול', amount: 10.42 });
+    expect(result.unclassifiedMerchants).toContainEqual({ merchant: 'Foreign', amount: 12.34, currency: 'USD' });
+    const report = await books.queryTransactions({ ...query, groupBy: 'merchant' });
+    expect(report.groups).toHaveLength(40);
+    expect(report.unclassifiedMerchants).toBeUndefined();
+  });
+
   it('filters by direction, every search word, account and state', async () => {
     const { service, transactionProcessing } = setup({
       cache: {

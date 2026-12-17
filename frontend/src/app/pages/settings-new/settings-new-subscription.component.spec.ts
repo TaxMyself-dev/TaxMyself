@@ -18,6 +18,16 @@ describe('new subscription presentation preserves billing rules', () => {
     ] });
     page = TestBed.runInInjectionContext(() => new SettingsNewSubscriptionComponent());
   });
+  it('rejects invalid payer IDs before sending an update', async () => {
+    state.updatePayerProfile = jasmine.createSpy();
+    page.payerProfile.set({ fullName: 'Test User', email: 'test@example.com', phone: '0501234567',
+      identityNumber: '012345675', businessNumber: '123456789' });
+    await page.savePayerProfile();
+    expect(state.updatePayerProfile).not.toHaveBeenCalled();
+    page.updatePayerField('identityNumber', '012345674');
+    await page.savePayerProfile();
+    expect(state.updatePayerProfile).toHaveBeenCalledWith(jasmine.objectContaining({ identityNumber: '012345674' }));
+  });
   it('opens the existing payment dialog only for an eligible owner', () => {
     page.changePaymentMethod();
     expect(page.changePmDialogOpen()).toBeTrue();

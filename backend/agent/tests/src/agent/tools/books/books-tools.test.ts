@@ -1,8 +1,12 @@
+import { rejects } from "node:assert/strict";
+
 import { assert, describe, it } from "@effect/vitest";
 import { asSchema } from "ai";
 import { Effect, Exit } from "effect";
 
 import { withConversationBusiness } from "@/agent/tools/books/agent-conversation-business";
+import { scopedBooksRead } from "@/agent/tools/books/books-tool-schema";
+import { withTransactionTotals } from "@/agent/tools/books/books-tools";
 
 import type { KeepInTaxBooks } from "../../../../../src/agent/core/ports/keepintax-ports";
 import { keepInTaxBooksReads } from "../../../../../src/agent/core/ports/keepintax-ports";
@@ -130,8 +134,13 @@ describe("the books and reports tools", () => {
     assert.isFalse(agentToolReturnsBookNumbers("listTrackingTasks"));
   });
 
-  it("load through tool search (books, reports); queryExpenses stays loaded", () => {
+  it("keep payments and expenses loaded and defer other reads", () => {
     for (const name of newReads) {
+      if (name === "queryTransactions") {
+        assert.isUndefined(agentToolNamespaceName(name));
+        continue;
+      }
+
       assert.strictEqual(
         agentToolNamespaceName(name),
         reportReads.has(name) ? "reports" : "books",
@@ -140,6 +149,119 @@ describe("the books and reports tools", () => {
     }
 
     assert.isUndefined(agentToolNamespaceName("queryExpenses"));
+  });
+
+  it("one multi-business read starts both ports before either finishes, preserving filters", async () => {
+    const { books } = evalBooks([], both);
+    const numbers = both.businesses.map(({ number }) => number);
+    const started: string[] = [];
+    const ready = Promise.withResolvers<boolean>();
+    const query = { ...january, search: "דלק", allBusinesses: true };
+
+    const result = await Effect.runPromise(
+      scopedBooksRead(
+        books,
+        (filters: { businessNumber?: string; search: string }) =>
+          Effect.promise(async () => {
+            started.push(filters.businessNumber ?? "");
+
+            if (started.length === 2) {
+              ready.resolve(true);
+            }
+
+            await ready.promise;
+
+            return filters;
+          }),
+        query
+      )
+    );
+
+    assert.deepStrictEqual(result, {
+      businesses: numbers.map((businessNumber) => ({
+        ...january,
+        search: "דלק",
+        businessNumber,
+      })),
+    });
+  });
+
+  it("validates the entire subset before reading and fails closed on revoked access", async () => {
+    const { books, reads } = evalBooks([], both);
+    const numbers = both.businesses.map(({ number }) => number);
+
+    const batch = async (businessNumbers: string[], allBusinesses = false) =>
+      await Effect.runPromise(
+        scopedBooksRead(books, books.getProfitAndLoss, {
+          ...january,
+          businessNumbers,
+          allBusinesses,
+        })
+      );
+
+    await rejects(batch([...numbers, "999999999"]), /BUSINESS_NOT_FOUND/u);
+    await rejects(batch(numbers, true), /EXPENSE_SCOPE_INVALID/u);
+    assert.lengthOf(reads, 0);
+
+    const result = await batch([...numbers, ...numbers]);
+
+    assert.lengthOf(reads, 2);
+    assert.isTrue("businesses" in result);
+
+    const revoked = evalBooks([], { ...both, revoked: true });
+
+    await rejects(
+      Effect.runPromise(
+        scopedBooksRead(
+          books,
+          (query) =>
+            query.businessNumber === evalDesignerBusiness.number
+              ? books.getProfitAndLoss(query)
+              : revoked.books.getProfitAndLoss(query),
+          { ...january, allBusinesses: true }
+        )
+      ),
+      /ACCESS_REVOKED/u
+    );
+  });
+
+  it("combines only complete transaction results and leaves one business untouched", async () => {
+    const { books } = evalBooks([], both);
+
+    const result = await Effect.runPromise(
+      scopedBooksRead(books, books.queryTransactions, {
+        ...january,
+        allBusinesses: true,
+      })
+    );
+
+    if (!("businesses" in result)) {
+      throw new Error("expected per-business results");
+    }
+
+    const [first, second] = result.businesses;
+
+    if (first === undefined || second === undefined) {
+      throw new Error("expected both businesses");
+    }
+
+    assert.strictEqual(withTransactionTotals(first), first);
+
+    const complete = withTransactionTotals({
+      businesses: [
+        { ...first, moneyOut: { count: 1, sum: 0.1 } },
+        { ...second, moneyOut: { count: 1, sum: 0.2 } },
+      ],
+    });
+
+    const partial = withTransactionTotals({
+      businesses: [first, { ...second, complete: false }],
+    });
+
+    assert.deepInclude(complete, {
+      combined: { moneyIn: 5900, moneyOut: 0.3 },
+    });
+    assert.include(partial, { complete: false, combined: null });
   });
 
   it("take real dates, known values and the user's business numbers only", async () => {
@@ -157,6 +279,7 @@ describe("the books and reports tools", () => {
         ...range,
         direction: "out",
         state: "unclassified",
+        searchIn: "merchant",
         groupBy: "merchant",
         includeRows: true,
       }),
@@ -171,6 +294,7 @@ describe("the books and reports tools", () => {
     ]);
 
     const refused = await Promise.all([
+      valid("queryTransactions", { ...range, searchIn: "unknown" }),
       valid("queryTransactions", { ...range, direction: "sideways" }),
       valid("queryTransactions", { from: "01/01/2026", to: "2026-10-04" }),
       valid("queryIssuedDocuments", { ...range, docType: "INVOICE" }),
@@ -331,6 +455,17 @@ describe("the evals' report reads (fake ports)", () => {
           search: "דלק",
         });
 
+        const categorized = yield* books.queryTransactions({
+          ...thisYear,
+          direction: "out",
+          search: "דלק",
+          searchIn: "classification",
+        });
+
+        assert.deepStrictEqual(categorized.moneyOut, { count: 3, sum: 1108.4 });
+        assert.deepStrictEqual(categorized.unclassifiedMerchants, [
+          { merchant: "WeWork", amount: 1250 },
+        ]);
         assert.isFalse(fuel.bankData.lastSyncSucceeded);
         assert.isFalse(fuel.complete);
 

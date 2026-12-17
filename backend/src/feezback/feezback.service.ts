@@ -1,6 +1,7 @@
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
 import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
+import { sourceIdentities } from './source-identity';
 import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
@@ -225,6 +226,27 @@ export class FeezbackService {
     @Optional() private readonly openBankingEnrollment?: OpenBankingEnrollmentService,
   ) {
     this.tppId = this.authService.getTppId();
+  }
+
+  async getSourceIdentities(firebaseId: string) {
+    const owner = await this.userRepository.findOne({ where: { firebaseId }, select: { email: true } });
+    if (!owner || usesSyntheticOpenBanking(owner.email)) return [];
+    const stored = await this.userSyncStateService.getSourceResults(firebaseId);
+    const groups = await Promise.all((['primary', 'spouse'] as const).map(async role => {
+      const rows = stored.filter(r => r.connectionRole === role && r.resourceId && r.consentId);
+      if (!rows.length) return [];
+      const sub = feezbackSub(firebaseId, role === 'spouse');
+      const options = { preventUpdate: true, withInvalid: false };
+      // A card-only consent may refuse /accounts and vice versa.
+      const [accounts, cards] = await Promise.allSettled([
+        rows.some(r => r.type === 'bank') ? this.feezbackApiService.getUserAccounts(sub, options) : null,
+        rows.some(r => r.type === 'card') ? this.feezbackApiService.getUserCards(sub, options) : null,
+      ]);
+      return sourceIdentities(rows,
+        accounts.status === 'fulfilled' && Array.isArray(accounts.value?.accounts) ? accounts.value.accounts : [],
+        cards.status === 'fulfilled' && Array.isArray(cards.value?.cards) ? cards.value.cards : []);
+    }));
+    return groups.flat();
   }
 
   /**

@@ -233,11 +233,13 @@ export class TransactionsService implements OnInit {
     return this.http.post<any>(url, formData);
   }
 
-  addCategory(formData: any): Observable<any> {
+  addCategory(formData: any, businessNumber?: string): Observable<any> {
     console.log("in add category");
     console.log("🚀 ~ addCategory ~ formData:", formData)
     const url = `${environment.apiUrl}expenses/add-user-category`;
-    return this.http.post<any>(url, formData)
+    return this.http.post<any>(url, formData, {
+      headers: businessNumber ? new HttpHeaders({ businessnumber: businessNumber }) : undefined,
+    });
   }
 
   addSubCategory(formData: any, categoryName: string): Observable<any> {

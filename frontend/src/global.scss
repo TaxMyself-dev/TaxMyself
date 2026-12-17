@@ -395,6 +395,152 @@ app-root {
   padding-bottom: max(env(safe-area-inset-bottom, 0px), 4px);
 }
 
+// PrimeNG appends the drawer to body, outside the left-panel component host.
+@media (max-width: 768px) {
+  .app-left-panel-drawer.mobile-form-drawer {
+    width: 100vw !important;
+    height: 100dvh;
+
+    .p-drawer-header,
+    .p-drawer-content,
+    .p-drawer-footer {
+      padding-inline: 20px;
+    }
+
+    .p-drawer-header {
+      padding-block: 24px 18px;
+    }
+
+    .p-drawer-content {
+      min-height: 0;
+      overflow-y: auto;
+    }
+
+    .p-drawer-footer {
+      border-top: 1px solid var(--p-content-border-color, #ebebeb);
+      padding-block: 16px max(16px, env(safe-area-inset-bottom, 0px));
+      box-shadow: none;
+    }
+
+    .wrap-header {
+      position: relative;
+      width: 100%;
+      padding-inline-end: 44px;
+    }
+
+    p.header-text {
+      font-size: 20px;
+      margin: 0 0 8px;
+    }
+
+    p.sub-header-text {
+      color: var(--p-text-muted-color, #767676);
+      font-size: 14px;
+      line-height: 1.6;
+      margin: 0;
+    }
+
+    .wrap-header > .mobile-form-close {
+      display: block;
+      position: absolute;
+      inset-inline-end: 0;
+      top: 0;
+
+      .p-button {
+        min-width: 44px;
+        min-height: 44px;
+      }
+    }
+
+    :is(.p-select, .p-multiselect, .p-datepicker, .p-inputtext) {
+      width: 100% !important;
+      min-width: 0;
+      max-width: 100%;
+    }
+
+    :is(.p-select, .p-multiselect, .p-inputtext) {
+      min-height: 46px;
+      border: 1px solid var(--p-content-border-color, #ebebeb) !important;
+      border-radius: 8px !important;
+      box-shadow: none;
+    }
+
+    .p-inputtext {
+      padding-inline: 12px !important;
+    }
+
+    :is(.p-select-label, .p-multiselect-label) {
+      font-size: 15px;
+      overflow: hidden !important;
+      text-overflow: ellipsis;
+    }
+
+    .p-drawer-footer [footer] .p-button {
+      width: 100% !important;
+      min-height: 48px;
+    }
+  }
+}
+
+.mobile-navigation-drawer.p-drawer {
+  .p-drawer-header {
+    min-height: 67px;
+    justify-content: flex-start;
+    direction: ltr;
+    padding: 8px 12px;
+  }
+
+  .p-drawer-content {
+    padding: 24px;
+  }
+
+  .mobile-navigation-profile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--p-content-border-color, #ebebeb);
+
+    p {
+      margin: 4px 0 0;
+      color: var(--p-text-muted-color, #767676);
+    }
+  }
+
+  .mobile-navigation-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+
+    a, .p-button {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 58px;
+      color: var(--p-text-color, #363636);
+      padding: 0 4px;
+      text-decoration: none;
+      font-size: 15px;
+      font-weight: 400;
+    }
+
+    .mobile-navigation-current {
+      font-weight: 600;
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--p-primary-color, #28836b);
+      outline-offset: 2px;
+    }
+  }
+}
+
+.p-drawer-mask:has(.mobile-navigation-drawer) {
+  background: transparent;
+}
+
 .p-overlay {
   right: auto !important;
   z-index: 9999 !important;
@@ -998,5 +1144,25 @@ ion-content,
 @media (prefers-color-scheme: dark) {
   .p-button.transparent.left-panel-back {
     --p-button-primary-hover-color: #d5d5d6;
+  }
+}
+
+/* The dialog is appended to body so it can cover the app shell. */
+.p-dialog-bottom .mobile-bottom-sheet.p-dialog {
+  width:100%;
+  max-height:calc(100dvh - max(16px, env(safe-area-inset-top)));
+  margin:0;
+  border-radius:16px 16px 0 0;
+  background:#f9f9f9;
+  color:#363636;
+  font-family:'Simpler',Arial,sans-serif;
+  direction:rtl;
+
+  .p-dialog-header { padding:10px 16px 4px; }
+  .p-dialog-title { font-size:22px; font-weight:700; }
+  .p-dialog-content { padding:0 16px; overscroll-behavior:contain; }
+  .p-dialog-footer {
+    padding:4px 16px calc(8px + env(safe-area-inset-bottom));
+    border-top:1px solid #ebebeb;
   }
 }

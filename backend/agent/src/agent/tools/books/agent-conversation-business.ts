@@ -1,5 +1,6 @@
 import { Effect, Option, Schema } from "effect";
 
+import { keepInTaxBooksReads } from "@/agent/core/ports/keepintax-ports";
 import type {
   BusinessView,
   KeepInTaxBooks,
@@ -173,17 +174,7 @@ export const withAgentBusinessContext = (
 
 // ─── The conversation's business ──────────────────────────────────────────
 
-// The reads of one business that take businessNumber.
-const singleBusinessReads = new Set([
-  "queryTransactions",
-  "queryIssuedDocuments",
-  "listCategories",
-  "getProfitAndLoss",
-  "getVatSummary",
-  "getAdvanceTaxStatus",
-  "getReportReadiness",
-  "listUpcomingReports",
-]);
+const businessReads: ReadonlySet<string> = new Set(keepInTaxBooksReads);
 
 /** A stored message part, decoded below for what the business needs. */
 interface StoredPart {
@@ -264,7 +255,7 @@ const toolPartEvents = (
 
   const { input } = call;
 
-  if (name === "queryExpenses") {
+  if (businessReads.has(name)) {
     if (
       input.allBusinesses === true ||
       (input.businessNumbers !== undefined &&
@@ -279,9 +270,7 @@ const toolPartEvents = (
     );
   }
 
-  return singleBusinessReads.has(name)
-    ? businessEvent(input.businessNumber, known)
-    : [];
+  return [];
 };
 
 // The businesses a stored user message named (data-businessContext).
@@ -517,7 +506,7 @@ export const withConversationBusiness = (
     queryTransactions: single(books.queryTransactions),
     queryIssuedDocuments: single(books.queryIssuedDocuments),
     listCategories: single(books.listCategories),
-    listClients: books.listClients,
+    listClients: single(books.listClients),
     getProfitAndLoss: single(books.getProfitAndLoss),
     getVatSummary: single(books.getVatSummary),
     getAdvanceTaxStatus: single(books.getAdvanceTaxStatus),

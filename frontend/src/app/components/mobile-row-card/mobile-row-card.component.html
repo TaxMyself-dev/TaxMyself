@@ -12,6 +12,9 @@
       </span>
 
       <div class="mrc__hero-end">
+        @for (col of headerColumns(); track col.name) {
+          <ng-container *ngTemplateOutlet="cellContent; context: { $implicit: col }" />
+        }
         @if (showCheckbox()) {
           <label class="mrc__checkbox-label">
             <input
@@ -32,16 +35,22 @@
 
     <!-- Row 2: title + highlighted value -->
     <div class="mrc__hero-bottom">
-      <span class="mrc__title">
-        @if (titleColumn()) {
-          {{ resolveValue(titleColumn()!) }}
+      <div class="mrc__title">
+        @if (titleColumn(); as col) {
+          @if (config().useCellTemplates && col.cellTemplate) {
+            <ng-container *ngTemplateOutlet="cellContent; context: { $implicit: col }" />
+          } @else {
+            {{ resolveValue(col) }}
+          }
         }
-      </span>
-      <span
+      </div>
+      <div
         class="mrc__highlighted"
         [class.mrc__highlighted--expense]="sumExpenseHighlight()"
         [class.mrc__highlighted--income]="sumIncomeHighlight()">
-        @if (highlightedColumn()?.cellRenderer === CellRenderer.SOURCE_BADGE) {
+        @if (config().useCellTemplates && highlightedColumn()?.cellTemplate) {
+          <ng-container *ngTemplateOutlet="cellContent; context: { $implicit: highlightedColumn() }" />
+        } @else if (highlightedColumn()?.cellRenderer === CellRenderer.SOURCE_BADGE) {
           <span class="mrc__source-badge">
             @if (row().sourceIconUrl) {
               <img class="mrc__source-image" [src]="row().sourceIconUrl" alt="" aria-hidden="true" />
@@ -53,28 +62,34 @@
         } @else if (formattedHighlightedValue()) {
           {{ formattedHighlightedValue() }}
         }
-      </span>
+      </div>
     </div>
 
   </div>
 
   <!-- ─── All detail rows in one shared grid so columns align ─────────── -->
-  @if (summaryColumns().length) {
+  @if (summaryColumns().length || hasExpanded()) {
     <div class="mrc__fields">
       @for (col of summaryColumns(); track col.name) {
         <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
       }
-      @if (expanded()) {
-        @for (col of expandedColumns(); track col.name) {
-          <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
-        }
+      @if (hasExpanded()) {
+        <div class="mrc__extra" [class.mrc__extra--open]="expanded()"
+          [attr.inert]="expanded() ? null : ''">
+          <div class="mrc__extra-fields">
+            @for (col of expandedColumns(); track col.name) {
+              <ng-container *ngTemplateOutlet="detailRow; context: { col: col }"></ng-container>
+            }
+          </div>
+        </div>
       }
     </div>
   }
 
   <!-- ─── Expand / collapse toggle ─────────────────────────────────────── -->
   @if (hasExpanded()) {
-    <button class="mrc__expand-btn" (click)="toggleExpand()">
+    <button type="button" class="mrc__expand-btn"
+      [attr.aria-expanded]="expanded()" (click)="toggleExpand()">
       <i [class]="expanded() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"></i>
       <span>{{ expanded() ? 'פחות' : 'עוד פרטים' }}</span>
     </button>
@@ -86,8 +101,10 @@
 <ng-template #detailRow let-col="col">
   <div class="mrc__row">
     <span class="mrc__label">{{ col.value }}</span>
-    <span class="mrc__value">
-      @if (col.listItems?.length) {
+    <div class="mrc__value">
+      @if (config().useCellTemplates && col.cellTemplate) {
+        <ng-container *ngTemplateOutlet="cellContent; context: { $implicit: col }" />
+      } @else if (col.listItems?.length) {
         {{ resolveListLabel(col) }}
       } @else if (col.cellRenderer === CellRenderer.DATE) {
         {{ resolveValue(col) | dateFormat }}
@@ -114,6 +131,10 @@
       } @else {
         {{ resolveValue(col) }}
       }
-    </span>
+    </div>
   </div>
+</ng-template>
+
+<ng-template #cellContent let-col>
+  <ng-container *ngTemplateOutlet="col.cellTemplate; context: { $implicit: row(), row: row(), col: col }" />
 </ng-template>

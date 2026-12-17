@@ -9,6 +9,7 @@ import { ButtonColor, ButtonSize } from '../button/button.enum';
   imports: [DrawerModule, ButtonComponent],
 })
 export class LeftPanelComponent  implements OnInit {
+  mobileForm = input(false);
   backEnabled = input<boolean>(false);
   headerText = input<string>("");
   backEnabledText = input<string>('חזור');

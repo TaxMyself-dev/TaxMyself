@@ -1,20 +1,16 @@
 <div class="table-block">
+    <h2 class="table-title">מסמכים שהפקתי</h2>
 
-    <!-- FILTER TAB -->
-    <app-filter-tab
-        [config]="filterConfig"
-        [parentForm]="form"
-        (apply)="onSubmit($event)">
-    </app-filter-tab>
-
-    <!-- PAGE TITLE -->
-     <h2 class="table-title">
-        מסמכים שהפקתי עבור העסק:
-        <span class="business-name">{{ selectedBusinessName() }}</span>
-    </h2>
+    <ng-template #filters>
+        <app-filter-tab [mobileSheet]="true"
+            [config]="filterConfig"
+            [parentForm]="form"
+            (apply)="onSubmit($event)">
+        </app-filter-tab>
+    </ng-template>
 
     <!-- DOCUMENTS TABLE -->
-    <app-generic-table
+    <app-generic-table [headerControls]="filters" [inlineMobileHeaderControls]="true"
         class="table"
         [isLoadingState]="isLoadingDataTable()"
         [columnsTitle]="documentsTableFields"

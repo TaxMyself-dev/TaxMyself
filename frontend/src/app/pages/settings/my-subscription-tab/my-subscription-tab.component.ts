@@ -1,3 +1,4 @@
+import { ISRAELI_ID_ERROR, isValidIsraeliId } from 'src/app/shared/israeli-id';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { CommonModule } from '@angular/common';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
@@ -98,6 +99,10 @@ export class MySubscriptionTabComponent implements OnInit {
       [key, value.trim()])) as BillingPayerProfileUpdate;
     if (Object.values(payload).some(value => !value)) {
       this.messageService.add({ key: 'br', severity: 'warn', summary: 'יש למלא את כל פרטי המשלם' });
+      return;
+    }
+    if (!isValidIsraeliId(this.payerProfile().identityNumber)) {
+      this.messageService.add({ key: 'br', severity: 'warn', summary: ISRAELI_ID_ERROR });
       return;
     }
     this.payerProfileSaving.set(true);

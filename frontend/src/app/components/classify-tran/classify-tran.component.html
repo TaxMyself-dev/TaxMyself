@@ -38,26 +38,27 @@
 </p-dialog>
 
 <app-left-panel
+  [mobileForm]="true"
   headerText="סיווג תנועה"
   [subHeaderText]="classifyPanelSubtitle()"
   [visible]="isVisible()"
   (visibleChanged)="onVisibleChange($event)"
 >
   <div class="content" content [formGroup]="myForm">
-    <div class="checkbox-container">
+    <div class="checkbox-container classify-once">
       <p-checkbox
         [size]="'small'"
         formControlName="isSingleUpdate"
-        inputId="ny"
+        inputId="classify-once"
         [binary]="true"
-        (onChange)="onCheckboxClicked($event)"
-        [style]="{ color: 'red' }" />
-      <label for="ny" class="ml-2">מפה את התנועה באופן חד פעמי</label>
+        (onChange)="onCheckboxClicked($event)" />
+      <label for="classify-once" class="ml-2">מפה את התנועה באופן חד פעמי</label>
     </div>
 
     <div class="sub-content-container">
       <div class="inputs">
         <app-input-select
+          labelText="קטגוריה"
           [ariaLabel]="'בחר קטגוריה'"
           [placeholder]="'בחר קטגוריה'"
           [controlName]="'categoryName'"
@@ -70,6 +71,7 @@
         @if (showSubCategorySelect()) {
         <app-input-select
           [group]="true"
+          labelText="תת קטגוריה"
           [ariaLabel]="'בחר תת קטגוריה'"
           [isSubCategory]="true"
           [placeholder]="'בחר תת קטגוריה'"
@@ -126,7 +128,8 @@
                 @if (typeof item.value === 'boolean') {
                   <p-checkbox [binary]="true" [inputId]="item.key" [formControlName]="item.key"></p-checkbox>
                 } @else {
-                  <input type="number" max="100" min="0" [formControlName]="item.key" />
+                  <app-input-text [ariaLabel]="displayHebrew[item.key]" [parentForm]="myForm"
+                    [controlName]="item.key" [size]="inputsSize.SMALL" type="number" [min]="0" [max]="100"></app-input-text>
                 }
               } @else {
                 @if (typeof item.value === 'boolean') {
@@ -146,10 +149,11 @@
 
     <!-- ADVANCED CLASSIFICATION SECTION -->
     <div class="advanced-section">
-      <div class="advanced-header" (click)="showAdvancedSection.set(!showAdvancedSection())">
-        <h4 class="title">סיווג מתקדם</h4>
-        <i class="pi" [ngClass]="showAdvancedSection() ? 'pi-chevron-up' : 'pi-chevron-down'"></i>
-      </div>
+      <button type="button" class="advanced-header" [attr.aria-expanded]="showAdvancedSection()"
+        (click)="showAdvancedSection.set(!showAdvancedSection())">
+        <span class="title">סיווג מתקדם</span>
+        <i class="pi" [ngClass]="showAdvancedSection() ? 'pi-chevron-up' : 'pi-chevron-down'" aria-hidden="true"></i>
+      </button>
 
       @if (showAdvancedSection()) {
         <div class="advanced-fields">
@@ -229,7 +233,7 @@
   <div class="footer" footer>
     <app-p-button
       [buttonColor]="buttonColor.BLACK"
-      [buttonText]="'סווג תנועה'"
+      [buttonText]="'סיווג תנועה'"
       [isLoading]="isLoading()"
       [disabled]="myForm?.invalid"
       (onButtonClicked)="classifyTransaction()">

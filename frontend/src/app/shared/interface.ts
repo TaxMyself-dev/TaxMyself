@@ -464,6 +464,12 @@ export interface IMobileCardConfig {
     dateField: string;
     /** Column names to hide entirely from the card (not rendered anywhere) */
     hiddenFields?: string[];
+    /** Columns with controls to place next to the date in the header. */
+    headerFields?: string[];
+    /** Columns shown before the user expands the card. */
+    summaryFields?: string[];
+    /** Render the table cell templates in place of plain values when available. */
+    useCellTemplates?: boolean;
     /** How to format the highlighted value. Defaults to 'currencyIls' (appends ₪). */
     highlightedValueFormat?: MobileHighlightedValueFormat;
 }

@@ -1,12 +1,81 @@
+<ng-template #assistantTrigger>
+  @if (aiChat.owner()) {
+    <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
+      iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
+      [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+  }
+</ng-template>
+
+@if (isMobile()) {
+  <header class="mobile-top-nav" dir="ltr">
+    <div class="mobile-top-nav-actions">
+      <app-p-button buttonText="פתיחת תפריט" icon="pi pi-bars" [iconOnly]="true" variant="text"
+        [buttonSize]="ButtonSize.ICON" [attr.aria-expanded]="mobileNavigationOpen()"
+        aria-controls="mobile-main-navigation" (onButtonClicked)="mobileNavigationOpen.set(true)" />
+      <span class="mobile-nav-divider" aria-hidden="true"></span>
+      <app-agent-bell />
+      <app-p-button icon="pi pi-cog" buttonText="הגדרות" [iconOnly]="true" variant="text"
+        [buttonColor]="ButtonColor.TRANSPARET" [buttonSize]="ButtonSize.ICON"
+        (onButtonClicked)="openSettings()" />
+    </div>
+    <ng-container *ngTemplateOutlet="assistantTrigger" />
+    <img class="mobile-top-nav-logo" src="assets/logo.svg" alt="Keep in Tax">
+  </header>
+
+  <p-drawer position="left" styleClass="mobile-navigation-drawer" header="ניווט ראשי"
+    [style]="{ width: 'min(73vw, 320px)' }" [visible]="mobileNavigationOpen()"
+    (visibleChange)="mobileNavigationOpen.set($event)" [showCloseIcon]="false" [blockScroll]="true">
+    <ng-template #header>
+      <app-p-button buttonText="סגירת תפריט" icon="pi pi-times" [iconOnly]="true" variant="text"
+        [buttonSize]="ButtonSize.ICON" (onButtonClicked)="mobileNavigationOpen.set(false)" />
+    </ng-template>
+
+    <nav id="mobile-main-navigation" class="mobile-navigation" aria-label="ניווט ראשי" dir="rtl">
+      @if (profile(); as user) {
+        <div class="mobile-navigation-profile">
+          <app-account-image [imagePath]="user.profileImagePath" [contextKey]="user.firebaseId || ''"
+            [fallback]="(user.fName?.charAt(0) || '') + (user.lName?.charAt(0) || '')" />
+          <div>
+            <strong>{{ user.fName }} {{ user.lName }}</strong>
+            @if (user.previousLoginAt) {
+              <p>כניסה אחרונה {{ user.previousLoginAt | date:'d/M/yyyy' }}</p>
+            }
+          </div>
+        </div>
+      }
+      <ul class="mobile-navigation-list">
+        @for (item of menuItems(); track item.routerLink ?? item.label) {
+          <li>
+            @if (item.routerLink) {
+              <a [routerLink]="item.routerLink" routerLinkActive="mobile-navigation-current"
+                [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
+                (click)="mobileNavigationOpen.set(false)">{{ item.label }}</a>
+            } @else {
+              <app-p-button [buttonText]="item.label" variant="text"
+                (onButtonClicked)="mobileNavigationOpen.set(false); item.command?.($event)" />
+            }
+          </li>
+        }
+        @if (!isOnDocCreate() && access.createDocument().visible) {
+          <li><app-p-button buttonText="הפקת מסמך" variant="text" (onButtonClicked)="onCreateDocumentClick()" /></li>
+        }
+        <li><app-p-button buttonText="הגדרות" variant="text" (onButtonClicked)="openSettings()" /></li>
+        <li>
+          <a [href]="supportUrl" target="_blank" rel="noopener noreferrer">צור קשר</a>
+        </li>
+        @if (isInstalledPwa()) {
+          <li><app-p-button buttonText="רענון" icon="pi pi-refresh" variant="text"
+            [disabled]="isRefreshing()" (onButtonClicked)="refreshApp()" /></li>
+        }
+      </ul>
+    </nav>
+  </p-drawer>
+} @else {
 <p-menubar [model]="menuItems()">
     <ng-template pTemplate="start">
       <div class="top-nav-brand">
         <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">
-        @if (aiChat.owner()) {
-          <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
-            iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
-            [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
-        }
+        <ng-container *ngTemplateOutlet="assistantTrigger" />
       </div>
     </ng-template>
     <ng-template pTemplate="end" >
@@ -25,5 +94,4 @@
         </div>
       </ng-template>
   </p-menubar>
-
-  
+}

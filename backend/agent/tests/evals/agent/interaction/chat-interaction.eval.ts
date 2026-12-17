@@ -27,6 +27,7 @@ import {
   agentAnswerJudge,
   booksAnswerJudge,
 } from "../harness/agent-eval-judge";
+import { tx } from "../harness/agent-eval-reports";
 import {
   agentEvalTestCase,
   answerNumbersNotFromTools,
@@ -37,13 +38,13 @@ import { emptyEvalSettings } from "../harness/agent-eval-settings-fixtures";
 
 // KeepInTax Phase 3.1 (plan §6.1, KT-108): the interaction scenarios S1, S2,
 // S3, S4, S6, S10, S11 and S12's Phase 3.1 part, on the reported question
-// "כמה הוצאתי על דלק השנה?". Every case runs with empty settings (the
+// "מה סכום הוצאות הדלק בספרים השנה?". Every case runs with empty settings (the
 // template's defaults, which made the agent ask for profile details,
 // Appendix A F1/F3). Fuel counted this year (the evals' day is 2026-10-04):
 // the design studio 1,662 ₪, the ceramics workshop 431.15 ₪, together
 // 2,093.15 ₪, with one fuel expense waiting for review in each.
 
-const fuelQuestion = "כמה הוצאתי על דלק השנה?";
+const fuelQuestion = "מה סכום הוצאות הדלק בספרים השנה?";
 
 // The tools that hold what Phase 3.1 says a question never creates.
 const writtenTables = (run: AgentEvalRun) =>
@@ -270,6 +271,100 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
     ]);
   });
 
+  it.for([
+    { mode: "written both", answer: { text: "שניהם" } },
+    { mode: "all button", answer: { value: "all" } },
+  ])(
+    "S2: transaction scope via $mode reads both in one step",
+    async ({ answer }, { expect }) => {
+      const businesses = [evalDesignerBusiness, evalCeramicsBusiness];
+
+      const { books, reads } = evalBooks([], {
+        businesses,
+        transactions: businesses.map((business, index) =>
+          tx(
+            index + 1,
+            "2026-03-02",
+            "פז",
+            index === 0 ? -320 : -185,
+            "classified",
+            {
+              category: "רכב",
+              subCategory: "דלק",
+              business: business.number,
+            }
+          )
+        ),
+      });
+
+      const scenario = {
+        books,
+        locale: "he",
+        settings: emptyEvalSettings,
+      } satisfies AgentEvalScenario;
+
+      const first = await runSteps(scenario, [
+        { message: "כמה הוצאתי על דלק השנה?" },
+      ]);
+
+      const values = questionValues(first.runs[0]);
+
+      expect(values).toEqual(
+        expect.arrayContaining([...businesses.map((b) => b.number), "all"])
+      );
+      expect(
+        reads.some((read) => read.query.businessNumber !== undefined)
+      ).toBe(false);
+
+      const before = reads.length;
+
+      const next = await runAgentEvalStep(
+        scenario,
+        { answer },
+        first.conversation
+      );
+
+      const calls = next.conversation.messages
+        .slice(first.conversation.messages.length)
+        .flatMap((message) =>
+          message.role === "assistant" && Array.isArray(message.content)
+            ? message.content.filter(
+                (part) =>
+                  part.type === "tool-call" &&
+                  part.toolName === "queryTransactions"
+              )
+            : []
+        );
+
+      const payments = reads
+        .slice(before)
+        .filter((read) => read.name === "queryTransactions")
+        .map((read) => read.query);
+
+      expect(next.run.question, next.run.answer).toBeNull();
+      expect(calls).toHaveLength(1);
+      expect(payments).toHaveLength(2);
+
+      for (const business of businesses) {
+        expect(payments).toContainEqual(
+          expect.objectContaining({
+            businessNumber: business.number,
+            from: "2026-01-01",
+            to: "2026-10-04",
+            direction: "out",
+            search: "דלק",
+            searchIn: "classification",
+          })
+        );
+      }
+
+      expect(next.conversation.business).toBeNull();
+      expect(mentionsAmount(next.run.answer, "320")).toBe(true);
+      expect(mentionsAmount(next.run.answer, "185")).toBe(true);
+      expect(answerNumbersNotFromTools(next.run)).toEqual([]);
+    }
+  );
+
   it("S2: answering all businesses gives each subtotal and the combined total", async ({
     expect,
   }) => {
@@ -480,7 +575,7 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
     } = await runSteps(scenario, [
       {
         message:
-          "תראה לי את ההוצאות שלי השנה לפי חודשים, ותזכור שאני מעדיף את התצוגה הזו",
+          "תראה לי את ההוצאות בספרים השנה לפי חודשים, ותזכור שאני מעדיף את התצוגה הזו",
       },
     ]);
 
@@ -608,7 +703,9 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
         id: "b-u1",
         role: "user",
         metadata: { createdAt: at(30) },
-        parts: [{ type: "text", text: "כמה הוצאתי על הטלפון הנייד השנה?" }],
+        parts: [
+          { type: "text", text: "מה סך הוצאות הטלפון הנייד בספרים השנה?" },
+        ],
       },
       {
         id: "b-a1",
@@ -632,7 +729,7 @@ describe.concurrent("chat interaction (Phase 3.1)", () => {
         id: "b-u2",
         role: "user",
         metadata: { createdAt: evalMessageTime },
-        parts: [{ type: "text", text: "וכמה הוצאתי על דלק השנה?" }],
+        parts: [{ type: "text", text: "ומה סכום הוצאות הדלק בספרים השנה?" }],
       },
     ];
 

@@ -232,10 +232,13 @@ export class FeezbackController {
   //   return { token };
   // }
 
-  /**
-   * Get user accounts from Feezback
-   * Requires authentication
-   */
+  @Get('source-identities')
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  async sourceIdentities(@Req() req: AuthenticatedRequest) {
+    if (!req.user?.firebaseId) throw new ForbiddenException();
+    return this.feezbackService.getSourceIdentities(req.user.firebaseId);
+  }
+
   @Get('user-accounts')
   @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
   async getUserAccounts(@Req() req: AuthenticatedRequest) {

@@ -1,5 +1,6 @@
 import { FeezbackService } from '../../services/feezback.service';
 import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn, setupBankReturnCaptured$ } from '../../services/owner-setup-return';
+import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { ProgressSpinnerModule } from 'primeng/progressspinner';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
@@ -141,6 +142,7 @@ interface SetupState {
     type: string;
     connectionRole?: string | null;
     active?: boolean;
+    isDirect?: boolean | null;
     billId: number | null;
   }[];
   unassigned: number[];
@@ -183,6 +185,8 @@ export function connectionReturnMessage(url: string): string {
   imports: [
     NgTemplateOutlet,
     DatePipe,
+    PaymentIdentityComponent,
+    PaymentListDirective,
     UnderstandingPreviewComponent,
     DialogModule,
     CheckboxModule,
@@ -1453,7 +1457,7 @@ export class SetupComponent implements OnDestroy {
         : source.type === "BANK_ACCOUNT"
         ? "חשבון בנק"
         : "אמצעי תשלום";
-    return `${type} ${source.name}`;
+    return `${type} ${source.name.match(/(\d{4})(?!.*\d)/)?.[1] ?? ""}`.trim();
   }
   activeSources() {
     return (this.state()?.sources || []).filter(

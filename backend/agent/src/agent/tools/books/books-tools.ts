@@ -1,6 +1,7 @@
 import { tool } from "ai";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 
+import type { TransactionQueryResult } from "@/agent/core/ports/keepintax-ports";
 import {
   issuedDocumentGroupings,
   issuedDocumentTypes,
@@ -12,7 +13,8 @@ import {
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
 import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-context";
 import {
-  businessNumberInput,
+  readBusinessInputs,
+  scopedBooksRead,
   fromInput,
   includeRowsInput,
   runBooksRead,
@@ -25,14 +27,45 @@ import {
 // documents, categories and clients. Each reads what its app screen reads,
 // as the data owner, in one business, and changes nothing.
 
+/** Combine only distinct businesses' complete bank totals, in integer agorot.
+ *
+ * @param result - Authorized transaction results for the requested scope.
+ * @returns Unchanged single read or labelled results with a verified total.
+ */
+export const withTransactionTotals = (
+  result:
+    | TransactionQueryResult
+    | { businesses: readonly TransactionQueryResult[] }
+) => {
+  if ("business" in result) {
+    return result;
+  }
+
+  const complete = result.businesses.every((entry) => entry.complete);
+
+  const sum = (key: "moneyIn" | "moneyOut") =>
+    result.businesses.reduce(
+      (total, entry) => total + Math.round(entry[key].sum * 100),
+      0
+    ) / 100;
+
+  return {
+    ...result,
+    complete,
+    combined: complete
+      ? { moneyIn: sum("moneyIn"), moneyOut: sum("moneyOut") }
+      : null,
+  };
+};
+
 export const queryTransactionsTool = tool({
   description:
-    "Read the user's bank and card transactions in KeepInTax for a date range, in one business (the one named, else the conversation's), as the transactions page shows them: money in and money out (₪, absolute amounts), how many are unclassified, classified or confirmed as expenses, optionally grouped, and the transactions themselves. bankData says what the last bank sync recorded; complete is false when the totals may leave something out (notConverted transactions are not in them). When an account filter matches nothing, accountsInRange lists the account names to read again with. Use it for questions about what came in or went out of the account, payments to a merchant, or transactions still to classify; for expenses as booked, use queryExpenses.",
+    "For how much the user spent (כמה הוצאתי), read bank and card transactions for a date range, per selected business, as the transactions page shows them: money in and money out (₪, absolute amounts), how many are unclassified, classified or confirmed as expenses, optionally grouped, and the transactions themselves. bankData says what the last bank sync recorded; complete is false when the totals may leave something out (notConverted transactions are not in them). For several businesses use combined for totals only when complete. When an account filter matches nothing, accountsInRange lists the account names to read again with. Use for everyday spending, category and merchant payments across all states, including unclassified transactions, or money in and out; for expenses as booked, use queryExpenses. For overall spending use direction out without a state filter. Describe gross recorded outflows, not net purchases if transfers, card settlements or refunds may affect them. For a named merchant use searchIn merchant. For a purchase type use searchIn classification across all states. Review every entry in unclassifiedMerchants by meaning and context. These are all unclassified outflows by merchant (amount in ₪ unless currency is given), outside the category total. Report plausible matches separately by name and amount as uncertain, even when categorized matches exist. A station may sell groceries. Respect other classifications. Do not search for or reinterpret differently categorized payments unless asked. Never add overlapping results, treat a text match alone as proof of category, or infer zero spending from missing classifications or incomplete data.",
   inputSchema: toStandardSchema(
     Schema.Struct({
       from: fromInput,
       to: toInput,
-      businessNumber: businessNumberInput,
+      ...readBusinessInputs,
       direction: Schema.optionalKey(
         Schema.Literals(transactionDirections).annotate({
           description:
@@ -40,7 +73,13 @@ export const queryTransactionsTool = tool({
         })
       ),
       search: textInput(
-        "Words to find in the merchant, the note, the category or the sub-category; every word must match"
+        "Every word must match within the selected search fields"
+      ),
+      searchIn: Schema.optionalKey(
+        Schema.Literals(["all", "merchant", "classification"]).annotate({
+          description:
+            "Limit search to the merchant name (even without classification), or classification (category and sub-category across states). Default all also searches notes and can mix evidence.",
+        })
       ),
       account: textInput(
         "Part of the bank account's or card's name, or its number"
@@ -64,17 +103,24 @@ export const queryTransactionsTool = tool({
   ),
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.queryTransactions(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(
+        context.books,
+        context.books.queryTransactions,
+        query
+      ).pipe(Effect.map(withTransactionTotals)),
+      abortSignal
+    ),
 });
 
 export const queryIssuedDocumentsTool = tool({
   description:
-    'Read the documents the user\'s business issued in KeepInTax (tax invoices, receipts, invoice-receipts, credit invoices, quotes…) for a range of document dates, in one business: per document type and currency, how many and their totals with and without VAT in that currency as issued (never one total across types or currencies: a credit invoice reduces income, a quote is not income, and a dollar or euro total is not shekels), optionally per client or month, and the documents themselves. count is how many match, of every type and currency. Cancelled documents (cancelled) and drafts or ones awaiting allocation (notIssued) are excluded from count and every total: when either is above zero, say they are not included. It reads documents only: no document for a client never means the client is not saved (only listClients says that). Use it for "did I issue an invoice to X?" or "how much did I invoice this month?".',
+    'Read the documents the user\'s business issued in KeepInTax (tax invoices, receipts, invoice-receipts, credit invoices, quotes…) for a range of document dates, per business: per document type and currency, how many and their totals with and without VAT in that currency as issued (never one total across types or currencies: a credit invoice reduces income, a quote is not income, and a dollar or euro total is not shekels), optionally per client or month, and the documents themselves. count is how many match, of every type and currency. Cancelled documents (cancelled) and drafts or ones awaiting allocation (notIssued) are excluded from count and every total: when either is above zero, say they are not included. It reads documents only: no document for a client never means the client is not saved (only listClients says that). Use it for "did I issue an invoice to X?" or "how much did I invoice this month?".',
   inputSchema: toStandardSchema(
     Schema.Struct({
       from: fromInput,
       to: toInput,
-      businessNumber: businessNumberInput,
+      ...readBusinessInputs,
       docType: Schema.optionalKey(
         Schema.Literals(issuedDocumentTypes).annotate({
           description: "Only this document type",
@@ -95,7 +141,10 @@ export const queryIssuedDocumentsTool = tool({
   ),
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.queryIssuedDocuments(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.queryIssuedDocuments, query),
+      abortSignal
+    ),
 });
 
 export const listCategoriesTool = tool({
@@ -103,7 +152,7 @@ export const listCategoriesTool = tool({
     "List the expense categories and sub-categories the user's business classifies with in KeepInTax (the app's, their accountant's and their own), each with whether it is ready (booked to an account), waits for the accountant's mapping, or is private (never in the business's books), and the account and percents its booking card carries. Use it for \"what categories do I have?\" and to find the right category name for a question.",
   inputSchema: toStandardSchema(
     Schema.Struct({
-      businessNumber: businessNumberInput,
+      ...readBusinessInputs,
       search: textInput(
         "Words to find in the category or sub-category name; every word must match"
       ),
@@ -111,20 +160,18 @@ export const listCategoriesTool = tool({
   ),
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.listCategories(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.listCategories, query),
+      abortSignal
+    ),
 });
 
 export const listClientsTool = tool({
   description:
-    "Find customers in one business (clientRowId, name, ID/tax number, phone, email, address). For duplicate checks or identifying a customer, search by meaningful details the user supplied. Use the same business for listing, contact changes and document drafts.",
+    "Find customers per selected business (clientRowId, name, ID/tax number, phone, email, address). For duplicate checks or identifying a customer, search by meaningful details the user supplied. Use the same business for listing, contact changes and document drafts.",
   inputSchema: toStandardSchema(
     Schema.Struct({
-      businessNumber: Schema.optionalKey(
-        Schema.String.check(Schema.isPattern(/^\d{5,12}$/u)).annotate({
-          description:
-            "Business number. Omit it to use the current or only business. Ask which business when the user has several and none is selected.",
-        })
-      ),
+      ...readBusinessInputs,
       search: textInput(
         "Words to find in the client's name or email, or their exact ID number"
       ),
@@ -132,7 +179,10 @@ export const listClientsTool = tool({
   ),
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.listClients(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.listClients, query),
+      abortSignal
+    ),
 });
 
 /** Enqueue the existing user-authorized background classifier; never grants consent. */

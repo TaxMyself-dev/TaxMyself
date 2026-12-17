@@ -1,3 +1,5 @@
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DestroyRef, inject as injectDestroyRef } from '@angular/core';
 import {
   Component,
   computed,
@@ -69,6 +71,8 @@ export class PeriodSelectComponent {
     return this.parentForm();
   }
 
+  private readonly destroyRef = injectDestroyRef(DestroyRef);
+
   ngOnInit() {
     console.log("this.parentForm()", this.parentForm());
     const form = this.parentForm();
@@ -87,7 +91,7 @@ export class PeriodSelectComponent {
     }
 
     // Listen to periodMode changes and add/remove controls dynamically
-    form.get('periodMode')?.valueChanges.subscribe((mode: ReportingPeriodType) => {
+    form.get('periodMode')?.valueChanges.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((mode: ReportingPeriodType) => {
       this.updateFormControls(mode);
     });
   }

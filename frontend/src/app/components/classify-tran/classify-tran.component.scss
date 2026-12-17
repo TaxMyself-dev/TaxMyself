@@ -124,25 +124,26 @@
 }
 
 
-// .subcategory-details {
-//     direction: rtl;
-//     display: flex;
-//     flex-direction: column;
-//     background: linear-gradient(to right, #fff, #f5f5f5);
-//     padding: 16px;
-//     border-radius: 12px;
-//     text-align: center;
-//   }
-  
-//   .detail-row-group {
-//     display: flex;
-//     justify-content: space-between;
-//     flex-wrap: wrap;
-//     gap: 8px;
-//   }
-  
-//   .detail-row {
-//     flex: 1 1 80px;
-//     max-width: 120px;
-//   }
-  
+.advanced-header {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  padding: 10px 0;
+  text-align: start;
+}
+
+@media (max-width: 768px) {
+  .content { height: auto; gap: 20px; padding-bottom: 20px; }
+  .inputs { flex-direction: column; gap: 22px; }
+  .buttons { margin-top: 16px; }
+  .sub-content-container { order: -1; }
+  .classify-once { margin: 0; }
+  .subcategory-details { gap: 12px 16px; padding: 14px; border-radius: 8px; background: var(--p-content-hover-background, #f7f8fa); }
+  .detail-row { margin: 0; gap: 6px; }
+  .advanced-section { margin-top: 0; }
+  .advanced-section .advanced-fields { gap: 16px; }
+  .advanced-section .advanced-fields > * { min-width: 0; }
+  .footer, .footer app-p-button { width: 100%; }
+}

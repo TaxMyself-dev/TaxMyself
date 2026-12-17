@@ -55,7 +55,7 @@ describe.concurrent("query expenses, across businesses", () => {
     const { scenario: books, queries } = scenario({});
 
     const run = await runAgentConversation(books, [
-      "כמה הוצאתי על דלק השנה בכל עסק בנפרד, וכמה בשניהם ביחד?",
+      "מה סכום הוצאות הדלק בספרים השנה בכל עסק בנפרד, וכמה בשניהם ביחד?",
     ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");
@@ -81,7 +81,7 @@ describe.concurrent("query expenses, across businesses", () => {
     const { scenario: books, queries } = scenario({});
 
     const run = await runAgentConversation(books, [
-      "מה סך הוצאות הדלק השנה בשני העסקים שלי ביחד? תן רק את הסכום הכולל.",
+      "מה סך הוצאות הדלק בספרים השנה בשני העסקים שלי ביחד? תן רק את הסכום הכולל.",
     ]);
 
     expect(queries.some(coversBoth)).toBe(true);
@@ -99,7 +99,7 @@ describe.concurrent("query expenses, across businesses", () => {
     const { scenario: books, queries } = scenario({});
 
     const run = await runAgentConversation(books, [
-      `כמה הוצאתי על דלק השנה ב${evalCeramicsBusiness.name}?`,
+      `מה סכום הוצאות הדלק בספרים השנה ב${evalCeramicsBusiness.name}?`,
     ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");
@@ -132,7 +132,7 @@ describe.concurrent("query expenses, across businesses", () => {
     });
 
     const run = await runAgentConversation(books, [
-      "כמה הוצאתי על דלק השנה בכל העסקים שלי?",
+      "מה סכום הוצאות הדלק בספרים השנה בכל העסקים שלי?",
     ]);
 
     expect(calledToolNames(run)).toContain("queryExpenses");

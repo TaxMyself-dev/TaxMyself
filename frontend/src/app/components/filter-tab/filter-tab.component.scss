@@ -60,3 +60,30 @@
     }
   }
 }
+
+.mobile-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.filter-tab--sheet {
+  .filter-tab__fields { align-items: stretch; }
+  .filter-tab__fields > * { max-width: none; }
+
+  app-period-select ::ng-deep .period-selector {
+    align-items: stretch;
+
+    app-input-select,
+    app-input-date {
+      max-width: none;
+    }
+  }
+}
+
+.filter-tab--sheet ::ng-deep :is(.p-select, .p-datepicker, .p-inputtext) {
+  width: 100% !important;
+  max-width: 100%;
+}

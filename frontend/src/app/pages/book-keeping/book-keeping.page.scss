@@ -8,3 +8,62 @@
   // Per-page styles control internal alignment (RTL handles right-anchoring).
   align-items: stretch;
 }
+
+.bookkeeping-header {
+  padding: 50px 48px 0;
+
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 550;
+    color: #363636;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  .bookkeeping-header h1 { color: #fff; }
+}
+
+@media (max-width: 768px) {
+  .bookkeeping-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    padding: 20px 20px 0;
+
+    h1 { font-size: 20px; }
+
+    .bookkeeping-path-separator {
+      font-size: 12px;
+    }
+
+    app-p-button ::ng-deep .p-button {
+      min-height: 44px;
+      padding-inline: 0;
+      font-size: 14px;
+    }
+  }
+}
+
+.bookkeeping-sheet-links {
+  display: grid;
+  padding-bottom: calc(8px + env(safe-area-inset-bottom));
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding-inline: 12px;
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  a.active {
+    color: #204f56;
+    background: #e3f4ed;
+    font-weight: 600;
+  }
+}

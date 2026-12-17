@@ -102,7 +102,8 @@ const sumAgorot = (amounts: readonly number[]) =>
 
 // ─── The data ──────────────────────────────────────────────────────────────
 
-interface EvalTransaction {
+/** Bank or card row in a simulated transaction cache. */
+export interface EvalTransaction {
   readonly id: number;
   readonly business: string | null;
   readonly date: string;
@@ -118,7 +119,18 @@ interface EvalTransaction {
   readonly state: TransactionRow["state"];
 }
 
-const tx = (
+/**
+ * Build one transaction with the studio's default account.
+ *
+ * @param id - Transaction identifier.
+ * @param date - Posting day.
+ * @param merchant - Merchant as recorded.
+ * @param amount - Signed original amount.
+ * @param state - Classification or booking state.
+ * @param fields - Overrides for this row.
+ * @returns A transaction for a books scenario.
+ */
+export const tx = (
   id: number,
   date: string,
   merchant: string,
@@ -546,6 +558,7 @@ export type AgentEvalReadQuery =
 
 /** What the evals' books give the report reads. */
 export interface AgentEvalReportsContext {
+  readonly transactions: readonly EvalTransaction[];
   readonly businesses: readonly AgentEvalReportBusiness[];
   // The only business, else null (the backend's listUpcomingReports).
   readonly active: AgentEvalReportBusiness | null;
@@ -717,9 +730,13 @@ const transactionMatches = (
   const direction = query.direction ?? "all";
   const goesIn = one.amount > 0;
 
-  const haystack = [one.merchant, one.category, one.subCategory]
-    .map(lower)
-    .join(" ");
+  const fields = {
+    all: [one.merchant, one.category, one.subCategory],
+    merchant: [one.merchant],
+    classification: [one.category, one.subCategory],
+  };
+
+  const haystack = fields[query.searchIn ?? "all"].map(lower).join(" ");
 
   const accountMatches =
     query.account === undefined ||
@@ -778,6 +795,60 @@ const bankDataOf = (sync: AgentEvalReportsContext["bankSync"]) => {
   };
 };
 
+const merchantContext = (
+  inRange: readonly EvalTransaction[],
+  query: TransactionQuery,
+  business: string
+) => {
+  if (query.searchIn !== "classification" || (query.search ?? "") === "") {
+    return {};
+  }
+
+  if (query.direction === "in" || (query.state ?? "all") !== "all") {
+    return {};
+  }
+
+  const unclassified = inRange.filter((one) =>
+    transactionMatches(
+      one,
+      {
+        account: query.account,
+        direction: "out",
+        state: "unclassified",
+        from: query.from,
+        to: query.to,
+      },
+      business
+    )
+  );
+
+  const merchants = new Map<
+    string,
+    { merchant: string; currency: string; total: number }
+  >();
+
+  for (const one of unclassified) {
+    const currency = one.ils === null ? one.currency : ils;
+    const merchant = one.merchant || "—";
+    const key = JSON.stringify([merchant, currency]);
+    const entry = merchants.get(key) ?? { merchant, currency, total: 0 };
+
+    entry.total += agorot(one.ils ?? Math.abs(one.amount));
+    merchants.set(key, entry);
+  }
+
+  return {
+    unclassifiedMerchants: Array.from(
+      merchants.values(),
+      ({ merchant, currency, total }) => ({
+        merchant,
+        amount: total / 100,
+        ...(currency !== ils && { currency }),
+      })
+    ),
+  };
+};
+
 const queryTransactions = (
   context: AgentEvalReportsContext,
   query: TransactionQuery
@@ -787,7 +858,7 @@ const queryTransactions = (
   const bankData = bankDataOf(context.bankSync);
 
   const inRange = bankData.syncRecorded
-    ? evalTransactions.filter(
+    ? context.transactions.filter(
         (one) => one.date >= query.from && one.date <= query.to
       )
     : [];
@@ -840,6 +911,7 @@ const queryTransactions = (
     filters: {
       direction: query.direction ?? "all",
       search: query.search ?? null,
+      searchIn: query.searchIn ?? "all",
       account: query.account ?? null,
       state: query.state ?? "all",
     },
@@ -851,6 +923,7 @@ const queryTransactions = (
       classified: countState("classified"),
       confirmed: countState("confirmed"),
     },
+    ...merchantContext(inRange, query, business.number),
     groups:
       query.groupBy === undefined
         ? []

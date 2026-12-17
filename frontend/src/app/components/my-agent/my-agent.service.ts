@@ -43,9 +43,12 @@ export class MyAgentService {
  consent(enabled:boolean) {return firstValueFrom(this.http.post<AgentStatus>(this.base+'/consent',{enabled}));}
  dismiss() {return firstValueFrom(this.http.post(this.base+'/dismiss',{}));}
  start() {return firstValueFrom(this.http.post(this.base+'/start',{}));}
- async inbox(before?:string) {
-   const owner=this.capture();
-   const result=await firstValueFrom(this.http.get<{items:AgentNotice[];unread:number;hasMore:boolean;nextCursor:string|null}>(this.base+'/notifications',{params:before?{before}:{}}));
+ async inbox(before?: string, unreadOnly = false) {
+   const owner = this.capture();
+   const params: Record<string, string> = {};
+   if (before) params.before = before;
+   if (unreadOnly) params.unreadOnly = 'true';
+   const result = await firstValueFrom(this.http.get<{items:AgentNotice[];unread:number;hasMore:boolean;nextCursor:string|null}>(this.base+'/notifications', { params }));
    if(owner!==this.context()) throw new Error('IDENTITY_CHANGED');
    this.unread.set(result.unread);return result;
  }

@@ -61,6 +61,7 @@
     <p-checkbox
       [binary]="true"
       [ngModel]="row.selected"
+      ariaLabel="בחר שורה לאישור"
       [disabled]="!canApprove(row)"
       [pTooltip]="canApprove(row) ? '' : (reviewIssue(row) || 'לא ניתן לאשר את השורה')"
       tooltipPosition="top"
@@ -320,6 +321,8 @@
     [showRowActionIcons]="true"
     [columnsTitle]="buildColumns(selectCell, classificationCell, recognizedPercentCell, rowActionsCell, documentStatusCell, cardCell, periodCell, supplierCell, vatPercentCell, taxPercentCell, dateCell, amountCell, invoiceNumberCell, docTypeCell)"
     [dataTable]="$any(displayRows())"
+    selectionKey="rowKey"
+    [mobileCardConfig]="mobileCardConfig"
     [rowClass]="rowClassFn"
     [actions]="viewMode() === 'regular' ? [] : reviewRowActions"
     [tableHeight]="'480px'">

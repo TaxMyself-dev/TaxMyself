@@ -13,3 +13,26 @@
 .chat-width-grip .pi { font-size: 13px; }
 .chat-width-handle:hover::before, .chat-width-handle:focus-visible::before, .chat-width-handle.dragging::before { background: #57bc97; }
 .chat-width-handle:focus-visible .chat-width-grip, .chat-width-handle.dragging .chat-width-grip { border-color: #204f56; color: #204f56; }
+
+:host:has(.mobile-chat-content) {
+  .ai-chat-panel {
+    border: 0;
+    outline: none;
+  }
+
+  .panel-commands {
+    top: 4px;
+    inset-inline: 12px auto;
+    width: auto;
+    gap: 4px;
+  }
+
+  .panel-commands app-p-button {
+    width: 44px;
+  }
+}
+
+:host:has(.mobile-chat-content) ::ng-deep .panel-commands .p-button {
+  width: 44px;
+  min-width: 44px;
+}

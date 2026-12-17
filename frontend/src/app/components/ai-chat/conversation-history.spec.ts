@@ -31,6 +31,23 @@ describe('conversation names and history',()=>{
   c.rename=jasmine.createSpy().and.rejectWith(Error('offline'));await c.save();f.detectChanges();expect(c.editing).toBeTrue();expect(c.draft).toBe('שם חדש');expect(f.nativeElement.querySelector('[role=alert]')).not.toBeNull();
   c.rename=jasmine.createSpy().and.resolveTo();input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));await f.whenStable();expect(c.rename).toHaveBeenCalledWith('chat','שם חדש');expect(c.editing).toBeFalse();
  });
+ it('gives the mobile conversation name its own line above the actions',()=>{
+  TestBed.configureTestingModule({imports:[ConversationNameComponent],providers:[provideRouter([])]});
+  const fixture=TestBed.createComponent(ConversationNameComponent);
+  fixture.componentRef.setInput('conversationId','chat');
+  fixture.componentRef.setInput('title','שם ארוך לשיחה שמופיע בשדה עריכה ברוחב מלא');
+  fixture.detectChanges();
+  fixture.componentInstance.edit();
+  fixture.detectChanges();
+  const editor=fixture.nativeElement.querySelector('fieldset') as HTMLFieldSetElement;
+  const input=editor.querySelector('input') as HTMLInputElement;
+  expect(matchMedia('(max-width: 768px)').matches).toBeTrue();
+  expect(getComputedStyle(editor).display).toBe('grid');
+  expect(getComputedStyle(input.closest('label')!).gridColumnEnd).toBe('-1');
+  expect(input.value).toContain('ברוחב מלא');
+  expect(input.getAttribute('aria-label')).toBe('שם השיחה');
+  fixture.destroy();
+ });
  it('ignores an old rename completion after switching conversations',async()=>{const c=new ConversationNameComponent();let finish!:()=>void;c.conversationId='old';c.draft='old name';c.editing=true;c.rename=()=>new Promise(resolve=>finish=resolve);const pending=c.save();c.conversationId='new';c.ngOnChanges({conversationId:{}});c.editing=true;c.draft='new draft';finish();await pending;expect(c.editing).toBeTrue();expect(c.draft).toBe('new draft');});
  it('isolates history by owner and makes no requests when viewing a client',async()=>{
   const owner=signal<string|null>('owner'),store=new ConversationStore();let finish!:(rows:any[])=>void;let started!:()=>void;const ready=new Promise<void>(resolve=>started=resolve);

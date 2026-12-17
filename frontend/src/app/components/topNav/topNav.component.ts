@@ -1,20 +1,25 @@
 import { AiChatService } from '../ai-chat/ai-chat.service';
-import { WhatsappSupportComponent } from '../whatsapp-support/whatsapp-support.component';
+import { WhatsappSupportComponent, whatsappSupportUrl } from '../whatsapp-support/whatsapp-support.component';
 import { AgentBellComponent } from '../my-agent/agent-bell.component';
-import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, ViewChild } from '@angular/core';
+import { ChangeDetectionStrategy, ChangeDetectorRef, Component, computed, inject, input, signal, ViewChild } from '@angular/core';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
+import { DrawerModule } from 'primeng/drawer';
+import { AccountImageComponent } from '../account-image/account-image.component';
+import { IUserData } from 'src/app/shared/interface';
 import { Menubar, MenubarModule } from 'primeng/menubar';
 import { ButtonModule } from 'primeng/button';
 import { IMenuItem } from './topNav-interface';
 import { ImageModule } from 'primeng/image';
 import { ButtonComponent } from '../button/button.component';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
-import { NavigationEnd, Router } from '@angular/router';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { filter, map } from 'rxjs/operators';
 import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
 import { AppFeature } from 'src/app/shared/access-control';
 import { RuntimeContextService } from 'src/app/services/pwa/runtime-context.service';
+import { SettingsMenuService } from 'src/app/services/settings-menu.service';
 import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
 
 @Component({
@@ -22,14 +27,17 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent],
+    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
     readonly aiChat = inject(AiChatService);
-    @ViewChild(Menubar) menubar!: Menubar;
+    @ViewChild(Menubar) private menubar?: Menubar;
 
     menuItems = input<IMenuItem[]>([]);
+    readonly profile = input<IUserData | null>(null);
+    readonly mobileNavigationOpen = signal(false);
+    readonly supportUrl = whatsappSupportUrl;
 
     readonly isAdmin = input(false);
 
@@ -46,7 +54,23 @@ export class TopNavComponent {
     readonly isInstalledPwa = computed(() => this.runtime.isInstalledPwa());
     readonly isRefreshing = computed(() => this.appRefresh.isRefreshing());
 
-    openSettings(): void { void this.router.navigate(['/settings']); }
+    private readonly settingsMenu = inject(SettingsMenuService);
+    readonly isMobile = this.settingsMenu.isMobile;
+
+    async openSettings(): Promise<void> {
+        this.mobileNavigationOpen.set(false);
+        if (!this.settingsMenu.isMobile()) {
+            await this.router.navigate(['/settings']);
+            return;
+        }
+
+        const currentSettingsRoute = this.router.isActive('/settings', {
+            paths: 'exact', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored',
+        });
+        if (currentSettingsRoute || await this.router.navigate(['/settings'])) {
+            if (this.settingsMenu.isMobile()) this.settingsMenu.isOpen.set(true);
+        }
+    }
     refreshApp(): void { void this.appRefresh.refreshSharedState(); }
 
     private readonly currentUrl = toSignal(
@@ -64,6 +88,7 @@ export class TopNavComponent {
     };
 
     onCreateDocumentClick(): void {
+        this.mobileNavigationOpen.set(false);
       const result = this.accessHandlerService.handleFeatureAccess(AppFeature.DOC_CREATE_BUTTON_PIVOT);
       if (result.allowed) {
         this.router.navigate(['/doc-create']);
@@ -75,10 +100,11 @@ export class TopNavComponent {
             filter(e => e instanceof NavigationEnd),
             takeUntilDestroyed(),
         ).subscribe(() => {
+            this.mobileNavigationOpen.set(false);
             if (this.menubar?.mobileActive) {
                 this.menubar.mobileActive = false;
                 this.menubar.hide();
-                this.cdr.detectChanges();
+                this.cdr.markForCheck();
             }
         });
     }

@@ -1,5 +1,7 @@
-<section id="ai-chat-panel" class="ai-chat-panel" aria-label="עוזר ה־AI" dir="rtl">
-  @if (!state.expanded()) {
+<section id="ai-chat-panel" class="ai-chat-panel" aria-label="עוזר ה־AI" dir="rtl" tabindex="-1"
+  [attr.role]="mobile() ? 'dialog' : null" [attr.aria-modal]="mobile() ? 'true' : null"
+  [cdkTrapFocus]="mobile() && state.isOpen()">
+  @if (!mobile() && !state.expanded()) {
     <div class="chat-width-handle" role="separator" tabindex="0" aria-label="שינוי רוחב הצ׳אט"
       aria-orientation="vertical" aria-controls="ai-chat-panel" [attr.aria-valuemin]="state.minWidth"
       [attr.aria-valuemax]="maximumWidth" [attr.aria-valuenow]="state.width()"
@@ -11,12 +13,15 @@
   }
   <div class="panel-commands">
     <app-p-button class="minimize-chat" buttonText="מזעור השיחה" icon="pi pi-minus" [iconOnly]="true" [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO" variant="text" [disabled]="closing()" (onButtonClicked)="minimize()" />
-    <img [src]="state.expanded() ? 'assets/ai-chat/collapse-close.svg' : 'assets/ai-chat/expand-close.svg'" alt="" />
+    @if (!mobile()) {
+      <img [src]="state.expanded() ? 'assets/ai-chat/collapse-close.svg' : 'assets/ai-chat/expand-close.svg'" alt="" />
+    }
     <app-p-button class="resize-chat" [buttonText]="state.expanded() ? 'הקטנת הצ׳אט' : 'הרחבת הצ׳אט'"
+      [icon]="mobile() ? (state.expanded() ? 'pi pi-window-minimize' : 'pi pi-window-maximize') : undefined"
       [iconOnly]="true" [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO"
       variant="text" (onButtonClicked)="state.toggleSize()" />
-    <app-p-button class="close-chat" buttonText="סיום וסגירת השיחה" [disabled]="closing()" [iconOnly]="true"
+    <app-p-button class="close-chat" buttonText="סיום וסגירת השיחה" [icon]="mobile() ? 'pi pi-times' : undefined" [disabled]="closing()" [iconOnly]="true"
       [buttonColor]="colors.TRANSPARET" [buttonSize]="sizes.AUTO" variant="text" (onButtonClicked)="close()" />
   </div>
-  <app-dev-agent [assistantPanel]="true" [assistantExpanded]="state.expanded()" [requestedConversation]="state.requestedConversation()" (exitPanel)="state.finish()" />
+  <app-dev-agent [assistantPanel]="true" [class.mobile-chat-content]="mobile()" [assistantExpanded]="state.expanded()" [requestedConversation]="state.requestedConversation()" (exitPanel)="state.finish()" />
 </section>

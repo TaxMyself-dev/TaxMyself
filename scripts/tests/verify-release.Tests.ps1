@@ -43,6 +43,7 @@ function Invoke-NativeCapture($Command, $Arguments) {
   return ''
 }
 function Invoke-Stage($Name, [scriptblock]$Action) { & $Action }
+function Invoke-SmokePreflight { $script:seen.Add('video') }
 function Invoke-LocalReleaseVerification {
   $script:seen.Add('local-gates')
   if ($script:failGates) { throw 'Fixture test failed' }
@@ -50,8 +51,12 @@ function Invoke-LocalReleaseVerification {
 function Assert-BuildInputsUnchanged { $script:seen.Add('input-check') }
 function Write-ReleaseStatus($State, $Message, $Color) { $script:seen.Add($State) }
 function Write-ReleaseLog($Message) {}
-& $body
-Check (($script:seen -join ',') -eq 'tool:git,tool:npm,tool:node,local-gates,input-check,SUCCESS') 'Verification did not run exactly the local gates'
+foreach ($linuxVideoPreflight in @($true, $false)) {
+  $script:seen.Clear()
+  & $body
+  $expected = if ($linuxVideoPreflight) { 'video' } else { 'tool:node' }
+  Check (($script:seen -join ',') -eq "tool:git,tool:npm,$expected,local-gates,input-check,SUCCESS") 'Unexpected platform preflight'
+}
 foreach ($failure in @('dirty','tests')) {
   $script:seen.Clear()
   $script:dirty = $failure -eq 'dirty'

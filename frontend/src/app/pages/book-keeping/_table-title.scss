@@ -1,0 +1,10 @@
+.table-title {
+  margin: 0;
+  text-align: start;
+  font-size: 20px;
+  font-weight: 550;
+}
+
+@media (max-width: 768px) {
+  .table-title { display: none; }
+}

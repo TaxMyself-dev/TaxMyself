@@ -153,7 +153,7 @@ export interface AgentEvalApprovalRequest {
  * The user's next step in a conversation: a message, or their decisions on
  * the approval cards the last answer stopped at (the answer then continues
  * with no new message, as in the chat). KeepInTax (Phase 3.1): a pressed
- * button of the open question (answer, by its value; the answer continues,
+ * button or written reply to the open question (answer, by value or text; the answer continues,
  * A18), or a pressed follow-up (followUp: the message is one of the last
  * answer's follow-ups, plan §2.7 item 4).
  */
@@ -162,7 +162,7 @@ export type AgentEvalUserStep =
   | {
       decisions: { approvalId: string; approved: boolean; reason?: string }[];
     }
-  | { answer: { value: string } };
+  | { answer: { value: string } | { text: string } };
 
 const runEvalMessages = async (
   scenario: AgentEvalScenario,

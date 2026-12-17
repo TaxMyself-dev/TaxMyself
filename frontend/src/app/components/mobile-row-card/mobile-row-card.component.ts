@@ -99,9 +99,13 @@ export class MobileRowCardComponent {
     }
   }
 
+  headerColumns = computed(() => (this.config().headerFields ?? [])
+    .flatMap(name => this.columns().filter(column => column.name === name && column.cellTemplate)));
+
   // ─── Computed: excluded column names set ─────────────────────────────────
   private excludedNames = computed(() => new Set<string>([
     ...this.config().primaryFields,
+    ...this.headerColumns().map(column => String(column.name)),
     this.config().highlightedField,
     this.config().dateField,
     ...(this.config().hiddenFields ?? []),
@@ -113,8 +117,11 @@ export class MobileRowCardComponent {
   );
 
   // ─── Computed: visible splits ────────────────────────────────────────────
-  summaryColumns  = computed(() => this.bodyColumns().slice(0, 2));
-  expandedColumns = computed(() => this.bodyColumns().slice(2));
+  summaryColumns = computed(() => {
+    const names = this.config().summaryFields;
+    return names ? this.bodyColumns().filter(column => names.includes(String(column.name))) : this.bodyColumns().slice(0, 2);
+  });
+  expandedColumns = computed(() => this.bodyColumns().filter(column => !this.summaryColumns().includes(column)));
   hasExpanded     = computed(() => this.expandedColumns().length > 0);
 
   // ─── Expose enums to template ────────────────────────────────────────────

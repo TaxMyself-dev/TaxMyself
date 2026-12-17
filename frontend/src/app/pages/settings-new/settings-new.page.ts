@@ -1,3 +1,4 @@
+import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
 import { transferFields, transferBankOptions, TransferDetails, trimmedTransferDetails } from '../../shared/transfer-details';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { ConversationHistoryComponent } from '../../components/ai-chat/conversation-history.component';
@@ -6,10 +7,11 @@ import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
 import { environment } from 'src/environments/environment';
 import { ActivatedRoute, Router } from '@angular/router';
+import { SettingsMenuService } from '../../services/settings-menu.service';
 import { SettingsNavigationSessionService } from './settings-navigation-session.service';
 import { SettingsNewCategoriesComponent } from './settings-new-categories.component';
 import { CommonModule } from '@angular/common';
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, signal, ChangeDetectorRef, inject } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, signal, ChangeDetectorRef, effect, inject } from '@angular/core';
 import { FormGroup } from '@angular/forms';
 import { AccountImageComponent } from '../../components/account-image/account-image.component';
 import { SettingsFormBase } from '../settings/settings-form-base';
@@ -39,13 +41,24 @@ export function activePersonalSection(businessTop: number, viewportTop: number, 
 
 @Component({
   selector: 'app-settings-new', standalone: true,
-  imports: [ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
+  imports: [PaymentIdentityComponent, PaymentListDirective, ButtonComponent, MyAgentComponent, ConversationHistoryComponent, SettingsNewCategoriesComponent, CommonModule, FormsModule, DialogModule, ConfirmDialogModule, AccountImageComponent, SettingsNewFieldComponent, SettingsNewSubscriptionComponent, GmailIntegrationComponent, InboundEmailComponent, OpenBankingManagementComponent, OpenBankingErrorComponent, BusinessDocumentNumberingComponent],
   templateUrl: './settings-new.page.html', styleUrls: ['./settings-new.page.scss', './settings-new-connections.scss', './business-settings-section.scss'],
 })
 export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, OnDestroy {
   @ViewChild('scroller', { static: true }) scroller!: ElementRef<HTMLElement>;
   @ViewChild('businessSection', { static: true }) businessSection!: ElementRef<HTMLElement>;
+  readonly settingsMenu = inject(SettingsMenuService);
+  private readonly closeMenuOnDesktop = effect(() => {
+    if (!this.settingsMenu.isMobile()) this.settingsMenu.isOpen.set(false);
+  });
+
+  selectSettingsSection(section: SettingsSection): void {
+    this.settingsMenu.isOpen.set(false);
+    this.goTo(section);
+  }
+
   confirmLogout(): void {
+    this.settingsMenu.isOpen.set(false);
     this.confirmationService.confirm({
       key: 'settings-new-logout',
       header: 'התנתקות',
@@ -224,6 +237,7 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
     el.querySelectorAll<HTMLElement>('[data-settings-section]').forEach(section => this.resizeObserver!.observe(section));
   }
   ngOnDestroy(): void {
+    this.settingsMenu.isOpen.set(false);
     this.agentRouteSubscription?.unsubscribe();
     this.resizeObserver?.disconnect();
     this.stopRestoringSection();

@@ -30,7 +30,7 @@ export function buildSignupBody(opts: CreateTestUserOptions) {
       lName: 'User',
       email: `${opts.firebaseId}@test.com`,
       phone: '0500000000',
-      id: '000000000',
+      id: '000000018',
       dateOfBirth: '1990-01-01',
       familyStatus: 'single',
       employmentStatus: 'SELF_EMPLOYED',

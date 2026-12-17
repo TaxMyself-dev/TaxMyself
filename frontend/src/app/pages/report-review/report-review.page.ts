@@ -19,7 +19,7 @@ import { GenericService } from 'src/app/services/generic.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { ExpenseDataService } from 'src/app/services/expense-data.service';
 import { isExemptBusinessType, VATReportingType } from 'src/app/shared/enums';
-import { IColumnDataTable, IGetSupplier, IRowDataTable } from 'src/app/shared/interface';
+import { IColumnDataTable, IGetSupplier, IMobileCardConfig, IRowDataTable } from 'src/app/shared/interface';
 import {
   CatalogRow,
   ReportPreviewResponse,
@@ -286,6 +286,15 @@ export class ReportReviewPage implements OnInit {
    *  detail row spliced in right after every expanded matched row. Kept
    *  separate from `rows()` so selection/counts/canApprove/approve-queue
    *  logic never has to know about or filter out detail rows. */
+  readonly mobileCardConfig: IMobileCardConfig = {
+    primaryFields: ['supplier'],
+    highlightedField: 'sumLabel',
+    dateField: 'date',
+    headerFields: ['selected', 'rowActions'],
+    summaryFields: ['category', 'documentStatus', 'accountLabel', 'documentTypeLabel'],
+    useCellTemplates: true,
+  };
+
   displayRows = computed<EditableReviewRow[]>(() => {
     const expanded = this.expandedRowKeys();
     const out: EditableReviewRow[] = [];

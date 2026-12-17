@@ -963,6 +963,7 @@ describe("owner setup state and tenant boundaries", () => {
       request.flush({queued:true, bankImportIncomplete:incomplete});
       await Promise.all([pending, duplicate]);
       fixture.detectChanges();
+      http.expectOne(environment.apiUrl + 'feezback/source-identities').flush([]);
 
       expect(collection).not.toHaveBeenCalled();
       expect(component.classificationRequested()).toBeTrue();

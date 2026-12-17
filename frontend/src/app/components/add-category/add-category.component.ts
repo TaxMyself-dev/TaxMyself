@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, input, OnInit, output, signal } from '@angular/core';
+import { Component, effect, inject, input, OnInit, output, signal } from '@angular/core';
 import { ButtonComponent } from "../button/button.component";
 import { InputSelectComponent } from "../input-select/input-select.component";
 import { LeftPanelComponent } from "../left-panel/left-panel.component";
@@ -13,7 +13,6 @@ import { CheckboxModule } from 'primeng/checkbox';
 import { catchError, EMPTY, finalize } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
-import { AuthService } from 'src/app/services/auth.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { MyPermissionsService } from 'src/app/services/my-permissions.service';
 
@@ -37,7 +36,6 @@ import { MyPermissionsService } from 'src/app/services/my-permissions.service';
 export class AddCategoryComponent implements OnInit {
   // === Services & utils ===
   transactionService = inject(TransactionsService);
-  authService = inject(AuthService);
   genericService = inject(GenericService);
   messageService = inject(MessageService);
   myPermissionsService = inject(MyPermissionsService);
@@ -50,13 +48,7 @@ export class AddCategoryComponent implements OnInit {
   categoryName = input<string>('');
   rowData = input<IRowDataTable>();
 
-  businessNumber = computed(() => {
-    const businessName = this.rowData()?.businessNumber;
-    const businessesList = this.genericService.businessSelectItems();
-    const business = businessesList.find((b) => b.value === businessName);
-
-    this.authService.setActiveBusinessNumber(business?.value as string);
-  });
+  readonly businessOptions = this.genericService.businessSelectItems;
 
   // === Outputs ===
   visibleChange = output<{ visible: boolean; data?: boolean }>();
@@ -102,6 +94,23 @@ export class AddCategoryComponent implements OnInit {
       }
     });
 
+    effect(() => {
+      const options = this.businessOptions();
+      const control = this.mainForm.get('businessNumber')!;
+      const showBusiness = !this.subCategoryMode() && options.length > 1;
+      control.setValidators(showBusiness ? Validators.required : null);
+      if (showBusiness && !options.some(option => option.value === control.value)) {
+        const row = this.rowData();
+        const rowNumber = row?.['__businessNumberRaw'];
+        const business = options.find(option => String(option.value) === String(rowNumber ?? row?.businessNumber)
+          || (!rowNumber && option.name === row?.businessNumber));
+        control.setValue(business?.value ?? null, { emitEvent: false });
+      } else if (!showBusiness) {
+        control.setValue(null, { emitEvent: false });
+      }
+      control.updateValueAndValidity({ emitEvent: false });
+    });
+
     // Reactively update income/expense flag
     effect(() => {
       const isIncome = this.incomeMode();
@@ -124,6 +133,7 @@ export class AddCategoryComponent implements OnInit {
         { value: '', disabled: this.subCategoryMode() },
         Validators.required
       ),
+      businessNumber: new FormControl<string | null>(null),
       // Optional UI hint (D5): pre-fills the recognition choice on future
       // sub-categories of this category. '' = none.
       defaultRecognitionType: new FormControl<string>(''),
@@ -293,11 +303,14 @@ export class AddCategoryComponent implements OnInit {
   }
 
   addCategory(): void {
+    if (this.mainForm.invalid) return;
+    const options = this.businessOptions();
+    const businessNumber = options.length === 1 ? options[0].value : this.mainForm.get('businessNumber')?.value;
     this.isLoading.set(true);
     const payload = this.buildPayload();
 
     this.transactionService
-      .addCategory(payload)
+      .addCategory(payload, businessNumber == null ? undefined : String(businessNumber))
       .pipe(
         catchError((err) => {
           console.error('Error in add category', err);

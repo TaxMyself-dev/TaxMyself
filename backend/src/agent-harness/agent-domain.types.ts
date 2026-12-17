@@ -164,6 +164,7 @@ export interface TransactionQuery {
   // Every word must appear in the merchant, the note, the category or the
   // sub-category.
   search?: string;
+  searchIn?: 'all' | 'merchant' | 'classification';
   // Part of the account's (bill's) name or the card/account identifier.
   account?: string;
   state?: (typeof transactionStates)[number];
@@ -201,6 +202,7 @@ export interface TransactionQueryResult {
   filters: {
     direction: string;
     search: string | null;
+    searchIn?: 'all' | 'merchant' | 'classification';
     account: string | null;
     state: string;
   };
@@ -226,6 +228,12 @@ export interface TransactionQueryResult {
   moneyIn: MoneyTotal;
   moneyOut: MoneyTotal;
   byState: { unclassified: number; classified: number; confirmed: number };
+  // All unclassified outflows outside the category total. Omitted currency means ILS.
+  unclassifiedMerchants?: {
+    merchant: string;
+    amount: number;
+    currency?: string;
+  }[];
   groups: TransactionGroup[];
   groupsOmitted: ({ groups: number } & Omit<TransactionGroup, 'key'>) | null;
   rows: TransactionRow[];

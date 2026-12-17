@@ -4,7 +4,8 @@ import { Schema } from "effect";
 import { toStandardSchema } from "../../../../backend/shared/schema/standard-schema";
 import { agentToolContextSchema } from "../../core/tool-runtime/agent-tool-context";
 import {
-  businessNumberInput,
+  readBusinessInputs,
+  scopedBooksRead,
   fromInput,
   runBooksRead,
   toInput,
@@ -23,7 +24,7 @@ const rangeInput = toStandardSchema(
   Schema.Struct({
     from: fromInput,
     to: toInput,
-    businessNumber: businessNumberInput,
+    ...readBusinessInputs,
   })
 );
 
@@ -33,7 +34,10 @@ export const getProfitAndLossTool = tool({
   inputSchema: rangeInput,
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.getProfitAndLoss(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.getProfitAndLoss, query),
+      abortSignal
+    ),
 });
 
 export const getVatSummaryTool = tool({
@@ -42,7 +46,10 @@ export const getVatSummaryTool = tool({
   inputSchema: rangeInput,
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.getVatSummary(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.getVatSummary, query),
+      abortSignal
+    ),
 });
 
 export const getAdvanceTaxStatusTool = tool({
@@ -51,7 +58,10 @@ export const getAdvanceTaxStatusTool = tool({
   inputSchema: rangeInput,
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.getAdvanceTaxStatus(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.getAdvanceTaxStatus, query),
+      abortSignal
+    ),
 });
 
 export const listUpcomingReportsTool = tool({
@@ -83,5 +93,8 @@ export const getReportReadinessTool = tool({
   inputSchema: rangeInput,
   contextSchema: agentToolContextSchema,
   execute: async (query, { context, abortSignal }) =>
-    await runBooksRead(context.books.getReportReadiness(query), abortSignal),
+    await runBooksRead(
+      scopedBooksRead(context.books, context.books.getReportReadiness, query),
+      abortSignal
+    ),
 });

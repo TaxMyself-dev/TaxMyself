@@ -264,6 +264,7 @@ export class AgentBooksService {
     const filters = {
       direction,
       search: query.search ?? null,
+      searchIn: query.searchIn ?? 'all',
       account: query.account ?? null,
       state,
     };
@@ -318,6 +319,16 @@ export class AgentBooksService {
 
     let notLinked = 0;
     let notConverted = 0;
+    const includeMerchants =
+      query.searchIn === 'classification' &&
+      !!query.search &&
+      direction !== 'in' &&
+      state === 'all';
+    // Separate from paged report groups. Aggregate before creating detail rows.
+    const unclassified = new Map<
+      string,
+      { merchant: string; currency: string; minorUnits: number }
+    >();
     const matched: TransactionRow[] = [];
     const amounts = new Map<TransactionRow, number>();
 
@@ -342,10 +353,16 @@ export class AgentBooksService {
         : 'unclassified';
       if (state !== 'all' && rowState !== state) continue;
 
-      const haystack = [raw.name, raw.note2, raw.category, raw.subCategory]
-        .map(normalized)
-        .join(' ');
-      if (!everyWord(haystack, query.search)) continue;
+      const fields =
+        query.searchIn === 'merchant'
+          ? [raw.name]
+          : query.searchIn === 'classification'
+          ? [raw.category, raw.subCategory]
+          : [raw.name, raw.note2, raw.category, raw.subCategory];
+      const haystack = fields.map(normalized).join(' ');
+      const contextOnly =
+        includeMerchants && rowState === 'unclassified' && Number(raw.sum) < 0;
+      if (!contextOnly && !everyWord(haystack, query.search)) continue;
       if (
         query.account &&
         !normalized(raw.billName).includes(normalized(query.account)) &&
@@ -362,6 +379,15 @@ export class AgentBooksService {
           : raw.ilsAmount == null
           ? null
           : Math.abs(agorot(raw.ilsAmount));
+      if (contextOnly) {
+        const merchant = raw.name || '—';
+        const unit = ils === null ? currency : 'ILS';
+        const key = JSON.stringify([merchant, unit]);
+        const entry = unclassified.get(key) ?? { merchant, currency: unit, minorUnits: 0 };
+        entry.minorUnits += ils ?? Math.abs(agorot(raw.sum));
+        unclassified.set(key, entry);
+        continue;
+      }
       if (ils === null) {
         notConverted += 1;
         continue;
@@ -409,6 +435,16 @@ export class AgentBooksService {
       moneyIn,
       moneyOut,
       byState,
+      ...(includeMerchants && {
+        unclassifiedMerchants: Array.from(
+          unclassified.values(),
+          ({ merchant, currency, minorUnits }) => ({
+            merchant,
+            amount: minorUnits / 100,
+            ...(currency !== 'ILS' && { currency }),
+          }),
+        ),
+      }),
       groups,
       groupsOmitted,
       rows: listed,

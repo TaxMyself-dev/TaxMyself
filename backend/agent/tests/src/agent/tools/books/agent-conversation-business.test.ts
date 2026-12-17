@@ -301,6 +301,22 @@ describe("the conversation's business", () => {
         directory
       )
     ).toBeNull();
+
+    for (const scope of [
+      { allBusinesses: true },
+      { businessNumbers: [studio.number, consulting.number] },
+    ]) {
+      expect(
+        agentConversationBusiness(
+          [
+            ...settled,
+            answerWith(toolCall("queryTransactions", { ...range, ...scope })),
+          ],
+          directory
+        )
+      ).toBeNull();
+    }
+
     expect(
       agentConversationBusiness([...start, pressed("all")], directory)
     ).toBeNull();

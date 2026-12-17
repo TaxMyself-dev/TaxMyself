@@ -34,35 +34,36 @@
 
     <!-- expenses table -->
     <div class="table-wrap">
-      @if (hasOpenBanking() !== false) {
-      <div class="filter-table">
-        <div class="sort-button">
-          <app-p-button (onButtonClicked)="openFilterDialod()" [class]="visibleFilterPannel() ? 'clicked' : ''"
-            [iconOnly]="true" [icon]="'pi pi-filter-fill'" variant="outlined" [buttonText]="'סינון טבלה'"
-            [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.ICON"></app-p-button>
-          <div class="filter-panel-container" #filterPanelRef>
-            <app-filter-panel (applyFilters)="applyFilters($event)" [isVisible]="visibleFilterPannel()"
-              [class.open-filter-panel]="visibleFilterPannel()"
-              [class.close-filter-panel]="!visibleFilterPannel()"></app-filter-panel>
+      <ng-template #expenseFilters>
+        @if (hasOpenBanking() !== false) {
+        <div class="filter-table">
+          <div class="sort-button">
+            <app-p-button (onButtonClicked)="openFilterDialod()" [class]="visibleFilterPannel() ? 'clicked' : ''"
+              [iconOnly]="true" [icon]="'pi pi-filter-fill'" variant="outlined" [buttonText]="'סינון טבלה'"
+              [buttonColor]="buttonColor.WHITE" [buttonSize]="buttonSize.ICON"></app-p-button>
+            <div class="filter-panel-container" #filterPanelRef>
+              <app-filter-panel (applyFilters)="applyFilters($event)" [isVisible]="visibleFilterPannel()"
+                [class.open-filter-panel]="visibleFilterPannel()"
+                [class.close-filter-panel]="!visibleFilterPannel()"></app-filter-panel>
+            </div>
+          </div>
+          <div class="wrap-checkboxes">
+            @for(option of classifyDisplayOptions; track option.value) {
+            <div>
+              <p-checkbox [binary]="true" [inputId]="option.value" [ngModel]="selectedValue.includes(option.value)"
+                (onChange)="selectOption(option.value)">
+              </p-checkbox>
+              <label [for]="option.value"> {{ option.name }} </label>
+            </div>
+            }
           </div>
         </div>
-        <div class="wrap-checkboxes">
-          @for(option of classifyDisplayOptions; track option.value) {
-          <div>
-            <p-checkbox [binary]="true" [inputId]="option.value" [ngModel]="selectedValue.includes(option.value)"
-              (onChange)="selectOption(option.value)">
-            </p-checkbox>
-            <label [for]="option.value"> {{ option.name }} </label>
-          </div>
-          }
-        </div>
-        <!-- <app-filter-panel></app-filter-panel> -->
-      </div>
-      }
+        }
 
-      <app-generic-table (resetFilters)="resetFilters($event)" [arrayFilters]="filterData()"
+      </ng-template>
+      <app-generic-table [headerControls]="expenseFilters" (resetFilters)="resetFilters($event)" [arrayFilters]="filterData()"
         [isLoadingState]="expenseLoading()" [snapshotReady]="expenseSnapshotReady()" [actions]="expenseRowActions"
-        [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הוצאות'" [columnsTitle]="fieldsNamesExpenses()"
+        [placeholderSearch]="'חיפוש שם עסק'" [title]="'הוצאות'" [columnsTitle]="fieldsNamesExpenses()"
         [dataTable]="filteredExpensesData()" [tableHeight]="'500px'" [virtualRows]="true"
         [emptyText]="tableEmptyText(expenseLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"
@@ -73,7 +74,7 @@
     <div class="table-wrap">
       <app-generic-table [incomeMode]="true"
         [isLoadingState]="incomeLoading()" [snapshotReady]="incomeSnapshotReady()"
-        [actions]="incomeRowActions" [placeholderSearch]="'חיפוש לפי שם עסק'" [title]="'הכנסות'"
+        [actions]="incomeRowActions" [placeholderSearch]="'חיפוש שם עסק'" [title]="'הכנסות'"
         [columnsTitle]="fieldsNamesIncome()" [dataTable]="filteredIncomesData()" [tableHeight]="'500px'" [virtualRows]="true"
         [emptyText]="tableEmptyText(incomeLoadFailed())"
         [useSyncState]="true" [processStatus]="syncProcessStatus()" [preserveRowsDuringSync]="true"

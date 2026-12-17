@@ -1,6 +1,33 @@
-<form [formGroup]="parentForm()" class="filter-tab">
+@if (useSheet()) {
+  <div class="mobile-filters" dir="rtl">
+    <app-p-button buttonText="סינון" [iconOnly]="true" icon="pi pi-filter" [buttonColor]="buttonColor.WHITE"
+      [buttonSize]="buttonSize.AUTO" (onButtonClicked)="openSheet()" />
+  </div>
+  <p-dialog header="סינון" closeAriaLabel="סגירת סינון" position="bottom" appendTo="body" styleClass="mobile-bottom-sheet"
+    [modal]="true" [draggable]="false" [resizable]="false" [dismissableMask]="true"
+    [blockScroll]="true" [focusOnShow]="false"
+    [closeButtonProps]="{ autofocus: true, severity: 'secondary', text: true, rounded: true }"
+    [visible]="!!draft()" (visibleChange)="!$event && draft.set(null)">
+    @if (draft(); as form) {
+      <div class="filter-tab filter-tab--sheet" dir="rtl">
+        <ng-container *ngTemplateOutlet="filterFields; context: { $implicit: form }" />
+      </div>
+    }
+    <ng-template #footer>
+      <app-p-button buttonText="הצג" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.AUTO"
+        [disabled]="!draft()?.valid" (onButtonClicked)="applyDraft()" />
+    </ng-template>
+  </p-dialog>
+} @else {
+  <form [formGroup]="parentForm()" class="filter-tab">
+    <ng-container *ngTemplateOutlet="filterFields; context: { $implicit: parentForm() }" />
+    <app-p-button buttonText="הצג" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.X_SMALL"
+      (onButtonClicked)="onApply()" [disabled]="parentForm().invalid" />
+  </form>
+}
 
-  <div class="filter-tab__fields">
+<ng-template #filterFields let-form>
+  <div [formGroup]="form" class="filter-tab__fields">
 
     <ng-container *ngFor="let field of config()">
 
@@ -10,7 +37,7 @@
 
       <!-- if businessNumber is the only option, don't show the select -->
       @if (field.type === 'select' && !(field.controlName === 'businessNumber' && resolveOptions(field)?.length === 1)) {
-      <app-input-select [parentForm]="parentForm()" [controlName]="field.controlName"
+      <app-input-select [parentForm]="form" [controlName]="field.controlName"
         [size]="isMobile() ? inputSize.MOBILE : inputSize.MEDIUM"
         [labelText]="field.label || ''"
         [placeholder]="field.placeholder || field.label || ''" [items]="resolveOptions(field)">
@@ -21,7 +48,7 @@
            PERIOD FIELD
       ======================== -->
       @if (field.type === 'period') {
-      <app-period-select [parentForm]="parentForm()" [allowedPeriodModes]="field.allowedPeriodModes" [periodDefaults]="field.periodDefaults"
+      <app-period-select [parentForm]="form" [allowedPeriodModes]="field.allowedPeriodModes" [periodDefaults]="field.periodDefaults"
         [size]="isMobile() ? inputSize.MOBILE : inputSize.MEDIUM">
       </app-period-select>
       }
@@ -46,12 +73,4 @@
     </ng-container>
 
   </div>
-
-  <!-- =======================
-       APPLY BUTTON
-  ======================== -->
-  <app-p-button buttonText="הצג" [buttonColor]="buttonColor.BLACK" [buttonSize]="buttonSize.X_SMALL"
-    (onButtonClicked)="onApply()" [disabled]="parentForm()?.invalid">
-  </app-p-button>
-
-</form>
+</ng-template>

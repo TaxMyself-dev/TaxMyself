@@ -1,3 +1,4 @@
+import { ISRAELI_ID_ERROR, israeliIdValidator } from 'src/app/shared/israeli-id';
 import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, FormControl, FormArray, AbstractControl, ValidatorFn, ValidationErrors, FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -47,6 +48,7 @@ import { ToggleSwitchModule } from 'primeng/toggleswitch';
   ]
 })
 export class RegisterPage implements OnInit, OnDestroy {
+  readonly idError = ISRAELI_ID_ERROR;
   readonly phoneError = ISRAELI_PHONE_ERROR;
   readonly inputsSize = inputsSize;
   readonly buttonSize = ButtonSize;
@@ -110,7 +112,7 @@ export class RegisterPage implements OnInit, OnDestroy {
   mainTitle = signal<string>("פרטים אישיים");
   subtitle = signal<string>("היי, אז נתחיל בהיכרות ראשונית...");
   isLoading = signal<boolean>(false);
-  spouseSkipped = signal<boolean>(false);
+
   myForm: FormGroup;
   employmentTypeOptionsList = employmentTypeOptionsList;
   businessTypeOptionsList = businessTypeOptionsList;
@@ -185,7 +187,7 @@ matchRegisterImage = computed(() => {
         '', this.requierdField ? [Validators.required, Validators.pattern(/^[A-Za-zא-ת ]+$/)] : null
       ),
       [RegisterFormControls.ID]: new FormControl(
-        '', this.requierdField ? [Validators.required, Validators.pattern(/^\d{9}$/)] : null,
+        '', [Validators.required, israeliIdValidator],
       ),
       [RegisterFormControls.GENDER]: new FormControl(
         null, null,
@@ -223,7 +225,7 @@ matchRegisterImage = computed(() => {
         null,
       ),
       [RegisterFormControls.SPOUSEID]: new FormControl(
-        null,
+        null, israeliIdValidator,
       ),
       [RegisterFormControls.SPOUSEDATEOFBIRTH]: new FormControl(
         null,
@@ -537,6 +539,17 @@ matchRegisterImage = computed(() => {
   }
 
   handleFormRegister() {
+    // SignUp creates a Firebase account before posting to the application server.
+    if (!this.isCompany()) {
+      const personalId = this.personalForm.get(RegisterFormControls.ID);
+      const spouseId = this.spouseForm.get(RegisterFormControls.SPOUSEID);
+      if (personalId?.invalid || spouseId?.invalid) {
+        this.selectedFormModule.set(personalId?.invalid ? RegisterFormModules.PERSONAL : RegisterFormModules.SPOUSE);
+        (personalId?.invalid ? personalId : spouseId)?.markAsTouched();
+        return;
+      }
+    }
+
     this.authService.error.set(null);
     const formData = cloneDeep(this.myForm.value);
 
@@ -693,7 +706,7 @@ matchRegisterImage = computed(() => {
       case RegisterFormModules.CHILDREN:
         return this.isChildrenFormValidForSubmission();
       case RegisterFormModules.SPOUSE:
-        return this.spouseSkipped() || this.spouseForm.valid;
+        return this.spouseForm.valid;
       case RegisterFormModules.BUSINESS:
         if (this.businessArray.length === 0) return true;
         return this.businessArray.at(0).valid;
@@ -747,7 +760,6 @@ matchRegisterImage = computed(() => {
   }
 
   onFillSpouseLater(): void {
-    this.spouseSkipped.set(true);
     this.spouseForm.reset();
     if (this.isIndependent()) {
       this.selectedFormModule.set(RegisterFormModules.BUSINESS);
@@ -835,7 +847,7 @@ matchRegisterImage = computed(() => {
     this.personalForm.patchValue({
       fName: 'Elazar',
       lName: 'Harel',
-      id: '123456789',
+      id: '123456782',
       email: 'test@example.com',
       phone: '0501234567',
       employmentStatus: 'SELF_EMPLOYED',

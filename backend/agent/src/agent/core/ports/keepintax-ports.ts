@@ -196,6 +196,7 @@ export interface TransactionQuery {
   readonly businessNumber?: string;
   readonly direction?: (typeof transactionDirections)[number];
   readonly search?: string;
+  readonly searchIn?: "all" | "merchant" | "classification";
   readonly account?: string;
   readonly state?: (typeof transactionStates)[number];
   readonly groupBy?: (typeof transactionGroupings)[number];
@@ -235,6 +236,7 @@ export interface TransactionQueryResult {
   readonly filters: {
     readonly direction: string;
     readonly search: string | null;
+    readonly searchIn?: "all" | "merchant" | "classification";
     readonly account: string | null;
     readonly state: string;
   };
@@ -255,6 +257,12 @@ export interface TransactionQueryResult {
     readonly classified: number;
     readonly confirmed: number;
   };
+  // All unclassified outflows outside the category total. Omitted currency means ILS.
+  readonly unclassifiedMerchants?: readonly {
+    readonly merchant: string;
+    readonly amount: number;
+    readonly currency?: string;
+  }[];
   readonly groups: readonly TransactionGroup[];
   readonly groupsOmitted:
     | ({ readonly groups: number } & Omit<TransactionGroup, "key">)

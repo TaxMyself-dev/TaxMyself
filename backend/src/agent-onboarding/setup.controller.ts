@@ -296,6 +296,7 @@ export class SetupController {
         id: src.id,
         name: src.sourceName,
         type: src.sourceType,
+        isDirect: src.isDirect,
         connectionRole: src.connectionRole ?? null,
         billId: src.bill?.id ?? null,
         active: activeIds.has(src.id),

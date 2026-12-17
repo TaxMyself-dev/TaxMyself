@@ -6,6 +6,8 @@ import { filter } from 'rxjs/operators';
 import { MenuItem } from 'primeng/api';
 import { ReportWorkflowService } from 'src/app/services/report-workflow.service';
 import { AccessService } from 'src/app/services/access.service';
+import { GenericService } from 'src/app/services/generic.service';
+import { ButtonSize, ButtonColor } from 'src/app/components/button/button.enum';
 import { AppFeature } from 'src/app/shared/access-control';
 
 @Component({
@@ -38,6 +40,12 @@ export class BookKeepingPage implements OnInit, OnDestroy {
   });
 
   readonly activeRouterLink = signal<string>('incomes');
+  readonly isMobile = computed(() => this.genericService.isMobile());
+  readonly navigationOpen = signal(false);
+  readonly activeSection = computed(() => this.items().find(item => item.routerLink === this.activeRouterLink()));
+  readonly buttonSize = ButtonSize;
+  readonly buttonColor = ButtonColor;
+  private readonly genericService = inject(GenericService);
 
   private routeSub?: Subscription;
   private pendingSub?: Subscription;
@@ -47,6 +55,7 @@ export class BookKeepingPage implements OnInit, OnDestroy {
     this.routeSub = this.router.events
       .pipe(filter((e) => e instanceof NavigationEnd))
       .subscribe((event: any) => {
+        this.navigationOpen.set(false);
         const url = event.urlAfterRedirects as string;
         if (url.includes('/incomes'))   this.activeRouterLink.set('incomes');
         else if (url.includes('/expenses'))  this.activeRouterLink.set('expenses');

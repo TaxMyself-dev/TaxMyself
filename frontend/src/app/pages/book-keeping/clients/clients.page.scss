@@ -1,3 +1,5 @@
+@use '../table-title';
+
 :host {
   display: flex;
   flex-direction: column;
@@ -16,13 +18,6 @@
   padding: 10px;
 }
 
-.table-title {
-  font-size: 1.5rem;
-  font-weight: 600;
-  margin: 0;
-  text-align: right;
-}
-
 /* Action row above the table. The app is globally RTL (html dir="rtl"),
    so flex-end puts the button on the visual left edge of the table area. */
 .table-actions {
@@ -30,10 +25,5 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 10px;
-}
-
-.business-name {
-  margin-right: 6px; /* space between the words */
-  font-weight: 600;  /* optional: bold the business name */
 }
 

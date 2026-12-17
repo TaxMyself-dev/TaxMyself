@@ -359,7 +359,7 @@ export class AutoClassificationService {
       message: 'הסיווג נוסף לתור. התקדמות ובירורים מופיעים בהגדרות, הסוכן שלי.',
     };
   }
-  async inbox(user: AgentHarnessUser, before?: string) {
+  async inbox(user: AgentHarnessUser, before?: string, unreadOnly = false) {
     await this.check(user);
     let cursor: { time: string; id: string } | null = null;
     if (before) {
@@ -376,8 +376,10 @@ export class AutoClassificationService {
       )
         throw new BadRequestException();
     }
+    const unreadFilter = "read_at IS NULL AND state IN ('waiting','classified','failed','blocked')";
+    const historyFilter = "state IN ('waiting','classified','failed','blocked','resolved')";
     const rows = await this.db.query(
-      `SELECT id,external_id,business_number,state,reason,question,display_json,category,sub_category,read_at,updated_at FROM agent_auto_items WHERE owner_uid=? AND state IN ('waiting','classified','failed','blocked','resolved') ${
+      `SELECT id,external_id,business_number,state,reason,question,display_json,category,sub_category,read_at,updated_at FROM agent_auto_items WHERE owner_uid=? AND ${unreadOnly ? unreadFilter : historyFilter} ${
         cursor ? 'AND (updated_at < ? OR (updated_at = ? AND id < ?))' : ''
       } ORDER BY updated_at DESC,id DESC LIMIT 51`,
       cursor
@@ -390,7 +392,7 @@ export class AutoClassificationService {
         : [user.firebaseId],
     );
     const unread = await this.db.query(
-      `SELECT COUNT(*) AS count FROM agent_auto_items WHERE owner_uid=? AND read_at IS NULL AND state IN ('waiting','classified','failed','blocked')`,
+      `SELECT COUNT(*) AS count FROM agent_auto_items WHERE owner_uid=? AND ${unreadFilter}`,
       [user.firebaseId],
     );
     return {
