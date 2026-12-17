@@ -193,6 +193,7 @@ vat-report-search-bar-input {
   // Remove the RTL-only right padding and add symmetric inline padding so
   // the content is centred and doesn't hug either edge.
   .vat-report-wrap-screen {
+    flex: none;
     padding-right: 16px;
     padding-left: 16px;
     // Let height be determined by content so the page scrolls naturally
@@ -200,6 +201,7 @@ vat-report-search-bar-input {
     height: auto;
     // Centre the column of content on narrow viewports.
     align-items: center;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   // Reduce the huge desktop gap (meant for a fixed topnav) to something

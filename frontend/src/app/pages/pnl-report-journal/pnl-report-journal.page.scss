@@ -264,8 +264,11 @@
 @media only screen and (max-width: 768px) {
 
   .pnl-report-wrap-screen {
+    height: auto;
+    flex: none;
     padding-right: 0;
     align-items: center;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
   .pnl-report-header {
     justify-content: center;

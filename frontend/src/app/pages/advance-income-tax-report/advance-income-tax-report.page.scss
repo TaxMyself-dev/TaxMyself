@@ -75,12 +75,14 @@
   // Replace the RTL-only right padding with symmetric inline padding so
   // content is centred and doesn't touch either screen edge.
   .advance-report-wrap-screen {
+    flex: none;
     padding-right: 16px;
     padding-left: 16px;
     // Let height follow content so the page scrolls naturally
     // instead of being clipped at 95% of the parent height.
     height: auto;
     align-items: center;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   // Reduce the large desktop gap (sized for a fixed topnav) to something

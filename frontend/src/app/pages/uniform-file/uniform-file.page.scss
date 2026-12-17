@@ -324,8 +324,8 @@
     }
 
     .wrap-screen {
-      padding: 0 12px;
-      overflow-x: hidden;
+      padding: 0 12px calc(24px + env(safe-area-inset-bottom, 0px));
+      overflow-x: clip;
     }
 
     .report-details-card {
@@ -352,7 +352,6 @@
   @media only screen and (max-width:640px) {
     .wrap-screen {
       width: 100%;
-      height: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;

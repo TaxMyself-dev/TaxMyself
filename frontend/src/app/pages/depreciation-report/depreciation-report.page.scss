@@ -137,10 +137,12 @@
 
 @media (max-width: 768px) {
   .depreciation-report-wrap-screen {
+    flex: none;
     padding-right: 16px;
     padding-left: 16px;
     height: auto;
     align-items: center;
+    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   }
 
   .depreciation-report-header {

@@ -1,3 +1,11 @@
+:host {
+  display: block;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+
 // Page shell — replaces the old p-dialog's [style]="{ width: '96vw',
 // maxWidth: '1700px' }"; same effective content width, just as a routed
 // page instead of an overlay.
