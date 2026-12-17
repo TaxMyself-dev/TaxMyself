@@ -2,6 +2,7 @@
   "extends": "./tsconfig.spec.json",
   "compilerOptions": { "types": ["jasmine", "node"] },
   "include": [
+    "src/app/pages/reports/reports-back-button.component.spec.ts",
     "src/app/pages/report-review/report-review-table.layout.spec.ts",
     "src/app/pages/pnl-report-journal/pnl-report-defaults.spec.ts",
     "src/app/pages/vat-report-journal/vat-report-journal.page.spec.ts",

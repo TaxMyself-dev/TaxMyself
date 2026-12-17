@@ -50,7 +50,7 @@
   display: flex;
   flex-direction: column;
   text-align: right;
-  margin-top: 100px
+  margin-top: 12px
 }
 
 .icon-title {
@@ -207,7 +207,7 @@ vat-report-search-bar-input {
   // Reduce the huge desktop gap (meant for a fixed topnav) to something
   // that makes sense when the topnav is not fixed or is much shorter.
   .vat-report-header {
-    margin-top: 32px;
+    margin-top: 8px;
     align-items: center;
     text-align: center;
     width: 100%;

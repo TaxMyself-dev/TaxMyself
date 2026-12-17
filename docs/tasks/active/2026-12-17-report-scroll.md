@@ -30,3 +30,20 @@ The focused run passed both final review tests and the advance creation test.
 The new advance geometry test failed because Ionic hid the fixture. With
 hydration enabled both final advance tests passed. Combined evidence covers
 28 distinct cases across runs. No release build or unrelated suites.
+
+## Return to report selection
+
+Based on b4a903fd. All six chooser destinations, annual report and pre-flight
+review use the shared app button with an absolute /reports link. It is hidden
+in print. Verified eight template and module pairs. Angular compilation passed
+with the existing NG8113 settings warning. Chrome Headless passed 29/29,
+including a direct-entry navigation test and mobile review layout. Uniform file
+empty-state alignment was retained before the final compilation. No live
+authenticated check on this branch. The annual legacy creation spec still uses
+an undefined async helper and was excluded from this focused run.
+
+```sh
+node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.report-scroll.spec.json --include=src/app/pages/reports/reports-back-button.component.spec.ts --include=src/app/pages/report-review/report-review-table.layout.spec.ts --include=src/app/pages/pnl-report-journal/pnl-report-defaults.spec.ts --include=src/app/pages/vat-report-journal/vat-report-journal.page.spec.ts --include=src/app/pages/advance-income-tax-report/advance-income-tax-report.page.spec.ts --include=src/app/pages/uniform-file/uniform-file.page.spec.ts
+node_modules/.bin/ngc -p tsconfig.app.json --noEmit
+git diff --cached --check
+```

@@ -20,7 +20,7 @@
   display: flex;
   flex-direction: column;
   text-align: right;
-  margin-top: 100px;
+  margin-top: 12px;
 }
 
 .icon-title {
@@ -88,7 +88,7 @@
   // Reduce the large desktop gap (sized for a fixed topnav) to something
   // suitable for mobile where the nav is shorter or not fixed.
   .advance-report-header {
-    margin-top: 32px;
+    margin-top: 8px;
     align-items: center;
     text-align: center;
     width: 100%;

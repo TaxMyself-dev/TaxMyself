@@ -11,8 +11,11 @@ import { AnnualReportPage } from './annual-report.page';
 import { SharedModule } from '../../shared/shared.module';
 import { ButtonComponent } from '../../components/button/button.component';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,
