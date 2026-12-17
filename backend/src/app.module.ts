@@ -4,7 +4,6 @@ import { Module, Logger } from '@nestjs/common';
 import { FeezbackLifecycle } from './feezback/lifecycle/feezback-lifecycle.entity';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ScheduleModule } from '@nestjs/schedule';
-import { LocalEmailJobs } from './email-intake/local-email-jobs.service';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { ReadinessService } from './readiness.service';
@@ -107,6 +106,7 @@ import { ShaamConnection } from './shaam/entities/shaam-connection.entity';
 import { ShaamOauthState } from './shaam/entities/shaam-oauth-state.entity';
 import { UniformFileSubmission } from './shaam/entities/uniform-file-submission.entity';
 import { ShaamInvoiceAllocationAttempt } from './shaam/entities/shaam-invoice-allocation-attempt.entity';
+import { LocalEmailJobs } from './email-intake/local-email-jobs.service';
 
 
 // Boot-time safety valve (added 2026-07-12 after an accidental synchronize
