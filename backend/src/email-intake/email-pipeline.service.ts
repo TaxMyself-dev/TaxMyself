@@ -3,8 +3,9 @@ import { Optional } from '@nestjs/common';
 import { Injectable, ConflictException, BadRequestException, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
-import { EmailPipelineStore, PipelineRun, jsonValue } from './email-pipeline.store';
+import { EmailPipelineStore, PipelineRun, PipelineEventInput, jsonValue } from './email-pipeline.store';
 import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
+import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
 import { UserIntegrationsService } from '../integrations/services/user-integrations.service';
 import { EmailRoutingService } from './email-routing.service';
@@ -127,22 +128,66 @@ export class EmailPipelineService {
       catch (error) { await this.change(run, row.id, 'FAILED'); }
     });
   }
+  private async listPages(run: PipelineRun, integration: UserIntegration) {
+    const deadline = performance.now() + 30_000;
+    const maxPages = 20;
+    let cursor = run.cursor || undefined;
+    const fetchPage = async (token?: string) => {
+      // Event inserts reference the run row, so defer them while a page transaction holds its lock.
+      const events: { outcome: string; input: PipelineEventInput; at: Date }[] = [];
+      try {
+        const page = await this.store.measured(run, 'LIST',
+          () => this.reader.durablePage(integration, run.query_text, token), undefined, 'MAIL_PROVIDER_REQUEST',
+          async (outcome, input) => { events.push({ outcome, input, at: new Date() }); });
+        return { status: 'fulfilled' as const, page, events };
+      } catch (error) {
+        return { status: 'rejected' as const, error, events };
+      }
+    };
+
+    let incoming: Awaited<ReturnType<typeof fetchPage>> | undefined = await fetchPage(cursor);
+    for (let index = 0; incoming; index++) {
+      const current = incoming;
+      const flushEvents = async () => {
+        for (const { outcome, input, at } of current.events) {
+          await this.store.event(run, 'LIST', outcome, input, at);
+        }
+      };
+      if (current.status === 'rejected') {
+        await flushEvents();
+        throw current.error;
+      }
+      const { page } = current;
+      const next = page.nextPageToken;
+      if (next && next === cursor) throw new Error('REPEATED_PAGE_CURSOR');
+      const prefetched = next && index + 1 < maxPages && performance.now() < deadline
+        ? fetchPage(next) : undefined;
+      try {
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          for (const messageId of page.ids) {
+            await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES (?,?,?,'@message','message','DISCOVERED')", [randomUUID(), run.id, messageId], manager);
+          }
+          // Commit IDs and the resume cursor together. The final page keeps its cursor until advance succeeds.
+          if (next) await this.store.query('UPDATE email_pipeline_runs SET `cursor`=? WHERE id=? AND lease_token=?', [next, run.id, run.lease_token], manager);
+        });
+        const savedAt = new Date();
+        await flushEvents();
+        await this.store.event(run, 'LIST', 'COUNT', { count: page.ids.length }, savedAt);
+        if (!next) await this.advance(run);
+      } finally {
+        // Drain the speculative read before releasing the lease. A failed save still throws.
+        incoming = await prefetched;
+      }
+      cursor = next;
+    }
+  }
+
   async step(run: PipelineRun) {
     const stage = EMAIL_STAGES[run.stage_index];
     const integration = await this.integrations.findOwnedByIdOrThrow(run.integration_id, run.owner);
     if (integration.status !== 'ACTIVE') throw new Error('MAILBOX_INACTIVE');
-    if (stage === 'LIST') {
-      const page = await this.store.measured(run, stage, () => this.reader.durablePage(integration, run.query_text, run.cursor || undefined), undefined, 'MAIL_PROVIDER_REQUEST');
-      if (page.nextPageToken && page.nextPageToken === run.cursor) throw new Error('REPEATED_PAGE_CURSOR');
-      await this.store.db.transaction(async manager => {
-        await this.store.fence(run, manager);
-        for (const messageId of page.ids) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES (?,?,?,'@message','message','DISCOVERED')", [randomUUID(), run.id, messageId], manager);
-        await this.store.query('UPDATE email_pipeline_runs SET `cursor`=? WHERE id=? AND lease_token=?', [page.nextPageToken || null, run.id, run.lease_token], manager);
-      });
-      await this.store.event(run, stage, 'COUNT', { count: page.ids.length });
-      if (!page.nextPageToken) await this.advance(run);
-      return;
-    }
+    if (stage === 'LIST') return this.listPages(run, integration);
     if (stage === 'READ') {
       const rows = await this.rows(run, 'DISCOVERED', 'message');
       if (!rows.length) return this.advance(run);

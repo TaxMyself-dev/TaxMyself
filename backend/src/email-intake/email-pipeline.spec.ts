@@ -52,7 +52,78 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durablePage).toHaveBeenCalledTimes(1);expect(f.reader.durableParts).not.toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
     expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[1,'PAUSED','run','lease']);
   });
-  it('keeps pagination on the same stage until the last page',async()=>{const f=fixture();f.reader.durablePage.mockResolvedValue({ids:['m'],nextPageToken:'next'});await f.service.step(f.run);expect(f.query.mock.calls.some(([s])=>s.includes('SET stage_index=?'))).toBe(false);});
+  it('fetches the next page during the prior save and advances only after both pages are saved', async () => {
+    const f = fixture();
+    f.reader.durablePage.mockResolvedValueOnce({ ids: ['first'], nextPageToken: 'next' })
+      .mockResolvedValueOnce({ ids: ['second'] });
+    let releaseSave!: () => void;
+    const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+    const writes: string[] = [];
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('INSERT IGNORE')) {
+        if (params[2] === 'first') await saveGate;
+        writes.push(params[2]);
+      }
+      return [];
+    });
+    const running = f.service.step(f.run);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    try {
+      expect(f.reader.durablePage).toHaveBeenNthCalledWith(2, expect.anything(), f.run.query_text, 'next');
+      expect(writes).toEqual([]);
+      expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+    } finally { releaseSave(); await running; }
+    expect(writes).toEqual(['first', 'second']);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'), [1, 'PAUSED', 'run', 'lease']);
+  });
+
+  it('discards a fetched-ahead page if saving its predecessor fails and resumes from the committed cursor', async () => {
+    const f = fixture();
+    f.run.cursor = 'saved-cursor';
+    f.reader.durablePage.mockImplementation(async (_integration, _query, cursor) => {
+      if (cursor === 'saved-cursor') return { ids: ['first'], nextPageToken: 'next' };
+      if (cursor === 'next') return { ids: ['second'] };
+      throw Error('unexpected cursor');
+    });
+    let checkpoint = { cursor: 'saved-cursor', ids: [] as string[] };
+    let failSave = true;
+    f.store.db.transaction = async (operation) => {
+      const draft = { cursor: checkpoint.cursor, ids: [...checkpoint.ids] };
+      await operation(draft);
+      checkpoint = draft;
+    };
+    f.query.mockImplementation(async (sql, params, draft) => {
+      if (sql.startsWith('INSERT IGNORE')) draft.ids.push(params[2]);
+      if (sql.includes('SET `cursor`=?')) {
+        if (failSave) throw Error('save failed');
+        draft.cursor = params[0];
+      }
+      return [];
+    });
+    await expect(f.service.step(f.run)).rejects.toThrow('save failed');
+    expect(f.reader.durablePage.mock.calls.map(call => call[2])).toEqual(['saved-cursor', 'next']);
+    expect(checkpoint).toEqual({ cursor: 'saved-cursor', ids: [] });
+    expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+
+    failSave = false;
+    f.run.cursor = checkpoint.cursor;
+    await f.service.step(f.run);
+    expect(f.reader.durablePage.mock.calls.map(call => call[2])).toEqual(['saved-cursor', 'next', 'saved-cursor', 'next']);
+    expect(checkpoint.ids).toEqual(['first', 'second']);
+  });
+
+  it('ends the burst on its page limit and keeps the next cursor for the following tick', async () => {
+    const f = fixture();
+    f.reader.durablePage.mockImplementation(async (_integration, _query, cursor) => {
+      const page = Number(cursor || '0');
+      return { ids: [String(page)], nextPageToken: String(page + 1) };
+    });
+    await f.service.step(f.run);
+    expect(f.reader.durablePage).toHaveBeenCalledTimes(20);
+    const cursors = f.query.mock.calls.filter(([sql]) => sql.includes('SET `cursor`=?'));
+    expect(cursors.at(-1)?.[1][0]).toBe('20');
+    expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+  });
   it('rejects a repeated provider cursor instead of looping',async()=>{const f=fixture();f.run.cursor='same';f.reader.durablePage.mockResolvedValue({ids:[],nextPageToken:'same'});await expect(f.service.step(f.run)).rejects.toThrow('REPEATED_PAGE_CURSOR');});
   it('READ discovers attachment metadata without downloading or selecting links',async()=>{
     const f=fixture(1);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'m',message_id:'m'}]:[]);f.reader.durableParts.mockResolvedValue([{path:'root.1',filename:'x.pdf',mimeType:'application/pdf'}]);

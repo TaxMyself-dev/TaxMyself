@@ -2,13 +2,15 @@ import { Injectable, NotFoundException, ConflictException, ServiceUnavailableExc
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { EmailPipelineOptions, EmailStage, safePipelineError } from './email-pipeline.policy';
-import { pipelineTrace, pipelineTimed } from './email-pipeline.telemetry';
+import { pipelineTrace, pipelineTimed, PipelineTrace } from './email-pipeline.telemetry';
 
 export interface PipelineRun {
   id: string; owner: string; integration_id: number; business: string; query_text: string;
   options_json: EmailPipelineOptions; state: string; stage_index: number; cursor: string | null;
   lease_token: string | null; expires_at: Date; started_at: Date; updated_at: Date;
 }
+export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number };
+
 export const jsonValue = <T = any>(value: any): T => typeof value === 'string' ? JSON.parse(value) : value;
 @Injectable()
 export class EmailPipelineStore {
@@ -39,21 +41,23 @@ export class EmailPipelineStore {
     const [current] = await this.query("SELECT id FROM email_pipeline_runs WHERE id=? AND owner=? AND state='RUNNING' AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)" + (manager ? ' FOR UPDATE' : ''), [run.id, run.owner, run.lease_token], manager);
     if (!current) throw new ConflictException('PIPELINE_LEASE_LOST');
   }
-  async event(run: PipelineRun, stage: EmailStage, outcome: string, input: { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number } = {}) {
+  async event(run: PipelineRun, stage: EmailStage, outcome: string, input: PipelineEventInput = {}, at?: Date) {
     // Explicit allowlist: never persist provider messages, SQL, filenames, mail content or URLs.
     const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes } = input;
-    await this.db.query('INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json) VALUES (?,?,?,?,?,?,?)', [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes })]);
+    await this.db.query('INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json,at) VALUES (?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)))', [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes }), at ?? null]);
   }
-  async measured<T>(run: PipelineRun, stage: EmailStage, operation: () => Promise<T>, itemId?: string, reason?: string): Promise<T> {
+  async measured<T>(run: PipelineRun, stage: EmailStage, operation: () => Promise<T>, itemId?: string, reason?: string,
+    record: PipelineTrace['record'] = (outcome, input) => this.event(run, stage, outcome, input),
+  ): Promise<T> {
     await this.fence(run);
     const start = performance.now();
-    await this.event(run, stage, 'STARTED', { itemId, reason });
+    await record('STARTED', { itemId, reason });
     try {
-      const result = await pipelineTrace.run({ runId: run.id, itemId, stage, record: (outcome, input) => this.event(run, stage, outcome, { ...input, itemId }) }, operation);
-      await this.event(run, stage, 'SUCCEEDED', { itemId, reason, elapsedMs: performance.now() - start });
+      const result = await pipelineTrace.run({ runId: run.id, itemId, stage, record: (outcome, input) => record(outcome, { ...input, itemId }) }, operation);
+      await record('SUCCEEDED', { itemId, reason, elapsedMs: performance.now() - start });
       return result;
     } catch (error) {
-      await this.event(run, stage, 'FAILED', { itemId, reason, elapsedMs: performance.now() - start, ...safePipelineError(error) });
+      await record('FAILED', { itemId, reason, elapsedMs: performance.now() - start, ...safePipelineError(error) });
       throw error;
     }
   }
