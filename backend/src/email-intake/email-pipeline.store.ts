@@ -71,14 +71,26 @@ export class EmailPipelineStore {
     if (after === undefined) events.reverse();
     const tail = { events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
     const useArchive = archived && ['RESET','RESETTING','RESET_FAILED'].includes(run.state);
-    const stages = !useArchive || archived.stages.some(stage => stage.dispatchWaitMs == null)
-      ? await this.query("SELECT stage,MIN(at) firstAt,MAX(at) lastAt,TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,SUM(wait_ms) waitMs,SUM(CASE WHEN outcome='WAIT_FINISHED' AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason'))='WORKER_DISPATCH_OR_LEASE_WAIT' THEN wait_ms ELSE 0 END) dispatchWaitMs FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET' GROUP BY stage", [id])
-      : [];
+    // A stalled worker can leave updated_at behind while operations are still recording progress.
+    // Count dispatch waiting only after the latest recorded activity in that stage.
+    const stages = await this.query(`SELECT stage,MIN(at) firstAt,MAX(at) lastAt,
+      TIMESTAMPDIFF(MICROSECOND,MIN(at),MAX(at))/1000 wallMs,
+      SUM(outcome='SUCCEEDED') succeeded,SUM(outcome='FAILED') failed,SUM(outcome='SKIPPED') skipped,
+      SUM(CASE WHEN outcome IN ('SUCCEEDED','FAILED') THEN elapsed_ms ELSE 0 END) operationMs,
+      SUM(wait_ms) waitMs,
+      SUM(CASE WHEN outcome='WAIT_FINISHED' AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason'))='WORKER_DISPATCH_OR_LEASE_WAIT'
+        THEN LEAST(wait_ms,COALESCE(GREATEST(0,TIMESTAMPDIFF(MICROSECOND,previous_at,at)/1000),wait_ms))
+        ELSE 0 END) dispatchWaitMs
+      FROM (
+        SELECT stage,at,outcome,elapsed_ms,wait_ms,details_json,
+          LAG(at) OVER (PARTITION BY stage ORDER BY at,id) AS previous_at
+        FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET'
+      ) stage_events GROUP BY stage`, [id]);
     if (useArchive) return {
       ...archived,
       stages: archived.stages.map(stage => ({
         ...stage,
-        dispatchWaitMs: stage.dispatchWaitMs ?? stages.find(current => current.stage === stage.stage)?.dispatchWaitMs,
+        dispatchWaitMs: stages.find(current => current.stage === stage.stage)?.dispatchWaitMs ?? stage.dispatchWaitMs,
       })),
       run: { ...archived.run, originalState: archived.run.state, state: run.state, resetAt: run.updated_at, leaseActive: !!Number(clock.leaseActive) },
       ...tail,

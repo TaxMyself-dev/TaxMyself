@@ -58,15 +58,15 @@ describe('manual cumulative reset (offline transactional fixture)',()=>{
     expect(t.model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT')).toHaveLength(1);expect(t.calls.some(([s])=>s.startsWith('DELETE FROM email_pipeline_events'))).toBe(false);
     expect(t.drive.setIntakeFileTrashed).not.toHaveBeenCalled();
   });
-  it('uses original dispatch events to fill a legacy snapshot without changing its archived timings', async () => {
+  it('recalculates dispatch idle time from original events without changing archived timings', async () => {
     const t = fixture();
     await t.service.reset('owner', 'run', {confirm:true});
     const snapshot = t.model.events.find(event => event.outcome === 'REPORT_SNAPSHOT').details_json.report;
-    delete snapshot.stages[0].dispatchWaitMs;
+    snapshot.stages[0].dispatchWaitMs = 9000;
     snapshot.stages[0].wallMs = 14000;
     const report = await t.store.report('run', 'owner');
     expect(report.stages[0]).toMatchObject({wallMs:14000,dispatchWaitMs:300});
-    expect(t.calls.some(([sql]) => sql.includes('WORKER_DISPATCH_OR_LEASE_WAIT') && sql.includes('dispatchWaitMs'))).toBe(true);
+    expect(t.calls.some(([sql]) => sql.includes('WORKER_DISPATCH_OR_LEASE_WAIT') && sql.includes('LEAST(wait_ms'))).toBe(true);
   });
   it('is idempotent and never overwrites the original report',async()=>{const t=fixture();await t.service.reset('owner','run',{confirm:true});const n=t.calls.filter(([s])=>s.startsWith('DELETE')).length;await t.service.reset('owner','run',{confirm:true});expect(t.calls.filter(([s])=>s.startsWith('DELETE'))).toHaveLength(n);expect(t.model.events.filter(e=>e.outcome==='REPORT_SNAPSHOT')).toHaveLength(1);});
   it('removes only the retained test job/claim, leaving original data intact',async()=>{const t=fixture(true);t.model.jobs=[{id:'job',state:'COMPLETED',claim_id:7,lease_live:0}];t.model.extracted=[{id:7,status:'pending_review',preexisting:0}];await t.service.reset('owner','run',{confirm:true});expect(t.model.jobs).toEqual([]);expect(t.model.extracted).toEqual([]);expect(t.model.foreign.unchanged).toBe(true);expect(t.calls.find(([s])=>s.startsWith('DELETE FROM document_processing_jobs'))[1]).toEqual([['job'],'owner','run']);});
