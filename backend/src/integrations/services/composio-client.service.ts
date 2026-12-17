@@ -42,6 +42,7 @@ export function objectValue(value: unknown): Record<string, any> {
 @Injectable()
 export class ComposioClientService {
   private sdk?: ComposioSdk;
+  private readonly gmailMessageAccountChecks = new Map<string, Promise<boolean>>();
   private operations = 0;
   private readonly timings: Record<string, { calls: number; failures: number; sumMs: number; maxMs: number }> = {};
   timingSnapshot() { return structuredClone(this.timings); }
@@ -125,6 +126,24 @@ export class ComposioClientService {
     } catch (error) { const safe = this.safeError(error); this.logFailure('account_lookup', account.toolkit || 'gmail', safe); throw safe; }
   }
 
+  private async assertGmailMessageAccount(account: EmailAccountContext): Promise<boolean> {
+    const key = JSON.stringify([
+      account.environment, account.firebaseId, account.connectedAccountId,
+      process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID,
+    ]);
+    const inFlight = this.gmailMessageAccountChecks.get(key);
+    if (inFlight) return inFlight;
+
+    // Share only a pending ownership check. Every later request needs a new proof.
+    const check = this.assertAccount(account);
+    this.gmailMessageAccountChecks.set(key, check);
+    try {
+      return await check;
+    } finally {
+      this.gmailMessageAccountChecks.delete(key);
+    }
+  }
+
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     return pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args)));
   }
@@ -132,7 +151,11 @@ export class ComposioClientService {
     const toolkit = account.toolkit || 'gmail';
     const allowed: readonly string[] = toolkit === 'outlook' ? OUTLOOK_READ_TOOLS : GMAIL_READ_TOOLS;
     if (!allowed.includes(tool)) throw new EmailProviderError('ACCESS');
-    await this.assertAccount(account);
+    if (toolkit === 'gmail' && tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID') {
+      await this.assertGmailMessageAccount(account);
+    } else {
+      await this.assertAccount(account);
+    }
     const version = process.env[toolkit === 'outlook' ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
     if (!version || !/^\d{8}_\d+$/.test(version)) throw new EmailProviderError('CONFIG');
     for (let attempt = 0; ; attempt++) {
