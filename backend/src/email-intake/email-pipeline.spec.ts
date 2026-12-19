@@ -49,7 +49,11 @@ describe('staged email boundaries (offline)',()=>{
   });
   it('LIST only reads IDs and pauses; no message reads, downloads, storage or AI',async()=>{
     const f=fixture();await f.service.step(f.run);
-    expect(f.reader.durablePage).toHaveBeenCalledTimes(1);expect(f.reader.durableParts).not.toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
+    expect(f.reader.durablePage).toHaveBeenCalledTimes(1);
+    const inserts = f.query.mock.calls.filter(([sql]) => sql.startsWith('INSERT IGNORE'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0][1]).toEqual([expect.any(String),'run','m1',expect.any(String),'run','m2']);
+    expect(f.reader.durableParts).not.toHaveBeenCalled();expect(f.reader.durableDownload).not.toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
     expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[1,'PAUSED','run','lease']);
   });
   it('fetches the next page during the prior save and advances only after both pages are saved', async () => {

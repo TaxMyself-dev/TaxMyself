@@ -197,9 +197,10 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.store.db.transaction(async manager => {
           await this.store.fence(run, manager);
           await measure('LIST_MESSAGE_WRITES', async () => {
-            for (const messageId of page.ids) {
-            await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES (?,?,?,'@message','message','DISCOVERED')", [randomUUID(), run.id, messageId], manager);
-            }
+            if (!page.ids.length) return;
+            const values = page.ids.map(() => "(?,?,?,'@message','message','DISCOVERED')").join(',');
+            const params = page.ids.flatMap(messageId => [randomUUID(), run.id, messageId]);
+            await this.store.query('INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES ' + values, params, manager);
           });
           // Commit IDs and the resume cursor together. The final page keeps its cursor until advance succeeds.
           if (next) await measure('LIST_CURSOR_UPDATE', async () => {
