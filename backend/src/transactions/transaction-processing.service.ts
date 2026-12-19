@@ -8,6 +8,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, IsNull, In, Repository, Between, MoreThanOrEqual, LessThanOrEqual, Brackets } from 'typeorm';
@@ -74,7 +76,7 @@ export class TransactionProcessingService {
   private readonly logger = new Logger(TransactionProcessingService.name);
   private readonly quickUndo = new Map<string, {
     userId: string; actor: string; expires: number;
-    before: QuickState; after: QuickState;
+    before: QuickState; after: QuickState; undoing?: boolean;
   }>();
 
   constructor(
@@ -722,25 +724,57 @@ export class TransactionProcessingService {
     const receipt = this.quickUndo.get(token);
     const stale = () => new ConflictException('לא ניתן לבטל. הזמן חלף או שהתנועה השתנתה.');
     if (!receipt || receipt.userId !== userId || receipt.actor !== actor || receipt.expires <= Date.now()) throw stale();
-    const { before, after } = receipt;
-    await this.dataSource.transaction(async manager => {
-      const current = await this.quickState(manager, userId, after.cache.externalTransactionId);
-      if (receipt.expires <= Date.now() || this.quickUndo.get(token) !== receipt ||
-          !isDeepStrictEqual(current, after) || (classificationOnly && (current.slim?.confirmed || current.cache.confirmed))) {
-        throw stale();
+    if (receipt.undoing) throw stale();
+    receipt.undoing = true;
+    try {
+      const { before, after } = receipt;
+      const checkReceipt = () => {
+        if (receipt.expires <= Date.now() || this.quickUndo.get(token) !== receipt) throw stale();
+      };
+      await this.runUndoTransaction(async manager => {
+        checkReceipt();
+        // Match deleteRuleForUser: rule -> cache -> slim. quickState takes expense last.
+        if (before.slim?.classificationRuleId != null && !await manager.getRepository(ClassifiedTransactions)
+          .findOne({ where: { id: before.slim.classificationRuleId, userId }, lock: { mode: 'pessimistic_read' } })) throw stale();
+        const current = await this.quickState(manager, userId, after.cache.externalTransactionId);
+        checkReceipt();
+        if (!current.slim || !isDeepStrictEqual(current, after) ||
+            (classificationOnly && (current.slim.confirmed || current.cache.confirmed))) throw stale();
+
+        // TypeORM save can mutate its input even if a later write rolls back.
+        if (before.expense && current.expense && !isDeepStrictEqual(before.expense, current.expense)) {
+          await this.expensesService.restoreQuickClassificationExpense({ ...before.expense }, current.expense, manager);
+        }
+        if (before.slim) await manager.getRepository(SlimTransaction).save({ ...before.slim });
+        else await manager.getRepository(SlimTransaction).delete({ id: current.slim.id, userId });
+        await manager.getRepository(FullTransactionCache).save({ ...before.cache });
+      });
+      this.quickUndo.delete(token);
+      return { undone: true };
+    } finally {
+      receipt.undoing = false;
+    }
+  }
+
+  private async runUndoTransaction(restore: (manager: EntityManager) => Promise<void>) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.dataSource.transaction(restore);
+      } catch (error) {
+        if (error instanceof HttpException) throw error;
+        const db = error?.driverError ?? error;
+        if (db?.code !== 'ER_LOCK_DEADLOCK' && db?.errno !== 1213) {
+          this.logger.error('Quick classification undo failed without a retryable deadlock');
+          throw new InternalServerErrorException('לא ניתן לבטל את הסיווג כרגע. יש לרענן את התנועות ולבדוק את הסיווג.');
+        }
+        if (attempt >= 3) {
+          throw new ServiceUnavailableException({ type: 'undo_busy',
+            message: 'לא ניתן לבטל את הסיווג עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.' });
+        }
+        // MySQL rolled back the whole transaction. Retry with fresh locks and a fresh snapshot.
+        await new Promise(resolve => setTimeout(resolve, 40 * 2 ** attempt + Math.floor(Math.random() * 30)));
       }
-      if (before.slim?.classificationRuleId != null && !await manager.getRepository(ClassifiedTransactions)
-        .findOne({ where: { id: before.slim.classificationRuleId, userId }, lock: { mode: 'pessimistic_read' } })) throw stale();
-      if (before.expense && current.expense && !isDeepStrictEqual(before.expense, current.expense)) {
-        await this.expensesService.restoreQuickClassificationExpense(before.expense, current.expense, manager);
-      }
-      if (!current.slim) throw stale();
-      if (before.slim) await manager.getRepository(SlimTransaction).save(before.slim);
-      else await manager.getRepository(SlimTransaction).delete({ id: current.slim.id, userId });
-      await manager.getRepository(FullTransactionCache).save(before.cache);
-    });
-    this.quickUndo.delete(token);
-    return { undone: true };
+    }
   }
 
   /**

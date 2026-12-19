@@ -203,6 +203,10 @@ export class QuickClassificationComponent {
     if (err.error?.type === 'natural_period_locked') {
       this.error.set('תקופת הדיווח של התנועה נעולה. ניתן לבחור תקופה פתוחה דרך ״סיווג תנועה״.');
     } else if (err.status === 423) this.locked();
-    else this.error.set(err.error?.message || 'הפעולה נכשלה. יש לרענן את התנועות ולנסות שוב.');
+    else if (err.error?.type === 'undo_busy') {
+      this.error.set('לא ניתן לבטל את הסיווג עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.');
+    } else if (err.status >= 500 || typeof err.error?.message !== 'string' || !/[א-ת]/.test(err.error.message)) {
+      this.error.set('הפעולה נכשלה. יש לרענן את התנועות ולבדוק את הסיווג.');
+    } else this.error.set(err.error.message);
   }
 }

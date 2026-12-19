@@ -157,6 +157,21 @@ describe('Quick classification', () => {
     expect(component.error()).toContain('דוח שכבר הוגש');
     expect(changed).not.toHaveBeenCalled();
   }));
+  for (const busy of [true, false]) it('hides database errors on undo, busy=' + busy, fakeAsync(() => {
+    paint();
+    component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });
+    paint(); press('בטל פעולה');
+    http.expectOne(req => req.url.endsWith('/quick-classify/undo')).flush({
+      type: busy ? 'undo_busy' : undefined, message: 'Deadlock found when trying to get lock',
+    }, { status: busy ? 503 : 500, statusText: 'Error' });
+    paint();
+    expect(document.body.innerText).toContain(busy ? 'עומס זמני' : 'הפעולה נכשלה');
+    expect(document.body.innerText).not.toContain('Deadlock');
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(component.busy()).toBeFalse();
+    press('הבנתי');
+    tick(10000);
+  }));
   it('discards the confirmation and undo on client switch', fakeAsync(() => {
     component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });
     component.open(row); client.next('other'); component.confirm();

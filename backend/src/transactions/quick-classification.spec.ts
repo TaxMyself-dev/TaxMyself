@@ -11,18 +11,24 @@ describe('quick classification and undo', () => {
     const key = { userId: 'owner', externalTransactionId: 'tx' };
     const state: any = { cache: { ...key, id: 5, billId: 1, businessNumber, category: null, amount: -30 },
       slim: null, expense: null };
+    const locks: string[] = [];
     const repo = (name: string) => ({
-      findOne: async ({ where }) => where.userId === 'owner' && where.externalTransactionId === 'tx'
-        ? structuredClone(state[name]) : null,
+      findOne: async ({ where, lock = undefined }) => {
+        if (lock) locks.push(name);
+        return where.userId === 'owner' && where.externalTransactionId === 'tx' ? structuredClone(state[name]) : null;
+      },
       update: async (_, change) => Object.assign(state[name], change),
       delete: async () => state[name] = null,
       save: async row => state[name] = structuredClone(row),
     });
     const manager = { getRepository: type => type === FullTransactionCache ? repo('cache')
-      : type === SlimTransaction ? repo('slim') : type === Expense ? repo('expense') : { findOne: async () => null } };
+      : type === SlimTransaction ? repo('slim') : type === Expense ? repo('expense') : { findOne: async ({ where, lock }) => {
+        if (lock) locks.push(type.name);
+        return where.id === 17 && where.userId === 'owner' ? { id: 17 } : null;
+      } } };
     const service: any = Object.create(TransactionProcessingService.prototype);
     Object.assign(service, {
-      quickUndo: new Map(), dataSource: { transaction: fn => fn(manager) },
+      quickUndo: new Map(), logger: { error: jest.fn() }, dataSource: { transaction: fn => fn(manager) },
       withManager: () => service, cacheRepo: repo('cache'), slimRepo: repo('slim'),
       expenseRepo: { ...repo('expense'), manager: { ...manager, queryRunner: { isTransactionActive: true } } },
       upsertSlimTransactions: async ([values]) => state.slim = { id: 7, ...state.slim, ...values },
@@ -46,7 +52,7 @@ describe('quick classification and undo', () => {
         taxPercent: 75, isRejected: true, matchedDocumentId: 12, reviewDisposition: 'annual' };
       Object.assign(state.cache, { category: 'wood', subCategory: 'oak', subCategoryId: 8 });
     };
-    return { state, service, submit, undo, previous, manager };
+    return { state, service, submit, undo, previous, manager, locks };
   }
   const replace = { confirmOverride: true, expectedCategory: 'wood', expectedSubCategory: 'oak' };
   it.each(['A', 'B'])('restores an unclassified transaction for business %s', async bn => {
@@ -57,6 +63,69 @@ describe('quick classification and undo', () => {
     await undo(undoToken);
     expect(state).toEqual(original);
     await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
+  });
+  const deadlock = { driverError: { code: 'ER_LOCK_DEADLOCK', errno: 1213 } };
+  it('locks the rule before cache, slim and expense and restores the original rule', async () => {
+    const { state, submit, undo, previous, locks } = setup();
+    previous(); state.slim.classificationRuleId = 17;
+    const { undoToken } = await submit(replace);
+    locks.length = 0;
+    await undo(undoToken);
+    expect(locks).toEqual(['ClassifiedTransactions', 'cache', 'slim', 'expense']);
+    expect(state.slim.classificationRuleId).toBe(17);
+  });
+  it.each(['A', 'B'])('retries a rolled-back write and restores business %s exactly once', async bn => {
+    const { state, submit, undo, service, manager, previous } = setup(bn);
+    previous();
+    const original = structuredClone(state);
+    const { undoToken } = await submit(replace);
+    let attempts = 0;
+    service.dataSource.transaction = async fn => {
+      const snapshot = structuredClone(state);
+      await fn(manager);
+      if (++attempts < 4) {
+        Object.assign(state, snapshot);
+        throw deadlock;
+      }
+    };
+    await expect(undo(undoToken)).resolves.toEqual({ undone: true });
+    expect(attempts).toBe(4);
+    expect(state).toEqual(original);
+    await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
+  });
+  it.each(['edit', 'lock', 'expire'])('revalidates %s after a deadlock', async change => {
+    const { state, service, submit, undo, manager } = setup();
+    const { undoToken } = await submit();
+    service.dataSource.transaction = jest.fn(fn => fn(manager)).mockImplementationOnce(async () => {
+      if (change === 'edit') state.slim.category = 'new edit';
+      if (change === 'lock') state.cache.isLocked = true;
+      if (change === 'expire') service.quickUndo.get(undoToken).expires = 0;
+      throw { errno: 1213 };
+    });
+    await expect(undo(undoToken)).rejects.toMatchObject({ status: change === 'lock' ? 423 : 409 });
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
+    expect(state.slim.category).toBe(change === 'edit' ? 'new edit' : 'שונות');
+  });
+  it('limits retries and returns a safe error after persistent contention', async () => {
+    const { service, submit, undo } = setup();
+    const { undoToken } = await submit();
+    service.dataSource.transaction = jest.fn().mockRejectedValue(deadlock);
+    await expect(undo(undoToken)).rejects.toMatchObject({ status: 503,
+      response: { type: 'undo_busy', message: expect.stringContaining('עומס זמני') } });
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(4);
+  });
+  it('never retries an unrelated database failure or returns its text', async () => {
+    const { service, submit, undo } = setup();
+    const { undoToken } = await submit();
+    service.dataSource.transaction = jest.fn().mockRejectedValue(new Error('SQL details'));
+    await expect(undo(undoToken)).rejects.toMatchObject({ status: 500, message: expect.stringContaining('לא ניתן לבטל') });
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(1);
+  });
+  it('excludes concurrent requests for the same receipt', async () => {
+    const { submit, undo } = setup();
+    const { undoToken } = await submit();
+    const results = await Promise.allSettled([undo(undoToken), undo(undoToken)]);
+    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
   });
   it('requires explicit consent, the right business and matching prior labels', async () => {
     const { submit, previous, state, undo } = setup();
