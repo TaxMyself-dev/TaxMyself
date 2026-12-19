@@ -1,5 +1,8 @@
-import { Component, DestroyRef, inject, output, signal } from '@angular/core';
+import { Component, DestroyRef, inject, output, signal, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { MessageService } from 'primeng/api';
+import { CheckIcon } from 'primeng/icons';
+import { Toast, ToastModule } from 'primeng/toast';
 import { DialogModule } from 'primeng/dialog';
 import { MessageModule } from 'primeng/message';
 import { finalize, timer } from 'rxjs';
@@ -29,7 +32,9 @@ interface Notice {
 @Component({
   selector: 'app-quick-classification',
   standalone: true,
-  imports: [DialogModule, MessageModule, ButtonComponent],
+  imports: [DialogModule, MessageModule, ButtonComponent, ToastModule, CheckIcon],
+  // Keep undo actions local to the originating page, including cached Ionic views.
+  providers: [MessageService],
   template: `
     <p-dialog [visible]="!!pending() || !!error()" (visibleChange)="!$event && close()"
       [modal]="true" [closable]="!busy()" [closeOnEscape]="!busy()" [draggable]="false"
@@ -59,30 +64,28 @@ interface Notice {
         </div>
       </ng-template>
     </p-dialog>
-    <div class="notices" dir="rtl" aria-live="polite">
-      @for (notice of notices(); track notice) {
-        <p-message severity="success">
-          <div class="actions">
-            <span>{{ notice.text }}</span>
-            @if (notice.token) {
-              <app-p-button buttonText="בטל פעולה" [buttonSize]="size.AUTO" variant="text"
-                [disabled]="busy()" (onButtonClicked)="undo(notice)" />
-            }
-          </div>
-        </p-message>
-      }
-    </div>
+    <p-toast position="bottom-right" key="br" (onClose)="forget($event.message.data)">
+      <ng-template pTemplate="message" let-message>
+        <span class="p-toast-message-icon" aria-hidden="true"><CheckIcon /></span>
+        <div class="p-toast-message-text">
+          <div class="p-toast-summary">{{ message.summary }}</div>
+          <div class="p-toast-detail">{{ message.detail }}</div>
+          @if (message.data.token) {
+            <app-p-button buttonText="בטל פעולה" [buttonSize]="size.AUTO" variant="text"
+              [disabled]="busy()" (onButtonClicked)="undo(message.data)" />
+          }
+        </div>
+      </ng-template>
+    </p-toast>
   `,
   styles: [`
-    .notices { position:fixed; inset-inline:0; margin:auto; bottom:calc(16px + env(safe-area-inset-bottom, 0px));
-      width:min(28rem, calc(100vw - 24px)); z-index:1200; display:grid; gap:8px;
-      max-height:45dvh; overflow:auto; }
     .actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
-    .actions span { flex:1; min-width:110px; overflow-wrap:anywhere; }
-    .notices p-message { background:var(--p-content-background, white); border-radius:8px; }
+    .p-toast-message-text { min-width:0; overflow-wrap:anywhere; }
   `],
 })
 export class QuickClassificationComponent {
+  @ViewChild(Toast) private toast?: Toast;
+  private readonly messages = inject(MessageService);
   private readonly transactions = inject(TransactionsService);
   private readonly auth = inject(AuthService);
   private readonly clients = inject(ClientPanelService);
@@ -99,6 +102,7 @@ export class QuickClassificationComponent {
     this.clients.selectedClientId$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.pending.set(null);
       this.error.set('');
+      this.messages.clear('br');
       this.notices.set([]);
     });
   }
@@ -153,10 +157,22 @@ export class QuickClassificationComponent {
     const life = token ? 10_000 : 3_000;
     const notice = { selection, text, token, expires: Date.now() + life };
     this.notices.update(items => [...items, notice]);
+    // PrimeNG normally restarts its countdown on mouseleave. Keep the actual
+    // undo deadline even when the pointer stays over the notification.
+    this.messages.add({ key: 'br', severity: 'success', summary: 'הצלחה', detail: text,
+      data: notice, sticky: true, life });
+
     timer(life).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.dismiss(notice));
   }
 
   private dismiss(notice: Notice) {
+    const index = this.toast?.messages?.findIndex(message => message.data === notice) ?? -1;
+    if (index >= 0) {
+      this.toast.onMessageClose({ index, message: this.toast.messages[index] });
+    } else this.forget(notice);
+  }
+
+  forget(notice: Notice) {
     this.notices.update(items => items.filter(item => item !== notice));
   }
 

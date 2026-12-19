@@ -4,6 +4,8 @@ import { ComponentFixture, fakeAsync, TestBed, tick } from '@angular/core/testin
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import Aura from '@primeng/themes/aura';
+import { MessageService } from 'primeng/api';
+import { Toast } from 'primeng/toast';
 import { providePrimeNG } from 'primeng/config';
 import { BehaviorSubject } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
@@ -31,7 +33,7 @@ describe('Quick classification', () => {
     TestBed.configureTestingModule({
       teardown: { destroyAfterEach: true },
       imports: [QuickClassificationComponent, NoopAnimationsModule],
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      providers: [MessageService, provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
         providePrimeNG({ theme: { preset: Aura } }),
         { provide: AuthService, useValue: { getCurrentAuthUser: () => ({ uid: 'owner' }) } },
         { provide: ClientPanelService, useValue: { selectedClientId$: client, getSelectedClientId: () => client.value } }],
@@ -85,6 +87,23 @@ describe('Quick classification', () => {
       save.flush({ undoToken: 'handle' });
       paint();
       expect(changed).toHaveBeenCalledTimes(1);
+      const toast = fixture.nativeElement.querySelector('.p-toast-bottom-right') as HTMLElement;
+      expect(toast.querySelector('.p-toast-message-success .p-toast-close-button')).toBeTruthy();
+      const reference = TestBed.createComponent(Toast);
+      // TestBed detaches previous root fixtures when creating another root.
+      document.body.appendChild(fixture.nativeElement);
+      reference.componentRef.setInput('position', 'bottom-right');
+      reference.componentRef.setInput('key', 'br');
+      reference.detectChanges();
+      TestBed.inject(MessageService).add({ key: 'br', severity: 'success', summary: 'הצלחה', detail: 'בדיקה', sticky: true });
+      reference.detectChanges(); tick(); reference.detectChanges();
+      const standard = reference.nativeElement.querySelector('.p-toast-bottom-right') as HTMLElement;
+      const actual = toast.getBoundingClientRect();
+      const expected = standard.getBoundingClientRect();
+      expect([actual.right, actual.bottom, actual.width]).toEqual([expected.right, expected.bottom, expected.width]);
+      expect(fixture.nativeElement.querySelectorAll('.p-toast-message').length).toBe(1);
+      reference.destroy();
+      tick();
       tick(9999);
       press('בטל פעולה');
       const undo = http.expectOne(req => req.url.endsWith('/quick-classify/undo'));
@@ -98,12 +117,30 @@ describe('Quick classification', () => {
     }));
   }
   it('removes undo after ten seconds and rejects late clicks', fakeAsync(() => {
+    paint();
     component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });
+    paint();
     const notice = component.notices()[0];
+    fixture.nativeElement.querySelector('.p-toast-message').dispatchEvent(new MouseEvent('mouseenter'));
     tick(9999); expect(component.notices().length).toBe(1);
-    tick(1); expect(component.notices().length).toBe(0);
+    tick(1); paint(); expect(component.notices().length).toBe(0);
+    expect(fixture.nativeElement.querySelector('.p-toast-message')).toBeNull();
     component.undo(notice);
     http.expectNone(() => true);
+  }));
+  it('closes only the selected notification and retains the other undo', fakeAsync(() => {
+    paint();
+    for (const id of ['first', 'second']) {
+      component.open({ ...row, externalTransactionId: id });
+      component.confirm(); submit().flush({ undoToken: id }); paint();
+    }
+    fixture.nativeElement.querySelector('.p-toast-close-button').click();
+    paint();
+    expect(component.notices().map(n => n.token)).toEqual(['second']);
+    press('בטל פעולה');
+    const undo = http.expectOne(req => req.url.endsWith('/quick-classify/undo'));
+    expect(undo.request.body.undoToken).toBe('second');
+    undo.flush({ undone: true }); tick(10000);
   }));
   it('requires a new decision after a concurrent classification, then explains locks', fakeAsync(() => {
     component.open(row); component.confirm();
