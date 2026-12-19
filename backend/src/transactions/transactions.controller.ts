@@ -796,6 +796,7 @@ export class TransactionsController {
       await this.processingService.classifyManually(userId, {
         externalTransactionId,
         selectionType,
+        confirmOverride: dto.confirmOverride === true,
         category: dto.category,
         subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId,
@@ -831,7 +832,7 @@ export class TransactionsController {
       maxAbsSum: dto.maxSum ?? null,
       commentPattern: dto.comment ?? null,
       commentMatchType: dto.matchType ?? 'equals',
-      confirmOverride: dto.confirmOverride,
+      confirmOverride: dto.confirmOverride === true,
       businessNumber: dto.businessNumber ?? null,
       targetPeriodLabel: dto.targetPeriodLabel,
     }, classificationOnly);
@@ -852,7 +853,7 @@ export class TransactionsController {
     if (result.status === 'confirm_override') {
       // 409 so the frontend can show confirmation dialog.
       // The frontend re-sends with confirmOverride = true.
-      throw new ConflictException(result.message);
+      throw new ConflictException({ type: 'confirm_override', message: result.message });
     }
 
     if (result.status === 'confirm_rule_override') {
@@ -877,29 +878,26 @@ export class TransactionsController {
   @UseGuards(FirebaseAuthGuard)
   async quickClassifyTransaction(
     @Req() request: AuthenticatedRequest,
-    @Body('externalTransactionId') externalTransactionId: string,
-  ): Promise<void> {
-    const userId = request.user?.firebaseId;
-
-    const cacheRow = await this.processingService.findCacheRowByExternalId(externalTransactionId, userId);
-    if (!cacheRow) {
-      throw new BadRequestException(
-        `Transaction with externalTransactionId ${externalTransactionId} not found in cache.`,
-      );
+    @Body() body: { externalTransactionId: string; confirmed?: boolean; confirmOverride?: boolean;
+      expectedCategory?: string; expectedSubCategory?: string; businessNumber?: string },
+  ) {
+    const userId = request.user.firebaseId;
+    if (body?.confirmed !== true || typeof body.externalTransactionId !== 'string' || !body.externalTransactionId.trim()) {
+      throw new BadRequestException('יש לאשר את הסיווג המהיר');
     }
-
-    await this.processingService.classifyManually(userId, {
-      externalTransactionId: cacheRow.externalTransactionId,
-      category: 'שונות',
-      subCategory: 'שונות',
-      vatPercent: 0,
-      taxPercent: 0,
-      reductionPercent: 0,
-      isEquipment: false,
-      isRecognized: false,
-    }, !(await this.canManageExpenses(request)));
+    return this.processingService.quickClassify(userId, request.user.actorFirebaseId ?? userId, body,
+      !(await this.canManageExpenses(request)));
   }
 
+  @Post('quick-classify/undo')
+  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
+  @AllowRepresentedClientOperation()
+  @UseGuards(FirebaseAuthGuard)
+  async undoQuickClassification(@Req() request: AuthenticatedRequest, @Body('undoToken') token: string) {
+    const userId = request.user.firebaseId;
+    return this.processingService.undoQuickClassification(userId, request.user.actorFirebaseId ?? userId, token,
+      !(await this.canManageExpenses(request)));
+  }
 
   /**
    * GET /transactions/get-trans-to-classify

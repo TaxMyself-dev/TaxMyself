@@ -1,3 +1,4 @@
+import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, DestroyRef, ElementRef, HostListener, OnInit, Signal, ViewChild, WritableSignal, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -173,7 +174,8 @@ export class TransactionsPage implements OnInit {
   readonly expenseSnapshotReady = signal(false);
 
   // ─── Row-level action loading state ─────────────────────────────────────────
-  isLoadingQuickClassify = signal<boolean>(false);
+  @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
+  readonly isLoadingQuickClassify = () => this.quickClassification?.busy() ?? false;
 
   // ─── Row actions: expenses (incomeMode = false) ──────────────────────────────
   expenseRowActions: IGenericTableAction[] = [
@@ -868,33 +870,7 @@ export class TransactionsPage implements OnInit {
   }
 
   onQuickClassify(row: IRowDataTable): void {
-    this.isLoadingQuickClassify.set(true);
-    this.transactionService.quickClassify(row.externalTransactionId as string)
-      .pipe(
-        catchError((err) => {
-          console.log('error in quick classify', err);
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Error',
-            detail: 'סיווג ההוצאה נכשל אנא נסה/י שנית',
-            sticky: true,
-            life: 3000,
-            key: 'br',
-          });
-          return EMPTY;
-        }),
-        finalize(() => this.isLoadingQuickClassify.set(false))
-      )
-      .subscribe(() => {
-        this.getTransactions(this.filterData());
-        this.messageService.add({
-          severity: 'success',
-          summary: 'Success',
-          detail: 'סיווג מהיר הצליח',
-          life: 3000,
-          key: 'br',
-        });
-      });
+    this.quickClassification?.open(row);
   }
 
   // ─── GenericTable output handlers (kept for dialog responses) ────────────────

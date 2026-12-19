@@ -1,3 +1,4 @@
+import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
 import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
@@ -67,6 +68,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
+    QuickClassificationComponent,
     AddCategoryComponent,
     ProgressSpinnerModule,
 ],
@@ -502,7 +504,8 @@ export class MyAccountPage implements OnInit {
   subCategoryMode   = signal<boolean>(false);
   categoryName      = signal<string>('');
   accountsList      = signal<ISelectItem[]>([]);
-  isLoadingQuickClassify = signal<boolean>(false);
+  @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
+  readonly isLoadingQuickClassify = () => this.quickClassification?.busy() ?? false;
 
   private static isBillUnassigned(row: IRowDataTable): boolean {
     const b = row?.['billName'];
@@ -1328,19 +1331,7 @@ export class MyAccountPage implements OnInit {
   }
 
   onQuickClassify(row: IRowDataTable): void {
-    this.isLoadingQuickClassify.set(true);
-    this.transactionService.quickClassify(row.externalTransactionId as string)
-      .pipe(
-        catchError(() => {
-          this.messageService.add({ severity: 'error', summary: 'Error', detail: 'סיווג ההוצאה נכשל אנא נסה/י שנית', life: 3000, key: 'br' });
-          return EMPTY;
-        }),
-        finalize(() => this.isLoadingQuickClassify.set(false))
-      )
-      .subscribe(() => {
-        this.getTransToClassify();
-        this.messageService.add({ severity: 'success', summary: 'Success', detail: 'סיווג מהיר הצליח', life: 3000, key: 'br' });
-      });
+    this.quickClassification?.open(row);
   }
 
   // ─── Dialog close handlers ────────────────────────────────────────────────

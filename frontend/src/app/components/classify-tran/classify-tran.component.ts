@@ -286,13 +286,13 @@ export class ClassifyTranComponent {
             });
             return EMPTY;
           }
-          if (err.status === 409) {
+          if (err.status === 409 && ['confirm_override', 'confirm_rule_override'].includes(err.error?.type)) {
             this.isLoading.set(false);
             const isRuleOverride = err.error?.type === 'confirm_rule_override';
             this.confirmationService.confirm({
               message: isRuleOverride
                 ? (err.error?.message ?? 'קיים כלל סיווג למוסד זה. האם ברצונך לדרוס אותו?')
-                : 'עסקה זו כבר סווגה באופן חד פעמי. האם ברצונך לדרוס את הסיווג הקיים?',
+                : 'לתנועה כבר קיים סיווג. האם להחליף אותו בסיווג החדש?',
               header: isRuleOverride ? 'אישור דריסת כלל סיווג' : 'אישור דריסת סיווג',
               acceptLabel: 'כן, דרוס',
               rejectLabel: 'ביטול',

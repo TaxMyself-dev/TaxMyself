@@ -603,3 +603,4 @@
   (change)="onExpensePhotoCaptured($event)">
 
 @if(agentConsentReturn() && !feezbackDialogVisible()){<app-agent-consent />}
+<app-quick-classification (changed)="getTransToClassify()" />

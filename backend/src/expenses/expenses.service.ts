@@ -363,6 +363,7 @@ export class ExpensesService {
             /** Absolute ILS amount from the source transaction — overwrites `sum` when provided. */
             sum?: number;
         },
+        manager?: EntityManager,
     ): Promise<Expense> {
         if (expense.classificationOverrideByUserId != null) {
             this.logger.log(
@@ -402,14 +403,28 @@ export class ExpensesService {
         const business = await this.businessRepo.findOne({ where: { businessNumber: expense.businessNumber } });
         this.recomputeExpenseTotals(expense, business?.businessType);
 
-        const saved = await this.expense_repo.save(expense);
+        const saved = await (manager?.getRepository(Expense) ?? this.expense_repo).save(expense);
         if (rc.journalable) {
-            await this.syncExpenseJournalEntry(saved);
+            if (manager) await this.rewriteExpenseJournal(saved, manager);
+            else await this.syncExpenseJournalEntry(saved);
         }
         if (saved.approvalStatus === ExpenseApprovalStatus.APPROVED) {
-            await this.depreciationService.syncExistingYears(saved);
+            await this.depreciationService.syncExistingYears(saved, manager);
         }
         return saved;
+    }
+
+    async restoreQuickClassificationExpense(previous: Expense, current: Expense, manager: EntityManager) {
+        await this.assertExpensePeriodUnlocked(current);
+        await this.assertExpensePeriodUnlocked(previous);
+        if (current.journalEntryNumber != null && previous.journalEntryNumber == null) {
+            await this.bookkeepingService.deleteJournalEntry(current.journalEntryNumber, current.businessNumber, manager);
+        }
+        const restored = await manager.getRepository(Expense).save(previous);
+        if (restored.journalEntryNumber != null) await this.rewriteExpenseJournal(restored, manager);
+        if (restored.approvalStatus === ExpenseApprovalStatus.APPROVED) {
+            await this.depreciationService.syncExistingYears(restored, manager);
+        }
     }
 
     /**

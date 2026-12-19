@@ -109,7 +109,14 @@ describe('Transaction business catalog', () => {
       expect(save.request.body).toEqual(jasmine.objectContaining({
         isSingleUpdate: count === 1, businessNumber: number, category: categoryName, subCategory: 'ציוד', subCategoryId: 32,
       }));
-      save.flush({});
+      save.flush({ type: count === 1 ? 'confirm_override' : 'confirm_rule_override' },
+        { status: 409, statusText: 'Conflict' });
+      await render();
+      http.expectNone(r => r.url.endsWith('/classify-trans'));
+      await click('.p-confirmdialog button', 'כן, דרוס');
+      const retry = request('classify-trans', number);
+      expect(retry.request.body).toEqual({ ...save.request.body, confirmOverride: true });
+      retry.flush({});
     });
     it('cancels stale lists, resets tax choices, handles errors and empty results', async () => {
       await mount(2, true);

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import {
   BadRequestException,
@@ -50,6 +52,12 @@ interface BillInfo {
   businessNumber: string | null;
 }
 
+interface QuickState {
+  cache: FullTransactionCache;
+  slim: SlimTransaction | null;
+  expense: Expense | null;
+}
+
 /**
  * Core pipeline for the Feezback transaction flow.
  *
@@ -64,6 +72,10 @@ interface BillInfo {
 @Injectable()
 export class TransactionProcessingService {
   private readonly logger = new Logger(TransactionProcessingService.name);
+  private readonly quickUndo = new Map<string, {
+    userId: string; actor: string; expires: number;
+    before: QuickState; after: QuickState;
+  }>();
 
   constructor(
     @InjectRepository(SlimTransaction)
@@ -280,7 +292,7 @@ export class TransactionProcessingService {
       businessNumber: slim.businessNumber ?? undefined,
       vatReportingDate: (slim.vatReportingDate as any) ?? undefined,
       sum: Math.abs(Number(cacheRow.amount)),
-    });
+    }, this.expenseRepo.manager.queryRunner?.isTransactionActive ? this.expenseRepo.manager : undefined);
   }
 
 
@@ -626,13 +638,7 @@ export class TransactionProcessingService {
         throw new ConflictException('CLASSIFICATION_BLOCKED: agent cannot edit an approved expense');
       const { result, dto } = await preflight(cache, slim, manager);
       if (dto) {
-        const scoped = new TransactionProcessingService(
-          manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
-          manager.getRepository(UserTransactionCacheState), manager.getRepository(ClassifiedTransactions),
-          manager.getRepository(Source), manager.getRepository(Bill), manager.getRepository(Business),
-          manager.getRepository(Expense), this.userSyncStateService, this.sharedService,
-          this.fxRateService, this.dataSource, this.expensesService,
-        );
+        const scoped = this.withManager(manager);
         if (isSingleUpdate) {
           if(automatic?.oneTime)await scoped.classifyManually(userId,dto,true,'SYSTEM');
           else await scoped.classifyManually(userId,dto,true);
@@ -650,6 +656,93 @@ export class TransactionProcessingService {
     });
   }
 
+  private withManager(manager: EntityManager) {
+    return new TransactionProcessingService(
+      manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
+      manager.getRepository(UserTransactionCacheState), manager.getRepository(ClassifiedTransactions),
+      manager.getRepository(Source), manager.getRepository(Bill), manager.getRepository(Business),
+      manager.getRepository(Expense), this.userSyncStateService, this.sharedService,
+      this.fxRateService, this.dataSource, this.expensesService,
+    );
+  }
+
+  private async quickState(manager: EntityManager, userId: string, externalTransactionId: string): Promise<QuickState> {
+    const where = { userId, externalTransactionId };
+    const lock = { mode: 'pessimistic_write' as const };
+    const cache = await manager.getRepository(FullTransactionCache).findOne({ where, lock });
+    if (!cache) throw new NotFoundException('התנועה אינה זמינה');
+    const slim = await manager.getRepository(SlimTransaction).findOne({ where, lock });
+    const expense = await manager.getRepository(Expense).findOne({ where, lock });
+    if (cache.isLocked || slim?.isLocked || expense?.isReported) {
+      throw new HttpException({ type: 'blocked_report_submitted',
+        message: 'התנועה נכללת בדוח שכבר הוגש ולכן לא ניתן לשנות את הסיווג שלה.' }, 423);
+    }
+    return { cache, slim, expense };
+  }
+
+  async quickClassify(userId: string, actor: string, input: {
+    externalTransactionId: string; confirmOverride?: boolean; expectedCategory?: string;
+    expectedSubCategory?: string; businessNumber?: string;
+  }, classificationOnly: boolean) {
+    const { externalTransactionId } = input;
+    const result = await this.dataSource.transaction(async manager => {
+      const before = await this.quickState(manager, userId, externalTransactionId);
+      const { cache, slim } = before;
+      const business = slim?.businessNumber ?? cache.businessNumber;
+      if (input.businessNumber != null && input.businessNumber !== business) {
+        throw new ConflictException('שיוך העסק השתנה. יש לרענן את התנועה.');
+      }
+      if (classificationOnly && (slim?.confirmed || cache.confirmed)) {
+        throw new ConflictException('רק רואה החשבון יכול לשנות תנועה שכבר אושרה כהוצאה');
+      }
+      const category = slim?.category ?? cache.category;
+      const subCategory = slim?.subCategory ?? cache.subCategory;
+      if (category && (input.confirmOverride !== true || category !== input.expectedCategory ||
+          subCategory !== input.expectedSubCategory)) {
+        throw new ConflictException({ type: 'confirm_override', category, subCategory,
+          message: 'לתנועה כבר קיים סיווג. האם להחליף אותו?' });
+      }
+      const scoped = this.withManager(manager);
+      await scoped.classifyManually(userId, {
+        externalTransactionId, category: 'שונות', subCategory: 'שונות',
+        vatPercent: 0, taxPercent: 0, reductionPercent: 0, isEquipment: false, isRecognized: false,
+      }, classificationOnly);
+      const after = await this.quickState(manager, userId, externalTransactionId);
+      return { before, after };
+    });
+    // Only an opaque handle leaves the server. Allow five seconds for network
+    // transit around the 10-second UI window. Fail closed after a restart.
+    const undoToken = randomUUID();
+    this.quickUndo.set(undoToken, { userId, actor, ...result, expires: Date.now() + 15_000 });
+    setTimeout(() => this.quickUndo.delete(undoToken), 15_000).unref();
+    return { undoToken };
+  }
+
+  async undoQuickClassification(userId: string, actor: string, token: string, classificationOnly: boolean) {
+    const receipt = this.quickUndo.get(token);
+    const stale = () => new ConflictException('לא ניתן לבטל. הזמן חלף או שהתנועה השתנתה.');
+    if (!receipt || receipt.userId !== userId || receipt.actor !== actor || receipt.expires <= Date.now()) throw stale();
+    const { before, after } = receipt;
+    await this.dataSource.transaction(async manager => {
+      const current = await this.quickState(manager, userId, after.cache.externalTransactionId);
+      if (receipt.expires <= Date.now() || this.quickUndo.get(token) !== receipt ||
+          !isDeepStrictEqual(current, after) || (classificationOnly && (current.slim?.confirmed || current.cache.confirmed))) {
+        throw stale();
+      }
+      if (before.slim?.classificationRuleId != null && !await manager.getRepository(ClassifiedTransactions)
+        .findOne({ where: { id: before.slim.classificationRuleId, userId }, lock: { mode: 'pessimistic_read' } })) throw stale();
+      if (before.expense && current.expense && !isDeepStrictEqual(before.expense, current.expense)) {
+        await this.expensesService.restoreQuickClassificationExpense(before.expense, current.expense, manager);
+      }
+      if (!current.slim) throw stale();
+      if (before.slim) await manager.getRepository(SlimTransaction).save(before.slim);
+      else await manager.getRepository(SlimTransaction).delete({ id: current.slim.id, userId });
+      await manager.getRepository(FullTransactionCache).save(before.cache);
+    });
+    this.quickUndo.delete(token);
+    return { undone: true };
+  }
+
   /**
    * Manually classifies a transaction (ONE_TIME).
    *
@@ -665,7 +758,7 @@ export class TransactionProcessingService {
    */
   async classifyManually(
     userId: string,
-    dto: ClassifyManuallyDto & { selectionType?: CategoryType },
+    dto: ClassifyManuallyDto & { selectionType?: CategoryType; confirmOverride?: boolean },
     classificationOnly = false,
     origin: 'USER' | 'SYSTEM' = 'USER',
   ): Promise<void> {
@@ -693,7 +786,7 @@ export class TransactionProcessingService {
     if (classificationOnly && slim?.confirmed) {
       throw new ConflictException('רק רואה החשבון יכול לשנות תנועה שכבר אושרה כהוצאה');
     }
-    if (slim?.isLocked) {
+    if (slim?.isLocked || cacheRow.isLocked) {
       // Typed 423 (Locked) — frontend distinguishes this from generic 400s and
       // surfaces a dedicated "report submitted" info dialog instead of a toast.
       throw new HttpException(
@@ -705,6 +798,10 @@ export class TransactionProcessingService {
       );
     }
 
+    if (dto.selectionType && (slim?.category || cacheRow.category) && dto.confirmOverride !== true) {
+      throw new ConflictException({ type: 'confirm_override',
+        message: 'לתנועה כבר קיים סיווג. האם להחליף אותו בסיווג חד־פעמי?' });
+    }
     const targetBusiness = dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber;
     if (dto.selectionType) dto = { ...dto, businessNumber: targetBusiness };
     if (!slim?.confirmed || dto.selectionType) {
@@ -859,7 +956,7 @@ export class TransactionProcessingService {
     }
 
     // Guard: report has been submitted → absolute stop. No writes at all.
-    if (slim?.isLocked) {
+    if (slim?.isLocked || cacheRow.isLocked) {
       return {
         status: 'blocked_vat_reported',
         message:
@@ -912,6 +1009,10 @@ export class TransactionProcessingService {
       };
     }
 
+    // A new rule with a different signature can also replace a classified row.
+    if (dto.selectionType && (slim?.category || cacheRow.category) && dto.confirmOverride !== true) {
+      return { status: 'confirm_override', message: 'לתנועה כבר קיים סיווג. האם להחליף אותו?' };
+    }
     if (dto.selectionType) {
       dto = { ...dto, businessNumber: dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber,
         isExpense: dto.selectionType === CategoryType.EXPENSE };
