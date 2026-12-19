@@ -80,7 +80,8 @@ describe('Category settings business isolation', () => {
       const box = button.getBoundingClientRect();
       expect(box.left).toBeGreaterThanOrEqual(0);
       expect(box.right).toBeLessThanOrEqual(innerWidth);
-      expect(button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))).toBeTrue();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      expect(button.contains(hit)).withContext(label + ' hit ' + (hit?.className ?? 'outside viewport')).toBeTrue();
       button.click();
       await refresh();
     }

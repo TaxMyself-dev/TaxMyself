@@ -56,11 +56,12 @@ describe('Transaction business catalog', () => {
       await render();
       expect(innerWidth).toBe(width);
     }
-    afterEach(async () => {
-      fixture.componentRef.setInput('isVisible', false);
-      await render();
-      http.verify();
+    afterEach(() => {
+      // The parent removes the open panel with @if. Hiding it just before
+      // destruction detaches PrimeNG's animationend listener from a leaving mask.
       fixture.destroy();
+      expect(document.querySelector('.p-drawer-mask')).withContext('drawer left behind').toBeNull();
+      http.verify();
     });
     function request(path: string, business: string) {
       return http.expectOne(r => r.url.endsWith('/' + path) && r.headers.get('businessnumber') === business);
@@ -162,14 +163,15 @@ describe('Transaction business catalog', () => {
         add.componentRef.setInput('categoryName', 'עץ');
         add.componentRef.setInput('isVisible', true);
         add.detectChanges();
+        await add.whenStable();
+        await add.whenRenderingDone();
+        expect(document.querySelectorAll(".p-drawer-mask").length).toBe(2);
         const editor = add.componentInstance;
         editor.mainForm.patchValue({ categoryName: 'עץ', subCategories: [{ subCategoryName: 'אלון', isRecognized: false }] });
         editor.addSwitch();
         request(sub ? 'add-user-sub-categories' : 'add-user-category', bn).flush({});
-        add.componentRef.setInput('isVisible', false);
-        add.detectChanges();
-        await add.whenStable();
         add.destroy();
+        expect(document.querySelectorAll(".p-drawer-mask").length).toBe(1);
       }
       component.transactionService.categoryListRefreshTrigger.update(n => n + 1);
       await render();
