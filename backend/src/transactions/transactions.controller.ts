@@ -978,6 +978,13 @@ export class TransactionsController {
     return this.transactionsService.saveTransactionsToExpenses(transactionData, userId, actorUserId);
   }
 
+  private requireRuleBusiness(value: string): string {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new BadRequestException('businessNumber query param is required');
+    }
+    return value.trim();
+  }
+
   /**
    * List the user's classification rules for a single business. The result
    * powers the "הקטגוריות שלי" tab in the Settings page.
@@ -989,10 +996,7 @@ export class TransactionsController {
     @Query('businessNumber') businessNumber: string,
   ) {
     const userId = request.user?.firebaseId;
-    if (!businessNumber) {
-      throw new BadRequestException('businessNumber query param is required');
-    }
-    return this.processingService.listRulesForUser(userId, businessNumber);
+    return this.processingService.listRulesForUser(userId, this.requireRuleBusiness(businessNumber));
   }
 
   @Delete('rules/:id')
@@ -1001,9 +1005,10 @@ export class TransactionsController {
   async deleteUserRule(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query('businessNumber') businessNumber: string,
   ) {
     const userId = request.user?.firebaseId;
-    return this.processingService.deleteRuleForUser(userId, Number(id));
+    return this.processingService.deleteRuleForUser(userId, Number(id), this.requireRuleBusiness(businessNumber));
   }
 
   @Patch('rules/:id')
@@ -1013,10 +1018,11 @@ export class TransactionsController {
   async updateUserRule(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query('businessNumber') businessNumber: string,
     @Body() dto: UpdateClassificationRuleDto,
   ) {
     const userId = request.user?.firebaseId;
-    return this.processingService.updateRuleForUser(userId, Number(id), dto);
+    return this.processingService.updateRuleForUser(userId, Number(id), this.requireRuleBusiness(businessNumber), dto);
   }
 
   private async canManageExpenses(request: AuthenticatedRequest): Promise<boolean> {

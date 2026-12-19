@@ -25,13 +25,14 @@
   </div>
 
   @if (loading()) {
-    <div class="loading-row">טוען...</div>
-  }
-
-  @if (errorText()) {
-    <div class="error-row">{{ errorText() }}</div>
-  }
-
+    <div class="loading-row" role="status">טוען...</div>
+  } @else if (errorText()) {
+    <div class="error-row" role="alert">
+      {{ errorText() }}
+      <app-p-button buttonText="נסה שוב" [buttonSize]="buttonSize.SMALL"
+        (onButtonClicked)="reload()"></app-p-button>
+    </div>
+  } @else if (selectedBusinessNumber()) {
   <!-- Section A: classification rules -->
   <section class="cat-section">
     <h3 class="cat-section-title">כללי סיווג</h3>
@@ -70,6 +71,7 @@
       </div>
     }
   </section>
+  }
 
   <!-- ===========================================
        Edit rule dialog

@@ -294,20 +294,34 @@ export class TransactionsService implements OnInit {
     return this.http.post<string>(url, IDs)
   }
 
+  // Settings selects a business independently of the active cashflow account.
+  // Do not overwrite the shared transaction category cache from the rule editor.
+  getRuleCategories(businessNumber: string): Observable<ISelectItem[]> {
+    return this.http.get<{ categoryName: string }[]>(`${environment.apiUrl}expenses/get-categories`, {
+      headers: { businessnumber: businessNumber }, params: { isExpense: true },
+    }).pipe(map(rows => rows.map(({ categoryName }) => ({ name: categoryName, value: categoryName }))));
+  }
+
+  getRuleSubCategories(categoryName: string, businessNumber: string) {
+    return this.http.get<{ id: number; subCategoryName: string }[]>(`${environment.apiUrl}expenses/get-sub-categories`, {
+      headers: { businessnumber: businessNumber }, params: { categoryName, isExpense: true, businessNumber },
+    });
+  }
+
   getUserRules(businessNumber: string): Observable<any[]> {
     const url = `${environment.apiUrl}transactions/rules`;
     const params = new HttpParams().set('businessNumber', businessNumber);
     return this.http.get<any[]>(url, { params });
   }
 
-  deleteUserRule(id: number): Observable<{ deleted: true; unclassifiedCount: number }> {
+  deleteUserRule(id: number, businessNumber: string): Observable<{ deleted: true; unclassifiedCount: number }> {
     const url = `${environment.apiUrl}transactions/rules/${id}`;
-    return this.http.delete<{ deleted: true; unclassifiedCount: number }>(url);
+    return this.http.delete<{ deleted: true; unclassifiedCount: number }>(url, { params: { businessNumber } });
   }
 
-  updateUserRule(id: number, dto: any): Observable<any> {
+  updateUserRule(id: number, businessNumber: string, dto: any): Observable<any> {
     const url = `${environment.apiUrl}transactions/rules/${id}`;
-    return this.http.patch<any>(url, dto);
+    return this.http.patch<any>(url, dto, { params: { businessNumber } });
   }
 
   quickClassify(externalTransactionId: string): Observable<any> {

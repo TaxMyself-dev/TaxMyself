@@ -40,6 +40,4 @@ export class UpdateClassificationRuleDto {
 
   @IsOptional() @IsString() commentPattern?: string | null;
   @IsOptional() @IsIn(['equals', 'contains']) commentMatchType?: 'equals' | 'contains';
-
-  @IsOptional() @IsString() businessNumber?: string | null;
 }

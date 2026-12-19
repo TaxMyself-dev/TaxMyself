@@ -2133,7 +2133,7 @@ export class TransactionProcessingService {
   ): Promise<(ClassifiedTransactions & { billName: string | null })[]> {
     const result = await this.rulesRepo
       .createQueryBuilder('r')
-      .leftJoin(Bill, 'b', 'b.id = r.billId')
+      .leftJoin(Bill, 'b', 'b.id = r.billId AND b.userId = r.userId')
       .addSelect('b.billName', 'r_billName')
       .where('r.userId = :userId', { userId })
       .andWhere(
@@ -2151,6 +2151,28 @@ export class TransactionProcessingService {
     }));
   }
 
+  // Match listRulesForUser and hold the rule and any inherited business
+  // assignment stable until the mutation commits.
+  private async lockBusinessRule(
+    manager: EntityManager, userId: string, ruleId: number, businessNumber: string,
+  ): Promise<ClassifiedTransactions> {
+    if (!userId || !businessNumber?.trim() || !Number.isSafeInteger(ruleId) || ruleId < 1) {
+      throw new BadRequestException('Invalid rule scope');
+    }
+    const rule = await manager.findOne(ClassifiedTransactions, {
+      where: { id: ruleId, userId }, lock: { mode: 'pessimistic_write' },
+    });
+    const bill = rule && rule.businessNumber == null && rule.billId != null
+      ? await manager.findOne(Bill, {
+          where: { id: rule.billId, userId }, lock: { mode: 'pessimistic_read' },
+        })
+      : null;
+    if (!rule || (rule.businessNumber ?? bill?.businessNumber) !== businessNumber) {
+      throw new NotFoundException(`Rule ${ruleId} not found.`);
+    }
+    return rule;
+  }
+
   /**
    * Delete a classification rule for the user. Slim rows that reference the
    * rule are deleted (so the transactions reappear in the "to classify"
@@ -2160,13 +2182,10 @@ export class TransactionProcessingService {
   async deleteRuleForUser(
     userId: string,
     ruleId: number,
+    businessNumber: string,
   ): Promise<{ deleted: true; unclassifiedCount: number }> {
-    const rule = await this.rulesRepo.findOne({ where: { id: ruleId, userId } });
-    if (!rule) {
-      throw new NotFoundException(`Rule ${ruleId} not found.`);
-    }
-
     return this.dataSource.transaction(async (manager) => {
+      await this.lockBusinessRule(manager, userId, ruleId, businessNumber);
       const slimRows = await manager.find(SlimTransaction, {
         where: { userId, classificationRuleId: ruleId },
       });
@@ -2221,53 +2240,52 @@ export class TransactionProcessingService {
   async updateRuleForUser(
     userId: string,
     ruleId: number,
+    businessNumber: string,
     dto: UpdateClassificationRuleDto,
   ): Promise<ClassifiedTransactions> {
-    const rule = await this.rulesRepo.findOne({ where: { id: ruleId, userId } });
-    if (!rule) {
-      throw new NotFoundException(`Rule ${ruleId} not found.`);
-    }
+    return this.dataSource.transaction(async manager => {
+      const rule = await this.lockBusinessRule(manager, userId, ruleId, businessNumber);
+      if (dto.subCategoryId != null) {
+        await this.expensesService.resolveTransactionSubCategory(userId, businessNumber, dto.category ?? rule.category, dto.subCategory ?? rule.subCategory, dto.subCategoryId);
+      }
+      const classificationChanged =
+        (dto.subCategoryId !== undefined && dto.subCategoryId !== rule.subCategoryId) ||
+        (dto.category !== undefined && dto.category !== rule.category) ||
+        (dto.subCategory !== undefined && dto.subCategory !== rule.subCategory) ||
+        (dto.vatPercent !== undefined && dto.vatPercent !== rule.vatPercent) ||
+        (dto.taxPercent !== undefined && dto.taxPercent !== rule.taxPercent) ||
+        (dto.reductionPercent !== undefined && dto.reductionPercent !== rule.reductionPercent) ||
+        (dto.isEquipment !== undefined && dto.isEquipment !== rule.isEquipment) ||
+        (dto.isRecognized !== undefined && dto.isRecognized !== rule.isRecognized) ||
+        (dto.reportScope !== undefined && dto.reportScope !== rule.reportScope);
 
-    if (dto.subCategoryId != null) {
-      await this.expensesService.resolveTransactionSubCategory(userId, dto.businessNumber ?? rule.businessNumber, dto.category ?? rule.category, dto.subCategory ?? rule.subCategory, dto.subCategoryId);
-    }
-    const classificationChanged =
-      (dto.subCategoryId !== undefined && dto.subCategoryId !== rule.subCategoryId) ||
-      (dto.category !== undefined && dto.category !== rule.category) ||
-      (dto.subCategory !== undefined && dto.subCategory !== rule.subCategory) ||
-      (dto.vatPercent !== undefined && dto.vatPercent !== rule.vatPercent) ||
-      (dto.taxPercent !== undefined && dto.taxPercent !== rule.taxPercent) ||
-      (dto.reductionPercent !== undefined && dto.reductionPercent !== rule.reductionPercent) ||
-      (dto.isEquipment !== undefined && dto.isEquipment !== rule.isEquipment) ||
-      (dto.isRecognized !== undefined && dto.isRecognized !== rule.isRecognized) ||
-      (dto.reportScope !== undefined && dto.reportScope !== rule.reportScope);
+      if ((dto.category !== undefined && dto.category !== rule.category) || (dto.subCategory !== undefined && dto.subCategory !== rule.subCategory)) rule.subCategoryId = dto.subCategoryId ?? null;
+      Object.assign(rule, dto, {updatedBySource:'USER'});
+      Object.assign(rule, await this.expensesService.effectiveTransactionClassification(userId,
+        businessNumber,
+        { category: rule.category, subCategory: rule.subCategory }));
+      const saved = await manager.save(ClassifiedTransactions, rule);
 
-    if ((dto.category !== undefined && dto.category !== rule.category) || (dto.subCategory !== undefined && dto.subCategory !== rule.subCategory)) rule.subCategoryId = dto.subCategoryId ?? null;
-    Object.assign(rule, dto, {updatedBySource:'USER'});
-    const bill = await this.billRepo.findOne({ where: { id: rule.billId, userId } });
-    Object.assign(rule, await this.expensesService.effectiveTransactionClassification(userId,
-      rule.businessNumber ?? bill?.businessNumber ?? null,
-      { category: rule.category, subCategory: rule.subCategory }));
-    const saved = await this.rulesRepo.save(rule);
+      if (classificationChanged) {
+        await this.propagateRuleUpdate(manager, userId, ruleId, {
+          category: saved.category,
+          subCategory: saved.subCategory,
+          subCategoryId: saved.subCategoryId ?? null,
+          vatPercent: saved.vatPercent,
+          taxPercent: saved.taxPercent,
+          reductionPercent: saved.reductionPercent,
+          isEquipment: saved.isEquipment,
+          isRecognized: saved.isRecognized,
+          reportScope: saved.reportScope,
+        });
+      }
 
-    if (classificationChanged) {
-      await this.propagateRuleUpdate(userId, ruleId, {
-        category: saved.category,
-        subCategory: saved.subCategory,
-        subCategoryId: saved.subCategoryId ?? null,
-        vatPercent: saved.vatPercent,
-        taxPercent: saved.taxPercent,
-        reductionPercent: saved.reductionPercent,
-        isEquipment: saved.isEquipment,
-        isRecognized: saved.isRecognized,
-        reportScope: saved.reportScope,
-      });
-    }
-
-    return saved;
+      return saved;
+    });
   }
 
   private async propagateRuleUpdate(
+    manager: EntityManager,
     userId: string,
     ruleId: number,
     fields: {
@@ -2282,7 +2300,7 @@ export class TransactionProcessingService {
       reportScope: ExpenseReportScope;
     },
   ): Promise<void> {
-    const slimRows = await this.slimRepo.find({
+    const slimRows = await manager.find(SlimTransaction, {
       where: { userId, classificationRuleId: ruleId, isLocked: false, confirmed: false },
     });
     if (slimRows.length === 0) return;
@@ -2295,20 +2313,18 @@ export class TransactionProcessingService {
       });
       groups.get(row.businessNumber)!.ids.push(row.externalTransactionId);
     }
-    await this.dataSource.transaction(async manager => {
-      for (const { ids, law } of groups.values()) {
-        await manager.getRepository(SlimTransaction).createQueryBuilder().update(SlimTransaction).set({...law,classificationSource:'USER'})
-          .where('userId = :userId AND classificationRuleId = :ruleId AND externalTransactionId IN (:...ids)', { userId, ruleId, ids })
-          .andWhere('confirmed = false AND isLocked = false')
-          .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = slim_transactions.userId AND e.externalTransactionId = slim_transactions.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
-          .execute();
-        await manager.getRepository(FullTransactionCache).createQueryBuilder().update(FullTransactionCache).set({...law,classificationSource:'USER'})
-          .where('userId = :userId AND externalTransactionId IN (:...ids)', { userId, ids })
-          .andWhere('confirmed = false AND isLocked = false')
-          .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = full_transactions_cache.userId AND e.externalTransactionId = full_transactions_cache.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
-          .andWhere('EXISTS (SELECT 1 FROM slim_transactions s WHERE s.userId = full_transactions_cache.userId AND s.externalTransactionId = full_transactions_cache.externalTransactionId AND s.confirmed = false AND s.isLocked = false AND s.classificationRuleId = :ruleId)', { ruleId })
-          .execute();
-      }
-    });
+    for (const { ids, law } of groups.values()) {
+      await manager.getRepository(SlimTransaction).createQueryBuilder().update(SlimTransaction).set({...law,classificationSource:'USER'})
+        .where('userId = :userId AND classificationRuleId = :ruleId AND externalTransactionId IN (:...ids)', { userId, ruleId, ids })
+        .andWhere('confirmed = false AND isLocked = false')
+        .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = slim_transactions.userId AND e.externalTransactionId = slim_transactions.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
+        .execute();
+      await manager.getRepository(FullTransactionCache).createQueryBuilder().update(FullTransactionCache).set({...law,classificationSource:'USER'})
+        .where('userId = :userId AND externalTransactionId IN (:...ids)', { userId, ids })
+        .andWhere('confirmed = false AND isLocked = false')
+        .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = full_transactions_cache.userId AND e.externalTransactionId = full_transactions_cache.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
+        .andWhere('EXISTS (SELECT 1 FROM slim_transactions s WHERE s.userId = full_transactions_cache.userId AND s.externalTransactionId = full_transactions_cache.externalTransactionId AND s.confirmed = false AND s.isLocked = false AND s.classificationRuleId = :ruleId)', { ruleId })
+        .execute();
+    }
   }
 }
