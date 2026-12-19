@@ -117,3 +117,13 @@ does not reset accounting permissions for enrolled businesses.
 
 Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
 and my-account-profile-refresh.spec.ts. Use synthetic data only.
+
+### Disconnected home invitation
+
+Show a labelled expense illustration before the period controls, separate from
+the live summary. An invoicing-only owner without the expenses module sees
+the invitation without a dashboard data request or automatic enrollment.
+The primary action uses the existing owner-only onboardingContext check and
+ONBOARDING_PATH for the selected business. Keep the bank consent fallback
+for owners without access to onboarding. Never start setup while impersonating.
+See the home-beta branch entry in the setup topic.

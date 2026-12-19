@@ -27,3 +27,11 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 The shared main-navigation menu also uses onboardingContext for its AI item,
 so ordinary AI-entitled users see no AI item on desktop or mobile. This menu
 restriction does not change direct chat/API entitlement.
+
+## Home beta entry
+
+The owner route /agent/setup with from=home-beta and a businessNumber requests
+that business through the existing owner-scoped loader and starts at step 0,
+retaining answers. A pending provider return overrides the home invitation.
+This presentation choice grants no access, connection, consent or automation.
+Other entry points retain their existing step selection.

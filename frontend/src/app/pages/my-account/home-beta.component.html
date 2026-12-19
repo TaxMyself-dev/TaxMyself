@@ -1,4 +1,41 @@
 <section dir="rtl" aria-label="סיכום התקופה">
+  @if (showInvitation()) {
+    <div class="invitation" role="region" aria-labelledby="expense-intro">
+      <div class="pitch">
+        <div class="intro"><i class="pi pi-sparkles" aria-hidden="true"></i> כבר מפיקים מסמכים ב־<bdi>KeepInTax</bdi>?</div>
+        <h2 id="expense-intro">עכשיו גם ההוצאות<br>עוברות <span>לאוטומט.</span></h2>
+        <p>אחרי שתחברו את הבנק, כרטיסי האשראי והמייל, נזהה הוצאות עסקיות, נתאים להן חשבוניות ונראה לכם מה חסר. ככה קל יותר לוודא שלא פספסתם הוצאה לפני הדיווח.</p>
+        @if (canStartSetup()) {
+          <app-p-button class="start-setup" buttonText="בואו נתחיל" icon="pi pi-arrow-left" iconPosition="left"
+            [buttonColor]="color.BLACK" [buttonSize]="size.BIG" (onButtonClicked)="startSetup()" />
+          <small>מתחילים בהיכרות קצרה עם העסק שלכם</small>
+        } @else if (canConnect()) {
+          <app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" icon="pi pi-arrow-left"
+            [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="connect.emit()" />
+        } @else {
+          <small>רק בעלי החשבון יכולים להתחיל את ההיכרות מהחשבון שלהם.</small>
+        }
+      </div>
+      <figure class="example">
+        <figcaption><strong>ההוצאות שלכם</strong><span>דוגמה להמחשה</span></figcaption>
+        <div class="sample">
+          <i class="pi pi-print" aria-hidden="true"></i>
+          <b>בית דפוס</b><bdi>₪350</bdi>
+          <span><i class="pi pi-check-circle" aria-hidden="true"></i> נמצאה חשבונית</span>
+        </div>
+        <div class="sample">
+          <i class="pi pi-car" aria-hidden="true"></i>
+          <b>תחנת דלק</b><bdi>₪280</bdi>
+          <span><i class="pi pi-check-circle" aria-hidden="true"></i> נמצאה חשבונית</span>
+        </div>
+        <div class="sample attention">
+          <i class="pi pi-shopping-bag" aria-hidden="true"></i>
+          <b>ציוד משרדי</b><bdi>₪125</bdi>
+          <span><i class="pi pi-exclamation-circle" aria-hidden="true"></i> חסרה חשבונית</span>
+        </div>
+      </figure>
+    </div>
+  }
   <div class="tools">
     @if (business(); as b) {
       @if (businesses().length > 1) {
@@ -8,6 +45,7 @@
         @if (d.mode==='represented') { <span>רואה חשבון במערכת</span> }
         @else { <app-p-button [buttonText]="labels[d.mode]" [buttonSize]="size.AUTO" variant="text" icon="pi pi-cog" (onButtonClicked)="manage()" /> }
       }
+      @if (!invitationOnly()) {
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
       @if (data()?.exportCount) {
@@ -15,6 +53,7 @@
           [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
       }
       <app-p-button buttonText="רענון" icon="pi pi-refresh" [iconOnly]="true" [buttonSize]="size.ICON" variant="text" [isLoading]="loading()" [disabled]="busy()" (onButtonClicked)="reload()" />
+      }
     } @else { <p>כדי להציג את ההוצאות צריך להגדיר עסק.</p><app-p-button buttonText="להגדרות" (onButtonClicked)="settings()" /> }
   </div>
   @if (error()) { <p role="alert">{{error()}}</p> }
@@ -22,7 +61,7 @@
   @if (busy()) { <p role="status">הפעולה מתבצעת…</p> }
   @if (loading() && !data()) { <p role="status">טוענים את נתוני העסק…</p> }
   @if (data(); as d) {
-    @if (d.mode==='undecided') {
+    @if (d.mode==='undecided' && !showInvitation()) {
       <div class="notice">
         <span>כדי לאשר הוצאות צריך לבחור מי מנהל אותן. בינתיים אפשר לסווג תנועות ולצרף מסמכים.</span>
         <app-p-button buttonText="לבחירת אופן הניהול" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="manage()" />
@@ -109,26 +148,21 @@
       } @empty { <p>לא נמצאו תנועות בתצוגה הזו.</p> }
       @if(visible().length>limit()){<app-p-button buttonText="תנועות נוספות" [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="limit.set(limit()+20)" />}
     } @else {
-      <div class="hero">
-        <article class="blue">
-          <i class="pi pi-credit-card"></i>
-          @if(!d.connected){
-            <h2>איזו הוצאה נשארה בלי חשבונית?</h2>
-            <p>אחרי חיבור הבנק וכרטיסי האשראי נוכל להתאים מסמכים לתנועות ולהראות לך מה חסר.</p>
-            @if(canConnect()){<app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="connect.emit()" />}
-          } @else { <p>נתוני הבנק אינם זמינים במינוי הנוכחי.</p> }
-        </article>
-        <article class="lime">
-          <i class="pi pi-file"></i>
-          @if(d.documents.length){
-            <h2>המסמכים שלי</h2><strong>{{d.documents.length}}</strong>מסמכים נקלטו בתקופה
-            <span>{{d.documents.length-pending()}} אושרו · {{pending()}} ממתינים לבדיקה</span>
-          } @else {
-            <h2>אפשר להתחיל ממסמך</h2>
-            <app-p-button buttonText="העלאת מסמך" [buttonColor]="color.BLACK" (onButtonClicked)="upload.emit({businessNumber:business().businessNumber,businessName:business().businessName})" />
-            <app-p-button buttonText="לחיבור המייל בהגדרות" [buttonSize]="size.AUTO" variant="text" (onButtonClicked)="settings()" />
-          }
-        </article>
+      @if (d.connected) {
+        <p role="status">נתוני הבנק אינם זמינים במינוי הנוכחי.</p>
+      }
+      <div class="document-actions">
+        @if(d.documents.length){
+          <b>{{d.documents.length}} מסמכים בתקופה</b>
+          <span>{{d.documents.length-pending()}} אושרו · {{pending()}} ממתינים לבדיקה</span>
+        } @else {
+          <b>אפשר גם להוסיף מסמכים בנפרד</b>
+        }
+        <app-p-button buttonText="העלאת מסמך" icon="pi pi-upload" [buttonSize]="size.AUTO"
+          [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="upload.emit({businessNumber:business().businessNumber,businessName:business().businessName})" />
+        @if(canConnect()){
+          <app-p-button buttonText="לחיבור המייל בהגדרות" [buttonSize]="size.AUTO" variant="text" (onButtonClicked)="settings()" />
+        }
       </div>
     }
     @if(d.documents.length){

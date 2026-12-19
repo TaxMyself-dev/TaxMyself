@@ -43,3 +43,17 @@ changed during schema setup. No provider requests or application boot.
 4. Still to validate in a dedicated demo environment: real banking sync, Drive
    files, OCR and end-to-end delivery persistence. No live service exercise here.
    VAT potential is a partial estimate only. No automatic email or receipt proof.
+
+## Disconnected home invitation
+
+- One RTL invitation above management and document tools. The example is labelled
+  and isolated from actual amounts. Invoicing-only owners can view it without
+  an expense data request. Onboarding-eligible owners start at the selected
+  business introduction. Provider returns keep their saved step, saved answers
+  remain intact, and the existing bank consent fallback covers owners without AI.
+- Chrome Headless: 7/7 home beta tests and 44/44 setup component tests. The home
+  fixture now enables visible Ionic layout and asserts nonzero exact widths.
+  The earlier hidden-body measurements were inconclusive. The new checks cover
+  connected 360/1140 and disconnected 320/390/820/1440, including card placement.
+  Setup tests emit existing reactive-form disabled warnings. No live account,
+  browser sign-in, consent or provider call. No backend/schema change in this pass.

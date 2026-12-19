@@ -1,4 +1,6 @@
-import { provideRouter } from '@angular/router';
+import { MyAgentService } from '../../components/my-agent/my-agent.service';
+import { AccessService } from '../../services/access.service';
+import { provideRouter, Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
@@ -9,6 +11,15 @@ import { HomeBetaComponent, periodFor } from './home-beta.component';
 import { MyAccountPage } from './my-account.page';
 
 describe('Home beta', () => {
+  // Ionic hides the test body before hydration. A hidden page has zero layout width.
+  let wasHydrated: boolean;
+  beforeEach(() => {
+    wasHydrated = document.documentElement.classList.contains('hydrated');
+    document.documentElement.classList.add('hydrated');
+  });
+  afterEach(() => {
+    if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+  });
   it('rolls January back to the previous calendar pair', () => {
     expect(periodFor(new Date(2026, 0, 2), -1)).toEqual(
       jasmine.objectContaining({ key: '2025-11', endDate: '2025-12-31' })
@@ -26,12 +37,14 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canPreviewHome.call(page)).toBeTrue();
   });
-  function setup() {
+  function fixture(bankConnected = true, expenses = true) {
     const files = { downloadFile: jasmine.createSpy() };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
         provideRouter([]),
+        { provide: MyAgentService, useValue: { onboardingContext: () => 'demo' } },
+        { provide: AccessService, useValue: { canAccessModule: () => expenses } },
         provideHttpClient(),
         provideHttpClientTesting(),
         provideNoopAnimations(),
@@ -45,8 +58,12 @@ describe('Home beta', () => {
     const http = TestBed.inject(HttpTestingController);
     const f = TestBed.createComponent(HomeBetaComponent);
     f.componentRef.setInput('owner', 'demo');
-    f.componentRef.setInput('bankConnected', true);
+    f.componentRef.setInput('bankConnected', bankConnected);
     f.detectChanges();
+    return { f, http, files };
+  }
+  function setup() {
+    const { f, http, files } = fixture();
     http.expectOne((r) => r.url.endsWith('/enter')).flush({ ok: true });
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -86,6 +103,7 @@ describe('Home beta', () => {
       root.style.width = width + 'px';
       const area = root.querySelector('section')!;
       expect(area.dir).toBe('rtl');
+      expect(area.clientWidth).toBe(width);
       expect(area.scrollWidth).toBeLessThanOrEqual(area.clientWidth + 1);
       expect(root.querySelectorAll('.payment').length).toBe(2);
     }
@@ -98,8 +116,45 @@ describe('Home beta', () => {
       .expectOne((r) => r.url.endsWith('/overview'))
       .flush({ ...view, banking: false, connected: false, rows: [] });
     f.detectChanges();
-    expect(root.textContent).toContain('לחיבור בנק');
+    expect(root.textContent).toContain('בואו נתחיל');
+    expect(root.textContent).toContain('העלאת מסמך');
+    expect(root.querySelector('.invitation')!.compareDocumentPosition(root.querySelector('.tools')!))
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    for (const width of [320, 390, 820, 1440]) {
+      root.style.width = width + 'px';
+      const panel = root.querySelector('.invitation')!;
+      expect(panel.clientWidth).toBe(width);
+      const pitch = root.querySelector('.pitch')!.getBoundingClientRect();
+      const example = root.querySelector('.example')!.getBoundingClientRect();
+      if (width <= 780) expect(example.top).toBeGreaterThan(pitch.bottom);
+      else expect(example.right).toBeLessThan(pitch.left);
+      expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+      expect(root.querySelector('.example')!.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
+    }
     expect(root.querySelector('.metrics')).toBeNull();
+    http.verify();
+  });
+  it('offers setup to an invoicing-only owner without querying or enrolling for expenses', () => {
+    const { f, http } = fixture(false, false);
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+    expect(f.nativeElement.textContent).toContain('דוגמה להמחשה');
+    expect(f.nativeElement.textContent).not.toContain('הורדת ZIP');
+    f.nativeElement.querySelector('.start-setup button').click();
+    expect(navigate).toHaveBeenCalledOnceWith(['/agent/setup'], {
+      queryParams: { from: 'home-beta', businessNumber: '123' },
+    });
+    http.verify();
+  });
+  it('keeps the consent fallback for owners without AI access and never starts setup for a delegate', () => {
+    const { f, http, overview, view } = setup();
+    spyOn(TestBed.inject(MyAgentService), 'onboardingContext').and.returnValue(null);
+    overview.flush({ ...view, banking: false, connected: false, rows: [], mode: 'undecided' });
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('לחיבור בנק וכרטיסי אשראי');
+    expect(f.nativeElement.textContent).not.toContain('לבחירת אופן הניהול');
+    f.componentRef.setInput('canConnect', false);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.invitation app-p-button')).toBeNull();
     http.verify();
   });
   it('clears stale details and cancels a late response on period change without enrolling twice', () => {

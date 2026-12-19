@@ -773,14 +773,17 @@ export class SetupComponent implements OnDestroy {
     const manual = this.router.url.startsWith("/agent/setup"),
       marker = this.readReturn();
     if (this.prompted && !manual && !marker) return;
+    // A provider return must always resume its original owner-bound step.
+    const entry = manual && !marker ? this.router.parseUrl(this.router.url).queryParamMap : null;
+    const homeBusiness = entry?.get("from") === "home-beta" ? entry.get("businessNumber")?.trim() : undefined;
     const generation = this.generation;
     this.busy.set(true);
     try {
-      await this.load(marker?.business, owner, generation);
+      await this.load(marker?.business || homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
       const pending = this.status()?.businesses?.find((b) => b.missing.length);
       if (
-        !marker &&
+        !marker && !homeBusiness &&
         !this.state()!.missing.length &&
         pending &&
         pending.number !== this.state()!.businessNumber
@@ -792,7 +795,7 @@ export class SetupComponent implements OnDestroy {
       this.step.set(
         marker
           ? marker.step ?? 1
-          : this.state()!.businessUnderstood === false ||
+          : homeBusiness || this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
           : this.state()!.unassigned.length
