@@ -415,6 +415,37 @@ export class SetupComponent implements OnDestroy {
     return { examples, classified: byId.filter(row => row.label && !row.saving), groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
   });
 
+  readonly categoryChart = computed(() => {
+    const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9'];
+    const categories = this.resultSummary().groups.filter(group => group.key.startsWith('category:'));
+    const values = categories.map(group => group.rows.reduce((sum, row) => {
+      if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
+      const amount = Number(row.ilsAmount ?? row.amount);
+      return Number.isFinite(amount) ? sum + Math.round(Math.abs(amount) * 100) : sum;
+    }, 0));
+    const total = values.reduce((sum, value) => sum + value, 0);
+    let offset = 0;
+    const groups = categories.map((group, index) => {
+      const percentage = total ? values[index] / total * 100 : 0;
+      const start = offset;
+      offset += percentage;
+      return { ...group, percentage, start, end: offset, color: colors[index % colors.length] };
+    });
+    const stops = groups.filter(group => group.percentage > 0)
+      .map(group => `${group.color} ${group.start}% ${group.end}%`);
+    return { groups, background: stops.length ? `conic-gradient(${stops.join(', ')})` : '' };
+  });
+
+  bankView() {
+    if (this.bankWaiting()) return 'waiting';
+    const flow = this.bankReturn();
+    const failed = flow?.business === this.state()?.businessNumber &&
+      (flow?.phase === 'failed' || flow?.phase === 'delayed');
+    const connected = this.status()?.connected && this.state()?.sources.some(source => source.active);
+    if (failed) return connected ? 'partial' : 'failed';
+    return connected ? 'connected' : 'invite';
+  }
+
   resultAmount(row: SetupClassificationResult) {
     return formatAmount(Math.abs(Number(row.amount)), row.currency || 'ILS');
   }

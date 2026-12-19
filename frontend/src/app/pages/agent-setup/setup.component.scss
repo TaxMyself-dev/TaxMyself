@@ -799,3 +799,47 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
   border-start-end-radius: 32px;
   border-end-end-radius: 32px;
 }
+.bank-connection, .bank-retry {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid #ebebeb;
+  border-radius: 14px;
+}
+.bank-connection > app-p-button, .bank-retry > app-p-button:last-child { margin-inline-start: auto; }
+.bank-feedback { width: fit-content; padding: 3px 10px; background: #fff5e8; border-radius: 5px; }
+.bank-feedback.failed { background: #ffe7e7; }
+.bank-feedback.success { background: #eaf6f2; }
+.payment-purpose-table input:focus-visible { outline: 2px solid #204f56; }
+.expense-breakdown { display: flex; align-items: start; gap: 18px; }
+.category-list { flex: 1; min-width: 0; }
+.category-pie { order: 2; flex: 0 0 92px; aspect-ratio: 1; border-radius: 50%; margin-top: 8px; }
+.category-percentage { display: inline-flex; gap: 5px; align-items: center; }
+.category-percentage i { width: 9px; height: 9px; border-radius: 50%; }
+@media (max-width: 520px) {
+  .bank-connection, .bank-retry, .expense-breakdown { flex-wrap: wrap; }
+  .category-pie { order: 0; }
+  .category-list { flex-basis: 100%; }
+}
+.payment-purpose-table thead { position: absolute; clip-path: inset(50%); }
+.payment-purpose-table tbody th { inline-size: 58%; }
+.source-purpose {
+  display: inline-flex;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  border-radius: 20px;
+  padding: 7px 12px;
+  background: #f0f0f0;
+  color: #363636;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.source-purpose.selected { background: #363636; color: white; }
+.source-purpose ::ng-deep p-checkbox { position: absolute; opacity: 0; }
+.source-purpose:focus-within { outline: 2px solid #204f56; outline-offset: 2px; }
+@media (max-width: 520px) {
+  .source-purpose { padding-inline: 6px; font-size: 12px; }
+}

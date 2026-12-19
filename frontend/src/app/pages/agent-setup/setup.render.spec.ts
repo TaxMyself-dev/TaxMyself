@@ -144,7 +144,7 @@ describe("owner setup actual modal composition", () => {
     }
     component.introductionSection.set(0); component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
-    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות אימייל');
+    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
     fixture.detectChanges();
@@ -201,19 +201,19 @@ describe("owner setup actual modal composition", () => {
     const flow = component.bankReturn()!;
     fixture.detectChanges();
     expect(modal.querySelector('.payment-purpose-table')).toBeNull();
-    const bankSpinner=modal.querySelector('.payment-purposes p-progressSpinner');
+    const bankSpinner=modal.querySelector('.bank-status p-progressSpinner');
     expect(bankSpinner).not.toBeNull();
-    expect(modal.querySelector('.payment-purposes')?.textContent).toContain('ממתינים לאימות');
+    expect(modal.querySelector('.bank-status')?.textContent).toContain('ממתינים לאימות');
     const spinnerBounds=bankSpinner!.getBoundingClientRect();
     expect(spinnerBounds.width).toBeGreaterThan(0);
     expect(spinnerBounds.right).toBeLessThanOrEqual(window.innerWidth+1);
     expect(spinnerBounds.left).toBeGreaterThanOrEqual(0);
     component.bankReturn.set({...flow,phase:'processing'});fixture.detectChanges();
-    expect(modal.querySelector('.payment-purposes')?.textContent).toContain('האימות התקבל');
+    expect(modal.querySelector('.bank-status')?.textContent).toContain('האימות התקבל');
     expect(modal.querySelector('.payment-purpose-table')).toBeNull();
     component.bankReturn.set({...flow,phase:'delayed'});fixture.detectChanges();
-    expect(modal.querySelector('.payment-purposes p-progressSpinner')).toBeNull();
-    expect(modal.querySelector('.payment-purposes')?.textContent).toContain('בדיקת מצב החיבור');
+    expect(modal.querySelector('.bank-status p-progressSpinner')).toBeNull();
+    expect(modal.querySelector('.bank-retry')?.textContent).toContain('בדיקת מצב החיבור');
     component.bankReturn.set(null);fixture.detectChanges();
     component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');
@@ -318,6 +318,8 @@ describe("owner setup actual modal composition", () => {
     const group = details.querySelector<HTMLDetailsElement>('.classification-group')!;
     expect(details.open).toBeFalse();
     details.open = true;
+    expect(details.querySelector('.category-pie')).not.toBeNull();
+    expect(details.querySelector('.category-percentage')?.textContent).toContain('100.0%');
     expect(group.open).toBeFalse();
     group.open = true;
     expect(group.querySelector('summary')?.textContent).toContain('750');

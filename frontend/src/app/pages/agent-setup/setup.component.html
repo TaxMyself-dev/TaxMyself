@@ -91,24 +91,33 @@
       }
       @case (1) {
         @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
-        <h1>{{bankWaiting() ? 'מעדכנים את אמצעי התשלום' : status()?.connected ? 'מעולה, החיבור הצליח' : bankReturn()?.phase === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'נחבר את הבנקאות הפתוחה'}}</h1><p class="lead">{{status()?.connected ? 'כדי לדייק בזיהוי הוצאות העסק, נשאר רק לסמן למה משמש כל אמצעי תשלום.' : 'חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.'}}</p>
-        @if (!bankReturn() && connectionFeedback()) {<div class="notice" role="status">{{connectionFeedback()}}</div>}
-        @if (!status()?.connected && !bankWaiting()) {<h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>}
-        <div class="connection bank-connection"><span class="source-icon"><img src="assets/owner-onboarding/bank.svg" alt="" /></span><div><h2>{{status()?.connected ? 'בנק וכרטיסי אשראי' : 'הרשמה לבנקאות פתוחה'}}</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback. התנאים וההרשאות יוצגו במסלול החיבור.</p><app-p-button [buttonText]="status()?.connected?'חיבור נוסף':'התחבר עכשיו'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || bankWaiting()" (onButtonClicked)="requestBank()" /></div><span class="badge">{{bankWaiting()?'ממתינים לאימות':status()?.connected?'מחובר':'טרם אומת חיבור'}}</span></div>
-        @if (!status()?.connected && !bankWaiting()) {<p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>}
-        <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
-          <h2>אמצעי תשלום מחוברים</h2>
-          @if (bankWaiting()) {
-            <ng-container [ngTemplateOutlet]="bankWaitingNotice"/>
-          } @else {
-          @if (bankMessage()) {
-            <div class="notice" role="status" aria-live="polite">
-              <p>{{bankMessage()}}</p>
-              @if (bankReturn()?.phase === 'delayed' || bankReturn()?.phase === 'failed') {
-                <app-p-button buttonText="בדיקת מצב החיבור" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="checkBankConnection()" />
-              }
-            </div>
+        @let bank = bankView();
+        @switch (bank) {
+          @case ('invite') {
+            <h1>נחבר את הבנקאות הפתוחה</h1>
+            <p class="lead">חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.</p>
+            <h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>
+            <div class="bank-connection"><img src="assets/owner-onboarding/bank.svg" alt="" /><div><h2>הרשמה לבנקאות פתוחה</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback.</p></div><app-p-button buttonText="התחבר עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div>
+            <p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>
           }
+          @case ('waiting') {
+            <h1>מעדכנים את אמצעי התשלום</h1>
+            <div class="bank-status"><ng-container [ngTemplateOutlet]="bankWaitingNotice" /></div>
+          }
+          @default {
+            <h1>{{bank === 'partial' ? 'חלק מהחיבורים הצליחו' : bank === 'failed' ? 'לא הצלחנו לחבר אמצעי תשלום' : 'מעולה, החיבור הצליח'}}</h1>
+            <p class="lead">{{bank === 'connected' ? 'כדי לדייק בזיהוי הוצאות העסק, נשאר רק לסמן למה משמש כל אמצעי תשלום.' : 'אפשר לנסות שוב, או להמשיך עם אמצעי תשלום שכבר מחוברים.'}}</p>
+            @if (bank !== 'connected') {
+              <p class="bank-feedback" [class.failed]="bank === 'failed'" role="status">{{bankMessage()}}</p>
+              <div class="bank-retry"><strong>ניסיון החיבור האחרון</strong><app-p-button buttonText="בדיקת מצב החיבור" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="checkBankConnection()" /><app-p-button buttonText="ניסיון חוזר" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" (onButtonClicked)="requestBank()" /></div>
+            } @else {
+              <p class="bank-feedback success" role="status">✓ החיבור נעשה בהצלחה!</p>
+            }
+          }
+        }
+        <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
+        @if (bank === 'connected' || bank === 'partial') {
+          <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
           @if (payments.notice(); as message) { <p class="muted" role="status">{{ message }}</p> }
           @if (payments.visible().length) {
             <table class="payment-purpose-table">
@@ -117,14 +126,14 @@
               <tbody>@for (source of payments.visible(); track source.id) {
                 <tr [attr.data-source-id]="source.id" [class.inactive]="!source.active">
                   <th scope="row"><app-payment-identity [identity]="payments.identity(source)" [name]="source.name" [card]="source.type === 'CREDIT_CARD'" [direct]="source.isDirect === true" /><span class="badge" [class.warning]="!source.active">{{source.active?'פעיל':'לא פעיל'}}</span>@if (source.active && !sourcePurpose(source)) {<small>בחר שימוש עיקרי</small>}</th>
-                  <td>
-                    <p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לעסק — '+sourceLabel(source)" [inputId]="'source-business-'+source.id" (onChange)="$event.checked && chooseSourceBusiness(source)"/>
+                  <td><label class="source-purpose" [class.selected]="sourcePurpose(source) === 'business' || choosingSourceBusiness() === source.id">
+                    <p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='business' || choosingSourceBusiness()===source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לעסק — '+sourceLabel(source)" [inputId]="'source-business-'+source.id" (onChange)="$event.checked && chooseSourceBusiness(source)"/><span>בעיקר לעסק</span></label>
                     @if (data.businesses.length>1 && sourcePurpose(source)==='business' && choosingSourceBusiness()!==source.id) {
                       <span class="payment-business-name">{{sourceBusinessName(source)}}</span>
                       @if (source.active) {<app-p-button buttonText="שינוי עסק" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="chooseSourceBusiness(source)" />}
                     }
                   </td>
-                  <td><p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לבית — '+sourceLabel(source)" [inputId]="'source-home-'+source.id" (onChange)="$event.checked && setSourcePurpose(source.id,'home')"/></td>
+                  <td><label class="source-purpose" [class.selected]="sourcePurpose(source) === 'home' && choosingSourceBusiness() !== source.id"><p-checkbox [binary]="true" [ngModel]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [ngModelOptions]="{standalone:true}" [readonly]="sourcePurpose(source)==='home' && choosingSourceBusiness()!==source.id" [disabled]="busy() || !source.active" [ariaLabel]="'בעיקר לבית — '+sourceLabel(source)" [inputId]="'source-home-'+source.id" (onChange)="$event.checked && setSourcePurpose(source.id,'home')"/><span>בעיקר לפרטי</span></label></td>
                 </tr>
                 @if (choosingSourceBusiness()===source.id) {
                   <tr><td colspan="3">
@@ -140,7 +149,8 @@
           } @else {
             <div class="notice" role="status">אמצעי התשלום יופיעו כאן אחרי אימות החיבור לבנק.</div>
           }
-          }
+        <app-p-button buttonText="+ חיבור חשבון או כרטיס נוסף" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" />
+        }
         </section>
         <div class="choices"><app-p-button buttonText="איסוף וסיווג התנועות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy() || processing() || !canEnable() || !data.businessUnderstood" (onButtonClicked)="collectAndClassify(true)"/></div>
         @if (classificationRequested() || processing()) {
@@ -232,10 +242,16 @@
           @if (summary.groups.length) {
             <details class="classification-details">
               <summary><span class="show-details">לצפייה בפירוט ההוצאות</span><span class="hide-details">להסתיר את הפירוט</span></summary>
+              @let chart = categoryChart();
+              @if (chart.groups.length) {<h2>הוצאות עסקיות לפי קטגוריה</h2>}
+              <div class="expense-breakdown">
+              @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
+              <div class="category-list">
               @for (group of summary.groups; track group.key) {
                 <details class="classification-group">
                   <summary>
                     <strong>{{group.name}}</strong>
+                    @for (entry of chart.groups; track entry.key) {@if (entry.key === group.key && chart.background) {<span class="category-percentage"><i [style.background]="entry.color"></i>{{entry.percentage.toFixed(1)}}%</span>}}
                     <span>{{group.rows.length}} תנועות</span>
                     @if (group.total) {<bdi>{{group.total}}</bdi>}
                   </summary>
@@ -248,6 +264,7 @@
 
                 </details>
               }
+              </div></div>
             </details>
           }
         </section>
