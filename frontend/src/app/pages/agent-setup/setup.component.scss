@@ -694,7 +694,7 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
   gap: 6px;
   cursor: pointer;
 }
-.workplace-option[aria-pressed="true"] { background: #e8f4ee; border-color: #54b999; }
+.workplace-option[aria-pressed="true"] { background: #eaf5ef; border-color: #54b999; }
 .section-1 .question {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -941,4 +941,60 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
 .payment-purpose-table tbody td .payment-business-name { display: block; margin-top: 2px; }
 @media(max-width: 480px) {
   .vehicle-question { grid-template-columns: 1fr; }
+}
+.introduction-content .intro-selected ::ng-deep button.p-button {
+  background: #e8f4ee;
+  border-color: #54b999;
+  color: #204f56;
+}
+.dictation-input { position: relative; }
+.dictation-input app-input-text { display: block; }
+.dictation-input ::ng-deep input, .dictation-input textarea { padding-inline-end: 44px; }
+.dictation-button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-end: 5px;
+  inline-size: 34px;
+  block-size: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: #363636;
+  color: white;
+  cursor: pointer;
+}
+.dictation-button:disabled { opacity: .5; }
+.dictation-button.recording { background: #204f56; }
+.story-input .dictation-button { inset-block: 5px auto; }
+.payment-purpose-table tbody th { inline-size: 55%; }
+.payment-purpose-table tbody td { inline-size: 45%; }
+.source-purpose-group {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid #ebebeb;
+  border-radius: 22px;
+  background: #f0f0f0;
+}
+.source-purpose-choice {
+  border: 0;
+  border-radius: 20px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  background: transparent;
+  color: #363636;
+  cursor: pointer;
+}
+.source-purpose-choice[aria-pressed="true"] { background: #363636; color: white; }
+.source-purpose-choice:disabled { opacity: .65; cursor: default; }
+.source-assignment { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 12px; }
+@media (max-width: 520px) {
+  .payment-purpose-table tbody th { inline-size: 40%; }
+  .payment-purpose-table tbody td { inline-size: 60%; }
+  .source-purpose-choice { padding-inline: 4px; font-size: 11px; }
 }

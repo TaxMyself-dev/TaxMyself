@@ -74,7 +74,7 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
       <i aria-hidden="true" [class]="card() ? 'pi pi-credit-card' : 'pi pi-building-columns'"></i>
     }
     <span class="copy">
-      <strong>{{ provider() || type() }}</strong>
+      <strong>{{ provider() || type() }} @if (confirmed()) { <i class="pi pi-check-circle confirmation" aria-label="מחובר"></i> }</strong>
       <span>{{ details() }} @if (digits()) { <bdi dir="ltr">•••• {{ digits() }}{{ currency() }}</bdi> }</span>
       @if (card() && identity()?.accountLast4) {
         <span>חשבון עו״ש <bdi dir="ltr">•••• {{ identity()?.accountLast4 }}</bdi></span>
@@ -87,6 +87,7 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
     i { display:grid; place-items:center; width:32px; height:32px; background:#eaf4f0; color:#236051; }
     .copy { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; color:#536a65; font-size:14px; }
     strong { color:#183e39; font-size:16px; font-weight:600; }
+    strong .confirmation { display:inline; width:auto; height:auto; background:none; color:#3a9e7d; font-size:14px; margin-inline-start:5px; }
     bdi { white-space:nowrap; font-variant-numeric:tabular-nums; }
     @media(max-width:540px) {
       :host { gap:6px; align-items:flex-start; }
@@ -100,9 +101,19 @@ export class PaymentIdentityComponent {
   readonly name = input.required<string>();
   readonly card = input.required<boolean>();
   readonly direct = input(false);
-  readonly provider = computed(() => providers[this.identity()?.code ?? '']);
+  readonly confirmed = input(false);
+  private readonly providerCode = computed(() => {
+    const verified = this.identity()?.code;
+    if (verified && providers[verified]) return verified;
+    const name = this.name().trim().toLocaleLowerCase('he');
+    return Object.entries(providers).find(([, label]) => {
+      const provider = label.toLocaleLowerCase('he');
+      return name === provider || name.startsWith(provider + ' · ') || name.startsWith(provider + ' ');
+    })?.[0];
+  });
+  readonly provider = computed(() => providers[this.providerCode() ?? '']);
   readonly logo = computed(() => {
-    const code = this.identity()?.code;
+    const code = this.providerCode();
     return this.provider() && !['14','31','46'].includes(code) ? 'assets/banks/' + code + '.png' : '';
   });
   readonly digits = computed(() => this.identity()?.last4 || this.name()?.match(/(\d{4})(?!.*\d)/)?.[1]);

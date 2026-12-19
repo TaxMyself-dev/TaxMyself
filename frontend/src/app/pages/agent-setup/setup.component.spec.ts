@@ -115,7 +115,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.visible()).toBeTrue();
     expect(component.step()).toBe(1);
     expect(component.bankReturn()?.phase).toBe("waiting");
-    const paymentArea: HTMLElement = document.querySelector(".payment-purposes")!;
+    const paymentArea: HTMLElement = document.querySelector(".bank-waiting")!;
     expect(paymentArea.querySelector("p-progressSpinner")).not.toBeNull();
     expect(paymentArea.textContent).toContain("ממתינים לאימות");
   }
@@ -200,7 +200,7 @@ describe("owner setup state and tenant boundaries", () => {
       true
     );
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain("פתיחת ניסוי הסיווג");
+    expect(fixture.nativeElement.textContent).not.toContain("פתיחת ניסוי הסיווג");
     component.openClassificationPreview();
     expect(navigate).toHaveBeenCalledWith(["/agent/classification-preview"], {
       queryParams: { businessNumber: "biz" },
@@ -599,14 +599,33 @@ describe("owner setup state and tenant boundaries", () => {
     expect(connectionReturnMessage("/ai")).toBe("");
     expect(component.status()?.connected).toBeTrue();
   });
+  it('collapses the last open section and opens the first incomplete section on Continue', async () => {
+    await load();
+    component.introductionSection.set(2);
+    component.toggleIntroduction(2);
+    expect(component.introductionSection()).toBe(-1);
+    await component.next();
+    expect(component.introductionSection()).toBe(0);
+    expect(component.introductionErrors()).toBeTrue();
+    http.expectNone(base + '/understanding');
+  });
+
+  it('transcribes into the originating field and keeps the other draft', async () => {
+    await load();
+    component.form.patchValue({ activity:'תיאור', businessStory:'פרטים' });
+    spyOn(component.voice, 'start').and.callFake(async options => options.send('תמלול'));
+    await component.startVoice('activity');
+    expect(component.value('activity')).toBe('תיאור תמלול');
+    expect(component.value('businessStory')).toBe('פרטים');
+    await component.startVoice('businessStory');
+    expect(component.value('activity')).toBe('תיאור תמלול');
+    expect(component.value('businessStory')).toBe('פרטים\nתמלול');
+  });
+
   it("runs understanding on Continue and requires explicit confirmation before opening bank step", async () => {
     await load();
     completeAnswers();
     const save = spyOn(component as any, "saveProfile").and.resolveTo();
-    await component.next();
-    expect(component.introductionSection()).toBe(1);
-    await component.next();
-    expect(component.introductionSection()).toBe(2);
     const task = component.next();
     await Promise.resolve();
     const request = http.expectOne(base + "/understanding");

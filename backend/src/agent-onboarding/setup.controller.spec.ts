@@ -321,7 +321,7 @@ describe('owner setup API', () => {
     expect(result.businesses.map(b => [b.number, b.introductionReady]))
       .toEqual([['biz', true], ['second', false]]);
   });
-  it('creates owner-scoped business/home defaults idempotently under the owner lock', async () => {
+  it('creates owner-scoped business/home/mixed defaults idempotently under the owner lock', async () => {
     const f = fixture(),
       saved: any[] = [];
     f.repo.findOne.mockImplementation(
@@ -338,7 +338,10 @@ describe('owner setup API', () => {
     await f.service.defaults(req, { businessNumber: 'biz' });
     await f.service.defaults(req, { businessNumber: 'biz' });
     expect(saved).toHaveLength(2);
-    expect(saved.map((s) => s.usageType)).toEqual(['business', 'home']);
+    await f.service.defaults(req, { businessNumber: 'biz', includeMixed: true });
+    await f.service.defaults(req, { businessNumber: 'biz', includeMixed: true });
+    expect(saved).toHaveLength(3);
+    expect(saved.map((s) => s.usageType)).toEqual(['business', 'home', 'mixed']);
     expect(
       saved.every((s) => s.userId === 'owner' && s.businessNumber === 'biz'),
     ).toBe(true);

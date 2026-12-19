@@ -170,7 +170,7 @@ export class SetupController {
   }
   @Post('accounts/defaults') async defaults(
     @Req() req: AuthenticatedRequest,
-    @Body() body: { businessNumber: string },
+    @Body() body: { businessNumber: string; includeMixed?: boolean },
   ) {
     const user = identity(req);
     assertSelf(user);
@@ -187,7 +187,9 @@ export class SetupController {
       for (const [usageType, prefix] of [
         ['business', 'העסק של '],
         ['home', 'הבית של '],
+        ['mixed', 'משותף · '],
       ] as const) {
+        if (usageType === 'mixed' && body.includeMixed !== true) continue;
         const existing = await repo.findOne({
           where: {
             userId: scope.owner,

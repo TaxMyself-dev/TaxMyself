@@ -222,11 +222,13 @@ export class SetupComponent implements OnDestroy {
     )?.type;
     return type === "LICENSED";
   }
+  readonly voiceField = signal<"activity" | "businessStory" | null>(null);
   async startVoice(field: "activity" | "businessStory" = "businessStory") {
     const owner = this.owner,
       generation = this.generation,
       business = this.state()?.businessNumber;
     if (!owner || this.busy() || this.voice.active) return;
+    this.voiceField.set(field);
     await this.voice.start({
       locale: "he",
       current: () =>
@@ -240,18 +242,21 @@ export class SetupComponent implements OnDestroy {
           )
         );
         if (!this.valid(owner, generation)) throw Error("Identity changed");
-        return firstValueFrom(
+        if (typeof session?.userId !== "string") throw Error("Voice session unavailable");
+        const key = await firstValueFrom(
           this.http.post<string>(
             environment.apiUrl + "api/agent/fn/createAgentChatDictationKey",
             { userId: session.userId }
           )
         );
+        if (typeof key !== "string" || !key) throw Error("Dictation key unavailable");
+        return key;
       },
       send: (text) => {
         if (this.valid(owner, generation)) {
           const previous = this.value(field);
           this.form.controls[field].setValue(
-            previous ? previous + "\n" + text : text
+            field === "activity" ? [previous, text].filter(Boolean).join(" ") : [previous, text].filter(Boolean).join("\n")
           );
         }
       },
@@ -588,6 +593,9 @@ export class SetupComponent implements OnDestroy {
     }
   }
   readonly introductionSection = signal(0);
+  toggleIntroduction(section: number) {
+    if (!this.voice.active) this.introductionSection.update(current => current === section ? -1 : section);
+  }
   readonly introductionErrors = signal(false);
 
   missingIntroduction(section: number) {
@@ -596,7 +604,7 @@ export class SetupComponent implements OnDestroy {
       ['materials', 'employees', ...this.additionalQuestions.map(({key}) => key),
         ...(this.value('materials') === 'yes' ? ['materialDetails'] : [])],
       [],
-    ][section];
+    ][section] ?? [];
     const missing = keys.filter(key =>
       !this.value(key).trim() || (this.value(key) === 'other' && !this.value(key + 'Other').trim()));
     if (section === 2 && this.needsReporting() && !this.reportingForm.controls.period.value) missing.push('period');
@@ -610,7 +618,7 @@ export class SetupComponent implements OnDestroy {
 
   async backFromSetup() {
     if (this.step()) await this.move(this.step() - 1);
-    else this.introductionSection.update(section => Math.max(0, section - 1));
+
   }
 
   async next() {
@@ -626,12 +634,6 @@ export class SetupComponent implements OnDestroy {
     }
     if (this.voice.active) return;
     this.introductionErrors.set(true);
-    const section = this.introductionSection();
-    if (this.missingIntroduction(section).length) return;
-    if (section < 2) {
-      this.introductionSection.set(section + 1);
-      return;
-    }
     const firstIncomplete = [0, 1, 2].find(index => this.missingIntroduction(index).length);
     if (firstIncomplete !== undefined) {
       this.introductionSection.set(firstIncomplete);
@@ -697,14 +699,14 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  async ensureAccounts(businessNumber = this.state()?.businessNumber) {
+  async ensureAccounts(businessNumber = this.state()?.businessNumber, includeMixed = false) {
     const state = this.state(),
       owner = this.owner,
       generation = this.generation;
     if (!state || !owner || !businessNumber) return;
     const updated = await firstValueFrom(
       this.http.post<SetupState>(this.base + "/accounts/defaults", {
-        businessNumber,
+        businessNumber, ...(includeMixed ? { includeMixed } : {}),
       })
     );
     if (this.valid(owner, generation))
@@ -1436,12 +1438,12 @@ export class SetupComponent implements OnDestroy {
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
   }
-  readonly savingSourcePurpose = signal<{id:number;purpose:'business'|'home'} | null>(null);
-  sourcePurpose(source: SetupState["sources"][number]): 'business' | 'home' | null {
+  readonly savingSourcePurpose = signal<{id:number;purpose:'business'|'home'|'mixed'} | null>(null);
+  sourcePurpose(source: SetupState["sources"][number]): 'business' | 'home' | 'mixed' | null {
     const pending = this.savingSourcePurpose();
     if (pending?.id === source.id) return pending.purpose;
     const purpose = this.state()?.bills.find(bill => bill.id === source.billId)?.usageType;
-    return purpose === 'business' || purpose === 'home' ? purpose : null;
+    return purpose === 'business' || purpose === 'home' || purpose === 'mixed' ? purpose : null;
   }
   sourceBusinessNumber(source: SetupState['sources'][number]) {
     return this.state()?.bills.find(bill => bill.id === source.billId)?.businessNumber;
@@ -1450,28 +1452,36 @@ export class SetupComponent implements OnDestroy {
     const number = this.sourceBusinessNumber(source);
     return this.state()?.businesses.find(business => business.number === number)?.name;
   }
-  chooseSourceBusiness(source: SetupState['sources'][number]) {
+  readonly sourcePurposeOptions = [
+    { value: 'business', label: 'בעיקר לעסק' },
+    { value: 'mixed', label: 'גם וגם' },
+    { value: 'home', label: 'בעיקר לפרטי' },
+  ] as const;
+
+  readonly sourceBusinessPurpose = signal<'business' | 'mixed'>('business');
+  chooseSourceBusiness(source: SetupState['sources'][number], purpose: 'business' | 'mixed' = 'business') {
     if (this.busy() || !source.active) return;
     if ((this.state()?.businesses.length ?? 0) < 2) {
-      void this.setSourcePurpose(source.id, 'business');
+      void this.setSourcePurpose(source.id, purpose);
       return;
     }
     this.sourceBusinessForm.reset({
-      number: this.sourcePurpose(source) === 'business' ? this.sourceBusinessNumber(source) ?? '' : '',
+      number: this.sourceBusinessNumber(source) ?? '',
     }, { emitEvent: false });
+    this.sourceBusinessPurpose.set(purpose);
     this.choosingSourceBusiness.set(source.id);
   }
   async assignSelectedSourceBusiness(id: number, business: string | boolean) {
     if (typeof business === 'string' && this.choosingSourceBusiness() === id)
-      await this.setSourcePurpose(id, 'business', business);
+      await this.setSourcePurpose(id, this.sourceBusinessPurpose(), business);
   }
-  async setSourcePurpose(id:number, purpose:'business'|'home', selectedBusiness?: string) {
+  async setSourcePurpose(id:number, purpose:'business'|'home'|'mixed', selectedBusiness?: string) {
     const owner=this.owner, generation=this.generation, state=this.state();
     const source=state?.sources.find(item=>item.id===id);
-    if (!owner || !state || !source?.active || this.busy() || !['business','home'].includes(purpose)) return;
-    const business = purpose === 'business' ? selectedBusiness ?? state.businessNumber : state.businessNumber;
+    if (!owner || !state || !source?.active || this.busy() || !['business','home','mixed'].includes(purpose)) return;
+    const business = purpose === 'home' ? state.businessNumber : selectedBusiness ?? state.businessNumber;
     if (!state.businesses.some(item => item.number === business) ||
-        (purpose === 'business' && state.businesses.length > 1 && !selectedBusiness)) return;
+        (purpose !== 'home' && state.businesses.length > 1 && !selectedBusiness)) return;
     const priorPurpose = this.sourcePurpose(source);
     const priorBusiness = this.sourceBusinessNumber(source);
     if (priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
@@ -1482,7 +1492,7 @@ export class SetupComponent implements OnDestroy {
     try {
       let bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
       if (!bill) {
-        await this.ensureAccounts(business);
+        await this.ensureAccounts(business, purpose === 'mixed');
         if (!this.valid(owner,generation)) return;
         bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
       }
@@ -1502,7 +1512,7 @@ export class SetupComponent implements OnDestroy {
     } catch {
       if (this.valid(owner,generation)) {
         this.sourceBusinessForm.reset({
-          number: priorPurpose === 'business' ? priorBusiness ?? '' : '',
+          number: priorPurpose !== 'home' ? priorBusiness ?? '' : '',
         }, { emitEvent: false });
         this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
       }

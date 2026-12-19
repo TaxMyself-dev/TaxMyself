@@ -101,8 +101,8 @@ describe("owner setup actual modal composition", () => {
     expect(modal)
       .withContext("actual shared dialog must be visible")
       .toBeTruthy();
-    expect(modal.textContent).toContain("עסק בדיקה");
-    expect(modal.textContent).toContain("עוסק פטור");
+    expect(modal.querySelector(".business-picker")).toBeNull();
+    expect(modal.textContent).not.toContain("דיווח ופרטים נוספים");
     expect(modal.querySelectorAll(".introduction-section").length).toBe(3);
     fixture.componentInstance.introductionSection.set(2); fixture.detectChanges();
     expect(modal.querySelector('#setup-business-story')).not.toBeNull();
@@ -125,7 +125,7 @@ describe("owner setup actual modal composition", () => {
       expect(stepMap.getBoundingClientRect().right).toBeLessThan(heading.getBoundingClientRect().left);
     }
     expect(modal.querySelector("app-dev-agent")).toBeNull();
-    expect(modal.querySelector(".identity input")).toBeNull();
+    expect(modal.querySelector(".identity")).toBeNull();
     const bounds = modal.getBoundingClientRect();
     expect(bounds.width).toBeGreaterThan(300);
     expect(bounds.left).toBeGreaterThanOrEqual(0);
@@ -159,20 +159,20 @@ describe("owner setup actual modal composition", () => {
     const table=modal.querySelector('.payment-purpose-table') as HTMLTableElement;
     expect(table.textContent).not.toContain('1235678');
     expect(table.textContent).not.toContain('9999');
-    expect(table.rows[2].getAttribute('data-source-id')).toBe('8');
+    expect(table.tBodies[0].rows[0].getAttribute('data-source-id')).toBe('8');
     expect(modal.textContent).not.toContain('טוען את שמות הבנקים');
-    for (const row of [table.rows[2], table.rows[3]]) {
-      expect(row.querySelector('app-payment-identity strong')?.textContent).toBe('בנק הפועלים');
+    for (const row of [table.tBodies[0].rows[0], table.tBodies[0].rows[1]]) {
+      expect(row.querySelector('app-payment-identity strong')?.textContent?.trim()).toBe('בנק הפועלים');
       expect(row.querySelector('img')?.getAttribute('src')).toBe('assets/banks/12.png');
     }
     expect(table.textContent).toContain('מסטרקארד פלטינה');
-    expect(table.rows[3].textContent).toContain('5678');
+    expect(table.tBodies[0].rows[1].textContent).toContain('5678');
     expect(table.querySelectorAll('app-payment-identity img').length).toBe(2);
-    expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('p-checkbox').length).toBe(4);
-    expect(table.querySelectorAll('th[colspan="2"]').length).toBe(1);expect(table.textContent).toContain('למה אמצעי התשלום משמש');
+    expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('.source-purpose-choice').length).toBe(6);
+    expect(table.textContent).toContain('למה אמצעי התשלום משמש');
     expect(modal.querySelector('.accounts')).toBeNull();expect(modal.querySelector('app-input-select[placeholder="בחר חשבון"]')).toBeNull();
-    const business=table.querySelector('#source-business-7') as HTMLInputElement,home=table.querySelector('#source-home-7') as HTMLInputElement;
-    expect(business.checked).toBeTrue();expect(home.checked).toBeFalse();
+    const business=table.querySelector('#source-business-7') as HTMLButtonElement,home=table.querySelector('#source-home-7') as HTMLButtonElement;
+    expect(business.getAttribute('aria-pressed')).toBe('true');expect(home.getAttribute('aria-pressed')).toBe('false');
     expect((table.querySelector('#source-home-8') as HTMLInputElement).disabled).toBeTrue();
     expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
@@ -292,6 +292,8 @@ describe("owner setup actual modal composition", () => {
     expect(milestones().map(event => event.milestone)).toEqual(['clicked']);
     component.results.set({pending:35,counts:[{state:'classified',count:2}],rows:[previousRow]});
     fixture.detectChanges();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(modal.querySelector('.classification-progress')?.textContent).toContain('נשמרו 2 סיווגים');
     expect(milestones().map(event => event.milestone)).toEqual(['clicked','saved_counter_rendered']);
     expectTiming('saved_counter_rendered');
     const expense = {id:43,merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'};
