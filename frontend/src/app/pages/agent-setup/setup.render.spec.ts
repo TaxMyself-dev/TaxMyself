@@ -103,7 +103,8 @@ describe("owner setup actual modal composition", () => {
       .toBeTruthy();
     expect(modal.textContent).toContain("עסק בדיקה");
     expect(modal.textContent).toContain("עוסק פטור");
-    expect(modal.querySelectorAll(".question").length).toBe(11);
+    expect(modal.querySelectorAll(".introduction-section").length).toBe(3);
+    fixture.componentInstance.introductionSection.set(2); fixture.detectChanges();
     expect(modal.querySelector('#setup-business-story')).not.toBeNull();
     expect(modal.textContent).not.toContain('מהי תקופת דיווח המע״מ');
     expect(modal.querySelectorAll("nav .step").length).toBe(4);
@@ -115,6 +116,7 @@ describe("owner setup actual modal composition", () => {
     expect(bounds.right).toBeLessThanOrEqual(window.innerWidth + 1);
     const component=fixture.componentInstance;
     for(const key of ['workplace','vehicle','vehicleUse','materials','employees']) {
+      component.introductionSection.set(['materials','employees'].includes(key) ? 1 : 0);
       if(key==='vehicleUse') component.choose('vehicle','yes');
       component.choose(key,'other');
       fixture.detectChanges();
@@ -124,7 +126,7 @@ describe("owner setup actual modal composition", () => {
       input.dispatchEvent(new Event('input',{bubbles:true}));
       expect(component.value(key+'Other')).toBe(input.value);
     }
-    component.choose('workplace','home');fixture.detectChanges();
+    component.introductionSection.set(0); component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות מייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
@@ -312,7 +314,7 @@ describe("owner setup actual modal composition", () => {
     expect(groupBounds.height).toBeGreaterThan(60);
     expect(groupBounds.left).toBeGreaterThanOrEqual(cardBounds.left);
     expect(groupBounds.right).toBeLessThanOrEqual(cardBounds.right);
-    expect(details.textContent).toContain('נדרשת הבהרה');
+    expect(details.textContent).toContain('נבדוק בהמשך');
     expect(details.textContent).not.toContain('הוצאות פרטיות');
     expect(modal.querySelector('.lead')?.textContent).toContain('65 תנועות יוצאות');
     expect(modal.querySelector('.lead')?.textContent).not.toContain('73');

@@ -151,6 +151,7 @@ describe("owner setup state and tenant boundaries", () => {
     expectWaitingBankDialog();
   });
   function completeAnswers() {
+    component.reportingForm.controls.period.setValue("MONTHLY_REPORT");
     component.form.patchValue({
       paidPremises:"no",businessTravelAbroad:"no",subcontractors:"no",imports:"no",deductedExpenses:"no",
       activity: "יועץ משכנתאות",
@@ -602,6 +603,10 @@ describe("owner setup state and tenant boundaries", () => {
     await load();
     completeAnswers();
     const save = spyOn(component as any, "saveProfile").and.resolveTo();
+    await component.next();
+    expect(component.introductionSection()).toBe(1);
+    await component.next();
+    expect(component.introductionSection()).toBe(2);
     const task = component.next();
     await Promise.resolve();
     const request = http.expectOne(base + "/understanding");
@@ -694,6 +699,7 @@ describe("owner setup state and tenant boundaries", () => {
     await load(); completeAnswers();
     component.state.set({...data(),missing:[],businessUnderstood:true});
     spyOn(component,'saveProfile').and.resolveTo();
+    component.introductionSection.set(2);
     const moving=component.next();
     await Promise.resolve();await Promise.resolve();await Promise.resolve();
     http.expectNone(base+'/understanding');

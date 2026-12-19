@@ -3,11 +3,11 @@
 </aside>
 <p-dialog [visible]="visible()" (visibleChange)="!$event && close()" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy()" [closeOnEscape]="!busy()" [dismissableMask]="false" styleClass="owner-setup-dialog" [style]="{width:'min(1040px, calc(100vw - 24px))',height:'min(860px, calc(100dvh - 40px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',flexDirection:'column'}">
   <ng-template #header><div class="heading"><span class="spark" aria-hidden="true">✦</span><div><strong>מכינים את העוזר לעסק שלך</strong><small>היכרות קצרה. בסיס לעבודה אוטומטית.</small></div></div></ng-template>
-  <nav class="steps" aria-label="שלבי ההגדרה">
-    @for (label of steps; track $index) {<div class="step" [class.active]="step()===$index" [attr.aria-current]="step()===$index?'step':null"><span class="number">{{$index+1}}</span><app-p-button [buttonText]="label" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" variant="text" [disabled]="busy()" (onButtonClicked)="move($index)" /></div>}
+  <div class="setup-layout"><nav class="steps" aria-label="שלבי ההגדרה">
+    @for (label of steps; track $index) {<div class="step" [class.active]="step()===$index" [attr.aria-current]="step()===$index?'step':null"><span class="number">@if ($index < step()) {<i class="pi pi-check" aria-label="שלב קודם"></i>} @else { {{$index+1}} }</span><app-p-button [buttonText]="label" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" variant="text" [disabled]="busy() || $index >= step()" (onButtonClicked)="move($index)" /></div>}
   </nav>
   <ng-template #bankWaitingNotice>
-    <div class="notice classification-status" role="status" aria-live="polite">
+    <div class="notice classification-status bank-waiting" role="status" aria-live="polite">
       <p-progressSpinner ariaLabel="עדכון אמצעי התשלום" [style]="{width:'36px',height:'36px'}"/>
       <p>{{checkingBank() ? 'בודקים את מצב החיבור…' : bankMessage()}}</p>
     </div>
@@ -29,24 +29,55 @@
         @if (introductionNotice()) {<p class="notice" role="status">{{introductionNotice()}}</p>}
         @if (data.classificationPreviewEnabled || data.syntheticConnections) {<div class="choices"><app-p-button buttonText="פתיחת ניסוי הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || voice.active" (onButtonClicked)="openClassificationPreview()" /></div>}
         <div class="identity"><div><small>שם העסק</small><strong>{{businessName()}}</strong></div><div><small>סוג העסק</small><strong>{{businessType()}}</strong></div><span>מההרשמה · לקריאה בלבד</span></div>
-        <div class="question"><app-input-text [parentForm]="form" controlName="activity" labelText="במה העסק עוסק?" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" /></div>
-        <div class="question"><h2>איפה אתה עובד?</h2><div class="choices">@for (option of places; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('workplace')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('workplace',option.value)" />}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('vehicle')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleOther" labelText="רכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
+        <section class="introduction-section">
+          <app-p-button buttonText="היכרות עם העסק" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="introductionSection.set(0)" />
+          @if (introductionSection() === 0) {
+            @if (introductionErrors() && missingIntroduction(0).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
+        <div class="choices">
+          @if (!voice.active) {
+            <app-p-button buttonText="אפשר להקליט את תיאור העסק" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="startVoice('activity')" />
+          } @else {
+            <span role="status">{{voice.state()==='recording'?'מקליטים…':'מתמללים…'}}</span>
+            <app-p-button buttonText="סיום ותמלול" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="voice.state()!=='recording'" (onButtonClicked)="voice.finish()" />
+            <app-p-button buttonText="ביטול הקלטה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="voice.cancel()" />
+          }
+          @if (voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
+        </div>
+        <div class="question" [class.invalid]="invalidIntroduction('activity')"><app-input-text [parentForm]="form" controlName="activity" labelText="במה העסק עוסק?" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" /></div>
+        <div class="question" [class.invalid]="invalidIntroduction('workplace')"><h2>איפה אתה עובד?</h2><div class="choices">@for (option of places; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('workplace')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('workplace',option.value)" />}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
+        <div class="question" [class.invalid]="invalidIntroduction('vehicle', 'vehicleUse')"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('vehicle')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleOther" labelText="רכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
         @if (value('vehicle')==='yes') {<div class="conditional"><h2>מה השימוש העיקרי ברכב?</h2><div class="choices">@for (option of uses; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('vehicleUse')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicleUse',option.value)" />}</div>@if (value('vehicleUse')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleUseOther" labelText="השימוש ברכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>}</div>
-        <div class="question"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('materials')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialsOther" labelText="רכישת מוצרים או חומרי גלם — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
+
+          }
+        </section>
+        <section class="introduction-section">
+          <app-p-button buttonText="איך העסק עובד" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="introductionSection.set(1)" />
+          @if (introductionSection() === 1) {
+            @if (introductionErrors() && missingIntroduction(1).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
+        <div class="question" [class.invalid]="invalidIntroduction('materials', 'materialDetails')"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('materials')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialsOther" labelText="רכישת מוצרים או חומרי גלם — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
         @if (value('materials')==='yes') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialDetails" labelText="אילו מוצרים או חומרי גלם?" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('employees')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="employeesOther" labelText="עובדים נוספים — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        @for (question of additionalQuestions; track question.key) {<div class="question"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button [buttonText]="option.text" [buttonColor]="value(question.key)===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)"/>}</div>@if(value(question.key)==='other'){<div class="conditional"><app-input-text [parentForm]="form" [controlName]="question.key+'Other'" [labelText]="question.text+' — פירוט אחר'" placeholder="פרט במילים שלך" [disabled]="busy()"/></div>}</div>}
-        @if (needsReporting()) {<div class="question"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
+        <div class="question" [class.invalid]="invalidIntroduction('employees')"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button [buttonText]="option.text" [buttonColor]="value('employees')===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="employeesOther" labelText="עובדים נוספים — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
+        @for (question of additionalQuestions; track question.key) {<div class="question" [class.invalid]="invalidIntroduction(question.key)"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button [buttonText]="option.text" [buttonColor]="value(question.key)===option.value?C.YELLOW:C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)"/>}</div>@if(value(question.key)==='other'){<div class="conditional"><app-input-text [parentForm]="form" [controlName]="question.key+'Other'" [labelText]="question.text+' — פירוט אחר'" placeholder="פרט במילים שלך" [disabled]="busy()"/></div>}</div>}
+
+          }
+        </section>
+        <section class="introduction-section">
+          <app-p-button buttonText="דיווח ופרטים נוספים" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="introductionSection.set(2)" />
+          @if (introductionSection() === 2) {
+            @if (introductionErrors() && missingIntroduction(2).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
+        @if (needsReporting()) {<div class="question" [class.invalid]="invalidIntroduction('period')"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
         <div class="question"><h2><label for="setup-business-story">מה עוד חשוב שנדע על העסק שלך?</label></h2><p class="muted">אפשר לספר במילים שלך על העבודה, הלקוחות, הספקים או ההוצאות. השאלה אינה חובה.</p><div [formGroup]="form"><textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="5" maxlength="2000" [readonly]="busy() || voice.active" placeholder="ספר לנו קצת על העסק…"></textarea></div><div class="choices">@if (!voice.active) {<app-p-button buttonText="אפשר גם להקליט" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="startVoice()" />} @else {<span role="status">{{voice.state()==='recording'?'מקליטים… '+voice.seconds()+' שניות':voice.state()==='processing'?'מתמללים…':'מתחברים למיקרופון…'}}</span><app-p-button buttonText="סיום ותמלול" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="voice.state()!=='recording'" (onButtonClicked)="voice.finish()" /><app-p-button buttonText="ביטול הקלטה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="voice.cancel()" />}</div><p class="muted">ההקלטה מתומללת באמצעות שירות התמלול של המערכת. אפשר לערוך את הטקסט לפני שממשיכים.</p>@if (voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}</div>
+
+          }
+        </section>
         <p class="muted">בלחיצה על ממשיכים נבדוק את ההבנה עם הסוכן ונציג לך תיאור לאישור או לתיקון.</p>
-        <p class="muted">אפשר להמשיך גם אם לא ענית על הכול. הסיווג האוטומטי ימתין להשלמת כל התשובות. עריכת פרטים קיימים כאן מתקנת את פרופיל העסק.</p>
+        <p class="muted">יש להשלים את שאלות החובה לפני המעבר לבנקאות פתוחה.</p>
       }
       @case (1) {
         @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
         <h1>נחבר את הבנק ונגדיר את השימוש באמצעי התשלום</h1><p class="lead">לכל אמצעי תשלום מחובר, בחר אם הוא משמש בעיקר לעסק או בעיקר לבית.</p>
         @if (!bankReturn() && connectionFeedback()) {<div class="notice" role="status">{{connectionFeedback()}}</div>}
-        <div class="connection"><span class="source-icon" aria-hidden="true">▤</span><div><h2>בנק וכרטיסי אשראי</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback. התנאים וההרשאות יוצגו במסלול החיבור.</p><app-p-button [buttonText]="status()?.connected?'חיבור נוסף':'חיבור לבנקאות פתוחה'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || bankWaiting()" (onButtonClicked)="requestBank()" /></div><span class="badge">{{bankWaiting()?'ממתינים לאימות':status()?.connected?'מחובר':'טרם אומת חיבור'}}</span></div>
+        <div class="connection"><span class="source-icon" aria-hidden="true">▤</span><div><h2>בנק וכרטיסי אשראי</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback. התנאים וההרשאות יוצגו במסלול החיבור.</p><app-p-button [buttonText]="status()?.connected?'חיבור נוסף':'התחבר עכשיו'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || bankWaiting()" (onButtonClicked)="requestBank()" /></div><span class="badge">{{bankWaiting()?'ממתינים לאימות':status()?.connected?'מחובר':'טרם אומת חיבור'}}</span></div>
         <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
           <h2>אמצעי תשלום מחוברים</h2>
           @if (bankWaiting()) {
@@ -111,7 +142,7 @@
         <p class="muted">לאחר חיבור מאומת, היכרות מאושרת ושיוך האמצעים, נאסוף ונסווג את התנועות. מקרים לא ברורים יופיעו באזור הסוכן בהגדרות.</p>
       }
       @case (2) {
-        <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">אפשר לחבר Gmail או Outlook. סיווג תנועות הבנק יכול להמשיך ברקע בזמן החיבור.</p>
+        <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
         <div class="connection"><span class="source-icon mail" aria-hidden="true">✉</span><div><h2>תיבות מייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p><div class="choices"><app-p-button [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="connectMail('MICROSOFT')" /></div>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><span>{{account.accountEmail}}</span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}</div></div>
         <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
       }
@@ -127,16 +158,28 @@
         }
         @let summary = resultSummary();
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          @if (summary.count) {
+          <div class="result-totals">@if (summary.count) {
             <div class="classification-total">
               <p>הוצאות מוכרות שזיהינו עד עכשיו</p>
               <strong><bdi>{{summary.total}}</bdi></strong>
               <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
           }
-          @if (summary.examples.length) {
-            <h2>{{classificationActive() ? 'הנה כמה מהתנועות שקיבלנו' : 'דוגמאות לתנועות שבדקנו'}}</h2>
+          <div class="classification-total savings-total"><p>כמה חסכנו לך</p><strong>{{businessType() === 'עוסק פטור' ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</strong><p>עדיין אין סכום זמין</p></div></div>
+          @if (classificationActive()) {
             @for (row of summary.examples; track row.id) {
+              @if (!row.label || row.saving) {
+                <article class="classification-row">
+                  <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
+                  <span class="classification-pending">בתהליך בדיקה</span>
+                </article>
+              }
+            }
+          }
+          @if (summary.classified.length) {
+            <h2>תנועות שכבר סווגו</h2>
+            <div class="classified-scroll" role="region" tabindex="0" aria-label="תנועות שכבר סווגו">
+            @for (row of summary.classified; track row.id) {
               <article class="classification-row" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
                 <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
                 @if (row.label && (analysis() || (!row.saving && (row.label !== 'business' || row.recognized)))) {
@@ -146,6 +189,7 @@
                 }
               </article>
             }
+            </div>
           } @else if (results() && !classificationActive()) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
@@ -161,7 +205,7 @@
                 התוצאות חלקיות. חלק מהתנועות עדיין לא נבדקו.
               } @else if (summary.count) {
                 העיבוד הסתיים.
-              } @else if (summary.examples.length) {
+              } @else if (summary.classified.length) {
                 הבדיקה הסתיימה. עדיין לא זוהו הוצאות מוכרות.
               }
             }
@@ -176,16 +220,13 @@
                     <span>{{group.rows.length}} תנועות</span>
                     @if (group.total) {<bdi>{{group.total}}</bdi>}
                   </summary>
-                  @for (row of group.rows.slice(0, resultLimits()[group.key] ?? 5); track row.id) {
+                  @for (row of group.rows; track row.id) {
                     <article class="classification-row">
                       <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
                       @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
                     </article>
                   }
-                  @if (group.rows.length > (resultLimits()[group.key] ?? 5)) {
-                    <app-p-button [buttonText]="'ועוד ' + (group.rows.length - (resultLimits()[group.key] ?? 5))"
-                      [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="showMoreResults(group.key)" />
-                  }
+
                 </details>
               }
             </details>
@@ -216,12 +257,12 @@
   }
   @if (error()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
-  <ng-template #footer><div class="footer"><app-p-button [buttonText]="step()?'חזרה':'אשלים בהמשך'" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="step()?move(step()-1):close()" /><span class="muted">ההתקדמות נשמרת במעבר בין השלבים וביציאה</span>@if (step()<3) {<app-p-button buttonText="ממשיכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state()" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיום והמשך לעבודה':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div></ng-template>
+  </div><ng-template #footer><div class="footer" dir="rtl">@if (step() || introductionSection()) {<app-p-button buttonText="חזרה" icon="pi pi-arrow-right" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="backFromSetup()" />}<span class="muted">ההתקדמות נשמרת במעבר בין השלבים וביציאה</span>@if (step()<3) {<app-p-button [buttonText]="step()===1?'התחל סיווג והמשך':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיום והמשך לעבודה':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div></ng-template>
 </p-dialog>
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
 
-<p-dialog header="חיבור לבנקאות פתוחה" [visible]="bankConsentVisible()" (visibleChange)="bankConsentVisible.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(540px, calc(100vw - 24px))',direction:'rtl'}"><div class="account-form"><p>נעבור לממשק הבנקאות הפתוחה של Feezback. שם תבחר לאילו חשבונות בנק וכרטיסי אשראי לאפשר גישה לצפייה בלבד למייצגים מטעם KeepInTax.</p><p>המידע משמש להצגת תנועות, הנהלת חשבונות וניהול התזרים. בשלב הזה נאמת את החיבור ונזהה אמצעי תשלום; לאחר השלמת ההיכרות ושיוך האמצעים נמשוך ונסווג תנועות אוטומטית לפי פרופיל העסק.</p><label class="consent-choice"><p-checkbox [binary]="true" [ngModel]="bankConsentChecked()" (ngModelChange)="bankConsentChecked.set($event)" inputId="setup-bank-consent" /><span>אני מאשר/ת את חיבור הבנק ואת הסיווג האוטומטי לאחר השלמת ההיכרות ושיוך האמצעים</span></label><div class="choices"><app-p-button buttonText="המשך לחיבור" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="!bankConsentChecked()" (onButtonClicked)="confirmBank()" /><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="bankConsentVisible.set(false)" /></div></div></p-dialog>
+<p-dialog header="חיבור לבנקאות פתוחה" [visible]="bankConsentVisible()" (visibleChange)="bankConsentVisible.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(540px, calc(100vw - 24px))',direction:'rtl'}"><div class="account-form"><h2>רק רגע לפני שממשיכים</h2><p>נעבור לממשק הבנקאות הפתוחה של Feezback. שם תבחר לאילו חשבונות בנק וכרטיסי אשראי לאפשר גישה לצפייה בלבד למייצגים מטעם KeepInTax.</p><p>המידע משמש להצגת תנועות, הנהלת חשבונות וניהול התזרים. בשלב הזה נאמת את החיבור ונזהה אמצעי תשלום; לאחר השלמת ההיכרות ושיוך האמצעים נמשוך ונסווג תנועות אוטומטית לפי פרופיל העסק.</p><label class="consent-choice"><p-checkbox [binary]="true" [ngModel]="bankConsentChecked()" (ngModelChange)="bankConsentChecked.set($event)" inputId="setup-bank-consent" /><span>אני מאשר/ת את חיבור הבנק ואת הסיווג האוטומטי לאחר השלמת ההיכרות ושיוך האמצעים</span></label><div class="choices"><app-p-button buttonText="המשך לחיבור" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="!bankConsentChecked()" (onButtonClicked)="confirmBank()" /><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="bankConsentVisible.set(false)" /></div></div></p-dialog>
 
 <p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
 <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>

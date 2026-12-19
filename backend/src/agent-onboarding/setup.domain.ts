@@ -1,4 +1,4 @@
-import { isExemptBusinessType, VATReportingType } from '../enum';
+import { VATReportingType } from '../enum';
 import { BadRequestException } from '@nestjs/common';
 import { FactInput } from './onboarding.domain';
 
@@ -357,7 +357,7 @@ export function setupReportingMissing(
   type: string | null | undefined,
   period: string | null | undefined,
 ) {
-  return isExemptBusinessType(type) ||
+  return type !== 'LICENSED' ||
     [
       VATReportingType.MONTHLY_REPORT,
       VATReportingType.DUAL_MONTH_REPORT,

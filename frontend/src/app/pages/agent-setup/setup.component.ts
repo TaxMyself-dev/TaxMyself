@@ -220,9 +220,9 @@ export class SetupComponent implements OnDestroy {
     const type = this.state()?.businesses.find(
       (b) => b.number === this.state()?.businessNumber
     )?.type;
-    return !!type && !["EXEMPT", "EXEMPT_PARTNERSHIP"].includes(type);
+    return type === "LICENSED";
   }
-  async startVoice() {
+  async startVoice(field: "activity" | "businessStory" = "businessStory") {
     const owner = this.owner,
       generation = this.generation,
       business = this.state()?.businessNumber;
@@ -249,8 +249,8 @@ export class SetupComponent implements OnDestroy {
       },
       send: (text) => {
         if (this.valid(owner, generation)) {
-          const previous = this.value("businessStory");
-          this.form.controls["businessStory"].setValue(
+          const previous = this.value(field);
+          this.form.controls[field].setValue(
             previous ? previous + "\n" + text : text
           );
         }
@@ -397,7 +397,7 @@ export class SetupComponent implements OnDestroy {
     const groups = [...categories].map(([name, rows]) => ({
       key: 'category:' + name, name, rows, total: formatTotals(rows),
     }));
-    for (const [label, name] of [['business', 'תנועות עסקיות'], ['private', 'הוצאות פרטיות'], ['clarification', 'נדרשת הבהרה']] as const) {
+    for (const [label, name] of [['business', 'תנועות עסקיות'], ['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
       const rows = [...decisions.values()].filter(row => row.label === label && (analysis || !row.saving) && !recognized.has(row.id));
       if (rows.length) groups.push({
         key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
@@ -412,7 +412,7 @@ export class SetupComponent implements OnDestroy {
     const examples = [...new Map(
       [...(last ? [last] : []), ...recent, ...byId].map(row => [row.id, row]),
     ).values()].slice(0, 5).sort((a, b) => b.id - a.id);
-    return { examples, groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
+    return { examples, classified: byId.filter(row => row.label && !row.saving), groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
   });
 
   resultAmount(row: SetupClassificationResult) {
@@ -556,19 +556,57 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.understandingBusy.set(false);
     }
   }
+  readonly introductionSection = signal(0);
+  readonly introductionErrors = signal(false);
+
+  missingIntroduction(section: number) {
+    const keys = [
+      ['activity', 'workplace', 'vehicle', ...(this.value('vehicle') === 'yes' ? ['vehicleUse'] : [])],
+      ['materials', 'employees', ...this.additionalQuestions.map(({key}) => key),
+        ...(this.value('materials') === 'yes' ? ['materialDetails'] : [])],
+      [],
+    ][section];
+    const missing = keys.filter(key =>
+      !this.value(key).trim() || (this.value(key) === 'other' && !this.value(key + 'Other').trim()));
+    if (section === 2 && this.needsReporting() && !this.reportingForm.controls.period.value) missing.push('period');
+    return missing;
+  }
+
+  invalidIntroduction(...keys: string[]) {
+    return this.introductionErrors() &&
+      this.missingIntroduction(this.introductionSection()).some(key => keys.includes(key));
+  }
+
+  async backFromSetup() {
+    if (this.step()) await this.move(this.step() - 1);
+    else this.introductionSection.update(section => Math.max(0, section - 1));
+  }
+
   async next() {
     if (this.step() === 2) {
       await this.finish();
       return;
     }
-    if (this.step() !== 0) {
-      await this.move(this.step() + 1);
+    if (this.step() === 1) {
+      if (!this.canEnable()) return;
+      if (!this.classificationRequested() && !this.processing()) void this.collectAndClassify(true);
+      await this.move(2);
       return;
     }
-    if (!this.canUnderstand()) {
-      await this.move(1);
+    if (this.voice.active) return;
+    this.introductionErrors.set(true);
+    const section = this.introductionSection();
+    if (this.missingIntroduction(section).length) return;
+    if (section < 2) {
+      this.introductionSection.set(section + 1);
       return;
-    } // Development navigation remains open; automation readiness is enforced server-side.
+    }
+    const firstIncomplete = [0, 1, 2].find(index => this.missingIntroduction(index).length);
+    if (firstIncomplete !== undefined) {
+      this.introductionSection.set(firstIncomplete);
+      return;
+    }
+    if (!this.canUnderstand()) return;
     const owner = this.owner,
       generation = this.generation;
     this.busy.set(true);
