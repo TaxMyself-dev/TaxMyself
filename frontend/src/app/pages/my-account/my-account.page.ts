@@ -1363,17 +1363,19 @@ export class MyAccountPage implements OnInit {
     if (event.data) { this.getTransToClassify(); }
   }
 
+  readonly categoryRow = signal<IRowDataTable | undefined>(undefined);
+
   openAddCategory(event: { state: boolean; subCategoryMode: boolean; data: IRowDataTable; category?: string }): void {
     this.visibleAddCategory.set(event.state);
     this.subCategoryMode.set(event.subCategoryMode);
-    this.leftPanelData.set(event.data);
+    this.categoryRow.set(event.data);
     this.categoryName.set(event.category ?? '');
   }
 
   closeAddCategory(event: { visible: boolean; data?: boolean }): void {
     this.visibleAddCategory.set(event.visible);
     if (event.data) {
-      this.transactionService.getCategories(null, true).subscribe();
+      this.transactionService.categoryListRefreshTrigger.update(value => value + 1);
     }
   }
 

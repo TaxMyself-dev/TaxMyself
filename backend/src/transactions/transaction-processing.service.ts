@@ -21,7 +21,7 @@ import { Business } from 'src/business/business.entity';
 import { Expense } from 'src/expenses/expenses.entity';
 import { SharedService } from 'src/shared/shared.service';
 import { FxRateService } from 'src/shared/fx-rate.service';
-import { BusinessType, VATReportingType, ExpenseReportScope, ExpenseApprovalStatus } from 'src/enum';
+import { CategoryType, BusinessType, VATReportingType, ExpenseReportScope, ExpenseApprovalStatus } from 'src/enum';
 
 import { NormalizedTransaction } from './interfaces/normalized-transaction.interface';
 import { dedupeProviderTransactions } from './utils/provider-transaction-dedup.util';
@@ -665,7 +665,7 @@ export class TransactionProcessingService {
    */
   async classifyManually(
     userId: string,
-    dto: ClassifyManuallyDto,
+    dto: ClassifyManuallyDto & { selectionType?: CategoryType },
     classificationOnly = false,
     origin: 'USER' | 'SYSTEM' = 'USER',
   ): Promise<void> {
@@ -684,10 +684,6 @@ export class TransactionProcessingService {
       throw new BadRequestException(
         `Transaction "${dto.externalTransactionId}" has no billId and cannot be classified.`,
       );
-    }
-
-    if (dto.subCategoryId != null) {
-      await this.expensesService.resolveTransactionSubCategory(userId, dto.businessNumber ?? cacheRow.businessNumber, dto.category, dto.subCategory, dto.subCategoryId);
     }
 
     // 3. Load slim to check VAT lock.
@@ -709,8 +705,17 @@ export class TransactionProcessingService {
       );
     }
 
-    if (!slim?.confirmed) dto = { ...dto, ...await this.expensesService.effectiveTransactionClassification(
-      userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, dto) };
+    const targetBusiness = dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber;
+    if (dto.selectionType) dto = { ...dto, businessNumber: targetBusiness };
+    if (!slim?.confirmed || dto.selectionType) {
+      const effective = await this.expensesService.effectiveTransactionClassification(
+        userId, targetBusiness, dto, dto.selectionType);
+      // Preserve approved tax snapshots while validating the catalog entry.
+      dto = slim?.confirmed ? { ...dto, subCategoryId: effective.subCategoryId } : { ...dto, ...effective };
+    } else if (dto.subCategoryId != null) {
+      await this.expensesService.resolveTransactionSubCategory(
+        userId, targetBusiness, dto.category, dto.subCategory, dto.subCategoryId);
+    }
 
     // 3b. Resolve the report period to stamp. May throw 423 if the
     //     natural period is locked and the caller didn't pre-select one.
@@ -823,7 +828,7 @@ export class TransactionProcessingService {
    */
   async classifyWithRule(
     userId: string,
-    dto: ClassifyWithRuleDto,
+    dto: ClassifyWithRuleDto & { selectionType?: CategoryType },
     classificationOnly = false,
     agentBusinessNumber?: string,
     automatic?: { existingRuleId?: number },
@@ -843,10 +848,6 @@ export class TransactionProcessingService {
       throw new BadRequestException(
         `Transaction "${dto.externalTransactionId}" has no billId and cannot be classified.`,
       );
-    }
-
-    if (dto.subCategoryId != null) {
-      await this.expensesService.resolveTransactionSubCategory(userId, dto.businessNumber ?? cacheRow.businessNumber, dto.category, dto.subCategory, dto.subCategoryId);
     }
 
     // 3. Load existing slim to check guards.
@@ -911,8 +912,12 @@ export class TransactionProcessingService {
       };
     }
 
+    if (dto.selectionType) {
+      dto = { ...dto, businessNumber: dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber,
+        isExpense: dto.selectionType === CategoryType.EXPENSE };
+    }
     dto = { ...dto, ...await this.expensesService.effectiveTransactionClassification(
-      userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, dto) };
+      userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, dto, dto.selectionType) };
 
     const classificationFields = {
       category: dto.category,

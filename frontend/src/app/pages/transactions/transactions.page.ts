@@ -914,11 +914,13 @@ export class TransactionsPage implements OnInit {
     this.incomeMode.set(event.incomeMode);
   }
 
+  readonly categoryRow = signal<IRowDataTable | undefined>(undefined);
+
   openAddCategory(event: { state: boolean, subCategoryMode: boolean, data: IRowDataTable, category?: string }): void {
     console.log("🚀 ~ TransactionsPage ~ openAddCategory ~ event:", event.data)
     this.visibleAddCategory.set(event.state);
     this.subCategoryMode.set(event.subCategoryMode);
-    this.leftPanelData.set(event.data);
+    this.categoryRow.set(event.data);
     this.categoryName.set(event.category);
   }
 
@@ -939,7 +941,7 @@ export class TransactionsPage implements OnInit {
   closeAddCategory(event: { visible: boolean, data?: boolean }): void {
     this.visibleAddCategory.set(event.visible);
     if (event.data) {
-      this.transactionService.getCategories(null, !this.incomeMode()).subscribe();
+      this.transactionService.categoryListRefreshTrigger.update(value => value + 1);
     }
   }
 
