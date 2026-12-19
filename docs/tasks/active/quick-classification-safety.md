@@ -4,7 +4,7 @@
 - Base `e2fde370`
 - Task manager and worker Codex
 
-- Status `WORKER_COMPLETE`
+- Status `INTEGRATED_LOCAL`
 
 ## Behavior
 
@@ -32,4 +32,4 @@ The first Angular compiler check found invalid alias syntax on an else-if branch
 
 Initial Jest run passed 63 of 64. An added undefined argument changed the existing manual sync call. The correction uses the scoped repository manager when a transaction is active. The second run passed 28 of 28 including a new rule-conflict case. The 37 passing expense cases from the first run cover the unchanged expense implementation. Those results span two revisions. Tests use isolated repositories, with HTTP responses simulated in the browser. No real financial records, external banking services, migrations or live database tests.
 
-Both package production builds passed. Angular reported bundle and style size warnings, unused imports and CommonJS warnings. The initial bundle is 3.73 MB against the 2 MB warning threshold. Local feature commit only, awaiting integration approval.
+Both package production builds passed. Angular reported bundle and style size warnings, unused imports and CommonJS warnings. The initial bundle is 3.73 MB against the 2 MB warning threshold. Local integration approved on 2026-12-20. No remote push.

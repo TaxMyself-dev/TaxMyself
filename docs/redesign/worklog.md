@@ -2803,3 +2803,7 @@ sed '/^      jasmine: {/a\        random: false,' frontend/karma.conf.js >fronte
 (cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false)
 git diff --cached --check
 ```
+
+## 2026-12-20 — Quick classification confirmation and undo
+
+Integrated `22758ac2` locally by fast-forward from `e2fde370`. Home and cash flow now confirm replacement and allow undo for ten seconds. Existing report locks remain binding. Undo receipts are process-local. See [tests and limitations](../tasks/active/quick-classification-safety.md). No migration, deployment or remote push.

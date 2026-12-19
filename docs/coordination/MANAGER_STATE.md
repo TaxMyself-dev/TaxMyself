@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Quick classification — 2026-12-20
+
+Local integration of [quick classification](../tasks/active/quick-classification-safety.md) at `22758ac2` on `e2fde370`. Both builds and 49 browser tests passed. The final targeted server run passed 28 cases, with 37 unchanged expense cases covered earlier. The application tree is unchanged from verification. Main uses ports 4200 and 3000 with API `http://localhost:3000/`. No remote push.
+
 ## Business-scoped settings and classification — 2026-12-19
 
 Local integration candidate `508e5f54` includes `c1af139d` and `c19b1e73`.
