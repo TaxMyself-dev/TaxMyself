@@ -214,6 +214,16 @@ describe("owner setup actual modal composition", () => {
     component.bankReturn.set({...flow,phase:'delayed'});fixture.detectChanges();
     expect(modal.querySelector('.bank-status p-progressSpinner')).toBeNull();
     expect(modal.querySelector('.bank-retry')?.textContent).toContain('בדיקת מצב החיבור');
+    expect(modal.textContent).toContain('חלק מהחיבורים הצליחו');
+    expect(modal.querySelector('.payment-purpose-table')).not.toBeNull();
+    const connectedStatus = component.status()!;
+    component.status.set({...connectedStatus, connected:false});
+    component.bankReturn.set({...flow, phase:'failed'});
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('לא הצלחנו לחבר אמצעי תשלום');
+    expect(modal.querySelector('.payment-purpose-table')).toBeNull();
+    expect(modal.querySelector('.bank-retry')?.textContent).toContain('ניסיון חוזר');
+    component.status.set(connectedStatus);
     component.bankReturn.set(null);fixture.detectChanges();
     component.classificationRequested.set(true);component.results.set({pending:4,rows:[]});fixture.detectChanges();
     expect(modal.querySelector('.classification-status')?.textContent).toContain('האיסוף והסיווג בתהליך');

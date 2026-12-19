@@ -843,3 +843,102 @@ textarea[pTextarea]{width:100%;min-height:130px;resize:vertical;box-sizing:borde
 @media (max-width: 520px) {
   .source-purpose { padding-inline: 6px; font-size: 12px; }
 }
+:host ::ng-deep .owner-setup-dialog .p-dialog-header {
+  position: relative;
+  padding: 0;
+}
+:host ::ng-deep .owner-setup-dialog .p-dialog-header-actions {
+  position: absolute;
+  inset-inline-start: 23px;
+  inset-block-start: 10px;
+  z-index: 1;
+}
+.step-map-copy, .step-map-copy small, .body h1, .body .lead { font-weight: 400; }
+.results-step h1 { font-weight: 700; }
+.body .business-picker { margin-block: 16px 0; }
+.footer {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  column-gap: 18px;
+}
+.footer > app-p-button:last-child { grid-column: 3; margin: 0; }
+.setup-back { justify-self: start; grid-column: 1; }
+.setup-later { grid-column: 2; }
+.footer ::ng-deep .setup-back button, .footer ::ng-deep .setup-later button { color: #204f56; }
+.introduction-content textarea {
+  width: 100%;
+  min-height: 80px;
+  height: 80px;
+  padding: 12px 14px;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  color: #363636;
+  font: inherit;
+  resize: vertical;
+}
+.section-0 ::ng-deep input {
+  min-height: 44px;
+  padding: 10px 14px;
+  border: 1px solid #ebebeb;
+  border-radius: 12px;
+  box-shadow: none;
+}
+.section-0 .question:has(.conditional) { border-top: 1px solid #ebebeb; padding-top: 8px; }
+.record-action ::ng-deep button { background: #363636; }
+.bank-step .payment-purposes > h2, .mailbox-connection h2,
+.results-step .classification-card h2, .classification-details h2 {
+  font-size: 20px;
+  font-weight: 700;
+  color: #363636;
+}
+.payment-purpose-table tbody th, .payment-purpose-table tbody td {
+  padding-block: 4px;
+  vertical-align: middle;
+}
+.payment-purpose-table tbody th { inline-size: 62%; }
+.payment-purpose-table tbody td { inline-size: 19%; }
+.payment-purpose-table .payment-business-name { display: inline; font-size: 12px; }
+.payment-purpose-table ::ng-deep .p-button-text { padding-block: 2px; min-height: 22px; }
+.mailbox-connection .choices { margin-top: 8px; }
+.mail-account-identity { display: grid; gap: 3px; }
+.mail-account-identity strong { font-size: 18px; color: #363636; }
+.mail-account-identity > span { color: #808080; }
+.mailbox-connection ::ng-deep .p-button { border-color: #ebebeb; }
+.classified-scroll { max-block-size: 156px; }
+.classified-scroll .classification-merchant strong { color: #363636; }
+.classified-scroll .classification-amount { color: #363636; font-weight: 400; }
+.results-step .classification-progress {
+  padding: 0;
+  margin-block: 7px;
+  background: transparent;
+  color: #546a68;
+  font-size: 12px;
+}
+.category-pie { margin-inline-end: 10px; }
+.classification-group summary { color: #363636; }
+@media(max-width: 480px) {
+  .footer { column-gap: 6px; }
+  .footer ::ng-deep .setup-later button { padding-inline: 4px; }
+  .payment-purpose-table tbody th { inline-size: 48%; }
+  .payment-purpose-table tbody td { inline-size: 26%; }
+}
+.footer { inline-size: 100%; }
+.results-step .classification-details { margin-block-start: 8px; }
+.results-step .classification-details h2 { margin-block: 8px 4px; }
+.results-step .classification-group summary { padding-block: 5px; }
+.results-step .classification-card > h2 { margin-block: 14px 8px; }
+.results-step .classification-total { min-height: 136px; }
+.introduction-recording { align-items: center; }
+.recording-copy strong { color: #363636; font-size: 16px; }
+.vehicle-question {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+.vehicle-question > h2 { margin: 0; }
+.vehicle-question > .conditional { grid-column: 1 / -1; margin-top: 4px; }
+.payment-purpose-table tbody td .payment-business-name { display: block; margin-top: 2px; }
+@media(max-width: 480px) {
+  .vehicle-question { grid-template-columns: 1fr; }
+}
