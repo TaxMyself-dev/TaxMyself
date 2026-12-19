@@ -914,9 +914,9 @@ export class SetupComponent implements OnDestroy {
   readonly warning = signal(false);
   readonly steps = [
     "העסק שלך",
-    "בנקאות פתוחה וחשבונות",
-    "חיבור מיילים",
-    "תוצאות הסיווג",
+    "בנקאות פתוחה",
+    "חיבור לאימייל",
+    "תוצאות וחיסכון",
   ];
   readonly additionalQuestions = additionalQuestions;
   readonly yesNo = [

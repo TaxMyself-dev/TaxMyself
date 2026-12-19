@@ -107,7 +107,23 @@ describe("owner setup actual modal composition", () => {
     fixture.componentInstance.introductionSection.set(2); fixture.detectChanges();
     expect(modal.querySelector('#setup-business-story')).not.toBeNull();
     expect(modal.textContent).not.toContain('מהי תקופת דיווח המע״מ');
-    expect(modal.querySelectorAll("nav .step").length).toBe(4);
+    const stepMap = modal.querySelector<HTMLElement>('nav.steps')!;
+    expect(stepMap.querySelectorAll('.step').length).toBe(4);
+    expect(stepMap.querySelector('[aria-current="step"]')?.textContent).toContain('העסק שלך');
+    expect(getComputedStyle(stepMap).backgroundColor).toBe('rgb(32, 79, 86)');
+    const heading = modal.querySelector<HTMLButtonElement>('.introduction-heading')!;
+    expect(heading.getAttribute('aria-expanded')).toBe('false');
+    heading.click();
+    fixture.detectChanges();
+    expect(heading.getAttribute('aria-expanded')).toBe('true');
+    const workplaceIcons = Array.from(modal.querySelectorAll<HTMLImageElement>('.workplace-options img'));
+    expect(workplaceIcons.length).toBe(3);
+    await Promise.all(workplaceIcons.map(icon => icon.decode()));
+    expect(workplaceIcons.every(icon => icon.naturalWidth > 0 && icon.getBoundingClientRect().width > 0)).toBeTrue();
+    if (window.innerWidth > 760) {
+      expect(stepMap.getBoundingClientRect().width).toBeCloseTo(278, 0);
+      expect(stepMap.getBoundingClientRect().right).toBeLessThan(heading.getBoundingClientRect().left);
+    }
     expect(modal.querySelector("app-dev-agent")).toBeNull();
     expect(modal.querySelector(".identity input")).toBeNull();
     const bounds = modal.getBoundingClientRect();
@@ -128,7 +144,7 @@ describe("owner setup actual modal composition", () => {
     }
     component.introductionSection.set(0); component.choose('workplace','home');fixture.detectChanges();
     expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
-    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות מייל');
+    component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('אמצעי תשלום מחוברים');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
     fixture.detectChanges();
@@ -215,7 +231,7 @@ describe("owner setup actual modal composition", () => {
     const refreshedTable = modal.querySelector('.payment-purpose-table') as HTMLTableElement;
     expect(refreshedTable.textContent).toContain('1234');
     expect(refreshedTable.textContent).not.toContain('בנק הפועלים');
-    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות מייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
+    component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות אימייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
     component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
     fixture.detectChanges();
     expect(modal.textContent).toContain('ניסוי DEV');

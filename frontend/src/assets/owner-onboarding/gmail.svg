@@ -1,0 +1,14 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="18" height="13.5" viewBox="0 0 18 13.5" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Gmail" clip-path="url(#clip0_0_37)">
+<path id="Vector" d="M1.22727 13.5H4.09091V6.54545L0 3.47727V12.2727C0 12.9518 0.550227 13.5 1.22727 13.5Z" fill="#4285F4"/>
+<path id="Vector_2" d="M13.9091 13.5H16.7727C17.4518 13.5 18 12.9498 18 12.2727V3.47727L13.9091 6.54545" fill="#34A853"/>
+<path id="Vector_3" d="M13.9091 1.22727V6.54545L18 3.47727V1.84091C18 0.323182 16.2675 -0.542046 15.0545 0.368182" fill="#FBBC04"/>
+<path id="Vector_4" d="M4.09091 6.54545V1.22727L9 4.90909L13.9091 1.22727V6.54545L9 10.2273" fill="#EA4335"/>
+<path id="Vector_5" d="M0 1.84091V3.47727L4.09091 6.54545V1.22727L2.94545 0.368182C1.73045 -0.542046 0 0.323182 0 1.84091Z" fill="#C5221F"/>
+</g>
+<defs>
+<clipPath id="clip0_0_37">
+<rect width="18" height="13.5" fill="white"/>
+</clipPath>
+</defs>
+</svg>
