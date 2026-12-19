@@ -46,7 +46,7 @@ changed during schema setup. No provider requests or application boot.
 
 ## Disconnected home invitation
 
-- One RTL invitation above management and document tools. The example is labelled
+- An RTL invitation introduces expense automation. The example is labelled
   and isolated from actual amounts. Invoicing-only owners can view it without
   an expense data request. Onboarding-eligible owners start at the selected
   business introduction. Provider returns keep their saved step, saved answers
@@ -57,3 +57,15 @@ changed during schema setup. No provider requests or application boot.
   connected 360/1140 and disconnected 320/390/820/1440, including card placement.
   Setup tests emit existing reactive-form disabled warnings. No live account,
   browser sign-in, consent or provider call. No backend/schema change in this pass.
+
+## Invitation-only revision
+
+- Deep green background, lime emphasis and white shared action button. The
+  disconnected home shows only the invitation below the unchanged page header.
+  Use banking connection state as the display boundary. Business selection is
+  available within setup. The disconnected state issues no beta enrollment or
+  dashboard queries. Existing permissions and previously saved choices persist.
+- Chrome Headless home-beta.component.spec.ts passed 8/8 with synthetic data.
+  Includes multiple businesses, no extra controls, disconnected to connected
+  transition and cancellation on disconnect, as well as RTL layouts from
+  320 to 1440 CSS pixels. No live account or backend changes.

@@ -1,4 +1,4 @@
-<section dir="rtl" aria-label="סיכום התקופה">
+<section dir="rtl" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
   @if (showInvitation()) {
     <div class="invitation" role="region" aria-labelledby="expense-intro">
       <div class="pitch">
@@ -7,11 +7,11 @@
         <p>אחרי שתחברו את הבנק, כרטיסי האשראי והמייל, נזהה הוצאות עסקיות, נתאים להן חשבוניות ונראה לכם מה חסר. ככה קל יותר לוודא שלא פספסתם הוצאה לפני הדיווח.</p>
         @if (canStartSetup()) {
           <app-p-button class="start-setup" buttonText="בואו נתחיל" icon="pi pi-arrow-left" iconPosition="left"
-            [buttonColor]="color.BLACK" [buttonSize]="size.BIG" (onButtonClicked)="startSetup()" />
+            [buttonColor]="color.WHITE" [buttonSize]="size.BIG" (onButtonClicked)="startSetup()" />
           <small>מתחילים בהיכרות קצרה עם העסק שלכם</small>
         } @else if (canConnect()) {
           <app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" icon="pi pi-arrow-left"
-            [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" (onButtonClicked)="connect.emit()" />
+            [buttonColor]="color.WHITE" [buttonSize]="size.AUTO" (onButtonClicked)="connect.emit()" />
         } @else {
           <small>רק בעלי החשבון יכולים להתחיל את ההיכרות מהחשבון שלהם.</small>
         }
@@ -35,7 +35,7 @@
         </div>
       </figure>
     </div>
-  }
+  } @else {
   <div class="tools">
     @if (business(); as b) {
       @if (businesses().length > 1) {
@@ -45,7 +45,6 @@
         @if (d.mode==='represented') { <span>רואה חשבון במערכת</span> }
         @else { <app-p-button [buttonText]="labels[d.mode]" [buttonSize]="size.AUTO" variant="text" icon="pi pi-cog" (onButtonClicked)="manage()" /> }
       }
-      @if (!invitationOnly()) {
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
       @if (data()?.exportCount) {
@@ -53,7 +52,6 @@
           [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
       }
       <app-p-button buttonText="רענון" icon="pi pi-refresh" [iconOnly]="true" [buttonSize]="size.ICON" variant="text" [isLoading]="loading()" [disabled]="busy()" (onButtonClicked)="reload()" />
-      }
     } @else { <p>כדי להציג את ההוצאות צריך להגדיר עסק.</p><app-p-button buttonText="להגדרות" (onButtonClicked)="settings()" /> }
   </div>
   @if (error()) { <p role="alert">{{error()}}</p> }
@@ -61,7 +59,7 @@
   @if (busy()) { <p role="status">הפעולה מתבצעת…</p> }
   @if (loading() && !data()) { <p role="status">טוענים את נתוני העסק…</p> }
   @if (data(); as d) {
-    @if (d.mode==='undecided' && !showInvitation()) {
+    @if (d.mode==='undecided') {
       <div class="notice">
         <span>כדי לאשר הוצאות צריך לבחור מי מנהל אותן. בינתיים אפשר לסווג תנועות ולצרף מסמכים.</span>
         <app-p-button buttonText="לבחירת אופן הניהול" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="manage()" />
@@ -182,6 +180,7 @@
         </div>
       }
     }
+  }
   }
 </section>
 @if(detail();as row){

@@ -169,12 +169,13 @@ article i + h2 {
   gap: clamp(36px, 6cqi, 110px);
   border-radius: 24px;
   padding: clamp(32px, 4cqi, 70px) clamp(32px, 6cqi, 110px);
-  background: radial-gradient(ellipse 36% 120% at 14% 95%, #c4d9fc, transparent), #dee9fc;
+  background: radial-gradient(ellipse 56% 130% at 12% 100%, #18866e, transparent),
+    linear-gradient(115deg, #106359, #103f42 75%);
   overflow: hidden;
 }
-.pitch { max-width: 620px; }
+.pitch { max-width: 620px; color: #fff; }
 .intro { font-size: clamp(18px, 1.5cqi, 23px); font-weight: 600; }
-.intro i { color: #22645c; margin-inline-end: 4px; }
+.intro i { color: #ebfd71; margin-inline-end: 4px; }
 .pitch h2 {
   margin-block: 14px 18px;
   font-size: clamp(36px, 3.5cqi, 64px);
@@ -182,10 +183,10 @@ article i + h2 {
   line-height: 1.08;
 }
 .pitch h2 span {
-  background: linear-gradient(transparent 58%, #ebfd71 58% 92%, transparent 92%);
+  color: #ebfd71;
 }
 .pitch p { font-size: clamp(18px, 1.45cqi, 23px); margin-block: 0 26px; text-wrap: pretty; }
-.pitch small { color: #394869; margin-top: 10px; }
+.pitch small { color: #d6f5eb; margin-top: 10px; }
 .example {
   position: relative;
   isolation: isolate;
@@ -254,7 +255,7 @@ article i + h2 {
     grid-template-columns: minmax(0, 1fr);
     gap: 32px;
     padding: 26px clamp(14px, 5cqi, 36px);
-    background: linear-gradient(#dee9fc 55%, #c4d9fc);
+    background: linear-gradient(#103f42 40%, #12755f);
   }
   .pitch { text-align: center; justify-self: center; }
   .pitch h2 { font-size: clamp(30px, 8.8cqi, 44px); }

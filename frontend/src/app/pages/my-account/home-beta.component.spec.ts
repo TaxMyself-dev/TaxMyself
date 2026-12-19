@@ -1,5 +1,4 @@
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
-import { AccessService } from '../../services/access.service';
 import { provideRouter, Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -37,20 +36,22 @@ describe('Home beta', () => {
     page.authService.canAdminOperateViewingDemoUser = () => true;
     expect(MyAccountPage.prototype.canPreviewHome.call(page)).toBeTrue();
   });
-  function fixture(bankConnected = true, expenses = true) {
+  function fixture(bankConnected = true, multipleBusinesses = false) {
     const files = { downloadFile: jasmine.createSpy() };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
         provideRouter([]),
         { provide: MyAgentService, useValue: { onboardingContext: () => 'demo' } },
-        { provide: AccessService, useValue: { canAccessModule: () => expenses } },
         provideHttpClient(),
         provideHttpClientTesting(),
         provideNoopAnimations(),
         {
           provide: GenericService,
-          useValue: { businesses: () => [{ businessName: 'סטודיו', businessNumber: '123' }] },
+          useValue: { businesses: () => [
+            { businessName: 'סטודיו', businessNumber: '123' },
+            ...(multipleBusinesses ? [{ businessName: 'עסק נוסף', businessNumber: '456' }] : []),
+          ] },
         },
         { provide: FilesService, useValue: files },
       ],
@@ -106,6 +107,8 @@ describe('Home beta', () => {
       expect(area.clientWidth).toBe(width);
       expect(area.scrollWidth).toBeLessThanOrEqual(area.clientWidth + 1);
       expect(root.querySelectorAll('.payment').length).toBe(2);
+      expect(root.querySelector('.tools')).not.toBeNull();
+      expect(root.querySelector('.invitation')).toBeNull();
     }
     f.componentInstance.select('missing');
     f.detectChanges();
@@ -117,9 +120,8 @@ describe('Home beta', () => {
       .flush({ ...view, banking: false, connected: false, rows: [] });
     f.detectChanges();
     expect(root.textContent).toContain('בואו נתחיל');
-    expect(root.textContent).toContain('העלאת מסמך');
-    expect(root.querySelector('.invitation')!.compareDocumentPosition(root.querySelector('.tools')!))
-      .toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(root.textContent).not.toContain('העלאת מסמך');
+    expect(root.querySelector('.tools, .delivery, .document-actions, .notice, .payment')).toBeNull();
     for (const width of [320, 390, 820, 1440]) {
       root.style.width = width + 'px';
       const panel = root.querySelector('.invitation')!;
@@ -134,8 +136,12 @@ describe('Home beta', () => {
     expect(root.querySelector('.metrics')).toBeNull();
     http.verify();
   });
-  it('offers setup to an invoicing-only owner without querying or enrolling for expenses', () => {
-    const { f, http } = fixture(false, false);
+  it('shows only onboarding even with multiple businesses, without loading or enrolling for expenses', () => {
+    const { f, http } = fixture(false, true);
+    const section = f.nativeElement.querySelector('section');
+    expect(section.children.length).toBe(1);
+    expect(section.firstElementChild.matches('.invitation')).toBeTrue();
+    expect(section.querySelector('app-menu-button')).toBeNull();
     const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
     expect(f.nativeElement.textContent).toContain('דוגמה להמחשה');
     expect(f.nativeElement.textContent).not.toContain('הורדת ZIP');
@@ -143,6 +149,20 @@ describe('Home beta', () => {
     expect(navigate).toHaveBeenCalledOnceWith(['/agent/setup'], {
       queryParams: { from: 'home-beta', businessNumber: '123' },
     });
+    http.verify();
+  });
+  it('starts dashboard queries only after connection and cancels them on disconnect', () => {
+    const { f, http } = fixture(false);
+    http.expectNone(() => true);
+    f.componentRef.setInput('bankConnected', true);
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/enter')).flush({ ok: true });
+    const pending = http.expectOne(r => r.url.endsWith('/overview'));
+    f.componentRef.setInput('bankConnected', false);
+    f.detectChanges();
+    expect(pending.cancelled).toBeTrue();
+    expect(f.nativeElement.querySelector('.tools')).toBeNull();
+    expect(f.nativeElement.querySelector('.start-setup')).not.toBeNull();
     http.verify();
   });
   it('keeps the consent fallback for owners without AI access and never starts setup for a delegate', () => {

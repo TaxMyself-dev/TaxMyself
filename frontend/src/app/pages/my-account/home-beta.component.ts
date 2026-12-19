@@ -13,8 +13,6 @@ import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentFilePreviewComponent } from '../../components/document-file-preview/document-file-preview.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { ONBOARDING_PATH } from '../agent-onboarding/onboarding-navigation';
-import { AccessService } from '../../services/access.service';
-import { ModuleName } from '../../shared/access-control';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
 import { IRowDataTable } from '../../shared/interface';
@@ -116,7 +114,6 @@ export class HomeBetaComponent {
   private generic = inject(GenericService);
   private router = inject(Router);
   private agent = inject(MyAgentService);
-  private access = inject(AccessService);
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
@@ -136,10 +133,8 @@ export class HomeBetaComponent {
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
   readonly data = signal<Overview | null>(null);
-  readonly invitationOnly = computed(() => this.canConnect() && !this.bankConnected() &&
-    !this.access.canAccessModule(ModuleName.EXPENSES));
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
-    !(this.data()?.connected ?? this.bankConnected()));
+    (!this.bankConnected() || this.data()?.connected === false));
   canStartSetup(): boolean {
     return this.canConnect() && this.showInvitation() && this.agent.onboardingContext() === this.owner();
   }
@@ -223,7 +218,7 @@ export class HomeBetaComponent {
     this.reads
       .pipe(
         switchMap(() => {
-          if (!this.business() || this.invitationOnly()) return EMPTY;
+          if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
           const enrollment = JSON.stringify([this.owner(), this.business().businessNumber]);
           this.loading.set(true);
           this.error.set('');
@@ -303,7 +298,7 @@ export class HomeBetaComponent {
       .subscribe();
     effect(() => {
       const business = this.business()?.businessNumber;
-      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected(), this.invitationOnly()]);
+      const next = JSON.stringify([this.owner(), business, this.period().key, this.bankConnected()]);
       this.refreshKey();
       untracked(() => {
         const changed = this.context !== next;

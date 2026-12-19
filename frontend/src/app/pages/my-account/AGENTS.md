@@ -110,8 +110,7 @@ actions and transaction area only after an admin or demo owner opts in. Admin
 impersonation is limited to a demo profile. Never infer authorization from the UI.
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
-filters only affect the displayed list. Disconnected users can upload files for
-the selected business. A successful download enables a separate confirmation
+filters only affect the displayed list. A successful download enables a separate confirmation
 for an external accountant. There is no email send. Returning to the old home
 does not reset accounting permissions for enrolled businesses.
 
@@ -120,9 +119,11 @@ and my-account-profile-refresh.spec.ts. Use synthetic data only.
 
 ### Disconnected home invitation
 
-Show a labelled expense illustration before the period controls, separate from
-the live summary. An invoicing-only owner without the expenses module sees
-the invitation without a dashboard data request or automatic enrollment.
+For an owner with a business and no open banking connection, the invitation
+and labelled expense illustration replace the entire lower dashboard. Do not
+render business/period pickers, management, export or document actions below
+it. Skip enrollment and overview requests while the profile is disconnected.
+The onboarding dialog retains its business picker for multi-business owners.
 The primary action uses the existing owner-only onboardingContext check and
 ONBOARDING_PATH for the selected business. Keep the bank consent fallback
 for owners without access to onboarding. Never start setup while impersonating.
