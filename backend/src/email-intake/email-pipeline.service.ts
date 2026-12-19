@@ -187,18 +187,31 @@ export class EmailPipelineService implements OnModuleDestroy {
       if (next && next === cursor) throw new Error('REPEATED_PAGE_CURSOR');
       const prefetched = next && index + 1 < maxPages && performance.now() < deadline
         ? fetchPage(next) : undefined;
+      const timings: BufferedPipelineEvent[] = [];
+      const measure = async (reason: string, operation: () => Promise<void>) => {
+        const started = performance.now();
+        await operation();
+        timings.push({ outcome: 'DEPENDENCY_SUCCEEDED', input: { reason, elapsedMs: performance.now() - started }, at: new Date() });
+      };
       try {
         await this.store.db.transaction(async manager => {
           await this.store.fence(run, manager);
-          for (const messageId of page.ids) {
+          await measure('LIST_MESSAGE_WRITES', async () => {
+            for (const messageId of page.ids) {
             await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state) VALUES (?,?,?,'@message','message','DISCOVERED')", [randomUUID(), run.id, messageId], manager);
-          }
+            }
+          });
           // Commit IDs and the resume cursor together. The final page keeps its cursor until advance succeeds.
-          if (next) await this.store.query('UPDATE email_pipeline_runs SET `cursor`=? WHERE id=? AND lease_token=?', [next, run.id, run.lease_token], manager);
+          if (next) await measure('LIST_CURSOR_UPDATE', async () => {
+            await this.store.query('UPDATE email_pipeline_runs SET `cursor`=? WHERE id=? AND lease_token=?', [next, run.id, run.lease_token], manager);
+          });
         });
         const savedAt = new Date();
-        await flushEvents();
-        await this.store.event(run, 'LIST', 'COUNT', { count: page.ids.length }, savedAt);
+        await measure('LIST_REPORT_WRITES', async () => {
+          await flushEvents();
+          await this.store.event(run, 'LIST', 'COUNT', { count: page.ids.length }, savedAt);
+        });
+        await this.store.recordBatch(run, 'LIST', timings);
         if (!next) await this.advance(run);
       } finally {
         // Drain the speculative read before releasing the lease. A failed save still throws.
