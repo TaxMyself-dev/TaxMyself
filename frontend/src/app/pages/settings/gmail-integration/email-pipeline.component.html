@@ -35,6 +35,17 @@
           </p>
           <p>כל זמן נמדד בשעון. אימות וקריאה יכולים לחפוף בין הודעות.</p>
         }
+        @if (r.runtime?.length) {
+          <details>
+            <summary>עומס המחשב בזמן הריצה</summary>
+            <div class="pipeline-table"><table><caption>דגימות עומס לפי שלב</caption><thead><tr>
+              <th>שלב</th><th>דגימות</th><th>שיא מעבד במחשב</th><th>מינימום זיכרון פנוי</th><th>שיא מעבד של Node</th><th>שיא זיכרון של Node</th><th>שיא השהיית Node</th>
+            </tr></thead><tbody>@for (m of r.runtime; track m.stage) {<tr>
+              <th>{{label(m.stage)}}</th><td>{{m.samples}}</td><td>{{m.peakHostCpuPct}}%</td><td>{{m.minHostFreeMiB}} MiB</td><td>{{m.peakNodeCpuPct}}%</td><td>{{m.peakNodeRssMiB}} MiB</td><td>{{m.peakNodeDelayMs == null ? '—' : m.peakNodeDelayMs + ' מ״ש'}}</td>
+            </tr>}</tbody></table></div>
+            <p>מעבד של Node מוצג ביחס לליבה אחת. השיאים עשויים להגיע מדגימות שונות.</p>
+          </details>
+        }
         <details>
           <summary>אירועים אחרונים ופירוט שגיאות</summary>
           <ol>@for (event of r.events; track event.id) {

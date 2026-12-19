@@ -1,3 +1,4 @@
+import { PipelineRuntimeSample } from './email-pipeline-runtime';
 import { Injectable, NotFoundException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { randomUUID } from 'crypto';
@@ -9,7 +10,7 @@ export interface PipelineRun {
   options_json: EmailPipelineOptions; state: string; stage_index: number; cursor: string | null;
   lease_token: string | null; expires_at: Date; started_at: Date; updated_at: Date;
 }
-export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number };
+export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number; runtime?: PipelineRuntimeSample };
 
 export interface BufferedPipelineEvent { outcome: string; input: PipelineEventInput; at: Date }
 
@@ -48,7 +49,7 @@ export class EmailPipelineStore {
       this.eventValues(run, stage, outcome, input, at));
   }
 
-  async recordBatch(run: PipelineRun, stage: EmailStage, events: BufferedPipelineEvent[]) {
+  async recordBatch(run: PipelineRun, stage: EmailStage | 'RUNTIME', events: BufferedPipelineEvent[]) {
     if (!events.length) return;
     const placeholders = events.map(() => "(?,?,?,?,?,?,?,?)").join(",");
     const params = events.flatMap(({ outcome, input, at }) => this.eventValues(run, stage, outcome, input, at));
@@ -59,10 +60,10 @@ export class EmailPipelineStore {
     }
   }
 
-  private eventValues(run: PipelineRun, stage: EmailStage, outcome: string, input: PipelineEventInput, at?: Date) {
+  private eventValues(run: PipelineRun, stage: EmailStage | 'RUNTIME', outcome: string, input: PipelineEventInput, at?: Date) {
     // Explicit allowlist: never persist provider messages, SQL, filenames, mail content or URLs.
-    const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes } = input;
-    return [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes }), at ?? null];
+    const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes, runtime } = input;
+    return [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes, runtime }), at ?? null];
   }
 
   private async readProviderTimings(id: string) {
@@ -111,8 +112,8 @@ export class EmailPipelineStore {
     if (after !== undefined && (!Number.isSafeInteger(after) || after < 0)) throw new ConflictException('Invalid event cursor');
     const [saved] = await this.query("SELECT details_json FROM email_pipeline_events WHERE run_id=? AND outcome='REPORT_SNAPSHOT' ORDER BY id LIMIT 1", [id]);
     const archived = saved ? jsonValue(saved.details_json).report : null;
-    const [clock] = await this.query("SELECT TIMESTAMPDIFF(MICROSECOND,p.started_at,IF(p.state='RUNNING',UTC_TIMESTAMP(3),COALESCE((SELECT MAX(e.at) FROM email_pipeline_events e WHERE e.run_id=p.id AND e.stage<>'RESET'),p.updated_at)))/1000 elapsedMs,(p.lease_token IS NOT NULL AND p.lease_expires_at>UTC_TIMESTAMP(3)) leaseActive,DATE_FORMAT(r.from_date,'%Y-%m-%d') fromDate,DATE_FORMAT(r.to_date,'%Y-%m-%d') toDate FROM email_pipeline_runs p LEFT JOIN email_import_runs r ON r.id=p.id AND r.firebase_id=p.owner WHERE p.id=? AND p.owner=?", [id, owner]);
-    const events = await this.query('SELECT id,stage,item_id itemId,outcome,elapsed_ms elapsedMs,wait_ms waitMs,details_json details,at FROM email_pipeline_events WHERE run_id=?' + (after === undefined ? ' ORDER BY id DESC LIMIT 100' : ' AND id>? ORDER BY id LIMIT 100'), after === undefined ? [id] : [id, after]);
+    const [clock] = await this.query("SELECT TIMESTAMPDIFF(MICROSECOND,p.started_at,IF(p.state='RUNNING',UTC_TIMESTAMP(3),COALESCE((SELECT MAX(e.at) FROM email_pipeline_events e WHERE e.run_id=p.id AND e.stage NOT IN ('RESET','RUNTIME')),p.updated_at)))/1000 elapsedMs,(p.lease_token IS NOT NULL AND p.lease_expires_at>UTC_TIMESTAMP(3)) leaseActive,DATE_FORMAT(r.from_date,'%Y-%m-%d') fromDate,DATE_FORMAT(r.to_date,'%Y-%m-%d') toDate FROM email_pipeline_runs p LEFT JOIN email_import_runs r ON r.id=p.id AND r.firebase_id=p.owner WHERE p.id=? AND p.owner=?", [id, owner]);
+    const events = await this.query('SELECT id,stage,item_id itemId,outcome,elapsed_ms elapsedMs,wait_ms waitMs,details_json details,at FROM email_pipeline_events WHERE run_id=? AND stage<>\'RUNTIME\'' + (after === undefined ? ' ORDER BY id DESC LIMIT 100' : ' AND id>? ORDER BY id LIMIT 100'), after === undefined ? [id] : [id, after]);
     if (after === undefined) events.reverse();
     const tail = { events: events.map(e => ({ ...e, details: jsonValue(e.details) })), nextCursor: events.length ? Number(events[events.length - 1].id) : after || 0 };
     const useArchive = archived && ['RESET','RESETTING','RESET_FAILED'].includes(run.state);
@@ -129,7 +130,7 @@ export class EmailPipelineStore {
       FROM (
         SELECT stage,at,outcome,elapsed_ms,wait_ms,details_json,
           LAG(at) OVER (PARTITION BY stage ORDER BY at,id) AS previous_at
-        FROM email_pipeline_events WHERE run_id=? AND stage<>'RESET'
+        FROM email_pipeline_events WHERE run_id=? AND stage NOT IN ('RESET','RUNTIME')
       ) stage_events GROUP BY stage`, [id]);
     if (useArchive) return {
       ...archived,
@@ -142,8 +143,10 @@ export class EmailPipelineStore {
     };
     const counts = await this.query('SELECT kind,state,COUNT(*) count FROM email_pipeline_artifacts WHERE run_id=? GROUP BY kind,state', [id]);
     const readProviderTimings = stages.some(stage => stage.stage === 'READ') ? await this.readProviderTimings(id) : undefined;
+    const runtimeRows = await this.query("SELECT JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) stage,COUNT(*) samples,MAX(CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.runtime.hostCpuPct')) AS DECIMAL(8,1))) peakHostCpuPct,MIN(CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.runtime.hostFreeMiB')) AS DECIMAL(12,1))) minHostFreeMiB,MAX(CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.runtime.nodeCpuPct')) AS DECIMAL(9,1))) peakNodeCpuPct,MAX(CAST(JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.runtime.nodeRssMiB')) AS DECIMAL(12,1))) peakNodeRssMiB,MAX(CAST(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.runtime.nodeDelayMaxMs')),'null') AS DECIMAL(12,1))) peakNodeDelayMs FROM email_pipeline_events WHERE run_id=? AND stage='RUNTIME' GROUP BY JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason'))", [id]);
+    const runtime = runtimeRows.length ? runtimeRows : undefined;
     const [progress] = await this.query("SELECT MAX(at) lastProgressAt FROM email_pipeline_events WHERE run_id=? AND outcome IN ('SUCCEEDED','SKIPPED','STAGE_FINISHED','BYTES')", [id]);
-    return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,readProviderTimings,...tail };
+    return { run: { id:run.id,state:run.state,stageIndex:run.stage_index,options:run.options_json,startedAt:run.started_at,updatedAt:run.updated_at,expiresAt:run.expires_at,elapsedMs:Number(clock.elapsedMs),lastProgressAt:progress.lastProgressAt,leaseActive:!!Number(clock.leaseActive),fromDate:clock.fromDate,toDate:clock.toDate },stages,counts,readProviderTimings,runtime,...tail };
   }
   async comparisons(owner: string, integrationId: number) {
     const rows = await this.query('SELECT id FROM email_pipeline_runs WHERE owner=? AND integration_id=? ORDER BY started_at DESC LIMIT 10', [owner,integrationId]);

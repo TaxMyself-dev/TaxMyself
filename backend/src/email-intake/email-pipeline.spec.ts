@@ -264,6 +264,27 @@ describe('Gmail diagnostics in the run report', () => {
     expect((await store.report('run','owner')).readProviderTimings).toBeUndefined();
   });
 
+  it('stores host samples on a separate stage without changing the run elapsed time', async () => {
+    const summary = {stage:'READ',samples:3,peakHostCpuPct:84,minHostFreeMiB:670,peakNodeCpuPct:78,peakNodeRssMiB:532,peakNodeDelayMs:75};
+    const query = jest.fn(async (sql: string) => {
+      if (sql.startsWith('SELECT TIMESTAMPDIFF')) return [{elapsedMs:600}];
+      if (sql.startsWith('SELECT stage,MIN')) return [{stage:'READ',wallMs:500}];
+      if (sql.includes("stage='RUNTIME' GROUP BY")) return [summary];
+      if (sql.startsWith('SELECT MAX(at)')) return [{}];
+      return [];
+    });
+    const store = new EmailPipelineStore({query} as any);
+    jest.spyOn(store,'owned').mockResolvedValue({id:'run',state:'PAUSED'} as any);
+    const report = await store.report('run','owner');
+    expect(report.runtime).toEqual([summary]);
+    expect(report.run.elapsedMs).toBe(600);
+    expect(query.mock.calls.find(([sql]) => sql.startsWith('SELECT stage,MIN'))?.[0]).toContain("NOT IN ('RESET','RUNTIME')");
+    const runtime = {windowMs:2000,hostCpuPct:84,nodeCpuPct:78,hostUsedMemoryPct:92,hostFreeMiB:670,nodeRssMiB:532,nodeHeapMiB:210,nodeDelayP95Ms:21,nodeDelayMaxMs:75};
+    await store.recordBatch({id:'run'} as any,'RUNTIME',[{at:new Date(500),outcome:'RUNTIME_SAMPLE',input:{reason:'READ',runtime}}]);
+    expect(query).toHaveBeenLastCalledWith(expect.stringContaining('INSERT INTO email_pipeline_events'),
+      ['run','RUNTIME',null,'RUNTIME_SAMPLE',0,0,JSON.stringify({reason:'READ',runtime}),new Date(500)]);
+  });
+
   it('writes attributed events with their original timestamps using one database call', async () => {
     const db:any = {query:jest.fn().mockResolvedValue(undefined)};
     const store = new EmailPipelineStore(db);

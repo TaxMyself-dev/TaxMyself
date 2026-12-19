@@ -18,6 +18,7 @@ function fixture(withFile=false, database='keepintax-dev') {
     if(sql.startsWith('SELECT TIMESTAMPDIFF'))return[{elapsedMs:model.clock||12345,leaseActive:model.run.lease_live,fromDate:'2026-10-01',toDate:'2026-12-10'}];
     if(sql.startsWith('SELECT id,stage,item_id'))return [...model.events].filter(e=>p.length===1||e.id>p[1]).slice(-100).map(e=>({...e,details:e.details_json,at:'2026-12-10T08:01:00Z'}));
     if(sql.startsWith('SELECT stage,MIN'))return[{stage:'LIST',wallMs:12000,operationMs:11200,waitMs:800,dispatchWaitMs:300,succeeded:2,failed:0,skipped:0}];
+    if(sql.includes("stage='RUNTIME' GROUP BY"))return [];
     if(sql.startsWith('SELECT kind,state'))return model.artifacts?[{kind:'message',state:'READ',count:model.artifacts}]:[];
     if(sql.startsWith('SELECT MAX(at)'))return[{lastProgressAt:'2026-12-10T08:01:00Z'}];
     if(sql.startsWith('SELECT d.*'))return structuredClone(model.imports);

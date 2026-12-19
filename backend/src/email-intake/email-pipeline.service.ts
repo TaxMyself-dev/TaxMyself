@@ -1,6 +1,7 @@
+import { EmailPipelineRuntime } from './email-pipeline-runtime';
 import { EmailPipelineResetService } from './email-pipeline-reset.service';
 import { Optional } from '@nestjs/common';
-import { Injectable, ConflictException, BadRequestException, Logger } from '@nestjs/common';
+import { Injectable, ConflictException, BadRequestException, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
 import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
@@ -18,7 +19,10 @@ import { LinkDownloader } from './links/link-downloader.service';
 import { GMAIL_POLICY_VERSION } from '../documents/gmail-document-policy';
 
 @Injectable()
-export class EmailPipelineService {
+export class EmailPipelineService implements OnModuleDestroy {
+  private readonly runtime = new EmailPipelineRuntime();
+
+  onModuleDestroy() { this.runtime.stop(); }
   private ticking = false;
   private readonly logger = new Logger(EmailPipelineService.name);
   constructor(readonly store: EmailPipelineStore, readonly reader: GmailReaderService,
@@ -73,13 +77,16 @@ export class EmailPipelineService {
     if (this.ticking || !this.store.enabled()) return;
     this.ticking = true;
     try {
+      this.runtime.start();
       if (!(await this.store.available())) return;
       await this.store.query("UPDATE email_pipeline_runs SET state='EXPIRED' WHERE expires_at<=UTC_TIMESTAMP(3) AND state IN ('RUNNING','PAUSED')");
       const runs = await this.store.query("SELECT id,owner,TIMESTAMPDIFF(MICROSECOND,updated_at,UTC_TIMESTAMP(3))/1000 dispatchWaitMs FROM email_pipeline_runs WHERE state='RUNNING' AND expires_at>UTC_TIMESTAMP(3) AND worker_scope<=>? ORDER BY updated_at LIMIT 4", [this.intake.workerScope || null]);
       for (const row of runs) {
         const token = await this.store.lease(row.id); if (!token) continue;
         const run = await this.store.owned(row.id, row.owner); run.lease_token = token;
-        await this.store.event(run, EMAIL_STAGES[run.stage_index], 'WAIT_FINISHED', { reason: 'WORKER_DISPATCH_OR_LEASE_WAIT', waitMs: Number(row.dispatchWaitMs || 0) });
+        const sampledStage = EMAIL_STAGES[run.stage_index];
+        const sampleFrom = Date.now() - Number(row.dispatchWaitMs || 0);
+        await this.store.event(run, sampledStage, 'WAIT_FINISHED', { reason: 'WORKER_DISPATCH_OR_LEASE_WAIT', waitMs: Number(row.dispatchWaitMs || 0) });
         let leaseError: unknown;
         let heartbeat: Promise<unknown> | undefined;
         const timer = setInterval(() => {
@@ -100,6 +107,14 @@ export class EmailPipelineService {
         } finally {
           clearInterval(timer); if (heartbeat) await heartbeat;
           await this.store.query('UPDATE email_pipeline_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?', [run.id, token]);
+          try {
+            const samples = this.runtime.collect(sampleFrom);
+            await this.store.recordBatch(run, 'RUNTIME', samples.map(({ at, runtime }) => ({
+              at, outcome: 'RUNTIME_SAMPLE', input: { reason: sampledStage, runtime },
+            })));
+          } catch (error) {
+            this.logger.warn(JSON.stringify({ event: 'email.pipeline.runtime_sample_failure', ...safePipelineError(error) }));
+          }
         }
       }
     } catch (error) { this.logger.warn(JSON.stringify({ event: 'email.pipeline.dispatch_failure', ...safePipelineError(error) })); }

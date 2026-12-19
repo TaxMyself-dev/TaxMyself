@@ -45,6 +45,21 @@ describe('staged email settings',()=>{
     expect(f.nativeElement.textContent).not.toContain('זמני ספק בשלב הקריאה');
     f.destroy();
   });
+  it('shows host pressure by stage only when a run has runtime samples', () => {
+    const f = create();
+    f.componentInstance.available.set(true);
+    f.componentInstance.report.set({...report(),runtime:[{stage:'READ',samples:3,peakHostCpuPct:84,minHostFreeMiB:670,peakNodeCpuPct:78,peakNodeRssMiB:532,peakNodeDelayMs:75}]});
+    f.detectChanges();
+    const details = Array.from(f.nativeElement.querySelectorAll('details') as NodeListOf<HTMLDetailsElement>)
+      .find(el=>el.textContent.includes('עומס המחשב בזמן הריצה'));
+    expect(details?.textContent).toContain('84%');
+    expect(details?.textContent).toContain('670 MiB');
+    expect(details?.textContent).toContain('75 מ״ש');
+    f.componentInstance.report.set(report());
+    f.detectChanges();
+    expect(f.nativeElement.textContent).not.toContain('עומס המחשב בזמן הריצה');
+    f.destroy();
+  });
   it('warns about AI costs and atomically saved results',()=>{const f=create();f.componentInstance.available.set(true);f.detectChanges();expect(f.nativeElement.textContent).toContain('בתשלום');expect(f.nativeElement.textContent).toContain('שמירת תשובת AI');f.destroy();});
   it('shows connection loss without claiming the server stopped',fakeAsync(()=>{const f=create(),c=f.componentInstance;c.available.set(true);c.selectRun('run');tick(0);http.expectOne(r=>r.url.endsWith('/email-pipeline/run')).flush({}, {status:503,statusText:'Unavailable'});f.detectChanges();expect(f.nativeElement.textContent).toContain('לא ניתן לקבוע אם הריצה ממשיכה');expect(c.disconnected()).toBeTrue();f.destroy();}));
   it('does not reset just by opening the reset dialog and Drive starts unchecked',()=>{const f=create(),c=f.componentInstance;c.report.set(report());c.openReset();expect(c.resetVisible()).toBeTrue();expect(c.resetForm.controls.trashDrive.value).toBeFalse();http.expectNone(r=>r.method==='POST');f.destroy();});
