@@ -3418,3 +3418,23 @@ SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
 FROM information_schema.COLUMNS
 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscription'
   AND COLUMN_NAME = 'billing_catalog';
+
+
+-- HOME BETA BEGIN
+CREATE TABLE IF NOT EXISTS home_beta_management (
+  owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  business_id INT NOT NULL,
+  management ENUM('undecided','self','external','represented') NOT NULL DEFAULT 'undecided',
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (owner_uid, business_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS home_beta_delivery (
+  owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  business_id INT NOT NULL,
+  period_key CHAR(7) NOT NULL,
+  snapshot_hash CHAR(64) NOT NULL,
+  confirmed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (owner_uid, business_id, period_key)
+) ENGINE=InnoDB;
+-- HOME BETA END

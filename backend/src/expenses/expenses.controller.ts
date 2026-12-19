@@ -50,7 +50,7 @@ export class ExpensesController {
     const firebaseId = request.user?.firebaseId;
     const businessNumber = request.user?.businessNumber;
     const actorFirebaseId = request.user?.actorFirebaseId ?? firebaseId;
-    const representedClientSubmission = request.user?.role !== 'agent'
+    const representedClientSubmission = request.homePreparationOnly === true || request.user?.role !== 'agent'
       && await this.sharedService.isRepresentedByAccountant(firebaseId);
     const res = await this.expensesService.addExpense(
       body,

@@ -24,6 +24,12 @@ p.block-title {
   // border: solid 1px red;
 }
 
+.page-wrapper.page-wrapper--beta {
+  row-gap: 24px;
+  .dashboard-actions {display: flex; flex-wrap: wrap; gap: 10px; align-items: center;}
+  .user-info-block {flex-wrap: wrap; gap: 16px;}
+}
+
 .page-wrapper--delegated {
   padding-top: 32px;
   row-gap: 32px;

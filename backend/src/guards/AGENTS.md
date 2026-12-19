@@ -36,3 +36,14 @@ Backend authentication and role/access guards shared by protected controllers.
 - `backend/src/users/AGENTS.md`
 - `backend/src/delegation/AGENTS.md`
 - `frontend/src/app/shared/guard/AGENTS.md`
+
+## Home beta approval restrictions
+
+For eligible demo and admin owners, homePreparationOnly checks the enrolled
+business when handling EXPENSES_APPROVE or a HomeExpenseCapability read.
+Undecided, represented and external modes permit preparation only. Keep active
+accountant checks and verified delegation scopes in force. Expense mutations
+by ID resolve the business from the owned expense. Ambiguous legacy batches
+are restricted if any enrolled business is locked. Review read capability
+does not grant write access. The beta metadata tables must exist before
+serving this branch. Returning to the default dashboard does not undo enrollment.

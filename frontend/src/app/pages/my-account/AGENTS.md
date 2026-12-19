@@ -102,3 +102,18 @@ The page wrapper uses its parent's available width (100%), not viewport width
 (100vw), so opening or resizing the AI side panel reflows the page inside the
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
+
+## Opt-in home beta
+
+The existing dashboard is the default. The new section replaces the suggested
+actions and transaction area only after an admin or demo owner opts in. Admin
+impersonation is limited to a demo profile. Never infer authorization from the UI.
+HomeBetaComponent resets detail and package state on identity, business, period
+or banking changes. The initial period is the current Jan–Feb style pair. The
+filters only affect the displayed list. Disconnected users can upload files for
+the selected business. A successful download enables a separate confirmation
+for an external accountant. There is no email send. Returning to the old home
+does not reset accounting permissions for enrolled businesses.
+
+Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
+and my-account-profile-refresh.spec.ts. Use synthetic data only.

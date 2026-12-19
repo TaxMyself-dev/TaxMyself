@@ -80,3 +80,21 @@ Review approval confirmation: approveMatched and approveTxNoDoc update both Slim
 ## Durable transaction rejection (2026-11-27)
 
 `slim_transactions.isRejected` is a user decision, default false, independent of catalog-derived `isRecognized`. Classification and sync never reset it. Review, pending archive and matching exclude rejected rows; approval rechecks under lock. Reject/restore are owner/business-scoped, EXPENSES_APPROVE + OPEN_BANKING operations. The review UI has one `דחה` action. Matched rows call `POST me/review/reject-matched`: lock and validate both owned identities, their reciprocal link and unapproved state, then set slim.isRejected and document REJECTED in one transaction, clearing links. A paired invoice is rejected with its displayed receipt; other documents sharing the file are untouched. Stale links or terminal/approved partners fail before writes. No Drive files are deleted. The lower-level reject-tx endpoint still only rejects a transaction and detaches evidence; review uses it only for tx_only rows. The bank ledger retains the payment and exposes an explicit restore action (this does not restore rejected documents). Missing cache is silently omitted with no financial fallback. No new schema is required for the unified action; the existing rejection field is prepared by `docs/features/transaction-rejection-and-cache-only.sql`, not cumulative cutover.sql.
+
+## Home beta
+
+HomeBetaController enforces profile eligibility, ownership and module access.
+The overview reads a calendar pair from cache and scoped evidence without
+triggering inbox processing or posting. A separate opt-in registers the business.
+Manual matching passes an allowlist to MatchingService. Legacy report matching
+keeps its original open lower bound. Evidence upload reuses review linking.
+The VAT estimate covers only supported reciprocal business matches with
+explicit amounts. It is not a report or an accounting approval.
+
+The archive includes eligible pending and approved invoices, deduplicated by
+Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
+are withheld. Only explicit confirmation by an external-accountant user records
+delivery of a current snapshot. The marker is per owner, business and period.
+See the HOME BETA block in docs/redesign/cutover.sql. The development helper
+backend/scripts/home-beta-dev-schema.cjs checks the development target, applies
+only these two additive tables with --apply and checks column names with --check.

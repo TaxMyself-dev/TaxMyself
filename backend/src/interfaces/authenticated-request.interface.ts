@@ -16,6 +16,8 @@ export interface AuthenticatedRequest extends Request {
    * SubscriptionAccessService.resolveModulesAccess (see FirebaseAuthGuard).
    */
   isDelegatedAccess?: boolean;
+  /** Server-derived beta bookkeeping restriction, never taken from headers. */
+  homePreparationOnly?: boolean;
   /**
    * True only when FirebaseAuthGuard verified that the authenticated actor has
    * the ADMIN role and then applied x-client-user-id impersonation. This is
