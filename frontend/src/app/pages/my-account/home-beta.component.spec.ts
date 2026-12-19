@@ -122,14 +122,28 @@ describe('Home beta', () => {
     expect(root.textContent).toContain('בואו נתחיל');
     expect(root.textContent).not.toContain('העלאת מסמך');
     expect(root.querySelector('.tools, .delivery, .document-actions, .notice, .payment')).toBeNull();
-    for (const width of [320, 390, 820, 1440]) {
+    for (const width of [320, 390, 640, 720, 820, 1440]) {
       root.style.width = width + 'px';
       const panel = root.querySelector('.invitation')!;
       expect(panel.clientWidth).toBe(width);
       const pitch = root.querySelector('.pitch')!.getBoundingClientRect();
       const example = root.querySelector('.example')!.getBoundingClientRect();
-      if (width <= 780) expect(example.top).toBeGreaterThan(pitch.bottom);
-      else expect(example.right).toBeLessThan(pitch.left);
+      const action = root.querySelector('.start-setup button')!;
+      const rect = action.getBoundingClientRect();
+      const bounds = panel.getBoundingClientRect();
+      expect(getComputedStyle(panel).backgroundColor).toBe('rgb(255, 255, 255)');
+      expect(getComputedStyle(action).backgroundColor).toBe('rgb(235, 253, 113)');
+      expect(getComputedStyle(action).color).toBe('rgb(0, 0, 0)');
+      expect(rect.height).toBeGreaterThanOrEqual(58);
+      expect(rect.width).toBeGreaterThanOrEqual(250);
+      expect(Math.abs(rect.left + rect.width / 2 - bounds.left - width / 2)).toBeLessThan(2);
+      expect(rect.top).toBeGreaterThan(pitch.bottom);
+      if (width <= 640) {
+        expect(example.top).toBeGreaterThan(rect.bottom);
+      } else {
+        expect(example.right).toBeLessThan(pitch.left);
+        expect(rect.top).toBeGreaterThan(example.bottom);
+      }
       expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
       expect(root.querySelector('.example')!.scrollWidth).toBeLessThanOrEqual(panel.clientWidth);
     }

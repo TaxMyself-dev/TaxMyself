@@ -127,4 +127,6 @@ The onboarding dialog retains its business picker for multi-business owners.
 The primary action uses the existing owner-only onboardingContext check and
 ONBOARDING_PATH for the selected business. Keep the bank consent fallback
 for owners without access to onboarding. Never start setup while impersonating.
+The shared ButtonSize.HERO action spans the center below both columns.
+At 640 CSS pixels and below it follows the pitch and precedes the illustration.
 See the home-beta branch entry in the setup topic.

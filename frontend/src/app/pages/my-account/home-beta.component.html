@@ -4,17 +4,7 @@
       <div class="pitch">
         <div class="intro"><i class="pi pi-sparkles" aria-hidden="true"></i> כבר מפיקים מסמכים ב־<bdi>KeepInTax</bdi>?</div>
         <h2 id="expense-intro">עכשיו גם ההוצאות<br>עוברות <span>לאוטומט.</span></h2>
-        <p>אחרי שתחברו את הבנק, כרטיסי האשראי והמייל, נזהה הוצאות עסקיות, נתאים להן חשבוניות ונראה לכם מה חסר. ככה קל יותר לוודא שלא פספסתם הוצאה לפני הדיווח.</p>
-        @if (canStartSetup()) {
-          <app-p-button class="start-setup" buttonText="בואו נתחיל" icon="pi pi-arrow-left" iconPosition="left"
-            [buttonColor]="color.WHITE" [buttonSize]="size.BIG" (onButtonClicked)="startSetup()" />
-          <small>מתחילים בהיכרות קצרה עם העסק שלכם</small>
-        } @else if (canConnect()) {
-          <app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" icon="pi pi-arrow-left"
-            [buttonColor]="color.WHITE" [buttonSize]="size.AUTO" (onButtonClicked)="connect.emit()" />
-        } @else {
-          <small>רק בעלי החשבון יכולים להתחיל את ההיכרות מהחשבון שלהם.</small>
-        }
+        <p>נזהה הוצאות מהבנק ומכרטיסי האשראי, נתאים להן חשבוניות מהמייל ונראה לכם מה חסר לפני הדיווח.</p>
       </div>
       <figure class="example">
         <figcaption><strong>ההוצאות שלכם</strong><span>דוגמה להמחשה</span></figcaption>
@@ -34,6 +24,18 @@
           <span><i class="pi pi-exclamation-circle" aria-hidden="true"></i> חסרה חשבונית</span>
         </div>
       </figure>
+      <div class="invitation-action">
+        @if (canStartSetup()) {
+          <app-p-button class="start-setup" buttonText="בואו נתחיל" icon="pi pi-arrow-left" iconPosition="left"
+            [buttonColor]="color.YELLOW" [buttonSize]="size.HERO" (onButtonClicked)="startSetup()" />
+          <small>מתחילים בהיכרות קצרה עם העסק שלכם</small>
+        } @else if (canConnect()) {
+          <app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" icon="pi pi-arrow-left"
+            [buttonColor]="color.YELLOW" [buttonSize]="size.HERO" (onButtonClicked)="connect.emit()" />
+        } @else {
+          <small>רק בעלי החשבון יכולים להתחיל את ההיכרות מהחשבון שלהם.</small>
+        }
+      </div>
     </div>
   } @else {
   <div class="tools">

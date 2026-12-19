@@ -60,7 +60,8 @@ changed during schema setup. No provider requests or application boot.
 
 ## Invitation-only revision
 
-- Deep green background, lime emphasis and white shared action button. The
+- Approved variant 2 uses white with the existing banking artwork clipped
+  behind the example, teal text and a centered lime action. The
   disconnected home shows only the invitation below the unchanged page header.
   Use banking connection state as the display boundary. Business selection is
   available within setup. The disconnected state issues no beta enrollment or
@@ -68,4 +69,6 @@ changed during schema setup. No provider requests or application boot.
 - Chrome Headless home-beta.component.spec.ts passed 8/8 with synthetic data.
   Includes multiple businesses, no extra controls, disconnected to connected
   transition and cancellation on disconnect, as well as RTL layouts from
-  320 to 1440 CSS pixels. No live account or backend changes.
+  320 to 1440 CSS pixels. Verified button centering, color, height and placement
+  at 320, 390, 640, 720, 820 and 1440 CSS pixels for the white and lime revision.
+  No live account or backend changes.
