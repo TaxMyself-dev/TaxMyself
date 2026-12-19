@@ -329,7 +329,7 @@ export class CatalogService {
       });
       if (protectedSub) {
         const parent = await this.categoryRepo.findOne({ where: { id: categoryId } });
-        if (parent?.name === protectedSub.category?.name) rows.push(protectedSub);
+        if (parent?.name === protectedSub.category?.name && parent.type === protectedSub.category.type) rows.push(protectedSub);
       }
     }
     const visible = rows.filter((s) => this.isVisibleToBusinessType(s.account, ctx.businessType));
@@ -515,16 +515,13 @@ export class CatalogService {
     categoryName: string,
     subCategoryName: string,
     ctx: CatalogContext,
+    type?: CategoryType,
   ): Promise<ResolvedSubCategory | null> {
     const category = categoryName?.trim();
     const subCategory = subCategoryName?.trim();
     if (!category || !subCategory) return null;
 
-    const chartOwnerKeys = this.chartOwnerKeysFor(ctx);
-    const categoryRows = await this.categoryRepo.find({
-      where: { chartOwnerKey: In(chartOwnerKeys), name: category, isActive: true },
-    });
-    const categoryRow = this.pickByPrecedence(categoryRows, chartOwnerKeys);
+    const categoryRow = await this.findCategoryByNameInScope(ctx, category, type);
     if (!categoryRow) return null;
 
     const subCategoryRow = await this.findSubCategoryByNameInScope(ctx, categoryRow.id, subCategory);

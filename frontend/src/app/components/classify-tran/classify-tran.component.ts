@@ -1,15 +1,15 @@
 import { CommonModule } from '@angular/common';
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, OnInit, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, DestroyRef, untracked, output, signal } from '@angular/core';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { DialogModule } from 'primeng/dialog';
 import { CheckboxModule } from 'primeng/checkbox';
 import { ToastModule } from 'primeng/toast';
-import { catchError, EMPTY, finalize, map, tap, zip } from 'rxjs';
+import { catchError, EMPTY, finalize, Subscription } from 'rxjs';
 import { TransactionsService } from 'src/app/pages/transactions/transactions.page.service';
 import { AuthService } from 'src/app/services/auth.service';
-import { ExpenseDataService } from 'src/app/services/expense-data.service';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GenericService } from 'src/app/services/generic.service';
 import { displayColumnsExpense, inputsSize } from 'src/app/shared/enums';
 import { IRowDataTable, ISelectItem, ISubCategory } from 'src/app/shared/interface';
@@ -43,11 +43,14 @@ import { LeftPanelComponent } from "../left-panel/left-panel.component";
   providers: [ConfirmationService],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class ClassifyTranComponent implements OnInit {
+export class ClassifyTranComponent {
   messageService = inject(MessageService);
   confirmationService = inject(ConfirmationService);
   transactionService = inject(TransactionsService);
-  expenseDataService = inject(ExpenseDataService);
+  private readonly destroyRef = inject(DestroyRef);
+  private categoriesRequest?: Subscription;
+  private childrenRequest?: Subscription;
+  readonly catalogError = signal(false);
   authService = inject(AuthService);
   genericService = inject(GenericService);
   formBuilder = inject(FormBuilder);
@@ -147,34 +150,41 @@ export class ClassifyTranComponent implements OnInit {
       commentMatchType: ['equals'],
       // Business attribution override. Defaults to the row's current value
       // (synced from the bill); user may switch to another of their businesses.
-      businessNumber: [null],
+      businessNumber: [null, Validators.required],
       // UX shortcut: marks the transaction as VAT-exempt by forcing vatPercent
       // to 0 on submit. Not sent to the backend — the resulting vatPercent is.
       noVat: [false],
     });
     this.toggleDetailControls(false);
-    // When categories/subcategories were added (e.g. after closing add-category), refresh subcategory list for current category.
-    effect(() => {
-      this.transactionService.categoryListRefreshTrigger();
-      const categoryName = this.myForm?.get('categoryName')?.value;
-      if (categoryName) {
-        this.getSubCategory(categoryName, true); // forceRecreateSelect so newly added subcategory can be selected
-      }
-    });
-    // Pre-fill the businessNumber dropdown whenever a new row is loaded into
-    // the dialog. Uses the raw value the parent stashes before the display-name
-    // lookup overwrites it (transactions.page.ts:620-626).
+    const business = this.myForm.get('businessNumber')!;
+    business.valueChanges.pipe(takeUntilDestroyed()).subscribe(() => this.refreshCatalog());
+    let previousRow: IRowDataTable | undefined;
+    let previousMode: boolean | undefined;
     effect(() => {
       const row = this.rowData();
-      const raw = row?.['__businessNumberRaw'];
-      const value = raw != null && String(raw).trim() !== '' ? String(raw) : null;
-      this.myForm?.patchValue({ businessNumber: value }, { emitEvent: false });
+      const options = this.businessOptions();
+      const income = this.incomeMode();
+      untracked(() => {
+        const sameRow = row === previousRow && previousMode === income;
+        previousRow = row;
+        previousMode = income;
+        const raw = row?.['__businessNumberRaw'] ?? row?.businessNumber;
+        const match = (number: unknown) => options.find(o => String(o.value) === String(number))?.value;
+        if (sameRow && business.value && match(business.value)) return;
+        const target = options.length === 1 ? options[0].value
+          : match(raw) ?? (raw ? null : match(this.authService.getActiveBusinessNumber())) ?? null;
+        business.setValue(target, { emitEvent: false });
+        if (!target && options.length > 1) this.showAdvancedSection.set(true);
+        this.refreshCatalog();
+      });
     });
-  }
-
-  ngOnInit() {
-    this.getCategories();
-    this.categoryList = this.transactionService.categories;
+    let lastRefresh = this.transactionService.categoryListRefreshTrigger();
+    effect(() => {
+      const refresh = this.transactionService.categoryListRefreshTrigger();
+      if (refresh === lastRefresh) return;
+      lastRefresh = refresh;
+      untracked(() => this.refreshCatalog(true));
+    });
   }
 
   // =========================== FORM ACTIONS ===========================
@@ -184,6 +194,7 @@ export class ClassifyTranComponent implements OnInit {
   }
 
   classifyTransaction(): void {
+    if (this.myForm.invalid || !this.selectedSubCategory() || this.isLoading()) return;
     this.isLoading.set(true);
     const raw = this.myForm.getRawValue() as any;
     const isSingle = !!raw.isSingleUpdate;
@@ -235,6 +246,12 @@ export class ClassifyTranComponent implements OnInit {
   }
 
   private sendClassification(formData: any): void {
+    const raw = this.myForm.getRawValue();
+    if (raw.businessNumber !== formData.businessNumber || raw.categoryName !== formData.category ||
+        raw.subCategoryName !== formData.subCategory || this.selectedSubCategory()?.id !== formData.subCategoryId) {
+      this.isLoading.set(false);
+      return;
+    }
     this.transactionService
       .addClassifiction(formData)
       .pipe(
@@ -336,68 +353,78 @@ export class ClassifyTranComponent implements OnInit {
 
 
   // =========================== CATEGORY LOGIC ===========================
-  getCategories(): void {
-    this.transactionService.getCategories(null, !this.incomeMode()).subscribe();
-  }
-
-  /** Resolves business number for API (header / query); prefers active context then row cache. */
-  private resolveBusinessNumberForSubcategories(): string | null {
-    const fromAuth = this.authService.getActiveBusinessNumber();
-    if (fromAuth && String(fromAuth).trim() !== '') {
-      return fromAuth;
-    }
-    const raw = this.rowData()?.['__businessNumberRaw'];
-    if (raw != null && String(raw).trim() !== '') {
-      return String(raw);
-    }
-    return null;
-  }
-
-  getSubCategory(event: string | boolean, forceRecreateSelect = false): void {
-    this.myForm.patchValue({ subCategoryName: '' });
+  private clearChildren(): void {
+    this.childrenRequest?.unsubscribe();
+    this.onLockedPeriodCancel();
     this.selectedSubCategory.set(null);
-    const bn = this.resolveBusinessNumberForSubcategories();
-    const isEq = this.expenseDataService.getSubCategory(
-      event as string,
-      true,
-      !this.incomeMode(),
-      bn,
-    );
-    const notEq = this.expenseDataService.getSubCategory(
-      event as string,
-      false,
-      !this.incomeMode(),
-      bn,
-    );
+    this.originalSubCategoryList.set([]);
+    this.groupedSubCategory.set([]);
+    this.myForm.patchValue({
+      subCategoryName: '', noVat: false, isRecognized: false, isEquipment: false,
+      taxPercent: null, vatPercent: null, reductionPercent: null, isExpense: !this.incomeMode(),
+    });
+  }
 
-    zip(isEq, notEq)
-      .pipe(
-        tap(([eq, neq]) => this.originalSubCategoryList.set([...eq, ...neq])),
-        map(([eq, neq]) => {
-          const group = [
-            { label: 'הוצאות שוטפות', items: neq.map((x: any) => ({ name: x.subCategoryName, value: x.subCategoryName })) },
-            eq.length ? { label: 'רכוש קבוע', items: eq.map((x: any) => ({ name: x.subCategoryName, value: x.subCategoryName })) } : null,
-          ].filter(Boolean);
-          this.groupedSubCategory.set(group);
-          // After adding a subcategory, re-create the dropdown so the new option can be selected (PrimeNG group select quirk).
-          if (forceRecreateSelect) {
+  refreshCatalog(keepCategory = false): void {
+    this.categoriesRequest?.unsubscribe();
+    this.catalogError.set(false);
+    this.clearChildren();
+    const business = this.myForm.get('businessNumber')!.value;
+    const category = keepCategory && this.myForm.get('categoryName')!.value;
+    this.myForm.patchValue({ categoryName: '' });
+    this.categoryList.set([]);
+    if (!business) return;
+    this.categoriesRequest = this.transactionService.getClassificationCategories(String(business), !this.incomeMode())
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: items => {
+          this.categoryList.set(items);
+          if (category && items.some(item => item.value === category)) {
+            this.myForm.patchValue({ categoryName: category });
+            this.getSubCategory(category, true);
+          }
+        },
+        error: () => this.catalogError.set(true),
+      });
+  }
+
+  getSubCategory(category: string | boolean, recreate = false): void {
+    this.clearChildren();
+    this.catalogError.set(false);
+    const business = this.myForm.get('businessNumber')!.value;
+    if (!business || typeof category !== 'string' || !this.categoryList().some(c => c.value === category)) return;
+    this.childrenRequest = this.transactionService.getClassificationSubCategories(String(business), category, !this.incomeMode())
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: rows => {
+          this.originalSubCategoryList.set(rows);
+          this.groupedSubCategory.set([false, true].map(equipment => ({
+            label: equipment ? 'רכוש קבוע' : this.incomeMode() ? 'הכנסות' : 'הוצאות שוטפות',
+            items: rows.filter(row => !!row.isEquipment === equipment)
+              .map(row => ({ name: row.subCategoryName, value: row.subCategoryName })),
+          })).filter(group => group.items.length));
+          if (recreate) {
             this.showSubCategorySelect.set(false);
             setTimeout(() => this.showSubCategorySelect.set(true), 0);
           }
-        })
-      )
-      .subscribe();
+        },
+        error: () => this.catalogError.set(true),
+      });
+  }
+
+  private categoryRow(): IRowDataTable {
+    return { ...this.rowData(), __businessNumberRaw: this.myForm.get('businessNumber')!.value };
   }
 
   openAddCategory(): void {
-    this.openAddCategoryClicked.emit({ state: true, subCategoryMode: false, data: this.rowData() });
+    if (!this.myForm.get('businessNumber')!.value) return;
+    this.openAddCategoryClicked.emit({ state: true, subCategoryMode: false, data: this.categoryRow() });
   }
 
   openAddSubCategory(event: { state: true; subCategoryMode: true }): void {
+    if (!this.myForm.get('categoryName')!.value) return;
     this.openAddSubCategoryClicked.emit({
       state: event.state,
       subCategoryMode: event.subCategoryMode,
-      data: this.rowData(),
+      data: this.categoryRow(),
       category: this.myForm.get('categoryName')?.value,
     });
   }

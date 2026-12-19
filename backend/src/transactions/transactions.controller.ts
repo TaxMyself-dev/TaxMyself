@@ -1,3 +1,4 @@
+import { CategoryType } from 'src/enum';
 import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
 import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
@@ -789,10 +790,12 @@ export class TransactionsController {
     const externalTransactionId = cacheRow.externalTransactionId;
     const classificationOnly = !(await this.canManageExpenses(request));
 
+    const selectionType = Number(cacheRow.amount) > 0 ? CategoryType.INCOME : CategoryType.EXPENSE;
     if (dto.isSingleUpdate) {
       // ONE_TIME manual classification
       await this.processingService.classifyManually(userId, {
         externalTransactionId,
+        selectionType,
         category: dto.category,
         subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId,
@@ -812,6 +815,7 @@ export class TransactionsController {
     // RULE classification
     const result = await this.processingService.classifyWithRule(userId, {
       externalTransactionId,
+      selectionType,
       category: dto.category,
       subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId,

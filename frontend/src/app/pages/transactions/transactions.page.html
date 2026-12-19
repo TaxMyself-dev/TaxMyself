@@ -101,7 +101,7 @@
     @if (visibleAddCategory()) {
     <app-add-category [isVisible]="visibleAddCategory()" (visibleChange)="closeAddCategory($event)"
       [subCategoryMode]="subCategoryMode()" [categoryName]="categoryName()" [incomeMode]="incomeMode()"
-      [rowData]="leftPanelData()"></app-add-category>
+      [rowData]="categoryRow()"></app-add-category>
     }
   </div>
 </div>

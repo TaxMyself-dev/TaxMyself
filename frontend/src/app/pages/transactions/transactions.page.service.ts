@@ -2,7 +2,7 @@ import { Injectable, OnInit, signal } from '@angular/core';
 import { BehaviorSubject, EMPTY, Observable, Subject, catchError, finalize, map, tap } from 'rxjs';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
-import { IClassifyTrans, IClassifyTransMinimal, IRowDataTable, ISelectItem, ITransactionData } from 'src/app/shared/interface';
+import { IClassifyTrans, IClassifyTransMinimal, IRowDataTable, ISelectItem, ISubCategory, ITransactionData } from 'src/app/shared/interface';
 import { ca } from 'date-fns/locale';
 import { paymentIdentifierType } from 'src/app/shared/enums';
 
@@ -230,7 +230,9 @@ export class TransactionsService implements OnInit {
   addClassifiction(formData: IClassifyTrans | IClassifyTransMinimal, date?: any): Observable<any> {
     console.log("form data of classify trans: ", formData);
     const url = `${environment.apiUrl}transactions/classify-trans`;
-    return this.http.post<any>(url, formData);
+    return this.http.post<any>(url, formData, {
+      headers: formData.businessNumber ? { businessnumber: String(formData.businessNumber) } : undefined,
+    });
   }
 
   addCategory(formData: any, businessNumber?: string): Observable<any> {
@@ -242,11 +244,25 @@ export class TransactionsService implements OnInit {
     });
   }
 
-  addSubCategory(formData: any, categoryName: string): Observable<any> {
+  addSubCategory(formData: any, businessNumber: string): Observable<any> {
     console.log("in add sub category");
     console.log("🚀 ~ addSubCategory ~ formData:", formData)
     const url = `${environment.apiUrl}expenses/add-user-sub-categories`;
-    return this.http.post<any>(url, formData)
+    return this.http.post<any>(url, formData, {
+      headers: { businessnumber: businessNumber },
+    });
+  }
+
+  getClassificationCategories(businessNumber: string, isExpense: boolean): Observable<ISelectItem[]> {
+    return this.http.get<{ categoryName: string }[]>(environment.apiUrl + 'expenses/get-categories', {
+      headers: { businessnumber: businessNumber }, params: { isExpense },
+    }).pipe(map(rows => rows.map(({ categoryName }) => ({ name: categoryName, value: categoryName }))));
+  }
+
+  getClassificationSubCategories(businessNumber: string, categoryName: string, isExpense: boolean) {
+    return this.http.get<ISubCategory[]>(environment.apiUrl + 'expenses/get-sub-categories', {
+      headers: { businessnumber: businessNumber }, params: { businessNumber, categoryName, isExpense },
+    });
   }
 
   updateRow(formData: any): Observable<any> {
