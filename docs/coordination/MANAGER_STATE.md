@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Quick classification toast — 2026-12-20
+
+Local main advanced from 810e9485 to 3fc0291a. [Toast verification](../tasks/active/quick-classification-toast.md) passed 16 browser tests and the frontend production build. No push.
+
 ## Quick classification — 2026-12-20
 
 Local integration of [quick classification](../tasks/active/quick-classification-safety.md) at `22758ac2` on `e2fde370`. Both builds and 49 browser tests passed. The final targeted server run passed 28 cases, with 37 unchanged expense cases covered earlier. The application tree is unchanged from verification. Main uses ports 4200 and 3000 with API `http://localhost:3000/`. No remote push.

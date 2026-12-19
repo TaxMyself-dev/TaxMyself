@@ -1,6 +1,6 @@
 # Quick classification toast
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-quick-classification-toast
 - Branch: codex/quick-classification-toast
@@ -28,4 +28,4 @@ Shared quick-classification component and spec only. Follow AGENTS.md. No server
 
 ## Integration
 
-Pending review. After integration check a quick classification on Home and cash flow, then select undo within ten seconds.
+Local main fast-forward from 810e9485 to 3fc0291a on 2026-12-20. Verified serve settings, running processes and node frontend/scripts/start-local.js --print-config before integration (4200, backend 3000, API http://localhost:3000/). Repeated the above ChromeHeadless command on main, 16/16 passed. Frontend production build passed with warnings using cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false. No remote push. For manual verification check a quick classification on Home and cash flow, then select undo within ten seconds.

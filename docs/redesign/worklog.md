@@ -2807,3 +2807,7 @@ git diff --cached --check
 ## 2026-12-20 — Quick classification confirmation and undo
 
 Integrated `22758ac2` locally by fast-forward from `e2fde370`. Home and cash flow now confirm replacement and allow undo for ten seconds. Existing report locks remain binding. Undo receipts are process-local. See [tests and limitations](../tasks/active/quick-classification-safety.md). No migration, deployment or remote push.
+
+## 2026-12-20 — Quick classification toast
+
+Integrated 3fc0291a locally. Home and cash flow use standard toast placement with ten-second undo. [Verification](../tasks/active/quick-classification-toast.md).
