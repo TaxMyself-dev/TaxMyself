@@ -4,7 +4,7 @@ import { Component, computed, effect, inject, input, output, signal, untracked }
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
-import { catchError, EMPTY, finalize, of, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -154,16 +154,8 @@ export class HomeBetaComponent {
   readonly limit = signal(20);
   readonly detail = signal<Payment | null>(null);
   readonly preview = signal<number | null>(null);
-  readonly management = signal(false);
   readonly delivery = signal(false);
   readonly downloadVersion = signal('');
-  readonly chosen = signal<Management | null>(null);
-  readonly labels: Record<Management, string> = {
-    self: 'ניהול עצמי',
-    external: 'רואה חשבון חיצוני',
-    undecided: 'בחירת אופן ניהול ההוצאות',
-    represented: 'רואה חשבון במערכת',
-  };
   readonly evidenceLabels = {
     linked: 'יש מסמך',
     paper: 'מסמך פיזי',
@@ -206,7 +198,6 @@ export class HomeBetaComponent {
     }))
   );
   private reads = new Subject<void>();
-  private enrolled = '';
   private writes = new Subject<{ path: string; body: object; done: () => void }>();
   private downloads = new Subject<void>();
   private context = '';
@@ -219,15 +210,10 @@ export class HomeBetaComponent {
       .pipe(
         switchMap(() => {
           if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
-          const enrollment = JSON.stringify([this.owner(), this.business().businessNumber]);
           this.loading.set(true);
           this.error.set('');
           const params = this.params();
-          return (this.enrolled !== enrollment ? this.http.post(this.base + 'enter', params) : of(null)).pipe(
-            switchMap(() => {
-              this.enrolled = enrollment;
-              return this.http.get<Overview>(this.base + 'overview', { params });
-            }),
+          return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
             catchError(() => {
               this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
               return EMPTY;
@@ -253,7 +239,7 @@ export class HomeBetaComponent {
               return EMPTY;
             }),
             catchError(() => {
-              if (context === this.context) this.error.set('הפעולה לא הושלמה. יש לרענן ולבדוק את הנתונים.');
+              if (context === this.context) this.error.set('הפעולה לא הושלמה. אפשר לנסות שוב.');
               return EMPTY;
             }),
             finalize(() => this.busy.set(false))
@@ -286,7 +272,7 @@ export class HomeBetaComponent {
               this.error.set(
                 e.status === 413
                   ? 'הקובץ גדול מדי להורדה אחת.'
-                  : 'לא ניתן להוריד את החומר. יש לרענן את הנתונים ולנסות שוב.'
+                  : 'לא ניתן להוריד את החומר. יש לטעון מחדש את הדף ולנסות שוב.'
               );
               return EMPTY;
             }),
@@ -309,7 +295,6 @@ export class HomeBetaComponent {
           this.detail.set(null);
           this.preview.set(null);
           this.delivery.set(false);
-          this.management.set(false);
           this.message.set('');
           this.downloadVersion.set('');
           this.select('all');
@@ -333,17 +318,6 @@ export class HomeBetaComponent {
   }
   settings() {
     this.router.navigate(['/settings']);
-  }
-  review() {
-    const { startDate, endDate } = this.period();
-    this.router.navigate(['/report-review'], {
-      queryParams: {
-        businessNumber: this.business().businessNumber,
-        startDate,
-        endDate,
-        returnTo: 'my-account',
-      },
-    });
   }
   edit(row: Payment) {
     this.detail.set(null);
@@ -393,18 +367,6 @@ export class HomeBetaComponent {
       done: () => {
         this.message.set('בדיקת ההתאמות הושלמה. התנועות עודכנו.');
       },
-    });
-  }
-  manage() {
-    this.chosen.set(null);
-    this.management.set(true);
-  }
-  saveMode() {
-    if (!this.chosen() || this.busy()) return;
-    this.writes.next({
-      path: 'management',
-      body: { ...this.params(), mode: this.chosen() },
-      done: () => this.management.set(false),
     });
   }
   download() {

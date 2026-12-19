@@ -65,7 +65,7 @@ describe('Home beta', () => {
   }
   function setup() {
     const { f, http, files } = fixture();
-    http.expectOne((r) => r.url.endsWith('/enter')).flush({ ok: true });
+    http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
       mode: 'external',
@@ -170,7 +170,7 @@ describe('Home beta', () => {
     http.expectNone(() => true);
     f.componentRef.setInput('bankConnected', true);
     f.detectChanges();
-    http.expectOne(r => r.url.endsWith('/enter')).flush({ ok: true });
+    http.expectNone(r => r.method !== 'GET');
     const pending = http.expectOne(r => r.url.endsWith('/overview'));
     f.componentRef.setInput('bankConnected', false);
     f.detectChanges();
@@ -191,7 +191,31 @@ describe('Home beta', () => {
     expect(f.nativeElement.querySelector('.invitation app-p-button')).toBeNull();
     http.verify();
   });
-  it('clears stale details and cancels a late response on period change without enrolling twice', () => {
+  it('keeps bank sync time and export without refresh or approval controls in any mode', () => {
+    const { f, http, overview, view } = setup();
+    const root = f.nativeElement as HTMLElement;
+    const modes = ['undecided', 'self', 'represented', 'external'];
+    for (const [index, mode] of modes.entries()) {
+      if (index) {
+        f.componentRef.setInput('refreshKey', index);
+        f.detectChanges();
+      }
+      const read = index ? http.expectOne(r => r.url.endsWith('/overview')) : overview;
+      expect(read.request.method).toBe('GET');
+      read.flush({ ...view, mode, lastSync: '2026-11-12T08:00:00Z', syncStatus: 'success',
+        documents: [{ id: 1, name: 'מסמך לדוגמה', status: 'pending_review', currency: 'ILS', amount: 118 }] });
+      f.detectChanges();
+      expect(root.querySelector('.tools .pi-refresh, .tools .pi-cog')).toBeNull();
+      expect(root.textContent).not.toMatch(/אישור הוצאות|מי מאשר|אופן הניהול|ניהול עצמי|רואה חשבון במערכת|ממתין לבדיקה/);
+      expect(root.textContent).toContain('סנכרון אחרון');
+      expect(root.textContent).toContain('הורדת ZIP');
+      expect(root.textContent).toContain('חיפוש התאמות');
+      expect(root.textContent).toContain('מסמך לדוגמה');
+      expect(!!root.querySelector('.delivery')).toBe(mode === 'external');
+    }
+    http.verify();
+  });
+  it('clears stale details and cancels a late response on period change without enrolling', () => {
     const { f, http, overview, view } = setup();
     const page = f.componentInstance;
     page.period.set(page.periods[1]);
@@ -202,7 +226,7 @@ describe('Home beta', () => {
       .expectOne((r) => r.url.endsWith('/overview') && r.params.get('period') === page.period().key)
       .flush({ ...view, mode: 'undecided', documents: [{ id: 1, status: 'pending_review' }] });
     f.detectChanges();
-    expect(f.nativeElement.textContent).toContain('לבחירת אופן הניהול');
+    expect(f.nativeElement.textContent).not.toContain('לבחירת אופן הניהול');
     expect(f.nativeElement.textContent).not.toContain('לבדיקה ואישור הוצאות');
     http.verify();
   });

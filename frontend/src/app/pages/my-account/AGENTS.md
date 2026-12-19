@@ -114,6 +114,12 @@ filters only affect the displayed list. A successful download enables a separate
 for an external accountant. There is no email send. Returning to the old home
 does not reset accounting permissions for enrolled businesses.
 
+Loading the home dashboard is read-only. Do not post enter or management on
+opening, switching businesses or changing the reporting period. Leave existing
+approval permissions and report entry behavior unchanged. Only a stored external
+mode is used to offer explicit ZIP delivery confirmation. Keep the last sync
+time separate from the automatic dashboard reload after an action.
+
 Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
 and my-account-profile-refresh.spec.ts. Use synthetic data only.
 

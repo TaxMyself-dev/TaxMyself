@@ -43,17 +43,12 @@
       @if (businesses().length > 1) {
         <app-menu-button [buttonText]="b.businessName || b.businessNumber" [items]="businessItems()" [buttonSize]="size.AUTO" icon="pi pi-chevron-down" ariaLabel="בחירת עסק" [disabled]="busy()" />
       } @else { <strong>{{b.businessName}}</strong> }
-      @if (data(); as d) {
-        @if (d.mode==='represented') { <span>רואה חשבון במערכת</span> }
-        @else { <app-p-button [buttonText]="labels[d.mode]" [buttonSize]="size.AUTO" variant="text" icon="pi pi-cog" (onButtonClicked)="manage()" /> }
-      }
       <span class="spacer"></span>
       <app-menu-button [buttonText]="period().label" [items]="periodItems" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
       @if (data()?.exportCount) {
         <app-p-button buttonText="הורדת ZIP לרואה החשבון" icon="pi pi-download" [buttonColor]="color.WHITE_BORDER_LIGHT"
           [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
       }
-      <app-p-button buttonText="רענון" icon="pi pi-refresh" [iconOnly]="true" [buttonSize]="size.ICON" variant="text" [isLoading]="loading()" [disabled]="busy()" (onButtonClicked)="reload()" />
     } @else { <p>כדי להציג את ההוצאות צריך להגדיר עסק.</p><app-p-button buttonText="להגדרות" (onButtonClicked)="settings()" /> }
   </div>
   @if (error()) { <p role="alert">{{error()}}</p> }
@@ -61,12 +56,6 @@
   @if (busy()) { <p role="status">הפעולה מתבצעת…</p> }
   @if (loading() && !data()) { <p role="status">טוענים את נתוני העסק…</p> }
   @if (data(); as d) {
-    @if (d.mode==='undecided') {
-      <div class="notice">
-        <span>כדי לאשר הוצאות צריך לבחור מי מנהל אותן. בינתיים אפשר לסווג תנועות ולצרף מסמכים.</span>
-        <app-p-button buttonText="לבחירת אופן הניהול" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="manage()" />
-      </div>
-    }
     @if(d.excludedFiles){
       <p role="status">מחוץ ל־ZIP נשארו {{d.excludedFiles}} קבצים שמכילים גם מסמכים אחרים. יש לבדוק אותם בנפרד לפני המסירה.</p>
     }
@@ -154,7 +143,6 @@
       <div class="document-actions">
         @if(d.documents.length){
           <b>{{d.documents.length}} מסמכים בתקופה</b>
-          <span>{{d.documents.length-pending()}} אושרו · {{pending()}} ממתינים לבדיקה</span>
         } @else {
           <b>אפשר גם להוסיף מסמכים בנפרד</b>
         }
@@ -169,14 +157,10 @@
       <div class="notice">
         <h2>מסמכים אחרונים</h2>
         <app-p-button buttonText="לכל המסמכים" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="archive()" />
-        @if(d.mode==='self' && pending()){
-          <app-p-button buttonText="לבדיקה ואישור הוצאות" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="review()" />
-        }
       </div>
       @for(doc of d.documents.slice(0,5);track doc.id){
-        <div class="payment">
+        <div class="payment document">
           <b>{{doc.name}}</b><span>{{doc.date | date:'dd.MM.yyyy'}}</span>
-          <span>{{doc.status==='approved'?'אושר':'ממתין לבדיקה'}}</span>
           <bdi>{{doc.amount | currency:doc.currency}}</bdi>
           <app-p-button [buttonText]="'הצגת מסמך '+doc.name" icon="pi pi-eye" [disabled]="!doc.hasFile" [buttonSize]="size.ICON" variant="text" [iconOnly]="true" (onButtonClicked)="preview.set(doc.id)" />
         </div>
@@ -212,23 +196,9 @@
     <app-document-file-preview [documentId]="id" [businessNumber]="business().businessNumber" />
   </p-dialog>
 }
-<p-dialog header="מי מאשר את ההוצאות בעסק?" [visible]="management()" [modal]="true" [rtl]="true" [style]="{width:'min(510px,95vw)'}" (visibleChange)="management.set(false)">
-  <b>{{business()?.businessName}}</b>
-  <p>אפשר לסווג תנועות ולצרף מסמכים גם לפני הבחירה. אישור חשבונאי יתאפשר רק בניהול עצמי.</p>
-  <div class="choices">
-    <app-p-button buttonText="אני מאשר את ההוצאות בעצמי" [buttonColor]="chosen()==='self'?color.YELLOW:color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="chosen.set('self')" />
-    <app-p-button buttonText="רואה חשבון חיצוני" [buttonColor]="chosen()==='external'?color.YELLOW:color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="chosen.set('external')" />
-  </div>
-  <p>הבחירה חלה על העסק גם כשחוזרים לדף הבית הקודם. אפשר לשנות אותה כאן.</p>
-  @if(error()){<p role="alert">{{error()}}</p>}
-  <ng-template pTemplate="footer">
-    <app-p-button buttonText="אחליט אחר כך" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="management.set(false)" />
-    <app-p-button buttonText="שמירת הבחירה" [buttonColor]="color.BLACK" [disabled]="!chosen()" [isLoading]="busy()" [buttonSize]="size.AUTO" (onButtonClicked)="saveMode()" />
-  </ng-template>
-</p-dialog>
 <p-dialog header="החומר הועבר לרואה החשבון?" [visible]="delivery()" [modal]="true" [rtl]="true" [style]="{width:'min(470px,95vw)'}" (visibleChange)="delivery.set(false)">
   <p>{{business()?.businessName}} · {{period().label}}</p>
-  <p>יש לסמן רק לאחר העברת הקובץ. פעולה זו לא שולחת קובץ ולא מאשרת הוצאות.</p>
+  <p>יש לסמן רק לאחר העברת הקובץ לרואה החשבון. הסימון אינו שולח את הקובץ.</p>
   @if(error()){<p role="alert">{{error()}}</p>}
   <app-p-button buttonText="כן, העברתי את החומר" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" [isLoading]="busy()" (onButtonClicked)="confirmDelivery()" />
 </p-dialog>

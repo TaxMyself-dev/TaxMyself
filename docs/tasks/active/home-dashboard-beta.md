@@ -8,7 +8,7 @@
 ## Acceptance and scope
 - Original home by default. Opt-in preview for admin and demo owners and admin viewing demo only. Retain the existing shell, billing, banking consent, errors and navigation. Provide a return action.
 - Design A: RTL period summary and accessible transaction filters, matched/missing evidence, transaction detail, classification and upload. Independent no-bank document state and empty onboarding. No artificial search state or invented financial values.
-- Per-business management choice, active accountant precedence, preparation without approval, scoped ZIP including pending business evidence, separate explicit external delivery confirmation by period. Never post from a dashboard read or mark delivered on download.
+- Preparation without approval, scoped ZIP including pending business evidence and separate explicit external delivery confirmation by period. Never post from a dashboard read or mark delivered on download. Management choice has been removed from home and deferred for separate discussion.
 - Select focused backend tests for isolation, reporting permissions, document linking and archive contents. Compile changed Angular templates and test dashboard state and legacy profile refresh. Visual check with synthetic fixtures only.
 - No unrelated checks. No live provider operations. Elazar authorized additive schema updates on keepintax-dev only.
 
@@ -72,3 +72,13 @@ changed during schema setup. No provider requests or application boot.
   320 to 1440 CSS pixels. Verified button centering, color, height and placement
   at 320, 390, 640, 720, 820 and 1440 CSS pixels for the white and lime revision.
   No live account or backend changes.
+
+## Home toolbar simplification
+
+- Removed refresh, management controls, approval prompt and statuses, and the
+  review shortcut. Read-only home entry no longer enrolls a new business as
+  undecided. Previously saved modes, including undecided, remain in force.
+  No changes to reports, backend, authorization rules, or stored data.
+- Chrome Headless home-beta.component.spec.ts passed 9/9 using mocked data.
+  The four management modes retain sync time, matching, archive access and
+  export. Delivery confirmation remains specific to external accountants.
