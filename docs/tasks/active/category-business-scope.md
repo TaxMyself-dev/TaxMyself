@@ -1,6 +1,6 @@
 # Category settings — isolate each selected business
 
-- Status: `WORKER_COMPLETE`
+- Status: `INTEGRATED_LOCAL`
 - Task manager and worker: Codex
 - Worktree: TaxMyself-category-business-scope
 - Branch: `codex/category-business-scope`

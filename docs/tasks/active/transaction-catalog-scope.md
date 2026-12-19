@@ -1,6 +1,6 @@
 # Transaction classification by business
 
-- Status `WORKER_COMPLETE`
+- Status `INTEGRATED_LOCAL`
 - Task manager and worker Codex
 - Branch `codex/transaction-catalog-scope`
 - Worktree TaxMyself-transaction-catalog-scope

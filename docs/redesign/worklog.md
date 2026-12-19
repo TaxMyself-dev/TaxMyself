@@ -2783,3 +2783,23 @@ Prior desktop/mobile layout evidence was reused. Main startup verified as
 4200/3000 with http://localhost:3000/ and no main overrides. No backend, schema,
 data, accounting-law or production changes. Existing untracked output artifacts
 are preserved. Delivery verification: docs/tasks/active/category-ui-main-integration.md.
+
+## 2026-12-19 — Business selection in category settings and transaction classification
+
+Local integration of [category settings](../tasks/active/category-business-scope.md) and [transaction classification](../tasks/active/transaction-catalog-scope.md). Combined application tree `ea6538c5` includes `c1af139d` and `c19b1e73` on `ef5048ea`. The browser test fix is `508e5f54`. Only tests and documentation changed after the application merge. No push, database migration or change to quick classification.
+
+The first combined Chrome run failed 12 of 40 checks. A fixed ordering showed that closing a test drawer immediately before destroying its fixture left a PrimeNG mask over settings buttons. The first teardown change exposed a second race when the nested editor was destroyed before its opening callback ran. Tests now wait for that render, check the nested mask count and destroy the open panel as the parent template does and check for leftover masks after every case. The click checks still require the button to be reachable.
+
+Local checks used Node 20.20.2, simulated HTTP and isolated repositories. All 107 backend and 40 Chrome Headless tests passed, including mobile widths of 320, 360 and 390 and desktop width of 1366 across the two suites. Both production builds passed. Angular reported CommonJS warnings and a 3.73 MB initial bundle against the 2 MB warning threshold. No live account or release verification. Main defaults verified using `node frontend/scripts/start-local.js --print-config`, backend PORT 3000, frontend 4200, API `http://localhost:3000/`.
+
+Commands from the integration root, using temporary files for deterministic suite order.
+
+```bash
+(cd backend && NODE_OPTIONS=--max-old-space-size=4096 node_modules/.bin/jest --runInBand --runTestsByPath src/transactions/transaction-catalog-scope.spec.ts src/transactions/effective-classification.spec.ts src/transactions/transaction-classification-permissions.spec.ts src/bookkeeping/catalog.service.spec.ts src/expenses/expense-classification.spec.ts src/transactions/rule-business-scope.spec.ts)
+(cd backend && NODE_OPTIONS=--max-old-space-size=4096 npm run build)
+node -e "let c=require('./frontend/tsconfig.category-business-scope.spec.json'); c.include.unshift('src/app/components/classify-tran/classify-tran.component.spec.ts');require('fs').writeFileSync('frontend/tsconfig.integration-local.spec.json',JSON.stringify(c),{flag:'wx'})"
+sed '/^      jasmine: {/a\        random: false,' frontend/karma.conf.js >frontend/karma.integration-local.js
+(cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.integration-local.spec.json --karma-config=karma.integration-local.js --include=src/app/components/classify-tran/classify-tran.component.spec.ts --include=src/app/pages/settings-new/category-business-scope.spec.ts --include=src/app/pages/settings-new/settings-new-categories.component.spec.ts --include=src/app/pages/settings/my-categories-tab/direct-card-preference.spec.ts)
+(cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false)
+git diff --cached --check
+```

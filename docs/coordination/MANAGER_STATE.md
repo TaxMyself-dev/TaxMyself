@@ -1,4 +1,12 @@
 # Primary manager state
+
+## Business-scoped settings and classification — 2026-12-19
+
+Local integration candidate `508e5f54` includes `c1af139d` and `c19b1e73`.
+The combined checks passed 107 backend and 40 browser tests and both builds.
+Main defaults verified on ports 4200 and 3000. No push authorized.
+See the [verification record](../redesign/worklog.md#2026-12-19--business-selection-in-category-settings-and-transaction-classification).
+
 ## Document numbering and business settings — 2026-12-09
 
 PUSHED: the five document-numbering and business-card commits were applied on
