@@ -1,6 +1,6 @@
 # Quick classification undo under contention
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-quick-undo-locks
 - Branch: codex/quick-undo-locks
@@ -18,7 +18,7 @@ Home and cash flow can undo a quick classification after a transient MySQL deadl
 
 ## Scope and constraints
 
-Undo service, shared component and focused specs. No migrations, remote data access, main integration or push. Existing process-local receipts and 10-second UI window remain unchanged.
+Undo service, shared component and focused specs. No migrations, remote data access or push. Existing process-local receipts and 10-second UI window remain unchanged.
 
 ## Handoff
 
@@ -34,4 +34,4 @@ No known failing focused tests. No release build.
 
 ## Integration
 
-Awaiting local integration approval. After integration manually check quick classification and undo within ten seconds from both pages.
+Approved local fast-forward from 86ef312e to 713def5c on 2026-12-20. Verified the local launch configuration, API http://localhost:3000/ and running main frontend/backend listeners on 4200/3000 before integration. git diff --exit-code 713def5c main and git diff --check 86ef312e..main passed. Identical tree 8eb1647e, so the above tests were reused. Clean worktree removed after backup, branch preserved. No push. Manually check quick classification and undo within ten seconds from both pages.

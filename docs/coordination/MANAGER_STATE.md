@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Quick undo locking — 2026-12-20
+
+Local main advanced from 86ef312e to 713def5c. [Verification](../tasks/active/quick-undo-locks.md) covers 20 Jest cases, 18 ChromeHeadless cases and two isolated MySQL deadlocks on the identical tree. No push.
+
 ## Quick classification toast — 2026-12-20
 
 Local main advanced from 810e9485 to 3fc0291a. [Toast verification](../tasks/active/quick-classification-toast.md) passed 16 browser tests and the frontend production build. No push.
