@@ -8,11 +8,13 @@ export interface VoiceSession {
 export interface VoiceOptions {
   key(): Promise<string>;
   locale: 'he' | 'en';
+  meter?: boolean;
   current(): boolean;
   send(text: string): void;
 }
 export interface VoiceEvents {
   captureStarted(): void;
+  level?(amplitude: number): void;
   connected(): void;
   text(text: string): void;
   error(error: Error): void;
@@ -31,9 +33,52 @@ export const createVoiceSession: VoiceFactory = async (options, events) => {
     return { api_key };
   } });
   class VoiceMicrophone extends MicrophoneSource {
+    private context?: AudioContext;
+    private frame = 0;
+
     override async start(handlers: AudioSourceHandlers) {
       await super.start(handlers);
-      if (options.current()) events.captureStarted();
+      if (!options.current()) return;
+      events.captureStarted();
+      // This pinned SDK stores its existing capture stream here. If the SDK
+      // changes that implementation, transcription still works independently.
+      const stream: unknown = Reflect.get(this, 'stream');
+      if (options.meter && events.level && typeof AudioContext !== 'undefined' && stream instanceof MediaStream) {
+        try {
+          const context = this.context = new AudioContext();
+          const analyser = context.createAnalyser();
+          context.createMediaStreamSource(stream).connect(analyser);
+          const samples = new Float32Array(analyser.fftSize);
+          let sampledAt = -Infinity;
+          const sample = (now: number) => {
+            if (!options.current() || this.context !== context) return;
+            if (now - sampledAt >= 35) {
+              sampledAt = now;
+              analyser.getFloatTimeDomainData(samples);
+              let power = 0;
+              for (const value of samples) power += value * value;
+              events.level?.(Math.min(1, Math.sqrt(power / samples.length) * 7));
+            }
+            this.frame = requestAnimationFrame(sample);
+          };
+          void context.resume().catch(() => {});
+          this.frame = requestAnimationFrame(sample);
+        } catch {
+          this.stopMeter();
+        }
+      }
+    }
+
+    override stop() {
+      this.stopMeter();
+      super.stop();
+    }
+
+    private stopMeter() {
+      cancelAnimationFrame(this.frame);
+      const context = this.context;
+      this.context = undefined;
+      if (context) void context.close().catch(() => {});
     }
   }
   const source = new VoiceMicrophone();
@@ -58,7 +103,7 @@ export const createVoiceSession: VoiceFactory = async (options, events) => {
       await ready;
       await recording.stop();
     },
-    cancel: () => { rejectReady(new Error('Canceled')); recording.cancel(); },
+    cancel: () => { rejectReady(new Error('Canceled')); source.stop(); recording.cancel(); },
   };
 };
 
@@ -73,6 +118,7 @@ interface Run {
 /** One recording, bound to its starting chat. No audio or transcript is persisted here. */
 export class AgentVoice {
   readonly state = signal<'idle' | 'connecting' | 'recording' | 'processing'>('idle');
+  readonly levels = signal<number[]>(Array(64).fill(0));
   readonly seconds = signal(0);
   readonly error = signal<string | null>(null);
   private run?: Run;
@@ -86,6 +132,7 @@ export class AgentVoice {
     if (this.active || !options.current()) return;
     this.error.set(null);
     this.seconds.set(0);
+    this.levels.set(Array(64).fill(0));
     this.state.set('connecting');
     const run: Run = { options, text: '' };
     this.run = run;
@@ -101,6 +148,10 @@ export class AgentVoice {
             this.seconds.set(Math.floor((Date.now() - started) / 1000));
             if (this.seconds() >= 120) void this.finish();
           }, 250);
+        },
+        level: amplitude => {
+          if (this.run === run && this.state() === 'recording')
+            this.levels.update(levels => [...levels.slice(1), amplitude]);
         },
         connected: () => {
           if (this.live(run) && this.state() !== 'processing') clearTimeout(run.deadline);

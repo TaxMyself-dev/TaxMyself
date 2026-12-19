@@ -995,8 +995,7 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.error()).toBe('');
       expect(component.incompleteBankImportFor()).toBe(incomplete ? 'biz' : null);
       const warning = document.querySelector('.owner-setup-dialog .notice.warning');
-      if (incomplete) expect(warning?.textContent).toContain('הסיווג יכלול את התנועות הזמינות');
-      else expect(warning).toBeNull();
+      expect(warning?.textContent ?? '').not.toContain('הסיווג יכלול את התנועות הזמינות');
     });
   }
 

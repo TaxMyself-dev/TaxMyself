@@ -28,6 +28,16 @@ describe('voice message lifecycle', () => {
     expect(options.send).toHaveBeenCalledOnceWith('בדיקה קצרה');
     void finishing;
   }));
+  it('keeps a rolling level history for the active recording only', async () => {
+    await voice.start(options); events.captureStarted();
+    const previous = events;
+    events.level?.(.2); events.level?.(.8);
+    expect(voice.levels().slice(-2)).toEqual([.2, .8]);
+    expect(voice.levels().length).toBe(64);
+    voice.cancel(); await voice.start(options); events.captureStarted();
+    previous.level?.(1);
+    expect(voice.levels().every(level => level === 0)).toBeTrue();
+  });
   it('still bounds connection time when microphone capture has already started', fakeAsync(() => {
     void voice.start(options); flushMicrotasks(); events.captureStarted();
     tick(45_000);
@@ -114,7 +124,7 @@ describe('voice chat integration', () => {
     const chat={id:'chat',status:'ready',sendMessage,stop:async()=>{}};
     let events!:VoiceEvents;
     const voice=new AgentVoice(async (_o,e)=> { events=e; return {stop:async()=>{e.text('כמה הוצאתי?');},cancel:()=>{}}; });
-    Object.assign(p,{ending:signal(false),conversationStore:{deleting:signal(new Set())},voice,chat:signal(chat),context:signal({agentUserId:'user',clientId:null}),
+    Object.assign(p,{ending:signal(false),interactionPending:signal(new Set()),conversationStore:{deleting:signal(new Set())},voice,chat:signal(chat),context:signal({agentUserId:'user',clientId:null}),
       auth:{token:async()=>null,clientId:()=>null},locale:signal('he'),loading:signal(null),draft:'טיוטה',scrollDown:()=>{}});
     return {p,chat,connect:()=>{events.captureStarted(); events.connected();}};
   }

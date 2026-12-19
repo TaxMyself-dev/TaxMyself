@@ -168,12 +168,13 @@ describe("owner setup actual modal composition", () => {
     expect(table.textContent).toContain('מסטרקארד פלטינה');
     expect(table.tBodies[0].rows[1].textContent).toContain('5678');
     expect(table.querySelectorAll('app-payment-identity img').length).toBe(2);
-    expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('.source-purpose-choice').length).toBe(6);
+    expect(table.querySelectorAll('tbody tr').length).toBe(2);expect(table.querySelectorAll('.source-purpose-choice').length).toBe(3);
     expect(table.textContent).toContain('למה אמצעי התשלום משמש');
     expect(modal.querySelector('.accounts')).toBeNull();expect(modal.querySelector('app-input-select[placeholder="בחר חשבון"]')).toBeNull();
     const business=table.querySelector('#source-business-7') as HTMLButtonElement,home=table.querySelector('#source-home-7') as HTMLButtonElement;
     expect(business.getAttribute('aria-pressed')).toBe('true');expect(home.getAttribute('aria-pressed')).toBe('false');
-    expect((table.querySelector('#source-home-8') as HTMLInputElement).disabled).toBeTrue();
+    expect(table.querySelector('#source-home-8')).toBeNull();
+    expect(table.querySelector('[data-source-id="8"] .pi-times-circle')).not.toBeNull();
     expect(table.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);expect(table.getBoundingClientRect().left).toBeGreaterThanOrEqual(0);
     const selecting=spyOn(component,'setSourcePurpose');home.click();fixture.detectChanges();expect(selecting).toHaveBeenCalledWith(7,'home');
     const singleBusiness = component.state()!;
@@ -183,13 +184,19 @@ describe("owner setup actual modal composition", () => {
     });
     fixture.detectChanges();
     const changeBusiness = Array.from(table.querySelectorAll('button'))
-      .find(button => button.textContent?.includes('שינוי עסק'))!;
+      .find(button => button.hasAttribute('payment-business'))!;
     expect(changeBusiness).toBeDefined();
     changeBusiness.click();fixture.detectChanges();
     const picker = table.querySelector('.payment-business-picker') as HTMLElement;
     expect(picker.querySelector('app-input-select')).not.toBeNull();
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
+    const mixed = table.querySelector<HTMLButtonElement>('#source-mixed-7')!;
+    mixed.click(); fixture.detectChanges();
+    expect(mixed.getAttribute('aria-pressed')).toBe('true');
+    expect(selecting).toHaveBeenCalledTimes(1);
+    picker.querySelectorAll('button')[1].click(); fixture.detectChanges();
+    expect(mixed.getAttribute('aria-pressed')).toBe('false');
     component.choosingSourceBusiness.set(null);
     component.state.set(singleBusiness);
     fixture.detectChanges();
@@ -241,6 +248,19 @@ describe("owner setup actual modal composition", () => {
     const refreshedTable = modal.querySelector('.payment-purpose-table') as HTMLTableElement;
     expect(refreshedTable.textContent).toContain('1234');
     expect(refreshedTable.textContent).not.toContain('בנק הפועלים');
+    expect(refreshedTable.querySelector('.source-purpose-choice')).toBeNull();
+    const reconnect = Array.from(refreshedTable.querySelectorAll('button')).find(button => button.textContent?.includes('חיבור מחדש'))!;
+    reconnect.click();
+    http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(component.reconnectingSources()).toEqual(['כרטיס 1234']);
+    expect(component.bankConsentVisible()).toBeTrue();
+    component.bankConsentVisible.set(false); fixture.detectChanges();
+    reconnect.click();
+    http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([{id:7, code:'12', last4:'1234'}]);
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(refreshedTable.textContent).toContain('בנק הפועלים');
+    expect(component.bankConsentVisible()).toBeFalse();
     component.step.set(2);fixture.detectChanges();expect(modal.textContent).toContain('תיבות אימייל');expect(modal.textContent).not.toContain('למה אמצעי התשלום משמש');
     component.results.set({pending:0,rows:[],experiment:{enabled:true,window:{from:'2026-11-01',to:'2026-12-09'},run:{pullMs:1500,classificationMs:2500,totalMs:4100,firstClassifiedMs:2000,firstRecognizedMs:3000,counts:{imported:20,classified:13,pending:0,waiting:4,unresolved:1},samples:{},pullStatus:'success'}}});
     fixture.detectChanges();
@@ -264,13 +284,15 @@ describe("owner setup actual modal composition", () => {
     fixture.detectChanges();
     http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
     fixture.detectChanges();
+    spyOn(component, 'move').and.callFake(async step => { component.step.set(step); });
     const start = Array.from(modal.querySelectorAll('button')).find(
-      button => button.textContent?.includes('איסוף וסיווג התנועות'),
+      button => button.textContent?.includes('התחל סיווג והמשך'),
     )!;
     expect(start.disabled).toBeFalse();
     start.click();
     await Promise.resolve();
     expect(authorize).toHaveBeenCalled();
+    expect(component.step()).toBe(3);
     const dispatch = http.expectOne(r => r.url.endsWith('/api/agent-automation/onboarding/start'));
     const runId = dispatch.request.body.classificationRunId;
     expect(runId).toMatch(/^[0-9a-f-]{36}$/);

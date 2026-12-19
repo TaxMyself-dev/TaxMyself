@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, Directive, inject, input } from '@angular/core';
+import { Component, computed, Directive, inject, input, signal } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, map, of, startWith, switchMap, timeout } from 'rxjs';
+import { catchError, firstValueFrom, map, of, startWith, switchMap, timeout } from 'rxjs';
 import { environment } from 'src/environments/environment';
 
 interface Identity {
@@ -22,6 +22,15 @@ const providers: Record<string, string> = {
   '10023': 'כאל', '10033': 'MAX', '12002': 'ישראכרט', '12011': 'אמריקן אקספרס',
 };
 
+function providerCode(identity: Identity | undefined, name: string): string | undefined {
+  if (identity?.code && providers[identity.code]) return identity.code;
+  const normalized = name.trim().toLocaleLowerCase('he');
+  return Object.entries(providers).find(([, label]) => {
+    const provider = label.toLocaleLowerCase('he');
+    return normalized === provider || normalized.startsWith(provider + ' ');
+  })?.[0];
+}
+
 // Keep provider data scoped to this list. Cancel pending requests when the source IDs change.
 @Directive({selector: '[paymentList]', standalone: true, exportAs: 'paymentList'})
 export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number; active?: boolean; hasConsent?: boolean}> {
@@ -29,26 +38,50 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
   readonly paymentList = input.required<T[]>();
   private id(row: T): number { return row.sourceRecordId ?? Number(row.id); }
   private readonly key = computed(() => JSON.stringify(this.paymentList().map(row => this.id(row))));
-  private readonly response = toSignal(toObservable(this.key).pipe(switchMap(key =>
-    key === '[]' ? of(null) : this.http.get<Identity[]>(environment.apiUrl + 'feezback/source-identities').pipe(
+  private load(key: string) {
+    return this.http.get<Identity[]>(environment.apiUrl + 'feezback/source-identities').pipe(
       timeout(12000),
       map(items => ({key, items: new Map(items.map(item => [item.id, item]))})),
+    );
+  }
+  private readonly response = toSignal(toObservable(this.key).pipe(switchMap(key =>
+    key === '[]' ? of(null) : this.load(key).pipe(
       startWith(null), catchError(() => of({key, items: new Map<number, Identity>()})),
     )
   )));
+  private readonly refreshed = signal<{key: string; items: Map<number, Identity>} | null>(null);
+  private readonly current = computed(() => {
+    const key = this.key();
+    return [this.refreshed(), this.response()].find(result => result?.key === key);
+  });
+  readonly loaded = computed(() => !!this.current());
+  async refresh(): Promise<boolean> {
+    const key = this.key();
+    try {
+      const next = await firstValueFrom(this.load(key));
+      if (this.key() !== key) return false;
+      this.refreshed.set(next);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   identity(row: T): Identity | undefined {
-    const result = this.response();
-    return result?.key === this.key() ? result.items.get(this.id(row)) : undefined;
+    return this.current()?.items.get(this.id(row));
+  }
+  identified(row: T): boolean {
+    const identity = this.identity(row);
+    return !!providerCode(identity, 'name' in row && typeof row.name === 'string' ? row.name : '');
   }
   readonly notice = computed(() => {
     const connected = this.paymentList().filter(row => row.active || row.hasConsent);
     if (!connected.length) return '';
-    if (this.response()?.key !== this.key()) return 'טוען את שמות הבנקים וחברות האשראי…';
+    if (!this.loaded()) return 'טוען את שמות הבנקים וחברות האשראי…';
     const missing = connected.some(row => {
       const item = this.identity(row);
-      return !item?.deleted && !providers[item?.code ?? ''];
+      return !item?.deleted && !this.identified(row);
     });
-    return missing ? 'חלק מפרטי הזיהוי לא התקבלו. אפשר לנסות שוב בטעינה מחדש של המסך.' : '';
+    return missing ? 'חלק מפרטי הזיהוי לא התקבלו. אפשר לבדוק מחדש את החיבור.' : '';
   });
   readonly visible = computed(() => {
     const rows = this.paymentList().filter(row => !this.identity(row)?.deleted);
@@ -74,7 +107,13 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
       <i aria-hidden="true" [class]="card() ? 'pi pi-credit-card' : 'pi pi-building-columns'"></i>
     }
     <span class="copy">
-      <strong>{{ provider() || type() }} @if (confirmed()) { <i class="pi pi-check-circle confirmation" aria-label="מחובר"></i> }</strong>
+      <strong>{{ provider() || type() }}
+        @if (confirmed() || showInactive()) {
+          <i class="pi confirmation" [class.pi-check-circle]="confirmed()" [class.pi-times-circle]="!confirmed()"
+            [class.inactive]="!confirmed()" [attr.aria-label]="confirmed() ? 'מחובר' : 'לא פעיל'"></i>
+        }
+        <ng-content select="[payment-business]" />
+      </strong>
       <span>{{ details() }} @if (digits()) { <bdi dir="ltr">•••• {{ digits() }}{{ currency() }}</bdi> }</span>
       @if (card() && identity()?.accountLast4) {
         <span>חשבון עו״ש <bdi dir="ltr">•••• {{ identity()?.accountLast4 }}</bdi></span>
@@ -88,6 +127,7 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
     .copy { display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; color:#536a65; font-size:14px; }
     strong { color:#183e39; font-size:16px; font-weight:600; }
     strong .confirmation { display:inline; width:auto; height:auto; background:none; color:#3a9e7d; font-size:14px; margin-inline-start:5px; }
+    strong .confirmation.inactive { color:#b52f39; }
     bdi { white-space:nowrap; font-variant-numeric:tabular-nums; }
     @media(max-width:540px) {
       :host { gap:6px; align-items:flex-start; }
@@ -102,15 +142,8 @@ export class PaymentIdentityComponent {
   readonly card = input.required<boolean>();
   readonly direct = input(false);
   readonly confirmed = input(false);
-  private readonly providerCode = computed(() => {
-    const verified = this.identity()?.code;
-    if (verified && providers[verified]) return verified;
-    const name = this.name().trim().toLocaleLowerCase('he');
-    return Object.entries(providers).find(([, label]) => {
-      const provider = label.toLocaleLowerCase('he');
-      return name === provider || name.startsWith(provider + ' · ') || name.startsWith(provider + ' ');
-    })?.[0];
-  });
+  readonly showInactive = input(false);
+  private readonly providerCode = computed(() => providerCode(this.identity(), this.name()));
   readonly provider = computed(() => providers[this.providerCode() ?? '']);
   readonly logo = computed(() => {
     const code = this.providerCode();

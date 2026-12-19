@@ -231,6 +231,7 @@ export class SetupComponent implements OnDestroy {
     this.voiceField.set(field);
     await this.voice.start({
       locale: "he",
+      meter: true,
       current: () =>
         this.valid(owner, generation) &&
         this.visible() &&
@@ -265,11 +266,34 @@ export class SetupComponent implements OnDestroy {
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
-  requestBank() {
+  readonly reconnectingSources = signal<string[]>([]);
+  readonly refreshingSourceIdentities = signal(false);
+
+  async reconnectSources(payments: PaymentListDirective<SetupState["sources"][number]>) {
+    if (this.refreshingSourceIdentities()) return;
+    const owner = this.owner, generation = this.generation;
+    this.refreshingSourceIdentities.set(true);
+    try {
+      const refreshed = await payments.refresh();
+      if (!this.valid(owner, generation) || !this.visible() || this.step() !== 1) return;
+      if (!refreshed) {
+        this.error.set("לא הצלחנו לבדוק את אמצעי התשלום. אפשר לנסות שוב.");
+        return;
+      }
+      this.error.set("");
+      const unresolved = payments.visible().filter(source => !payments.identified(source)).map(source => this.sourceLabel(source));
+      if (unresolved.length) this.requestBank(unresolved);
+    } finally {
+      this.refreshingSourceIdentities.set(false);
+    }
+  }
+
+  requestBank(unresolved: string[] = []) {
     if (this.pendingIntroduction()) {
       void this.move(1);
       return;
     }
+    this.reconnectingSources.set(unresolved);
     this.bankConsentChecked.set(false);
     this.bankConsentVisible.set(true);
   }
@@ -617,7 +641,8 @@ export class SetupComponent implements OnDestroy {
   }
 
   async backFromSetup() {
-    if (this.step()) await this.move(this.step() - 1);
+    const index = this.stepIndex();
+    if (index > 0) await this.move(this.stepOrder[index - 1]);
 
   }
 
@@ -626,10 +651,14 @@ export class SetupComponent implements OnDestroy {
       await this.finish();
       return;
     }
+    if (this.step() === 3) {
+      await this.move(2);
+      return;
+    }
     if (this.step() === 1) {
       if (!this.canEnable()) return;
       if (!this.classificationRequested() && !this.processing()) void this.collectAndClassify(true);
-      await this.move(2);
+      await this.move(3);
       return;
     }
     if (this.voice.active) return;
@@ -945,6 +974,8 @@ export class SetupComponent implements OnDestroy {
   readonly step = signal(0);
   readonly accountDialog = signal(false);
   readonly warning = signal(false);
+  readonly stepOrder = [0, 1, 3, 2];
+  readonly stepIndex = computed(() => this.stepOrder.indexOf(this.step()));
   readonly steps = [
     "העסק שלך",
     "בנקאות פתוחה",
@@ -1458,9 +1489,18 @@ export class SetupComponent implements OnDestroy {
     { value: 'home', label: 'בעיקר לפרטי' },
   ] as const;
 
+  displayedSourcePurpose(source: SetupState["sources"][number]) {
+    return this.choosingSourceBusiness() === source.id && this.savingSourcePurpose()?.id !== source.id
+      ? this.sourceBusinessPurpose() : this.sourcePurpose(source);
+  }
+
   readonly sourceBusinessPurpose = signal<'business' | 'mixed'>('business');
   chooseSourceBusiness(source: SetupState['sources'][number], purpose: 'business' | 'mixed' = 'business') {
     if (this.busy() || !source.active) return;
+    if (this.choosingSourceBusiness() === source.id) {
+      this.sourceBusinessPurpose.set(purpose);
+      return;
+    }
     if ((this.state()?.businesses.length ?? 0) < 2) {
       void this.setSourcePurpose(source.id, purpose);
       return;
@@ -1472,7 +1512,7 @@ export class SetupComponent implements OnDestroy {
     this.choosingSourceBusiness.set(source.id);
   }
   async assignSelectedSourceBusiness(id: number, business: string | boolean) {
-    if (typeof business === 'string' && this.choosingSourceBusiness() === id)
+    if (typeof business === 'string' && business && this.choosingSourceBusiness() === id)
       await this.setSourcePurpose(id, this.sourceBusinessPurpose(), business);
   }
   async setSourcePurpose(id:number, purpose:'business'|'home'|'mixed', selectedBusiness?: string) {
@@ -1733,14 +1773,15 @@ export class SetupComponent implements OnDestroy {
       this.dismiss();
       return;
     }
-    await this.move(3);
-    if (!this.valid(owner, generation) || this.error()) return;
+    this.error.set("");
     if (!this.canEnable()) {
       this.warning.set(true);
       return;
     }
     this.busy.set(true);
     try {
+      await this.saveProfile();
+      if (!this.valid(owner, generation)) return;
       await this.authorizeAutomation();
       if (!this.valid(owner, generation)) return;
       const status = await this.agent.status();
@@ -1750,8 +1791,8 @@ export class SetupComponent implements OnDestroy {
         const synthetic = !!this.state()?.syntheticConnections;
         const mailOnly = !synthetic && !this.state()?.devExperiment;
         void this.collection.start(owner, synthetic, false, mailOnly);
-        this.step.set(3);
-        await this.readResults();
+        this.busy.set(false);
+        this.dismiss();
       }
     } catch {
       if (this.valid(owner, generation))
