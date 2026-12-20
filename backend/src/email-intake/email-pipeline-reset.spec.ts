@@ -30,14 +30,14 @@ function fixture(withFile=false, database='keepintax-dev') {
     if(sql.includes("SET state='RESETTING'")){Object.assign(model.run,{state:'RESETTING',lease_token:p[0],lease_live:1});return{affectedRows:1};}
     if(sql.includes("SET state='RESET'")){Object.assign(model.run,{state:'RESET',lease_token:null,lease_live:0});return{affectedRows:1};}
     if(sql.includes("SET state='RESET_FAILED'")){Object.assign(model.run,{state:'RESET_FAILED',lease_token:null,lease_live:0});return{affectedRows:1};}
-    if(sql.startsWith('UPDATE imported_documents')){model.imports.forEach(r=>r.email_work_state='PIPELINE_RESETTING');return{affectedRows:model.imports.length};}
+    if(sql.startsWith('UPDATE imported_documents')){model.imports.filter(r=>!p[2]?.includes(r.id)).forEach(r=>r.email_work_state='PIPELINE_RESETTING');return{affectedRows:model.imports.length};}
     if(sql.startsWith('UPDATE email_import_runs'))return{affectedRows:1};
     if(sql.startsWith('DELETE FROM email_pipeline_artifacts')){if(failDelete)throw Object.assign(Error('simulated failure'),{code:'ER_LOCK_DEADLOCK'});const n=model.artifacts;model.artifacts=0;return{affectedRows:n};}
-    if(sql.startsWith('DELETE FROM imported_documents')){const n=model.imports.length;model.imports=[];return{affectedRows:n};}
+    if(sql.startsWith('DELETE FROM imported_documents')){const n=model.imports.length;model.imports=model.imports.filter(r=>p[2]?.includes(r.id));return{affectedRows:n-model.imports.length};}
     if(sql.startsWith('DELETE FROM email_import_items'))return{affectedRows:2};
     if(sql.startsWith('DELETE FROM document_processing_jobs')){const n=model.jobs.length;model.jobs=[];return{affectedRows:n};}
     if(sql.startsWith('DELETE FROM extracted_document')){const n=model.extracted.length;model.extracted=[];return{affectedRows:n};}
-    if(sql.startsWith('DELETE FROM protected_documents')){const n=model.protected.length;model.protected=[];return{affectedRows:n};}
+    if(sql.startsWith('DELETE FROM protected_documents')){const n=model.protected.length;model.protected=model.protected.filter(r=>!p[0].includes(r.id));return{affectedRows:n-model.protected.length};}
     throw Error('Unexpected SQL: '+sql);
   });
   const db:any={query,transaction:async(fn:any)=>{const previous=structuredClone(model);try{return await fn({query});}catch(e){model=previous;throw e;}}};
@@ -90,6 +90,46 @@ describe('manual cumulative reset (offline transactional fixture)',()=>{
       .rejects.toThrow('RESET_DRIVE_DISABLED_FOR_ISOLATED_DB');
     expect(t.query).toHaveBeenCalledTimes(1);
     expect(t.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
+    expect(t.drive.setIntakeFileTrashed).not.toHaveBeenCalled();
+  });
+
+  it('allows Drive trash only for the opted-in isolated run and proven automatic deletions', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    process.env.EMAIL_PIPELINE_LOCAL_DRIVE_RESET_RUN_ID = 'run';
+    const t = fixture(true, 'keepintax-dev-ob-mail');
+    t.model.imports.push({id:43,email_work_state:'DELETED',email_decision:'NOT_ACCOUNTING',email_deleted_at:'2026-12-10T08:02:00Z',email_claim_id:7});
+    t.model.jobs = [{id:'job',state:'COMPLETED',claim_id:7}];
+    t.model.extracted = [{id:7,status:'rejected',deleted_at:'2026-12-10T08:02:00Z',rejection_reason:null}];
+    const result = await t.service.reset('owner','run',{confirm:true,trashDrive:true});
+    expect(result.driveTrashed).toBe(1);
+    expect(t.drive.setIntakeFileTrashed.mock.calls).toEqual([['file',true]]);
+  });
+
+  it('leaves a proven older protected PDF and both registry rows unchanged', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    process.env.EMAIL_PIPELINE_LOCAL_DRIVE_RESET_RUN_ID = 'run';
+    const t = fixture(true, 'keepintax-dev-ob-mail');
+    const preservedImport = {id:43,drive_file_id:'old-file',email_work_state:'PASSWORD_REQUIRED',content_hash:'old-hash'};
+    const preservedRoot = {id:8,original_import_id:43,original_drive_id:'old-file',status:'PASSWORD_REQUIRED',content_hash:'old-hash'};
+    t.model.imports.push(preservedImport);
+    t.model.protected.push(preservedRoot);
+    t.metadata['old-file']={...t.metadata.file,id:'old-file',createdTime:'2026-12-09T08:00:00Z',appProperties:{keepintaxProtectedOperation:'root-8'}};
+    const result = await t.service.reset('owner','run',{confirm:true,trashDrive:true});
+    expect(result).toMatchObject({driveTrashed:1,drivePreserved:1});
+    expect(t.drive.setIntakeFileTrashed.mock.calls).toEqual([['file',true]]);
+    expect(t.model.imports).toEqual([preservedImport]);
+    expect(t.model.protected).toEqual([preservedRoot]);
+  });
+
+  it('keeps manually rejected claims protected even for an opted-in isolated run', async () => {
+    process.env.DB_DATABASE = 'keepintax-dev-ob-mail';
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    process.env.EMAIL_PIPELINE_LOCAL_DRIVE_RESET_RUN_ID = 'run';
+    const t = fixture(true, 'keepintax-dev-ob-mail');
+    t.model.extracted = [{id:7,status:'rejected',deleted_at:'2026-12-10T08:02:00Z',rejection_reason:'user review'}];
+    await expect(t.service.reset('owner','run',{confirm:true,trashDrive:true})).rejects.toThrow('RESET_DOCUMENT_ALREADY_REVIEWED');
     expect(t.drive.setIntakeFileTrashed).not.toHaveBeenCalled();
   });
 
