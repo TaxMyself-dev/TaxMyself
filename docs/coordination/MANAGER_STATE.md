@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Simplify quick classification — 2026-12-20
+
+Local main advanced from a0740c01 to e3c7517d. [Verification](../tasks/active/remove-quick-undo.md) covers 53 focused checks. No push.
+
 ## Report journeys — 2026-12-20
 
 Local main advanced from ba8438a0 to 64716f8a. [Verification](../tasks/active/2026-12-17-report-scroll.md) covers 127 checks. No push.

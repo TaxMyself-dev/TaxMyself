@@ -2855,3 +2855,7 @@ Integrated 7c157bc1 locally. Admin tables use cards on small screens. [Verificat
 ## 2026-12-20 — Report navigation and scrolling
 
 Integrated 64716f8a locally. [Verification](../tasks/active/2026-12-17-report-scroll.md) covers both layouts and business counts.
+
+## 2026-12-20 — Quick classification
+
+Integrated e3c7517d locally. Corrections use normal reclassification. [Verification](../tasks/active/remove-quick-undo.md).
