@@ -126,6 +126,14 @@ export function ownerSetupReturn(owner: string | null | undefined, attempt?: str
   } catch { return false; }
 }
 
+export function ownerSetupMailReturn(owner: string | undefined): boolean {
+  if (!owner) return false;
+  try {
+    const marker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');
+    return isSafeSetupReturn(marker, owner) && marker.step === 2;
+  } catch { return false; }
+}
+
 function isSafeSetupReturn(marker: PendingBankReturn | null, owner: string, attempt?: string | null): marker is PendingBankReturn {
   return marker?.owner === owner && (!marker.bankAttempt || marker.bankAttempt === attempt) &&
     typeof marker.business === 'string' && typeof marker.path === 'string' && /^\/(?!\/)/.test(marker.path) &&

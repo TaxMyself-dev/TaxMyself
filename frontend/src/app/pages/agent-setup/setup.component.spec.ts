@@ -418,7 +418,18 @@ describe("owner setup state and tenant boundaries", () => {
       TestBed.inject(Router),
       "navigateByUrl"
     ).and.resolveTo(true);
-    await component.connectMail("MICROSOFT");
+    component.step.set(2);
+    component.visible.set(true);
+    fixture.detectChanges();
+    const mailStep = document.querySelector(".steps .step.active");
+    expect(mailStep?.getAttribute("aria-current")).toBe("step");
+    expect(mailStep?.previousElementSibling?.querySelector('img[src$="step-done.svg"]')).toBeTruthy();
+    const connecting = component.connectMail("MICROSOFT");
+    expect(component.mailConnecting()).toBe("MICROSOFT");
+    await component.connectMail("GOOGLE");
+    await connecting;
+    expect(component.mailConnecting()).toBeNull();
+    expect(begin).toHaveBeenCalledTimes(1);
     expect(begin).toHaveBeenCalledWith("outlook", "onboarding", "biz");
     expect(navigate).toHaveBeenCalledWith(
       "/agent/demo-connection/mail-attempt"

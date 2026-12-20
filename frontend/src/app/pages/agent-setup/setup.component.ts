@@ -392,6 +392,7 @@ export class SetupComponent implements OnDestroy {
   readonly S = ButtonSize;
   readonly visible = signal(false);
   readonly busy = signal(false);
+  readonly mailConnecting = signal<"GOOGLE" | "MICROSOFT" | null>(null);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
   readonly understanding = signal<{
@@ -1289,6 +1290,7 @@ export class SetupComponent implements OnDestroy {
     this.status.set(null);
     this.mailStatus.set(null);
     this.demoConnections.set(null);
+    this.mailConnecting.set(null);
     this.form.reset(empty(), { emitEvent: false });
     this.accountForm.reset({ name: "", usageType: "mixed" });
     this.dirty = false;
@@ -1330,18 +1332,18 @@ export class SetupComponent implements OnDestroy {
   async maybeOpen() {
     const owner = this.agent.context();
     if (owner) this.captureReturnFeedback(this.router.url);
+    const manual = this.router.url.startsWith("/agent/setup");
+    const marker = this.readReturn();
     if (
       !owner ||
       !this.allowed() ||
       this.busy() ||
       this.visible() ||
-      /[?&](feezbackStatus|googleIntegration|outlookIntegration)=/.test(
-        this.router.url
-      )
+      /[?&]feezbackStatus=/.test(this.router.url) ||
+      (/[?&](googleIntegration|outlookIntegration)=/.test(this.router.url) &&
+        !(manual && marker?.step === 2))
     )
       return;
-    const manual = this.router.url.startsWith("/agent/setup"),
-      marker = this.readReturn();
     const bankReturn = readSetupBankReturn(owner);
     if (this.prompted && !manual && !marker) return;
     this.bankReturn.set(bankReturn);
@@ -2169,6 +2171,7 @@ export class SetupComponent implements OnDestroy {
       generation = this.generation,
       business = this.state()!.businessNumber;
     this.busy.set(true);
+    this.mailConnecting.set(provider);
     this.error.set("");
     try {
       await this.saveProfile();
@@ -2202,7 +2205,10 @@ export class SetupComponent implements OnDestroy {
           "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או להמשיך בינתיים."
         );
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.busy.set(false);
+        this.mailConnecting.set(null);
+      }
     }
   }
   private setBankPhase(phase: BankReturnPhase) {
