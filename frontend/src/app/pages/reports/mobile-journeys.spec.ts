@@ -60,7 +60,11 @@ const cases = [
   ['annual-report', AnnualReportPage, AnnualReportPageModule],
 ] as const;
 
-describe('mobile report journeys', () => {
+for (const mobile of [true, false]) {
+  describe((mobile ? 'mobile' : 'desktop') + ' report journeys', () => registerCases(mobile));
+}
+
+function registerCases(mobile: boolean) {
   // Karma renders the app in a same-origin iframe. Resize it to exercise real media queries.
   const frame = window.frameElement as HTMLElement;
   const oldStyle = frame?.style.cssText;
@@ -95,7 +99,7 @@ describe('mobile report journeys', () => {
           businessSelectItems: signal(
             businesses.map((b) => ({ name: b.businessName, value: b.businessNumber })),
           ),
-          isMobile: signal(true),
+          isMobile: signal(mobile),
           loadBusinessesFromServer: async () => businesses,
           getDefaultPeriodConfig: GenericService.prototype.getDefaultPeriodConfig,
           getDefaultMonthValue: () => '1',
@@ -250,16 +254,17 @@ describe('mobile report journeys', () => {
           f.detectChanges();
           await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         };
-        const resize = async (width: number) => {
+        const resize = async (requestedWidth: number) => {
+          const width = mobile ? requestedWidth : 1366;
           frame.style.cssText =
-            'width:' + width + 'px!important;height:640px!important;display:block!important';
+            'width:' + width + 'px!important;height:' + (mobile ? 640 : 768) + 'px!important;display:block!important';
           await refresh();
           expect(innerWidth).toBe(width);
         };
         const buttons = () => Array.from(document.querySelectorAll('button')).filter((b) => b.offsetHeight);
         const click = async (text: string, scope: Element = document.body) => {
           const b = buttons().find(
-            (b) => scope.contains(b) && (b.textContent?.trim() === text || b.title === text),
+            (b) => scope.contains(b) && (b.textContent?.trim() === text || b.title === text || b.getAttribute('aria-label') === text),
           );
           if (!b || b.disabled)
             throw Error(
@@ -280,7 +285,7 @@ describe('mobile report journeys', () => {
             document.querySelectorAll<HTMLElement>('[role=dialog],[role=alertdialog]'),
           ).filter((e) => e.offsetHeight);
           console.log(
-            'MOBILE',
+            mobile ? 'MOBILE' : 'DESKTOP',
             name,
             count,
             innerWidth,
@@ -301,6 +306,14 @@ describe('mobile report journeys', () => {
         await resize(360);
         check('initial');
         const menu = async (action: string) => {
+          if (!mobile && name === 'vat-report-journal') {
+            const row = root.querySelector<HTMLElement>('tr.table-row')!;
+            row.scrollIntoView({ block: 'center' });
+            row.dispatchEvent(new MouseEvent('mouseenter'));
+            await refresh();
+            await click(action, root.querySelector<HTMLElement>('.floating-buttons')!);
+            return;
+          }
           const trigger = root.querySelector<HTMLElement>('.actions-trigger')!;
           trigger.scrollIntoView({ block: 'center' });
           await refresh();
@@ -367,9 +380,14 @@ describe('mobile report journeys', () => {
             check('professional');
             await click('תצוגה רגילה');
           } else expect(root.querySelector('.view-toggle')).toBeNull();
-          root.querySelector<HTMLElement>('.mrc__expand-btn')!.click();
+          if (mobile) root.querySelector<HTMLElement>('.mrc__expand-btn')!.click();
           await resize(320);
           check('expanded');
+          const footer = root.querySelector<HTMLElement>('.footer-actions')!;
+          footer.scrollIntoView({ block: 'end', behavior: 'instant' });
+          await refresh();
+          expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(innerHeight + 1);
+          expect(footer.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
           for (const label of ['ערוך הוצאה', 'סיווג', 'דחה']) {
             await menu(label);
             check(label);
@@ -394,6 +412,16 @@ describe('mobile report journeys', () => {
           await click('דלג');
         } else if (name !== 'annual-report') {
           if (name === 'uniform-file') spyOn(p, 'downloadBase64Zip');
+          if (name === 'vat-report-journal') {
+            const control = p.form.get('businessNumber');
+            expect(!!control).toBe(count === 2);
+            if (count === 2) {
+              expect(control.value).toBe(businesses[0].businessNumber);
+              control.setValue(bn);
+              await refresh();
+              expect(control.value).toBe(bn);
+            }
+          }
           const apply = async () => {
             p.form.patchValue({
               businessNumber: bn,
@@ -501,7 +529,8 @@ describe('mobile report journeys', () => {
             expect(p.uniformFileListSummary.length).toBe(24);
             expect(p.downloadBase64Zip).toHaveBeenCalledTimes(2);
             const toggles = root.querySelectorAll<HTMLElement>('button[aria-label="כווץ טבלה"]');
-            expect(toggles.length).toBe(2);
+            expect(toggles.length).toBe(mobile ? 2 : 0);
+            if (!mobile) expect(root.querySelectorAll('app-generic-table table').length).toBe(2);
             for (const toggle of Array.from(toggles)) {
               toggle.click();
               await refresh();
@@ -618,4 +647,4 @@ describe('mobile report journeys', () => {
       });
     }
   }
-});
+}
