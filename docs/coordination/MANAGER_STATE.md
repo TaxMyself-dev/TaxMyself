@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Quick classification and refresh — 2026-12-20
+
+Local main advanced from 1a0867f4 to 3579d614. [Verification](../tasks/active/quick-refresh.md) covers ordered refresh writes, classification retry and retained list updates. No push.
+
 ## Quick undo locking — 2026-12-20
 
 Local main advanced from 86ef312e to 713def5c. [Verification](../tasks/active/quick-undo-locks.md) covers 20 Jest cases, 18 ChromeHeadless cases and two isolated MySQL deadlocks on the identical tree. No push.

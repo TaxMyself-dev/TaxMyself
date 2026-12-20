@@ -2815,3 +2815,7 @@ Integrated 3fc0291a locally. Home and cash flow use standard toast placement wit
 ## 2026-12-20 — Quick classification undo under contention
 
 Integrated 713def5c locally. Ordered locking, bounded retries and Hebrew errors for home and cash flow. [Verification](../tasks/active/quick-undo-locks.md).
+
+## 2026-12-20 — Quick classification and automatic refresh
+
+Integrated 3579d614 locally. Cash flow and home refresh after classification and undo. [Verification](../tasks/active/quick-refresh.md).

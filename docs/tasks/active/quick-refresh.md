@@ -1,6 +1,6 @@
 # Quick classification and automated list refresh
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-quick-refresh
 - Branch: codex/quick-refresh
@@ -19,7 +19,7 @@ Classification and undo update both attached transaction lists. A transient MySQ
 
 ## Scope and constraints
 
-Backend transaction processing and pending catalog reconciliation. Frontend shared transaction service and quick classification control. No migration, external financial records, main integration or push.
+Backend transaction processing and pending catalog reconciliation. Frontend shared transaction service and quick classification control. No migration, external financial records or push.
 
 ## Handoff
 
@@ -37,4 +37,4 @@ Temporary local diagnostics used socket-only MySQL 8.0.36, reduced TypeORM table
 
 ## Integration
 
-Awaiting explicit local integration approval. Check a quick classification followed immediately by undo and switch between home and cash flow without manually reloading.
+Approved local fast-forward from 1a0867f4 to 3579d614 on 2026-12-20. Verified local start configuration, frontend 4200, backend 3000, process directories and API http://localhost:3000/ before merging. git diff --exit-code 3579d614 main and git diff --check 1a0867f4..main passed. Identical tree 353fed4c, so the above focused results were reused. Clean worktree removed after verified backup. Branch preserved. No push. Check a quick classification followed immediately by undo and switch between home and cash flow without manually reloading.
