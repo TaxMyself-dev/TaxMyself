@@ -69,6 +69,9 @@ p {
   color: #875934;
 }
 .classification-card {
+  padding: 0;
+  border: 0;
+  background: transparent;
   --results-ink: #19494d;
   --results-line: #e4ebe7;
   border-radius: 20px;
@@ -152,10 +155,6 @@ p {
 .classification-group summary span {
   color: #516761;
   font-size: 13px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .classification-label,
-  .classification-state .pi-spin { animation: none; }
 }
 .notice {
   font-size: 13px;
@@ -421,7 +420,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .section-1 .question .choices { grid-column: 2; grid-row: 1; margin: 0; }
 .introduction-content ::ng-deep .p-button:not(.p-button-text) { border-color: #ebebeb; }
 .bank-connection { background:white; }
-.classification-card { padding: 0; border: 0; background: transparent; }
 .classification-total {
   min-height: 136px;
   padding: 14px 16px;
