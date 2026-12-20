@@ -85,6 +85,24 @@ export class ComposioGmailProvider extends EmailProvider {
     return message;
   }
 
+  async getMessageBatch(account: EmailAccountContext, ids: readonly string[]): Promise<Map<string, EmailMessage>> {
+    const messages = new Map<string, EmailMessage>();
+    if (process.env.LOCAL_EMAIL_JOBS !== 'true' || ids.length < 2) return messages;
+    try {
+      await this.assertLocalAccount(account);
+      const fetched = await this.composio.fetchGmailMessageBatch(account, ids, url => this.downloads.download(url));
+      for (const [id, data] of fetched) {
+        try {
+          const payload = data.payload as EmailPart;
+          const senderEmail = payload.headers?.find(header => header.name.toLowerCase() === 'from')?.value;
+          await this.assertLocalAccount({ ...account, senderEmail }, true);
+          messages.set(id, { id, threadId: data.threadId, snippet: data.snippet, payload });
+        } catch { /* Let the individual path apply the established sender/ownership error handling. */ }
+      }
+    } catch { /* A rejected proxy or unreadable response leaves all messages for individual reads. */ }
+    return messages;
+  }
+
   private async fetchMessage(account: EmailAccountContext, messageId: string): Promise<EmailMessage> {
     const data = await this.read(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', { message_id: messageId, format: 'full' });
     if (data.messageId !== messageId) throw new EmailProviderError('CONTRACT');

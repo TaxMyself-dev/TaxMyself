@@ -149,6 +149,22 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableParts).toHaveBeenCalledTimes(4);
     expect(f.query.mock.calls.some(([sql])=>sql.includes('SET stage_index=?'))).toBe(false);
   });
+  it('uses full batch hits and reads only missing messages individually at concurrency four', async () => {
+    const f = fixture(1);
+    const old = process.env.LOCAL_EMAIL_JOBS;
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    f.run.options_json.concurrency = 4;
+    const ids = ['a', 'b', 'c', 'd'];
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') && ids.length ? ids.splice(0).map(id=>({id,message_id:id})) : []);
+    const hit = {id:'a',payload:{}};
+    f.reader.durableMessageBatch = jest.fn().mockResolvedValue(new Map([['a',hit]]));
+    try { await f.service.step(f.run); }
+    finally { if (old === undefined) delete process.env.LOCAL_EMAIL_JOBS; else process.env.LOCAL_EMAIL_JOBS = old; }
+    expect(f.reader.durableMessageBatch).toHaveBeenCalledWith(expect.anything(), ['a','b','c','d']);
+    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'a',hit);
+    for (const id of ['b','c','d']) expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),id);
+  });
+
   it('stores each READ batch together rather than writing a trace event during a request', async () => {
     const f = fixture(1);
     f.query.mockResolvedValueOnce([{id:'first',message_id:'a'},{id:'second',message_id:'b'}]);

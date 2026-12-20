@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { EmailAccountContext, EmailPart, EmailProvider } from '../providers/email-provider';
+import { EmailAccountContext, EmailMessage, EmailPart, EmailProvider } from '../providers/email-provider';
 import { EmailProviderError } from '../providers/email-provider.error';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
@@ -174,9 +174,14 @@ export class GmailReaderService {
     this.assertUsableIntegration(integration);
     return this.emailProvider.listMessages(this.accountContext(integration), query, 50, cursor);
   }
-  async durableParts(integration: UserIntegration, messageId: string) {
+  async durableMessageBatch(integration: UserIntegration, ids: readonly string[]) {
     this.assertUsableIntegration(integration);
-    const message = await this.emailProvider.getMessage(this.accountContext(integration), messageId);
+    return this.emailProvider.getMessageBatch(this.accountContext(integration), ids);
+  }
+
+  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage) {
+    this.assertUsableIntegration(integration);
+    const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(this.accountContext(integration), messageId);
     const parts: Array<{path:string;filename:string;mimeType:string;skip?:string;metadata?:Record<string,any>}> = [];
     const walk = (part: EmailPart, path: string, depth: number) => {
       if (depth > MAX_MIME_DEPTH) throw new EmailProviderError('CONTRACT');

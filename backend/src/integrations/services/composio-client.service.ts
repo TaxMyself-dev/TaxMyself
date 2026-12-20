@@ -1,3 +1,4 @@
+import { gmailBatchBody, parseGmailMessageBatch } from '../providers/gmail-message-batch';
 import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -184,6 +185,32 @@ export class ComposioClientService {
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
       }
     }
+  }
+
+  async fetchGmailMessageBatch(account: EmailAccountContext, ids: readonly string[], download: (url: string) => Promise<Buffer>) {
+    if (this.environment() !== 'dev' || (account.toolkit && account.toolkit !== 'gmail')) throw new EmailProviderError('ACCESS');
+    const binaryBody = gmailBatchBody(ids);
+    await this.assertAccount(account);
+    const apiKey = process.env.COMPOSIO_API_KEY;
+    if (!apiKey) throw new EmailProviderError('CONFIG');
+    return pipelineTimed('GMAIL_MESSAGE_BATCH_FETCH', async () => {
+      const response = await fetch('https://backend.composio.dev/api/v3.1/tools/execute/proxy', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+        body: JSON.stringify({ endpoint: 'https://gmail.googleapis.com/batch/gmail/v1', method: 'POST',
+          user_id: this.userId(account.firebaseId), connected_account_id: account.connectedAccountId, binary_body: binaryBody }),
+      });
+      if (!response.ok) throw this.safeError({status: response.status});
+      const result = objectValue(await response.json());
+      if (result.status !== 200) throw this.safeError({status: result.status});
+      const contentType = Object.entries(result.headers || {}).find(([key]) => key.toLowerCase() === 'content-type')?.[1];
+      const type = typeof contentType === 'string' ? contentType : result.binary_data?.content_type;
+      if (typeof type !== 'string' || !/^multipart\/mixed\b/i.test(type)) throw new EmailProviderError('CONTRACT');
+      const body = typeof result.data === 'string' ? result.data
+        : typeof result.binary_data?.url === 'string' ? (await download(result.binary_data.url)).toString('utf8') : null;
+      if (body === null) throw new EmailProviderError('CONTRACT');
+      return parseGmailMessageBatch(ids, type, body);
+    });
   }
 
   async remove(account: EmailAccountContext): Promise<void> {

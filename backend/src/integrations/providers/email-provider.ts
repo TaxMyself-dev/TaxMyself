@@ -28,6 +28,9 @@ export interface EmailAccountContext {
 export abstract class EmailProvider {
   abstract listMessages(account: EmailAccountContext, query: string, limit: number, cursor?: string):
     Promise<{ ids: string[]; nextPageToken?: string }>;
+  async getMessageBatch(_account: EmailAccountContext, _ids: readonly string[]): Promise<Map<string, EmailMessage>> {
+    return new Map();
+  }
   abstract getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage>;
   abstract downloadAttachment(account: EmailAccountContext, messageId: string, attachmentId: string, filename: string): Promise<Buffer>;
 }
