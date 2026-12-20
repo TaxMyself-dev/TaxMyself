@@ -65,6 +65,43 @@ describe('quick classification and undo', () => {
     await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
   });
   const deadlock = { driverError: { code: 'ER_LOCK_DEADLOCK', errno: 1213 } };
+  it.each(['A', 'B'])('restarts quick classify after a deadlock and issues one usable receipt for %s', async bn => {
+    const { service, state, manager, submit, undo, previous } = setup(bn);
+    if (bn === 'B') previous();
+    const original = structuredClone(state);
+    service.dataSource.transaction = jest.fn(fn => fn(manager)).mockImplementationOnce(async fn => {
+      await fn(manager);
+      Object.assign(state, structuredClone(original));
+      throw deadlock;
+    });
+    const { undoToken } = await submit(bn === 'B' ? replace : {});
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
+    expect(service.quickUndo.size).toBe(1);
+    expect(state.slim.category).toBe('שונות');
+    await undo(undoToken);
+    expect(state).toEqual(original);
+  });
+  it.each(['business', 'classification', 'lock'])('rechecks %s when a quick classification retries', async change => {
+    const { service, state, manager, submit } = setup();
+    service.dataSource.transaction = jest.fn(fn => fn(manager)).mockImplementationOnce(async () => {
+      if (change === 'business') state.cache.businessNumber = 'B';
+      if (change === 'classification') state.cache.category = 'changed';
+      if (change === 'lock') state.cache.isLocked = true;
+      throw { errno: 1213 };
+    });
+    await expect(submit()).rejects.toMatchObject({ status: change === 'lock' ? 423 : 409 });
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
+    expect(service.quickUndo.size).toBe(0);
+    expect(state.slim).toBeNull();
+  });
+  it('stops after three quick classification retries without issuing a receipt', async () => {
+    const { service, submit } = setup();
+    service.dataSource.transaction = jest.fn().mockRejectedValue(deadlock);
+    await expect(submit()).rejects.toMatchObject({ status: 503,
+      response: { type: 'classify_busy', message: expect.stringContaining('לסווג') } });
+    expect(service.dataSource.transaction).toHaveBeenCalledTimes(4);
+    expect(service.quickUndo.size).toBe(0);
+  });
   it('locks the rule before cache, slim and expense and restores the original rule', async () => {
     const { state, submit, undo, previous, locks } = setup();
     previous(); state.slim.classificationRuleId = 17;

@@ -9,6 +9,7 @@ import { finalize, timer } from 'rxjs';
 import { ButtonComponent } from '../button/button.component';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
 import { TransactionsService } from '../../pages/transactions/transactions.page.service';
+import { TransactionCacheService } from '../../services/transaction-cache.service';
 import { AuthService } from '../../services/auth.service';
 import { ClientPanelService } from '../../services/clients-panel.service';
 import { IRowDataTable } from '../../shared/interface';
@@ -86,6 +87,7 @@ interface Notice {
 export class QuickClassificationComponent {
   @ViewChild(Toast) private toast?: Toast;
   private readonly messages = inject(MessageService);
+  private readonly cache = inject(TransactionCacheService);
   private readonly transactions = inject(TransactionsService);
   private readonly auth = inject(AuthService);
   private readonly clients = inject(ClientPanelService);
@@ -99,12 +101,23 @@ export class QuickClassificationComponent {
   readonly size = ButtonSize;
 
   constructor() {
+    // Ionic retains both pages. Refresh every attached list for this identity.
+    this.transactions.quickClassificationChanges$.pipe(takeUntilDestroyed()).subscribe(identity => {
+      if (identity === this.identity()) this.changed.emit();
+    });
     this.clients.selectedClientId$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.pending.set(null);
       this.error.set('');
       this.messages.clear('br');
       this.notices.set([]);
     });
+  }
+
+  private refreshLists() {
+    const identity = this.identity();
+    // Cache invalidation cancels older reads for all businesses of this client.
+    this.cache.invalidate(identity);
+    this.transactions.notifyQuickClassificationChanged(identity);
   }
 
   private identity() {
@@ -142,7 +155,7 @@ export class QuickClassificationComponent {
           if (item.identity !== this.identity()) return;
           this.pending.set(null);
           this.notify(item, 'סיווג מהיר בוצע · ' + item.description, result.undoToken);
-          this.changed.emit();
+          this.refreshLists();
         },
         error: err => {
           if (item.identity !== this.identity()) return;
@@ -188,7 +201,7 @@ export class QuickClassificationComponent {
         next: () => {
           if (item.identity !== this.identity()) return;
           this.notify(item, 'הסיווג המהיר בוטל');
-          this.changed.emit();
+          this.refreshLists();
         },
         error: err => { if (item.identity === this.identity()) this.failure(err); },
       });
@@ -203,7 +216,9 @@ export class QuickClassificationComponent {
     if (err.error?.type === 'natural_period_locked') {
       this.error.set('תקופת הדיווח של התנועה נעולה. ניתן לבחור תקופה פתוחה דרך ״סיווג תנועה״.');
     } else if (err.status === 423) this.locked();
-    else if (err.error?.type === 'undo_busy') {
+    else if (err.error?.type === 'classify_busy') {
+      this.error.set('לא ניתן לסווג את התנועה עקב עומס זמני. יש לנסות שוב בעוד כמה שניות.');
+    } else if (err.error?.type === 'undo_busy') {
       this.error.set('לא ניתן לבטל את הסיווג עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.');
     } else if (err.status >= 500 || typeof err.error?.message !== 'string' || !/[א-ת]/.test(err.error.message)) {
       this.error.set('הפעולה נכשלה. יש לרענן את התנועות ולבדוק את הסיווג.');

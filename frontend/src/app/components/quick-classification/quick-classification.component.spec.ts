@@ -7,7 +7,10 @@ import Aura from '@primeng/themes/aura';
 import { MessageService } from 'primeng/api';
 import { Toast } from 'primeng/toast';
 import { providePrimeNG } from 'primeng/config';
-import { BehaviorSubject } from 'rxjs';
+import { signal } from '@angular/core';
+import { TransactionsService } from '../../pages/transactions/transactions.page.service';
+import { TransactionCacheService } from '../../services/transaction-cache.service';
+import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
 import { AuthService } from '../../services/auth.service';
 import { ClientPanelService } from '../../services/clients-panel.service';
 import { MyAccountPage } from '../../pages/my-account/my-account.page';
@@ -62,12 +65,56 @@ describe('Quick classification', () => {
   const submit = () => http.expectOne(req => req.url.endsWith('/quick-classify'));
   const row = { externalTransactionId: 'demo', name: 'עץ', sum: '₪180', businessNumber: 'נגרות', __businessNumberRaw: '111' };
 
+  // Wire the actual refresh methods of both retained Ionic pages. HTTP responses
+  // below drive their normal row mapping and filtering without a page reload.
+  function attachLists(origin: typeof TransactionsPage | typeof MyAccountPage) {
+    const other = TestBed.createComponent(QuickClassificationComponent);
+    document.body.appendChild(fixture.nativeElement);
+    other.detectChanges();
+    const common = {
+      transactionService: TestBed.inject(TransactionsService), hasOpenBanking: signal(true),
+      destroyRef: { onDestroy: () => () => {} },
+      genericService: { addComma: String, businessSelectItems: () => [{ value: '111', name: 'נגרות' }, { value: '222', name: 'צילום' }] },
+    };
+    const home = Object.assign(Object.create(MyAccountPage.prototype), common, {
+      transactionRows: new ReplaySubject(1), isLoadingDataTable: signal(false),
+      userData: { businessNumber: '111', businessName: 'נגרות', spouseBusinessName: 'צילום' },
+    });
+    const cash = Object.assign(Object.create(TransactionsPage.prototype), common, {
+      reportingPeriodType: { DATE_RANGE: 'range' }, dateService: { getStartAndEndDates: () => ({ startDate: '2026-12-01', endDate: '2026-12-31' }) },
+      authService: { getCurrentAuthUser: () => ({ uid: 'owner' }), getActiveBusinessNumber: () => '111' },
+      clientPanel: TestBed.inject(ClientPanelService), disconnectedReads$: new Subject(),
+      selectedValue: ['classification', 'notClassification'], filteredIncomesData: signal([]), filteredExpensesData: signal([]),
+      incomeSnapshotReady: signal(false), expenseSnapshotReady: signal(false), incomeLoading: signal(false),
+      expenseLoading: signal(false), incomeLoadFailed: signal(false), expenseLoadFailed: signal(false),
+    });
+    let homeRows: any[];
+    home.transactionRows.subscribe(rows => homeRows = rows);
+    (origin === MyAccountPage ? component : other.componentInstance).changed.subscribe(() => home.getTransToClassify());
+    (origin === TransactionsPage ? component : other.componentInstance).changed.subscribe(() => cash.getTransactions(null));
+    return {
+      update: (businessNumber: string, category: string | null) => {
+        const item = { ...row, sum: -180, businessNumber, category };
+        http.expectOne(r => r.url.endsWith('/get-incomes')).flush([]);
+        http.expectOne(r => r.url.endsWith('/get-expenses')).flush([item]);
+        http.expectOne(r => r.url.endsWith('/get-trans-to-classify')).flush(category ? [] : [item]);
+        expect(cash.filteredExpensesData()[0].category).toBe(category ?? 'טרם סווג');
+        expect(cash.filteredExpensesData()[0].__businessNumberRaw).toBe(businessNumber);
+        expect(homeRows.map(r => r.__businessNumberRaw)).toEqual(category ? [] : [businessNumber]);
+      },
+      destroy: () => other.destroy(),
+    };
+  }
+
   for (const page of [TransactionsPage, MyAccountPage]) for (const width of [320, 390, 1366]) {
     for (const count of [1, 2]) it(page.name + ' ' + width + 'px / ' + count + ' businesses', fakeAsync(() => {
       frame.style.cssText = 'display:block!important;width:' + width + 'px!important;height:640px!important';
       const business = count === 1 ? '111' : '222';
+      const replace = count === 2 && page === TransactionsPage;
       const selected = count === 1 ? row : { ...row, businessNumber: 'צילום', __businessNumberRaw: business,
-        category: 'ציוד', subCategory: 'עדשה' };
+        ...(replace ? { category: 'ציוד', subCategory: 'עדשה' } : {}) };
+      const lists = attachLists(page);
+      const invalidate = spyOn(TestBed.inject(TransactionCacheService), 'invalidate').and.callThrough();
       const instance = Object.assign(Object.create(page.prototype), { quickClassification: component });
       paint();
       expect(innerWidth).toBe(width);
@@ -77,14 +124,15 @@ describe('Quick classification', () => {
       instance.onQuickClassify(selected);
       paint();
       expect(document.body.innerText).toContain(selected.businessNumber);
-      if (count === 2) expect(document.body.innerText).toContain('ציוד / עדשה');
-      press(count === 1 ? 'אישור סיווג' : 'החלף סיווג');
+      if (replace) expect(document.body.innerText).toContain('ציוד / עדשה');
+      press(replace ? 'החלף סיווג' : 'אישור סיווג');
       component.confirm();
       const save = submit();
       expect(save.request.body).toEqual(jasmine.objectContaining({ externalTransactionId: 'demo', confirmed: true,
-        confirmOverride: count === 2, businessNumber: business }));
+        confirmOverride: replace, businessNumber: business }));
       expect(save.request.headers.get('businessnumber')).toBe(business);
       save.flush({ undoToken: 'handle' });
+      lists.update(business, 'שונות');
       paint();
       expect(changed).toHaveBeenCalledTimes(1);
       const toast = fixture.nativeElement.querySelector('.p-toast-bottom-right') as HTMLElement;
@@ -110,12 +158,44 @@ describe('Quick classification', () => {
       expect(undo.request.body).toEqual({ undoToken: 'handle' });
       expect(undo.request.headers.get('businessnumber')).toBe(business);
       undo.flush({ undone: true });
+      lists.update(business, replace ? 'ציוד' : null);
+      expect(invalidate).toHaveBeenCalledTimes(2);
+      lists.destroy();
       paint();
       expect(changed).toHaveBeenCalledTimes(2);
       expect(fixture.nativeElement.innerText).toContain('הסיווג המהיר בוטל');
       tick(3000);
     }));
   }
+  it('cancels stale reads in both lists when undo completes before the classification refresh', fakeAsync(() => {
+    const lists = attachLists(TransactionsPage);
+    paint();
+    component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });
+    const oldReads = http.match(r => r.method === 'GET');
+    expect(oldReads.length).toBe(3);
+    const cache = TestBed.inject(TransactionCacheService);
+    const pending = new Subject<any>();
+    const old = jasmine.createSpy('stale response');
+    cache.read(JSON.stringify(['owner', null, '222']), 'pending', () => pending).subscribe(old);
+    paint(); press('בטל פעולה');
+    http.expectOne(r => r.url.endsWith('/quick-classify/undo')).flush({ undone: true });
+    expect(oldReads.every(r => r.cancelled)).toBeTrue();
+    expect(pending.observed).toBeFalse();
+    lists.update('111', null);
+    expect(old).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(2);
+    lists.destroy();
+    tick(10000);
+  }));
+  it('shows a Hebrew message if classification exhausts its deadlock retries', fakeAsync(() => {
+    paint(); component.open(row); component.confirm();
+    submit().flush({ type: 'classify_busy', message: 'Deadlock' }, { status: 503, statusText: 'Busy' });
+    paint();
+    expect(document.body.innerText).toContain('לא ניתן לסווג');
+    expect(document.body.innerText).not.toContain('Deadlock');
+    expect(component.notices().length).toBe(0);
+    expect(changed).not.toHaveBeenCalled();
+  }));
   it('removes undo after ten seconds and rejects late clicks', fakeAsync(() => {
     paint();
     component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });

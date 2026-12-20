@@ -687,7 +687,7 @@ export class TransactionProcessingService {
     expectedSubCategory?: string; businessNumber?: string;
   }, classificationOnly: boolean) {
     const { externalTransactionId } = input;
-    const result = await this.dataSource.transaction(async manager => {
+    const result = await this.runQuickTransaction('classify', async manager => {
       const before = await this.quickState(manager, userId, externalTransactionId);
       const { cache, slim } = before;
       const business = slim?.businessNumber ?? cache.businessNumber;
@@ -731,7 +731,7 @@ export class TransactionProcessingService {
       const checkReceipt = () => {
         if (receipt.expires <= Date.now() || this.quickUndo.get(token) !== receipt) throw stale();
       };
-      await this.runUndoTransaction(async manager => {
+      await this.runQuickTransaction('undo', async manager => {
         checkReceipt();
         // Match deleteRuleForUser: rule -> cache -> slim. quickState takes expense last.
         if (before.slim?.classificationRuleId != null && !await manager.getRepository(ClassifiedTransactions)
@@ -756,20 +756,21 @@ export class TransactionProcessingService {
     }
   }
 
-  private async runUndoTransaction(restore: (manager: EntityManager) => Promise<void>) {
+  private async runQuickTransaction<T>(operation: 'classify' | 'undo', work: (manager: EntityManager) => Promise<T>): Promise<T> {
+    const action = operation === 'undo' ? 'לבטל את הסיווג' : 'לסווג את התנועה';
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.dataSource.transaction(restore);
+        return await this.dataSource.transaction(work);
       } catch (error) {
         if (error instanceof HttpException) throw error;
         const db = error?.driverError ?? error;
         if (db?.code !== 'ER_LOCK_DEADLOCK' && db?.errno !== 1213) {
-          this.logger.error('Quick classification undo failed without a retryable deadlock');
-          throw new InternalServerErrorException('לא ניתן לבטל את הסיווג כרגע. יש לרענן את התנועות ולבדוק את הסיווג.');
+          this.logger.error(`Quick classification ${operation} failed without a retryable deadlock`);
+          throw new InternalServerErrorException(`לא ניתן ${action} כרגע. יש לרענן את התנועות ולבדוק את הסיווג.`);
         }
         if (attempt >= 3) {
-          throw new ServiceUnavailableException({ type: 'undo_busy',
-            message: 'לא ניתן לבטל את הסיווג עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.' });
+          throw new ServiceUnavailableException({ type: operation === 'undo' ? 'undo_busy' : 'classify_busy',
+            message: `לא ניתן ${action} עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.` });
         }
         // MySQL rolled back the whole transaction. Retry with fresh locks and a fresh snapshot.
         await new Promise(resolve => setTimeout(resolve, 40 * 2 ** attempt + Math.floor(Math.random() * 30)));
