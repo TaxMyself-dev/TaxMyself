@@ -24,6 +24,7 @@ async function run() {
   const expected = {
     home_beta_management: 'owner_uid,business_id,management,updated_at',
     home_beta_estimate_rule: 'owner_uid,business_id,period_key,target,vat_percent,tax_percent,updated_at',
+    home_beta_item_override: 'owner_uid,business_number,item_type,item_id,category_name,sub_name,vat_percent,tax_percent,updated_at',
     home_beta_delivery: 'owner_uid,business_id,period_key,snapshot_hash,confirmed_at',
   };
   if (

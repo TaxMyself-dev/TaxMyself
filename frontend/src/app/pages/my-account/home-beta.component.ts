@@ -361,7 +361,7 @@ export class HomeBetaComponent {
   }
   saveRule({ rule, done }: RuleChange) {
     if (this.busy() || this.loading()) return;
-    this.writes.next({ path: 'estimate-rule', body: { ...this.params(), ...rule }, done });
+    this.writes.next({ path: 'classification-rule', body: { ...this.params(), ...rule }, done });
   }
   match() {
     this.writes.next({

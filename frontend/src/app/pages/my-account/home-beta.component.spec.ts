@@ -1,3 +1,5 @@
+import { By } from '@angular/platform-browser';
+import { HomeCalculationComponent } from './home-calculation.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { provideRouter, Router } from '@angular/router';
 import { TestBed } from '@angular/core/testing';
@@ -125,7 +127,9 @@ describe('Home beta', () => {
     const rates = { vat: showVat ? 25 : null, tax: 34 };
     const line = { target: 'single', id: 'a', gross: 118, custom: false, amounts, rates, editable: true, source: 'estimate' };
     return { showVat, amounts, documented: { vat: null, tax: null }, estimated: amounts, estimateCount: 1,
-      excluded: 0, categories: [{ target: 'group', name: 'תחבורה', gross: 118, amounts, lines: [line], editable: true, rule: null }] };
+      excluded: 0, choices: [{ label: 'תחבורה / דלק', id: 6, ...rates }, { label: 'תחבורה / ביטוח', id: 7, vat: 0, tax: 45 }],
+      standalone: [{ name: 'מסמך לדוגמה', target: 'doc', date: '2026-11-02', label: 'דלק', subId: 6, custom: false, rates }],
+      categories: [{ target: 'group', name: 'דלק', parent: 'תחבורה', subId: 6, gross: 118, amounts, lines: [line], editable: true, rule: rates }] };
   }
 
   it('uses five stable compact filters and a single selected value, including zero counts', async () => {
@@ -185,16 +189,17 @@ describe('Home beta', () => {
     vat.dispatchEvent(new Event('input'));
     f.detectChanges();
     click('.actions button');
-    const save = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    const save = http.expectOne(r => r.url.endsWith('/classification-rule'));
     expect(save.request.body).toEqual({ business: '123', period: f.componentInstance.period().key,
-      vat: 60, tax: 34, reset: false, target: 'single' });
+      vat: 60, tax: 34, reset: false, subId: 6, target: 'single' });
     save.flush({ok:true});
     http.expectOne(r => r.url.endsWith('/overview')).flush(data);
     f.detectChanges();
     expect(dialog.querySelector('.editor')).toBeNull();
     click('.category .action button');
     click('.actions button');
-    const category = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    expect(dialog.textContent).toContain('בכל התקופות');
+    const category = http.expectOne(r => r.url.endsWith('/classification-rule'));
     expect(category.request.body.target).toBe('group');
     category.flush({}, { status: 409, statusText: 'Conflict' });
     f.detectChanges();
@@ -203,6 +208,37 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(root.querySelector('.breakdown')).toBeNull();
     http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    http.verify();
+  });
+
+  it('edits documents without a matching transaction and distinguishes inheritance from a custom rate', async () => {
+    const { f, overview, view, http } = setup();
+    const data = { ...view, calculation: calculation() };
+    overview.flush(data);
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.calculation-link button')!.click();
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    const child = f.debugElement.query(By.directive(HomeCalculationComponent)).componentInstance as HomeCalculationComponent;
+    for (const custom of [false, true]) {
+      root.querySelector<HTMLButtonElement>('.document-row button')!.click();
+      f.detectChanges();
+      expect(root.querySelector('.editor app-input-select')).not.toBeNull();
+      child.form.controls.subId.setValue(7);
+      child.chooseSub();
+      expect(child.form.controls.tax.value).toBe(45);
+      if (custom) child.form.controls.tax.setValue(22.55);
+      f.detectChanges();
+      root.querySelector<HTMLButtonElement>('.actions button')!.click();
+      const write = http.expectOne(r => r.url.endsWith('/classification-rule'));
+      expect(write.request.body).toEqual(jasmine.objectContaining({target: 'doc', subId: 7,
+        vat: custom ? 0 : null, tax: custom ? 22.55 : null, reset: !custom }));
+      write.flush({ ok: true });
+      http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+      f.detectChanges();
+    }
     http.verify();
   });
 
@@ -222,7 +258,7 @@ describe('Home beta', () => {
     expect(root.querySelector('.breakdown')!.textContent).not.toContain('מע״מ');
     expect(root.querySelector('#vat')).toBeNull();
     root.querySelector<HTMLButtonElement>('.actions button')!.click();
-    const save = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    const save = http.expectOne(r => r.url.endsWith('/classification-rule'));
     expect(save.request.body.vat).toBeNull();
     save.flush({ ok: true });
     http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, calculation: calculation(false) });

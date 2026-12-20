@@ -40,7 +40,11 @@ import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-do
 import { DocumentsService } from '../documents/documents.service';
 import { ReportReviewService } from './report-review.service';
 import { homePeriod, HomePayment, summarizeHome, safeHomeFiles } from './home-beta.model';
-import { calculateHome, EstimateRule, validRuleRate } from './home-beta.calculation';
+import { CatalogService } from '../bookkeeping/catalog.service';
+import { CatalogContextService } from '../bookkeeping/catalog-context.service';
+import { HomeRule, saveHomeRule } from './home-beta.rules';
+import { loadItemOverrides } from './home-beta.overrides';
+import { calculateHome } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 
 export function betaEligible(owner: Pick<User, 'email' | 'role'>, req: AuthenticatedRequest) {
@@ -59,6 +63,8 @@ export class HomeBetaController {
     private files: DocumentsService,
     private review: ReportReviewService,
     private matching: MatchingService,
+    private catalog: CatalogService,
+    private catalogContext: CatalogContextService,
   ) {}
 
   private async scope(req: AuthenticatedRequest, bn: string) {
@@ -169,6 +175,7 @@ export class HomeBetaController {
           )
           .select([
             'd.vat',
+            'd.confirmedExpenseId',
             'd.ilsAmount',
             'd.vatTaxableBase',
             'd.vatExemptAmount',
@@ -275,38 +282,28 @@ export class HomeBetaController {
   ) {
     const { ctx, payments, docs, result } = await this.read(req, bn, period);
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, calculation: null };
-    const rules: EstimateRule[] = await this.db.query(
-      'SELECT target, vat_percent AS vat, tax_percent AS tax FROM home_beta_estimate_rule ' +
-      'WHERE owner_uid=? AND business_id=? AND period_key=?', [...ctx.keys, period],
-    );
+    const context = await this.catalogContext.forUser(ctx.uid, bn);
+    const [catalog, items] = await Promise.all([
+      this.catalog.getMergedExpenseCatalog(context),
+      loadItemOverrides(this.db, ctx.uid, bn, payments.flatMap(p => p.slim ? [p.slim.id] : []), docs.map(d => d.id)),
+    ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
-      !isExemptBusinessType(ctx.business.businessType), rules);
+      !isExemptBusinessType(ctx.business.businessType), items, catalog);
     return { ...result, calculation };
   }
 
-  @Post('estimate-rule')
-  async estimateRule(@Req() req: AuthenticatedRequest, @Body() body: EstimateRule & {
-    business: string; period: string; reset?: boolean;
-  }) {
+  @Post('classification-rule')
+  async classificationRule(@Req() req: AuthenticatedRequest, @Body() body: HomeRule) {
+    if (!body || typeof body.target !== 'string' || !Number.isSafeInteger(body.subId))
+      throw new BadRequestException();
     const { ctx, payments, docs, result } = await this.read(req, body.business, body.period);
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) throw new ForbiddenException();
-    const showVat = !isExemptBusinessType(ctx.business.businessType);
-    const { categories } = calculateHome(payments, result.rows, docs, body.period, showVat, []);
-    if (!categories.some(c => (c.editable && c.target === body.target) ||
-        c.lines.some(l => l.editable && l.target === body.target))) throw new ConflictException();
-    const keys = [...ctx.keys, body.period, body.target];
-    if (body.reset === true) {
-      await this.db.query('DELETE FROM home_beta_estimate_rule WHERE owner_uid=? AND business_id=? ' +
-        'AND period_key=? AND target=?', keys);
-    } else {
-      if (!validRuleRate(body.tax) || (showVat ? !validRuleRate(body.vat) : body.vat != null))
-        throw new BadRequestException();
-      await this.db.query(
-        'INSERT INTO home_beta_estimate_rule (owner_uid,business_id,period_key,target,vat_percent,tax_percent) ' +
-        'VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE vat_percent=VALUES(vat_percent),tax_percent=VALUES(tax_percent)',
-        [...keys, showVat ? body.vat : null, body.tax],
-      );
-    }
+    const context = await this.catalogContext.forUser(ctx.uid, body.business);
+    const catalog = await this.catalog.getMergedExpenseCatalog(context);
+    const view = calculateHome(payments, result.rows, docs, body.period,
+      !isExemptBusinessType(ctx.business.businessType), new Map(), catalog);
+    await this.db.transaction(manager => saveHomeRule(manager, this.catalog.withManager(manager),
+      context, ctx, body, view, payments, docs));
     return { ok: true };
   }
 

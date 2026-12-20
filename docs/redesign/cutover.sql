@@ -3440,6 +3440,19 @@ CREATE TABLE IF NOT EXISTS home_beta_estimate_rule (
   PRIMARY KEY (owner_uid, business_id, period_key, target)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS home_beta_item_override (
+  owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  business_number VARCHAR(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  item_type ENUM('transaction','document') NOT NULL,
+  item_id INT NOT NULL,
+  category_name VARCHAR(255) CHARACTER SET utf8mb4 NOT NULL,
+  sub_name VARCHAR(255) CHARACTER SET utf8mb4 NOT NULL,
+  vat_percent DECIMAL(5,2) NULL,
+  tax_percent DECIMAL(5,2) NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (owner_uid, business_number, item_type, item_id)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS home_beta_delivery (
   owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   business_id INT NOT NULL,

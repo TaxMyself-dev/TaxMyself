@@ -136,3 +136,8 @@ mark { background: #ebfd71; color: inherit; padding: 2px 6px; border-radius: 5px
   .split bdi { font-size: 16px; }
   .footer { flex-wrap: wrap; }
 }
+.editor app-input-select { display: block; margin-top: 12px; min-width: 0; }
+.standalone { margin-block: 20px; }
+.document-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  padding-block: 10px; border-bottom: 1px solid #e3e9f5; }
+[role="status"] { color: #175749; margin-bottom: 10px; }

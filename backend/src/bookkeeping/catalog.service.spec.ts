@@ -404,6 +404,17 @@ describe('CatalogService', () => {
       expect(allocator.getNextAccountCode).not.toHaveBeenCalled();
     });
 
+    it('keeps other mapping families separate and reuses the exact business variant', async () => {
+      const scope = { ownerType: OwnerType.CLIENT, chartOwnerKey: CLIENT, businessNumber: '123456789' };
+      const base = { ...accountRepo.rows[0], sectionId: 99, type: 'expense', code6111: '1111', reportScope: 'pnl' };
+      accountRepo.rows.push({ ...base, ...law100, id: 90, chartOwnerKey: CLIENT, sectionId: 100 });
+      const created = await service.findOrCreateVariantAccount(scope, law100, 'דלק', base, 'רכב', true);
+      const reused = await service.findOrCreateVariantAccount(scope, law100, 'דלק', base, 'רכב', true);
+      expect(created?.sectionId).toBe(99);
+      expect(reused?.id).toEqual(created?.id);
+      expect(allocator.getNextAccountCode).toHaveBeenCalledTimes(1);
+    });
+
     it('creates a new card inheriting sectionId from the base account', async () => {
       const baseAccount = accountRepo.rows[0]; // SYSTEM דלק card, sectionId 99
       const scope = { ownerType: OwnerType.CLIENT, chartOwnerKey: CLIENT, businessNumber: '123456789' };

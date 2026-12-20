@@ -4,6 +4,7 @@ import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { DialogModule } from 'primeng/dialog';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
+import { InputSelectComponent } from '../../components/input-select/input-select.component';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 import type { Payment } from './home-beta.component';
 
@@ -15,9 +16,13 @@ type Line = Target & {
   rates: Amounts | null;
   custom: boolean;
 };
-type Category = Target & { name: string; lines: Line[]; rule: Amounts | null };
+type Choice = Amounts & { id: number; label: string };
+type Standalone = { target: string; name: string; subId: number | null; custom: boolean; label: string; date: string; rates: Amounts };
+type Category = Target & { subId: number; parent: string; name: string; lines: Line[]; rule: Amounts | null };
 export interface Calculation {
   categories: Category[];
+  choices: Choice[];
+  standalone: Standalone[];
   showVat: boolean;
   amounts: Amounts;
   documented: Amounts;
@@ -26,7 +31,7 @@ export interface Calculation {
   excluded: number;
 }
 export interface RuleChange {
-  rule: { target: string; reset: boolean; vat: number | null; tax: number | null };
+  rule: { target: string; subId: number; reset: boolean; vat: number | null; tax: number | null };
   done: () => void;
 }
 
@@ -39,7 +44,7 @@ function percentage() {
 @Component({
   selector: 'app-home-calculation',
   standalone: true,
-  imports: [CommonModule, DialogModule, ButtonComponent, InputTextComponent],
+  imports: [CommonModule, DialogModule, ButtonComponent, InputTextComponent, InputSelectComponent],
   templateUrl: './home-calculation.component.html',
   styleUrls: ['./home-calculation.component.scss'],
 })
@@ -55,8 +60,10 @@ export class HomeCalculationComponent {
   readonly size = ButtonSize;
   readonly opened = signal(false);
   readonly expanded = signal('');
-  readonly editing = signal<{ target: string; name: string; single: boolean; custom: boolean } | null>(null);
-  readonly form = new FormGroup({ vat: percentage(), tax: percentage() });
+  readonly editing = signal<{ target: string; name: string; single: boolean; document: boolean; custom: boolean } | null>(null);
+  readonly status = signal('');
+  readonly options = computed(() => this.calculation().choices.map(c => ({ name: c.label, value: c.id })));
+  readonly form = new FormGroup({ subId: new FormControl<number | null>(null, Validators.required), vat: percentage(), tax: percentage() });
   readonly payments = computed(() => new Map(this.rows().map(p => [p.id, p])));
   readonly metrics = computed(() => {
     const c = this.calculation();
@@ -76,6 +83,7 @@ export class HomeCalculationComponent {
   }
 
   close() {
+    this.status.set('');
     this.opened.set(false);
     this.expanded.set('');
     this.editing.set(null);
@@ -87,25 +95,46 @@ export class HomeCalculationComponent {
   }
 
   edit(category: Category, line?: Line) {
-    const group = category.lines.filter(l => l.editable && !l.custom);
-    const rates = line ? line.rates : category.rule ?? {
-      vat: this.commonRate(group, 'vat'), tax: this.commonRate(group, 'tax'),
-    };
-    this.form.reset({ vat: this.calculation().showVat ? rates?.vat : 0, tax: rates?.tax });
+    this.status.set('');
+    this.setValues(category.subId, line ? line.rates : category.rule);
     this.editing.set({
-      target: line?.target ?? category.target, single: !!line,
+      target: line?.target ?? category.target, single: !!line, document: false,
       name: line ? this.payments().get(line.id)?.name : category.name,
-      custom: line ? line.custom : !!category.rule,
+      custom: !!line?.custom,
     });
+  }
+
+  editDocument(doc: Standalone) {
+    this.status.set('');
+    this.setValues(doc.subId, doc.rates);
+    this.editing.set({ target: doc.target, name: doc.name, single: true, document: true, custom: doc.custom });
+  }
+
+  setValues(subId: number | null, rates: Amounts | null) {
+    this.form.reset({ subId, vat: this.calculation().showVat ? rates?.vat ?? null : 0, tax: rates?.tax ?? null });
+  }
+
+  chooseSub() {
+    const sub = this.calculation().choices.find(c => c.id === this.form.controls.subId.value);
+    if (sub) this.setValues(sub.id, sub);
   }
 
   save(reset = false) {
     const edit = this.editing();
     if (!edit || this.busy() || (!reset && this.form.invalid)) return;
-    const { vat, tax } = this.form.getRawValue();
+    const { subId, vat, tax } = this.form.getRawValue();
+    const choice = this.calculation().choices.find(c => c.id === subId);
+    if (!choice) return;
+    // Merely choosing a subcategory must not freeze its current percentages.
+    const inherit = edit.single && (reset || (!edit.custom || this.form.controls.tax.pristine && this.form.controls.vat.pristine)
+      && choice.tax === Number(tax) && (!this.calculation().showVat || choice.vat === Number(vat)));
     this.saveRule.emit({
-      rule: { target: edit.target, vat: this.calculation().showVat && !reset ? Number(vat) : null, tax: reset ? null : Number(tax), reset },
-      done: () => this.editing.set(null),
+      rule: { target: edit.target, subId, vat: this.calculation().showVat && !inherit ? Number(vat) : null,
+        tax: inherit ? null : Number(tax), reset: inherit },
+      done: () => {
+        this.editing.set(null);
+        this.status.set(edit.single ? 'השינוי נשמר לפריט שנבחר.' : 'הכלל נשמר לעסק לכל התקופות.');
+      },
     });
   }
 }

@@ -5,6 +5,15 @@
 - Base: origin/main ef5048ea549501847af3295fa8238b7054ad85e4. Previous local head b83f46d61 and architecture notes retained in backup/eharel-branch-1-before-home-20261219 at 4acd87a6c.
 - No integration into main, push, production, real customer data, or deployment.
 
+## Business-wide defaults and item exceptions (base dfcbad378)
+
+Approved change: apply business-specific defaults to a single subcategory,
+including historical pending and future items. Preserve posted data and
+individual exceptions. An item can change classification or percentages.
+Use an additive, separate dev table for item-specific decimal percentages.
+Focused checks: scoped catalog and pending reconciliation, home calculation
+and writes, review preview and Angular home component. No integration or push.
+
 ## Acceptance and scope
 - Original home by default. Opt-in preview for admin and demo owners and admin viewing demo only. Retain the existing shell, billing, banking consent, errors and navigation. Provide a return action.
 - Design A: RTL period summary and accessible transaction filters, matched/missing evidence, transaction detail, classification and upload. Independent no-bank document state and empty onboarding. No artificial search state or invented financial values.
@@ -128,3 +137,32 @@ Local presentation and class binding only. The same isolated frontend npm
 test invocation above compiled the affected templates and passed 12/12
 in Chrome Headless (exit 0), measuring both variants at 320, 390, 820,
 1140 and 1800px. No API, accounting, permission or database changes.
+
+### Subcategory defaults and item exceptions verification (base dfcbad378)
+
+- Scope covers one business and the selected parent/subcategory pair.
+  A pending transaction and its linked invoice share one edit. Standalone
+  pending invoices remain separate from payment totals. A new subcategory
+  choice by itself inherits future defaults. Manual rates persist separately.
+  Old period-only estimates were kept and excluded from accounting defaults.
+- Approved dev DDL only. `node scripts/home-beta-dev-schema.cjs --apply`
+  added home_beta_item_override on keepintax-dev and verified the columns
+  of all four beta tables. No customer records used.
+- Focused backend checks exited 0. The first selection passed 55 tests in
+  six suites. After tightening the scoped catalog refresh and allowing
+  edits on rows without a computable amount, 18 targeted tests passed in
+  three suites. The two selections overlap.
+  ```
+  npm.cmd test -- --runInBand --runTestsByPath src/reports/home-beta.spec.ts src/bookkeeping/pending-classification.spec.ts src/bookkeeping/catalog.service.spec.ts src/reports/report-review-classification.spec.ts src/reports/report-review-focus.spec.ts src/reports/report-review-read-only.spec.ts --testNamePattern="home beta|effective pending|findOrCreateVariantAccount|repointSubCategoryAccount|classifyReviewRow|[Ff]ocus|[Rr]ead.?[Oo]nly"
+  npm.cmd test -- --runInBand --runTestsByPath src/reports/home-beta.spec.ts src/bookkeeping/pending-classification.spec.ts src/bookkeeping/catalog.service.spec.ts --testNamePattern="business variant|effective pending|repointSubCategoryAccount|findOrCreateVariantAccount|applies effective defaults|unsupported amounts|repoints only|rechecks approved|isolates one item|keeps standalone"
+  ```
+- Frontend `npm.cmd test -- --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.home-beta.spec.json --include=src/app/pages/my-account/home-beta.component.spec.ts`
+  passed 13/13 with a shared reactive form disabled-state warning.
+- Cross-package build checks with `npm.cmd run build` in backend and frontend
+  both exited 0. Frontend asset copying initially ran out of disk space.
+  Cleared only the isolated worktree's generated Angular cache before retry.
+  Existing Angular warnings include imports, initial bundle and style sizes
+  (home-beta 6.98 kB compared with a 6 kB warning threshold).
+- Before rollout, verify a complete save, reload, catalog refresh and
+  approval with synthetic demo data, including approval by an accountant.
+  No end-to-end approval, release, deployment, push or main integration.

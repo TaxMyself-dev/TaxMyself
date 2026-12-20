@@ -18,7 +18,7 @@
       </div>
     }
   </div>
-  @if (c.categories.length) {
+  @if (c.categories.length || c.standalone.length) {
     <app-p-button class="calculation-link" buttonText="לצפייה בחישוב ועדכון כללי סיווג" variant="text"
       [buttonSize]="size.AUTO" icon="pi pi-arrow-left" iconPosition="right" (onButtonClicked)="opened.set(true)" />
   } @else { <small>החישוב יופיע כשנזהה הוצאות עסקיות בתקופה הזו.</small> }
@@ -37,14 +37,21 @@
     <div class="breakdown" dir="rtl">
       <div class="context">{{subtitle()}}</div>
       <div class="summary">
-        <b>{{c.categories.length}} קטגוריות</b> · {{c.estimateCount}} תנועות באומדן ללא מסמך תואם
+        <b>{{c.categories.length}} תתי־קטגוריות</b> · {{c.estimateCount}} תנועות באומדן ללא מסמך תואם
       </div>
+      @if(status() && !error()) { <small role="status">{{status()}}</small> }
       <ng-template #editor>
         @if (editing(); as e) {
           <div class="editor">
-            <b>{{e.single ? 'כלל לתנועה בלבד' : 'כלל לקטגוריה'}} · {{e.name}}</b>
-            <small>{{e.single ? 'השינוי יחול על התנועה הזו בלבד.' : 'הכלל יחול על התנועות הפתוחות בקטגוריה. כללים אישיים לתנועות יישמרו.'}}
-              השינוי ישפיע רק על האומדן בדף הבית לעסק ולתקופה שנבחרו. הדוחות לא ישתנו.</small>
+            <b>{{e.document ? 'עריכת מסמך' : e.single ? 'עריכת תנועה' : 'כלל לתת־קטגוריה'}} · {{e.name}}</b>
+            @if(e.single) {
+              <small>בחירת תת־קטגוריה מעדכנת את הסיווג לפריט הזה בלבד. שינוי האחוזים יישמר כחריגה חד־פעמית גם אם הכלל ישתנה.</small>
+              <app-input-select [items]="options()" [parentForm]="form" controlName="subId" [showClear]="false"
+                ariaLabel="בחירת תת־קטגוריה" labelText="תת־קטגוריה" placeholder="בחירת תת־קטגוריה"
+                (onChangeInputSelect)="chooseSub()" />
+            } @else {
+              <small>השינוי יחול על כל התנועות והמסמכים הפתוחים בתת־קטגוריה בעסק הזה, בכל התקופות וגם בעתיד. הוצאות שאושרו וחריגות חד־פעמיות יישארו ללא שינוי.</small>
+            }
             <div class="fields">
               @if (c.showVat) {
                 <app-input-text type="number" [parentForm]="form" controlName="vat" [min]="0" [max]="100" [step]="0.01"
@@ -54,12 +61,12 @@
                 labelText="מוכר למס הכנסה (%)" errorText="יש להזין אחוז בין 0 ל־100, עד שתי ספרות אחרי הנקודה" />
             </div>
             <div class="actions">
-              <app-p-button [buttonText]="e.single ? 'החלה על התנועה בלבד' : 'שמירת כלל לקטגוריה'"
+              <app-p-button [buttonText]="e.document ? 'שמירה למסמך בלבד' : e.single ? 'שמירה לתנועה בלבד' : 'שמירת כלל לתת־קטגוריה'"
                 [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy() || form.invalid" (onButtonClicked)="save()" />
               <app-p-button buttonText="ביטול" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO"
                 [disabled]="busy()" (onButtonClicked)="editing.set(null)" />
               @if(e.custom) {
-                <app-p-button [buttonText]="e.single ? 'חזרה לכלל הקטגוריה' : 'איפוס כלל הקטגוריה'" variant="text"
+                <app-p-button buttonText="חזרה לכלל תת־הקטגוריה" variant="text"
                   [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="save(true)" />
               }
             </div>
@@ -68,7 +75,7 @@
       </ng-template>
       <div class="calc-grid" [class.exempt]="!c.showVat">
         <div class="calc-row heading">
-          <span>קטגוריה</span><span>סכום ההוצאה</span>
+          <span>תת־קטגוריה</span><span>סכום ההוצאה</span>
           @if (c.showVat) { <span>מוכר למע״מ</span> }
           <span>מוכר למס הכנסה</span>
         </div>
@@ -79,7 +86,7 @@
               <app-p-button [buttonText]="(open ? 'סגירת ' : 'פירוט ') + cat.name" [iconOnly]="true"
                 [icon]="open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" variant="text" [buttonSize]="size.ICON"
                 (onButtonClicked)="toggle(cat)" />
-              <div (click)="toggle(cat)"><b>{{cat.name}}</b><small>{{cat.lines.length}} תנועות</small></div>
+              <div (click)="toggle(cat)"><b>{{cat.name}}</b><small>{{cat.parent}} · {{cat.lines.length}} תנועות</small></div>
             </div>
             <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: cat.gross}" /></div>
             @for (m of metrics(); track m.key) {
@@ -113,7 +120,7 @@
                 }
                 <div class="action">
                   @if(line.editable) {
-                    <app-p-button buttonText="כלל לתנועה" variant="text" [buttonSize]="size.AUTO"
+                    <app-p-button buttonText="עריכת תנועה" variant="text" [buttonSize]="size.AUTO"
                       [disabled]="busy()" (onButtonClicked)="edit(cat,line)" />
                   } @else { <small>לצפייה בלבד</small> }
                 </div>
@@ -131,6 +138,20 @@
           }
         </div>
       </div>
+      @if(c.standalone.length) {
+        <div class="standalone">
+          <b>מסמכים ללא תנועה תואמת ({{c.standalone.length}})</b>
+          <small>מסמכים אלה אינם כלולים בסיכום התנועות למעלה.</small>
+          @for(doc of c.standalone; track doc.target) {
+            <div class="document-row">
+              <div><b>{{doc.name}}</b><small>{{doc.date | date:'dd.MM'}} · {{doc.label}} @if(doc.custom){ · כלל אישי }</small></div>
+              <app-p-button buttonText="עריכת מסמך" variant="text" [buttonSize]="size.AUTO"
+                [disabled]="busy() || !c.choices.length" (onButtonClicked)="editDocument(doc)" />
+            </div>
+            @if(editing()?.target===doc.target) { <ng-container *ngTemplateOutlet="editor" /> }
+          }
+        </div>
+      }
       @if(error()) { <p role="alert">{{error()}}</p> }
       <div class="footer">
         <small>סכום ההוצאה לפי התנועה. החישוב לפי המסמך התואם, ובהיעדרו לפי אומדן.

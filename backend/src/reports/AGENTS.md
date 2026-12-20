@@ -89,17 +89,26 @@ triggering inbox processing or posting. A separate opt-in registers the business
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.
 The home projection is independent of approval and reports. calculateHome
-groups business payments by category. It uses posted expense snapshots or
+groups business payments by parent and subcategory. It uses posted expense snapshots or
 validated matched invoice amounts with card defaults. Unmatched, editable
 payments use the period's VAT_RATES gross-inclusive estimate and the existing
 expense formula. Missing FX, stale links and unsupported data stay unpriced.
 Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
-POST home-beta/estimate-rule rechecks scope and the editable target against
-the owner's period before one keyed upsert or reset. Only the overview reads
-these rules. Transaction takes precedence over category, then card. Category
-labels and external payment identity determine the target within that period.
-No posting, change to accounting rules, or ZIP snapshot invalidation.
+POST home-beta/classification-rule verifies business scope, eligibility and the
+target in the displayed period. This period selects the source, not the scope
+of the rule. A subcategory edit uses the scoped catalog, a client-specific
+card variant and the existing pending refresh across all periods. Never change
+SYSTEM or accountant mappings. Frozen rows and approved snapshots stay fixed.
+A single-item edit can reassign one pending payment or invoice and optionally
+store decimal percentages in home_beta_item_override. Validate the current
+pair, locks and linked expenses in the same transaction. Linked payments take
+precedence. Standalone invoices are separate from the bank totals.
+Home and the eligible owner's review preview resolve explicit exceptions
+against the current category pair before falling back to effective card law.
+The existing approval screen sends its displayed classification values.
+The earlier home_beta_estimate_rule table is retained for rollback only.
+Do not silently turn historical estimates into accounting instructions.
 
 The archive includes eligible pending and approved invoices, deduplicated by
 Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
@@ -107,4 +116,4 @@ are withheld. Only explicit confirmation by an external-accountant user records
 delivery of a current snapshot. The marker is per owner, business and period.
 See the HOME BETA block in docs/redesign/cutover.sql. The development helper
 backend/scripts/home-beta-dev-schema.cjs checks the development target, applies
-only these three additive tables with --apply and checks column names with --check.
+only these four additive tables with --apply and checks column names with --check.

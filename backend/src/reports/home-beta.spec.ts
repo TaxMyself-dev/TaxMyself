@@ -1,5 +1,7 @@
 import { betaEligible, HomeBetaController } from './home-beta.controller';
 import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
+import { saveHomeRule } from './home-beta.rules';
+import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 import { homePreparationOnly } from '../guards/home-preparation';
@@ -39,16 +41,16 @@ describe('home beta', () => {
     expect(data.rows[5].documentId).toBeNull();
   });
   const payment = {
-    externalTransactionId: 'one', amount: -118, category: 'transport',
+    externalTransactionId: 'one', amount: -118, category: 'transport', subCategory: 'fuel',
     slim: { id: 1, isRecognized: true, matchedDocumentId: 7 },
-    sub: { approvalStatus: 'APPROVED', isPrivate: false,
-      account: { recognitionType: 'RECOGNIZED', vatPercent: 50, taxPercent: 50 } },
+    sub: { id: 30, category: { name: 'transport' }, name: 'fuel', approvalStatus: 'APPROVED', isPrivate: false,
+      account: { id: 40, isActive: true, sectionId: 9, reportScope: 'pnl', type: 'expense', recognitionType: 'RECOGNIZED', vatPercent: 50, taxPercent: 50 } },
   };
   const missing = { ...payment, externalTransactionId: 'two', slim: { id: 2, isRecognized: true } };
   const doc = { id: 7, documentKind: 'EXPENSE_INVOICE', matchedTransactionId: 1,
     status: 'pending_review', vat: '18', amount: '118', currency: 'ILS' };
-  function project(payments: any[], docs: any[], showVat = true, rules = [], period = '2026-11') {
-    return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules);
+  function project(payments: any[], docs: any[], showVat = true, rules = new Map(), period = '2026-11', catalog: any[] = []) {
+    return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules, catalog);
   }
   it('separates actual VAT from the annual-rate estimate and never sums private or income rows', () => {
     const c = project([payment, missing, { ...missing, amount: 30 }, { ...missing, sub: { isPrivate: true } }],
@@ -57,7 +59,7 @@ describe('home beta', () => {
     expect(c.estimated).toEqual({ vat: 9, tax: 54.5 });
     expect(c.amounts).toEqual({ vat: 15, tax: 110.5 });
     expect(c.categories[0].gross).toBe(236);
-    expect(project([{ ...missing, amount: -117 }], [], true, [], '2024-11').estimated.vat).toBe(8.5);
+    expect(project([{ ...missing, amount: -117 }], [], true, new Map(), '2024-11').estimated.vat).toBe(8.5);
     expect(project([payment, missing], [doc], false).amounts).toEqual({ vat: null, tax: 118 });
   });
   it('leaves unsupported amounts out and preserves zero as a real value', () => {
@@ -67,41 +69,108 @@ describe('home beta', () => {
     expect(project([payment], [{ ...doc, vat: 0 }]).amounts.vat).toBe(0);
     expect(project([{ ...missing, currency: 'USD' }, { ...missing, sub: null }], []).excluded).toBe(2);
   });
-  it('applies transaction before category and never overwrites a posted snapshot', () => {
-    const group = project([payment, missing], [doc]).categories[0];
-    const rules = [{ target: group.target, vat: 25, tax: 34 },
-      { target: group.lines[1].target, vat: 100, tax: 0 }];
-    const changed = project([payment, missing], [doc], true, rules);
-    expect(changed.documented).toEqual({ vat: 4.5, tax: 38.59 });
-    expect(changed.estimated).toEqual({ vat: 18, tax: 0 });
-    const expense = { id: 1, documentVatAmount: 18, approvalStatus: 'APPROVED',
-      totalVatPayable: 6, totalTaxPayable: 75, vatPercentSnapshot: 33.33, taxPercentSnapshot: 67 };
-    const posted = project([payment], [{ ...doc, status: 'approved', expense }], true, rules);
-    expect(posted.amounts).toEqual({ vat: 6, tax: 75 });
-    expect(posted.categories[0].editable).toBe(false);
+  const fuel = { ...payment.sub, id: 55, account: { ...payment.sub.account, vatPercent: 25, taxPercent: 34 } };
+  const insurance = { ...payment.sub, id: 56, name: 'insurance' };
+  const custom = { category: 'transport', subCategory: 'fuel', vat: 66.67, tax: 0 };
+  it('applies effective defaults across periods without crossing siblings, exceptions or posted snapshots', () => {
+    const rules = new Map([['transaction:2', custom]]);
+    const insured = { ...missing, subCategory: 'insurance', externalTransactionId: 'three',
+      slim: { ...missing.slim, id: 3 } };
+    for (const period of ['2025-01', '2026-11', '2027-03']) {
+      const result = project([payment, missing, insured], [doc], true, rules, period, [fuel, insurance]);
+      expect(result.categories.map(c => c.name)).toEqual(['fuel', 'insurance']);
+      expect(result.documented).toEqual({ vat: 4.5, tax: 38.59 });
+      expect(result.categories[0].lines[1].amounts).toEqual({ vat: 12, tax: 0 });
+      expect(result.categories[1].amounts).toEqual({ vat: 9, tax: 54.5 });
+    }
+    for (const approvedByUserId of ['owner', 'accountant']) {
+      const expense = { id: 1, approvedByUserId, documentVatAmount: 18, approvalStatus: 'APPROVED',
+        totalVatPayable: 6, totalTaxPayable: 75, vatPercentSnapshot: 33.33, taxPercentSnapshot: 67 };
+      const posted = project([payment], [{ ...doc, status: 'approved', expense }], true, rules, '2026-11', [fuel]);
+      expect(posted.amounts).toEqual({ vat: 6, tax: 75 });
+      expect(posted.categories[0].editable).toBe(false);
+    }
   });
-  it('checks the owner, period, editable target and rate range before a scoped atomic write or reset', async () => {
-    const query = jest.fn();
-    const ctx = { banking: true, expenses: true, keys: ['demo', 5], business: { businessType: 'LICENSED' } };
-    const self = { db: { query }, read: async () => ({ ctx, payments: [missing], docs: [],
-      result: summarizeHome([missing] as any, []) }) };
-    const save = (body: any) => HomeBetaController.prototype.estimateRule.call(self, req, body);
-    const target = project([missing], []).categories[0].lines[0].target;
-    const body = { target, period: '2026-11', business: 'example', vat: 25, tax: 34 };
-    for (const tax of [-1, 101, null, '10', 5.123]) await expect(save({ ...body, tax })).rejects.toThrow();
-    await expect(save({ ...body, target: 'unknown' })).rejects.toThrow();
-    ctx.expenses = false;
-    await expect(save(body)).rejects.toThrow();
-    ctx.expenses = true;
-    ctx.business.businessType = 'EXEMPT';
-    await expect(save(body)).rejects.toThrow();
-    expect(query).not.toHaveBeenCalled();
-    await save({ ...body, vat: null });
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO home_beta_estimate_rule'),
-      ['demo', 5, body.period, target, null, 34]);
-    await save({ ...body, reset: true });
-    expect(query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM home_beta_estimate_rule'),
-      ['demo', 5, body.period, target]);
+
+  function writer() {
+    const tx = { ...missing.slim, externalTransactionId: 'two', category: 'transport', subCategory: 'fuel', businessNumber: 'A' };
+    const document = { ...doc, category: 'transport', subCategory: 'fuel', matchedTransactionId: null };
+    const documents = [document];
+    const view = project([missing], documents, true, new Map(), '2026-11', [fuel, insurance]);
+    const records: any = { Business: { id: 1 }, SlimTransaction: tx, ExtractedDocument: document,
+      FullTransactionCache: { id: 20, businessNumber: 'A' } };
+    const update = jest.fn();
+    const manager: any = { query: jest.fn(), getRepository: (entity: any) =>
+      ({ findOne: async () => records[entity.name], update }) };
+    const catalog: any = { getMergedExpenseCatalog: async () => [fuel, insurance],
+      resolveSubCategory: async () => ({ subCategory: insurance, ...insurance.account }),
+      buildScope: jest.fn().mockReturnValue({ chartOwnerKey: 'CLIENT_A' }),
+      findOrCreateVariantAccount: jest.fn().mockResolvedValue({ id: 99 }), repointSubCategoryAccount: jest.fn() };
+    const ctx = { uid: 'owner', owner: { index: 1 }, business: { id: 1 } };
+    const context = { userId: 'owner', businessNumber: 'A' };
+    const group = view.categories[0];
+    const save = (props: any) => saveHomeRule(manager, catalog, context, ctx, {
+      target: group.lines[0].target, subId: fuel.id, business: 'A', period: '2026-11', vat: 66.67, tax: 0, ...props,
+    }, view, [missing as any], documents as any);
+    return { records, manager, update, catalog, save, group, view };
+  }
+
+  it('repoints only the selected client subcategory and refuses stale or out of scope selections', async () => {
+    const { save, manager, catalog, group } = writer();
+    for (const invalid of [{ tax: -1 }, { tax: 100.01 }, { vat: 5.123 }, { vat: '25' }, { subId: 99 },
+      { business: 'B' }, { target: 'unknown' }, { target: group.target, subId: insurance.id }])
+      await expect(save(invalid)).rejects.toThrow();
+    await save({target: group.target});
+    expect(catalog.findOrCreateVariantAccount).toHaveBeenCalledWith({ chartOwnerKey: 'CLIENT_A' },
+      expect.objectContaining({ vatPercent: 66.67, taxPercent: 0 }), 'fuel', fuel.account, 'transport', true);
+    expect(catalog.repointSubCategoryAccount).toHaveBeenCalledWith(fuel.id, 99, expect.objectContaining({businessNumber: 'A'}));
+    expect(manager.query).not.toHaveBeenCalled();
+  });
+
+  it('isolates one item, supports reassignment and clears the exception without changing a rule', async () => {
+    const { save, manager, update, catalog } = writer();
+    await save({});
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO home_beta_item_override'),
+      ['owner', 'A', 'transaction', 2, 'transport', 'fuel', 66.67, 0]);
+    expect(update).not.toHaveBeenCalled();
+    await save({ subId: insurance.id, reset: true });
+    expect(update).toHaveBeenCalledWith({ id: 2, userId: 'owner' },
+      expect.objectContaining({ subCategoryId: insurance.id, classificationRuleId: null, classificationType: 'ONE_TIME' }));
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('DELETE'), ['owner', 'A', 'transaction', 2]);
+    expect(catalog.repointSubCategoryAccount).not.toHaveBeenCalled();
+  });
+
+  it('rechecks approved, reported and locked sources before any item change', async () => {
+    const { save, manager, records, update, view } = writer();
+    records.SlimTransaction.isLocked = true;
+    await expect(save({})).rejects.toThrow();
+    records.SlimTransaction.isLocked = false;
+    records.Expense = { id: 50, isReported: true };
+    await expect(save({})).rejects.toThrow();
+    records.Expense = null;
+    records.ExtractedDocument.status = 'approved';
+    await expect(save({target: view.standalone[0].target})).rejects.toThrow();
+    expect(manager.query).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('keeps standalone documents out of totals and loads decimal exceptions into the approval preview', async () => {
+    const { save, manager, update, view } = writer();
+    expect(view.categories[0].lines.length).toBe(1);
+    await save({ target: view.standalone[0].target, subId: insurance.id });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({id: 7}), expect.objectContaining({subCategory: 'insurance'}));
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT'),
+      ['owner', 'A', 'document', 7, 'transport', 'insurance', 66.67, 0]);
+    manager.query.mockResolvedValue([{ ...custom, kind: 'document', id: 7, subCategory: 'insurance', vat: '66.67' },
+      { ...custom, kind: 'transaction', id: 2 }]);
+    const overrides = await loadItemOverrides(manager, 'owner', 'A', [2], [7]);
+    const c = { status: 'READY', categoryName: 'transport', vatPercent: 25, taxPercent: 34 };
+    const rows: any[] = [{ type: 'doc_only', document: { documentId: 7 }, classification: { ...c, subCategoryName: 'insurance' } },
+      { type: 'tx_only', transaction: { slimTransactionId: 2 }, classification: { ...c, subCategoryName: 'fuel' } },
+      { type: 'tx_only', transaction: { slimTransactionId: 2 }, classification: { ...c, subCategoryName: 'insurance' } }];
+    applyReviewOverrides(overrides, rows);
+    expect(rows.map(r => r.classification.vatPercent)).toEqual([66.67, 66.67, 25]);
+    expect(rows[0].classification.taxPercent).toBe(0);
   });
   it('scopes matching to the displayed unresolved documents and payments', async () => {
     const matchDocumentsForBusiness = jest.fn();

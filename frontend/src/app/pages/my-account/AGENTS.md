@@ -131,10 +131,13 @@ control defaults are unchanged elsewhere. HomeCalculationComponent shows
 the full period totals even while a list filter is active. Omit the VAT
 metric, column and editor for exempt businesses. Keep the calculation table
 inside the dialog. An absent number is unknown, never the same as zero.
-The editor writes a home-only estimate for this business and calendar pair,
-with transaction overrides ahead of category rules. On success reload the
-overview, preserving the expanded category. Never change approval or report
-workflow from here. Destroy dialog state on owner, period or business change.
+The editor distinguishes a business-wide subcategory default from an
+individual decision. Changing the default applies to open and future items
+in all periods. Selecting a new subcategory alone inherits its defaults.
+A percentage edit is a one-time exception, with a return-to-default action.
+A separate list inside the dialog covers pending unlinked expense invoices.
+On success reload the overview. Keep the dialog open and clear the editor.
+Destroy dialog state on owner, period or business change. No approval action.
 
 ### Disconnected home invitation
 
