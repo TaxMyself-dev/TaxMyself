@@ -15,7 +15,7 @@ it('sends only full read requests and bounds the number of IDs', () => {
   const b = gmailBatchBody(['a','b','c','d']);
   const wire = Buffer.from(b.base64,'base64').toString();
   expect(wire.match(/GET .*\?format=full HTTP\/1.1/g)).toHaveLength(4);
-  expect(() => gmailBatchBody(['a','b','c','d','e'])).toThrow();
+  expect(() => gmailBatchBody(Array.from({length:51},(_,i)=>String(i)))).toThrow();
   expect(() => gmailBatchBody(['a','bad\r\nGET'])).toThrow();
 });
 

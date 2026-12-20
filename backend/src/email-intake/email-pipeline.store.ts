@@ -68,13 +68,19 @@ export class EmailPipelineStore {
 
   private async readProviderTimings(id: string) {
     const rows: { reason: string; at: Date; elapsedMs: number }[] = await this.query(
-      "SELECT at,elapsed_ms elapsedMs,JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) reason FROM email_pipeline_events WHERE run_id=? AND stage='READ' AND outcome IN ('DEPENDENCY_SUCCEEDED','DEPENDENCY_FAILED') AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) IN ('GMAIL_ACCOUNT_CHECK','GMAIL_MESSAGE_FETCH')",
+      "SELECT at,elapsed_ms elapsedMs,JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) reason FROM email_pipeline_events WHERE run_id=? AND stage='READ' AND outcome IN ('DEPENDENCY_SUCCEEDED','DEPENDENCY_FAILED') AND JSON_UNQUOTE(JSON_EXTRACT(details_json,'$.reason')) IN ('GMAIL_ACCOUNT_CHECK','GMAIL_MESSAGE_FETCH','GMAIL_BATCH_ACCOUNT_CHECK','GMAIL_BATCH_PROXY_HTTP','GMAIL_BATCH_RESPONSE_DOWNLOAD','GMAIL_BATCH_REQUEST','GMAIL_INDIVIDUAL_READ','EMAIL_READ_DB_WRITE')",
       [id],
     );
     if (!rows.length) return undefined;
     return {
       accountCheckMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_ACCOUNT_CHECK')),
       messageFetchMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_MESSAGE_FETCH')),
+      batchAccountCheckMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_BATCH_ACCOUNT_CHECK')),
+      batchProxyMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_BATCH_PROXY_HTTP')),
+      batchResponseDownloadMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_BATCH_RESPONSE_DOWNLOAD')),
+      batchRequestMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_BATCH_REQUEST')),
+      individualReadMs: this.activeTime(rows.filter(row => row.reason === 'GMAIL_INDIVIDUAL_READ')),
+      databaseWriteMs: this.activeTime(rows.filter(row => row.reason === 'EMAIL_READ_DB_WRITE')),
     };
   }
 

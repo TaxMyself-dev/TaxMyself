@@ -152,14 +152,19 @@ describe('staged email boundaries (offline)',()=>{
   it('uses full batch hits and reads only missing messages individually at concurrency four', async () => {
     const f = fixture(1);
     const old = process.env.LOCAL_EMAIL_JOBS;
+    const oldSize = process.env.EMAIL_READ_BATCH_SIZE;
     process.env.LOCAL_EMAIL_JOBS = 'true';
+    process.env.EMAIL_READ_BATCH_SIZE = '4';
     f.run.options_json.concurrency = 4;
     const ids = ['a', 'b', 'c', 'd'];
     f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') && ids.length ? ids.splice(0).map(id=>({id,message_id:id})) : []);
     const hit = {id:'a',payload:{}};
     f.reader.durableMessageBatch = jest.fn().mockResolvedValue(new Map([['a',hit]]));
     try { await f.service.step(f.run); }
-    finally { if (old === undefined) delete process.env.LOCAL_EMAIL_JOBS; else process.env.LOCAL_EMAIL_JOBS = old; }
+    finally {
+      if (old === undefined) delete process.env.LOCAL_EMAIL_JOBS; else process.env.LOCAL_EMAIL_JOBS = old;
+      if (oldSize === undefined) delete process.env.EMAIL_READ_BATCH_SIZE; else process.env.EMAIL_READ_BATCH_SIZE = oldSize;
+    }
     expect(f.reader.durableMessageBatch).toHaveBeenCalledWith(expect.anything(), ['a','b','c','d']);
     expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'a',hit);
     for (const id of ['b','c','d']) expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),id);
@@ -269,6 +274,9 @@ describe('Gmail diagnostics in the run report', () => {
       {reason:'GMAIL_ACCOUNT_CHECK',elapsedMs:100,at:new Date(140)},
       {reason:'GMAIL_MESSAGE_FETCH',elapsedMs:300,at:new Date(450)},
       {reason:'GMAIL_MESSAGE_FETCH',elapsedMs:100,at:new Date(470)},
+      {reason:'GMAIL_BATCH_PROXY_HTTP',elapsedMs:250,at:new Date(400)},
+      {reason:'GMAIL_BATCH_RESPONSE_DOWNLOAD',elapsedMs:65,at:new Date(520)},
+      {reason:'EMAIL_READ_DB_WRITE',elapsedMs:25,at:new Date(530)},
     ];
     const db:any = {query:jest.fn(async (sql: string) => {
       if (sql.startsWith('SELECT TIMESTAMPDIFF')) return [{elapsedMs:600}];
@@ -279,7 +287,7 @@ describe('Gmail diagnostics in the run report', () => {
     })};
     const store = new EmailPipelineStore(db);
     jest.spyOn(store,'owned').mockResolvedValue({id:'run',state:'PAUSED'} as any);
-    expect((await store.report('run','owner')).readProviderTimings).toEqual({accountCheckMs:140,messageFetchMs:320});
+    expect((await store.report('run','owner')).readProviderTimings).toEqual({accountCheckMs:140,messageFetchMs:320,batchProxyMs:250,batchResponseDownloadMs:65,databaseWriteMs:25});
     spans.length = 0;
     expect((await store.report('run','owner')).readProviderTimings).toBeUndefined();
   });

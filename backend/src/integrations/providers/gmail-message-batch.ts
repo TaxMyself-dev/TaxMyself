@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 export function gmailBatchBody(ids: readonly string[]) {
-  if (ids.length < 2 || ids.length > 4 || new Set(ids).size !== ids.length || ids.some(id => !/^[A-Za-z0-9_-]+$/.test(id))) throw new Error('GMAIL_BATCH_INVALID_IDS');
+  if (ids.length < 2 || ids.length > 50 || new Set(ids).size !== ids.length || ids.some(id => !/^[A-Za-z0-9_-]+$/.test(id))) throw new Error('GMAIL_BATCH_INVALID_IDS');
   const boundary = 'mail_' + randomUUID();
   const body = ids.map((id, index) => [
     '--' + boundary, 'Content-Type: application/http', 'Content-ID: <msg-' + index + '>', '',

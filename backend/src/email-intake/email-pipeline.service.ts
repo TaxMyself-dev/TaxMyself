@@ -1,3 +1,5 @@
+import { drainEmailReadQueue, validateEmailReadLimits } from './email-read-queue';
+import { pipelineTimed, pipelineTrace } from './email-pipeline.telemetry';
 import { EmailPipelineRuntime } from './email-pipeline-runtime';
 import { EmailPipelineResetService } from './email-pipeline-reset.service';
 import { Optional } from '@nestjs/common';
@@ -128,8 +130,8 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.event(run, EMAIL_STAGES[run.stage_index], 'STAGE_FINISHED');
     await this.store.query('UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=?', [next, state, run.id, run.lease_token]);
   }
-  private async rows(run: PipelineRun, state: string, kind?: string) {
-    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT 20', kind ? [run.id, state, kind] : [run.id, state]);
+  private async rows(run: PipelineRun, state: string, kind?: string, limit = 20) {
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
   }
   private async change(run: PipelineRun, id: string, state: string) {
     await this.store.fence(run);
@@ -222,6 +224,16 @@ export class EmailPipelineService implements OnModuleDestroy {
     }
   }
 
+  private readLimits(concurrency: number) {
+    if (process.env.LOCAL_EMAIL_JOBS !== 'true') return {requests:concurrency,batchSize:1,writes:concurrency,buffered:20};
+    return validateEmailReadLimits({
+      requests: Number(process.env.EMAIL_READ_REQUESTS || concurrency),
+      batchSize: Number(process.env.EMAIL_READ_BATCH_SIZE || 1),
+      writes: Number(process.env.EMAIL_READ_WRITE_SLOTS || 2),
+      buffered: Number(process.env.EMAIL_READ_BUFFERED || 100),
+    });
+  }
+
   async step(run: PipelineRun) {
     const stage = EMAIL_STAGES[run.stage_index];
     const integration = await this.integrations.findOwnedByIdOrThrow(run.integration_id, run.owner);
@@ -230,28 +242,55 @@ export class EmailPipelineService implements OnModuleDestroy {
     if (stage === 'READ') {
       const deadline = performance.now() + 30_000;
       for (let batch = 0; batch < 4 && performance.now() < deadline; batch++) {
-        const rows = await this.rows(run, 'DISCOVERED', 'message');
+        const rows: { id: string; message_id: string }[] = await this.rows(run, 'DISCOVERED', 'message', process.env.LOCAL_EMAIL_JOBS === 'true' ? 200 : 20);
         if (!rows.length) return this.advance(run);
-        const useBatch = process.env.LOCAL_EMAIL_JOBS === 'true';
-        const groupSize = useBatch ? run.options_json.concurrency : rows.length;
-        for (let offset = 0; offset < rows.length && (offset === 0 || performance.now() < deadline); offset += groupSize) {
-          const group = rows.slice(offset, offset + groupSize);
-          let prefetched: Awaited<ReturnType<GmailReaderService['durableMessageBatch']>> | undefined;
-          if (useBatch && group.length > 1) {
+        const limits = this.readLimits(run.options_json.concurrency);
+        const events: BufferedPipelineEvent[] = [];
+        const admitted = performance.now();
+        const trace = async <T>(itemId: string | undefined, reason: string, action: () => Promise<T>) => {
+          const record = async (kind: string, input: PipelineEventInput) => {
+            events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
+          };
+          return pipelineTrace.run({runId: run.id, stage: 'READ', itemId, record},
+            () => pipelineTimed(reason, action));
+        };
+        try {
+          await drainEmailReadQueue(rows, limits, async (group, request) => {
             await this.store.fence(run);
-            prefetched = await this.reader.durableMessageBatch(integration, group.map(row => row.message_id));
-          }
-          await this.itemOperations(run, group, async row => {
-            const message = prefetched?.get(row.message_id);
-            const parts = message
-              ? await this.reader.durableParts(integration, row.message_id, message).catch(() => this.reader.durableParts(integration, row.message_id))
-              : await this.reader.durableParts(integration, row.message_id);
-            await this.store.db.transaction(async manager => {
-              await this.store.fence(run, manager);
-              for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
-              await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
-            });
+            const started = performance.now();
+            for (const row of group) {
+              events.push({at:new Date(),outcome:'WAIT_FINISHED',input:{itemId:row.id,waitMs:started-admitted,reason:'LOCAL_CONCURRENCY_SLOT'}});
+            }
+            const prefetched = group.length > 1 ? await request(() =>
+              trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
+            return Promise.all(group.map(async row => {
+              const message = prefetched?.get(row.message_id);
+              const individual = () => request(() => trace(row.id, 'GMAIL_INDIVIDUAL_READ', () => this.reader.durableParts(integration, row.message_id)));
+              try {
+                const parts = message ? await this.reader.durableParts(integration, row.message_id, message).catch(individual) : await individual();
+                return {parts, started};
+              } catch (error) { return {error, started}; }
+            }));
+          }, async (row, result) => {
+            try {
+              if ('error' in result) throw result.error;
+              const parts = result.parts;
+              await trace(row.id, 'EMAIL_READ_DB_WRITE', async () => {
+                await this.store.db.transaction(async manager => {
+                  await this.store.fence(run, manager);
+                  for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
+                  await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
+                });
+              });
+              events.push({at:new Date(),outcome:'SUCCEEDED',input:{itemId:row.id, elapsedMs:performance.now()-result.started}});
+            } catch (error) {
+              if (!('error' in result)) throw error;
+              await this.change(run, row.id, 'FAILED');
+              events.push({at:new Date(),outcome:'FAILED',input:{itemId:row.id,...safePipelineError(error)}});
+            }
           });
+        } finally {
+          if (events.length) await this.store.recordBatch(run, 'READ', events);
         }
       }
       return;
