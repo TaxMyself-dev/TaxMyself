@@ -19,8 +19,11 @@ import { ReportReviewEditDialogComponent } from '../../components/report-review-
 import { SupplierManagementDialogComponent } from '../../components/supplier-management-dialog/supplier-management-dialog.component';
 import { DocumentFilePreviewComponent } from '../../components/document-file-preview/document-file-preview.component';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,

@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/components/quick-classification/quick-classification.component.spec.ts",
+    "src/app/components/classify-tran/classify-tran.component.spec.ts",
+    "src/app/pages/transactions/transactions-disconnected.spec.ts",
+    "src/app/pages/my-account/my-account-profile-refresh.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

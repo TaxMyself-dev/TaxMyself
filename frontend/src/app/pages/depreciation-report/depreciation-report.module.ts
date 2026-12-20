@@ -12,8 +12,11 @@ import { ButtonComponent } from 'src/app/components/button/button.component';
 import { FilterTabComponent } from 'src/app/components/filter-tab/filter-tab.component';
 import { DialogService, DynamicDialogModule } from 'primeng/dynamicdialog';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,

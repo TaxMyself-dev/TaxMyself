@@ -1,5 +1,5 @@
-<p-confirmDialog></p-confirmDialog>
-<p-confirmDialog key="classifyTranLocked"></p-confirmDialog>
+<p-confirmDialog [style]="{width: 'min(28rem, calc(100vw - 32px))'}"></p-confirmDialog>
+<p-confirmDialog key="classifyTranLocked" [style]="{width: 'min(28rem, calc(100vw - 32px))'}"></p-confirmDialog>
 
 <!-- Late-arrival period selector: the transaction's natural report period
      has already been submitted. Offer the next few open periods so the
@@ -55,6 +55,13 @@
       <label for="classify-once" class="ml-2">מפה את התנועה באופן חד פעמי</label>
     </div>
 
+    @if (catalogError()) {
+      <div role="alert">
+        טעינת הקטגוריות נכשלה
+        <app-p-button buttonText="נסה שוב" variant="text" [buttonSize]="buttonSize.AUTO"
+          (onButtonClicked)="refreshCatalog(true)"></app-p-button>
+      </div>
+    }
     <div class="sub-content-container">
       <div class="inputs">
         <app-input-select
@@ -104,6 +111,7 @@
             [variant]="'text'"
             [severity]="'info'"
             [buttonSize]="buttonSize.AUTO"
+            [disabled]="!myForm.get('businessNumber')?.value"
             (onButtonClicked)="openAddCategory()">
           </app-p-button>
         }
@@ -222,6 +230,7 @@
               [controlName]="'businessNumber'"
               [parentForm]="myForm"
               [size]="inputsSize.MEDIUM"
+              [showClear]="false"
               [items]="businessOptions()">
             </app-input-select>
           }
@@ -235,7 +244,7 @@
       [buttonColor]="buttonColor.BLACK"
       [buttonText]="'סיווג תנועה'"
       [isLoading]="isLoading()"
-      [disabled]="myForm?.invalid"
+      [disabled]="myForm.invalid || !selectedSubCategory() || isLoading()"
       (onButtonClicked)="classifyTransaction()">
     </app-p-button>
   </div>

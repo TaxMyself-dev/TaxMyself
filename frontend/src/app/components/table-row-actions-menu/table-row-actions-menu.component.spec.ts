@@ -2,6 +2,21 @@ import { TestBed } from '@angular/core/testing';
 import { TableRowActionsMenuComponent } from './table-row-actions-menu.component';
 
 describe('Mobile row-action menu', () => {
+  it('keeps progress on the closed trigger for the affected row only', () => {
+    const fixture = TestBed.createComponent(TableRowActionsMenuComponent);
+    const action = { name: 'quickClassify', showLoadingOnTrigger: true, icon: 'pi pi-bolt',
+      action: () => {}, isLoading: row => row?.id === 1 };
+    fixture.componentRef.setInput('actions', [action]);
+    fixture.componentRef.setInput('row', { id: 1 });
+    fixture.detectChanges();
+    const trigger = fixture.nativeElement.querySelector('.actions-trigger');
+    expect(trigger.querySelector('.pi-spinner')).toBeTruthy();
+    expect(trigger.getAttribute('aria-busy')).toBe('true');
+    fixture.componentRef.setInput('row', { id: 2 });
+    fixture.detectChanges();
+    expect(trigger.querySelector('.pi-spinner')).toBeNull();
+    expect(trigger.getAttribute('aria-busy')).toBe('false');
+  });
   it('shows loading, blocks the busy action, closes on selection and outside click', async () => {
     await TestBed.configureTestingModule({ imports: [TableRowActionsMenuComponent] }).compileComponents();
     const fixture = TestBed.createComponent(TableRowActionsMenuComponent);

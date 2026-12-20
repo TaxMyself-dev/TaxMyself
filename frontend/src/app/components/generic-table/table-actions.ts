@@ -1,7 +1,9 @@
 import { IRowDataTable, ITableRowAction } from 'src/app/shared/interface';
 
 /** The legacy app-table keeps ITableRowAction; generic-table has one explicit contract. */
-export interface IGenericTableAction extends Omit<ITableRowAction, 'alwaysShow'> {
+export interface IGenericTableAction extends Omit<ITableRowAction, 'alwaysShow' | 'isLoading'> {
+  showLoadingOnTrigger?: boolean;
+  isLoading?: (row?: IRowDataTable) => boolean;
   /** Preserve the existing desktop icon strip or labelled row buttons. */
   desktopDisplay?: 'icon' | 'label';
   /** File presence is independent of showWhen; omission means no file requirement. */

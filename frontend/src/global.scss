@@ -1166,3 +1166,9 @@ ion-content,
     border-top:1px solid #ebebeb;
   }
 }
+
+// PrimeNG sets an inline toast z-index. Keep only the banking notice below
+// the CDK overlay (1000) while the home expense menu is open.
+body:has(.cdk-overlay-pane .home-expense-menu) p-toast[key="banking"] .p-toast {
+  z-index: 999 !important;
+}

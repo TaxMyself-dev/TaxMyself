@@ -147,6 +147,19 @@ describe('CatalogService', () => {
     );
   });
 
+  it('keeps equal names in distinct income and expense catalogs', async () => {
+    const expense = categoryRepo.rows[0];
+    const income = { ...expense, id: 2, type: CategoryType.INCOME };
+    categoryRepo.rows.push(income);
+    for (const category of [income, expense]) {
+      subCategoryRepo.rows.push({ id: category.id + 10, name: 'shared', categoryId: category.id,
+        category, chartOwnerKey: SYS, isActive: true, account: null });
+    }
+    const ctx = { businessNumber: '123456789' };
+    expect((await service.resolveByName(expense.name, 'shared', ctx, CategoryType.EXPENSE)).subCategory.id).toBe(11);
+    expect((await service.resolveByName(income.name, 'shared', ctx, CategoryType.INCOME)).subCategory.id).toBe(12);
+  });
+
   it('resolves personal subcategory law across same-named parent ids and retains other defaults', async () => {
     categoryRepo.rows.push({ id: 2, name: 'רכב ותחבורה', type: CategoryType.EXPENSE, chartOwnerKey: CLIENT, isActive: true });
     const parent = categoryRepo.rows[0];

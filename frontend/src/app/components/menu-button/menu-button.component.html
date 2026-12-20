@@ -22,12 +22,12 @@
   [cdkConnectedOverlayPositions]="positions()"
   [cdkConnectedOverlayPush]="true"
   [cdkConnectedOverlayViewportMargin]="8"
-  (overlayOutsideClick)="close()"
+  (overlayOutsideClick)="onOutsideClick($event)"
   (detach)="close()">
 
   @if (hasItems()) {
     <div
-      class="menu-popup"
+      class="menu-popup" [class]="popupClass()"
       role="menu"
       dir="rtl"
       [style.min-width]="menuMinWidth()"

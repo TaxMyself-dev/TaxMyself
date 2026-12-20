@@ -15,8 +15,11 @@ import { FilterTabComponent } from 'src/app/components/filter-tab/filter-tab.com
 import { InputSelectComponent } from 'src/app/components/input-select/input-select.component';
 import { InputDateComponent } from 'src/app/components/input-date/input-date.component';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,

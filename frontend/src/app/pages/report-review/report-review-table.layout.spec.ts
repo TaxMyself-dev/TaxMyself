@@ -96,6 +96,13 @@ describe('expense review rendered table', () => {
     expand.click(); fixture.detectChanges();
     expect(expand.getAttribute('aria-expanded')).toBe('true');
     expect(cards[0].querySelector('.review-tax-recognition')).not.toBeNull();
+
+    root.style.height = '240px';
+    expect(getComputedStyle(root).overflowY).toBe('auto');
+    expect(root.scrollHeight).toBeGreaterThan(root.clientHeight);
+    root.scrollTop = root.scrollHeight;
+    const footer = root.querySelector('.footer-bar')!;
+    expect(footer.getBoundingClientRect().bottom).toBeLessThanOrEqual(root.getBoundingClientRect().bottom + 1);
   });
 
 });

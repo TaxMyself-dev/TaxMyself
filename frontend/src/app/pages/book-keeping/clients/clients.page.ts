@@ -1,7 +1,7 @@
 import { FilterField } from 'src/app/components/filter-tab/filter-fields-model.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, computed, effect, ElementRef, OnInit, signal, inject, ViewChild } from '@angular/core';
-import { FormControl, FormGroup } from '@angular/forms';
+import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { GenericService } from 'src/app/services/generic.service';
 import { EMPTY, of } from 'rxjs';
 import { catchError, finalize, map } from 'rxjs/operators';
@@ -10,6 +10,7 @@ import { IColumnDataTable, IMobileCardConfig, IRowDataTable } from 'src/app/shar
 import { DialogService } from 'primeng/dynamicdialog';
 import { AddClientComponent } from 'src/app/components/add-client/add-client.component';
 import {
+  BusinessProprietorRole,
   ClientsTableColumns,
   ClientsTableHebrewColumns,
   FormTypes,
@@ -38,14 +39,17 @@ export class ClientsPage implements OnInit {
   readonly businessFilters: FilterField[] = [{
     type: 'select', controlName: 'businessNumber', label: 'עסק', required: true, options: this.businessOptions,
   }];
-  readonly businessForm = new FormGroup({ businessNumber: new FormControl('', { nonNullable: true }) });
+  readonly businessForm = new FormGroup({ businessNumber: new FormControl('', { nonNullable: true, validators: Validators.required }) });
 
   constructor() {
     effect(() => {
       const options = this.businessOptions();
       const control = this.businessForm.controls.businessNumber;
       if (options.some(option => option.value === control.value)) return;
-      control.setValue(options.length === 1 ? String(options[0].value) : '');
+      // Legacy accounts may lack a role. Use the first numbered business in server order.
+      const primary = this.genericService.businesses().find(business =>
+        business.proprietorRole === BusinessProprietorRole.PRIMARY && business.businessNumber);
+      control.setValue(primary?.businessNumber ?? String(options[0]?.value ?? ''));
       this.fetchClients();
     });
   }

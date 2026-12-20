@@ -1,4 +1,5 @@
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
+import { CategoryType } from 'src/enum';
 import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { FeezbackUserActivityInterceptor } from '../feezback/core/feezback-user-activity.interceptor';
 import { Controller, Get, Post, ParseIntPipe, Patch, Delete, Param, Body, Query, UseInterceptors, Headers, Header, BadRequestException, ConflictException, ForbiddenException, UsePipes, ValidationPipe, Put, UseGuards, Req, HttpCode, HttpStatus, HttpException, Logger, Inject, forwardRef } from '@nestjs/common';
@@ -791,10 +792,13 @@ export class TransactionsController {
     const externalTransactionId = cacheRow.externalTransactionId;
     const classificationOnly = !(await this.canManageExpenses(request));
 
+    const selectionType = Number(cacheRow.amount) > 0 ? CategoryType.INCOME : CategoryType.EXPENSE;
     if (dto.isSingleUpdate) {
       // ONE_TIME manual classification
       const classification = {
         externalTransactionId,
+        selectionType,
+        confirmOverride: dto.confirmOverride === true,
         category: dto.category,
         subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId,
@@ -823,6 +827,7 @@ export class TransactionsController {
     // RULE classification
     const result = await this.processingService.classifyWithRule(userId, {
       externalTransactionId,
+      selectionType,
       category: dto.category,
       subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId,
@@ -838,7 +843,7 @@ export class TransactionsController {
       maxAbsSum: dto.maxSum ?? null,
       commentPattern: dto.comment ?? null,
       commentMatchType: dto.matchType ?? 'equals',
-      confirmOverride: dto.confirmOverride,
+      confirmOverride: dto.confirmOverride === true,
       businessNumber: dto.businessNumber ?? null,
       targetPeriodLabel: dto.targetPeriodLabel,
     }, classificationOnly);
@@ -859,7 +864,7 @@ export class TransactionsController {
     if (result.status === 'confirm_override') {
       // 409 so the frontend can show confirmation dialog.
       // The frontend re-sends with confirmOverride = true.
-      throw new ConflictException(result.message);
+      throw new ConflictException({ type: 'confirm_override', message: result.message });
     }
 
     if (result.status === 'confirm_rule_override') {
@@ -884,29 +889,16 @@ export class TransactionsController {
   @UseGuards(FirebaseAuthGuard)
   async quickClassifyTransaction(
     @Req() request: AuthenticatedRequest,
-    @Body('externalTransactionId') externalTransactionId: string,
-  ): Promise<void> {
-    const userId = request.user?.firebaseId;
-
-    const cacheRow = await this.processingService.findCacheRowByExternalId(externalTransactionId, userId);
-    if (!cacheRow) {
-      throw new BadRequestException(
-        `Transaction with externalTransactionId ${externalTransactionId} not found in cache.`,
-      );
+    @Body() body: { externalTransactionId: string; confirmed?: boolean; confirmOverride?: boolean;
+      expectedCategory?: string; expectedSubCategory?: string; businessNumber?: string },
+  ) {
+    const userId = request.user.firebaseId;
+    if (body?.confirmed !== true || typeof body.externalTransactionId !== 'string' || !body.externalTransactionId.trim()) {
+      throw new BadRequestException('יש לאשר את הסיווג המהיר');
     }
-
-    await this.processingService.classifyManually(userId, {
-      externalTransactionId: cacheRow.externalTransactionId,
-      category: 'שונות',
-      subCategory: 'שונות',
-      vatPercent: 0,
-      taxPercent: 0,
-      reductionPercent: 0,
-      isEquipment: false,
-      isRecognized: false,
-    }, !(await this.canManageExpenses(request)));
+    return this.processingService.quickClassify(userId, body,
+      !(await this.canManageExpenses(request)));
   }
-
 
   /**
    * GET /transactions/get-trans-to-classify
@@ -989,6 +981,13 @@ export class TransactionsController {
     return this.transactionsService.saveTransactionsToExpenses(transactionData, userId, actorUserId);
   }
 
+  private requireRuleBusiness(value: string): string {
+    if (typeof value !== 'string' || !value.trim()) {
+      throw new BadRequestException('businessNumber query param is required');
+    }
+    return value.trim();
+  }
+
   /**
    * List the user's classification rules for a single business. The result
    * powers the "הקטגוריות שלי" tab in the Settings page.
@@ -1000,10 +999,7 @@ export class TransactionsController {
     @Query('businessNumber') businessNumber: string,
   ) {
     const userId = request.user?.firebaseId;
-    if (!businessNumber) {
-      throw new BadRequestException('businessNumber query param is required');
-    }
-    return this.processingService.listRulesForUser(userId, businessNumber);
+    return this.processingService.listRulesForUser(userId, this.requireRuleBusiness(businessNumber));
   }
 
   @Delete('rules/:id')
@@ -1012,9 +1008,10 @@ export class TransactionsController {
   async deleteUserRule(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query('businessNumber') businessNumber: string,
   ) {
     const userId = request.user?.firebaseId;
-    return this.processingService.deleteRuleForUser(userId, Number(id));
+    return this.processingService.deleteRuleForUser(userId, Number(id), this.requireRuleBusiness(businessNumber));
   }
 
   @Patch('rules/:id')
@@ -1024,10 +1021,11 @@ export class TransactionsController {
   async updateUserRule(
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
+    @Query('businessNumber') businessNumber: string,
     @Body() dto: UpdateClassificationRuleDto,
   ) {
     const userId = request.user?.firebaseId;
-    return this.processingService.updateRuleForUser(userId, Number(id), dto);
+    return this.processingService.updateRuleForUser(userId, Number(id), this.requireRuleBusiness(businessNumber), dto);
   }
 
   private async canManageExpenses(request: AuthenticatedRequest): Promise<boolean> {

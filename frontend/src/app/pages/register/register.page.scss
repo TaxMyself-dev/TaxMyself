@@ -452,6 +452,13 @@ width: 220px;
 
 // Mobile: two buttons per row (a third wraps to its own row). The grid
 // follows the document direction, so in RTL the first button is on the right.
+// Keep the 255px mobile controls and their visibility buttons inside the scroll area.
+@media (max-width: 375px) {
+  .register-wrap-module {
+    padding-inline: 16px;
+  }
+}
+
 @media (max-width: 600px) {
   .footer {
     width: 100%;

@@ -1,3 +1,4 @@
+<ng-container adminViewport #viewport="adminViewport" />
 <div class="category-management">
   <!-- Bulk-upload control removed (Phase 2.6): load-default-categories was
        superseded by the flat idempotent seeder (D13) and deleted. -->
@@ -25,6 +26,23 @@
           <i class="pi pi-spin pi-spinner-dotted"></i>
           <span>טוען...</span>
         </div>
+      } @else {
+        @if (viewport.mobile()) {
+        @for (row of filteredSubCategories(); track row.id) {
+          <app-admin-row-card [heading]="row.subCategoryName" [highlight]="row.categoryName"
+            [fields]="{
+              'כרטיס': row.accountCode ? row.accountCode + ' - ' + (row.accountName || '') : '—',
+              'חתך': row.sectionName || '—', 'מזהה': row.id, '% הכרה למס': row.taxPercent,
+              '% פחת': row.reductionPercent, '% מע״מ': row.vatPercent, 'ציוד': row.isEquipment ? 'כן' : 'לא',
+              'מוכר': row.isPrivate ? 'פרטית' : (row.isRecognized ? 'כן' : 'לא'),
+              'הוצאה': row.isExpense ? 'כן' : 'לא', 'הכרחיות': necessityLabel(row.necessity),
+              'סוג דוח': reportScopeLabel(row.reportScope)
+            }"
+            [commands]="[{name:'edit',title:'עדכון',icon:'pi pi-pencil'}, {name:'delete',title:'מחיקה',icon:'pi pi-trash'}]"
+            (command)="$event === 'edit' ? openUpdateConfirm(row) : confirmDelete(row)" />
+        } @empty {
+          <p>{{ subCategories().length === 0 ? 'אין תתי קטגוריות' : 'אין תתי קטגוריות התואמות לסינון' }}</p>
+        }
       } @else {
         <table class="categories-table">
           <thead>
@@ -85,6 +103,7 @@
             }
           </tbody>
         </table>
+      }
       }
     </div>
   </div>

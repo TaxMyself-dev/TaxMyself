@@ -15,8 +15,11 @@ import { DialogModule } from 'primeng/dialog';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
 import { CheckboxModule } from 'primeng/checkbox';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,

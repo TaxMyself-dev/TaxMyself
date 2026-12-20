@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, input, output, signal } from '@angular/core';
 import { AbstractControl, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ButtonComponent } from '../button/button.component';
+import { ButtonSize } from '../button/button.enum';
 import { InputTextModule } from 'primeng/inputtext';
 import { FormType, inputsSize } from 'src/app/shared/enums';
 @Component({
   selector: 'app-input-text',
   templateUrl: './input-text.component.html',
   styleUrls: ['./input-text.component.scss'],
-  imports: [FormsModule, ReactiveFormsModule, InputTextModule],
+  imports: [FormsModule, ReactiveFormsModule, InputTextModule, ButtonComponent],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
@@ -28,6 +30,14 @@ export class InputTextComponent {
   step = input<number>(null);
   disabled = input<boolean>(false);
   type = input<FormType>('text');
+  readonly autocomplete = input<string | null>(null);
+  readonly passwordVisible = signal(false);
+  readonly eyeSize = ButtonSize.AUTO;
+
+  togglePassword(): void {
+    this.passwordVisible.update(visible => !visible);
+  }
+
   onInputText = output<string>();
 
   readonly inputValue = signal<string>('');

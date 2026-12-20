@@ -302,7 +302,9 @@ export class SettingsNewPage extends SettingsFormBase implements AfterViewInit, 
     const top = Math.max(0, Math.min(requested, el.scrollHeight - el.clientHeight));
     // ResizeObserver also fires at initialization and for unrelated resizes.
     // Do not restart an in-flight smooth scroll when its destination is unchanged.
-    if (this.scrollDestination !== null && Math.abs(top - this.scrollDestination) <= 1) return;
+    // A temporary drop in scrollHeight can move a settled viewport even if
+    // the destination is unchanged by the time ResizeObserver runs.
+    if (this.scrollingToTarget && this.scrollDestination !== null && Math.abs(top - this.scrollDestination) <= 1) return;
     this.scrollDestination = top;
     this.scrollingToTarget = behavior === 'smooth' && Math.abs(top - el.scrollTop) > 1;
     if (Math.abs(top - el.scrollTop) > 1) el.scrollTo({top, behavior});

@@ -1,3 +1,4 @@
+import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { NgModule } from '@angular/core';
 import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
 import { OpenBankingErrorComponent } from 'src/app/components/open-banking-management/open-banking-error.component';
@@ -37,6 +38,7 @@ import { ButtonComponent } from "../../components/button/button.component";
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
+    QuickClassificationComponent,
     AddCategoryComponent,
     CheckboxModule,
     ToastModule,

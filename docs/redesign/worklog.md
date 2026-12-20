@@ -2783,3 +2783,79 @@ Prior desktop/mobile layout evidence was reused. Main startup verified as
 4200/3000 with http://localhost:3000/ and no main overrides. No backend, schema,
 data, accounting-law or production changes. Existing untracked output artifacts
 are preserved. Delivery verification: docs/tasks/active/category-ui-main-integration.md.
+
+## 2026-12-19 — Business selection in category settings and transaction classification
+
+Local integration of [category settings](../tasks/active/category-business-scope.md) and [transaction classification](../tasks/active/transaction-catalog-scope.md). Combined application tree `ea6538c5` includes `c1af139d` and `c19b1e73` on `ef5048ea`. The browser test fix is `508e5f54`. Only tests and documentation changed after the application merge. No push, database migration or change to quick classification.
+
+The first combined Chrome run failed 12 of 40 checks. A fixed ordering showed that closing a test drawer immediately before destroying its fixture left a PrimeNG mask over settings buttons. The first teardown change exposed a second race when the nested editor was destroyed before its opening callback ran. Tests now wait for that render, check the nested mask count and destroy the open panel as the parent template does and check for leftover masks after every case. The click checks still require the button to be reachable.
+
+Local checks used Node 20.20.2, simulated HTTP and isolated repositories. All 107 backend and 40 Chrome Headless tests passed, including mobile widths of 320, 360 and 390 and desktop width of 1366 across the two suites. Both production builds passed. Angular reported CommonJS warnings and a 3.73 MB initial bundle against the 2 MB warning threshold. No live account or release verification. Main defaults verified using `node frontend/scripts/start-local.js --print-config`, backend PORT 3000, frontend 4200, API `http://localhost:3000/`.
+
+Commands from the integration root, using temporary files for deterministic suite order.
+
+```bash
+(cd backend && NODE_OPTIONS=--max-old-space-size=4096 node_modules/.bin/jest --runInBand --runTestsByPath src/transactions/transaction-catalog-scope.spec.ts src/transactions/effective-classification.spec.ts src/transactions/transaction-classification-permissions.spec.ts src/bookkeeping/catalog.service.spec.ts src/expenses/expense-classification.spec.ts src/transactions/rule-business-scope.spec.ts)
+(cd backend && NODE_OPTIONS=--max-old-space-size=4096 npm run build)
+node -e "let c=require('./frontend/tsconfig.category-business-scope.spec.json'); c.include.unshift('src/app/components/classify-tran/classify-tran.component.spec.ts');require('fs').writeFileSync('frontend/tsconfig.integration-local.spec.json',JSON.stringify(c),{flag:'wx'})"
+sed '/^      jasmine: {/a\        random: false,' frontend/karma.conf.js >frontend/karma.integration-local.js
+(cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.integration-local.spec.json --karma-config=karma.integration-local.js --include=src/app/components/classify-tran/classify-tran.component.spec.ts --include=src/app/pages/settings-new/category-business-scope.spec.ts --include=src/app/pages/settings-new/settings-new-categories.component.spec.ts --include=src/app/pages/settings/my-categories-tab/direct-card-preference.spec.ts)
+(cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false)
+git diff --cached --check
+```
+
+## 2026-12-20 — Quick classification confirmation and undo
+
+Integrated `22758ac2` locally by fast-forward from `e2fde370`. Home and cash flow now confirm replacement and allow undo for ten seconds. Existing report locks remain binding. Undo receipts are process-local. See [tests and limitations](../tasks/active/quick-classification-safety.md). No migration, deployment or remote push.
+
+## 2026-12-20 — Quick classification toast
+
+Integrated 3fc0291a locally. Home and cash flow use standard toast placement with ten-second undo. [Verification](../tasks/active/quick-classification-toast.md).
+
+## 2026-12-20 — Quick classification undo under contention
+
+Integrated 713def5c locally. Ordered locking, bounded retries and Hebrew errors for home and cash flow. [Verification](../tasks/active/quick-undo-locks.md).
+
+## 2026-12-20 — Quick classification and automatic refresh
+
+Integrated 3579d614 locally. Cash flow and home refresh after classification and undo. [Verification](../tasks/active/quick-refresh.md).
+
+## 2026-12-20 — Quick classification progress
+
+Integrated 3b13a68c locally. Row progress persists through refresh after classification and undo. [Verification](../tasks/active/quick-loader.md).
+
+## 2026-12-20 — Registration password controls
+
+Integrated 0533d53e locally. Independent password visibility controls in both registration modes. [Verification](../tasks/active/register-password.md).
+
+## 2026-12-20 — Account association feedback
+
+Integrated 2ca05688 locally. Failed saves retain the selected account and display Hebrew feedback. [Verification](../tasks/active/association-feedback.md).
+
+## 2026-12-20 — Settings scroll
+
+Integrated 6abdf816 locally. Recheck the actual scroll position after transient layout changes. [Verification](../tasks/active/settings-anchor.md).
+
+## 2026-12-20 — Home expense menu
+
+Integrated f4544902 locally. The menu stays accessible over banking notices. [Verification](../tasks/active/expense-menu-alert.md).
+
+## 2026-12-20 — Clients business selection
+
+Integrated 1fd860bb locally. Clients default to the primary business. [Verification](../tasks/active/clients-primary.md).
+
+## 2026-12-20 — Admin panel actions
+
+Integrated db601ad5 locally. Catalog actions fit mobile screens. [Verification](../tasks/active/admin-actions.md).
+
+## 2026-12-20 — Admin mobile cards
+
+Integrated 7c157bc1 locally. Admin tables use cards on small screens. [Verification](../tasks/active/admin-cards.md).
+
+## 2026-12-20 — Report navigation and scrolling
+
+Integrated 64716f8a locally. [Verification](../tasks/active/2026-12-17-report-scroll.md) covers both layouts and business counts.
+
+## 2026-12-20 — Quick classification
+
+Integrated e3c7517d locally. Corrections use normal reclassification. [Verification](../tasks/active/remove-quick-undo.md).

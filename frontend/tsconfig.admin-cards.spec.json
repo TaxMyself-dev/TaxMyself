@@ -1,0 +1,31 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": {
+    "skipLibCheck": true,
+    "types": [
+      "jasmine",
+      "node"
+    ]
+  },
+  "include": [
+    "src/app/components/feezback-transactions-dialog/feezback-transactions-dialog.component.spec.ts",
+    "src/app/components/generic-table/generic-table.component.spec.ts",
+    "src/app/components/generic-table/table-actions.spec.ts",
+    "src/app/components/table-row-actions-menu/table-row-actions-menu.component.spec.ts",
+    "src/app/pages/admin-panel/admin-ai-costs.component.spec.ts",
+    "src/app/pages/admin-panel/admin-content.component.spec.ts",
+    "src/app/pages/admin-panel/admin-documentation.component.spec.ts",
+    "src/app/pages/admin-panel/admin-feezback.component.spec.ts",
+    "src/app/pages/admin-panel/tax-file-planning.spec.ts",
+    "src/app/shared/admin-billing/pending-receipts/pending-receipts.component.spec.ts",
+    "src/app/shared/admin-billing/plans/billing-plans.component.spec.ts",
+    "src/app/shared/admin-billing/subscriptions/billing-refund-dialog.component.spec.ts",
+    "src/app/shared/admin-billing/subscriptions/billing-subscriptions.component.spec.ts",
+    "src/app/shared/admin-billing/subscriptions/billing-subscriptions.presentation.spec.ts",
+    "src/app/shared/category-management/category-management.component.spec.ts",
+    "src/app/shared/clients-dashboard/clients-dashboard.component.spec.ts",
+    "src/app/shared/trans-management/trans-management.component.spec.ts",
+    "src/app/pages/admin-panel/admin-cards.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

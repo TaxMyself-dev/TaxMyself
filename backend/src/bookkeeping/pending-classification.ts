@@ -67,13 +67,17 @@ export async function reconcilePendingClassifications(
       { userId, businessNumber, confirmed: false, isLocked: false },
       { userId, businessNumber: IsNull(), billId: In(billIds), confirmed: false, isLocked: false },
     ];
+    // A no-op UPDATE can still lock every examined row in InnoDB.
+    const select = { id: true, category: true, subCategory: true, subCategoryId: true,
+      vatPercent: true, taxPercent: true, reductionPercent: true, isEquipment: true,
+      isRecognized: true, reportScope: true, privateOverride: true } as const;
     const pending = await manager.getRepository(SlimTransaction).find({
       where: pendingWhere,
-      select: { category: true, subCategory: true },
+      select,
     });
     const cachePending = await manager.getRepository(FullTransactionCache).find({
       where: pendingWhere,
-      select: { category: true, subCategory: true },
+      select,
     });
     const pairs = new Map<string, { category: string; subCategory: string }>();
     for (const row of [...pending, ...cachePending, ...rules]) {
@@ -85,9 +89,22 @@ export async function reconcilePendingClassifications(
         // Deletion/rename is handled separately; never substitute another label.
         if (!resolved) continue;
         const patch = transactionClassification(resolved);
-        // Do not rewrite unchanged rows or updatedAt on every list request.
+        // Same order as rule removal: rule, cache, slim.
+        // A rule's optional business wins; otherwise its bill supplies scope.
+        // Never collapse rules belonging to different businesses into one law.
+        for (const rule of rules.filter(r => r.category === pair.category && r.subCategory === pair.subCategory)) {
+          if (Object.entries(patch).some(([k,v]) => String(rule[k]) !== String(v)))
+            await manager.getRepository(ClassifiedTransactions).update({ id: rule.id, userId }, patch);
+        }
         const lawParams = Object.fromEntries(Object.entries(patch).map(([k,v]) => ['law_' + k,v]));
-        for (const entity of [SlimTransaction, FullTransactionCache]) {
+        for (const entity of [FullTransactionCache, SlimTransaction]) {
+          const rows = entity === FullTransactionCache ? cachePending : pending;
+          const ids = rows.filter(row => row.category === pair.category && row.subCategory === pair.subCategory &&
+            Object.entries(row.privateOverride ? { ...patch, ...PRIVATE_TREATMENT } : patch).some(([key, value]) => {
+              const actual = row[key];
+              return typeof value === 'number' && actual != null ? Number(actual) !== value : actual !== value;
+            })).map(row => row.id).sort((a, b) => a - b);
+          if (!ids.length) continue;
           const repo = manager.getRepository(entity);
           const table = escape(repo.metadata.tableName);
           const privateColumn = escape(repo.metadata.findColumnWithPropertyName('privateOverride')!.databaseName);
@@ -103,6 +120,7 @@ export async function reconcilePendingClassifications(
           for (const key of Object.keys(PRIVATE_TREATMENT)) pendingPatch[key] = () => values[key];
           await repo.createQueryBuilder().update(entity).set(pendingPatch)
             .where('userId = :userId AND (businessNumber = :businessNumber OR (businessNumber IS NULL AND billId IN (:...billIds)))', { userId, businessNumber, billIds: billIds.length ? billIds : [-1] })
+            .andWhere('id IN (:...ids)', { ids })
             .andWhere('category = :category AND subCategory = :subCategory', { category: pair.category, subCategory: pair.subCategory })
             .andWhere('confirmed = false AND isLocked = false')
             .andWhere('NOT EXISTS (SELECT 1 FROM ' + expenseTable + ' e WHERE e.userId = ' + table + '.userId AND e.externalTransactionId = ' + table + '.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
@@ -110,12 +128,6 @@ export async function reconcilePendingClassifications(
               ? 'NOT EXISTS (SELECT 1 FROM ' + slimTable + ' s WHERE s.userId = ' + table + '.userId AND s.externalTransactionId = ' + table + '.externalTransactionId AND (s.confirmed = true OR s.isLocked = true))'
               : '1 = 1')
             .andWhere('(' + changes + ')', lawParams).execute();
-        }
-        // A rule's optional business wins; otherwise its bill supplies scope.
-        // Never collapse rules belonging to different businesses into one law.
-        for (const rule of rules.filter(r => r.category === pair.category && r.subCategory === pair.subCategory)) {
-          if (Object.entries(patch).some(([k,v]) => String(rule[k]) !== String(v)))
-            await manager.getRepository(ClassifiedTransactions).update({ id: rule.id, userId }, patch);
         }
     }
   }

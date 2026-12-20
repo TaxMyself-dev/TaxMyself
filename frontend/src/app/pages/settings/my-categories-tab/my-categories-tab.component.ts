@@ -1,7 +1,9 @@
 import { AuthService } from 'src/app/services/auth.service';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { CommonModule } from '@angular/common';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { EMPTY, Subject, catchError, forkJoin, switchMap, take, takeUntil } from 'rxjs';
 import { FormsModule } from '@angular/forms';
 import { SelectModule } from 'primeng/select';
 import { ConfirmDialogModule } from 'primeng/confirmdialog';
@@ -269,27 +271,69 @@ export class MyCategoriesTabComponent {
       })),
   );
 
+  private readonly requests = new Subject<string | null>();
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly editorClosed = new Subject<void>();
+  private readonly categoryChanged = new Subject<void>();
+
   constructor() {
     this.loadCashflowPreference();
-    // Default to the first business once the list arrives.
-    effect(() => {
-      const options = this.businessOptions();
-      if (!this.selectedBusinessNumber() && options.length > 0) {
-        this.selectedBusinessNumber.set(options[0].value);
-      }
+    this.requests.pipe(
+      switchMap(bn => {
+        if (!bn) return EMPTY;
+        // Publish one complete snapshot. A failure in either list invalidates both.
+        return forkJoin({
+          rules: this.transactionsService.getUserRules(bn).pipe(take(1)),
+          categories: this.expenseDataService.getUserCategoriesGrouped(bn).pipe(take(1)),
+        }).pipe(catchError(() => {
+          this.errorText.set('טעינת כללי הסיווג והקטגוריות נכשלה.');
+          this.loading.set(false);
+          return EMPTY;
+        }));
+      }),
+      takeUntilDestroyed(),
+    ).subscribe(({ rules, categories }) => {
+      this.buildRulesTable(rules ?? []);
+      this.buildCategoriesTable(categories ?? []);
+      this.loading.set(false);
     });
 
-    // Refetch when the selected business changes.
     effect(() => {
-      const bn = this.selectedBusinessNumber();
-      if (bn) {
-        this.loadData(bn);
-      }
+      const options = this.businessOptions();
+      untracked(() => {
+        if (!options.some(item => item.value === this.selectedBusinessNumber())) {
+          this.onBusinessChange(options[0]?.value ?? null);
+        }
+      });
     });
   }
 
-  onBusinessChange(value: string): void {
+  onBusinessChange(value: string | null): void {
+    if (value === this.selectedBusinessNumber()) return;
     this.selectedBusinessNumber.set(value);
+    this.reload();
+  }
+
+  reload(): void {
+    const bn = this.selectedBusinessNumber();
+    this.confirmationService.close();
+    this.editorClosed.next();
+    this.editRuleVisible.set(false);
+    this.editSubVisible.set(false);
+    this.editRuleOriginal.set(null);
+    this.editSubOriginal.set(null);
+    this.editRuleForm.set(null);
+    this.editSubForm.set(null);
+    this.editRuleCategoryOptions.set([]);
+    this.editRuleSubCategoryOptions.set([]);
+    this.ruleSubIds.clear();
+    this.editRuleSaving.set(false);
+    this.editSubSaving.set(false);
+    this.buildRulesTable([]);
+    this.buildCategoriesTable([]);
+    this.errorText.set(null);
+    this.loading.set(!!bn);
+    this.requests.next(bn);
   }
 
   formatAmountRange(min: number | null, max: number | null): string {
@@ -309,6 +353,10 @@ export class MyCategoriesTabComponent {
   // Edit rule modal
   // -----------------------------
   openEditRule(rule: UserRuleRow): void {
+    const bn = this.selectedBusinessNumber();
+    if (!bn || this.rulesRawById.get(rule.id) !== rule) return;
+    this.editorClosed.next();
+    this.editRuleCategoryOptions.set([]);
     this.editRuleOriginal.set(rule);
     this.editRuleForm.set({
       category: rule.category,
@@ -325,7 +373,7 @@ export class MyCategoriesTabComponent {
       commentMatchType: rule.commentMatchType ?? 'equals',
     });
     this.editRuleVisible.set(true);
-    this.loadCategoryOptions();
+    this.loadCategoryOptions(bn);
     this.loadSubCategoryOptions(rule.category);
   }
 
@@ -345,15 +393,17 @@ export class MyCategoriesTabComponent {
   saveEditRule(): void {
     const original = this.editRuleOriginal();
     const form = this.editRuleForm();
-    if (!original || !form) return;
+    const bn = this.selectedBusinessNumber();
+    if (!original || !form || !bn || this.rulesRawById.get(original.id) !== original) return;
     this.editRuleSaving.set(true);
-    this.transactionsService.updateUserRule(original.id, { ...form, subCategoryId: this.ruleSubIds.get(form.subCategory) }).subscribe({
+    this.transactionsService.updateUserRule(original.id, bn, { ...form, subCategoryId: this.ruleSubIds.get(form.subCategory) }).pipe(
+      takeUntil(this.requests), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: () => {
         this.editRuleSaving.set(false);
         this.editRuleVisible.set(false);
         this.messageService.add({ severity: 'success', summary: 'נשמר', detail: 'הכלל עודכן.' });
-        const bn = this.selectedBusinessNumber();
-        if (bn) this.loadData(bn);
+        this.reload();
       },
       error: (err) => {
         this.editRuleSaving.set(false);
@@ -394,12 +444,14 @@ export class MyCategoriesTabComponent {
     const bn = this.selectedBusinessNumber();
     if (!original || !form || !bn) return;
     this.editSubSaving.set(true);
-    this.expenseDataService.updateUserSubCategory(original.id, bn, form).subscribe({
+    this.expenseDataService.updateUserSubCategory(original.id, bn, form).pipe(
+      takeUntil(this.requests), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: () => {
         this.editSubSaving.set(false);
         this.editSubVisible.set(false);
         this.messageService.add({ severity: 'success', summary: 'נשמר', detail: 'תת-הקטגוריה עודכנה.' });
-        this.loadData(bn);
+        this.reload();
       },
       error: (err) => {
         this.editSubSaving.set(false);
@@ -409,8 +461,10 @@ export class MyCategoriesTabComponent {
     });
   }
 
-  private loadCategoryOptions(): void {
-    this.transactionsService.getCategories(undefined, true).subscribe({
+  private loadCategoryOptions(bn: string): void {
+    this.transactionsService.getRuleCategories(bn).pipe(
+      takeUntil(this.editorClosed), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: (items) => this.editRuleCategoryOptions.set(items ?? []),
       error: (err) => console.error('[MyCategoriesTab] getCategories failed', err),
     });
@@ -418,12 +472,14 @@ export class MyCategoriesTabComponent {
 
   private loadSubCategoryOptions(categoryName: string): void {
     const bn = this.selectedBusinessNumber();
-    if (!categoryName || !bn) {
-      this.editRuleSubCategoryOptions.set([]);
-      return;
-    }
-    this.expenseDataService.getSubCategory(categoryName, null as any, true, bn).subscribe({
-      next: (items: any[]) => {
+    this.categoryChanged.next();
+    this.ruleSubIds.clear();
+    this.editRuleSubCategoryOptions.set([]);
+    if (!categoryName || !bn) return;
+    this.transactionsService.getRuleSubCategories(categoryName, bn).pipe(
+      takeUntil(this.categoryChanged), takeUntil(this.editorClosed), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: items => {
         this.ruleSubIds = new Map((items ?? []).map(s => [s.subCategoryName, s.id]));
         const mapped: ISelectItem[] = (items ?? []).map((s) => ({
           name: s.subCategoryName,
@@ -457,7 +513,7 @@ export class MyCategoriesTabComponent {
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'מחק',
       rejectLabel: 'ביטול',
-      accept: () => this.deleteCategory(catId),
+      accept: () => { if (this.categoriesTableData().includes(row)) this.deleteCategory(catId); },
     });
   }
 
@@ -470,20 +526,23 @@ export class MyCategoriesTabComponent {
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'מחק',
       rejectLabel: 'ביטול',
-      accept: () => this.deleteSubCategory(subId),
+      accept: () => { if (this.categoriesTableData().includes(row)) this.deleteSubCategory(subId); },
     });
   }
 
   private deleteRule(rule: UserRuleRow): void {
-    this.transactionsService.deleteUserRule(rule.id).subscribe({
+    const bn = this.selectedBusinessNumber();
+    if (!bn || this.rulesRawById.get(rule.id) !== rule) return;
+    this.transactionsService.deleteUserRule(rule.id, bn).pipe(
+      takeUntil(this.requests), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: (res) => {
         this.messageService.add({
           severity: 'success',
           summary: 'נמחק',
           detail: `הכלל נמחק. ${res.unclassifiedCount} תנועות חזרו לסיווג.`,
         });
-        const bn = this.selectedBusinessNumber();
-        if (bn) this.loadData(bn);
+        this.reload();
       },
       error: (err) => this.handleDeleteError(err, 'מחיקת הכלל נכשלה'),
     });
@@ -492,10 +551,12 @@ export class MyCategoriesTabComponent {
   private deleteCategory(categoryId: number): void {
     const bn = this.selectedBusinessNumber();
     if (!bn) return;
-    this.expenseDataService.deleteUserCategory(categoryId, bn).subscribe({
+    this.expenseDataService.deleteUserCategory(categoryId, bn).pipe(
+      takeUntil(this.requests), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: () => {
         this.messageService.add({ severity: 'success', summary: 'נמחק', detail: 'הקטגוריה נמחקה.' });
-        this.loadData(bn);
+        this.reload();
       },
       error: (err) => this.handleDeleteError(err, 'מחיקת הקטגוריה נכשלה'),
     });
@@ -504,10 +565,12 @@ export class MyCategoriesTabComponent {
   private deleteSubCategory(subId: number): void {
     const bn = this.selectedBusinessNumber();
     if (!bn) return;
-    this.expenseDataService.deleteUserSubCategory(subId, bn).subscribe({
+    this.expenseDataService.deleteUserSubCategory(subId, bn).pipe(
+      takeUntil(this.requests), takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
       next: () => {
         this.messageService.add({ severity: 'success', summary: 'נמחק', detail: 'תת-הקטגוריה נמחקה.' });
-        this.loadData(bn);
+        this.reload();
       },
       error: (err) => this.handleDeleteError(err, 'מחיקת תת-הקטגוריה נכשלה'),
     });
@@ -604,44 +667,5 @@ export class MyCategoriesTabComponent {
     }
 
     this.categoriesTableData.set(rows);
-  }
-
-  private loadData(businessNumber: string): void {
-    this.loading.set(true);
-    this.errorText.set(null);
-
-    let rulesDone = false;
-    let categoriesDone = false;
-    const settle = () => {
-      if (rulesDone && categoriesDone) this.loading.set(false);
-    };
-
-    this.transactionsService.getUserRules(businessNumber).subscribe({
-      next: (rows) => {
-        this.buildRulesTable((rows ?? []) as UserRuleRow[]);
-        rulesDone = true;
-        settle();
-      },
-      error: (err) => {
-        console.error('[MyCategoriesTab] getUserRules failed', err);
-        this.errorText.set('שגיאה בטעינת כללי הסיווג');
-        rulesDone = true;
-        settle();
-      },
-    });
-
-    this.expenseDataService.getUserCategoriesGrouped(businessNumber).subscribe({
-      next: (groups) => {
-        this.buildCategoriesTable((groups ?? []) as UserCategoryGroup[]);
-        categoriesDone = true;
-        settle();
-      },
-      error: (err) => {
-        console.error('[MyCategoriesTab] getUserCategoriesGrouped failed', err);
-        this.errorText.set('שגיאה בטעינת הקטגוריות');
-        categoriesDone = true;
-        settle();
-      },
-    });
   }
 }

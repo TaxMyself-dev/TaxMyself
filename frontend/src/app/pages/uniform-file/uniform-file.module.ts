@@ -10,8 +10,11 @@ import { FilterTabComponent } from "src/app/components/filter-tab/filter-tab.com
 import { MessageService } from 'primeng/api';
 import { ToastModule } from 'primeng/toast';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     IonicModule,

@@ -10,8 +10,11 @@ import { AdvanceIncomeTaxReportPage } from './advance-income-tax-report.page';
 import { SharedModule } from '../../shared/shared.module';
 import { FilterTabComponent } from 'src/app/components/filter-tab/filter-tab.component';
 
+import { ReportsBackButtonComponent } from '../reports/reports-back-button.component';
+
 @NgModule({
   imports: [
+    ReportsBackButtonComponent,
     CommonModule,
     FormsModule,
     ReactiveFormsModule,

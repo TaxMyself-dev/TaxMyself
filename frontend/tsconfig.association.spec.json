@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "skipLibCheck": true, "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/components/account-association-dialog/account-association-dialog.component.spec.ts",
+    "src/app/components/my-agent/my-agent.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

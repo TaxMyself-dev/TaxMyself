@@ -30,6 +30,7 @@
 </p-dialog>
 
 <div class="vat-report-wrap-screen">
+  <app-reports-back-button />
   <div class="vat-report-header">
     <div class="icon-title">
       <img src="../../../assets/vat_report.svg" alt="VAT Report" class="icon" />
@@ -40,12 +41,13 @@
     </p>
   </div>
 
-  <!-- FILTER TAB -->
-  <app-filter-tab
-    [config]="filterConfig"
-    [parentForm]="form"
-    (apply)="onSubmit($event)">
-  </app-filter-tab>
+  @if (filterConfig.length) {
+    <app-filter-tab
+      [config]="filterConfig"
+      [parentForm]="form"
+      (apply)="onSubmit($event)">
+    </app-filter-tab>
+  }
 
   @if (reportBusinessName()) {
     <h2 class="vat-report-business-title">

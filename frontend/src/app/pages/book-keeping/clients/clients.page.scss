@@ -18,12 +18,25 @@
   padding: 10px;
 }
 
-/* Action row above the table. The app is globally RTL (html dir="rtl"),
-   so flex-end puts the button on the visual left edge of the table area. */
 .table-actions {
-  display: flex;
-  justify-content: flex-end;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
   gap: 10px;
-}
 
+  .business-label {
+    grid-column: 1 / -1;
+  }
+
+  > app-input-select,
+  > app-filter-tab {
+    grid-column: 1;
+    justify-self: start;
+    max-width: 100%;
+    min-width: 0;
+  }
+
+  > app-p-button {
+    grid-column: 2;
+  }
+}

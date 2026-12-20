@@ -298,3 +298,10 @@
   max-width: 100%;
   white-space: normal;
 }
+
+@media (max-width: 768px) {
+  .billing-charge-cell, .sub-status-badge {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

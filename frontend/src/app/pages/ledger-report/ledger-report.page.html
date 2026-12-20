@@ -1,4 +1,5 @@
 <div class="ledger-report-wrap-screen">
+  <app-reports-back-button />
 
   <div class="ledger-report-header no-print">
     <div class="icon-title">
@@ -154,7 +155,7 @@
     [header]="selectedEntry ? 'פקודת יומן ' + selectedEntry.entryNumber : 'טוען...'"
     [(visible)]="showEntryDetailModal"
     [modal]="true"
-    [style]="{ width: '680px' }"
+    [style]="{ width: 'min(680px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }"
     [closable]="true"
     (onHide)="closeEntryDetail()">
 
@@ -176,33 +177,35 @@
         </div>
 
         <!-- Lines table -->
-        <table class="je-detail-table" dir="rtl">
-          <thead>
-            <tr>
-              <th>פירוט</th>
-              <th>חשבון</th>
-              <th>מספר</th>
-              <th class="num-col">חובה</th>
-              <th class="num-col">זכות</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let line of selectedEntry.lines">
-              <td>{{ line.description }}</td>
-              <td>{{ line.accountName }}</td>
-              <td>{{ line.accountCode }}</td>
-              <td class="num-col">{{ line.debit > 0 ? (line.debit | number:'1.2-2') : '' }}</td>
-              <td class="num-col">{{ line.credit > 0 ? (line.credit | number:'1.2-2') : '' }}</td>
-            </tr>
-          </tbody>
-          <tfoot>
-            <tr class="je-detail-totals">
-              <td colspan="3" class="totals-label">סה"כ</td>
-              <td class="num-col">{{ selectedEntry.totalDebit | number:'1.2-2' }}</td>
-              <td class="num-col">{{ selectedEntry.totalCredit | number:'1.2-2' }}</td>
-            </tr>
-          </tfoot>
-        </table>
+        <div class="ledger-table-wrap">
+          <table class="je-detail-table" dir="rtl">
+            <thead>
+              <tr>
+                <th>פירוט</th>
+                <th>חשבון</th>
+                <th>מספר</th>
+                <th class="num-col">חובה</th>
+                <th class="num-col">זכות</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr *ngFor="let line of selectedEntry.lines">
+                <td>{{ line.description }}</td>
+                <td>{{ line.accountName }}</td>
+                <td>{{ line.accountCode }}</td>
+                <td class="num-col">{{ line.debit > 0 ? (line.debit | number:'1.2-2') : '' }}</td>
+                <td class="num-col">{{ line.credit > 0 ? (line.credit | number:'1.2-2') : '' }}</td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr class="je-detail-totals">
+                <td colspan="3" class="totals-label">סה"כ</td>
+                <td class="num-col">{{ selectedEntry.totalDebit | number:'1.2-2' }}</td>
+                <td class="num-col">{{ selectedEntry.totalCredit | number:'1.2-2' }}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
         <!-- Balance indicator -->
         <div class="je-balance-indicator"
@@ -224,7 +227,9 @@
     header="פקודת יומן ידנית"
     [(visible)]="showJournalEntryModal"
     [modal]="true"
-    [style]="{ width: '760px' }"
+    [style]="{ width: 'min(760px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 32px)' }"
+    [draggable]="false"
+    [resizable]="false"
     (onHide)="closeJournalEntryModal()">
 
     <div dir="rtl" class="je-modal">

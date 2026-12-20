@@ -269,11 +269,14 @@ export class AddCategoryComponent implements OnInit {
   }
 
   addSubCategory(): void {
+    const options = this.businessOptions();
+    const target = options.length === 1 ? options[0].value : this.rowData()?.['__businessNumberRaw'];
+    if (!target || !options.some(option => String(option.value) === String(target))) return;
     this.isLoading.set(true);
     const payload = this.buildPayload();
 
     this.transactionService
-      .addSubCategory(payload, payload.categoryName)
+      .addSubCategory(payload, String(target))
       .pipe(
         catchError((err) => {
           this.isLoading.set(false);

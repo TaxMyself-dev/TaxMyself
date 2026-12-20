@@ -1,4 +1,68 @@
 # Primary manager state
+
+## Simplify quick classification — 2026-12-20
+
+Local main advanced from a0740c01 to e3c7517d. [Verification](../tasks/active/remove-quick-undo.md) covers 53 focused checks. No push.
+
+## Report journeys — 2026-12-20
+
+Local main advanced from ba8438a0 to 64716f8a. [Verification](../tasks/active/2026-12-17-report-scroll.md) covers 127 checks. No push.
+
+## Admin mobile cards — 2026-12-20
+
+Local main advanced from 444e2d21 to 7c157bc1. [Verification](../tasks/active/admin-cards.md) covers 177 checks. No push.
+
+## Admin actions — 2026-12-20
+
+Local main advanced from cdea531b to db601ad5. [Verification](../tasks/active/admin-actions.md) covers tab navigation, catalog actions and responsive layout. No push.
+
+## Primary business in clients — 2026-12-20
+
+Local main advanced from 2be268f6 to 1fd860bb. [Verification](../tasks/active/clients-primary.md) covers primary selection, business switching and RTL layout. No push.
+
+## Home expense menu — 2026-12-20
+
+Local main advanced from 84e214be to f4544902. [Verification](../tasks/active/expense-menu-alert.md) covers banking alert overlap and independent dismissal. No push.
+
+## Settings scroll — 2026-12-20
+
+Local main advanced from 2da71978 to 6abdf816. [Verification](../tasks/active/settings-anchor.md) covers delayed category loading and manual navigation. No push.
+
+## Account association — 2026-12-20
+
+Local main advanced from cc8385b3 to 2ca05688. [Verification](../tasks/active/association-feedback.md) covers selection retention, error handling and retries. No push.
+
+## Registration passwords — 2026-12-20
+
+Local main advanced from e0ae491d to 0533d53e. [Verification](../tasks/active/register-password.md) covers both registration modes at three widths. No push.
+
+## Quick classification progress — 2026-12-20
+
+Local main advanced from f910947f to 3b13a68c. [Verification](../tasks/active/quick-loader.md) covers loading through list refresh on home and cash flow. No push.
+
+## Quick classification and refresh — 2026-12-20
+
+Local main advanced from 1a0867f4 to 3579d614. [Verification](../tasks/active/quick-refresh.md) covers ordered refresh writes, classification retry and retained list updates. No push.
+
+## Quick undo locking — 2026-12-20
+
+Local main advanced from 86ef312e to 713def5c. [Verification](../tasks/active/quick-undo-locks.md) covers 20 Jest cases, 18 ChromeHeadless cases and two isolated MySQL deadlocks on the identical tree. No push.
+
+## Quick classification toast — 2026-12-20
+
+Local main advanced from 810e9485 to 3fc0291a. [Toast verification](../tasks/active/quick-classification-toast.md) passed 16 browser tests and the frontend production build. No push.
+
+## Quick classification — 2026-12-20
+
+Local integration of [quick classification](../tasks/active/quick-classification-safety.md) at `22758ac2` on `e2fde370`. Both builds and 49 browser tests passed. The final targeted server run passed 28 cases, with 37 unchanged expense cases covered earlier. The application tree is unchanged from verification. Main uses ports 4200 and 3000 with API `http://localhost:3000/`. No remote push.
+
+## Business-scoped settings and classification — 2026-12-19
+
+Local integration candidate `508e5f54` includes `c1af139d` and `c19b1e73`.
+The combined checks passed 107 backend and 40 browser tests and both builds.
+Main defaults verified on ports 4200 and 3000. No push authorized.
+See the [verification record](../redesign/worklog.md#2026-12-19--business-selection-in-category-settings-and-transaction-classification).
+
 ## Document numbering and business settings — 2026-12-09
 
 PUSHED: the five document-numbering and business-card commits were applied on

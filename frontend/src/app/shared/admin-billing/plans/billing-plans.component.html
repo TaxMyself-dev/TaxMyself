@@ -13,6 +13,9 @@
 
   <!-- Plans table via GenericTable -->
   <app-generic-table
+    selectionKey="id"
+    [mobileCardConfig]="{ primaryFields: ['name'], highlightedField: 'priceDisplay', highlightedValueFormat: 'plain',
+      dateField: '', summaryFields: ['isActive', 'isPublic'], useCellTemplates: true }"
     [title]="''"
     [columnsTitle]="columnsTitle"
     [dataTable]="tableRows()"

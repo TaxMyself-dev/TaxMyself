@@ -1,3 +1,4 @@
+<ng-container adminViewport #viewport="adminViewport" />
 <div class="clients-dashboard">
   <p-dialog [header]="'משיכת מסמכים מהמייל — ' + (emailClient()?.name || '')" [visible]="emailClient() !== null"
     (visibleChange)="!$event && !emailBusy() && emailClient.set(null)" [closable]="!emailBusy()" [closeOnEscape]="!emailBusy()"
@@ -76,6 +77,9 @@
 
   <div class="table-section">
     <app-generic-table
+    selectionKey="firebaseId"
+    [mobileCardConfig]="{ primaryFields: ['fullName'], highlightedField: 'payStatus', highlightedValueFormat: 'plain',
+      dateField: 'createdAt', summaryFields: ['email', 'phone'], useCellTemplates: true }"
       [isLoadingState]="isLoading()"
       [columnsTitle]="columnsTitle"
       [dataTable]="filteredUsers"
@@ -268,7 +272,15 @@
   </div>
 
   <div *ngIf="driveExtractedDocs().length > 0" style="max-height: 60vh; overflow: auto; border: 1px solid #e5e7eb; border-radius: 6px;">
-    <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+    @if (viewport.mobile()) {
+        @for (doc of driveExtractedDocs(); track doc) {
+          <app-admin-row-card [heading]="doc.driveFileName" [highlight]="driveStatusLabel(doc.status)"
+            [fields]="{'ספק':doc.supplier || '—', 'סכום':doc.amount ?? '—', 'מס׳ עוסק':doc.supplierId || '—',
+              'תאריך':doc.date || '—', 'מספר חשבונית':doc.invoiceNumber || '—', 'מע״מ':doc.vat ?? '—',
+              'קטגוריה':doc.category || '—'}" />
+        }
+      } @else {
+        <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
       <thead style="background: #f3f4f6; position: sticky; top: 0;">
         <tr>
           <th style="padding: 8px; text-align: start; border-bottom: 1px solid #e5e7eb;">קובץ</th>
@@ -300,6 +312,7 @@
         </tr>
       </tbody>
     </table>
+      }
   </div>
 
   <details *ngIf="driveExtractedDocs().length > 0" style="margin-top: 12px;">

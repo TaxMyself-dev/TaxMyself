@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
-import { ICellRenderer } from 'src/app/shared/enums';
+import { FormTypes, ICellRenderer } from 'src/app/shared/enums';
 import {
   IColumnDataTable,
   IMobileCardConfig,
@@ -125,6 +125,7 @@ export class MobileRowCardComponent {
   hasExpanded     = computed(() => this.expandedColumns().length > 0);
 
   // ─── Expose enums to template ────────────────────────────────────────────
+  readonly FormTypes = FormTypes;
   readonly CellRenderer  = ICellRenderer;
   readonly ButtonColor   = ButtonColor;
   readonly ButtonSize    = ButtonSize;
