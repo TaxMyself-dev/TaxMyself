@@ -274,7 +274,7 @@
 
 <!-- דיאלוג כרטיס חדש (SYSTEM במצב admin; CLIENT במצב רו"ח) -->
 <p-dialog header="כרטיס חדש" [visible]="showAddDialog()" [modal]="true" [style]="{ width: '520px' }" [rtl]="true"
-  (onHide)="closeAddDialog()" [draggable]="false" [resizable]="false">
+  (visibleChange)="!$event && closeAddDialog()" [draggable]="false" [resizable]="false">
   <div class="dialog-form">
     @if (addError()) {
       <div class="activate-error">
@@ -355,7 +355,7 @@
 </p-dialog>
 
 <p-dialog header="חתך הוצאות חדש" [visible]="showCreateSectionDialog()" [modal]="true" [style]="{ width: '440px' }" [rtl]="true"
-  (onHide)="closeCreateSection()" [draggable]="false" [resizable]="false">
+  (visibleChange)="!$event && closeCreateSection()" [draggable]="false" [resizable]="false">
   <div class="dialog-form">
     @if (createSectionError()) {
       <div class="activate-error">{{ createSectionError() }}</div>

@@ -1,0 +1,183 @@
+import { DemoDataComponent } from '../../shared/demo-data/demo-data.component';
+import { signal } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
+import { By } from '@angular/platform-browser';
+import { IonicModule } from '@ionic/angular';
+import { MessageService } from 'primeng/api';
+import { DialogService } from 'primeng/dynamicdialog';
+import { providePrimeNG } from 'primeng/config';
+import Aura from '@primeng/themes/aura';
+import { GenericService } from '../../services/generic.service';
+import { AuthService } from '../../services/auth.service';
+import { AdminAiCostsComponent } from './admin-ai-costs.component';
+import { AdminFeezbackComponent } from './admin-feezback.component';
+import { AdminShaamAllocationsComponent } from './admin-shaam-allocations.component';
+import { AdminPanelPage } from './admin-panel.page';
+import { AdminBillingComponent } from '../../shared/admin-billing/admin-billing.component';
+import { BookingAccountCatalogComponent } from '../../shared/booking-account-catalog/booking-account-catalog.component';
+
+describe('Admin action layout', () => {
+  const viewport = window.frameElement as HTMLElement;
+  const original = viewport.style.cssText;
+  const html = document.documentElement;
+  const hydrated = html.classList.contains('hydrated');
+  const dir = html.dir;
+  afterEach(() => {
+    viewport.style.cssText = original;
+    html.dir = dir;
+    if (!hydrated) html.classList.remove('hydrated');
+  });
+  for (const width of [320,360,390,1366]) {
+    it('fits admin actions at ' + width, async () => {
+      viewport.style.cssText = 'display:block!important;width:' + width + 'px!important;height:' + (width === 320 ? 568 : 768) + 'px!important';
+      html.dir = 'rtl';
+      html.classList.add('hydrated');
+      TestBed.configureTestingModule({
+        imports:[AdminPanelPage, IonicModule.forRoot({animated:false}), NoopAnimationsModule],
+        providers:[provideRouter([]), provideHttpClient(), provideHttpClientTesting(), MessageService, DialogService,
+          providePrimeNG({theme:{preset:Aura}}),
+          {provide:GenericService,useValue:{isMobile:signal(width<=768),businesses:signal([]),businessSelectItems:signal([])}},
+          {provide:AuthService,useValue:{getUserDataFromLocalStorage:()=>null,isViewingAsClient:()=>false}}],
+      });
+      const fixture = TestBed.createComponent(AdminPanelPage);
+      const page = fixture.componentInstance;
+      const host: HTMLElement = fixture.nativeElement;
+      host.style.cssText = 'position:fixed;inset:0;direction:rtl';
+      const render = async () => {
+        fixture.detectChanges();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        fixture.detectChanges();
+      };
+      page.onTabChange('ai-costs');
+      await render();
+      await (host.querySelector('ion-content') as HTMLIonContentElement).componentOnReady();
+      await render();
+      const selectTab = async (selector: string, value: string) => {
+        const buttons = Array.from(host.querySelectorAll<HTMLIonSegmentButtonElement>(selector));
+        const tab = buttons.find(item => item.value === value)!;
+        await tab.componentOnReady();
+        tab.scrollIntoView({inline:'nearest',block:'nearest',behavior:'instant'});
+        tab.click();
+        await render();
+      };
+      const inspect = (name: string) => {
+        const panel = host.querySelector<HTMLElement>('.screen-admin-panel > div:nth-child(2)')!;
+        const controls = Array.from(panel.querySelectorAll<HTMLElement>('button,ion-button,input,select,[role=combobox]'))
+          .filter(node => node.offsetWidth && !node.closest('table,ion-segment,.p-hidden-accessible'));
+        const outside = controls.filter(node => {
+          const rail = node.closest<HTMLElement>('.module-grid, .topic-sidebar nav');
+          if (rail && rail.scrollWidth > rail.clientWidth) {
+            expect(getComputedStyle(rail).overflowX).toBe('auto');
+            rail.scrollLeft += node.getBoundingClientRect().right - rail.getBoundingClientRect().right;
+          }
+          const b = node.getBoundingClientRect();
+          return b.left < -1 || b.right > width + 1;
+        }).map(node => (node.innerText || node.className) + ' ' + Math.round(node.getBoundingClientRect().left));
+        expect(panel.clientWidth).withContext(name).toBeGreaterThan(0);
+        expect(panel.scrollWidth).withContext(name + ' page overflow').toBeLessThanOrEqual(panel.clientWidth + 1);
+        if (name === 'trans-management') expect(controls.length).toBeGreaterThanOrEqual(2);
+        expect(outside).withContext(name).toEqual([]);
+      };
+      expect(innerWidth).toBe(width);
+      for (const tab of page.tabs) {
+        await selectTab('.screen-admin-panel > div:first-child ion-segment-button',tab.value);
+        expect(page.selectedTab).toBe(tab.value);
+        if (tab.value === 'ai-costs') {
+          const costs: AdminAiCostsComponent = fixture.debugElement.query(By.directive(AdminAiCostsComponent)).componentInstance;
+          costs.loading = false;
+          costs.data = {totals:{events:0,incomplete:0},nextOffset:null};
+          await render();
+          host.querySelector('details')!.open = true;
+          await render();
+          expect(host.querySelectorAll('.paging button').length).toBe(5);
+        }
+        if (tab.value === 'shaam-allocations') {
+          const allocations: AdminShaamAllocationsComponent = fixture.debugElement.query(By.directive(AdminShaamAllocationsComponent)).componentInstance;
+          allocations.attempts = [{attemptId:1,requestId:'12345678-1234-1234-1234-123456789012'} as any];
+          allocations.loading = false;
+          await render();
+        }
+        if (tab.value === 'feezback') {
+          const fees: AdminFeezbackComponent = fixture.debugElement.query(By.directive(AdminFeezbackComponent)).componentInstance;
+          fees.enabled.set(true);
+          fees.loading.set(false);
+          await render();
+        }
+        if (tab.value === 'trans-management') {
+          await Promise.all(Array.from(host.querySelectorAll('ion-button'), button => button.componentOnReady()));
+          await render();
+        }
+        if (tab.value === 'demo-data') {
+          const demo: DemoDataComponent = fixture.debugElement.query(By.directive(DemoDataComponent)).componentInstance;
+          demo.profiles.set([{id:'sample',label:'דמו',description:'בדיקה',email:'example@example.com',password:'test',exists:true,supportsDirectCardScenario:true}]);
+          demo.loading.set(false);
+          await render();
+        }
+        if (tab.value === 'billing') {
+          const billing: AdminBillingComponent = fixture.debugElement.query(By.directive(AdminBillingComponent)).componentInstance;
+          for (const sub of billing.subTabs) {
+            await selectTab('.admin-billing ion-segment-button',sub.value);
+            expect(billing.selectedSubTab()).toBe(sub.value);
+            inspect(sub.value);
+          }
+        } else if (tab.value === 'catalog-management') {
+          for (const sub of page.catalogTabs) {
+            await selectTab('.catalog-management ion-segment-button',sub.value);
+            expect(page.selectedCatalogTab).toBe(sub.value);
+            inspect(sub.value);
+            const actions = Array.from(host.querySelectorAll<HTMLButtonElement>('.table-header-actions button'));
+            const cards = sub.value === 'cards';
+            expect(actions.length).toBe(cards ? 3 : 2);
+            const boxes = actions.map(a => a.getBoundingClientRect());
+            const title = host.querySelector('.table-title')!.getBoundingClientRect();
+            if (width <= 768) {
+              expect(boxes[0].top).toBeGreaterThanOrEqual(title.bottom);
+              expect(Math.abs(boxes[0].width - boxes[1].width)).toBeLessThanOrEqual(1);
+              if (width === 320) expect(boxes[1].top).toBeGreaterThan(boxes[0].bottom);
+              else expect(boxes[0].top).toBe(boxes[1].top);
+              if (cards) expect(boxes[2].top).toBeGreaterThan(boxes[1].bottom);
+            } else {
+              for (const b of boxes) {
+                expect(b.width).toBe(120);
+                expect(Math.abs(b.top+b.height/2 - boxes[0].top-boxes[0].height/2)).toBeLessThanOrEqual(1);
+              }
+            }
+            for (const button of actions) {
+              button.scrollIntoView({block:'center',inline:'nearest',behavior:'instant'});
+              await render();
+              const b = button.getBoundingClientRect();
+              expect(button.contains(document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)))
+                .withContext(button.innerText + ' hit').toBeTrue();
+            }
+            if (cards) {
+              const catalog: BookingAccountCatalogComponent = fixture.debugElement.query(By.directive(BookingAccountCatalogComponent)).componentInstance;
+              for (const button of [actions[0], actions[0], actions[1], actions[1]]) {
+                button.click();
+                await render();
+                const dialog = document.querySelector<HTMLElement>('.p-dialog')!;
+                expect(dialog.innerText).toContain(button === actions[0] ? 'חתך הוצאות חדש' : 'כרטיס חדש');
+                expect(dialog.getBoundingClientRect().width).toBeLessThanOrEqual(width);
+                dialog.querySelector<HTMLButtonElement>('.p-dialog-close-button')!.click();
+                await render();
+                await fixture.whenRenderingDone();
+                await render();
+                expect(catalog.showAddDialog() || catalog.showCreateSectionDialog()).toBeFalse();
+              }
+              catalog.rows.set([{id:1,code:'123',name:'כרטיס בדיקה',isActive:true} as any]);
+              catalog.loading.set(false);
+              await render();
+              const download = spyOn(HTMLAnchorElement.prototype,'click');
+              actions[2].click();
+              for (let i=0; i<100 && !download.calls.count(); i++) await render();
+              expect(download).toHaveBeenCalledTimes(1);
+            }
+          }
+        } else inspect(tab.value);
+      }
+    }, 35000);
+  }
+});

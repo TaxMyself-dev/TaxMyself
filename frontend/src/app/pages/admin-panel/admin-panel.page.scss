@@ -23,3 +23,50 @@
     display: block;
     width: 100%;
 }
+
+// Scope the shared catalog components to the admin console.
+@media (max-width: 768px) {
+  :host ::ng-deep .catalog-management {
+    .table-header-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+      padding: 12px;
+    }
+
+    .table-title {
+      margin: 0;
+    }
+
+    .table-header-actions {
+      display: grid;
+      align-items: stretch;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+      margin: 0;
+      padding: 0;
+
+      app-p-button, p-button {
+        display: grid;
+        min-width: 0;
+      }
+
+      app-p-button:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+      }
+
+      .p-button {
+        width: 100%;
+        min-height: 44px;
+        height: 100%;
+        white-space: normal;
+      }
+    }
+  }
+}
+
+@media (max-width: 350px) {
+  :host ::ng-deep .catalog-management .table-header-actions {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
