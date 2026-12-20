@@ -27,7 +27,7 @@
           </label>
         }
 
-        <app-table-row-actions-menu [actions]="actions()"
+        <app-table-row-actions-menu [row]="row()" [actions]="actions()"
           (actionClicked)="onActionClick($event)" />
 
       </div>

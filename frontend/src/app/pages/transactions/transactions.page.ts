@@ -175,7 +175,7 @@ export class TransactionsPage implements OnInit {
 
   // ─── Row-level action loading state ─────────────────────────────────────────
   @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
-  readonly isLoadingQuickClassify = () => this.quickClassification?.busy() ?? false;
+
 
   // ─── Row actions: expenses (incomeMode = false) ──────────────────────────────
   expenseRowActions: IGenericTableAction[] = [
@@ -204,7 +204,8 @@ export class TransactionsPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => row['billName'] !== 'לא שוייך' && (row['canManageExpenses'] !== false || !row['confirmed']),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -250,7 +251,8 @@ export class TransactionsPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => row['billName'] !== 'לא שוייך' && (row['canManageExpenses'] !== false || !row['confirmed']),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -745,7 +747,7 @@ export class TransactionsPage implements OnInit {
         loading.set(false);
         publish(rows);
       },
-      error: () => failed.set(true),
+      error: () => { failed.set(true); this.quickClassification?.onRefreshError(); },
     }));
   }
 

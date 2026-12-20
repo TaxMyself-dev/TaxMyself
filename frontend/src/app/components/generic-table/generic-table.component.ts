@@ -623,7 +623,7 @@ export class GenericTableComponent<TFormColumns, TFormHebrewColumns> implements 
 
   executeAction(action: IGenericTableAction, row: IRowDataTable): void {
     const current = this.getActionsForRow(row).find(candidate => candidate.name === action.name);
-    if (!current || current.isLoading?.()) return;
+    if (!current || current.isLoading?.(row)) return;
     if (current.execution === 'fileInput') {
       const input = this.fileInput?.nativeElement;
       if (!input || !this.fileEditingEnabled()) return;

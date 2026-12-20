@@ -1,4 +1,5 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, NgZone, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, NgZone, inject, input, output, signal } from '@angular/core';
+import { IRowDataTable } from '../../shared/interface';
 import { DOCUMENT } from '@angular/common';
 import { IGenericTableAction } from '../generic-table/table-actions';
 
@@ -10,8 +11,8 @@ import { IGenericTableAction } from '../generic-table/table-actions';
   template: `
     @if (actions().length) {
       <button type="button" class="actions-trigger" aria-label="פעולות לשורה"
-        [attr.aria-expanded]="open()" (click)="toggle($event)">
-        <i class="pi pi-ellipsis-v" aria-hidden="true"></i>
+        [attr.aria-busy]="rowBusy()" [attr.aria-expanded]="open()" (click)="toggle($event)">
+        <i [class]="rowBusy() ? 'pi pi-spin pi-spinner' : 'pi pi-ellipsis-v'" aria-hidden="true"></i>
       </button>
       @if (open()) {
         <div class="actions-dropdown" dir="rtl" [style.left.px]="position().left"
@@ -19,9 +20,9 @@ import { IGenericTableAction } from '../generic-table/table-actions';
           [style.width.px]="position().width" [style.max-height.px]="position().maxHeight"
           (click)="$event.stopPropagation()">
           @for (action of actions(); track action.name) {
-            <button type="button" class="action-item" [disabled]="!!action.isLoading?.()"
+            <button type="button" class="action-item" [disabled]="!!action.isLoading?.(this.row())"
               (click)="select(action, $event)">
-              <i [class]="action.isLoading?.() ? 'pi pi-spin pi-spinner' : action.icon" aria-hidden="true"></i>
+              <i [class]="action.isLoading?.(this.row()) ? 'pi pi-spin pi-spinner' : action.icon" aria-hidden="true"></i>
               <span>{{ action.title || action.name }}</span>
             </button>
           }
@@ -46,6 +47,8 @@ import { IGenericTableAction } from '../generic-table/table-actions';
 })
 export class TableRowActionsMenuComponent {
   actions = input<IGenericTableAction[]>([]);
+  row = input<IRowDataTable>();
+  readonly rowBusy = computed(() => this.actions().some(action => action.showLoadingOnTrigger && action.isLoading?.(this.row())));
   actionClicked = output<IGenericTableAction>();
   open = signal(false);
   position = signal<{ left: number; top: number | null; bottom: number | null; width: number; maxHeight: number }>({
@@ -118,7 +121,7 @@ export class TableRowActionsMenuComponent {
 
   select(action: IGenericTableAction, event: Event): void {
     event.stopPropagation();
-    if (action.isLoading?.()) return;
+    if (action.isLoading?.(this.row())) return;
     this.close();
     this.actionClicked.emit(action);
   }

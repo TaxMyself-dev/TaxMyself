@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, output, signal, ViewChild } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, output, Signal, signal, untracked, ViewChild } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MessageService } from 'primeng/api';
 import { CheckIcon } from 'primeng/icons';
@@ -40,7 +40,7 @@ interface Notice {
     <p-dialog [visible]="!!pending() || !!error()" (visibleChange)="!$event && close()"
       [modal]="true" [closable]="!busy()" [closeOnEscape]="!busy()" [draggable]="false"
       [resizable]="false" appendTo="body" [style]="{width: 'min(27rem, calc(100vw - 32px))'}"
-      [header]="error() ? 'לא ניתן לבצע את הפעולה' : 'סיווג מהיר'">
+      [header]="error() ? (error() === refreshWarning ? 'עדכון רשימת התנועות' : 'לא ניתן לבצע את הפעולה') : 'סיווג מהיר'">
       <div dir="rtl" style="overflow-wrap:anywhere">
         @if (error()) {
           <p role="alert">{{ error() }}</p>
@@ -67,13 +67,19 @@ interface Notice {
     </p-dialog>
     <p-toast position="bottom-right" key="br" (onClose)="forget($event.message.data)">
       <ng-template pTemplate="message" let-message>
-        <span class="p-toast-message-icon" aria-hidden="true"><CheckIcon /></span>
+        <span class="p-toast-message-icon" aria-hidden="true">
+          @if (undoing() === message.data) {
+            <i class="pi pi-undo"></i>
+          } @else if (active() === message.data.selection) {
+            <i class="pi pi-spin pi-spinner"></i>
+          } @else { <CheckIcon /> }
+        </span>
         <div class="p-toast-message-text">
-          <div class="p-toast-summary">{{ message.summary }}</div>
-          <div class="p-toast-detail">{{ message.detail }}</div>
+          <div class="p-toast-summary">{{ undoing() === message.data ? 'מבטל סיווג…' : active() === message.data.selection ? 'מעדכן את התנועות…' : message.summary }}</div>
+          <div class="p-toast-detail">{{ undoing() === message.data ? message.data.selection.description : message.detail }}</div>
           @if (message.data.token) {
             <app-p-button buttonText="בטל פעולה" [buttonSize]="size.AUTO" variant="text"
-              [disabled]="busy()" (onButtonClicked)="undo(message.data)" />
+              [isLoading]="undoing() === message.data" [disabled]="busy() || !!undoing()" (onButtonClicked)="undo(message.data)" />
           }
         </div>
       </ng-template>
@@ -93,7 +99,23 @@ export class QuickClassificationComponent {
   private readonly clients = inject(ClientPanelService);
   private readonly destroyRef = inject(DestroyRef);
   readonly changed = output<void>();
+  // The write and the page read have separate lifetimes. Undo remains available
+  // while the first read is in flight, even if it takes the entire toast window.
+  readonly listLoading = input<Signal<boolean>>();
   readonly busy = signal(false);
+  readonly active = signal<Selection | null>(null);
+  readonly undoing = signal<Notice | null>(null);
+  private refreshFailed = false;
+  readonly refreshWarning = 'הפעולה נשמרה, אך רשימת התנועות לא התעדכנה. יש לרענן את הדף.';
+
+  loadingFor(row?: IRowDataTable): boolean {
+    const item = this.active();
+    return !!item && item.id === String(row?.externalTransactionId);
+  }
+
+  onRefreshError() {
+    if (this.active()) this.refreshFailed = true;
+  }
   readonly pending = signal<Selection | null>(null);
   readonly error = signal('');
   readonly notices = signal<Notice[]>([]);
@@ -101,6 +123,20 @@ export class QuickClassificationComponent {
   readonly size = ButtonSize;
 
   constructor() {
+    effect(() => {
+      const item = this.active();
+      if (!item || this.busy() || this.listLoading()?.()) return;
+      untracked(() => {
+        this.active.set(null);
+        const undo = this.undoing();
+        if (undo) {
+          this.undoing.set(null);
+          this.dismiss(undo);
+          if (!this.refreshFailed) this.notify(item, 'הסיווג המהיר בוטל');
+        }
+        if (this.refreshFailed) this.error.set(this.refreshWarning);
+      });
+    });
     // Ionic retains both pages. Refresh every attached list for this identity.
     this.transactions.quickClassificationChanges$.pipe(takeUntilDestroyed()).subscribe(identity => {
       if (identity === this.identity()) this.changed.emit();
@@ -108,6 +144,8 @@ export class QuickClassificationComponent {
     this.clients.selectedClientId$.pipe(takeUntilDestroyed()).subscribe(() => {
       this.pending.set(null);
       this.error.set('');
+      this.active.set(null);
+      this.undoing.set(null);
       this.messages.clear('br');
       this.notices.set([]);
     });
@@ -115,6 +153,7 @@ export class QuickClassificationComponent {
 
   private refreshLists() {
     const identity = this.identity();
+    this.refreshFailed = false;
     // Cache invalidation cancels older reads for all businesses of this client.
     this.cache.invalidate(identity);
     this.transactions.notifyQuickClassificationChanged(identity);
@@ -125,7 +164,7 @@ export class QuickClassificationComponent {
   }
 
   open(row: IRowDataTable) {
-    if (this.busy() || this.pending()) return;
+    if (this.busy() || this.active() || this.pending()) return;
     if (row['isLocked'] === true) return this.locked();
     const classified = !!row.category && row.category !== 'טרם סווג';
     this.pending.set({
@@ -147,6 +186,7 @@ export class QuickClassificationComponent {
     const item = this.pending();
     if (!item || this.busy()) return;
     if (item.identity !== this.identity()) return this.close();
+    this.active.set(item);
     this.busy.set(true);
     this.transactions.quickClassify(item.id, item.businessNumber, item.category, item.subCategory)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
@@ -159,6 +199,7 @@ export class QuickClassificationComponent {
         },
         error: err => {
           if (item.identity !== this.identity()) return;
+          this.active.set(null);
           if (err.status === 409 && err.error?.type === 'confirm_override') {
             this.pending.set({ ...item, category: err.error.category, subCategory: err.error.subCategory });
           } else this.failure(err);
@@ -175,7 +216,9 @@ export class QuickClassificationComponent {
     this.messages.add({ key: 'br', severity: 'success', summary: 'הצלחה', detail: text,
       data: notice, sticky: true, life });
 
-    timer(life).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.dismiss(notice));
+    timer(life).pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.undoing() !== notice) this.dismiss(notice);
+    });
   }
 
   private dismiss(notice: Notice) {
@@ -190,20 +233,25 @@ export class QuickClassificationComponent {
   }
 
   undo(notice: Notice) {
-    if (this.busy() || !notice.token || !this.notices().includes(notice)) return;
-    this.dismiss(notice);
+    if (this.busy() || this.undoing() || !notice.token || !this.notices().includes(notice)) return;
     const item = notice.selection;
     if (Date.now() >= notice.expires || item.identity !== this.identity()) return;
+    this.active.set(item);
     this.busy.set(true);
+    this.undoing.set(notice);
     this.transactions.undoQuickClassification(notice.token, item.businessNumber)
       .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.busy.set(false)))
       .subscribe({
         next: () => {
           if (item.identity !== this.identity()) return;
-          this.notify(item, 'הסיווג המהיר בוטל');
           this.refreshLists();
         },
-        error: err => { if (item.identity === this.identity()) this.failure(err); },
+        error: err => {
+          this.active.set(null);
+          this.undoing.set(null);
+          this.dismiss(notice);
+          if (item.identity === this.identity()) this.failure(err);
+        },
       });
   }
 

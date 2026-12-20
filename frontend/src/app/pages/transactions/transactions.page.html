@@ -105,4 +105,4 @@
     }
   </div>
 </div>
-<app-quick-classification (changed)="getTransactions(filterData())" />
+<app-quick-classification [listLoading]="isLoadingStateTable" (changed)="getTransactions(filterData())" />

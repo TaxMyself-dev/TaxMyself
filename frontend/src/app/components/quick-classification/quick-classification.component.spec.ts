@@ -7,7 +7,7 @@ import Aura from '@primeng/themes/aura';
 import { MessageService } from 'primeng/api';
 import { Toast } from 'primeng/toast';
 import { providePrimeNG } from 'primeng/config';
-import { signal } from '@angular/core';
+import { computed, signal } from '@angular/core';
 import { TransactionsService } from '../../pages/transactions/transactions.page.service';
 import { TransactionCacheService } from '../../services/transaction-cache.service';
 import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
@@ -88,6 +88,8 @@ describe('Quick classification', () => {
       incomeSnapshotReady: signal(false), expenseSnapshotReady: signal(false), incomeLoading: signal(false),
       expenseLoading: signal(false), incomeLoadFailed: signal(false), expenseLoadFailed: signal(false),
     });
+    fixture.componentRef.setInput('listLoading', origin === MyAccountPage ? home.isLoadingDataTable :
+      computed(() => cash.incomeLoading() || cash.expenseLoading()));
     let homeRows: any[];
     home.transactionRows.subscribe(rows => homeRows = rows);
     (origin === MyAccountPage ? component : other.componentInstance).changed.subscribe(() => home.getTransToClassify());
@@ -96,6 +98,8 @@ describe('Quick classification', () => {
       update: (businessNumber: string, category: string | null) => {
         const item = { ...row, sum: -180, businessNumber, category };
         http.expectOne(r => r.url.endsWith('/get-incomes')).flush([]);
+        paint();
+        expect(component.loadingFor(row)).toBeTrue();
         http.expectOne(r => r.url.endsWith('/get-expenses')).flush([item]);
         http.expectOne(r => r.url.endsWith('/get-trans-to-classify')).flush(category ? [] : [item]);
         expect(cash.filteredExpensesData()[0].category).toBe(category ?? 'טרם סווג');
@@ -131,9 +135,15 @@ describe('Quick classification', () => {
       expect(save.request.body).toEqual(jasmine.objectContaining({ externalTransactionId: 'demo', confirmed: true,
         confirmOverride: replace, businessNumber: business }));
       expect(save.request.headers.get('businessnumber')).toBe(business);
+      expect(component.loadingFor(selected)).toBeTrue();
+      expect(component.loadingFor({ ...selected, externalTransactionId: 'other' })).toBeFalse();
       save.flush({ undoToken: 'handle' });
+      paint();
+      expect(component.loadingFor(selected)).toBeTrue();
+      expect(fixture.nativeElement.querySelector('.p-toast .pi-spinner')).toBeTruthy();
       lists.update(business, 'שונות');
       paint();
+      expect(component.loadingFor(selected)).toBeFalse();
       expect(changed).toHaveBeenCalledTimes(1);
       const toast = fixture.nativeElement.querySelector('.p-toast-bottom-right') as HTMLElement;
       expect(toast.querySelector('.p-toast-message-success .p-toast-close-button')).toBeTruthy();
@@ -157,11 +167,19 @@ describe('Quick classification', () => {
       const undo = http.expectOne(req => req.url.endsWith('/quick-classify/undo'));
       expect(undo.request.body).toEqual({ undoToken: 'handle' });
       expect(undo.request.headers.get('businessnumber')).toBe(business);
+      expect(component.loadingFor(selected)).toBeTrue();
+      expect(fixture.nativeElement.querySelector('.p-toast .p-button-loading')).toBeTruthy();
+      tick(2000); // The original undo window has now expired.
       undo.flush({ undone: true });
+      paint(); tick(1500); paint();
+      expect(component.loadingFor(selected)).toBeTrue();
+      expect(fixture.nativeElement.innerText).toContain('מבטל סיווג');
+      expect(fixture.nativeElement.innerText).not.toContain('הסיווג המהיר בוטל');
       lists.update(business, replace ? 'ציוד' : null);
       expect(invalidate).toHaveBeenCalledTimes(2);
       lists.destroy();
       paint();
+      expect(component.loadingFor(selected)).toBeFalse();
       expect(changed).toHaveBeenCalledTimes(2);
       expect(fixture.nativeElement.innerText).toContain('הסיווג המהיר בוטל');
       tick(3000);
@@ -185,6 +203,23 @@ describe('Quick classification', () => {
     expect(old).not.toHaveBeenCalled();
     expect(changed).toHaveBeenCalledTimes(2);
     lists.destroy();
+    tick(10000);
+  }));
+  it('clears progress and explains a failed refresh after a successful undo', fakeAsync(() => {
+    const loading = signal(false);
+    fixture.componentRef.setInput('listLoading', loading);
+    paint();
+    component.open(row); component.confirm(); submit().flush({ undoToken: 'handle' });
+    paint(); press('בטל פעולה');
+    loading.set(true);
+    http.expectOne(req => req.url.endsWith('/quick-classify/undo')).flush({ undone: true });
+    paint();
+    expect(component.loadingFor(row)).toBeTrue();
+    component.onRefreshError(); loading.set(false); paint();
+    expect(component.loadingFor(row)).toBeFalse();
+    expect(component.error()).toContain('לא התעדכנה');
+    expect(document.body.innerText).toContain('עדכון רשימת התנועות');
+    expect(component.notices()).toEqual([]);
     tick(10000);
   }));
   it('shows a Hebrew message if classification exhausts its deadlock retries', fakeAsync(() => {

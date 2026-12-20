@@ -505,7 +505,7 @@ export class MyAccountPage implements OnInit {
   categoryName      = signal<string>('');
   accountsList      = signal<ISelectItem[]>([]);
   @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
-  readonly isLoadingQuickClassify = () => this.quickClassification?.busy() ?? false;
+
 
   private static isBillUnassigned(row: IRowDataTable): boolean {
     const b = row?.['billName'];
@@ -533,7 +533,8 @@ export class MyAccountPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => !MyAccountPage.isBillUnassigned(row),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -1396,6 +1397,7 @@ export class MyAccountPage implements OnInit {
           return true;
         }),
         catchError(err => {
+          this.quickClassification?.onRefreshError();
           console.error('Error in getTransToClassify:', err);
           return EMPTY;
         }),
