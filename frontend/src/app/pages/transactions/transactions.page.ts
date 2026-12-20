@@ -1,3 +1,4 @@
+import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
 import { Component, DestroyRef, ElementRef, HostListener, OnInit, Signal, ViewChild, WritableSignal, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -173,7 +174,8 @@ export class TransactionsPage implements OnInit {
   readonly expenseSnapshotReady = signal(false);
 
   // ─── Row-level action loading state ─────────────────────────────────────────
-  isLoadingQuickClassify = signal<boolean>(false);
+  @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
+
 
   // ─── Row actions: expenses (incomeMode = false) ──────────────────────────────
   expenseRowActions: IGenericTableAction[] = [
@@ -202,7 +204,8 @@ export class TransactionsPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => row['billName'] !== 'לא שוייך' && (row['canManageExpenses'] !== false || !row['confirmed']),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -248,7 +251,8 @@ export class TransactionsPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => row['billName'] !== 'לא שוייך' && (row['canManageExpenses'] !== false || !row['confirmed']),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -743,7 +747,7 @@ export class TransactionsPage implements OnInit {
         loading.set(false);
         publish(rows);
       },
-      error: () => failed.set(true),
+      error: () => { failed.set(true); this.quickClassification?.onRefreshError(); },
     }));
   }
 
@@ -868,33 +872,7 @@ export class TransactionsPage implements OnInit {
   }
 
   onQuickClassify(row: IRowDataTable): void {
-    this.isLoadingQuickClassify.set(true);
-    this.transactionService.quickClassify(row.externalTransactionId as string)
-      .pipe(
-        catchError((err) => {
-          console.log('error in quick classify', err);
-          this.messageService.add({
-            severity: 'error',
-            summary: 'Error',
-            detail: 'סיווג ההוצאה נכשל אנא נסה/י שנית',
-            sticky: true,
-            life: 3000,
-            key: 'br',
-          });
-          return EMPTY;
-        }),
-        finalize(() => this.isLoadingQuickClassify.set(false))
-      )
-      .subscribe(() => {
-        this.getTransactions(this.filterData());
-        this.messageService.add({
-          severity: 'success',
-          summary: 'Success',
-          detail: 'סיווג מהיר הצליח',
-          life: 3000,
-          key: 'br',
-        });
-      });
+    this.quickClassification?.open(row);
   }
 
   // ─── GenericTable output handlers (kept for dialog responses) ────────────────
@@ -914,11 +892,13 @@ export class TransactionsPage implements OnInit {
     this.incomeMode.set(event.incomeMode);
   }
 
+  readonly categoryRow = signal<IRowDataTable | undefined>(undefined);
+
   openAddCategory(event: { state: boolean, subCategoryMode: boolean, data: IRowDataTable, category?: string }): void {
     console.log("🚀 ~ TransactionsPage ~ openAddCategory ~ event:", event.data)
     this.visibleAddCategory.set(event.state);
     this.subCategoryMode.set(event.subCategoryMode);
-    this.leftPanelData.set(event.data);
+    this.categoryRow.set(event.data);
     this.categoryName.set(event.category);
   }
 
@@ -939,7 +919,7 @@ export class TransactionsPage implements OnInit {
   closeAddCategory(event: { visible: boolean, data?: boolean }): void {
     this.visibleAddCategory.set(event.visible);
     if (event.data) {
-      this.transactionService.getCategories(null, !this.incomeMode()).subscribe();
+      this.transactionService.categoryListRefreshTrigger.update(value => value + 1);
     }
   }
 

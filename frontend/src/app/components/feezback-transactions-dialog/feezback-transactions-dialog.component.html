@@ -1,3 +1,4 @@
+<ng-container adminViewport #viewport="adminViewport" />
 <div class="feezback-dialog" *ngIf="isVisible()">
   <div class="dialog-overlay" (click)="onCancel()"></div>
   <div class="dialog-content" (click)="onDialogContentClick($event)">
@@ -152,7 +153,15 @@
 
           <details *ngIf="source.normalizedTransactions.length > 0" class="transactions-table-wrap">
             <summary>Normalized transactions ({{ source.normalizedTransactions.length }})</summary>
-            <table class="transactions-table">
+            @if (viewport.mobile()) {
+              @for (transaction of source.normalizedTransactions; track transaction) {
+                <app-admin-row-card [heading]="transaction.merchantName || '—'"
+                  [highlight]="transaction.amount + ' ' + (transaction.currency || 'ILS')"
+                  [fields]="{'Date': transaction.transactionDate | date:'yyyy-MM-dd',
+                    'externalTransactionId': transaction.externalTransactionId}" />
+              }
+            } @else {
+              <table class="transactions-table">
               <thead>
                 <tr>
                   <th>Date</th>
@@ -172,6 +181,7 @@
                 </tr>
               </tbody>
             </table>
+            }
           </details>
 
           <details *ngIf="source.extractedTransactions.length > 0">

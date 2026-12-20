@@ -356,6 +356,13 @@ export class BookingAccountCatalogComponent implements OnInit, OnChanges {
   }
 
   // ── Row helpers ──────────────────────────────────────────────────────────
+  onMobileCommand(command: string, row: IBookingAccountRow): void {
+    if (this.mode !== 'admin') return;
+    if (command === 'activate' && !row.isActive && this.isReferenceRow(row)) this.openActivate(row);
+    if (command === 'edit' && row.isActive) this.openEdit(row);
+    if (command === 'delete' && row.isActive) this.deleteCard(row);
+  }
+
   isReferenceRow(row: IBookingAccountRow): boolean {
     return row.code.startsWith('6111-');
   }

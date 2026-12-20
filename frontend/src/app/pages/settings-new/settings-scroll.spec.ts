@@ -1,3 +1,14 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { NoopAnimationsModule } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
+import { ModalController } from '@ionic/angular';
+import Aura from '@primeng/themes/aura';
+import { providePrimeNG } from 'primeng/config';
+import { AuthService } from '../../services/auth.service';
+import { GenericService } from '../../services/generic.service';
+import { SettingsNewCategoriesComponent } from './settings-new-categories.component';
+import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
@@ -116,4 +127,100 @@ describe('settings scroll coordination in the browser', () => {
     const scroll:jasmine.Spy=spyOn(scroller,'scrollTo').and.callThrough();page.goTo('permissions');
     expect(scroll).toHaveBeenCalledWith(jasmine.objectContaining({behavior:'instant'}));expect(page.scrollingToTarget).toBeFalse();
   });
+
+  it('recovers when a loading state temporarily clamps the viewport into payment history', async () => {
+    scroller.style.overflowAnchor = 'none';
+    section('history').style.height = '700px';
+    page.goTo('categories', true);
+    await until(() => Math.abs(offset('categories') - 32) <= 1);
+    const tail = ['categories', 'permissions', 'banking'].map(section);
+    scroller.querySelector('footer')!.remove();
+    tail.forEach(node => node.style.height = '60px');
+    // Force layout between clearing old data and rendering the replacement.
+    expect(offset('categories')).toBeGreaterThan(200);
+    tail.forEach(node => node.style.height = '400px');
+    await until(() => Math.abs(offset('categories') - 32) <= 1);
+    expect(page.activeSection()).toBe('categories');
+  });
+
+  for (const [width, height] of [[360, 640], [1366, 768]]) {
+    for (const count of [1, 2]) for (const slow of [false, true]) {
+      it(`keeps categories visible at ${width}px with ${count} businesses, slow=${slow}`, async () => {
+        const viewport = window.frameElement as HTMLElement;
+        const original = viewport.style.cssText;
+        const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+        try {
+          viewport.style.cssText = `display:block!important;width:${width}px!important;height:${height}px!important`;
+          scroller.style.height = '100%';
+          expect(innerWidth).toBe(width);
+          expect(scroller.clientHeight).toBe(height);
+          const panel = section('categories');
+          panel.style.height = 'auto';
+          panel.innerHTML = '<h2 style="margin:0">הקטגוריות שלי</h2>';
+          const businesses = Array.from({length: count}, (_, i) => ({
+            businessName: 'עסק ' + i, businessNumber: String(i + 1),
+          }));
+          TestBed.configureTestingModule({
+            imports: [SettingsNewCategoriesComponent, NoopAnimationsModule],
+            providers: [
+              provideRouter([]), provideHttpClient(), provideHttpClientTesting(), providePrimeNG({ theme: { preset: Aura } }),
+              { provide: GenericService, useValue: { isMobile: signal(width < 768) } },
+              { provide: AuthService, useValue: { isViewingAsClient: () => false } },
+              { provide: ModalController, useValue: {} },
+            ],
+          });
+          const http = TestBed.inject(HttpTestingController);
+          const fixture = TestBed.createComponent(SettingsNewCategoriesComponent);
+          panel.appendChild(fixture.nativeElement);
+          page.selectSettingsSection('categories');
+          fixture.detectChanges();
+          http.expectOne(r => r.url.endsWith('/cashflow-preferences')).flush({ hasDirectCard: false });
+          // A short permissions/banking tail can limit the available scroll range.
+          section('permissions').style.height = '180px';
+          section('banking').style.height = '210px';
+          scroller.querySelector('footer')!.remove();
+          scroller.style.overflowAnchor = 'none';
+          const aligned = () => Math.abs(offset('categories') - 32) <= 1 ||
+            (offset('categories') > 32 && offset('categories') < height - 100 &&
+              Math.abs(scroller.scrollHeight - height - scroller.scrollTop) <= 1);
+          if (slow) { await until(aligned); await delay(1100); }
+          expect(panel.querySelector('.empty-row')).toBeNull();
+          section('businesses').style.height = 450 + 380 * count + 'px';
+          fixture.componentRef.setInput('businesses', businesses);
+          fixture.detectChanges();
+          expect(fixture.componentInstance.businessOptions().length).toBe(count);
+          const respond = (path: string, bn: string, data: object[]) =>
+            http.expectOne(r => r.url.endsWith('/' + path) && r.params.get('businessNumber') === bn).flush(data);
+          respond('expenses/user-categories', '1', []);
+          fixture.detectChanges();
+          expect(panel.querySelector('.empty-row')).toBeNull();
+          if (slow) { await until(aligned); await delay(500); }
+          section('history').style.height = '700px';
+          respond('transactions/rules', '1', [{id: 39, transactionName: 'כלל ראשון', category: 'ציוד', subCategory: 'נייר'}]);
+          fixture.detectChanges();
+          await until(aligned);
+          expect(panel.innerText).toContain('כלל ראשון');
+          if (count === 2) {
+            fixture.componentInstance.onBusinessChange('2');
+            fixture.detectChanges();
+            expect(panel.innerText).not.toContain('כלל ראשון');
+            respond('expenses/user-categories', '2', []);
+            respond('transactions/rules', '2', []);
+            fixture.detectChanges();
+            expect(panel.querySelectorAll('.empty-row').length).toBe(2);
+          }
+          await frame();
+          await frame();
+          await delay(250);
+          expect(aligned()).withContext('category offset ' + offset('categories')).toBeTrue();
+          expect(panel.querySelector('h2')!.getBoundingClientRect().bottom).toBeLessThan(height);
+          expect(offset('categories')).toBeGreaterThanOrEqual(31);
+          expect(page.activeSection()).toBe('categories');
+          http.verify();
+        } finally {
+          viewport.style.cssText = original;
+        }
+      }, 10000);
+    }
+  }
 });

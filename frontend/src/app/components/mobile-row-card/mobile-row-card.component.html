@@ -27,7 +27,7 @@
           </label>
         }
 
-        <app-table-row-actions-menu [actions]="actions()"
+        <app-table-row-actions-menu [row]="row()" [actions]="actions()"
           (actionClicked)="onActionClick($event)" />
 
       </div>
@@ -95,6 +95,7 @@
     </button>
   }
 
+  <ng-content />
 </div>
 
 <!-- ─── Shared detail-row template ─────────────────────────────────────── -->
@@ -106,7 +107,9 @@
         <ng-container *ngTemplateOutlet="cellContent; context: { $implicit: col }" />
       } @else if (col.listItems?.length) {
         {{ resolveListLabel(col) }}
-      } @else if (col.cellRenderer === CellRenderer.DATE) {
+      } @else if (col.cellRenderer === CellRenderer.CHECKBOX) {
+        {{ resolveValue(col) == null ? '—' : (resolveValue(col) ? 'כן' : 'לא') }}
+      } @else if (col.cellRenderer === CellRenderer.DATE || col.type === FormTypes.DATE) {
         {{ resolveValue(col) | dateFormat }}
       } @else if (col.cellRenderer === CellRenderer.STATUS_BADGE) {
         <span class="mrc__status-cell">

@@ -3,7 +3,7 @@
   @let ctrl = parentForm().get(controlName())!;
 
 
-  <div class="input-text-wrapper">
+  <div class="input-text-wrapper" [class.password-field]="type() === 'password'">
     @if (labelText()) {
     <label class="input-label" [for]="controlName()">{{labelText()}}
       @if (isRequired) {
@@ -11,9 +11,17 @@
       }
     </label>
     }
-    <input [type]="type()" [id]="controlName()" [attr.step]="step()" [dir]="type() === 'number' ? 'ltr' : 'rtl'" pInputText [formControlName]="controlName()"
+    <input [type]="type() === 'password' && passwordVisible() ? 'text' : type()"
+      [attr.autocomplete]="autocomplete()" [id]="controlName()" [attr.step]="step()" [dir]="type() === 'number' ? 'ltr' : 'rtl'" pInputText [formControlName]="controlName()"
       [placeholder]="labelText() ? placeholder() : placeholder() + (isRequired ? ' *' : '')" [class]="inputClasses()"
       (input)="onInput($event)" [min]="type() === 'number' ? min() : null" [max]="type() === 'number' ? max() : null" />
+    @if (type() === 'password') {
+      <app-p-button class="password-toggle" type="button" variant="text" severity="secondary"
+        [iconOnly]="true" [buttonSize]="eyeSize" [disabled]="ctrl.disabled"
+        [icon]="passwordVisible() ? 'pi pi-eye-slash' : 'pi pi-eye'"
+        [buttonText]="(passwordVisible() ? 'הסתרת ' : 'הצגת ') + labelText()"
+        (onButtonClicked)="togglePassword()" />
+    }
   </div>
 
   @if (ctrl.invalid && (ctrl.dirty || ctrl.touched)) {

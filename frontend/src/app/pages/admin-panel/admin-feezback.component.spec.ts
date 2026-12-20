@@ -45,7 +45,15 @@ describe("Admin Feezback tab", () => {
     lastError: null,
     ...extra,
   });
+  const viewport = window.frameElement as HTMLElement;
+  const initialStyle = viewport.style.cssText;
+  function resize(width: number) {
+    viewport.style.cssText = 'display:block!important;height:768px!important;width:' + width + 'px!important';
+    expect(innerWidth).toBe(width);
+  }
+  afterEach(() => { viewport.style.cssText = initialStyle; });
   beforeEach(() => {
+    resize(1366);
     TestBed.configureTestingModule({
       imports: [AdminFeezbackComponent],
       providers: [
@@ -269,12 +277,14 @@ describe("Admin Feezback tab", () => {
     ).toBe("rtl");
     fixture.destroy();
   });
-  it("shows immediate row feedback, queued progress and verified completion after polling", fakeAsync(() => {
+  for (const width of [360,1366]) it('shows row feedback and verified completion at ' + width, fakeAsync(() => {
+    resize(width);
+    const container = width === 360 ? 'app-admin-row-card' : 'tbody';
     const fixture = renderRows([row("owner")]);
     const view = fixture.componentInstance;
     try {
       let check = Array.from(
-        fixture.nativeElement.querySelectorAll("tbody button")
+        fixture.nativeElement.querySelectorAll(container + ' button')
       ).find((button: HTMLButtonElement) =>
         button.textContent.includes("בדיקה מול פיזבק")
       ) as HTMLButtonElement;
@@ -298,7 +308,7 @@ describe("Admin Feezback tab", () => {
         });
       fixture.detectChanges();
       check = fixture.nativeElement.querySelector(
-        'tbody button[aria-busy="true"]'
+        container + ' button[aria-busy="true"]'
       );
       expect(check.textContent).toContain("ממתין לבדיקת פיזבק");
       expect(check.disabled).toBeTrue();
@@ -317,7 +327,7 @@ describe("Admin Feezback tab", () => {
       fixture.detectChanges();
       expect(view.queuedActions()).toEqual({});
       const completedCheck = Array.from(
-        fixture.nativeElement.querySelectorAll("tbody button")
+        fixture.nativeElement.querySelectorAll(container + ' button')
       ).find((button: HTMLButtonElement) =>
         button.textContent.includes("בדיקה מול פיזבק")
       ) as HTMLButtonElement;

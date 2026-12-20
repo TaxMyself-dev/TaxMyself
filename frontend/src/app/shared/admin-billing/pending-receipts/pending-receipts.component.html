@@ -16,6 +16,9 @@
   }
 
   <app-generic-table
+    selectionKey="billingEventId"
+    [mobileCardConfig]="{ primaryFields: ['userName'], highlightedField: 'amount', highlightedValueFormat: 'plain',
+      dateField: 'createdAt', summaryFields: ['completionStatus', 'userEmail', 'planName'], useCellTemplates: true }"
     [title]="''"
     [columnsTitle]="columnsTitle"
     [dataTable]="tableRows()"

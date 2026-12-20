@@ -299,3 +299,41 @@
 
 
 
+
+// Diagnostics are key/value records. Keep code and identifier text selectable.
+@media (max-width: 768px) {
+  .feezback-dialog .dialog-content {
+    min-width: 0;
+    padding: 12px;
+    overflow-wrap: anywhere;
+
+    .dialog-actions, .debug-result summary, .debug-result .payload-title { flex-wrap: wrap; }
+    .debug-result { padding: 8px; }
+    .dialog-actions app-p-button { width: 100%; }
+    .dialog-actions ::ng-deep .p-button.auto {
+      width: 100%;
+      min-width: 0;
+      white-space: normal;
+      height: auto;
+      min-height: 44px;
+    }
+  }
+
+  .feezback-dialog .dialog-content .debug-result .transactions-table.field-table {
+    display: block;
+    min-width: 0;
+    border: 1px solid #ebebeb;
+    border-radius: 8px;
+    padding: 12px;
+
+    tbody, tr, th, td {
+      display: block;
+      width: 100%;
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  }
+}

@@ -131,6 +131,9 @@
   </ng-template>
 
   <app-generic-table
+    selectionKey="subscriptionId"
+    [mobileCardConfig]="{ primaryFields: ['userName'], highlightedField: 'status', highlightedValueFormat: 'plain',
+      dateField: 'createdAt', summaryFields: ['businessName', 'planName', 'nextBillingDate'], useCellTemplates: true }"
     [title]="''"
     [columnsTitle]="columnsTitle()"
     [dataTable]="tableRows()"

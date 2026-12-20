@@ -30,6 +30,7 @@ describe('effective pending classification reconciliation', () => {
     const pair = { category: 'vehicle', subCategory: 'fuel' };
     const rule: any = { id: 7, userId: 'owner', ...pair, subCategoryId: 1, vatPercent: 66 };
     const sql: string[] = [];
+    const ids: number[][] = [];
     const businesses = [{ firebaseId: 'owner', businessNumber: 'biz' }];
     const manager: any = {
       connection: ds,
@@ -39,12 +40,13 @@ describe('effective pending classification reconciliation', () => {
         if (entity === Bill) return { find: jest.fn().mockResolvedValue([{ id: 2 }]) };
         if (entity === Delegation) return { find: jest.fn().mockResolvedValue([{ agentId: 'accountant' }]) };
         if (entity === SlimTransaction || entity === FullTransactionCache)
-          return Object.assign(Object.create(repo), { find: jest.fn().mockResolvedValue([pair]) });
+          return Object.assign(Object.create(repo), { find: jest.fn().mockResolvedValue([{ ...pair, id: 15 }, { id: 16, ...transactionClassification(resolved) }]) });
         return repo;
       },
     };
     jest.spyOn(SelectQueryBuilder.prototype, 'getMany').mockResolvedValue([rule]);
     jest.spyOn(UpdateQueryBuilder.prototype, 'execute').mockImplementation(async function() {
+      if (this.getParameters().ids) ids.push(this.getParameters().ids);
       sql.push(this.getQuery()); return { affected: 1, generatedMaps: [], raw: [] };
     });
     const catalog: any = { resolveByName: jest.fn().mockResolvedValue(resolved) };
@@ -52,6 +54,7 @@ describe('effective pending classification reconciliation', () => {
     expect(catalog.resolveByName).toHaveBeenCalledWith('vehicle', 'fuel', expect.objectContaining({ userId: 'owner', businessNumber: 'biz', accountantIds: ['accountant'] }));
     const pendingSql = sql.filter(q => q.startsWith('UPDATE \u0060slim_transactions') || q.startsWith('UPDATE \u0060full_transactions_cache'));
     expect(pendingSql).toHaveLength(2);
+    expect(ids).toEqual([[15], [15]]);
     for (const q of pendingSql) {
       expect(q.replace(/`/g, '')).toContain('confirmed = false AND isLocked = false');
       expect(q).toContain('NOT EXISTS');
@@ -61,7 +64,10 @@ describe('effective pending classification reconciliation', () => {
       expect(q).toContain('businessNumber');
     }
     expect(pendingSql[0]).toContain('\u0060sub_category_id\u0060');
-    expect(pendingSql[1]).toContain('s.confirmed = true OR s.isLocked = true');
+    expect(sql[0]).toContain('classified_transactions');
+    expect(pendingSql[0]).toContain('full_transactions_cache');
+    expect(pendingSql[1]).toContain('slim_transactions');
+    expect(pendingSql[0]).toContain('s.confirmed = true OR s.isLocked = true');
     expect(sql.some(q => q.startsWith('UPDATE \u0060classified_transactions'))).toBe(true);
     expect(sql.some(q => q.startsWith('UPDATE \u0060expense'))).toBe(false);
   });

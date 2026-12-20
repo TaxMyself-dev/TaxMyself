@@ -1,3 +1,4 @@
+import { AdminRowCardComponent, AdminViewportDirective } from '../../components/admin-row-card/admin-row-card.component';
 import { CommonModule } from "@angular/common";
 import {
   Component,
@@ -67,7 +68,8 @@ type RowAction = "check" | "disconnect";
 @Component({
   selector: "app-admin-feezback",
   standalone: true,
-  imports: [CommonModule, FormsModule, DialogModule],
+  imports: [
+    AdminRowCardComponent, AdminViewportDirective,CommonModule, FormsModule, DialogModule],
   templateUrl: "./admin-feezback.component.html",
   styleUrls: ["./admin-feezback.component.scss"],
 })

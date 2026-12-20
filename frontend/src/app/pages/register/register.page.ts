@@ -1,5 +1,5 @@
 import { ISRAELI_ID_ERROR, israeliIdValidator } from 'src/app/shared/israeli-id';
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal, viewChildren } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, FormControl, FormArray, AbstractControl, ValidatorFn, ValidationErrors, FormsModule, ReactiveFormsModule } from '@angular/forms';
 import { IonicModule } from '@ionic/angular';
@@ -286,6 +286,14 @@ matchRegisterImage = computed(() => {
 
   ngOnDestroy(): void {
     this.ngUnsubscribe.complete();
+  }
+
+  private readonly fields = viewChildren(InputTextComponent);
+
+  ionViewWillLeave(): void {
+    for (const field of this.fields()) {
+      if (field.type() === 'password') field.passwordVisible.set(false);
+    }
   }
 
   ngOnInit() {

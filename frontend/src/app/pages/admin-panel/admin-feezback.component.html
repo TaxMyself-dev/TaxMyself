@@ -1,3 +1,4 @@
+<ng-container adminViewport #viewport="adminViewport" />
 <section dir="rtl" class="feezback-control">
   <header>
     <div>
@@ -54,7 +55,17 @@
         </select></label
       >
     </div>
-    <div class="table-scroll">
+    @if (viewport.mobile()) {
+      @for (row of visible(); track row.firebaseId) {
+        <app-admin-row-card [heading]="row.name || 'ללא שם'" [highlight]="'פיזבק: ' + providerLabel(row)"
+          [fields]="{'אימייל': row.email, 'מה צריך לדעת': explanation(row), 'חיבור שמור אצלנו': localLabel(row)}">
+          <ng-container *ngTemplateOutlet="rowActions; context: {$implicit: row}" />
+        </app-admin-row-card>
+      } @empty {
+        <p>לא נמצאו משתמשים לתצוגה זו.</p>
+      }
+      } @else {
+        <div class="table-scroll">
       <table>
         <thead>
           <tr>
@@ -89,66 +100,7 @@
             </td>
             <td class="explanation">{{ explanation(row) }}</td>
             <td>
-              <div class="actions">
-                <button type="button" (click)="selected.set(row)">פרטים</button>
-                <button
-                  type="button"
-                  (click)="action(row)"
-                  [disabled]="
-                    !!busy() ||
-                    !!queuedActions()[row.firebaseId] ||
-                    row.synthetic
-                  "
-                  [attr.aria-busy]="
-                    (busy() === row.firebaseId && busyAction() === 'check') ||
-                    queuedActions()[row.firebaseId] === 'check'
-                  "
-                >
-                  <i
-                    *ngIf="
-                      (busy() === row.firebaseId && busyAction() === 'check') ||
-                      queuedActions()[row.firebaseId] === 'check'
-                    "
-                    class="pi pi-spinner pi-spin"
-                    aria-hidden="true"
-                  ></i
-                  >{{ checkLabel(row) }}
-                </button>
-                <button
-                  *ngIf="providerState(row) !== 'no'"
-                  type="button"
-                  (click)="confirmDisconnect.set(row)"
-                  [disabled]="
-                    !!busy() ||
-                    !!queuedActions()[row.firebaseId] ||
-                    row.synthetic ||
-                    row.disconnectRequested
-                  "
-                  [attr.aria-busy]="
-                    (busy() === row.firebaseId &&
-                      busyAction() === 'disconnect') ||
-                    queuedActions()[row.firebaseId] === 'disconnect'
-                  "
-                >
-                  <i
-                    *ngIf="
-                      (busy() === row.firebaseId &&
-                        busyAction() === 'disconnect') ||
-                      queuedActions()[row.firebaseId] === 'disconnect'
-                    "
-                    class="pi pi-spinner pi-spin"
-                    aria-hidden="true"
-                  ></i
-                  >{{ disconnectLabel(row) }}
-                </button>
-              </div>
-              <small
-                *ngIf="rowFeedback()[row.firebaseId]"
-                class="row-feedback"
-                role="status"
-                aria-live="polite"
-                >{{ rowFeedback()[row.firebaseId] }}</small
-              >
+              <ng-container *ngTemplateOutlet="rowActions; context: {$implicit: row}" />
             </td>
           </tr>
           <tr *ngIf="!filtered().length">
@@ -157,6 +109,7 @@
         </tbody>
       </table>
     </div>
+      }
     <nav aria-label="עמודי משתמשים">
       <button
         type="button"
@@ -275,3 +228,66 @@
     </section>
   </p-dialog>
 </section>
+
+<ng-template #rowActions let-row>
+  <div class="actions">
+    <button type="button" (click)="selected.set(row)">פרטים</button>
+    <button
+      type="button"
+      (click)="action(row)"
+      [disabled]="
+        !!busy() ||
+        !!queuedActions()[row.firebaseId] ||
+        row.synthetic
+      "
+      [attr.aria-busy]="
+        (busy() === row.firebaseId && busyAction() === 'check') ||
+        queuedActions()[row.firebaseId] === 'check'
+      "
+    >
+      <i
+        *ngIf="
+          (busy() === row.firebaseId && busyAction() === 'check') ||
+          queuedActions()[row.firebaseId] === 'check'
+        "
+        class="pi pi-spinner pi-spin"
+        aria-hidden="true"
+      ></i
+      >{{ checkLabel(row) }}
+    </button>
+    <button
+      *ngIf="providerState(row) !== 'no'"
+      type="button"
+      (click)="confirmDisconnect.set(row)"
+      [disabled]="
+        !!busy() ||
+        !!queuedActions()[row.firebaseId] ||
+        row.synthetic ||
+        row.disconnectRequested
+      "
+      [attr.aria-busy]="
+        (busy() === row.firebaseId &&
+          busyAction() === 'disconnect') ||
+        queuedActions()[row.firebaseId] === 'disconnect'
+      "
+    >
+      <i
+        *ngIf="
+          (busy() === row.firebaseId &&
+            busyAction() === 'disconnect') ||
+          queuedActions()[row.firebaseId] === 'disconnect'
+        "
+        class="pi pi-spinner pi-spin"
+        aria-hidden="true"
+      ></i
+      >{{ disconnectLabel(row) }}
+    </button>
+  </div>
+  <small
+    *ngIf="rowFeedback()[row.firebaseId]"
+    class="row-feedback"
+    role="status"
+    aria-live="polite"
+    >{{ rowFeedback()[row.firebaseId] }}</small
+  >
+</ng-template>

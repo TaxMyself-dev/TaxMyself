@@ -1,3 +1,4 @@
+import { AdminRowCardComponent, AdminViewportDirective } from '../../components/admin-row-card/admin-row-card.component';
 import { Component, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
@@ -8,7 +9,8 @@ import { InputSelectComponent } from '../../components/input-select/input-select
 import { ButtonComponent } from '../../components/button/button.component';
 
 @Component({selector:'app-admin-ai-costs',standalone:true,
- imports:[CommonModule,ReactiveFormsModule,InputTextComponent,InputSelectComponent,ButtonComponent],
+ imports:[
+    AdminRowCardComponent, AdminViewportDirective,CommonModule,ReactiveFormsModule,InputTextComponent,InputSelectComponent,ButtonComponent],
  templateUrl:'./admin-ai-costs.component.html',styleUrls:['./admin-ai-costs.component.scss']})
 export class AdminAiCostsComponent implements OnInit {
   readonly form=new FormGroup({from:new FormControl(new Date().toISOString().slice(0,8)+'01'),to:new FormControl(new Date().toISOString().slice(0,10)),owner:new FormControl('all'),feature:new FormControl('all'),service:new FormControl('all'),provider:new FormControl(''),model:new FormControl(''),environment:new FormControl('production')});

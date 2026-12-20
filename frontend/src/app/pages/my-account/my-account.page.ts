@@ -1,3 +1,4 @@
+import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
 import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
@@ -67,6 +68,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
     AccountAssociationDialogComponent,
     AddBillComponent,
     ClassifyTranComponent,
+    QuickClassificationComponent,
     AddCategoryComponent,
     ProgressSpinnerModule,
 ],
@@ -502,7 +504,8 @@ export class MyAccountPage implements OnInit {
   subCategoryMode   = signal<boolean>(false);
   categoryName      = signal<string>('');
   accountsList      = signal<ISelectItem[]>([]);
-  isLoadingQuickClassify = signal<boolean>(false);
+  @ViewChild(QuickClassificationComponent) quickClassification?: QuickClassificationComponent;
+
 
   private static isBillUnassigned(row: IRowDataTable): boolean {
     const b = row?.['billName'];
@@ -530,7 +533,8 @@ export class MyAccountPage implements OnInit {
       icon: 'pi pi-bolt',
       title: 'סיווג מהיר',
       showWhen: (row) => !MyAccountPage.isBillUnassigned(row),
-      isLoading: () => this.isLoadingQuickClassify(),
+      showLoadingOnTrigger: true,
+      isLoading: row => this.quickClassification?.loadingFor(row) ?? false,
       action: (_, row) => row && this.onQuickClassify(row),
     },
   ];
@@ -1328,19 +1332,7 @@ export class MyAccountPage implements OnInit {
   }
 
   onQuickClassify(row: IRowDataTable): void {
-    this.isLoadingQuickClassify.set(true);
-    this.transactionService.quickClassify(row.externalTransactionId as string)
-      .pipe(
-        catchError(() => {
-          this.messageService.add({ severity: 'error', summary: 'Error', detail: 'סיווג ההוצאה נכשל אנא נסה/י שנית', life: 3000, key: 'br' });
-          return EMPTY;
-        }),
-        finalize(() => this.isLoadingQuickClassify.set(false))
-      )
-      .subscribe(() => {
-        this.getTransToClassify();
-        this.messageService.add({ severity: 'success', summary: 'Success', detail: 'סיווג מהיר הצליח', life: 3000, key: 'br' });
-      });
+    this.quickClassification?.open(row);
   }
 
   // ─── Dialog close handlers ────────────────────────────────────────────────
@@ -1363,17 +1355,19 @@ export class MyAccountPage implements OnInit {
     if (event.data) { this.getTransToClassify(); }
   }
 
+  readonly categoryRow = signal<IRowDataTable | undefined>(undefined);
+
   openAddCategory(event: { state: boolean; subCategoryMode: boolean; data: IRowDataTable; category?: string }): void {
     this.visibleAddCategory.set(event.state);
     this.subCategoryMode.set(event.subCategoryMode);
-    this.leftPanelData.set(event.data);
+    this.categoryRow.set(event.data);
     this.categoryName.set(event.category ?? '');
   }
 
   closeAddCategory(event: { visible: boolean; data?: boolean }): void {
     this.visibleAddCategory.set(event.visible);
     if (event.data) {
-      this.transactionService.getCategories(null, true).subscribe();
+      this.transactionService.categoryListRefreshTrigger.update(value => value + 1);
     }
   }
 
@@ -1403,6 +1397,7 @@ export class MyAccountPage implements OnInit {
           return true;
         }),
         catchError(err => {
+          this.quickClassification?.onRefreshError();
           console.error('Error in getTransToClassify:', err);
           return EMPTY;
         }),

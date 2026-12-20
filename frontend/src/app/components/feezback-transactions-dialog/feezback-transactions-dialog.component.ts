@@ -1,3 +1,4 @@
+import { AdminRowCardComponent, AdminViewportDirective } from '../admin-row-card/admin-row-card.component';
 import { Component, inject, input, OnInit, output, signal, WritableSignal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormControl, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -26,7 +27,8 @@ interface FeezbackSourceOption extends AdminFeezbackSourceSelection {
   templateUrl: './feezback-transactions-dialog.component.html',
   styleUrls: ['./feezback-transactions-dialog.component.scss'],
   standalone: true,
-  imports: [CommonModule, ButtonComponent, InputDateComponent, ReactiveFormsModule]
+  imports: [
+    AdminRowCardComponent, AdminViewportDirective,CommonModule, ButtonComponent, InputDateComponent, ReactiveFormsModule]
 })
 export class FeezbackTransactionsDialogComponent implements OnInit {
   formBuilder = inject(FormBuilder);

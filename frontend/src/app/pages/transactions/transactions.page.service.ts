@@ -2,7 +2,7 @@ import { Injectable, OnInit, signal } from '@angular/core';
 import { BehaviorSubject, EMPTY, Observable, Subject, catchError, finalize, map, tap } from 'rxjs';
 import { HttpClient, HttpHeaders, HttpParams } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
-import { IClassifyTrans, IClassifyTransMinimal, IRowDataTable, ISelectItem, ITransactionData } from 'src/app/shared/interface';
+import { IClassifyTrans, IClassifyTransMinimal, IRowDataTable, ISelectItem, ISubCategory, ITransactionData } from 'src/app/shared/interface';
 import { ca } from 'date-fns/locale';
 import { paymentIdentifierType } from 'src/app/shared/enums';
 
@@ -27,6 +27,10 @@ function appendList(params: HttpParams, key: string, values: string[] | null | u
   providedIn: 'root'
 })
 export class TransactionsService implements OnInit {
+  private readonly quickClassificationChanges = new Subject<string>();
+  readonly quickClassificationChanges$ = this.quickClassificationChanges.asObservable();
+  notifyQuickClassificationChanged(identity: string) { this.quickClassificationChanges.next(identity); }
+
   private readonly classificationChanges = new Subject<string>();
   readonly classificationsChanged$ = this.classificationChanges.asObservable();
   notifyClassificationChanged(owner: string) { this.classificationChanges.next(owner); }
@@ -230,7 +234,9 @@ export class TransactionsService implements OnInit {
   addClassifiction(formData: IClassifyTrans | IClassifyTransMinimal, date?: any): Observable<any> {
     console.log("form data of classify trans: ", formData);
     const url = `${environment.apiUrl}transactions/classify-trans`;
-    return this.http.post<any>(url, formData);
+    return this.http.post<any>(url, formData, {
+      headers: formData.businessNumber ? { businessnumber: String(formData.businessNumber) } : undefined,
+    });
   }
 
   addCategory(formData: any, businessNumber?: string): Observable<any> {
@@ -242,11 +248,25 @@ export class TransactionsService implements OnInit {
     });
   }
 
-  addSubCategory(formData: any, categoryName: string): Observable<any> {
+  addSubCategory(formData: any, businessNumber: string): Observable<any> {
     console.log("in add sub category");
     console.log("🚀 ~ addSubCategory ~ formData:", formData)
     const url = `${environment.apiUrl}expenses/add-user-sub-categories`;
-    return this.http.post<any>(url, formData)
+    return this.http.post<any>(url, formData, {
+      headers: { businessnumber: businessNumber },
+    });
+  }
+
+  getClassificationCategories(businessNumber: string, isExpense: boolean): Observable<ISelectItem[]> {
+    return this.http.get<{ categoryName: string }[]>(environment.apiUrl + 'expenses/get-categories', {
+      headers: { businessnumber: businessNumber }, params: { isExpense },
+    }).pipe(map(rows => rows.map(({ categoryName }) => ({ name: categoryName, value: categoryName }))));
+  }
+
+  getClassificationSubCategories(businessNumber: string, categoryName: string, isExpense: boolean) {
+    return this.http.get<ISubCategory[]>(environment.apiUrl + 'expenses/get-sub-categories', {
+      headers: { businessnumber: businessNumber }, params: { businessNumber, categoryName, isExpense },
+    });
   }
 
   updateRow(formData: any): Observable<any> {
@@ -294,24 +314,45 @@ export class TransactionsService implements OnInit {
     return this.http.post<string>(url, IDs)
   }
 
+  // Settings selects a business independently of the active cashflow account.
+  // Do not overwrite the shared transaction category cache from the rule editor.
+  getRuleCategories(businessNumber: string): Observable<ISelectItem[]> {
+    return this.http.get<{ categoryName: string }[]>(`${environment.apiUrl}expenses/get-categories`, {
+      headers: { businessnumber: businessNumber }, params: { isExpense: true },
+    }).pipe(map(rows => rows.map(({ categoryName }) => ({ name: categoryName, value: categoryName }))));
+  }
+
+  getRuleSubCategories(categoryName: string, businessNumber: string) {
+    return this.http.get<{ id: number; subCategoryName: string }[]>(`${environment.apiUrl}expenses/get-sub-categories`, {
+      headers: { businessnumber: businessNumber }, params: { categoryName, isExpense: true, businessNumber },
+    });
+  }
+
   getUserRules(businessNumber: string): Observable<any[]> {
     const url = `${environment.apiUrl}transactions/rules`;
     const params = new HttpParams().set('businessNumber', businessNumber);
     return this.http.get<any[]>(url, { params });
   }
 
-  deleteUserRule(id: number): Observable<{ deleted: true; unclassifiedCount: number }> {
+  deleteUserRule(id: number, businessNumber: string): Observable<{ deleted: true; unclassifiedCount: number }> {
     const url = `${environment.apiUrl}transactions/rules/${id}`;
-    return this.http.delete<{ deleted: true; unclassifiedCount: number }>(url);
+    return this.http.delete<{ deleted: true; unclassifiedCount: number }>(url, { params: { businessNumber } });
   }
 
-  updateUserRule(id: number, dto: any): Observable<any> {
+  updateUserRule(id: number, businessNumber: string, dto: any): Observable<any> {
     const url = `${environment.apiUrl}transactions/rules/${id}`;
-    return this.http.patch<any>(url, dto);
+    return this.http.patch<any>(url, dto, { params: { businessNumber } });
   }
 
-  quickClassify(externalTransactionId: string): Observable<any> {
-    const url = `${environment.apiUrl}transactions/quick-classify`;
-    return this.http.post<any>(url, { externalTransactionId });
+  quickClassify(externalTransactionId: string, businessNumber?: string, category?: string, subCategory?: string) {
+    return this.http.post<{ undoToken: string }>(environment.apiUrl + 'transactions/quick-classify', {
+      externalTransactionId, businessNumber, confirmed: true, confirmOverride: !!category,
+      expectedCategory: category, expectedSubCategory: subCategory,
+    }, { headers: businessNumber ? { businessnumber: businessNumber } : undefined });
+  }
+
+  undoQuickClassification(undoToken: string, businessNumber?: string) {
+    return this.http.post(environment.apiUrl + 'transactions/quick-classify/undo', { undoToken },
+      { headers: businessNumber ? { businessnumber: businessNumber } : undefined });
   }
 }

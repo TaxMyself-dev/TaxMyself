@@ -363,6 +363,7 @@ export class ExpensesService {
             /** Absolute ILS amount from the source transaction — overwrites `sum` when provided. */
             sum?: number;
         },
+        manager?: EntityManager,
     ): Promise<Expense> {
         if (expense.classificationOverrideByUserId != null) {
             this.logger.log(
@@ -402,14 +403,28 @@ export class ExpensesService {
         const business = await this.businessRepo.findOne({ where: { businessNumber: expense.businessNumber } });
         this.recomputeExpenseTotals(expense, business?.businessType);
 
-        const saved = await this.expense_repo.save(expense);
+        const saved = await (manager?.getRepository(Expense) ?? this.expense_repo).save(expense);
         if (rc.journalable) {
-            await this.syncExpenseJournalEntry(saved);
+            if (manager) await this.rewriteExpenseJournal(saved, manager);
+            else await this.syncExpenseJournalEntry(saved);
         }
         if (saved.approvalStatus === ExpenseApprovalStatus.APPROVED) {
-            await this.depreciationService.syncExistingYears(saved);
+            await this.depreciationService.syncExistingYears(saved, manager);
         }
         return saved;
+    }
+
+    async restoreQuickClassificationExpense(previous: Expense, current: Expense, manager: EntityManager) {
+        await this.assertExpensePeriodUnlocked(current);
+        await this.assertExpensePeriodUnlocked(previous);
+        if (current.journalEntryNumber != null && previous.journalEntryNumber == null) {
+            await this.bookkeepingService.deleteJournalEntry(current.journalEntryNumber, current.businessNumber, manager);
+        }
+        const restored = await manager.getRepository(Expense).save(previous);
+        if (restored.journalEntryNumber != null) await this.rewriteExpenseJournal(restored, manager);
+        if (restored.approvalStatus === ExpenseApprovalStatus.APPROVED) {
+            await this.depreciationService.syncExistingYears(restored, manager);
+        }
     }
 
     /**
@@ -1362,6 +1377,8 @@ export class ExpensesService {
         businessNumber: string,
         categoryName: string,
         subCategories: CreateUserSubCategoryDto[],
+        type: CategoryType,
+        createdParent?: Category,
     ): Promise<any[]> {
         if (!subCategories.length) {
             return [];
@@ -1369,13 +1386,12 @@ export class ExpensesService {
 
         const ctx = await this.catalogContextService.forUser(firebaseId, businessNumber);
         const scope = this.catalogService.buildScope(OwnerType.CLIENT, ctx);
-        // Parent category need not exist in the CLIENT's own scope — it may be
-        // a SYSTEM (or, since 5.1, an accountant's) default the client is
-        // adding sub-categories under; find or create it in CLIENT scope only
-        // when no visible category of that name exists.
-        const category =
-            (await this.catalogService.findCategoryByNameInScope(ctx, categoryName)) ??
-            (await this.catalogService.findOrCreateCategory(scope, categoryName, CategoryType.EXPENSE, firebaseId));
+        // Only creation of a new parent can bypass the visible-child filter.
+        // A stale selection must never implicitly create a parent in another business.
+        const category = createdParent ?? (ctx.businessType
+            ? (await this.catalogService.getMergedCategories(ctx, type)).find(c => c.name === categoryName.trim())
+            : await this.catalogService.findCategoryByNameInScope(ctx, categoryName, type));
+        if (!category) throw new BadRequestException('הקטגוריה אינה זמינה בקטלוג העסק');
 
         const dupNames: string[] = [];
         for (const subDto of subCategories) {
@@ -1463,18 +1479,14 @@ export class ExpensesService {
             throw new NotFoundException(`User with ID ${firebaseId} not found`);
         }
 
+        if (!businessNumber?.trim()) throw new BadRequestException('יש לבחור עסק');
+        const ctx = await this.catalogContextService.forUser(firebaseId, businessNumber);
         const existingCategory = await this.getUserCategory(firebaseId, businessNumber, createUserCategoryDto.categoryName);
 
         if (existingCategory) {
             throw new ConflictException(`Category with name ${createUserCategoryDto.categoryName} already exists`);
         }
 
-        // Hand-rolled ctx (not catalogContextService.forUser()) is safe here
-        // ONLY because buildScope(CLIENT, ...) never reads accountantIds —
-        // do not copy this into a read path (getMergedCategories, resolveByName,
-        // etc.), which would silently drop the ACCOUNTANT layer (see
-        // CatalogContext.accountantIds' doc comment in catalog.service.ts).
-        const ctx = { userId: firebaseId, businessNumber };
         const scope = this.catalogService.buildScope(OwnerType.CLIENT, ctx);
         const type = createUserCategoryDto.isExpense === false ? CategoryType.INCOME : CategoryType.EXPENSE;
         const category = await this.catalogService.findOrCreateCategory(scope, createUserCategoryDto.categoryName, type, firebaseId);
@@ -1488,6 +1500,8 @@ export class ExpensesService {
             businessNumber,
             createUserCategoryDto.categoryName,
             createUserCategoryDto.subCategories,
+            type,
+            category,
         );
     }
 
@@ -1499,6 +1513,7 @@ export class ExpensesService {
         subCategories: CreateUserSubCategoryDto[],
         defaultIsExpense?: boolean
     ): Promise<any[]> {
+        if (!businessNumber?.trim()) throw new BadRequestException('יש לבחור עסק');
         const user = await this.userRepo.findOne({ where: { firebaseId } });
         if (!user) {
             throw new NotFoundException(`User with ID ${firebaseId} not found`);
@@ -1512,6 +1527,7 @@ export class ExpensesService {
             businessNumber,
             categoryName,
             subCategories,
+            defaultIsExpense === false ? CategoryType.INCOME : CategoryType.EXPENSE,
         );
     }
 
@@ -1563,13 +1579,21 @@ export class ExpensesService {
     async effectiveTransactionClassification(
         userId: string, businessNumber: string | null,
         input: { subCategoryId?: number | null; category: string; subCategory: string },
+        selectionType?: CategoryType,
     ) {
+        if (selectionType && (typeof businessNumber !== 'string' || !businessNumber.trim()
+            || typeof input.category !== 'string' || typeof input.subCategory !== 'string')) {
+            throw new BadRequestException('יש לבחור עסק, קטגוריה ותת־קטגוריה');
+        }
         const ctx = await this.catalogContextService.forUser(userId, businessNumber);
-        // Validate the supplied pointer before resolving its same-named override.
-        if (input.subCategoryId != null)
+        // Stored rules can reference inherited entries predating a client override.
+        // Interactive picks must match the visible entry in the target business.
+        if (!selectionType && input.subCategoryId != null)
             await this.resolveTransactionSubCategory(userId, businessNumber, input.category, input.subCategory, input.subCategoryId);
-        const resolved = await this.catalogService.resolveByName(input.category, input.subCategory, ctx);
-        if (!resolved) throw new BadRequestException('תת־הקטגוריה אינה זמינה בקטלוג העסק');
+        const resolved = await this.catalogService.resolveByName(input.category, input.subCategory, ctx, selectionType);
+        if (!resolved || (selectionType && input.subCategoryId != null && input.subCategoryId !== resolved.subCategory.id)) {
+            throw new BadRequestException('תת־הקטגוריה אינה זמינה בקטלוג העסק');
+        }
         return transactionClassification(resolved);
     }
 
@@ -1595,7 +1619,8 @@ export class ExpensesService {
         }
 
         const ctx = await this.catalogContextService.forUser(firebaseId, businessNumber);
-        const category = await this.catalogService.findCategoryByNameInScope(ctx, categoryName);
+        const category = await this.catalogService.findCategoryByNameInScope(ctx, categoryName,
+            isExpense == null ? undefined : isExpense ? CategoryType.EXPENSE : CategoryType.INCOME);
         if (!category) {
             return [];
         }
