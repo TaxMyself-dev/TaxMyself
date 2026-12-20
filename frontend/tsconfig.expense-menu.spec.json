@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "skipLibCheck": true, "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/pages/my-account/expense-menu.spec.ts",
+    "src/app/components/open-banking-management/open-banking-error.component.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

@@ -435,6 +435,8 @@
                 ariaLabel="תפריט הוספת הוצאה"
                 [buttonColor]="buttonColor.BLACK"
                 [buttonSize]="buttonSize.AUTO"
+                popupClass="home-expense-menu"
+                keepOpenOn="p-toast[key=banking] .p-toast-close-button"
                 [items]="addExpenseMenuItems()"
                 [positions]="addExpenseMenuPositions">
             </app-menu-button>

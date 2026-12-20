@@ -73,6 +73,16 @@ export class MenuButtonComponent {
     { originX: 'start', originY: 'bottom', overlayX: 'start', overlayY: 'top', offsetY: 8 },
   ]);
 
+  readonly popupClass = input('');
+  /** A dismiss control outside the popup may be independent of menu selection. */
+  readonly keepOpenOn = input<string>();
+
+  onOutsideClick(event: MouseEvent): void {
+    const selector = this.keepOpenOn();
+    if (selector && event.target instanceof Element && event.target.closest(selector)) return;
+    this.close();
+  }
+
   readonly opened = output<void>();
   readonly closed = output<void>();
   /** Emitted after an `action` row is activated. */
