@@ -24,22 +24,39 @@ function debitKind(source: ProviderSource) {
   } catch { /* Provider-specific descriptions may be plain text. */ }
 }
 
+export function normalizeAspspCode(value: unknown): string | undefined {
+  const code = typeof value === 'string' || typeof value === 'number' ? String(value).trim().toUpperCase() : '';
+  return /^[A-Z0-9]{2,5}$/.test(code) ? code : undefined;
+}
+
+export interface SourceIdentity {
+  id: number;
+  deleted: boolean;
+  code?: string;
+  product?: string;
+  kind?: 'DEBIT' | 'CREDIT';
+  last4?: string;
+  accountId?: number;
+  accountLast4?: string;
+}
+
 export function sourceIdentities(
   rows: UserSourceSyncState[], accounts: ProviderSource[], cards: ProviderSource[],
 ) {
-  return rows.flatMap(row => {
+  return rows.flatMap<SourceIdentity>(row => {
     const card = row.type === 'card';
     const item = (card ? cards : accounts).find(s => s?.resourceId && s.resourceId === row.resourceId);
-    if (!item) return [];
-    const code = String(item.aspspCode ?? '');
+    const savedCode = normalizeAspspCode(row.source?.aspspCode);
+    if (!item) return savedCode ? [{id: row.sourceRecordId, code: savedCode, deleted: false}] : [];
+    const code = normalizeAspspCode(item.aspspCode);
     const linked = card && item.consentId && code ? accounts.filter(a =>
-      a?.consentId === item.consentId && String(a.aspspCode) === code && a.status !== 'deleted') : [];
+      a?.consentId === item.consentId && normalizeAspspCode(a.aspspCode) === code && a.status !== 'deleted') : [];
     const bank = linked.length === 1 ? rows.find(r => r.type === 'bank' &&
       r.resourceId && r.resourceId === linked[0].resourceId) : undefined;
     return [{
       id: row.sourceRecordId,
       deleted: item.status === 'deleted',
-      code: /^[A-Z0-9]{2,5}$/.test(code) ? code : undefined,
+      code: savedCode ?? code,
       last4: (card ? item.maskedPan : item.iban)?.trim().match(/\d{4}$/)?.[0],
       product: card ? productLabel(item.product) : undefined,
       kind: card ? debitKind(item) : undefined,

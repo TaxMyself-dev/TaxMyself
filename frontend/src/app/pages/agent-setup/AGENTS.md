@@ -31,7 +31,7 @@ restriction does not change direct chat/API entitlement.
 Progressive classification continues to use the existing owner/business-scoped result poll (1s active,4s idle) and transaction-cache invalidation, not SSE/model streaming. Prioritize
 saved-result reads before metadata refresh, coalesce same-context in-flight reads,
 discard stale owner/business replies and preserve readable saved results on read
-failure. Show saved classified count separately from pending/waiting/blocked/failed;
+failure. Show saved classified count separately from pending/waiting/failed;
 only server-filtered actually saved recognized-business rows appear in the list.
 Component/render tests verify incremental saved rows while spinner remains active,
 desktop/mobile geometry and no duplicate refresh events. Do not report mocked

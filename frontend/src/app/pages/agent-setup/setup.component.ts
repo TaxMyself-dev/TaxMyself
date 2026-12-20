@@ -1,3 +1,5 @@
+import { SetupResultProgressComponent } from './setup-result-progress.component';
+import { SetupDictationComponent } from './setup-dictation.component';
 import { FeezbackService } from '../../services/feezback.service';
 import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn, setupBankReturnCaptured$ } from '../../services/owner-setup-return';
 import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
@@ -19,6 +21,7 @@ import {
   NgZone,
   OnDestroy,
   signal,
+  untracked,
 } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
 import { DatePipe, NgTemplateOutlet } from "@angular/common";
@@ -30,7 +33,7 @@ import {
   Validators,
 } from "@angular/forms";
 import { NavigationEnd, Router } from "@angular/router";
-import { firstValueFrom, Subscription, filter, timeout } from "rxjs";
+import { firstValueFrom, Subscription, filter, takeWhile, timeout } from "rxjs";
 import { AgentVoice } from "../dev-agent/agent-voice";
 import { CheckboxModule } from "primeng/checkbox";
 import { SetupCollectionService } from "./setup-collection.service";
@@ -86,6 +89,8 @@ interface SetupClassificationResult {
   amount: number | string;
   currency: string | null;
   ilsAmount?: number | string | null;
+  taxPercent?: number | string | null;
+  vatPercent?: number | string | null;
   transactionDate?: string;
   activityAt?: string;
   recognized?: boolean;
@@ -103,12 +108,17 @@ function formatAmount(amount: number, currency: string) {
   }
   return formatter.format(amount);
 }
-function formatTotals(rows: SetupClassificationResult[]) {
+function formatTotals(
+  rows: SetupClassificationResult[],
+  estimate: (row: SetupClassificationResult, gross: number) => number = (_row, gross) => gross,
+) {
   const cents = new Map<string, number>();
   for (const row of rows) {
     const currency = row.ilsAmount != null ? 'ILS' : row.currency || 'ILS';
     const amount = Math.abs(Number(row.ilsAmount ?? row.amount));
-    cents.set(currency, (cents.get(currency) ?? 0) + Math.round(amount * 100));
+    const value = estimate(row, amount);
+    if (Number.isFinite(value))
+      cents.set(currency, (cents.get(currency) ?? 0) + Math.round(value * 100));
   }
   return [...cents].map(([currency, amount]) => formatAmount(amount / 100, currency)).join(' + ');
 }
@@ -143,6 +153,7 @@ interface SetupState {
     connectionRole?: string | null;
     active?: boolean;
     isDirect?: boolean | null;
+    aspspCode?: string | null;
     billId: number | null;
   }[];
   unassigned: number[];
@@ -184,6 +195,8 @@ export function connectionReturnMessage(url: string): string {
   standalone: true,
   imports: [
     NgTemplateOutlet,
+    SetupDictationComponent,
+    SetupResultProgressComponent,
     DatePipe,
     PaymentIdentityComponent,
     PaymentListDirective,
@@ -266,34 +279,41 @@ export class SetupComponent implements OnDestroy {
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
-  readonly reconnectingSources = signal<string[]>([]);
-  readonly refreshingSourceIdentities = signal(false);
+  private reconnectCheck = false;
 
-  async reconnectSources(payments: PaymentListDirective<SetupState["sources"][number]>) {
-    if (this.refreshingSourceIdentities()) return;
-    const owner = this.owner, generation = this.generation;
-    this.refreshingSourceIdentities.set(true);
+  async reconnectSource(id: number) {
+    const owner = this.owner, generation = this.generation, business = this.state()?.businessNumber;
+    if (!owner || !business || this.reconnectCheck || this.busy()) return;
+    this.reconnectCheck = true;
     try {
-      const refreshed = await payments.refresh();
-      if (!this.valid(owner, generation) || !this.visible() || this.step() !== 1) return;
-      if (!refreshed) {
-        this.error.set("לא הצלחנו לבדוק את אמצעי התשלום. אפשר לנסות שוב.");
-        return;
+      const current = await firstValueFrom(this.http.get<SetupState>(this.base, { params: { businessNumber: business } }).pipe(timeout(12000)));
+      if (!this.valid(owner, generation) || !this.visible() || this.step() !== 1 || this.state()?.businessNumber !== business) return;
+      const recovered = current.sources.find(source => source.id === id && source.active);
+      if (recovered) {
+        this.status.update(status => status && { ...status, connected: true });
+        this.state.update(state => state && {
+          ...state,
+          sources: state.sources.map(source => source.id === id ? recovered : source),
+          unassigned: recovered.billId == null
+            ? [...new Set([...state.unassigned, id])]
+            : state.unassigned.filter(sourceId => sourceId !== id),
+        });
+      } else {
+        this.requestBank();
       }
-      this.error.set("");
-      const unresolved = payments.visible().filter(source => !payments.identified(source)).map(source => this.sourceLabel(source));
-      if (unresolved.length) this.requestBank(unresolved);
+    } catch {
+      if (this.valid(owner, generation) && this.visible() && this.step() === 1)
+        this.error.set('לא הצלחנו לבדוק את החיבור. אפשר לנסות שוב.');
     } finally {
-      this.refreshingSourceIdentities.set(false);
+      this.reconnectCheck = false;
     }
   }
 
-  requestBank(unresolved: string[] = []) {
+  requestBank() {
     if (this.pendingIntroduction()) {
       void this.move(1);
       return;
     }
-    this.reconnectingSources.set(unresolved);
     this.bankConsentChecked.set(false);
     this.bankConsentVisible.set(true);
   }
@@ -386,7 +406,7 @@ export class SetupComponent implements OnDestroy {
   readonly resetConfirm = signal(false);
   classificationActive() {
     const analysis = this.analysis();
-    if (analysis) return analysis.status === 'running' ||
+    if (analysis) return analysis.status === 'running' || analysis.saving ||
       (analysis.status === 'complete' && this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
     if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
     return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') ||
@@ -394,6 +414,23 @@ export class SetupComponent implements OnDestroy {
       (this.classificationRequested() && !this.results());
   }
   readonly results = signal<any>(null);
+  readonly resultProgress = computed(() => {
+    const data = this.results();
+    const total = Number(data?.importedOutgoingCount ?? 0);
+    const received = data?.respondedOutgoingCount;
+    if (total <= 0 || received == null) return null;
+    const completed = Math.min(total, Math.max(0, Number(received)));
+    return { total, completed, percent: Math.floor(completed / total * 1000) / 10 };
+  });
+  readonly resultProgressFinished = computed(() => {
+    const result = this.results();
+    if (!result || result.experiment?.run?.pullStatus === 'failed') return false;
+    const analysis = this.analysis();
+    if (analysis) return analysis.status === 'complete' && this.renderedAnalysis() === analysis.runId;
+    if (this.classificationActive()) return false;
+    return this.resultProgress()?.percent === 100 ||
+      (this.classificationRequested() && !this.error() && Number(result.pending ?? 0) === 0);
+  });
   private readonly requestedAnalysis = signal<string | null>(null);
   readonly renderedAnalysis = signal<string | null>(null);
   readonly analysis = computed<{runId: string; status: 'running' | 'complete' | 'failed'; saving: boolean; lastRowId?: number; incomplete?: boolean} | null>(() => {
@@ -402,23 +439,46 @@ export class SetupComponent implements OnDestroy {
     return analysis;
   });
   readonly resultLimits = signal<Record<string, number>>({});
+  readonly taxDeductionEstimate = computed(() => {
+    const state = this.state();
+    const type = state?.businesses.find(business => business.number === state.businessNumber)?.type;
+    const exempt = type === 'EXEMPT' || type === 'EXEMPT_PARTNERSHIP';
+    const result = this.results();
+    const total = formatTotals(this.resultSummary().recognizedRows, (row, gross) => {
+      const share = Number(exempt ? row.taxPercent : row.vatPercent) / 100;
+      if (!(share > 0 && share <= 1)) return 0;
+      if (exempt) return gross * share;
+      const year = row.transactionDate?.slice(0, 4) ?? '';
+      const rate = Number(result?.vatRatesByYear?.[year]);
+      return rate > 0 ? gross * rate / (1 + rate) * share : 0;
+    });
+    return { exempt, total: total || formatAmount(0, 'ILS') };
+  });
   readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
   readonly resultSummary = computed(() => {
     const result = this.results();
     const recognized = new Map<number, SetupClassificationResult>();
     const decisions = new Map<number, SetupClassificationResult>();
     const analysis = this.analysis();
-    if (!analysis)
-      for (const row of result?.importedRows ?? []) decisions.set(row.id, row);
     for (const row of result?.decisions ?? [])
       if (row.label) decisions.set(row.id, row);
 
+    if (analysis) {
+      for (const row of decisions.values())
+        if (row.recognized && !row.saving) recognized.set(row.id, row);
+    }
+    // The server returns saved recognized expenses for the whole period, even during another analysis.
+    for (const row of result?.rows ?? [])
+      recognized.set(row.id, {
+        ...decisions.get(row.id), ...row, label: 'business', saving: false, recognized: true,
+        taxPercent: row.taxPercent, vatPercent: row.vatPercent,
+      });
+
     const categories = new Map<string, SetupClassificationResult[]>();
-    const recognizedRows = analysis ? [...decisions.values()].filter(row => row.recognized) : result?.rows ?? [];
-    for (const row of recognizedRows) recognized.set(row.id, row);
-    for (const row of recognized.values()) {
-      if (!analysis) decisions.set(row.id, { ...decisions.get(row.id), ...row, label: 'business', saving: false, recognized: true });
-      const name = row.category || 'הוצאות מוכרות';
+    for (const row of recognized.values()) decisions.set(row.id, row);
+    for (const row of decisions.values()) {
+      if (row.label !== 'business' || row.saving) continue;
+      const name = row.category || (recognized.has(row.id) ? 'הוצאות מוכרות' : 'הוצאות עסקיות אחרות');
       if (!categories.has(name)) categories.set(name, []);
       categories.get(name)!.push(row);
     }
@@ -426,23 +486,72 @@ export class SetupComponent implements OnDestroy {
     const groups = [...categories].map(([name, rows]) => ({
       key: 'category:' + name, name, rows, total: formatTotals(rows),
     }));
-    for (const [label, name] of [['business', 'תנועות עסקיות'], ['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
-      const rows = [...decisions.values()].filter(row => row.label === label && (analysis || !row.saving) && !recognized.has(row.id));
-      if (rows.length) groups.push({
+    const additionalGroups: typeof groups = [];
+    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
+      const rows = [...decisions.values()].filter(row => row.label === label && !row.saving && !recognized.has(row.id));
+      if (rows.length) additionalGroups.push({
         key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',
       });
     }
-    for (const group of groups) {
+    for (const group of [...groups, ...additionalGroups]) {
       group.rows.sort((a, b) => (a.activityAt ?? '').localeCompare(b.activityAt ?? '') || a.id - b.id);
     }
     const byId = [...decisions.values()].sort((a, b) => b.id - a.id);
-    const recent = byId.filter(row => row.activityAt).sort((a, b) => b.activityAt!.localeCompare(a.activityAt!));
-    const last = analysis?.lastRowId == null ? byId.find(row => !row.label) : decisions.get(analysis.lastRowId);
-    const examples = [...new Map(
-      [...(last ? [last] : []), ...recent, ...byId].map(row => [row.id, row]),
-    ).values()].slice(0, 5).sort((a, b) => b.id - a.id);
-    return { examples, classified: byId.filter(row => row.label && !row.saving), groups, count: recognized.size, total: formatTotals([...recognized.values()]) };
+    const recognizedRows = [...recognized.values()];
+    return { recognizedRows, classified: byId.filter(row => row.label && !row.saving)
+      .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
   });
+
+  private readonly shownResultIds = signal<number[]>([]);
+  readonly typingResultId = signal<number | null>(null);
+  private resultFeedKey: string | null = null;
+  private resultFeedLive = false;
+  private incomingResultIds: number[] = [];
+  private nextResultTimer?: ReturnType<typeof setTimeout>;
+  readonly presentedResults = computed(() => {
+    const rows = new Map(this.resultSummary().classified.map(row => [row.id, row]));
+    return this.shownResultIds().flatMap(id => {
+      const row = rows.get(id);
+      return row ? [row] : [];
+    });
+  });
+
+  private syncResultFeed(key: string | null, ids: number[], live: boolean) {
+    const playNewRows = live || this.resultFeedLive;
+    this.resultFeedLive = !!key && live;
+    if (key !== this.resultFeedKey || !key || (!playNewRows && !this.nextResultTimer)) {
+      if (key === this.resultFeedKey && key) {
+        const current = new Set(ids);
+        const shown = this.shownResultIds().filter(id => current.has(id));
+        const known = new Set(shown);
+        ids = [...ids.filter(id => !known.has(id)), ...shown];
+      }
+      clearTimeout(this.nextResultTimer);
+      this.nextResultTimer = undefined;
+      this.resultFeedKey = key;
+      this.incomingResultIds = [];
+      this.typingResultId.set(null);
+      this.shownResultIds.set(ids);
+      return;
+    }
+    const current = new Set(ids);
+    const shown = this.shownResultIds().filter(id => current.has(id));
+    this.shownResultIds.set(shown);
+    this.incomingResultIds = this.incomingResultIds.filter(id => current.has(id));
+    const scheduled = new Set([...shown, ...this.incomingResultIds]);
+    if (playNewRows) this.incomingResultIds.push(...ids.filter(id => !scheduled.has(id)).reverse());
+    else this.shownResultIds.set([...ids.filter(id => !scheduled.has(id)), ...shown]);
+    if (!this.nextResultTimer && this.incomingResultIds.length) this.revealNextResult();
+  }
+
+  private revealNextResult() {
+    this.nextResultTimer = undefined;
+    const id = this.incomingResultIds.shift();
+    this.typingResultId.set(id ?? null);
+    if (id === undefined) return;
+    this.shownResultIds.update(shown => [id, ...shown]);
+    this.nextResultTimer = setTimeout(() => this.revealNextResult(), 220);
+  }
 
   readonly categoryChart = computed(() => {
     const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9'];
@@ -464,6 +573,10 @@ export class SetupComponent implements OnDestroy {
       .map(group => `${group.color} ${group.start}% ${group.end}%`);
     return { groups, background: stops.length ? `conic-gradient(${stops.join(', ')})` : '' };
   });
+
+  bankVisibleSources(sources: SetupState['sources'], view: string) {
+    return view === 'connected' || view === 'partial' ? sources : sources.filter(source => !source.active);
+  }
 
   bankView() {
     if (this.bankWaiting()) return 'waiting';
@@ -883,19 +996,21 @@ export class SetupComponent implements OnDestroy {
     const resultsVisible = this.step() === 3 && this.visible() && document.visibilityState !== 'hidden';
     if (analysis?.status === 'complete' && resultsVisible && this.renderedAnalysis() !== analysis.runId &&
         host.querySelector('.classification-card')?.getClientRects().length &&
-        (analysis.lastRowId == null || host.querySelector('[data-analysis-label="' + analysis.lastRowId + '"]')?.getClientRects().length))
+        (analysis.lastRowId == null || host.querySelector('[data-analysis-label="' + analysis.lastRowId + '"]')?.getClientRects().length) &&
+        this.resultSummary().classified.every(row => !!host.querySelector('[data-analysis-label="' + row.id + '"]')?.getClientRects().length))
       this.renderedAnalysis.set(analysis.runId);
     const timing = this.classificationTiming;
     if (!timing || timing.business !== this.state()?.businessNumber ||
         !this.visible() || document.visibilityState === 'hidden' || !this.results()) return;
     const shown = (selector: string) =>
       !!this.setupHost.nativeElement.querySelector(selector)?.getClientRects().length;
-    if (analysis?.runId === timing.id && resultsVisible && !timing.labelLogged && shown('[data-analysis-label]')) {
+    if (analysis?.runId === timing.id && resultsVisible && !timing.labelLogged &&
+        this.results()?.decisions?.some(row => row.label && shown('[data-analysis-label="' + row.id + '"]'))) {
       timing.labelLogged = true;
       this.logClassificationTiming('first_model_label_rendered');
     }
     if (!timing.savedLogged && this.resultCount(['classified']) > timing.savedBefore &&
-        shown('.classification-progress:not(.warning)')) {
+        resultsVisible && shown('[data-result-progress]')) {
       timing.savedLogged = true;
       this.logClassificationTiming('saved_counter_rendered');
     }
@@ -919,7 +1034,7 @@ export class SetupComponent implements OnDestroy {
       }
     }
     if (timing.resultAfterDispatch && !timing.completedLogged && !this.classificationActive() &&
-        (analysis ? resultsVisible && shown('[data-analysis-complete]') : shown('.classification-progress:not(.warning)'))) {
+        resultsVisible && shown('[data-analysis-complete]')) {
       timing.completedLogged = true;
       this.logClassificationTiming('completed_rendered');
     }
@@ -1049,7 +1164,6 @@ export class SetupComponent implements OnDestroy {
   private readonly feezback = inject(FeezbackService);
   private connectionSubscription?: Subscription;
   private connectionRead: number | null = null;
-  private connectionPending = false;
   private poll?: ReturnType<typeof setInterval>;
   private resultPoll?: ReturnType<typeof setInterval>;
   private pollGeneration = 0;
@@ -1110,6 +1224,19 @@ export class SetupComponent implements OnDestroy {
       })
     );
     effect(() => {
+      const summary = this.resultSummary();
+      const result = this.results();
+      const analysis = this.analysis();
+      const key = result && this.visible() && this.step() === 3
+        ? 'business:' + (this.state()?.businessNumber ?? '')
+        : null;
+      const ids = summary.classified.map(row => row.id);
+      const live = analysis
+        ? analysis.status === 'running'
+        : this.classificationRequested() && this.classificationActive();
+      untracked(() => this.syncResultFeed(key, ids, live));
+    });
+    effect(() => {
       const owner = this.agent.context();
       this.startup.ready();
       if (owner !== this.owner) this.changeOwner(owner);
@@ -1154,7 +1281,8 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
     this.accountDialog.set(false);
-    this.savingSourcePurpose.set(null);
+    this.sourceAssignmentQueue = undefined;
+    this.savingSourcePurpose.set(new Map());
     this.editingAccount.set(null);
     this.visible.set(false);
     this.state.set(null);
@@ -1258,6 +1386,7 @@ export class SetupComponent implements OnDestroy {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
+      if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
       else this.openWhenClear();
       this.awaitingBankReturn = !!this.state()?.syntheticConnections && !!marker && (marker.step ?? 1) === 1;
@@ -1328,6 +1457,7 @@ export class SetupComponent implements OnDestroy {
   ) {
     if (!owner) return false;
     const serial = ++this.readSerial;
+    const revealAttempt = revealBankSources ? this.bankReturn()?.attempt : undefined;
     let state = await firstValueFrom(
       this.http.get<SetupState>(this.base, {
         params: business ? { businessNumber: business } : {},
@@ -1344,7 +1474,8 @@ export class SetupComponent implements OnDestroy {
       state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
     ]);
     if (!this.valid(owner, generation)) return false;
-    if (serial !== this.readSerial) return false;
+    if (serial !== this.readSerial || (revealBankSources &&
+        (!this.visible() || this.step() !== 1 || this.bankReturn()?.attempt !== revealAttempt))) return false;
     const banking = this.bankReturn();
     const preserveSources = !revealBankSources && banking?.business === state.businessNumber && banking.phase !== 'ready';
     if (preserveSources) {
@@ -1459,7 +1590,7 @@ export class SetupComponent implements OnDestroy {
     );
   }
   canEnable() {
-    if (this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null) return false;
+    if (this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
     return (
       this.state()?.businessUnderstood !== false &&
       !!this.status()?.connected &&
@@ -1469,10 +1600,13 @@ export class SetupComponent implements OnDestroy {
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
   }
-  readonly savingSourcePurpose = signal<{id:number;purpose:'business'|'home'|'mixed'} | null>(null);
+  readonly savingSourcePurpose = signal(new Map<number, 'business' | 'home' | 'mixed'>());
+  private sourceAssignmentQueue?: Promise<void>;
+
+  savingSource(id: number) { return this.savingSourcePurpose().has(id); }
   sourcePurpose(source: SetupState["sources"][number]): 'business' | 'home' | 'mixed' | null {
-    const pending = this.savingSourcePurpose();
-    if (pending?.id === source.id) return pending.purpose;
+    const pending = this.savingSourcePurpose().get(source.id);
+    if (pending) return pending;
     const purpose = this.state()?.bills.find(bill => bill.id === source.billId)?.usageType;
     return purpose === 'business' || purpose === 'home' || purpose === 'mixed' ? purpose : null;
   }
@@ -1490,13 +1624,13 @@ export class SetupComponent implements OnDestroy {
   ] as const;
 
   displayedSourcePurpose(source: SetupState["sources"][number]) {
-    return this.choosingSourceBusiness() === source.id && this.savingSourcePurpose()?.id !== source.id
+    return this.choosingSourceBusiness() === source.id && !this.savingSource(source.id)
       ? this.sourceBusinessPurpose() : this.sourcePurpose(source);
   }
 
   readonly sourceBusinessPurpose = signal<'business' | 'mixed'>('business');
   chooseSourceBusiness(source: SetupState['sources'][number], purpose: 'business' | 'mixed' = 'business') {
-    if (this.busy() || !source.active) return;
+    if (this.busy() || this.savingSource(source.id) || !source.active) return;
     if (this.choosingSourceBusiness() === source.id) {
       this.sourceBusinessPurpose.set(purpose);
       return;
@@ -1518,49 +1652,60 @@ export class SetupComponent implements OnDestroy {
   async setSourcePurpose(id:number, purpose:'business'|'home'|'mixed', selectedBusiness?: string) {
     const owner=this.owner, generation=this.generation, state=this.state();
     const source=state?.sources.find(item=>item.id===id);
-    if (!owner || !state || !source?.active || this.busy() || !['business','home','mixed'].includes(purpose)) return;
+    if (!owner || !state || !source?.active || this.busy() || this.savingSource(id) || !['business','home','mixed'].includes(purpose)) return;
     const business = purpose === 'home' ? state.businessNumber : selectedBusiness ?? state.businessNumber;
     if (!state.businesses.some(item => item.number === business) ||
         (purpose !== 'home' && state.businesses.length > 1 && !selectedBusiness)) return;
     const priorPurpose = this.sourcePurpose(source);
     const priorBusiness = this.sourceBusinessNumber(source);
     if (priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
-      this.choosingSourceBusiness.set(null);
+      if (this.choosingSourceBusiness() === id) this.choosingSourceBusiness.set(null);
       return;
     }
-    this.busy.set(true);this.error.set('');this.savingSourcePurpose.set({id,purpose});
-    try {
-      let bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
-      if (!bill) {
-        await this.ensureAccounts(business, purpose === 'mixed');
-        if (!this.valid(owner,generation)) return;
-        bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
-      }
-      if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
-      await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:business,billId:bill.id}));
-      if (this.valid(owner,generation)) {
-        const flow = this.bankReturn();
-        if (flow?.business === state.businessNumber && flow.phase !== 'ready') {
-          const updated = { ...flow, sources: flow.sources.map(source =>
-            source.id === id ? { ...source, billId: bill.id } : source) };
-          this.bankReturn.set(updated);
-          saveSetupBankReturn(updated);
+    this.error.set('');
+    this.savingSourcePurpose.update(pending => new Map(pending).set(id, purpose));
+    if (this.choosingSourceBusiness() === id) this.choosingSourceBusiness.set(null);
+    // Serialize account creation and state reloads, while accepting choices on other rows.
+    const persist = async () => {
+      if (!this.valid(owner,generation)) return;
+      try {
+        let bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
+        if (!bill) {
+          await this.ensureAccounts(business, purpose === 'mixed');
+          if (!this.valid(owner,generation)) return;
+          bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
         }
-        await this.load(state.businessNumber,owner,generation,true);
-        if (this.valid(owner,generation)) this.choosingSourceBusiness.set(null);
+        if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
+        await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:business,billId:bill.id}));
+        if (this.valid(owner,generation)) {
+          const flow = this.bankReturn();
+          if (flow?.business === state.businessNumber && flow.phase !== 'ready') {
+            const updated = { ...flow, sources: flow.sources.map(source =>
+              source.id === id ? { ...source, billId: bill.id } : source) };
+            this.bankReturn.set(updated);
+            saveSetupBankReturn(updated);
+          }
+          await this.load(state.businessNumber,owner,generation,true);
+        }
+      } catch {
+        if (this.valid(owner,generation)) {
+          this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
+        }
+      } finally {
+        if (this.valid(owner,generation)) {
+          this.savingSourcePurpose.update(pending => {
+            const remaining = new Map(pending);
+            remaining.delete(id);
+            return remaining;
+          });
+          if (state.syntheticConnections && !this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
+        }
       }
-    } catch {
-      if (this.valid(owner,generation)) {
-        this.sourceBusinessForm.reset({
-          number: priorPurpose !== 'home' ? priorBusiness ?? '' : '',
-        }, { emitEvent: false });
-        this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
-      }
-    } finally {
-      if (this.valid(owner,generation)) {
-        this.savingSourcePurpose.set(null);this.busy.set(false);
-        if (state.syntheticConnections && !this.error() && this.status()?.enabled && this.canEnable()) void this.collectAndClassify();
-      }
+    };
+    const save = this.sourceAssignmentQueue?.then(persist) ?? persist();
+    this.sourceAssignmentQueue = save;
+    try { await save; } finally {
+      if (this.sourceAssignmentQueue === save) this.sourceAssignmentQueue = undefined;
     }
   }
   accountOptions() {
@@ -1704,7 +1849,11 @@ export class SetupComponent implements OnDestroy {
             await this.redirectToPendingIntroduction(owner, generation)) return;
         if (!this.valid(owner, generation)) return;
         this.step.set(next);
-        if (next === 1) await this.ensureAccounts();
+        if (next !== 1) this.stopBankWatch();
+        if (next === 1) {
+          await this.ensureAccounts();
+          this.startPolling();
+        }
         if (next === 3 && this.state()?.businessUnderstood === true)
           void this.readResults();
       }
@@ -1740,8 +1889,7 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
-    this.connectionSubscription?.unsubscribe();
-    this.connectionSubscription = undefined;
+    this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
     if (this.router.url.startsWith("/agent/setup"))
       void this.router.navigateByUrl("/ai");
@@ -2073,7 +2221,10 @@ export class SetupComponent implements OnDestroy {
     const remaining = (bank.phase === 'processing' ? bank.processingAt ?? bank.returnedAt : bank.returnedAt) + 60_000 - Date.now();
     const expire = () => {
       if (this.bankReturn()?.attempt === bank.attempt &&
-          ['waiting','processing'].includes(this.bankReturn()!.phase)) this.setBankPhase('delayed');
+          ['waiting','processing'].includes(this.bankReturn()!.phase)) {
+        this.setBankPhase('delayed');
+        this.stopBankWatch();
+      }
     };
     if (remaining <= 0) expire();
     else this.bankDeadline = this.zone.runOutsideAngular(
@@ -2091,8 +2242,15 @@ export class SetupComponent implements OnDestroy {
     try {
       const result = await firstValueFrom(this.feezback.refreshPermissions(undefined, bank.attempt).pipe(timeout(30_000)));
       if (!this.valid(owner, generation) || this.bankReturn()?.attempt !== bank.attempt) return;
-      if (!result.complete) this.setBankPhase('failed');
-      if (this.visible()) this.startPolling();
+      if (!result.complete) {
+        this.setBankPhase('failed');
+        this.stopBankWatch();
+      } else if (this.visible() && this.step() === 1) {
+        const retry = { ...checked, phase: 'waiting' as const, returnedAt: Date.now(), processingAt: undefined };
+        this.bankReturn.set(retry);
+        saveSetupBankReturn(retry);
+        this.startPolling();
+      }
     } catch {
       if (this.valid(owner, generation) && this.bankReturn()?.attempt === bank.attempt) this.setBankPhase('failed');
     } finally {
@@ -2101,50 +2259,63 @@ export class SetupComponent implements OnDestroy {
   }
 
   private async refreshConnectionUpdate(owner: string, generation: number) {
-    if (!this.valid(owner, generation) || !this.visible()) return;
-    this.connectionPending = true;
-    if (this.connectionRead === generation) return;
+    const bank = this.bankReturn();
+    if (!this.valid(owner, generation) || !this.visible() || this.step() !== 1 ||
+        !bank || !this.bankServerReady || this.connectionRead === generation) return;
     this.connectionRead = generation;
     try {
-      while (this.connectionPending && this.valid(owner, generation) && this.visible()) {
-        this.connectionPending = false;
-        const bank = this.bankReturn();
-        const reveal = this.bankServerReady && bank?.business === this.state()?.businessNumber;
-        const attempt = bank?.attempt;
-        const loaded = await this.load(this.state()?.businessNumber, owner, generation, true, reveal);
-        if (loaded && reveal && this.valid(owner, generation) && this.bankReturn()?.attempt === attempt) {
-          this.setBankPhase('ready');
-          this.bankServerReady = false;
-        }
+      const loaded = await this.load(bank.business, owner, generation, true, true);
+      if (this.valid(owner, generation) && this.visible() && this.step() === 1 &&
+          this.bankReturn()?.attempt === bank.attempt) {
+        this.setBankPhase(loaded ? 'ready' : 'delayed');
+        this.bankServerReady = false;
+        this.stopBankWatch();
       }
-    } catch { /* Existing polling reconciles transient read failures. */ }
-    finally { if (this.connectionRead === generation) this.connectionRead = null; }
+    } catch {
+      if (this.valid(owner, generation) && this.visible() && this.step() === 1 &&
+          this.bankReturn()?.attempt === bank.attempt) {
+        this.setBankPhase('delayed');
+        this.stopBankWatch();
+      }
+    } finally {
+      if (this.connectionRead === generation) this.connectionRead = null;
+    }
   }
-  private startPolling() {
-    this.stopPolling();
+
+  private startBankWatch() {
+    const bank = this.bankReturn(), owner = this.owner, generation = this.generation;
+    if (!owner || !bank || bank.owner !== owner || !this.visible() || this.step() !== 1 ||
+        this.state()?.syntheticConnections || !['waiting', 'processing'].includes(bank.phase)) return;
     this.startBankDeadline();
-    if (this.owner && !this.state()?.syntheticConnections) {
-      const owner = this.owner, generation = this.generation;
-      this.zone.runOutsideAngular(() => {
-        const attempt = this.bankReturn()?.attempt;
-        this.connectionSubscription = this.connectionUpdates.watch(attempt).subscribe(update => {
-          if (!this.valid(owner, generation) || !this.visible() || this.bankReturn()?.attempt !== attempt) return;
-          void this.zone.run(() => {
-            const phase = this.bankReturn()?.phase;
-            if (update?.phase === 'processing' && phase !== 'ready' && !this.bankReturn()?.processingAt) {
-              this.setBankPhase('processing');
-              this.startBankDeadline();
-            }
-            if (update?.phase === 'failed' && phase !== 'ready') {
-              this.bankServerReady = false;
-              this.setBankPhase('failed');
-            }
-            if (update?.phase === 'ready' && phase !== 'ready') this.bankServerReady = true;
-            if (update?.phase !== 'processing') void this.refreshConnectionUpdate(owner, generation);
-          });
+    if (!this.bankWaiting()) return;
+    this.zone.runOutsideAngular(() => {
+      this.connectionSubscription = this.connectionUpdates.watch(bank.attempt).pipe(
+        takeWhile(update => update.phase !== 'ready' && update.phase !== 'failed', true),
+      ).subscribe(update => {
+        if (!this.valid(owner, generation) || !this.visible() || this.step() !== 1 ||
+            this.bankReturn()?.attempt !== bank.attempt) return;
+        void this.zone.run(() => {
+          if (update.phase === 'processing' && this.bankReturn()?.phase === 'waiting') {
+            this.setBankPhase('processing');
+            this.startBankDeadline();
+          }
+          if (update.phase === 'failed') {
+            this.bankServerReady = false;
+            this.setBankPhase('failed');
+            this.stopBankWatch();
+          }
+          if (update.phase === 'ready') {
+            this.bankServerReady = true;
+            void this.refreshConnectionUpdate(owner, generation);
+          }
         });
       });
-    }
+    });
+  }
+
+  private startPolling() {
+    this.stopPolling();
+    this.startBankWatch();
     let reading = false;
     const pollGeneration = this.pollGeneration;
     const current = () => pollGeneration === this.pollGeneration;
@@ -2155,14 +2326,8 @@ export class SetupComponent implements OnDestroy {
       if (reading || resultsOnly !== active) return;
       reading = true;
       try {
-        if (this.state()?.businessUnderstood && (this.classificationRequested() || this.step() === 3 || this.status()?.enabled)) await this.readResults();
-        if (!current() || resultsOnly || this.classificationActive()) return;
-        if (this.bankServerReady && this.owner && this.visible())
-          await this.refreshConnectionUpdate(this.owner, this.generation);
-        else if (!this.busy() && !this.dirty && this.visible())
-          await this.load(this.state()?.businessNumber);
-        if (!current()) return;
-        if (this.status()?.enabled && this.awaitingBankReturn && !this.bankCollectionStarted && this.state()?.businessUnderstood && this.canEnable()) void this.collectAndClassify();
+        if (this.state()?.businessUnderstood && this.step() !== 1 &&
+            (active || this.step() === 3)) await this.readResults();
       } catch { /* Retry on the next eligible tick; retain readable saved results. */ }
       finally { reading = false; }
     };
@@ -2172,18 +2337,22 @@ export class SetupComponent implements OnDestroy {
     });
   }
 
-  private stopPolling() {
-    ++this.pollGeneration;
+  private stopBankWatch() {
     clearTimeout(this.bankDeadline);
     this.connectionSubscription?.unsubscribe();
     this.connectionSubscription = undefined;
-    this.connectionPending = false;
+  }
+
+  private stopPolling() {
+    ++this.pollGeneration;
+    this.stopBankWatch();
     if (this.poll) clearInterval(this.poll);
     if (this.resultPoll) clearInterval(this.resultPoll);
     this.poll = undefined;
     this.resultPoll = undefined;
   }
   ngOnDestroy() {
+    clearTimeout(this.nextResultTimer);
     this.clearUnderstanding();
     this.voice.cancel();
     if (this.reminderPoll) clearInterval(this.reminderPoll);

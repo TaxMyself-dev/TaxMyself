@@ -48,6 +48,9 @@ export class Source {
   @Column({ type: 'datetime', precision: 3, nullable: true })
   metadataVerifiedAt: Date | null;
 
+  @Column({ type: 'varchar', length: 5, nullable: true })
+  aspspCode?: string | null;
+
   @ManyToOne(() => Bill, bill => bill.sources)
   bill: Bill;
 

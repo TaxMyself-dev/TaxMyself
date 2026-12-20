@@ -21,11 +21,36 @@ export interface VoiceEvents {
 }
 export type VoiceFactory = (options: VoiceOptions, events: VoiceEvents) => Promise<VoiceSession>;
 
+export function connectVoiceMeter(context: AudioContext, stream: MediaStream): () => number | undefined {
+  // Read the microphone on the render thread's audio callback. The output
+  // buffers stay silent, so the microphone is never played to the speakers.
+  const processor = context.createScriptProcessor(1024, 1, 1);
+  let amplitude: number | undefined;
+  processor.onaudioprocess = event => {
+    const samples = event.inputBuffer.getChannelData(0);
+    let power = 0;
+    for (const value of samples) power += value * value;
+    amplitude = Math.min(1, Math.sqrt(power / samples.length) * 12);
+  };
+  context.createMediaStreamSource(stream).connect(processor);
+  processor.connect(context.destination);
+  return () => amplitude;
+}
+
 // Loaded only when voice is used. The browser owns permission persistence;
 // never store a fake permission flag or keep the microphone alive between uses.
 export const createVoiceSession: VoiceFactory = async (options, events) => {
-  const { SonioxClient, MicrophoneSource } = await import('@soniox/client');
-  if (!options.current()) throw new Error('Canceled');
+  // Resume during the recording click, before the SDK import or permission prompt.
+  const meter = options.meter && typeof AudioContext !== 'undefined' ? new AudioContext() : undefined;
+  const meterReady = meter?.resume().then(() => true, () => false);
+  const { SonioxClient, MicrophoneSource } = await import('@soniox/client').catch(error => {
+    if (meter) void meter.close().catch(() => {});
+    throw error;
+  });
+  if (!options.current()) {
+    if (meter) void meter.close().catch(() => {});
+    throw new Error('Canceled');
+  }
   const client = new SonioxClient({ config: async () => {
     if (!options.current()) throw new Error('Canceled');
     const api_key = await options.key();
@@ -33,53 +58,50 @@ export const createVoiceSession: VoiceFactory = async (options, events) => {
     return { api_key };
   } });
   class VoiceMicrophone extends MicrophoneSource {
-    private context?: AudioContext;
     private frame = 0;
 
     override async start(handlers: AudioSourceHandlers) {
       await super.start(handlers);
       if (!options.current()) return;
-      events.captureStarted();
-      // This pinned SDK stores its existing capture stream here. If the SDK
-      // changes that implementation, transcription still works independently.
-      const stream: unknown = Reflect.get(this, 'stream');
-      if (options.meter && events.level && typeof AudioContext !== 'undefined' && stream instanceof MediaStream) {
-        try {
-          const context = this.context = new AudioContext();
-          const analyser = context.createAnalyser();
-          context.createMediaStreamSource(stream).connect(analyser);
-          const samples = new Float32Array(analyser.fftSize);
-          let sampledAt = -Infinity;
-          const sample = (now: number) => {
-            if (!options.current() || this.context !== context) return;
-            if (now - sampledAt >= 35) {
-              sampledAt = now;
-              analyser.getFloatTimeDomainData(samples);
-              let power = 0;
-              for (const value of samples) power += value * value;
-              events.level?.(Math.min(1, Math.sqrt(power / samples.length) * 7));
-            }
-            this.frame = requestAnimationFrame(sample);
-          };
-          void context.resume().catch(() => {});
-          this.frame = requestAnimationFrame(sample);
-        } catch {
-          this.stopMeter();
-        }
+      if (!options.meter) {
+        events.captureStarted();
+        return;
       }
+      // The pinned SDK holds the same stream it sends to the recorder.
+      const stream: unknown = Reflect.get(this, 'stream');
+      if (!meter || !(stream instanceof MediaStream) || !await meterReady) {
+        throw new Error('AudioUnavailable: volume meter unavailable');
+      }
+      if (!options.current() || meter.state !== 'running') return;
+      const amplitude = connectVoiceMeter(meter, stream);
+      let sampledAt = -Infinity;
+      let started = false;
+      const sample = (now: number) => {
+        if (!options.current() || meter.state === 'closed') return;
+        if (now - sampledAt >= 30) {
+          sampledAt = now;
+          const level = amplitude();
+          if (level !== undefined) {
+            if (!started) {
+              events.captureStarted();
+              started = true;
+            }
+            events.level?.(level);
+          }
+        }
+        this.frame = requestAnimationFrame(sample);
+      };
+      this.frame = requestAnimationFrame(sample);
     }
 
     override stop() {
-      this.stopMeter();
+      cancelAnimationFrame(this.frame);
       super.stop();
     }
-
-    private stopMeter() {
-      cancelAnimationFrame(this.frame);
-      const context = this.context;
-      this.context = undefined;
-      if (context) void context.close().catch(() => {});
-    }
+  }
+  function stopCapture() {
+    source.stop();
+    if (meter && meter.state !== 'closed') void meter.close().catch(() => {});
   }
   const source = new VoiceMicrophone();
   let resolveReady!: () => void;
@@ -99,11 +121,11 @@ export const createVoiceSession: VoiceFactory = async (options, events) => {
     stop: async () => {
       // End microphone capture immediately, even while the SDK buffers audio
       // during key issuance/connection. Finalize only once that buffer can drain.
-      source.stop();
+      stopCapture();
       await ready;
       await recording.stop();
     },
-    cancel: () => { rejectReady(new Error('Canceled')); source.stop(); recording.cancel(); },
+    cancel: () => { rejectReady(new Error('Canceled')); stopCapture(); recording.cancel(); },
   };
 };
 

@@ -22,6 +22,13 @@ describe('source identification', () => {
       expect(sourceIdentities(rows, accounts, [card])[1].accountId).toBeUndefined();
     }
   });
+  it('retains the saved bank and card codes without a provider response', () => {
+    const savedRows = rows.map((row, index) => ({ ...row, source: { aspspCode: index ? '12002' : '12' } }));
+    expect(sourceIdentities(savedRows, [], [])).toEqual([
+      { id: 1, code: '12', deleted: false },
+      { id: 2, code: '12002', deleted: false },
+    ]);
+  });
   it('marks deleted cards separately from active debit cards', () => {
     const debit = {...card,details:'{"cardType":"DEBIT"}',product:'Sensitive 1111222233334444'};
     expect(sourceIdentities(rows, [], [debit])[0]).toMatchObject({kind:'DEBIT',deleted:false,product:undefined});

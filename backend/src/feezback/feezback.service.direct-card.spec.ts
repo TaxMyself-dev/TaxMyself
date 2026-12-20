@@ -122,14 +122,14 @@ describe('FeezbackService — Direct/Debit card handling', () => {
 
     it('persists isDirect=false and fetches Card Transactions normally', async () => {
       const { service, feezbackApiService, consentApi, sourceRepository } = makeService();
-      feezbackApiService.getUserCards.mockResolvedValue({ cards: [creditCard] });
+      feezbackApiService.getUserCards.mockResolvedValue({ cards: [{ ...creditCard, aspspCode: '12002' }] });
       consentApi.getCardTransactions.mockResolvedValue({ transactions: { booked: [] } });
 
       const res = await (service as any).getAndSaveUserCardTransactionsInternal(USER, SUB);
 
       expect(sourceRepository.query).toHaveBeenCalledWith(
         expect.any(String),
-        [USER, '9999', SourceType.CREDIT_CARD, false, 'primary', expect.any(Date)],
+        [USER, '9999', SourceType.CREDIT_CARD, false, 'primary', expect.any(Date), '12002'],
       );
       expect(consentApi.getCardTransactions).toHaveBeenCalledWith(
         SUB, 'consent-1', 'card-credit', 'booked', undefined, undefined,
@@ -183,7 +183,7 @@ describe('FeezbackService — Direct/Debit card handling', () => {
       ]);
 
       const [sql, params] = sourceRepository.query.mock.calls[0];
-      expect(params).toEqual([USER, '1234567', SourceType.BANK_ACCOUNT, null, 'primary', expect.any(Date)]);
+      expect(params).toEqual([USER, '1234567', SourceType.BANK_ACCOUNT, null, 'primary', expect.any(Date), null]);
       // The SQL-side guarantee: a NULL incoming value never overwrites a stored one.
       expect(sql).toContain('COALESCE(VALUES(`isDirect`), `isDirect`)');
     });
@@ -192,11 +192,12 @@ describe('FeezbackService — Direct/Debit card handling', () => {
       const { service, sourceRepository } = makeService();
 
       await (service as any).upsertSources(USER, SourceType.BANK_ACCOUNT, [
-        { sourceName: '1234567', resourceId: null, isDirect: true },
+        { sourceName: '1234567', resourceId: null, isDirect: true, aspspCode: '12' },
       ]);
 
       const [, params] = sourceRepository.query.mock.calls[0];
       expect(params[3]).toBeNull();
+      expect(params[6]).toBe('12');
     });
 
     it('card upserts without a determination pass NULL (existing value preserved)', async () => {
@@ -214,11 +215,12 @@ describe('FeezbackService — Direct/Debit card handling', () => {
       const { service, sourceRepository } = makeService();
 
       await (service as any).upsertSources(USER, SourceType.CREDIT_CARD, [
-        { sourceName: '3221', resourceId: 'card-direct', isDirect: true },
+        { sourceName: '3221', resourceId: 'card-direct', isDirect: true, aspspCode: '12002' },
         { sourceName: '9999', resourceId: 'card-credit', isDirect: false },
       ]);
 
       expect(sourceRepository.query.mock.calls[0][1][3]).toBe(true);
+      expect(sourceRepository.query.mock.calls[0][1][6]).toBe('12002');
       expect(sourceRepository.query.mock.calls[1][1][3]).toBe(false);
     });
   });
@@ -263,7 +265,7 @@ describe('FeezbackService — Direct/Debit card handling', () => {
       userSyncStateService.getSourceResults.mockResolvedValue([
         { sourceRecordId: 12, connectionRole: 'primary', sourceId: '9999', type: 'card', resourceId: 'card-credit', consentId: 'consent-1' },
       ]);
-      feezbackApiService.getUserCards.mockResolvedValue({ cards: [creditCard] });
+      feezbackApiService.getUserCards.mockResolvedValue({ cards: [{ ...creditCard, aspspCode: '12002' }] });
       consentApi.getCardTransactions.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
 
       const result = await service.retrySource(USER, 'card', '9999');

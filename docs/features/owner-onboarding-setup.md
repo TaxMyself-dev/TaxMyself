@@ -12,7 +12,7 @@ Banking and mailbox connections retain owner/business/initiating route context. 
 
 Accounts use the existing Bill domain and permanent Source IDs. Names are suggested from business/owner/spouse data and confirmed by the user. Purpose is explicit business/home/mixed; legacy accounts default to unknown and names never imply purpose. Creation is scoped and retry-safe, editing checks duplicates, assignment checks ownership. Unassigned sources cannot enable automation and remain visible in exit warnings. Readiness and consent are server-enforced; source/account context is rechecked before classification writes.
 
-Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs, tax planning and VAT estimates remain outside this setup.
+Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs and tax planning remain outside this setup. The results card estimates potential deductions from saved expense classifications. For VAT-exempt businesses it estimates expenses deductible from income using the saved tax recognition shares. For VAT-registered businesses it estimates input VAT using the saved VAT recognition shares and the rate for each transaction year. The VAT estimate is shown before document verification.
 
 ## Approved development schema
 
@@ -342,6 +342,17 @@ appear in their own read-only groups when available. Clarification replies
 remain available in the agent settings. The mail step keeps its existing flow.
 
 ## Explicit onboarding analysis and deferred saving
+
+Temporary model labels are used during analysis and saving. When saving finishes,
+the server clears the temporary rows and returns only persisted results. A
+successful reset also clears the temporary results and run state for that owner
+and business. With no saved results after reset, the card displays its empty state.
+
+The expense and deduction cards share the same recognized rows. During explicit classification, live results use the selected catalog rates. Saved results replace the live row by transaction ID.
+
+While waiting for the first result, the screen shows the progress bar without placeholder transactions. Previously saved results remain visible during a new run.
+
+The results bar reaches 100% when the analysis has ended and the results have appeared on screen. Saving continues independently. Failed or missing model decisions and unavailable categories become clarification questions alongside business and private results. Existing authorization and transaction freshness checks still govern writes.
 
 Explicit onboarding publishes validated model labels to the one-second result
 poll as groups return. Its read-only card displays labeled results only. It

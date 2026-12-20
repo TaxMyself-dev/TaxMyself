@@ -1,7 +1,7 @@
 import { HttpClient } from '@angular/common/http';
-import { Component, computed, Directive, inject, input, signal } from '@angular/core';
+import { Component, computed, Directive, inject, input } from '@angular/core';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
-import { catchError, firstValueFrom, map, of, startWith, switchMap, timeout } from 'rxjs';
+import { catchError, map, of, startWith, switchMap, timeout } from 'rxjs';
 import { environment } from 'src/environments/environment';
 
 interface Identity {
@@ -16,15 +16,17 @@ interface Identity {
 }
 
 const providers: Record<string, string> = {
-  '12': 'בנק הפועלים', '10': 'בנק לאומי', '10P': 'Pepper', '11': 'בנק דיסקונט',
+  '12': 'בנק הפועלים', '10': 'בנק לאומי', '10P': 'פפר', '11': 'בנק דיסקונט',
   '20': 'מזרחי טפחות', '17': 'מרכנתיל', '31': 'הבנק הבינלאומי', '14': 'אוצר החייל',
   '13': 'בנק אגוד', '04': 'בנק יהב', '54': 'בנק ירושלים', '46': 'בנק מסד',
-  '10023': 'כאל', '10033': 'MAX', '12002': 'ישראכרט', '12011': 'אמריקן אקספרס',
+  '10023': 'כאל', '10033': 'מקס', '12002': 'ישראכרט', '12011': 'אמריקן אקספרס',
 };
 
 function providerCode(identity: Identity | undefined, name: string): string | undefined {
   if (identity?.code && providers[identity.code]) return identity.code;
   const normalized = name.trim().toLocaleLowerCase('he');
+  const english = normalized.match(/^(max|pepper)(?:$|\s)/)?.[1];
+  if (english) return english === 'max' ? '10033' : '10P';
   return Object.entries(providers).find(([, label]) => {
     const provider = label.toLocaleLowerCase('he');
     return normalized === provider || normalized.startsWith(provider + ' ');
@@ -33,7 +35,7 @@ function providerCode(identity: Identity | undefined, name: string): string | un
 
 // Keep provider data scoped to this list. Cancel pending requests when the source IDs change.
 @Directive({selector: '[paymentList]', standalone: true, exportAs: 'paymentList'})
-export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number; active?: boolean; hasConsent?: boolean}> {
+export class PaymentListDirective<T extends {id: number | string; sourceRecordId?: number; active?: boolean; hasConsent?: boolean; aspspCode?: string | null}> {
   private readonly http = inject(HttpClient);
   readonly paymentList = input.required<T[]>();
   private id(row: T): number { return row.sourceRecordId ?? Number(row.id); }
@@ -49,39 +51,23 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
       startWith(null), catchError(() => of({key, items: new Map<number, Identity>()})),
     )
   )));
-  private readonly refreshed = signal<{key: string; items: Map<number, Identity>} | null>(null);
-  private readonly current = computed(() => {
-    const key = this.key();
-    return [this.refreshed(), this.response()].find(result => result?.key === key);
-  });
-  readonly loaded = computed(() => !!this.current());
-  async refresh(): Promise<boolean> {
-    const key = this.key();
-    try {
-      const next = await firstValueFrom(this.load(key));
-      if (this.key() !== key) return false;
-      this.refreshed.set(next);
-      return true;
-    } catch {
-      return false;
-    }
-  }
+  readonly loaded = computed(() => this.response()?.key === this.key());
   identity(row: T): Identity | undefined {
-    return this.current()?.items.get(this.id(row));
+    return this.loaded() ? this.response()?.items.get(this.id(row)) : undefined;
   }
   identified(row: T): boolean {
     const identity = this.identity(row);
-    return !!providerCode(identity, 'name' in row && typeof row.name === 'string' ? row.name : '');
+    return !!providers[row.aspspCode ?? ''] || !!providerCode(identity, 'name' in row && typeof row.name === 'string' ? row.name : '');
   }
   readonly notice = computed(() => {
     const connected = this.paymentList().filter(row => row.active || row.hasConsent);
-    if (!connected.length) return '';
+    if (!connected.some(row => !providers[row.aspspCode ?? ''])) return '';
     if (!this.loaded()) return 'טוען את שמות הבנקים וחברות האשראי…';
     const missing = connected.some(row => {
       const item = this.identity(row);
       return !item?.deleted && !this.identified(row);
     });
-    return missing ? 'חלק מפרטי הזיהוי לא התקבלו. אפשר לבדוק מחדש את החיבור.' : '';
+    return missing ? 'חלק מפרטי הזיהוי לא התקבלו. חיבור שמור עדיין יוצג לפי סוג אמצעי התשלום.' : '';
   });
   readonly visible = computed(() => {
     const rows = this.paymentList().filter(row => !this.identity(row)?.deleted);
@@ -107,7 +93,7 @@ export class PaymentListDirective<T extends {id: number | string; sourceRecordId
       <i aria-hidden="true" [class]="card() ? 'pi pi-credit-card' : 'pi pi-building-columns'"></i>
     }
     <span class="copy">
-      <strong>{{ provider() || type() }}
+      <strong dir="rtl">{{ provider() || type() }}
         @if (confirmed() || showInactive()) {
           <i class="pi confirmation" [class.pi-check-circle]="confirmed()" [class.pi-times-circle]="!confirmed()"
             [class.inactive]="!confirmed()" [attr.aria-label]="confirmed() ? 'מחובר' : 'לא פעיל'"></i>
@@ -143,7 +129,11 @@ export class PaymentIdentityComponent {
   readonly direct = input(false);
   readonly confirmed = input(false);
   readonly showInactive = input(false);
-  private readonly providerCode = computed(() => providerCode(this.identity(), this.name()));
+  readonly savedProviderCode = input<string | null>();
+  private readonly providerCode = computed(() => {
+    const saved = this.savedProviderCode();
+    return saved && providers[saved] ? saved : providerCode(this.identity(), this.name());
+  });
   readonly provider = computed(() => providers[this.providerCode() ?? '']);
   readonly logo = computed(() => {
     const code = this.providerCode();

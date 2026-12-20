@@ -163,7 +163,7 @@ export async function experimentReport(
     `SELECT COUNT(*) imported, SUM(c.amount<0) outgoing,
     SUM(c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))) pending,
     SUM(i.state='classified' AND i.updated_at>=?) classified,
-    SUM(i.state='waiting') waiting, SUM(i.state IN ('blocked','failed')) unresolved
+    SUM(i.state='waiting') waiting, SUM(i.state='failed') unresolved
     FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId
     LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId
     WHERE c.userId=? AND c.businessNumber=? ${dateSql}`,

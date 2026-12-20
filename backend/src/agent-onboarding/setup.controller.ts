@@ -299,6 +299,7 @@ export class SetupController {
         name: src.sourceName,
         type: src.sourceType,
         isDirect: src.isDirect,
+        aspspCode: src.aspspCode ?? null,
         connectionRole: src.connectionRole ?? null,
         billId: src.bill?.id ?? null,
         active: activeIds.has(src.id),

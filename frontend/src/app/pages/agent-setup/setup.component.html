@@ -14,25 +14,8 @@
     }
   </nav>
   <ng-template #dictation let-field>
-    <button class="dictation-button" type="button"
-      [attr.aria-label]="voiceField() === field && voice.active ? (voice.state() === 'connecting' ? 'ביטול התחברות למיקרופון' : 'סיום ותמלול') : 'התחלת הקלטה'"
-      [class.recording]="voiceField() === field && voice.active"
-      [disabled]="busy() || (voice.active && (voiceField() !== field || voice.state() === 'processing'))"
-      (click)="voiceField() === field && voice.active ? (voice.state() === 'recording' ? voice.finish() : voice.cancel()) : startVoice(field)">
-      @if (voiceField() === field && voice.active) {
-        <i class="pi pi-stop-circle" aria-hidden="true"></i>
-      } @else {
-        <img src="assets/owner-onboarding/microphone.svg" alt="" />
-      }
-    </button>
-    @if (voiceField() === field && voice.state() === 'recording') {
-      <div class="dictation-wave" dir="ltr" aria-hidden="true">
-        @for (level of voice.levels(); track $index) {<i [style.height.px]="2 + level * 26"></i>}
-      </div>
-    }
-    @if (voiceField() === field && voice.active) {
-      <span class="visually-hidden" role="status">{{voice.state() === 'connecting' ? 'מתחברים למיקרופון' : voice.state() === 'processing' ? 'מתמללים' : 'מקליטים'}}</span>
-    }
+    <app-setup-dictation [voice]="voice" [mine]="voiceField() === field" [disabled]="busy()"
+      (toggle)="voiceField() === field && voice.active ? (voice.state() === 'recording' ? voice.finish() : voice.cancel()) : startVoice(field)" />
   </ng-template>
   <ng-template #bankWaitingNotice>
     <div class="notice classification-status bank-waiting" role="status" aria-live="polite">
@@ -56,8 +39,9 @@
           @if (introductionSection() === 0) {<div class="introduction-content section-0" id="setup-intro-0">
             @if (introductionErrors() && missingIntroduction(0).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
         <div class="question" [class.invalid]="invalidIntroduction('activity')">
-          <div class="dictation-input">
-            <app-input-text [parentForm]="form" controlName="activity" labelText="ספר לנו מה העסק עושה" placeholder="שירותים, מוצרים ותחומי הפעילות שלך" [disabled]="busy()" />
+          <h2><label for="setup-activity">ספר לנו מה העסק עושה</label></h2>
+          <div class="dictation-input" [attr.data-dictation-text]="value('activity')" [class.with-status]="voiceField() === 'activity' && voice.active" [formGroup]="form">
+            <textarea id="setup-activity" formControlName="activity" rows="2" [readonly]="busy()" placeholder="שירותים, מוצרים ותחומי הפעילות שלך"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'activity'}" />
           </div>
           @if (voiceField() === 'activity' && voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
@@ -92,7 +76,7 @@
         @if (needsReporting()) {<div class="question" [class.invalid]="invalidIntroduction('period')"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
         <div class="question"><h2><label for="setup-business-story">מה עוד חשוב שנדע על העסק שלך?</label></h2>
           <p class="muted">אפשר לספר במילים שלך על העבודה, הלקוחות, הספקים או ההוצאות. השאלה אינה חובה.</p>
-          <div class="dictation-input story-input" [formGroup]="form">
+          <div class="dictation-input story-input" [attr.data-dictation-text]="value('businessStory')" [class.with-status]="voiceField() === 'businessStory' && voice.active" [formGroup]="form">
             <textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="5" maxlength="2000" [readonly]="busy()" placeholder="ספר לנו קצת על העסק…"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'businessStory'}" />
           </div>
@@ -130,36 +114,42 @@
           }
         }
         <section class="payment-purposes" [paymentList]="data.sources" #payments="paymentList" aria-label="אמצעי תשלום מחוברים">
-        @if (bank === 'connected' || bank === 'partial') {
-          <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
-          @if (payments.notice(); as message) { <p class="bank-feedback" role="status">{{ message }}</p> }
-          @if (payments.visible().length) {
+        @let visibleSources = bankVisibleSources(payments.visible(), bank);
+        @if (bank !== 'waiting' && (bank === 'connected' || bank === 'partial' || visibleSources.length)) {
+          @if (bank === 'connected' || bank === 'partial') {
+            <h2>למה משמש כל חשבון או כרטיס?</h2><p>בחרו אפשרות אחת לכל אמצעי תשלום כדי שנוכל לזהות טוב יותר הוצאות עסקיות.</p>
+          }
+          @if (payments.loaded() && payments.notice(); as message) { <p class="bank-feedback" role="status">{{message}}</p> }
+          @if (visibleSources.length) {
             <table class="payment-purpose-table">
               <colgroup><col class="payment-name-column"/><col/></colgroup>
               <thead><tr><th scope="col">אמצעי תשלום</th><th scope="col">למה אמצעי התשלום משמש</th></tr></thead>
-              <tbody>@for (source of payments.visible(); track source.id) {
-                <tr [attr.data-source-id]="source.id" [class.inactive]="!source.active">
+              <tbody>@for (source of visibleSources; track source.id) {
+                <tr [attr.data-source-id]="source.id" [class.inactive]="!source.active" [class.editing-source]="choosingSourceBusiness() === source.id">
                   <th scope="row">
-                    <app-payment-identity [identity]="payments.identity(source)" [name]="source.name" [card]="source.type === 'CREDIT_CARD'" [direct]="source.isDirect === true" [confirmed]="source.active" [showInactive]="true">
+                    <app-payment-identity [identity]="payments.identity(source)" [name]="source.name" [savedProviderCode]="source.aspspCode" [card]="source.type === 'CREDIT_CARD'" [direct]="source.isDirect === true" [confirmed]="source.active" [showInactive]="true">
                       @if (source.active && data.businesses.length > 1 && sourcePurpose(source) !== 'home' && sourceBusinessName(source); as business) {
-                        <button payment-business type="button" [disabled]="busy()" [attr.aria-label]="'עריכת שיוך לעסק ' + business"
-                          (click)="chooseSourceBusiness(source, sourcePurpose(source) === 'mixed' ? 'mixed' : 'business')">{{business}} <i class="pi pi-pencil" aria-hidden="true"></i></button>
+                        <button payment-business type="button" [disabled]="busy() || savingSource(source.id)" [attr.aria-label]="'עריכת שיוך לעסק ' + business"
+                          (click)="chooseSourceBusiness(source, sourcePurpose(source) === 'mixed' ? 'mixed' : 'business')">{{business}} <i class="pi pi-pen-to-square" aria-hidden="true"></i></button>
                       }
                     </app-payment-identity>
                   </th>
                   <td>
-                    @if (payments.loaded() && !data.syntheticConnections && !payments.identified(source)) {
-                      <app-p-button buttonText="חיבור מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || refreshingSourceIdentities()" (onButtonClicked)="reconnectSources(payments)" />
-                    } @else if (source.active && (data.syntheticConnections || payments.identified(source))) {
+                    @if (source.active) {
                       <div class="source-purpose-group" role="group" [attr.aria-label]="'שימוש — ' + sourceLabel(source)">
                         @for (option of sourcePurposeOptions; track option.value) {
                           <button type="button" class="source-purpose-choice" [id]="'source-' + option.value + '-' + source.id"
-                            [attr.aria-pressed]="displayedSourcePurpose(source) === option.value" [disabled]="busy()"
+                            [attr.aria-pressed]="displayedSourcePurpose(source) === option.value" [disabled]="busy() || savingSource(source.id)"
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
-                      @if (choosingSourceBusiness()===source.id) {
-                        <div class="payment-business-picker">
+                    } @else {
+                      <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
+                    }
+                  </td>
+                </tr>
+                @if (choosingSourceBusiness() === source.id) {
+                  <tr class="payment-editor"><td colspan="2"><div class="payment-business-picker">
                           <div class="business-select-size">
                             @for (item of data.businesses; track item.number) {<span aria-hidden="true">{{item.name}}</span>}
                             <app-input-select [parentForm]="sourceBusinessForm" controlName="number" ariaLabel="לאיזה עסק לשייך?" placeholder="בחירת עסק"
@@ -168,10 +158,8 @@
                           <app-p-button buttonText="אישור" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy() || !sourceBusinessForm.controls.number.value" (onButtonClicked)="assignSelectedSourceBusiness(source.id, sourceBusinessForm.controls.number.value)" />
                           <app-p-button buttonText="ביטול" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choosingSourceBusiness.set(null)" />
                         </div>
-                      }
-                    }
-                  </td>
-                </tr>
+                  </td></tr>
+                }
               }</tbody>
             </table>
 
@@ -181,21 +169,6 @@
         <div class="bank-add-source"><app-p-button buttonText="+ חיבור חשבון או כרטיס נוסף" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /><small>הבחירות שכבר סימנת יישמרו</small></div><p class="muted">גם אם סימנת אמצעי תשלום כ״בעיקר לפרטי״, עדיין נחפש בו הוצאות שעשויות להיות עסקיות.</p>
         }
         </section>
-        @if (classificationRequested() || processing()) {
-          <div class="notice classification-status" role="status" aria-live="polite">
-            @if (classificationActive()) {
-              <p-progressSpinner ariaLabel="איסוף וסיווג בתהליך" [style]="{width:'36px',height:'36px'}"/><p>האיסוף והסיווג בתהליך. זה עשוי לקחת כדקה–שתיים; אפשר לעבור לתוצאות ולעקוב אחר ההתקדמות.</p>
-            } @else if (analysis()?.status === 'complete') {
-              <p>בדיקת התנועות הסתיימה.</p>
-            } @else if (analysis()?.status === 'failed') {
-              <p>בדיקת התנועות הופסקה.</p>
-            } @else {
-              <p>בדיקת התנועות הסתיימה. נמצאו {{results().rows.length}} הוצאות עסקיות להצגה. שאלות או תקלות שנותרו מופיעות באזור הסוכן בהגדרות.</p>
-            }
-            <app-p-button buttonText="הצגת תוצאות הסיווג" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="move(3)"/>
-          </div>
-        }
-        <p class="muted">לאחר חיבור מאומת, היכרות מאושרת ושיוך האמצעים, נאסוף ונסווג את התנועות. מקרים לא ברורים יופיעו באזור הסוכן בהגדרות.</p>
       }
       @case (2) {
         <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
@@ -203,46 +176,48 @@
         <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
       }
       @case (3) {
-        <h1>{{classificationActive() ? 'אנחנו כבר על זה.' : 'מצאנו את ההוצאות של העסק'}}</h1>
+        @let active = classificationActive();
+        @let summary = resultSummary();
+        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? 'מצאנו את ההוצאות של העסק' : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
-        @if (outgoingCount != null) {
+        @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
             @if (results()?.window; as window) {
-              <span>{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</span>
+              <bdi dir="ltr">{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</bdi>
             }
           </p>
         }
-        @let summary = resultSummary();
         <section class="classification-card" aria-label="תוצאות הסיווג">
-          <div class="result-totals">@if (summary.count) {
+          @if (results() && (!active || summary.classified.length)) {
+          <div class="result-totals">
             <div class="classification-total">
               <p>הוצאות שזיהינו כקשורות לעסק</p>
               <strong><bdi>{{summary.total}}</bdi></strong>
               <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
+            @let deduction = taxDeductionEstimate();
+            <div class="classification-total savings-total">
+              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</p>
+              <strong><bdi>{{deduction.total}}</bdi></strong>
+              @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
+            </div>
+          </div>
           }
-          <div class="classification-total savings-total"><p>כמה חסכנו לך</p><strong>{{businessType() === 'עוסק פטור' ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</strong><p>עדיין אין סכום זמין</p></div></div>
-          @if (classificationActive()) {
-            @for (row of summary.examples; track row.id) {
-              @if (!row.label || row.saving) {
-                <article class="classification-row">
-                  <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
-                  <span class="classification-pending">בתהליך בדיקה</span>
-                </article>
-              }
-            }
+          @let progress = resultProgress();
+          @let finishedProgress = resultProgressFinished();
+          @if (active || finishedProgress || (!results() && !error())) {
+            <app-setup-result-progress data-result-progress [progress]="progress" [finished]="finishedProgress"
+              [loading]="!results() && !classificationRequested()" />
           }
           @if (summary.classified.length) {
-            <h2>תנועות שכבר סווגו</h2>
+            <h2 class="classified-heading">תנועות שכבר סווגו</h2>
             <div class="result-columns" aria-hidden="true"><span>בית עסק</span><span>סיווג</span><span>סכום</span></div>
             <div class="classified-scroll" role="region" tabindex="0" aria-label="תנועות שכבר סווגו">
-            @for (row of summary.classified; track row.id) {
-              <article class="classification-row" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
+            @for (row of presentedResults(); track row.id) {
+              <article class="classification-row" [class.typing-result]="typingResultId() === row.id" [attr.data-saved-expense]="!analysis() && row.recognized && !row.saving ? row.id : null">
                 <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
-                @if (row.label && (analysis() || (!row.saving && (row.label !== 'business' || row.recognized)))) {
+                @if (row.label) {
                   <span class="classification-label" [attr.data-label]="row.label" [attr.data-analysis-label]="analysis() ? row.id : null">{{classificationLabels[row.label]}}</span>
-                } @else if (classificationActive() && (!row.label || row.saving)) {
-                  <span class="classification-pending">בתהליך בדיקה</span>
                 }
               </article>
             }
@@ -250,58 +225,65 @@
           } @else if (results() && !classificationActive()) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
-          @if (summary.groups.length) {
+          @if (summary.groups.length || summary.additionalGroups.length) {
             <details class="classification-details">
-              <summary><span class="show-details">לצפייה בפירוט ההוצאות</span><span class="hide-details">להסתיר את הפירוט</span></summary>
+              <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
               @let chart = categoryChart();
-              @if (chart.groups.length) {<h2>הוצאות עסקיות לפי קטגוריה</h2>}
-              <div class="expense-breakdown">
-              @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
-              <div class="category-list">
-              @for (group of summary.groups; track group.key) {
-                <details class="classification-group">
+              @if (chart.groups.length) {
+                <h2>הוצאות עסקיות לפי קטגוריה</h2>
+                <div class="expense-breakdown">
+                  @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
+                  <div class="category-list">
+                    @for (group of chart.groups; track group.key) {
+                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true}" />
+                    }
+                  </div>
+                </div>
+              }
+              @let additional = summary.additionalGroups;
+              @if (additional.length) {
+                <h2 class="additional-groups-title">קבוצות נוספות</h2>
+                @for (group of additional; track group.key) {
+                  <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group}" />
+                }
+              }
+              <ng-template #resultGroup let-group="group" let-category="category">
+                <details class="classification-group" [class.additional-group]="!category">
                   <summary>
                     <strong>{{group.name}}</strong>
-                    @for (entry of chart.groups; track entry.key) {@if (entry.key === group.key && chart.background) {<span class="category-percentage"><i [style.background]="entry.color"></i>{{entry.percentage.toFixed(1)}}%</span>}}
-                    <span>{{group.rows.length}} תנועות</span>
-                    @if (group.total) {<bdi>{{group.total}}</bdi>}
+                    @if (category) {
+                      @if (chart.background) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
+                      <span>{{group.rows.length}} תנועות</span>
+                      @if (group.total) {<bdi>{{group.total}}</bdi>}
+                    } @else {
+                      <span>{{group.rows.length}} תנועות <i class="pi pi-chevron-down" aria-hidden="true"></i></span>
+                    }
                   </summary>
+                  <div class="classification-group-rows" role="region" [attr.aria-label]="group.name" tabindex="0">
                   @for (row of group.rows; track row.id) {
                     <article class="classification-row">
                       <ng-container [ngTemplateOutlet]="resultTransaction" [ngTemplateOutletContext]="{$implicit: row}" />
                       @if (row.label && (analysis() || group.key === 'private')) {<span class="classification-label">{{classificationLabels[row.label]}}</span>}
                     </article>
                   }
-
+                  </div>
                 </details>
-              }
-              </div></div>
+              </ng-template>
             </details>
           }
-    @if (results() && !analysis() && (classificationRequested() || step() === 3)) {
-      <p class="notice classification-progress" role="status" aria-live="polite">נשמרו {{resultCount(['classified'])}} סיווגים · ממתינות {{results().pending || 0}} · להבהרה {{resultCount(['waiting'])}} · לא הושלמו {{resultCount(['blocked','failed'])}}</p>
-    }
-          <div class="classification-state" role="status">
-            @if (classificationActive()) {
-              <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> מנתחים את התנועות שלך
-            } @else if (analysis()?.status === 'complete' && renderedAnalysis() === analysis()?.runId) {
-              <span data-analysis-complete>סיימנו לבדוק את התנועות.@if (analysis()?.incomplete) { לחלק מהתנועות לא התקבלה תוצאה.}</span>
-            } @else if (analysis()?.status === 'failed') {
-              הניתוח הופסק. מוצגות התוצאות שהתקבלו עד כה.
-            } @else if (results()) {
-              @if (resultCount(['blocked','failed']) || results().experiment?.run?.pullStatus === 'failed') {
-                התוצאות חלקיות. חלק מהתנועות עדיין לא נבדקו.
-              } @else if (summary.count) {
-                העיבוד הסתיים.
-              } @else if (summary.classified.length) {
-                הבדיקה הסתיימה. עדיין לא זוהו הוצאות מוכרות.
+          @if (!classificationActive() && (summary.classified.length || analysis()?.status === 'failed')) {
+            <div class="classification-state" role="status">
+              @if (analysis()?.status === 'failed') {
+                הניתוח הופסק. מוצגות התוצאות שהתקבלו עד כה.
+              } @else {
+                <span data-analysis-complete>סיימנו לבדוק את התנועות.</span>
               }
-            }
-          </div>
+            </div>
+          }
         </section>
         <ng-template #resultTransaction let-row>
           <div class="classification-merchant">
-            <strong>{{row.merchantName || 'תנועה'}}</strong>
+            <strong [style.--typing-steps]="(row.merchantName || 'תנועה').length">{{row.merchantName || 'תנועה'}}</strong>
             <small>
               @if (row.transactionDate) {<span>{{row.transactionDate | date:'dd.MM'}}</span>}
               @if (row.paymentSource) {<span>{{row.paymentSource}}</span>}
@@ -329,7 +311,7 @@
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
 
-<p-dialog header="חיבור לבנקאות פתוחה" [visible]="bankConsentVisible()" (visibleChange)="bankConsentVisible.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(540px, calc(100vw - 24px))',direction:'rtl'}"><div class="account-form"><h2>רק רגע לפני שממשיכים</h2>@if (reconnectingSources().length) {<p class="bank-feedback failed" role="alert">החיבור לאמצעי התשלום הבאים נכשל. לחבר אותם מחדש דרך Feezback?</p><ul>@for (name of reconnectingSources(); track $index) {<li>{{name}}</li>}</ul>}<p>נעבור לממשק הבנקאות הפתוחה של Feezback. שם תבחר לאילו חשבונות בנק וכרטיסי אשראי לאפשר גישה לצפייה בלבד למייצגים מטעם KeepInTax.</p><p>המידע משמש להצגת תנועות, הנהלת חשבונות וניהול התזרים. בשלב הזה נאמת את החיבור ונזהה אמצעי תשלום; לאחר השלמת ההיכרות ושיוך האמצעים נמשוך ונסווג תנועות אוטומטית לפי פרופיל העסק.</p><label class="consent-choice"><p-checkbox [binary]="true" [ngModel]="bankConsentChecked()" (ngModelChange)="bankConsentChecked.set($event)" inputId="setup-bank-consent" /><span>אני מאשר/ת את חיבור הבנק ואת הסיווג האוטומטי לאחר השלמת ההיכרות ושיוך האמצעים</span></label><div class="choices"><app-p-button buttonText="המשך לחיבור" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="!bankConsentChecked()" (onButtonClicked)="confirmBank()" /><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="bankConsentVisible.set(false)" /></div></div></p-dialog>
+<p-dialog header="חיבור לבנקאות פתוחה" [visible]="bankConsentVisible()" (visibleChange)="bankConsentVisible.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(540px, calc(100vw - 24px))',direction:'rtl'}"><div class="account-form"><h2>רק רגע לפני שממשיכים</h2><p>נעבור לממשק הבנקאות הפתוחה של Feezback. שם תבחר לאילו חשבונות בנק וכרטיסי אשראי לאפשר גישה לצפייה בלבד למייצגים מטעם KeepInTax.</p><p>המידע משמש להצגת תנועות, הנהלת חשבונות וניהול התזרים. בשלב הזה נאמת את החיבור ונזהה אמצעי תשלום; לאחר השלמת ההיכרות ושיוך האמצעים נמשוך ונסווג תנועות אוטומטית לפי פרופיל העסק.</p><label class="consent-choice"><p-checkbox [binary]="true" [ngModel]="bankConsentChecked()" (ngModelChange)="bankConsentChecked.set($event)" inputId="setup-bank-consent" /><span>אני מאשר/ת את חיבור הבנק ואת הסיווג האוטומטי לאחר השלמת ההיכרות ושיוך האמצעים</span></label><div class="choices"><app-p-button buttonText="המשך לחיבור" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="!bankConsentChecked()" (onButtonClicked)="confirmBank()" /><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="bankConsentVisible.set(false)" /></div></div></p-dialog>
 
 <p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
 <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>

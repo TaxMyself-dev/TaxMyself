@@ -744,12 +744,14 @@ describe("owner setup state and tenant boundaries", () => {
     const first=component.readResults(), overlapping=component.readResults();
     const reads=http.match(r=>r.url.endsWith('/onboarding/result'));
     expect(reads.length).toBe(1);
-    const result={pending:36,counts:[{state:'classified',count:'18'},{state:'failed',count:1},{state:'waiting',count:2}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]};
+    const result={pending:36,importedOutgoingCount:57,respondedOutgoingCount:21,counts:[{state:'classified',count:'18'},{state:'failed',count:1},{state:'waiting',count:2}],rows:[{merchantName:'ספק מהבקשה המהירה',category:'עסק',subCategory:'תוכנות',amount:-50,currency:'ILS'}]};
     reads[0].flush(result);await Promise.all([first,overlapping]);fixture.detectChanges();
     expect(component.classificationActive()).toBeTrue();expect(component.resultCount(['classified'])).toBe(18);
     expect(fixture.nativeElement.textContent).toContain('ספק מהבקשה המהירה');
-    expect(fixture.nativeElement.textContent).toContain('נשמרו 18 סיווגים');
-    expect(fixture.nativeElement.textContent).toContain('לא הושלמו 1');
+    const progress = (fixture.nativeElement as HTMLElement).querySelector<HTMLProgressElement>('[data-result-progress] progress');
+    expect(progress?.value).toBe(21);
+    expect(progress?.max).toBe(57);
+    expect(component.resultCount(['failed'])).toBe(1);
     expect(changed).toHaveBeenCalledTimes(1);
     const failed=component.readResults();http.expectOne(r=>r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'temporary'});await failed;
     expect(component.results()).toEqual(result);fixture.detectChanges();
@@ -781,7 +783,7 @@ describe("owner setup state and tenant boundaries", () => {
     request.flush({pending:0,counts:[{state:'classified',count:18}],rows:[{merchantName:'stale'}]});await pending;
     expect(component.results()).toBeNull();expect(changed).not.toHaveBeenCalled();
   });
-  it('polls saved results before a slow metadata refresh and avoids overlapping poll ticks',fakeAsync(()=>{
+  it('polls saved results without refreshing metadata and avoids overlapping ticks',fakeAsync(()=>{
     http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
     component.state.set({...data(),businessUnderstood:true});component.step.set(3);component.visible.set(true);
     (component as any).dirty=false;component.busy.set(false);
@@ -791,7 +793,7 @@ describe("owner setup state and tenant boundaries", () => {
     let callback:()=>void=()=>{};spyOn(window,'setInterval').and.callFake(((fn:()=>void)=>{callback=fn;return 12345;}) as any);
     (component as any).startPolling();callback();callback();flushMicrotasks();expect(calls).toEqual(['results']);
     expect(component.busy()).toBeFalse();expect((component as any).dirty).toBeFalse();expect(component.visible()).toBeTrue();
-    release();flushMicrotasks();expect(calls).toEqual(['results','metadata']);
+    release();flushMicrotasks();expect(calls).toEqual(['results']);
     (component as any).stopPolling();
   }));
   function readyPolling() {
@@ -800,7 +802,7 @@ describe("owner setup state and tenant boundaries", () => {
     (component as any).dirty=false;component.busy.set(false);component.classificationRequested.set(true);
     component.results.set({pending:18,counts:[],rows:[]});
   }
-  it('reads only results every second while active, then resumes normal four-second metadata refresh',fakeAsync(()=>{
+  it('reads only results every second while active, then reads only results on the results screen',fakeAsync(()=>{
     readyPolling();let pending=18;
     const results=spyOn(component,'readResults').and.callFake(async()=>{component.results.set({pending,counts:[],rows:[]});});
     const metadata=spyOn<any>(component,'load').and.resolveTo();
@@ -809,8 +811,8 @@ describe("owner setup state and tenant boundaries", () => {
     expect(metadata).not.toHaveBeenCalled();
     pending=0;tick(1000);expect(results).toHaveBeenCalledTimes(5);expect(component.classificationActive()).toBeFalse();
     tick(2999);expect(results).toHaveBeenCalledTimes(5);expect(metadata).not.toHaveBeenCalled();
-    tick(1);expect(results).toHaveBeenCalledTimes(6);expect(metadata).toHaveBeenCalledTimes(1);
-    tick(4000);expect(results).toHaveBeenCalledTimes(7);expect(metadata).toHaveBeenCalledTimes(2);
+    tick(1);expect(results).toHaveBeenCalledTimes(6);expect(metadata).not.toHaveBeenCalled();
+    tick(4000);expect(results).toHaveBeenCalledTimes(7);expect(metadata).not.toHaveBeenCalled();
     (component as any).stopPolling();
   }));
   it('never overlaps a slow result read with either timer and clears both timers on stop',fakeAsync(()=>{
@@ -856,18 +858,19 @@ describe("owner setup state and tenant boundaries", () => {
     for(const q of component.additionalQuestions){component.choose(q.key,'');expect(component.canUnderstand()).toBeFalse();component.choose(q.key,'other');expect(component.canUnderstand()).toBeFalse();component.choose(q.key+'Other','פירוט עסקי');expect(component.canUnderstand()).toBeTrue();}
   });
 
-  it('loads sources immediately on a server notification while preserving unsaved answers',async()=>{
-    await load();component.visible.set(true);component.form.patchValue({activity:'טיוטה שלא נשמרה'});
-    const updates=new Subject<ConnectionUpdate>();
-    spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
-    (component as any).startPolling();updates.next({revision:'updated'});
-    const updated={...data(),sources:[{id:99,name:'חשבון חדש',type:'bank',active:true,billId:null}],unassigned:[99]};
-    http.expectOne(req=>req.url===base && req.params.get('businessNumber')==='biz').flush(updated);await fixture.whenStable();
-    expect(component.form.controls.activity.value).toBe('טיוטה שלא נשמרה');
-    expect(component.state()?.sources[0].id).toBe(99);
-    expect(component.assignmentForm.controls['99']).toBeDefined();
-    component.dismiss();expect(updates.observers.length).toBe(0);
-  });
+  it('makes no setup or result reads while waiting for source assignment', fakeAsync(() => {
+    readyPolling();
+    component.step.set(1);
+    const watch = spyOn(TestBed.inject(SetupConnectionUpdates), 'watch').and.returnValue(new Subject<ConnectionUpdate>());
+    const metadata = spyOn<any>(component, 'load').and.resolveTo();
+    const results = spyOn(component, 'readResults').and.resolveTo();
+    (component as any).startPolling();
+    tick(12000);
+    expect(watch).not.toHaveBeenCalled();
+    expect(metadata).not.toHaveBeenCalled();
+    expect(results).not.toHaveBeenCalled();
+    (component as any).stopPolling();
+  }));
   it('persists the selected business or home purpose through the existing assignment API', async () => {
     await load();
     const bills=[...data().bills,{id:3,name:'עסק',businessNumber:'biz',usageType:'business'}];
@@ -881,8 +884,9 @@ describe("owner setup state and tenant boundaries", () => {
     await selected;
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
   });
-  it('keeps the old list hidden during processing and reveals the persisted list on notification', async () => {
-    await load();
+  it('keeps the old list hidden during processing and reveals the persisted list on notification', fakeAsync(() => {
+    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
+    component.step.set(1);
     component.visible.set(true);
     component.form.patchValue({activity:'טיוטה'});
     component.bankReturn.set({
@@ -892,21 +896,30 @@ describe("owner setup state and tenant boundaries", () => {
     const updates = new Subject<ConnectionUpdate>();
     spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
     (component as any).startPolling();
+    updates.next({revision:'pending',phase:'waiting'});
+    tick(18000);
+    http.expectNone(base);
     updates.next({revision:'processing',phase:'processing'});
     expect(component.bankWaiting()).toBeTrue();
     expect(component.bankReturn()?.phase).toBe('processing');
     http.expectNone(base);
+    tick(9000);
+    http.expectNone(base);
     updates.next({revision:'ready',phase:'ready'});
+    updates.next({revision:'duplicate',phase:'ready'});
     http.expectOne(req=>req.url===base).flush({
       ...data(), sources:[{id:99,type:'CREDIT_CARD',name:'חדש',active:true,billId:null}],unassigned:[99],
     });
-    await fixture.whenStable();
+    flushMicrotasks();
     expect(component.bankWaiting()).toBeFalse();
     expect(component.state()?.sources[0].id).toBe(99);
     expect(component.form.controls.activity.value).toBe('טיוטה');
+    expect(updates.observers.length).toBe(0);
+    tick(12000);
+    http.expectNone(base);
     component.dismiss();
     sessionStorage.removeItem('keepintax.setup.bank-return');
-  });
+  }));
   it('offers a permissions-only check after the return times out', async () => {
     await load();
     component.bankReturn.set({
@@ -931,13 +944,7 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectNone(base);
   });
 
-  it('notification reads only connection metadata even while a profile save is settling',async()=>{
-    await load();component.visible.set(true);component.form.controls.activity.setValue('העסק המעודכן');
-    (component as any).dirty=false;
-    const refresh=(component as any).refreshConnectionUpdate('owner',(component as any).generation);
-    http.expectOne(req=>req.url===base).flush({...data(),answers:{...data().answers,activity:'תשובה ישנה'}});
-    await refresh;expect(component.form.controls.activity.value).toBe('העסק המעודכן');
-  });
+
 
   it('saves business/home usage through existing account assignments and switches exclusively',async()=>{
     await load();const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];
@@ -953,6 +960,48 @@ describe("owner setup state and tenant boundaries", () => {
     await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:2}],unassigned:[]});await switching;
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
   });
+  it('accepts another source while the first assignment is saving', async () => {
+    await load();
+    const first = data().sources[0];
+    const second = {...first, id:8};
+    const bills = [...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];
+    const state = {...data(), bills, sources:[first,second]};
+    component.state.set(state);
+    const firstSave = component.setSourcePurpose(7,'business');
+    const secondSave = component.setSourcePurpose(8,'home');
+    expect(component.busy()).toBeFalse();
+    expect(component.sourcePurpose(second)).toBe('home');
+    const firstRequest = http.expectOne(base+'/sources/7/assignment');
+    http.expectNone(base+'/sources/8/assignment');
+    firstRequest.flush({});
+    await Promise.resolve();
+    http.expectOne(req=>req.url===base).flush({...state,sources:[{...first,billId:3},second]});
+    await firstSave;
+    http.expectOne(base+'/sources/8/assignment').flush({});
+    await Promise.resolve();
+    http.expectOne(req=>req.url===base).flush({...state,sources:[{...first,billId:3},{...second,billId:2}]});
+    await secondSave;
+    expect(component.savingSource(8)).toBeFalse();
+  });
+
+  it('checks stored connection status quietly before offering Feezback', async () => {
+    await load();
+    component.visible.set(true);
+    component.step.set(1);
+    const first = data().sources[0];
+    component.state.set({...data(), sources:[{...first,active:false}]});
+    const retry = component.reconnectSource(first.id);
+    expect(component.busy()).toBeFalse();
+    http.expectOne(req=>req.url===base).flush({...data(), sources:[first]});
+    await retry;
+    expect(component.state()?.sources[0].active).toBeTrue();
+    expect(component.bankConsentVisible()).toBeFalse();
+    const failedRetry = component.reconnectSource(first.id);
+    http.expectOne(req=>req.url===base).flush({...data(), sources:[{...first,active:false}]});
+    await failedRetry;
+    expect(component.bankConsentVisible()).toBeTrue();
+  });
+
   it('creates missing internal defaults and never changes a shared mixed account',async()=>{
     await load();component.state.set({...data(),bills:[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'}]});
     const saving=component.setSourcePurpose(7,'business');

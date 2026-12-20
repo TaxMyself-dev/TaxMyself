@@ -324,15 +324,15 @@ describe('standing-consent classifier', () => {
     expect(f.write).not.toHaveBeenCalled();
     expect(f.model.decide).not.toHaveBeenCalled();
   });
-  it('model failure is retried with a bound and never a fallback category', async () => {
+  it('a model failure requests clarification without choosing a fallback category', async () => {
     const f = setup();
     f.item.attempts = 2;
     f.model.decide.mockRejectedValue(new Error('timeout'));
     await f.service.process('owner', 1, 1);
     expect(f.write).not.toHaveBeenCalled();
     expect(f.db.query).toHaveBeenCalledWith(
-      expect.stringContaining('attempts=?'),
-      expect.arrayContaining(['failed', 3]),
+      expect.stringContaining("SET state='waiting'"),
+      expect.arrayContaining(['האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?']),
     );
   });
   it('is available without feature flags but still requires owner consent', async () => {
@@ -870,6 +870,7 @@ describe('standing-consent classifier', () => {
   }
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
+    let resultReads = 0;
     const account = { isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl' };
     f.catalogFor.mockResolvedValue([
       { id: 1, approvalStatus: 'APPROVED', account: { ...account, taxPercent: 30, vatPercent: 0 } },
@@ -879,8 +880,18 @@ describe('standing-consent classifier', () => {
       { id: 6, isPrivate: true },
     ]);
     f.db.query.mockImplementation(async (sql, args) => {
+      if (sql.includes('respondedOutgoingCount')) {
+        expect(args).toEqual([1, 2, 6, 7, 8, 'owner', 'biz']);
+        expect(sql).toContain('c.sourceRecordId IS NOT NULL');
+        return [{ count: '73', outgoingCount: '65', respondedOutgoingCount: '4' }];
+      }
       expect(args).toEqual(['owner', 'biz']);
       if (sql.startsWith('SELECT c.id,i.id AS itemId')) {
+        if (++resultReads === 1) {
+          throw Object.assign(new Error('Database connection reset'), {
+            driverError: { code: 'ECONNRESET' },
+          });
+        }
         return [
           { id: 1, state: 'classified', subCategoryId: 1, amount: '-1000.00', paymentSource: 'Card 8742' },
           { id: 2, state: 'classified', subCategoryId: 2, amount: '-700.00' },
@@ -892,18 +903,55 @@ describe('standing-consent classifier', () => {
         ];
       }
       if (sql.includes('LIMIT 5')) return [{ id: 4, amount: '-50.00' }];
-      if (sql.includes('SUM(c.amount < 0)')) return [{ count: '73', outgoingCount: '65' }];
       return [{ count: 1 }];
     });
     const result = await f.service.onboardingResult(autoIdentity('owner'), 'biz');
+    expect(resultReads).toBe(2);
     expect(result.rows.map(({amount}) => amount)).toEqual(['-1000.00', '-700.00']);
     expect(result.rows[0].paymentSource).toBe('Card 8742');
+    expect(result.vatRatesByYear).toMatchObject({ 2024: 0.17, 2026: 0.18 });
     expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
     expect(result.importedCount).toBe(73);
     expect(result.importedOutgoingCount).toBe(65);
+    expect(result.respondedOutgoingCount).toBe(4);
     expect(result.decisions.map(({ id, label, recognized }) => ({ id, label, recognized }))).toEqual(
       [8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),
     );
+  });
+
+  it('streams onboarding previews only until saving finishes and falls back to saved rows', async () => {
+    const f = progressive();
+    const key = JSON.stringify(['owner', 'biz']);
+    const preview = { id: 2, label: 'business', amount: -100, merchantName: 'Temporary', currency: 'ILS', recognized: true };
+    const analysis = { runId: 'run', status: 'running', saving: false, lastRowId: 2, rows: new Map([[2, preview]]) };
+    const retained = (f.service as any).onboardingAnalyses;
+    retained.set(key, analysis);
+    let persisted: unknown[] = [];
+    f.catalogFor.mockResolvedValue([{
+      id: 1, approvalStatus: 'APPROVED',
+      account: { isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl', taxPercent: 100 },
+    }]);
+    f.db.query.mockImplementation(async sql =>
+      sql.startsWith('SELECT c.id,i.id AS itemId') ? persisted : [{ count: 0 }]);
+    const read = () => f.service.onboardingResult(autoIdentity('owner'), 'biz');
+    expect((await read()).decisions).toEqual([preview]);
+    analysis.status = 'complete';
+    analysis.saving = true;
+    expect((await read()).decisions).toEqual([preview]);
+
+    analysis.saving = false;
+    persisted = [{ id: 1, state: 'classified', modelLabel: 'business', subCategoryId: 1, amount: -50 }];
+    const saved = await read();
+    expect(saved.rows.map(row => row.id)).toEqual([1]);
+    expect(saved.decisions.map(row => row.id)).toEqual([1]);
+    expect(saved.analysis?.lastRowId).toBeUndefined();
+
+    persisted = [];
+    const reset = await read();
+    expect(reset.rows).toEqual([]);
+    expect(reset.decisions).toEqual([]);
+    expect(reset.analysis).toBeUndefined();
+    expect(retained.has(key)).toBe(false);
   });
 
   it('passes a private decision with an ordinary expense label to the one-time writer', async () => {
@@ -973,8 +1021,12 @@ describe('standing-consent classifier', () => {
     ]);
     expect(f.effects[0].args).toContain('software');
   });
-  it('publishes deferred analysis groups before writing results or status rows', async () => {
+  it('publishes deferred analysis groups with catalog rates before writing results or status rows', async () => {
     const f = progressive();
+    f.catalogFor.mockResolvedValue([{
+      id: 5, isPrivate: false, approvalStatus: 'APPROVED', category: { name: 'office' }, name: 'software',
+      account: { vatPercent: 42, taxPercent: 30, isActive: true, recognitionType: 'RECOGNIZED', reportScope: 'pnl' },
+    }]);
     const analysis = {
       runId: 'sample', status: 'running' as const, saving: false,
       rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
@@ -983,7 +1035,7 @@ describe('standing-consent classifier', () => {
       readForAutomation: async () => ({ rows: f.rows }),
       bulkForAutomation: async (_user, _body, admission) => {
         await admission.onGroup([f.entry(1)], async () => {});
-        expect(analysis.rows.get(1)).toMatchObject({ label: 'business' });
+        expect(analysis.rows.get(1)).toMatchObject({ label: 'business', recognized: true, taxPercent: 30, vatPercent: 42 });
         expect(f.processing.classifyPendingForAgent).not.toHaveBeenCalled();
         expect(f.db.query).not.toHaveBeenCalledWith(expect.stringContaining('INSERT IGNORE INTO agent_auto_items'), expect.anything());
         await admission.onGroup([f.entry(2)], async () => {});
@@ -1050,6 +1102,26 @@ describe('standing-consent classifier', () => {
     ]);
   });
 
+  it('writes a clarification when the model cannot find a category', async () => {
+    const f = progressive();
+    const entry = f.entry(1);
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async () => ({ results: [{
+        ...entry, result: { ...entry.result, decision: {
+          purpose: 'private', reason: 'private purchase',
+          classification: { status: 'unavailable', reason: 'no matching category' },
+        } },
+      }] }),
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.states.get('tx-1')).toBe('waiting');
+    expect(f.effects[0].args.slice(0, 4)).toEqual([
+      'waiting', 'no matching category', expect.any(String), 'clarification',
+    ]);
+  });
+
   it('serializes completed-group writes, skips duplicates, and preserves saved neighbors and failures', async () => {
     const f = progressive();
     let release!: () => void;
@@ -1088,7 +1160,7 @@ describe('standing-consent classifier', () => {
     await f.service.processApprovedBatch('owner', 'biz', 1);
     expect(f.committed).toEqual(['tx-1', 'tx-3']);
     expect(f.writesPeak()).toBe(1);
-    expect(f.states.get('tx-2')).toBe('failed');
+    expect(f.states.get('tx-2')).toBe('waiting');
     expect(f.states.get('tx-4')).toBe('pending');
     expect(f.effects).toHaveLength(3);
     expect(
@@ -1129,19 +1201,24 @@ describe('standing-consent classifier', () => {
           );
           const read = (owner: string, business: string) => f.service.onboardingResult(autoIdentity(owner), business);
           expect((await read('owner', 'biz')).decisions).toEqual([
+            expect.objectContaining({ id: 4, label: 'clarification', saving: true }),
             expect.objectContaining({ id: 3, label: 'business', saving: true }),
+            expect.objectContaining({ id: 2, label: 'clarification', saving: true }),
+            expect.objectContaining({ id: 1, label: 'clarification', saving: true }),
           ]);
           expect((await read('owner', 'other-business')).decisions).toEqual([]);
           expect((await read('other-owner', 'biz')).decisions).toEqual([]);
           releaseFirst();
           await new Promise(setImmediate);
-          // tx-2 is still blocked and bulkForAutomation has not returned.
+          // tx-2 is still waiting for the write gate and bulkForAutomation has not returned.
           expect(started).toEqual(['tx-1', 'tx-3', 'tx-2']);
           expect(f.committed).toEqual(['tx-3']);
           expect(f.states.get('tx-2')).toBe('pending');
           expect(f.states.get('tx-4')).toBe('pending');
           expect((await read('owner', 'biz')).decisions).toEqual([
+            expect.objectContaining({ id: 4, label: 'clarification', saving: true }),
             expect.objectContaining({ id: 3, label: 'business', saving: false, itemId: 'item-3' }),
+            expect.objectContaining({ id: 2, label: 'clarification', saving: true }),
           ]);
           releaseSecond();
           await Promise.all([failures, ready]);
@@ -1158,10 +1235,10 @@ describe('standing-consent classifier', () => {
     expect(f.writesPeak()).toBe(1);
     expect(f.committed).toEqual(['tx-3']);
     expect([...f.states.values()]).toEqual([
-      'failed',
-      'failed',
+      'waiting',
+      'waiting',
       'classified',
-      'failed',
+      'waiting',
     ]);
   });
   it.each([false, true])('waits for both overlapping outcome checks before any write (catalog changed: %s)', async (changed) => {
@@ -1196,7 +1273,7 @@ describe('standing-consent classifier', () => {
       },
     };
     await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, { overlapOutcomeChecks: true });
-    expect(f.states.get('tx-1')).toBe(changed ? 'pending' : 'failed');
+    expect(f.states.get('tx-1')).toBe(changed ? 'pending' : 'waiting');
     expect(f.effects).toHaveLength(changed ? 0 : 1);
   });
   it.each([

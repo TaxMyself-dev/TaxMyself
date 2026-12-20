@@ -1,7 +1,7 @@
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
 import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
-import { sourceIdentities } from './source-identity';
+import { normalizeAspspCode, sourceIdentities } from './source-identity';
 import { publishBankingSources } from './banking-source-updates';
 import { devExperimentEnabled, experimentWindow, experimentRun, changeExperiment, experimentDateSql, experimentIncludes, experimentClassificationReady, experimentSample, experimentReport } from '../shared/dev-onboarding-experiment';
 import { bankingFlowTrace } from './core/banking-flow-trace';
@@ -716,27 +716,28 @@ export class FeezbackService {
   private async upsertSources(
     userId: string,
     sourceType: SourceType,
-    items: Array<{ sourceName: string; resourceId: string | null; isDirect?: boolean | null }>,
+    items: Array<{ sourceName: string; resourceId: string | null; isDirect?: boolean | null; aspspCode?: string }>,
     verifiedAt = new Date(),
   ): Promise<void> {
     const failures = [];
     // resourceId is intentionally not persisted here — the Feezback resourceId
     // lives in user_source_sync_state (used by pullOneSource/retrySource). The
     // `source` table only maps an account/card to a Bill for bookkeeping.
-    for (const { sourceName, isDirect } of items) {
+    for (const { sourceName, isDirect, aspspCode } of items) {
       if (!sourceName) continue;
       try {
       // Defense in depth: only card upserts may carry a non-null isDirect.
       const isDirectParam =
         sourceType === SourceType.CREDIT_CARD && typeof isDirect === 'boolean' ? isDirect : null;
       await this.sourceRepository.query(
-        `INSERT INTO source (\`userId\`, \`sourceName\`, \`sourceType\`, \`isDirect\`, \`connectionRole\`, \`metadataVerifiedAt\`)
-         VALUES (?, ?, ?, ?, ?, ?)
+        `INSERT INTO source (\`userId\`, \`sourceName\`, \`sourceType\`, \`isDirect\`, \`connectionRole\`, \`metadataVerifiedAt\`, \`aspspCode\`)
+         VALUES (?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            \`sourceType\` = VALUES(\`sourceType\`),
            \`isDirect\` = IF(\`metadataVerifiedAt\` IS NULL OR \`metadataVerifiedAt\` <= VALUES(\`metadataVerifiedAt\`), COALESCE(VALUES(\`isDirect\`), \`isDirect\`), \`isDirect\`),
+           \`aspspCode\` = IF(\`metadataVerifiedAt\` IS NULL OR \`metadataVerifiedAt\` <= VALUES(\`metadataVerifiedAt\`), COALESCE(VALUES(\`aspspCode\`), \`aspspCode\`), \`aspspCode\`),
            \`metadataVerifiedAt\` = GREATEST(COALESCE(\`metadataVerifiedAt\`, VALUES(\`metadataVerifiedAt\`)), VALUES(\`metadataVerifiedAt\`))`,
-        [userId, sourceName, sourceType, isDirectParam, this.connectionRole, verifiedAt],
+        [userId, sourceName, sourceType, isDirectParam, this.connectionRole, verifiedAt, aspspCode ?? null],
       );
       } catch (error) {
         failures.push(bankingIssue(this.logger, 'connection_save', userId, 'permanent_source_write_failed', error,
@@ -870,9 +871,10 @@ export class FeezbackService {
           return {
             sourceName: this.deriveSourceName(rawId, acc?.currency),
             resourceId: acc?.resourceId ?? null,
+            aspspCode: normalizeAspspCode(acc.aspspCode),
           };
         })
-        .filter((x): x is { sourceName: string; resourceId: string | null } => x !== null);
+        .filter((x): x is { sourceName: string; resourceId: string | null; aspspCode: string | undefined } => x !== null);
       await this.upsertSources(firebaseId, SourceType.BANK_ACCOUNT, bankItems, verifiedAt);
     } catch (error: any) {
       const failures = error instanceof BankingBatchError ? error.issues : [bankingIssue(this.logger, 'consent_check', firebaseId, 'accounts_read_failed', error, {connectionRole:this.connectionRole})];
@@ -908,10 +910,11 @@ export class FeezbackService {
           return {
             sourceName: this.deriveSourceName(rawId, card?.currency),
             resourceId: card?.resourceId ?? null,
+            aspspCode: normalizeAspspCode(card.aspspCode),
             isDirect: activeCardIds.has(card.resourceId) ? card.__directClassification : null,
           };
         })
-        .filter((x): x is { sourceName: string; resourceId: string | null; isDirect: boolean | null } => x !== null);
+        .filter((x): x is { sourceName: string; resourceId: string | null; isDirect: boolean | null; aspspCode: string | undefined } => x !== null);
       await this.upsertSources(firebaseId, SourceType.CREDIT_CARD, cardItems, verifiedAt);
     } catch (error: any) {
       const failures = error instanceof BankingBatchError ? error.issues : [bankingIssue(this.logger, 'consent_check', firebaseId, 'cards_read_failed', error, {connectionRole:this.connectionRole})];
@@ -1311,10 +1314,11 @@ export class FeezbackService {
         return {
           sourceName: this.deriveSourceName(rawId, card?.currency),
           resourceId: card?.resourceId ?? null,
+          aspspCode: normalizeAspspCode(card.aspspCode),
           isDirect: card.__directClassification,
         };
       })
-      .filter((x): x is { sourceName: string; resourceId: string | null; isDirect: boolean | null } => x !== null);
+      .filter((x): x is { sourceName: string; resourceId: string | null; isDirect: boolean | null; aspspCode: string | undefined } => x !== null);
     await this.upsertSources(userId, SourceType.CREDIT_CARD, cardUpsertItems, new Date(tCard));
 
     // Direct cards now use the same card-feed import and error handling as credit cards.
@@ -1891,9 +1895,10 @@ export class FeezbackService {
         return {
           sourceName: this.deriveSourceName(rawId, acc?.currency),
           resourceId: acc?.resourceId ?? null,
+          aspspCode: normalizeAspspCode(acc.aspspCode),
         };
       })
-      .filter((x): x is { sourceName: string; resourceId: string | null } => x !== null);
+      .filter((x): x is { sourceName: string; resourceId: string | null; aspspCode: string | undefined } => x !== null);
     await this.upsertSources(firebaseId, SourceType.BANK_ACCOUNT, bankUpsertItems);
 
     if (!accounts || accounts.length === 0) {
