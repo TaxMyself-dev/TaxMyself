@@ -99,3 +99,35 @@ describe('DemoDataController.billingScenario', () => {
     expect(service.applyBillingQaScenario).not.toHaveBeenCalled();
   });
 });
+
+describe('DemoDataController.onboardingLogin', () => {
+  const user = { firebaseId: 'admin-id', actorFirebaseId: 'admin-id' };
+  const service = { createOnboardingOwnerLogin: jest.fn().mockResolvedValue({ token: 'test-token' }) };
+  const users = { isAdmin: jest.fn() };
+  const controller = new DemoDataController(service as any, users as any);
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    users.isAdmin.mockResolvedValue(true);
+  });
+
+  it('issues a demo login for a self-authenticated administrator', async () => {
+    await expect(controller.onboardingLogin({ user } as any, 'onboarding-exempt')).resolves.toEqual({ token: 'test-token' });
+    expect(service.createOnboardingOwnerLogin).toHaveBeenCalledWith('onboarding-exempt');
+  });
+
+  it.each([
+    { user, isAdminImpersonation: true },
+    { user, isDelegatedAccess: true },
+    { user: { ...user, actorFirebaseId: 'another-admin' } },
+  ])('rejects view-as and delegated callers', async (request) => {
+    await expect(controller.onboardingLogin(request as any, 'onboarding-licensed')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(service.createOnboardingOwnerLogin).not.toHaveBeenCalled();
+  });
+
+  it('rejects a self-authenticated non-admin', async () => {
+    users.isAdmin.mockResolvedValue(false);
+    await expect(controller.onboardingLogin({ user } as any, 'onboarding-exempt')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(service.createOnboardingOwnerLogin).not.toHaveBeenCalled();
+  });
+});

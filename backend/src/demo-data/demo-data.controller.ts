@@ -2,6 +2,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -47,8 +48,17 @@ export class DemoDataController {
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
   ): Promise<DemoSeedResult> {
-    await this.assertAdmin(request);
+    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') await this.assertDemoOwnerAdmin(request);
+    else await this.assertAdmin(request);
     return this.service.seedProfile(id);
+  }
+
+  @Post('profiles/:id/onboarding-login')
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async onboardingLogin(@Req() request: AuthenticatedRequest, @Param('id') id: string) {
+    await this.assertDemoOwnerAdmin(request);
+    return this.service.createOnboardingOwnerLogin(id);
   }
 
   @Post('profiles/:id/reset')
@@ -57,7 +67,8 @@ export class DemoDataController {
     @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
   ): Promise<DemoResetResult> {
-    await this.assertAdmin(request);
+    if (id === 'onboarding-exempt' || id === 'onboarding-licensed') await this.assertDemoOwnerAdmin(request);
+    else await this.assertAdmin(request);
     return this.service.resetProfile(id);
   }
 
@@ -138,6 +149,14 @@ export class DemoDataController {
     }
     console.log(`[test-reset][controller] AUTHORIZED email=${user?.email} — calling service.testReset`);
     return this.service.testReset(firebaseId);
+  }
+
+  private async assertDemoOwnerAdmin(request: AuthenticatedRequest): Promise<void> {
+    if (!request.user?.actorFirebaseId || request.user.actorFirebaseId !== request.user.firebaseId ||
+        request.isDelegatedAccess || request.isAdminImpersonation) {
+      throw new ForbiddenException('פעולה זמינה למנהל המחובר לחשבונו');
+    }
+    await this.assertAdmin(request);
   }
 
   private async assertAdmin(request: AuthenticatedRequest): Promise<void> {

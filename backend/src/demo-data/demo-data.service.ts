@@ -1,7 +1,8 @@
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { OnboardingService } from 'src/agent-onboarding/onboarding.service';
 import { OnboardingDemoConnections } from './onboarding/connection.service';
-import { waitingOnboardingFixture } from './onboarding/registration.fixture';
+import { ONBOARDING_IDENTITIES, OnboardingDemoKey, onboardingRegistration, waitingOnboardingFixture } from './onboarding/registration.fixture';
+import { randomBytes } from 'node:crypto';
 import {
   ConflictException,
   ForbiddenException,
@@ -123,6 +124,7 @@ export interface DemoSubUser {
 }
 
 export interface DemoProfileListItem {
+  onboardingOwnerLogin?: boolean;
   id: string;
   label: string;
   description: string;
@@ -324,11 +326,96 @@ export class DemoDataService {
     return { filesDeleted: 0, filesUploaded: 0, dbRowsReset, restartOnboarding: true };
   }
 
+  private onboardingKey(profileId: string): OnboardingDemoKey | undefined {
+    if (profileId === 'onboarding-exempt') return 'exempt';
+    if (profileId === 'onboarding-licensed') return 'licensed';
+    return undefined;
+  }
+
+  private async onboardingAdminEnabled(): Promise<boolean> {
+    if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.ONBOARDING_DEMO_ENABLED !== 'true') return false;
+    const [{ db }] = await this.dataSource.query('SELECT DATABASE() db');
+    return db === 'keepintax-dev';
+  }
+
+  private onboardingOwnerRequest(key: OnboardingDemoKey): AuthenticatedRequest {
+    const uid = 'onboarding-demo-' + key + '-v1';
+    return { user: { firebaseId: uid, actorFirebaseId: uid } } as AuthenticatedRequest;
+  }
+
+  private async seedOnboardingProfile(key: OnboardingDemoKey): Promise<DemoSeedResult> {
+    if (!(await this.onboardingAdminEnabled())) throw new ForbiddenException('SYNTHETIC_DEMO_DISABLED');
+    const uid = this.onboardingOwnerRequest(key).user.firebaseId;
+    const password = randomBytes(24).toString('base64url');
+    const profile = onboardingRegistration(key, password);
+    const businessNumber = ONBOARDING_IDENTITIES[key].id;
+    const started = { firebaseId: uid, email: profile.email, password: '' };
+
+    const connections = new OnboardingDemoConnections(this.dataSource);
+    const existing = await this.dataSource.getRepository(User).findOne({ where: { email: profile.email } });
+    if (existing) {
+      return connections.withOwner(this.onboardingOwnerRequest(key), async () => {
+        if (existing.firebaseId !== uid) throw new ConflictException('DEMO_IDENTITY_COLLISION');
+        return started;
+      });
+    }
+
+    let createdAuth = false;
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        const [{ db }] = await manager.query('SELECT DATABASE() db');
+        if (db !== 'keepintax-dev') throw new ForbiddenException('SYNTHETIC_DEMO_DISABLED');
+        if (await manager.findOneBy(User, [{ email: profile.email }, { firebaseId: uid }]) ||
+            await manager.findOneBy(Business, { businessNumber })) {
+          throw new ConflictException('DEMO_IDENTITY_COLLISION');
+        }
+
+        await admin.auth().createUser({
+          uid,
+          email: profile.email,
+          password,
+          emailVerified: true,
+          displayName: 'Keepintax synthetic onboarding demo',
+        });
+        createdAuth = true;
+        await this.seedUserAndData(manager, uid, profile, profile);
+        await manager.query(
+          'INSERT INTO demo_connection_attempt(id,owner_uid,fixture_key,business_number,record_kind,generation,payload) VALUES(?,?,?,?,?,0,?)',
+          ['owner:' + uid, uid, key, businessNumber, 'owner', JSON.stringify({ syntheticOpenBanking: true, fixtureVersion: 1 })],
+        );
+      });
+    } catch (error) {
+      if (createdAuth) {
+        // A lost commit acknowledgement must not delete the login of a registered demo.
+        const registered = await this.dataSource.getRepository(User).findOneBy({ firebaseId: uid });
+        if (!registered) await admin.auth().deleteUser(uid);
+      }
+      throw error;
+    }
+    return started;
+  }
+
+  async createOnboardingOwnerLogin(profileId: string): Promise<{ token: string }> {
+    const key = this.onboardingKey(profileId);
+    if (!key) throw new NotFoundException('UNKNOWN_ONBOARDING_DEMO');
+    const request = this.onboardingOwnerRequest(key);
+    const connections = new OnboardingDemoConnections(this.dataSource);
+    return connections.withOwner(request, async (_manager, _root, user) => {
+      const account = await admin.auth().getUser(request.user.firebaseId);
+      if (account.email !== user.email || account.disabled) {
+        throw new ForbiddenException('DEMO_AUTH_IDENTITY_MISMATCH');
+      }
+      return { token: await admin.auth().createCustomToken(account.uid) };
+    });
+  }
+
   async listProfiles(): Promise<DemoProfileListItem[]> {
     const userRepo = this.dataSource.getRepository(User);
     const out: DemoProfileListItem[] = [];
+    const includeOnboarding = await this.onboardingAdminEnabled();
     for (const p of DEMO_PROFILES) {
-      if (p.id === 'onboarding-exempt' || p.id === 'onboarding-licensed') continue; // private CLI-only fixtures
+      const onboarding = this.onboardingKey(p.id);
+      if (onboarding && !includeOnboarding) continue;
       const existing = await userRepo.findOne({ where: { email: p.email } });
 
       // Look up firebaseId for each delegated client so the frontend can use
@@ -351,6 +438,7 @@ export class DemoDataService {
 
       out.push({
         id: p.id,
+        ...(onboarding && { onboardingOwnerLogin: true }),
         label: p.label,
         description: p.description,
         email: p.email,
@@ -370,6 +458,8 @@ export class DemoDataService {
   }
 
   async seedProfile(profileId: string): Promise<DemoSeedResult> {
+    const onboarding = this.onboardingKey(profileId);
+    if (onboarding) return this.seedOnboardingProfile(onboarding);
     const profile = this.findProfile(profileId);
     const userRepo = this.dataSource.getRepository(User);
 
@@ -1699,6 +1789,11 @@ export class DemoDataService {
   }
 
   async resetProfile(profileId: string): Promise<DemoResetResult> {
+    const onboarding = this.onboardingKey(profileId);
+    if (onboarding) {
+      const result = await this.resetOnboardingDemo(this.onboardingOwnerRequest(onboarding));
+      return { existed: true, deletedRows: result.dbRowsReset };
+    }
     const profile = this.findProfile(profileId);
     const userRepo = this.dataSource.getRepository(User);
     const primary = await userRepo.findOne({ where: { email: profile.email } });
