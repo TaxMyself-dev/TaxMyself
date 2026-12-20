@@ -2,6 +2,16 @@
 
 Current continuation (2026-12-07): use codex/onboarding-setup / C:\Users\user\Keepintax\TaxMyself-onboarding-setup. Both current DEV users have business/home account scenarios; see the latest scenario section below. The original implementation/status report below is historical, not the current integration or runtime-port state.
 
+## Bank connection walkthrough
+
+The existing DEV onboarding bank attempt opens a shared simulated Feezback
+flow. Bank Hapoalim uses the fixture's synthetic bank accounts and Max uses its
+synthetic credit cards. Users can review each provider, add the other source,
+and submit the combined selection through the existing outcome API. After
+verification the flow returns to its existing server-selected host. Duration
+and Max identity confirmation are demonstration steps. The provider choices do
+not call third parties or change the mailbox demo flows.
+
 ## Status and isolation
 
 Implemented: two registration-only demo identities, waiting fixtures, owner-bound

@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { OnboardingDemoProviderComponent } from './onboarding-demo-provider.component';
 
 describe('OnboardingDemoProviderComponent',()=>{
   let component:OnboardingDemoProviderComponent,http:HttpTestingController;
   beforeEach(async()=>{
-    await TestBed.configureTestingModule({imports:[OnboardingDemoProviderComponent,HttpClientTestingModule]}).compileComponents();
+    await TestBed.configureTestingModule({imports:[OnboardingDemoProviderComponent,HttpClientTestingModule],providers:[provideRouter([])]}).compileComponents();
     component=TestBed.createComponent(OnboardingDemoProviderComponent).componentInstance;
     component.apiRoot='http://localhost:3024/';http=TestBed.inject(HttpTestingController);
   });
@@ -38,4 +39,64 @@ describe('OnboardingDemoProviderComponent',()=>{
     http.expectOne(status('first-attempt')+'/choices').flush({}, {status:403,statusText:'Forbidden'});
     oldStatus.flush({authorization:'verified',selection:['private-first-owner']});oldChoices.flush({sources:[{sourceName:'private-first-owner'}]});
     await old;await Promise.resolve();expect(component.state).toBeNull();expect(component.selection).toEqual([]);
-  });});
+    });
+  it('connects both synthetic providers in one attempt and returns to onboarding', async () => {
+    const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
+    const demo = fixture.componentInstance;
+    fixture.componentRef.setInput('ownerUid', 'demo-owner');
+    demo.apiRoot = component.apiRoot;
+    const returnSpy = jasmine.createSpy('return');
+    demo.returned.subscribe(returnSpy);
+    const click = (label: string) => {
+      fixture.detectChanges();
+      const root: HTMLElement = fixture.nativeElement;
+      const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
+      expect(button).withContext(label).toBeDefined();
+      button!.click();
+    };
+    // Set up the required input before loading the local attempt state.
+    demo.attemptId = '';
+    fixture.detectChanges();
+    demo.attemptId = 'bank';
+    demo.state = { provider: 'bank', authorization: 'started' };
+    demo.choices = { sources: [
+      { sourceName: '99000001', sourceType: 'BANK_ACCOUNT' },
+      { sourceName: '99000002', sourceType: 'BANK_ACCOUNT' },
+      { sourceName: '3401', sourceType: 'CREDIT_CARD' },
+    ] };
+    click('בחירת מקור מידע');
+    click('בנק הפועלים');
+    click('אישור ומעבר אל בנק הפועלים');
+    click('חשבון לדוגמה · •••• 0001');
+    click('סקירת ההרשאה');
+    click('חזרה');
+    expect(demo.providerSelection).toEqual(['99000001']);
+    click('סקירת ההרשאה');
+    click('אישור וחזרה לפיזבק');
+    click('שיתוף מידע ממקור נוסף');
+    click('מקס');
+    click('אישור ומעבר אל מקס');
+    click('אימות מדומה והמשך');
+    click('כרטיס לדוגמה · •••• 3401');
+    click('סקירת ההרשאה');
+    click('אישור וחזרה לפיזבק');
+    click('סיום ושמירת החיבורים');
+    const request = http.expectOne(status('bank') + '/outcome');
+    expect(request.request.body.selection).toEqual(['99000001', '3401']);
+    expect(returnSpy).not.toHaveBeenCalled();
+    request.flush({ authorization: 'verified', returnTarget: 'onboarding-connections' });
+    await fixture.whenStable();
+    expect(returnSpy).toHaveBeenCalledOnceWith('onboarding-connections');
+  });
+
+  it('keeps mailbox selection out of the bank walkthrough', () => {
+    const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
+    fixture.componentRef.setInput('ownerUid', 'demo-owner');
+    fixture.detectChanges();
+    fixture.componentInstance.state = { provider: 'gmail', authorization: 'started' };
+    fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.bank-demo')).toBeNull();
+    expect(fixture.nativeElement.textContent).toContain('demo@example.invalid');
+  });
+});
