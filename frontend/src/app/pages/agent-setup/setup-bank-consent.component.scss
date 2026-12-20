@@ -1,0 +1,60 @@
+.bank-consent {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: #111827;
+  text-align: center;
+}
+
+.bank-consent-close {
+  position: absolute;
+  inset-inline-end: -6px;
+  inset-block-start: -6px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #6b7280;
+  cursor: pointer;
+}
+
+.bank-consent-icon { font-size: 48px; line-height: 1.15; }
+.bank-consent h2 { margin: 0; font-size: 24px; font-weight: 700; }
+.bank-consent-subtitle { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+
+.bank-consent-points {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 18px;
+  border-radius: 12px;
+  background: #f7f8f9;
+  color: #374151;
+  text-align: start;
+  list-style: none;
+  font-size: 16px;
+  line-height: 1.6;
+}
+
+.bank-consent-points li { display: flex; align-items: flex-start; gap: 12px; }
+.bank-consent-points li > span { flex: none; font-size: 20px; }
+
+.bank-consent-choice {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  text-align: start;
+  font-size: 16px;
+}
+
+.bank-consent-choice input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: #111827; }
+.bank-consent-actions { display: flex; flex-direction: row-reverse; gap: 12px; margin-top: 10px; }

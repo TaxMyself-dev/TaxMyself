@@ -311,7 +311,13 @@
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
 
-<p-dialog header="חיבור לבנקאות פתוחה" [visible]="bankConsentVisible()" (visibleChange)="bankConsentVisible.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(540px, calc(100vw - 24px))',direction:'rtl'}"><div class="account-form"><h2>רק רגע לפני שממשיכים</h2><p>נעבור לממשק הבנקאות הפתוחה של Feezback. שם תבחר לאילו חשבונות בנק וכרטיסי אשראי לאפשר גישה לצפייה בלבד למייצגים מטעם KeepInTax.</p><p>המידע משמש להצגת תנועות, הנהלת חשבונות וניהול התזרים. בשלב הזה נאמת את החיבור ונזהה אמצעי תשלום; לאחר השלמת ההיכרות ושיוך האמצעים נמשוך ונסווג תנועות אוטומטית לפי פרופיל העסק.</p><label class="consent-choice"><p-checkbox [binary]="true" [ngModel]="bankConsentChecked()" (ngModelChange)="bankConsentChecked.set($event)" inputId="setup-bank-consent" /><span>אני מאשר/ת את חיבור הבנק ואת הסיווג האוטומטי לאחר השלמת ההיכרות ושיוך האמצעים</span></label><div class="choices"><app-p-button buttonText="המשך לחיבור" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="!bankConsentChecked()" (onButtonClicked)="confirmBank()" /><app-p-button buttonText="ביטול" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="bankConsentVisible.set(false)" /></div></div></p-dialog>
+<app-setup-bank-consent
+  [visible]="bankConsentVisible()"
+  [checked]="bankConsentChecked()"
+  (checkedChange)="bankConsentChecked.set($event)"
+  (accepted)="confirmBank()"
+  (closed)="bankConsentVisible.set(false)"
+/>
 
 <p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
 <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>

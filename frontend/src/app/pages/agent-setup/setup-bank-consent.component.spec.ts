@@ -1,0 +1,43 @@
+import { TestBed } from "@angular/core/testing";
+import { provideNoopAnimations } from "@angular/platform-browser/animations";
+import { provideRouter } from "@angular/router";
+import { SetupBankConsentComponent } from "./setup-bank-consent.component";
+
+describe("SetupBankConsentComponent", () => {
+  it("requires explicit consent before continuing and lets the user cancel or close", () => {
+    TestBed.configureTestingModule({
+      imports: [SetupBankConsentComponent],
+      providers: [provideNoopAnimations(), provideRouter([])],
+    });
+    const fixture = TestBed.createComponent(SetupBankConsentComponent);
+    const component = fixture.componentInstance;
+    const accepted = jasmine.createSpy("accepted");
+    const closed = jasmine.createSpy("closed");
+    component.accepted.subscribe(accepted);
+    component.closed.subscribe(closed);
+    component.checkedChange.subscribe(checked => fixture.componentRef.setInput("checked", checked));
+    fixture.componentRef.setInput("visible", true);
+    fixture.detectChanges();
+
+    const consent = fixture.nativeElement.querySelector(".bank-consent") as HTMLElement;
+    expect(consent.querySelectorAll(".bank-consent-points li").length).toBe(3);
+    const checkbox = consent.querySelector<HTMLInputElement>("input[type=checkbox]")!;
+    const [continueButton, cancelButton] = Array.from(
+      consent.querySelectorAll<HTMLButtonElement>(".bank-consent-actions button"),
+    );
+    expect(checkbox.checked).toBeFalse();
+    expect(continueButton.disabled).toBeTrue();
+    continueButton.click();
+    expect(accepted).not.toHaveBeenCalled();
+
+    checkbox.click();
+    fixture.detectChanges();
+    expect(continueButton.disabled).toBeFalse();
+    continueButton.click();
+    expect(accepted).toHaveBeenCalledTimes(1);
+
+    cancelButton.click();
+    consent.querySelector<HTMLButtonElement>(".bank-consent-close")!.click();
+    expect(closed).toHaveBeenCalledTimes(2);
+  });
+});

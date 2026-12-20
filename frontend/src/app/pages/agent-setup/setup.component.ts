@@ -1,3 +1,4 @@
+import { SetupBankConsentComponent } from "./setup-bank-consent.component";
 import { SetupResultProgressComponent } from './setup-result-progress.component';
 import { SetupDictationComponent } from './setup-dictation.component';
 import { FeezbackService } from '../../services/feezback.service';
@@ -35,7 +36,6 @@ import {
 import { NavigationEnd, Router } from "@angular/router";
 import { firstValueFrom, Subscription, filter, takeWhile, timeout } from "rxjs";
 import { AgentVoice } from "../dev-agent/agent-voice";
-import { CheckboxModule } from "primeng/checkbox";
 import { SetupCollectionService } from "./setup-collection.service";
 import { DialogModule } from "primeng/dialog";
 import { ButtonComponent } from "../../components/button/button.component";
@@ -202,11 +202,11 @@ export function connectionReturnMessage(url: string): string {
     PaymentListDirective,
     UnderstandingPreviewComponent,
     DialogModule,
-    CheckboxModule,
     FormsModule,
     ProgressSpinnerModule,
     ReactiveFormsModule,
     ButtonComponent,
+    SetupBankConsentComponent,
     InputTextComponent,
     InputSelectComponent,
   ],

@@ -1,0 +1,43 @@
+<p-dialog
+  header="חיבור לבנקאות פתוחה"
+  ariaLabelledBy="setup-bank-consent-title"
+  [visible]="visible()"
+  (visibleChange)="!$event && closed.emit()"
+  [showHeader]="false"
+  [modal]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [style]="{width: 'min(560px, calc(100vw - 24px))', maxHeight: 'calc(100dvh - 24px)', borderRadius: '16px', direction: 'rtl'}"
+  [contentStyle]="{padding: '22px', borderRadius: '16px'}"
+>
+  <div class="bank-consent">
+    <button type="button" class="bank-consent-close" aria-label="סגירה" (click)="closed.emit()">
+      <i class="pi pi-times" aria-hidden="true"></i>
+    </button>
+    <span class="bank-consent-icon" aria-hidden="true">🏦</span>
+    <h2 id="setup-bank-consent-title">חיבור לבנקאות פתוחה</h2>
+    <p class="bank-consent-subtitle">רק רגע לפני שממשיכים — הנה מה שהולך לקרות</p>
+    <ul class="bank-consent-points">
+      <li>
+        <span aria-hidden="true">⬅️</span>
+        <div>תועבר/י לממשק הבנקאות הפתוחה של <strong>Feezback</strong>, שם תוכל/י לבחור לאילו חשבונות בנק וכרטיסי אשראי הנך מאפשר/ת גישה <strong>לצפייה בלבד</strong> למייצגים מטעם חברת <strong>KeepInTax</strong></div>
+      </li>
+      <li>
+        <span aria-hidden="true">🔄</span>
+        <div>הנתונים הפיננסיים נמשכים מ־<strong>Feezback</strong> ומוצגים במערכת לפי ההרשאות שבחרת.</div>
+      </li>
+      <li>
+        <span aria-hidden="true">🔒</span>
+        <div>המידע משמש להצגת התנועות, להנהלת חשבונות, למעקב אחר התזרים ולסיווג אוטומטי לאחר השלמת ההיכרות ושיוך האמצעים.</div>
+      </li>
+    </ul>
+    <label class="bank-consent-choice">
+      <input type="checkbox" id="setup-bank-consent" [checked]="checked()" (change)="checkedChange.emit(consentCheckbox.checked)" #consentCheckbox />
+      <span>הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה ואת הסיווג האוטומטי</span>
+    </label>
+    <div class="bank-consent-actions">
+      <app-p-button buttonText="המשך לחיבור" [buttonColor]="C.BLACK" [buttonSize]="S.SMALL" [disabled]="!checked()" (onButtonClicked)="accepted.emit()" />
+      <app-p-button buttonText="ביטול" [buttonColor]="C.WHITE" [buttonSize]="S.SMALL" (onButtonClicked)="closed.emit()" />
+    </div>
+  </div>
+</p-dialog>
