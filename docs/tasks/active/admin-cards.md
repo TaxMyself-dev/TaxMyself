@@ -1,6 +1,6 @@
 # Admin mobile cards
 
-- Status: READY FOR REVIEW
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-admin-cards
 - Branch: codex/admin-cards
@@ -14,7 +14,7 @@
 
 ## Handoff
 
-Frontend templates, shared card rendering, admin adapter, responsive dialog styles, fixtures and scoped test config only. No API, schema, accounting or provider changes. The commit containing this file is the local handoff. Integration and push await separate approvals.
+Frontend templates, shared card rendering, admin adapter, responsive dialog styles, fixtures and scoped test config only. No API, schema, accounting or provider changes. Fast-forwarded local main from 444e2d21 to 7c157bc1 with explicit approval. No push.
 
 Chrome Headless 158 with Node 20.20.2, final source before documentation and commit. From worktree root, in separate shells:
 
@@ -28,3 +28,7 @@ cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 nod
 Early combined runs had 26 fixture/dependency failures and then 3 desktop assertions at mobile width. Resolved with CDK viewport observation, HTTP test providers and explicit viewport sizing. No remaining failures in the selected suites. Focused Angular compilation only. No production build or live provider calls.
 
 Tests use fixtures, intercepted HTTP and callback assertions for sensitive actions. They verify row selection and command dispatch without real charges, refunds, deletion or user impersonation. For manual review, sign in as an admin and compare 320, 360 and 390 px with 1366 px. Expand populated rows, check the action menu, and inspect banking feedback and nested dialogs.
+
+## Integration verification
+
+Before integration, node frontend/scripts/start-local.js --print-config, backend PORT, server process directories, process overrides and listeners confirmed 4200, 3000 and http://localhost:3000/. After integration, git diff --exit-code 7c157bc1 HEAD and git diff --check 444e2d21 HEAD passed. Reused the 169 + 8 passing checks on the identical tree.

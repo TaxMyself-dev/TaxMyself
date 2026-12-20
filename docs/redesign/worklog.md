@@ -2847,3 +2847,7 @@ Integrated 1fd860bb locally. Clients default to the primary business. [Verificat
 ## 2026-12-20 — Admin panel actions
 
 Integrated db601ad5 locally. Catalog actions fit mobile screens. [Verification](../tasks/active/admin-actions.md).
+
+## 2026-12-20 — Admin mobile cards
+
+Integrated 7c157bc1 locally. Admin tables use cards on small screens. [Verification](../tasks/active/admin-cards.md).

@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Admin mobile cards — 2026-12-20
+
+Local main advanced from 444e2d21 to 7c157bc1. [Verification](../tasks/active/admin-cards.md) covers 177 checks. No push.
+
 ## Admin actions — 2026-12-20
 
 Local main advanced from cdea531b to db601ad5. [Verification](../tasks/active/admin-actions.md) covers tab navigation, catalog actions and responsive layout. No push.
