@@ -25,7 +25,7 @@ export function validateEmailReadLimits(limits: EmailReadLimits) {
 export async function drainEmailReadQueue<T, V>(
   items: readonly T[], limits: EmailReadLimits,
   read: (group: T[], request: <R>(call: () => Promise<R>) => Promise<R>) => Promise<V[]>,
-  save: (item: T, result: V) => Promise<void>,
+  save: ((item: T, result: V) => Promise<void>) | { size: number; save: (entries: { item: T; result: V }[]) => Promise<void> },
 ) {
   validateEmailReadLimits(limits);
   const admit = permits(limits.buffered), fetchSlot = permits(limits.requests), writeSlot = permits(limits.writes);
@@ -38,6 +38,30 @@ export async function drainEmailReadQueue<T, V>(
   let firstError: unknown;
   const saving = new Set<Promise<void>>();
   const remember = (error: unknown) => { if (!failed) { failed = true; firstError = error; } };
+
+  const pending: { item: T; result: V; done: () => void }[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const entries = pending.splice(0);
+    void (async () => {
+      const release = await writeSlot();
+      try {
+        if (!failed && typeof save !== 'function') await save.save(entries);
+      } catch (error) {
+        remember(error);
+      } finally {
+        release();
+        for (const entry of entries) entry.done();
+      }
+    })();
+  };
+  const enqueue = (item: T, result: V) => new Promise<void>(done => {
+    pending.push({ item, result, done });
+    if (typeof save !== 'function' && pending.length >= save.size) flush();
+    else timer ??= setTimeout(flush, 200);
+  });
   await Promise.all(Array.from({length: Math.min(limits.requests, Math.ceil(items.length / limits.batchSize))}, async () => {
     while (!failed && offset < items.length) {
       const group = items.slice(offset, offset += limits.batchSize);
@@ -47,6 +71,7 @@ export async function drainEmailReadQueue<T, V>(
         const results = await read(group, request);
         if (results.length !== group.length) throw new Error('EMAIL_READ_QUEUE_RESULT_MISMATCH');
         const job = Promise.all(group.map(async (item, index) => {
+          if (typeof save !== 'function') return enqueue(item, results[index]);
           const release = await writeSlot();
           try { await save(item, results[index]); } catch (error) { remember(error); } finally { release(); }
         })).then(() => {}).finally(() => { releaseGroup(); saving.delete(job); });

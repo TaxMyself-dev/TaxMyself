@@ -271,23 +271,43 @@ export class EmailPipelineService implements OnModuleDestroy {
                 return {parts, started};
               } catch (error) { return {error, started}; }
             }));
-          }, async (row, result) => {
-            try {
-              if ('error' in result) throw result.error;
-              const parts = result.parts;
-              await trace(row.id, 'EMAIL_READ_DB_WRITE', async () => {
-                await this.store.db.transaction(async manager => {
-                  await this.store.fence(run, manager);
-                  for (const part of parts) await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES (?,?,?,?,?,'FOUND',?,?,?)", [randomUUID(), run.id, row.message_id, part.path, part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType, JSON.stringify({ ...part.metadata, skip: part.skip })], manager);
-                  await this.store.query("UPDATE email_pipeline_artifacts SET state='READ' WHERE id=? AND run_id=?", [row.id, run.id], manager);
-                });
-              });
-              events.push({at:new Date(),outcome:'SUCCEEDED',input:{itemId:row.id, elapsedMs:performance.now()-result.started}});
-            } catch (error) {
-              if (!('error' in result)) throw error;
-              await this.change(run, row.id, 'FAILED');
-              events.push({at:new Date(),outcome:'FAILED',input:{itemId:row.id,...safePipelineError(error)}});
-            }
+          }, {
+            size: 20,
+            save: async entries => {
+              const readIds: string[] = [], failedIds: string[] = [];
+              const artifacts: (string | undefined)[][] = [];
+              for (const { item, result } of entries) {
+                if ('error' in result) {
+                  failedIds.push(item.id);
+                } else {
+                  readIds.push(item.id);
+                  for (const part of result.parts) {
+                    artifacts.push([randomUUID(), run.id, item.message_id, part.path,
+                      part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType,
+                      JSON.stringify({ ...part.metadata, skip: part.skip })]);
+                  }
+                }
+              }
+              await trace(undefined, 'EMAIL_READ_DB_WRITE', () => this.store.db.transaction(async manager => {
+                await this.store.fence(run, manager);
+                for (let offset = 0; offset < artifacts.length; offset += 100) {
+                  const chunk = artifacts.slice(offset, offset + 100);
+                  const values = chunk.map(() => "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
+                  await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
+                }
+                for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
+                  if (!ids.length) continue;
+                  const placeholders = ids.map(() => '?').join(',');
+                  await this.store.query("UPDATE email_pipeline_artifacts SET state=? WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [state, run.id, ...ids], manager);
+                }
+              }));
+              const at = new Date();
+              for (const { item, result } of entries) {
+                events.push('error' in result
+                  ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
+                  : {at,outcome:'SUCCEEDED',input:{itemId:item.id,elapsedMs:performance.now()-result.started}});
+              }
+            },
           });
         } finally {
           if (events.length) await this.store.recordBatch(run, 'READ', events);

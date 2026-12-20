@@ -180,6 +180,36 @@ describe('staged email boundaries (offline)',()=>{
       expect.objectContaining({outcome:'WAIT_FINISHED',input:expect.objectContaining({itemId:'second'}),at:expect.any(Date)}),
     ]));
   });
+  it('rolls back a grouped READ save and rereads every unsaved message', async () => {
+    const f = fixture(1);
+    const rows = [{id:'first',message_id:'a'}, {id:'second',message_id:'b'}];
+    const committed = { artifacts: [] as string[], read: [] as string[] };
+    let failWrite = true;
+    f.store.db.transaction = async operation => {
+      const pending = { artifacts: [...committed.artifacts], read: [...committed.read] };
+      await operation(pending);
+      Object.assign(committed, pending);
+    };
+    f.reader.durableParts.mockResolvedValue([{path:'root.1',filename:'file.pdf',mimeType:'application/pdf'}]);
+    f.query.mockImplementation(async (sql, params, manager) => {
+      if (sql.startsWith('SELECT id,message_id')) return rows.filter(row => !committed.read.includes(row.id));
+      if (sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts')) manager.artifacts.push(params[2], params[10]);
+      if (sql.includes("AND state='DISCOVERED' AND id IN")) {
+        manager.read.push(...params.slice(2));
+        if (failWrite) throw Error('write failed');
+      }
+      return [];
+    });
+    await expect(f.service.step(f.run)).rejects.toThrow('write failed');
+    expect(committed).toEqual({artifacts:[],read:[]});
+    expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+    failWrite = false;
+    await f.service.step(f.run);
+    expect(committed.artifacts.sort()).toEqual(['a','b']);
+    expect(committed.read.sort()).toEqual(['first','second']);
+    expect(f.reader.durableParts.mock.calls.map(call => call[1]).sort()).toEqual(['a','a','b','b']);
+    expect(f.query.mock.calls.filter(([sql]) => sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts'))).toHaveLength(2);
+  });
   it('FILTER records a disabled link as skipped',async()=>{
     const f=fixture(2);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'link',part_path:'link:x',metadata_json:{}}]:[]);await f.service.step(f.run);
     expect(f.store.event).toHaveBeenCalledWith(f.run,'FILTER','SKIPPED',{itemId:'link',reason:'SOURCE_DISABLED'});expect(f.links.download).not.toHaveBeenCalled();
