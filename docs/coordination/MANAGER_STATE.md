@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Admin actions — 2026-12-20
+
+Local main advanced from cdea531b to db601ad5. [Verification](../tasks/active/admin-actions.md) covers tab navigation, catalog actions and responsive layout. No push.
+
 ## Primary business in clients — 2026-12-20
 
 Local main advanced from 2be268f6 to 1fd860bb. [Verification](../tasks/active/clients-primary.md) covers primary selection, business switching and RTL layout. No push.

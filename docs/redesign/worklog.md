@@ -2843,3 +2843,7 @@ Integrated f4544902 locally. The menu stays accessible over banking notices. [Ve
 ## 2026-12-20 — Clients business selection
 
 Integrated 1fd860bb locally. Clients default to the primary business. [Verification](../tasks/active/clients-primary.md).
+
+## 2026-12-20 — Admin panel actions
+
+Integrated db601ad5 locally. Catalog actions fit mobile screens. [Verification](../tasks/active/admin-actions.md).
