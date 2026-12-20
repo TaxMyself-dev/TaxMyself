@@ -12,7 +12,6 @@ for (const key of ['frontendPort', 'backendPort']) {
 }
 const apiUrl = custom ? `http://127.0.0.1:${ports.backendPort}/` : 'http://localhost:3000/';
 const args = process.argv.slice(2);
-const enableDevAnalytics = custom && ports.enableDevAnalytics === true;
 if (args.includes('--print-config')) {
   console.log(JSON.stringify({ ...ports, apiUrl, source: custom ? 'ignored worktree config' : 'main defaults' }));
 } else if (!custom) {
@@ -38,26 +37,19 @@ async function startWorktree() {
   const { workspaces, schema, logging } = require('@angular-devkit/core');
   const { NodeJsSyncHost } = require('@angular-devkit/core/node');
   const source = 'src/environments/environment.ts';
-  const text = fs.readFileSync(path.join(frontend, source), 'utf8');
-  if (!text.includes('http://localhost:3000/')) throw new Error('Expected main API URL http://localhost:3000/ in environment.ts');
-  let environmentText = text.replace('http://localhost:3000/', apiUrl);
-  if (enableDevAnalytics && values.configuration === 'development') {
-    const devEnvironment = fs.readFileSync(path.join(frontend, 'src/environments/environment.dev.ts'), 'utf8');
-    const measurementId = devEnvironment.match(/analyticsMeasurementId:\s*["'](G-[A-Z0-9]+)["']/)?.[1];
-    if (!measurementId) throw new Error('Missing Dev Analytics measurement ID');
-    environmentText = environmentText.replace(
-      'export const environment = {',
-      () => 'export const environment = {\n  analyticsMeasurementId: ' + JSON.stringify(measurementId) + ',',
-    );
-    process.env.NG_BUILD_MAX_WORKERS ??= '2';
-  }
+  const localDevelopment = values.configuration === 'development';
+  const base = localDevelopment ? 'environment.local' : 'environment.local-base';
+  const environmentText =
+    "import { environment as base } from '../frontend/src/environments/" + base + "';\n" +
+    'export const environment = { ...base, apiUrl: ' + JSON.stringify(apiUrl) + ' };\n';
   fs.writeFileSync(path.join(localDirectory, 'environment.worktree.ts'), environmentText);
+  if (localDevelopment) process.env.NG_BUILD_MAX_WORKERS ??= '2';
   const { workspace } = await workspaces.readWorkspace(frontend, workspaces.createWorkspaceHost(new NodeJsSyncHost()));
-  if (enableDevAnalytics && values.configuration === 'development') {
+  if (localDevelopment) {
     workspace.extensions.cli = { ...workspace.extensions.cli, cache: { path: '.angular/dev-ga4-local' } };
   }
   workspace.projects.get('app').targets.get('build').configurations.worktree = {
-    ...(enableDevAnalytics && values.configuration === 'development' && { sourceMap: false }),
+    ...(localDevelopment && { sourceMap: false }),
     fileReplacements: [{ replace: source, with: '../.local-ai-dev/environment.worktree.ts' }],
   };
   const registry = new schema.CoreSchemaRegistry();

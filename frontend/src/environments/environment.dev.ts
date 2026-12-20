@@ -2,8 +2,10 @@
 // Optimized/PWA build of the DEV stack: DEV Cloud Run backend + DEV Firebase
 // project. `production: true` enables prod mode and the service worker — it
 // does NOT mean production resources.
+import { DEV_ANALYTICS_MEASUREMENT_ID } from './dev-analytics-measurement-id';
+
 export const environment = {
-  analyticsMeasurementId: "G-K8B1TC0DKB",
+  analyticsMeasurementId: DEV_ANALYTICS_MEASUREMENT_ID,
   enableAiOnboardingForAllEntitledOwners: true,
   production: true,
   enableDevTools: true,
