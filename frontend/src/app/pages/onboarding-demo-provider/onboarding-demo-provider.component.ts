@@ -6,6 +6,8 @@ import { environment } from 'src/environments/environment';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { InputTextComponent } from 'src/app/components/input-text/input-text.component';
 
+type GmailStep = 'handoff' | 'account' | 'confirm' | 'permissions' | 'success';
+
 type BankProvider = 'bank' | 'card';
 type BankStep = 'intro' | 'sources' | 'permissions' | 'verify' | 'items' | 'review' | 'finish';
 interface DemoBankSource {
@@ -23,7 +25,56 @@ interface DemoBankSource {
       <p>אין כאן גישה לבנק, לכרטיס אשראי או למייל אמיתי. אימות וייבוא מוצגים כמצבים נפרדים.</p>
       <p role="alert" *ngIf="error">{{ error }}</p>
       <p aria-live="polite" *ngIf="state">אימות: {{state.authorization}} · זמינות: {{state.availability}} · איסוף: {{state.imported}}</p>
-      <div *ngIf="state?.authorization === 'started'">
+      @if (state?.provider === 'gmail' && (state.authorization === 'started' || gmailStep === 'success')) {
+        <div class="bank-demo" aria-labelledby="gmail-demo-title">
+          <p class="demo-location">{{ gmailStep === 'handoff' || gmailStep === 'success' ? 'Composio' : 'Gmail' }} · הדגמה</p>
+          @switch (gmailStep) {
+            @case ('handoff') {
+              <h3 id="gmail-demo-title">חיבור Gmail דרך Composio</h3>
+              <p>בשלב הבא בוחרים תיבת Gmail לדוגמה.</p>
+              <app-p-button buttonText="המשך לבחירת תיבה" [disabled]="busy" (onButtonClicked)="gmailStep = 'account'" />
+            }
+            @case ('account') {
+              <h3 id="gmail-demo-title">בחירת תיבת Gmail לדוגמה</h3>
+              <div class="actions">
+                @for (mailbox of choices.mailboxes; track mailbox.key) {
+                  <app-p-button [buttonText]="mailbox.email" [disabled]="busy" (onButtonClicked)="chooseGmailMailbox(mailbox.key)" />
+                } @empty {
+                  <p>אין תיבות זמינות להדגמה.</p>
+                }
+              </div>
+            }
+            @case ('confirm') {
+              <h3 id="gmail-demo-title">המשך ל־Composio עם התיבה שנבחרה</h3>
+              <p><bdi>{{ gmailMailboxEmail }}</bdi></p>
+              <div class="actions">
+                <app-p-button buttonText="המשך להרשאות" [disabled]="busy" (onButtonClicked)="gmailStep = 'permissions'" />
+                <app-p-button buttonText="בחירת תיבה אחרת" [disabled]="busy" (onButtonClicked)="gmailStep = 'account'" />
+              </div>
+            }
+            @case ('permissions') {
+              <h3 id="gmail-demo-title">אישור גישה לתיבת הדמו</h3>
+              <p><bdi>{{ gmailMailboxEmail }}</bdi></p>
+              <p>ההרשאה המדומה מאפשרת ל־Keepintax להציג איסוף מסמכים מתיבת הדוגמה.</p>
+              <div class="actions">
+                <app-p-button buttonText="אישור וחיבור Gmail" [disabled]="busy || !gmailMailboxEmail" (onButtonClicked)="approveGmail()" />
+                <app-p-button buttonText="חזרה" [disabled]="busy" (onButtonClicked)="gmailStep = 'confirm'" />
+              </div>
+            }
+            @case ('success') {
+              <h3 id="gmail-demo-title" role="status">Gmail התחבר בהצלחה</h3>
+              <app-p-button buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
+            }
+          }
+          @if (gmailStep !== 'success') {
+            <div class="actions">
+              <app-p-button buttonText="ביטול החיבור" [disabled]="busy" (onButtonClicked)="cancelGmail()" />
+              <app-p-button buttonText="הדגם תקלה" [disabled]="busy" (onButtonClicked)="outcome('failure')" />
+            </div>
+          }
+        </div>
+      }
+      <div *ngIf="state?.authorization === 'started' && state.provider !== 'gmail'">
         @if (state.provider === 'bank') {
           <div class="bank-demo" aria-labelledby="bank-demo-title">
             <p class="demo-location">{{ bankStep === 'verify' || bankStep === 'items' || bankStep === 'review' ? bankProviderName : 'פיזבק' }} · הדגמה</p>
@@ -148,6 +199,7 @@ export class OnboardingDemoProviderComponent implements OnChanges {
   /** Host maps this server-derived enum to its own current route, never a callback query. */
   @Output() returned = new EventEmitter<'onboarding-connections'|'settings-connections'>();
   state: any = null; choices: any = {}; selection: string[] = []; mailboxKey = '';
+  gmailStep: GmailStep = 'handoff';
   bankStep: BankStep = 'intro';
   bankProvider: BankProvider = 'bank';
   readonly durations = ['יום אחד', '3 חודשים', '6 חודשים', 'שנה'];
@@ -156,12 +208,12 @@ export class OnboardingDemoProviderComponent implements OnChanges {
 
   from = '2026-11-01'; to = '2026-11-30'; busy = false; error = ''; private revision=0;
   constructor(private readonly http: HttpClient) {}
-  ngOnChanges() { this.revision++;this.busy=false;this.state=null;this.choices={};this.selection=[];this.mailboxKey='';this.bankStep='intro';this.providerSelection=[]; if(this.attemptId) void this.refresh(); }
+  ngOnChanges() { this.revision++;this.busy=false;this.state=null;this.choices={};this.selection=[];this.mailboxKey='';this.gmailStep='handoff';this.bankStep='intro';this.providerSelection=[]; if(this.attemptId) void this.refresh(); }
   private path(suffix='') { return `${this.apiRoot.replace(/\/$/,'')}/demo-data/onboarding/connections/${encodeURIComponent(this.attemptId)}${suffix}`; }
   async refresh() {
     await this.run(async()=>Promise.all([
       firstValueFrom(this.http.get(this.path())),firstValueFrom(this.http.get(this.path('/choices'))),
-    ]),([state,choices])=>{this.state=state;this.choices=choices;if(state.authorization!=='started'||this.bankStep==='intro')this.selection=[...(state.selection||[])];this.mailboxKey=state.mailboxKey||'';});
+    ]),([state,choices])=>{this.state=state;this.choices=choices;if(state.authorization!=='started'||this.bankStep==='intro')this.selection=[...(state.selection||[])];if(state.provider!=='gmail'||state.authorization!=='started'||this.gmailStep==='handoff')this.mailboxKey=state.mailboxKey||'';});
   }
   get bankProviderName(): string {
     return this.bankProvider === 'bank' ? 'בנק הפועלים' : 'מקס';
@@ -203,6 +255,31 @@ export class OnboardingDemoProviderComponent implements OnChanges {
     const revision = this.revision;
     await this.outcome('success');
     if (revision === this.revision && this.state?.authorization === 'verified') this.returnToHost();
+  }
+
+  get gmailMailboxEmail(): string | undefined {
+    return this.choices.mailboxes?.find((mailbox: { key: string; email: string }) =>
+      mailbox.key === this.mailboxKey
+    )?.email;
+  }
+
+  chooseGmailMailbox(key: string): void {
+    this.mailboxKey = key;
+    this.gmailStep = 'confirm';
+  }
+
+  async approveGmail(): Promise<void> {
+    if (this.busy || !this.gmailMailboxEmail) return;
+    const revision = this.revision;
+    await this.outcome('success');
+    if (revision === this.revision && this.state?.authorization === 'verified') this.gmailStep = 'success';
+  }
+
+  async cancelGmail(): Promise<void> {
+    if (this.busy) return;
+    const revision = this.revision;
+    await this.outcome('cancel');
+    if (revision === this.revision && this.state?.authorization === 'canceled') this.returnToHost();
   }
 
   async outcome(outcome:string) { await this.run(async()=>firstValueFrom(this.http.post(this.path('/outcome'),{outcome,selection:this.selection,mailboxKey:this.mailboxKey}))); }

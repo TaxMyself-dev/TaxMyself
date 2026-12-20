@@ -22,3 +22,14 @@ No schema, endpoint, external provider, or production configuration changes.
   in the DOM test fixture. Both were corrected before the passing run.
 - Focused Angular compilation covered the changed template. No route, build
   configuration, or package contract changed.
+
+## Gmail walkthrough
+
+Gmail uses the existing synthetic mailboxes and outcome API. The demo shows
+Composio handoff, mailbox selection, confirmation, permission approval and
+return to the original screen. Outlook retains its existing demo controls.
+
+Gmail final verification: ChromeHeadless on port 9887, the same targeted
+Karma command and spec, 7 passed (2026-12-20 22:41:15 +02, session 98022,
+exit 0). Covers the existing bank flow, Gmail permission gating and host
+return, and continued access to explicit collection from settings.
