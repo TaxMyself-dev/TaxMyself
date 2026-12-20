@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Report journeys — 2026-12-20
+
+Local main advanced from ba8438a0 to 64716f8a. [Verification](../tasks/active/2026-12-17-report-scroll.md) covers 127 checks. No push.
+
 ## Admin mobile cards — 2026-12-20
 
 Local main advanced from 444e2d21 to 7c157bc1. [Verification](../tasks/active/admin-cards.md) covers 177 checks. No push.

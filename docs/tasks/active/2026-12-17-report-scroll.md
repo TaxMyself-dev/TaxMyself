@@ -1,6 +1,6 @@
 # Mobile report scrolling
 
-Branch `codex/report-scroll` based on `ef5048ea`. Ready for local integration review.
+Branch `codex/report-scroll` based on `ef5048ea`. Integrated locally on 2026-12-20. See final verification below.
 
 The routed review page shared by VAT and P&L must scroll inside the available
 workspace. On mobile, report results grow with their rows and leave space
@@ -115,3 +115,15 @@ The last chooser card ends at 608px on a 640px screen. The ledger detail
 dialog shrank from 415px to 366px at 390px width. The annual removal prompt
 fits at 296px on a 320px screen. VAT filters mount after eligibility resolves,
 so two eligible businesses have a registered selector control.
+
+## Local integration on 2026-12-20
+
+Combined c4fa08a1 with main ba8438a0 in 078515e1. Fast-forwarded local main to tested 64716f8a. Verified identical tree and git diff --check ba8438a0 HEAD. No push. Before integration node frontend/scripts/start-local.js --print-config, backend .env PORT, listening processes and their working directories and overrides confirmed frontend 4200, backend 3000 and http://localhost:3000/.
+
+From worktree root with Node 20.20.2:
+
+```sh
+cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 node_modules/.bin/ng test --watch=false --browsers=ChromeHeadless --progress=false --ts-config=tsconfig.report-scroll.spec.json $(node -p "require('./tsconfig.report-scroll.spec.json').include.filter(f=>f.endsWith('.spec.ts')).map(f=>'--include='+f).join(' ')")
+```
+
+Chrome Headless 158 passed 127/127, including 36 journeys across nine views with one or two businesses on mobile (360, with 320 and 390 probes) and desktop (1366x768). Earlier 121/127 identified the desktop chooser scroll defect and mobile-only test selectors. The next 125/127 identified icon-only desktop VAT actions, now located by accessible name. The final pass covers ledger detail and manual entries, review footer after 20 rows, VAT form registration and selection, long annual filenames and removal, and direct return from all eight destinations. The 320px ledger plus and annual removal dialogs measured 296px. Existing reactive form warnings remain. Same fixture and external-service limitations as above. No production build, live submissions, authenticated account or physical device test.
