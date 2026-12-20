@@ -1,6 +1,6 @@
 # Payment method association feedback
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-association-feedback
 - Branch: codex/association-feedback
@@ -33,4 +33,4 @@ Initial ChromeHeadless run 26 passed, 24 failed due to 420px selector overflow o
 
 ## Integration
 
-Awaiting local integration approval. No push.
+Approved local fast-forward from cc8385b3 to 2ca05688 on 2026-12-20. Confirmed launch configuration, API http://localhost:3000/ and running main frontend 4200 and backend 3000. git diff --exit-code 2ca05688 main and git diff --check cc8385b3..main passed. Identical tree de7a9604, so the existing test and Angular compilation results were reused. Clean worktree removed after verified backup. Branch preserved. No push.

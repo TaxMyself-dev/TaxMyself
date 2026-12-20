@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Account association — 2026-12-20
+
+Local main advanced from cc8385b3 to 2ca05688. [Verification](../tasks/active/association-feedback.md) covers selection retention, error handling and retries. No push.
+
 ## Registration passwords — 2026-12-20
 
 Local main advanced from e0ae491d to 0533d53e. [Verification](../tasks/active/register-password.md) covers both registration modes at three widths. No push.

@@ -2827,3 +2827,7 @@ Integrated 3b13a68c locally. Row progress persists through refresh after classif
 ## 2026-12-20 — Registration password controls
 
 Integrated 0533d53e locally. Independent password visibility controls in both registration modes. [Verification](../tasks/active/register-password.md).
+
+## 2026-12-20 — Account association feedback
+
+Integrated 2ca05688 locally. Failed saves retain the selected account and display Hebrew feedback. [Verification](../tasks/active/association-feedback.md).
