@@ -1,3 +1,4 @@
+import { AnalyticsEvent, DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { ISRAELI_ID_ERROR, israeliIdValidator } from 'src/app/shared/israeli-id';
 import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, OnDestroy, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
@@ -105,6 +106,8 @@ export class RegisterPage implements OnInit, OnDestroy {
   private ngUnsubscribe = new Subject();
 
   currentStep = signal<number>(1);
+  private readonly analytics = inject(DevAnalyticsService);
+  private readonly visitedRegistrationSteps = new Set<RegisterFormModules>();
   cities = signal<ISelectItem[]>([]);
   selectedFormModule = signal<RegisterFormModules>(this.registerFormModules.PERSONAL);
   hasChildren = signal<boolean>(false);
@@ -146,6 +149,7 @@ matchRegisterImage = computed(() => {
   }
 
   constructor(private router: Router, private route: ActivatedRoute, public authService: AuthService, private formBuilder: FormBuilder, private registerService: RegisterService, private referralService: ReferralService, private messageService: MessageService, private genericService: GenericService) {
+    this.analytics.record('registration_started');
     // Reset scroll only when the active step changes (not on typing/re-renders).
     // The scroll container is `.content` (the page itself does not scroll).
     effect(() => {
@@ -155,6 +159,17 @@ matchRegisterImage = computed(() => {
 
     effect(() => {
       const currentModule = this.selectedFormModule();
+      if (!this.visitedRegistrationSteps.has(currentModule)) {
+        this.visitedRegistrationSteps.add(currentModule);
+        const events: Partial<Record<RegisterFormModules, AnalyticsEvent>> = {
+          [RegisterFormModules.PERSONAL]: 'registration_personal',
+          [RegisterFormModules.SPOUSE]: 'registration_spouse',
+          [RegisterFormModules.CHILDREN]: 'registration_children',
+          [RegisterFormModules.BUSINESS]: 'registration_business',
+        };
+        const event = events[currentModule];
+        if (event) this.analytics.record(event);
+      }
       switch (currentModule) {
         case RegisterFormModules.PERSONAL:
           this.currentStep.set(1);
@@ -620,11 +635,13 @@ matchRegisterImage = computed(() => {
     this.isLoading.set(true);
     this.showReferralLoginPrompt.set(false);
 
+    this.analytics.record('registration_submitted');
     this.authService.SignUp(formData)
       .pipe(
         catchError((error) => {
           console.log("🚀 ~ RegisterPage ~ handleFormRegister ~ error:", error);
 
+          this.analytics.record('registration_failed');
           // Already-registered visitor arriving via a referral link: point
           // them at login (preserving ?ref=) instead of the generic
           // duplicate-email toast, per the locked existing-user-consent flow.
@@ -640,6 +657,7 @@ matchRegisterImage = computed(() => {
         finalize(() => this.isLoading.set(false))
       )
       .subscribe(() => {
+        this.analytics.record('sign_up');
         this.router.navigate(['/login'], {
           state: { from: 'register', email: formData?.personal?.email, password: formData?.personal?.password }
         });

@@ -1,3 +1,4 @@
+import { DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { FeezbackService } from '../../services/feezback.service';
 import { BankReturnPhase, SetupBankReturn, clearSetupBankReturn, readSetupBankReturn, rememberPendingSetupBankReturn, saveSetupBankReturn, setupBankReturnCaptured$ } from '../../services/owner-setup-return';
 import { PaymentIdentityComponent, PaymentListDirective } from '../../shared/payment-identity';
@@ -1212,6 +1213,9 @@ export class SetupComponent implements OnDestroy {
       void this.router.navigateByUrl(marker.path, { replaceUrl: true });
       return;
     }
+    if (!this.visible() && !marker && !this.bankReturn() && this.step() === 0) {
+      this.analytics.record('onboarding_started');
+    }
     this.visible.set(true);
     if (marker) this.clearReturn();
     if (this.state()) this.startPolling();
@@ -1937,6 +1941,8 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
+  private readonly analytics = inject(DevAnalyticsService);
+
   private setBankPhase(phase: BankReturnPhase) {
     const bank = this.bankReturn();
     if (!bank || bank.phase === phase) return;
@@ -1944,6 +1950,9 @@ export class SetupComponent implements OnDestroy {
     if (phase !== 'waiting' && phase !== 'processing') clearTimeout(this.bankDeadline);
     this.bankReturn.set(next);
     saveSetupBankReturn(next);
+    if (phase === 'ready' && this.status()?.connected && !this.state()?.syntheticConnections) {
+      this.analytics.record('open_banking_connected');
+    }
   }
 
   private startBankDeadline() {

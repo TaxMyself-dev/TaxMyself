@@ -1,3 +1,4 @@
+import { DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { AiChatService } from './components/ai-chat/ai-chat.service';
 import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
@@ -188,6 +189,7 @@ export class AppComponent implements OnInit {
     private messageService: MessageService,
     private clientPanelService: ClientPanelService,
   ) {
+    inject(DevAnalyticsService).start();
     this.recoverOnReconnect();
     this.releaseStartupLoaderAfterFirstNavigation();
   }

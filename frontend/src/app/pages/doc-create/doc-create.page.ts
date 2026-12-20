@@ -1,10 +1,11 @@
+import { AnalyticsEvent, DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { draftLineReady, draftPaymentReady } from './document-draft-readiness';
 import { ConnectedPosition } from '@angular/cdk/overlay';
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentWorkspaceStore, DocumentWorkspaceState } from './document-workspace-state';
 import { TransferDetails, transferFields, allOrNoTransferDetails, sameTransferDetails, sameTransferField, transferBankOptions } from '../../shared/transfer-details';
 import { writePdfPreviewStatus } from '../../services/pdf-preview-tab';
-import { Component, computed, inject, OnDestroy, OnInit, DoCheck, HostListener, signal } from '@angular/core';
+import { Component, computed, effect, inject, OnDestroy, OnInit, DoCheck, HostListener, signal } from '@angular/core';
 import { AbstractControl, FormBuilder, FormControl, FormGroup, ValidationErrors, Validators } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ConfirmationService, ConfirmEventType, MenuItem, MessageService } from 'primeng/api';
@@ -141,6 +142,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   private gs = inject(GenericService);
   private documentsService = inject(DocumentsService);
   confirmationService = inject(ConfirmationService);
+  private readonly analytics = inject(DevAnalyticsService);
+  private readonly documentAnalyticsSteps = new Set<AnalyticsEvent>();
   private shaamService = inject(ShaamService);
   private messageService = inject(MessageService);
 
@@ -444,6 +447,14 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
 
   constructor(private authService: AuthService, private fileService: FilesService, private genericService: GenericService, private router: Router, public docCreateService: DocCreateService, private formBuilder: FormBuilder, private docCreateBuilderService: DocCreateBuilderService, private dialogService: DialogService) {
+    effect(() => {
+      if (!this.isFileSelected() || !this.documentAnalyticsSteps.has('document_started')) return;
+      if (this.userFormIsValidSignal()) this.recordDocumentStep('document_recipient_ready');
+      if (this.lineItemsDraft().some(line => draftLineReady(line, this.isReceiptDocument() && this.totalAmount() < 0))) {
+        this.recordDocumentStep('document_lines_ready');
+      }
+      if (this.createDocIsValid()) this.recordDocumentStep('document_ready');
+    });
     // Navigation info belongs to this click only; unlike history state it is
     // never replayed by a refresh or Back/Forward navigation.
     this.entryIntent = { ...(this.router.getCurrentNavigation()?.extras.info as DocumentEntryIntent ?? {}) };
@@ -1184,6 +1195,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           this.resetDocNumbering();
           return;
         }
+        this.recordDocumentStep('document_started');
         this.onSelectedDoc(event);
         break;
       case 'businessNumber':
@@ -1306,6 +1318,8 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
 
   createDoc(): void {
     if (this.documentRequestBusy()) return;
+    this.recordDocumentStep('document_started');
+    this.analytics.record('document_issue_requested');
     // Always call confirmCreateDoc() for validation
     this.confirmCreateDoc();
   }
@@ -1338,6 +1352,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         (payload as any).draftId = this.savedDraftId;
         (payload as any).draftVersion = this.savedDraftVersion;
       }
+      this.analytics.record('document_submitted');
       return this.docCreateService.createDoc(payload);
     }).pipe(
       // Backend now handles: DB transaction + PDF generation + Firebase upload + save paths
@@ -1365,6 +1380,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
           return;
         }
 
+        this.analytics.record('document_issued');
         // If this is a closing document, update the parent document status to CLOSE
         if (this.shouldCloseParentDoc && this.parentDocType && this.parentDocNumber && this.parentBusinessNumber) {
           console.log('Updating parent document status to CLOSE:', {
@@ -1473,7 +1489,14 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     this.showCreateDocErrorDialog.set(false);
   }
 
+  private recordDocumentStep(event: AnalyticsEvent): void {
+    if (this.documentAnalyticsSteps.has(event)) return;
+    this.documentAnalyticsSteps.add(event);
+    this.analytics.record(event);
+  }
+
   private resetDocFormsAndDrafts(): void {
+    this.documentAnalyticsSteps.clear();
     if (this.isGeneralExpanded) this.expandGeneralDetails();
     if (this.isUserExpanded()) this.expandUserDetails();
     this.isPaymentExpanded = false;
@@ -1572,6 +1595,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
       if (this.requiresAllocationNumber() && !this.allocationNumber()) {
         this.allocationNumber.set('23425576908765532');
       }
+      this.analytics.record('document_preview_requested');
       return this.docCreateService.previewDoc(this.buildDocPayload());
     }).pipe(
       tap((res) => {
@@ -2991,6 +3015,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
         (payload as any).draftId = this.savedDraftId;
         (payload as any).draftVersion = this.savedDraftVersion;
       }
+      this.analytics.record('document_submitted');
       return this.docCreateService.createDoc(payload);
     }).pipe(
       finalize(() => this.createPDFIsLoading.set(false)),
@@ -3121,6 +3146,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
     docType: DocumentType,
   ): void {
     this.allocationNumberLoading.set(true);
+    this.analytics.record('document_allocation_requested');
     this.shaamService.requestInvoiceAllocation(businessNumber, docNumber, docType)
       .pipe(
         finalize(() => {
@@ -3165,6 +3191,7 @@ export class DocCreatePage implements OnInit, OnDestroy, DoCheck {
   }
 
   private showAllocationDocumentSuccess(response: any): void {
+    this.analytics.record('document_issued');
     this.messageService.add({
       severity: 'success',
       summary: 'המסמך הופק בהצלחה',

@@ -1,3 +1,4 @@
+import { DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { israeliIdValidator } from 'src/app/shared/israeli-id';
 import { allOrNoTransferDetails, transferFields } from '../../shared/transfer-details';
 import { OpenBankingManagementComponent } from 'src/app/components/open-banking-management/open-banking-management.component';
@@ -42,6 +43,7 @@ type ShaamConnectionViewStatus =
 export class SettingsFormBase implements OnInit {
   readonly bankingError = signal<BankingSupportError | null>(null);
   readonly phoneError = ISRAELI_PHONE_ERROR;
+  private readonly analytics = inject(DevAnalyticsService);
   authService = inject(AuthService);
   genericService = inject(GenericService);
   messageService = inject(MessageService);
@@ -428,6 +430,7 @@ export class SettingsFormBase implements OnInit {
     }
 
     if (googleIntegration === 'success') {
+      this.analytics.record('email_connected');
       this.messageService.add({
         severity: 'info',
         summary: 'חזרה מחיבור מייל',

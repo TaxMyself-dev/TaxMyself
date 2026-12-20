@@ -1,3 +1,4 @@
+import { DevAnalyticsService } from 'src/app/services/dev-analytics.service';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
 import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
@@ -103,6 +104,7 @@ export class MyAccountPage implements OnInit {
     });
   }
 
+  private readonly analytics = inject(DevAnalyticsService);
   transactionService = inject(TransactionsService);
   genericService = inject(GenericService);
   expenseService = inject(ExpenseDataService);
@@ -919,6 +921,7 @@ export class MyAccountPage implements OnInit {
             if (res.status === 'completed') {
               this.authService.restoreUserData().pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe({
                 next: user => {
+                  if (user?.hasOpenBanking) this.analytics.record('open_banking_connected');
                   this.traceBanking('readiness_profile', {hasOpenBanking:!!user?.hasOpenBanking});
                   this.hasOpenBanking.set(!!user?.hasOpenBanking);
                   this.feezbackDialogStatus.set(user?.hasOpenBanking ? 'prompt' : 'failure');
