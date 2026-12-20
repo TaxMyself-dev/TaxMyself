@@ -1,4 +1,4 @@
-import { permits, drainEmailReadQueue, validateEmailReadLimits } from './email-read-queue';
+import { drainEmailReadQueue, validateEmailReadLimits } from './email-read-queue';
 import { pipelineTimed, pipelineTrace } from './email-pipeline.telemetry';
 import { EmailPipelineRuntime } from './email-pipeline-runtime';
 import { EmailPipelineResetService } from './email-pipeline-reset.service';
@@ -137,11 +137,11 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.fence(run);
     await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
   }
-  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, concurrency = run.options_json.concurrency) {
+  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>) {
     const stage = EMAIL_STAGES[run.stage_index]; const admitted = performance.now();
     const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
     try {
-      await pipelinePool(rows, concurrency, async row => {
+      await pipelinePool(rows, run.options_json.concurrency, async row => {
         const record = async (outcome: string, input: PipelineEventInput) => {
           const event = { ...input, itemId: row.id };
           if (events) events.push({ outcome, input: event, at: new Date() });
@@ -327,34 +327,17 @@ export class EmailPipelineService implements OnModuleDestroy {
     if (stage === 'ATTACHMENTS' || stage === 'LINKS') {
       const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
       if (!rows.length) return this.advance(run);
-      const directAdmission = permits(run.options_json.concurrency);
       await this.itemOperations(run, rows, async row => {
         let bytes: Buffer;
         let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
         if (stage === 'LINKS') {
-          const waitStarted = performance.now();
-          const release = await directAdmission();
-          let released = false;
-          const releaseDirect = () => {
-            if (!released) {
-              released = true;
-              release();
-            }
-          };
-          try {
-            await this.store.event(run, stage, 'WAIT_FINISHED', {
-              itemId: row.id, reason: 'LINK_DIRECT_QUEUE_WAIT', waitMs: performance.now() - waitStarted,
-            });
-            // Reserve before remote work. An interruption never automatically replays paid work.
-            await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
-            const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
-            const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
-            const result = await this.links.download(url, { assertAllowed, releaseDirect, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
-            bytes = result.bytes;
-            cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
-          } finally {
-            releaseDirect();
-          }
+          // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
+          await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
+          const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
+          const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
+          const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          bytes = result.bytes;
+          cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
         } else bytes = await this.reader.durableDownload(integration, row.message_id, row.part_path);
         if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
         await this.store.db.transaction(async manager => {
@@ -367,7 +350,7 @@ export class EmailPipelineService implements OnModuleDestroy {
           await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
         }
         await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-      }, stage === 'LINKS' ? rows.length : run.options_json.concurrency); return;
+      }); return;
     }
     if (stage === 'INSPECT') {
       const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return this.advance(run);
