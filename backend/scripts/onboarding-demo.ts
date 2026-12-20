@@ -1,5 +1,4 @@
 import { assertDemoManifestIdentity } from '../src/demo-data/onboarding/connection.domain';
-import { OnboardingService } from '../src/agent-onboarding/onboarding.service';
 import { TransactionsService } from '../src/transactions/transactions.service';
 import { TransactionProcessingService } from '../src/transactions/transaction-processing.service';
 import { UserSourceSyncState } from '../src/transactions/user-source-sync-state.entity';
@@ -25,7 +24,6 @@ import { FullTransactionCache } from '../src/transactions/full-transaction-cache
 import { ExtractedDocument } from '../src/documents/extracted-document.entity';
 import {
   onboardingRegistration,
-  waitingOnboardingFixture,
   ONBOARDING_IDENTITIES,
   OnboardingDemoKey,
 } from '../src/demo-data/onboarding/registration.fixture';
@@ -129,101 +127,6 @@ async function owned(entry: Entry) {
     'Demo family registration mismatch',
   );
   return user;
-}
-async function reset(
-  entry: Entry,
-  connections: OnboardingDemoConnections,
-  demo: DemoDataService,
-) {
-  await owned(entry);
-  await connections.withOwner(request(entry.uid), async (m, root, user) => {
-    const [{ acquired }] = await m.query('SELECT GET_LOCK(?,0) acquired', [
-      'keepintax:auto-classification:v1',
-    ]);
-    assert(
-      Number(acquired) === 1,
-      'Classification worker active; retry reset after it finishes',
-    );
-    try {
-      const [{ count }] = await m.query(
-        'SELECT COUNT(*) count FROM user_integrations WHERE firebase_id=?',
-        [entry.uid],
-      );
-      assert(
-        Number(count) === 0,
-        'Unexpected real integration; refusing reset',
-      );
-      const businesses = await m.find(Business, {
-        where: { firebaseId: entry.uid },
-      });
-      const allowedSources = waitingOnboardingFixture(entry.key).sources;
-      const currentSources = await m.find(Source, {
-        where: { userId: entry.uid },
-      });
-      assert(
-        currentSources.every((source) =>
-          allowedSources.some(
-            (allowed) =>
-              allowed.sourceName === source.sourceName &&
-              allowed.sourceType === source.sourceType &&
-              (allowed.connectionRole || 'primary') === source.connectionRole,
-          ),
-        ),
-        'Unexpected source; refusing to delete real/foreign data',
-      );
-      const syncStates = await m.find(UserSourceSyncState, {
-        where: { userId: entry.uid },
-      });
-      assert(
-        syncStates.every(
-          (state) =>
-            !state.consentId ||
-            state.consentId.startsWith('synthetic-onboarding:'),
-        ),
-        'Real provider evidence present; refusing reset',
-      ); // Disable/revoke pending automation before removing any data. A worker must revalidate consent.
-      await (OnboardingService.prototype as any).eraseAll(
-        m,
-        entry.uid,
-        '__dedicated_demo_reset__',
-      );
-      for (const table of [
-        'agent_auto_items',
-        'agent_auto_preferences',
-        'agent_onboarding_profiles',
-      ])
-        await m.query(`DELETE FROM \`${table}\` WHERE owner_uid=?`, [
-          entry.uid,
-        ]);
-      await m.query('DELETE FROM imported_documents WHERE firebase_id=?', [
-        entry.uid,
-      ]);
-      // Reuse existing graph purge; restore the identical registration primary keys, not auth identities.
-      await (demo as any).purgeUserData(m, entry.uid, {});
-      await m.save(User, {
-        ...user,
-        hasOpenBanking: false,
-        excludeDirectCardBankTransactionsFromCashflow: false,
-      });
-      await m.save(Business, businesses);
-      await m.query(
-        'UPDATE demo_connection_attempt SET generation=generation+1 WHERE id=? AND owner_uid=?',
-        [root.id, entry.uid],
-      );
-      await m.query(
-        'DELETE FROM demo_connection_attempt WHERE owner_uid=? AND record_kind=?',
-        [entry.uid, 'attempt'],
-      );
-      await m.query(
-        'DELETE FROM demo_connection_attempt WHERE owner_uid=? AND record_kind=?',
-        [entry.uid, 'mailbox'],
-      );
-    } finally {
-      await m.query('SELECT RELEASE_LOCK(?)', [
-        'keepintax:auto-classification:v1',
-      ]);
-    }
-  });
 }
 async function counts(entry: Entry) {
   const user = await owned(entry);
@@ -536,7 +439,7 @@ async function smoke(
         associationPreserved: true,
       }),
     );
-    await reset(entry, connections, demo);
+    await demo.resetOnboardingDemo(request(entry.uid));
     assert(
       JSON.stringify(untouchedOther) === JSON.stringify(await counts(other)),
       'Reset touched the other identity',
@@ -687,7 +590,10 @@ async function main() {
       console.log(`Private credentials: ${credentialsPath}`);
     }
     if (action[0] === '--reset')
-      for (const entry of entries) await reset(entry, connections, demo);
+      for (const entry of entries) {
+        await owned(entry);
+        await demo.resetOnboardingDemo(request(entry.uid));
+      }
     if (action[0] === '--smoke') await smoke(entries, connections, mail, demo);
     for (const entry of entries) {
       const result = await counts(entry);

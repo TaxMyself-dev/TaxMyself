@@ -1,3 +1,4 @@
+import { canRestartOnboardingDemo } from '../demo-data/onboarding/registration.fixture';
 import { BadRequestException, ConflictException, forwardRef, HttpException, HttpStatus, Inject, Injectable, InternalServerErrorException, Logger, NotFoundException } from '@nestjs/common';
 import { Any, DataSource, EntityManager, Repository } from 'typeorm';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
@@ -541,7 +542,7 @@ export class UsersService {
         // General demo identity and narrowly scoped demo capabilities are
         // intentionally separate. The frontend persists both on every sign-in.
         isDemo: isDemoEmail(user.email),
-        canSelfResetDemoData: canSelfResetDemoEmail(user.email),
+        canSelfResetDemoData: canSelfResetDemoEmail(user.email) || canRestartOnboardingDemo(user),
       };
     } catch (error) {
       if (error instanceof NotFoundException) {

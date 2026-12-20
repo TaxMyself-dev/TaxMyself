@@ -12,6 +12,14 @@ verification the flow returns to its existing server-selected host. Duration
 and Max identity confirmation are demonstration steps. The provider choices do
 not call third parties or change the mailbox demo flows.
 
+## Restarting a walkthrough
+
+Sign in as an existing onboarding demo owner in DEV. In **My account**, use
+the same **Reset demo data** action as the other self-resettable demos and
+confirm. The action clears synthetic connections and onboarding progress,
+keeps the Firebase login and registration, then opens onboarding fresh.
+This owner-only action uses the guarded full reset shared with the CLI.
+
 ## Status and isolation
 
 Implemented: two registration-only demo identities, waiting fixtures, owner-bound
@@ -94,7 +102,7 @@ licensed stayed empty. Generic admin seed/reset refuses these CLI-only profiles;
 they are excluded from admin cards, but retain the existing syntheticOpenBanking
 capability for normal application login/sync safety.
 
-Reset is CLI-only and validates both manifest identity and persisted fixture authority.
+CLI reset validates its manifest; both entry points validate persisted fixture authority.
 It serializes on the retained owner row and acquires the existing automatic-
 classification advisory lock (refuses when another worker is active). It uses the
 existing onboarding eraseAll and DemoDataService graph purge, then restores the exact

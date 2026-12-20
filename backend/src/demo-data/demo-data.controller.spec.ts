@@ -4,12 +4,15 @@ import { DESIGNER_SANDBOX_PROFILE } from './profiles/designer-sandbox.profile';
 
 describe('DemoDataController.testReset', () => {
   const firebaseId = 'designer-firebase-id';
-  let service: { testReset: jest.Mock };
+  let service: { testReset: jest.Mock; resetOnboardingDemo: jest.Mock };
   let usersService: { findByFirebaseId: jest.Mock };
   let controller: DemoDataController;
 
   beforeEach(() => {
-    service = { testReset: jest.fn().mockResolvedValue({ filesDeleted: 0 }) };
+    service = {
+      testReset: jest.fn().mockResolvedValue({ filesDeleted: 0 }),
+      resetOnboardingDemo: jest.fn().mockResolvedValue({ restartOnboarding: true }),
+    };
     usersService = { findByFirebaseId: jest.fn() };
     controller = new DemoDataController(service as any, usersService as any);
   });
@@ -20,6 +23,33 @@ describe('DemoDataController.testReset', () => {
     usersService.findByFirebaseId.mockResolvedValue({ email: DESIGNER_SANDBOX_PROFILE.email });
     await expect(controller.testReset(request)).resolves.toEqual({ filesDeleted: 0 });
     expect(service.testReset).toHaveBeenCalledWith(firebaseId);
+  });
+
+  it('dispatches onboarding demo reset only for its pinned DEV identity', async () => {
+    const previous = { enabled: process.env.ONBOARDING_DEMO_ENABLED, db: process.env.DB_DATABASE };
+    process.env.ONBOARDING_DEMO_ENABLED = 'true';
+    process.env.DB_DATABASE = 'keepintax-dev';
+    const ownRequest = { user: { firebaseId: 'onboarding-demo-exempt-v1', actorFirebaseId: 'onboarding-demo-exempt-v1' } } as any;
+    const identity = { firebaseId: ownRequest.user.firebaseId, email: 'demo+onboarding-exempt@keepintax.local', id: '999410012' };
+    try {
+      usersService.findByFirebaseId.mockResolvedValue(identity);
+      await expect(controller.testReset(ownRequest)).resolves.toEqual({ restartOnboarding: true });
+      expect(service.resetOnboardingDemo).toHaveBeenCalledWith(ownRequest);
+      expect(service.testReset).not.toHaveBeenCalled();
+
+      usersService.findByFirebaseId.mockResolvedValue({ ...identity, firebaseId: 'another-account' });
+      await expect(controller.testReset(request)).rejects.toBeInstanceOf(ForbiddenException);
+
+      usersService.findByFirebaseId.mockResolvedValue(identity);
+      process.env.DB_DATABASE = 'keepintax-prod';
+      await expect(controller.testReset(ownRequest)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(service.resetOnboardingDemo).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous.enabled === undefined) delete process.env.ONBOARDING_DEMO_ENABLED;
+      else process.env.ONBOARDING_DEMO_ENABLED = previous.enabled;
+      if (previous.db === undefined) delete process.env.DB_DATABASE;
+      else process.env.DB_DATABASE = previous.db;
+    }
   });
 
   it('rejects another registered demo profile', async () => {

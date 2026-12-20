@@ -533,7 +533,7 @@ export class OnboardingService {
         (extraction.intent === 'forget_facts' && extraction.forgetIds?.length)
       ) {
         if (extraction.intent === 'forget_all')
-          await this.eraseAll(manager, scope.owner, proposalId);
+          await OnboardingService.eraseAll(manager, scope.owner, proposalId);
         else
           for (const id of new Set(extraction.forgetIds))
             await this.eraseFact(
@@ -823,7 +823,7 @@ export class OnboardingService {
       [scope.owner, keepProposal],
     );
   }
-  private async eraseAll(
+  static async eraseAll(
     manager: EntityManager,
     owner: string,
     keepProposal: string,

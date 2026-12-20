@@ -98,6 +98,15 @@ export function clearSetupBankReturn(owner: string) {
   try { sessionStorage.removeItem(BANK_RETURN_KEY); } catch {}
 }
 
+export function clearOwnerSetupReturn(owner: string) {
+  try {
+    const marker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');
+    if (marker?.owner === owner) sessionStorage.removeItem(setupReturnKey);
+  } catch { /* Storage can be unavailable. */ }
+  try { localStorage.removeItem(pendingBankReturnPrefix + owner); } catch {}
+  clearSetupBankReturn(owner);
+}
+
 export function pendingSetupBankAttempt(owner: string | undefined): string | undefined {
   try {
     const marker = JSON.parse(sessionStorage.getItem(setupReturnKey) || 'null');

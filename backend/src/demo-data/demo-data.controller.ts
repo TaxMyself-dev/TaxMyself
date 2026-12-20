@@ -23,6 +23,7 @@ import {
   BillingQaScenarioState,
 } from './demo-data.service';
 import { canSelfResetDemoEmail } from './profiles';
+import { canRestartOnboardingDemo } from './onboarding/registration.fixture';
 
 @Controller('demo-data')
 @UseGuards(FirebaseAuthGuard)
@@ -128,6 +129,7 @@ export class DemoDataController {
     }
     console.log(`[test-reset][controller] firebaseId=${firebaseId.substring(0, 8)}...`);
     const user = await this.usersService.findByFirebaseId(firebaseId);
+    if (canRestartOnboardingDemo(user)) return this.service.resetOnboardingDemo(request);
     if (!canSelfResetDemoEmail(user?.email)) {
       console.log(
         `[test-reset][controller] REJECTED — email "${user?.email}" lacks self-reset capability`,

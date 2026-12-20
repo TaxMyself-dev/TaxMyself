@@ -1,3 +1,7 @@
+import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
+import { OnboardingService } from 'src/agent-onboarding/onboarding.service';
+import { OnboardingDemoConnections } from './onboarding/connection.service';
+import { waitingOnboardingFixture } from './onboarding/registration.fixture';
 import {
   ConflictException,
   ForbiddenException,
@@ -191,6 +195,7 @@ export interface DemoBillingQaScenarioResult {
 }
 
 export interface DemoTestResetResult {
+  restartOnboarding?: boolean;
   /** Files removed from inbox/processed across every business. */
   filesDeleted: number;
   /** Per-table row counts that were purged or reset. */
@@ -230,6 +235,94 @@ export class DemoDataService {
   ) {}
 
   // ---------------- Public API ----------------
+
+  async resetOnboardingDemo(request: AuthenticatedRequest): Promise<DemoTestResetResult> {
+    const dbRowsReset: Record<string, number> = {};
+    const connections = new OnboardingDemoConnections(this.dataSource);
+    await connections.withOwner(request, async (m, root, user) => {
+      const uid = root.owner_uid;
+      const [{ acquired }] = await m.query('SELECT GET_LOCK(?,0) acquired', [
+        'keepintax:auto-classification:v1',
+      ]);
+      if (Number(acquired) !== 1)
+        throw new ConflictException('DEMO_CLASSIFICATION_ACTIVE');
+      try {
+        const [{ count }] = await m.query(
+          'SELECT COUNT(*) count FROM user_integrations WHERE firebase_id=?',
+          [uid],
+        );
+        if (Number(count) !== 0)
+          throw new ConflictException('DEMO_REAL_INTEGRATION_PRESENT');
+        const businesses = await m.find(Business, {
+          where: { firebaseId: uid },
+        });
+        if (businesses.length !== 1 || businesses[0].businessNumber !== root.business_number)
+          throw new ConflictException('DEMO_BUSINESS_OWNERSHIP_MISMATCH');
+        const allowedSources = waitingOnboardingFixture(root.fixture_key).sources;
+        const currentSources = await m.find(Source, {
+          where: { userId: uid },
+        });
+        if (!currentSources.every((source) =>
+            allowedSources.some(
+              (allowed) =>
+                allowed.sourceName === source.sourceName &&
+                allowed.sourceType === source.sourceType &&
+                (allowed.connectionRole || 'primary') === source.connectionRole,
+            ),
+          )) throw new ConflictException('DEMO_UNKNOWN_SOURCE_PRESENT');
+        const syncStates = await m.find(UserSourceSyncState, {
+          where: { userId: uid },
+        });
+        if (!syncStates.every(
+            (state) =>
+              !state.consentId ||
+              state.consentId.startsWith('synthetic-onboarding:'),
+          )) throw new ConflictException('DEMO_REAL_PROVIDER_CONSENT_PRESENT');
+        // Clear consent before deleting the synthetic onboarding data.
+        await OnboardingService.eraseAll(
+          m,
+          uid,
+          '__dedicated_demo_reset__',
+        );
+        for (const table of [
+          'agent_auto_items',
+          'agent_auto_preferences',
+          'agent_onboarding_profiles',
+        ])
+          await m.query(`DELETE FROM \`${table}\` WHERE owner_uid=?`, [
+            uid,
+          ]);
+        await m.query('DELETE FROM imported_documents WHERE firebase_id=?', [
+          uid,
+        ]);
+        // Reuse existing graph purge; restore the identical registration primary keys, not auth identities.
+        await this.purgeUserData(m, uid, dbRowsReset);
+        await m.save(User, {
+          ...user,
+          hasOpenBanking: false,
+          excludeDirectCardBankTransactionsFromCashflow: false,
+        });
+        await m.save(Business, businesses);
+        await m.query(
+          'UPDATE demo_connection_attempt SET generation=generation+1 WHERE id=? AND owner_uid=?',
+          [root.id, uid],
+        );
+        await m.query(
+          'DELETE FROM demo_connection_attempt WHERE owner_uid=? AND record_kind=?',
+          [uid, 'attempt'],
+        );
+        await m.query(
+          'DELETE FROM demo_connection_attempt WHERE owner_uid=? AND record_kind=?',
+          [uid, 'mailbox'],
+        );
+      } finally {
+        await m.query('SELECT RELEASE_LOCK(?)', [
+          'keepintax:auto-classification:v1',
+        ]);
+      }
+    });
+    return { filesDeleted: 0, filesUploaded: 0, dbRowsReset, restartOnboarding: true };
+  }
 
   async listProfiles(): Promise<DemoProfileListItem[]> {
     const userRepo = this.dataSource.getRepository(User);

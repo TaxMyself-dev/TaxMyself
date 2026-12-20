@@ -34,7 +34,7 @@ import { BusinessStatus, TransactionsOutcomesColumns } from 'src/app/shared/enum
 import { IMobileCardConfig, IItemNavigate, IRowDataTable, ISelectItem, ITransactionData, IUserData } from 'src/app/shared/interface';
 import { SharedModule } from 'src/app/shared/shared.module';
 import { buildTransactionColumns } from 'src/app/shared/transaction-columns.config';
-import { captureSetupBankReturn, ownerSetupReturn } from '../../services/owner-setup-return';
+import { captureSetupBankReturn, clearOwnerSetupReturn, ownerSetupReturn } from '../../services/owner-setup-return';
 import { AgentConsentComponent } from '../../components/my-agent/agent-consent.component';
 import { TransactionsService } from '../transactions/transactions.page.service';
 import { OpenBankingNavigationService } from 'src/app/services/open-banking-navigation.service';
@@ -448,7 +448,13 @@ export class MyAccountPage implements OnInit {
     this.adminPanelService.resetDemoTestData()
       .pipe(finalize(() => this.isResettingDemoData.set(false)))
       .subscribe({
-        next: () => {
+        next: (result) => {
+          if (result.restartOnboarding) {
+            const owner = this.authService.getCurrentAuthUser()?.uid;
+            if (owner) clearOwnerSetupReturn(owner);
+            void this.router.navigateByUrl('/agent/setup', { replaceUrl: true });
+            return;
+          }
           this.messageService.add({
             severity: 'success',
             summary: 'סביבת הדמו אופסה',

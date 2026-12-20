@@ -404,6 +404,7 @@ export interface DemoResetResult {
 }
 
 export interface DemoTestResetResult {
+  restartOnboarding?: boolean;
   filesDeleted: number;
   dbRowsReset: Record<string, number>;
   filesUploaded: number;

@@ -1,4 +1,5 @@
 import { convertToParamMap } from '@angular/router';
+import { of } from 'rxjs';
 import { MyAccountPage } from '../my-account/my-account.page';
 import { readSetupBankReturn, ownerSetupReturn, pendingSetupBankAttempt, rememberPendingSetupBankReturn } from '../../services/owner-setup-return';
 describe('onboarding Feezback return isolation',()=>{
@@ -14,6 +15,27 @@ describe('onboarding Feezback return isolation',()=>{
   const page:any={route:{snapshot:{queryParamMap:convertToParamMap({feezbackStatus:'success'})}},authService:{getCurrentAuthUser:()=>({uid:'owner'})},router:{navigateByUrl},openBankingNavigation:{clear}};
   (MyAccountPage.prototype as any).initFeezbackDialogFromReturnUrl.call(page);
   expect(clear).toHaveBeenCalled();expect(navigateByUrl).toHaveBeenCalledWith('/agent/setup',{replaceUrl:true});
+ });
+ it('reopens onboarding and clears stale callbacks after the dashboard resets the demo', () => {
+  const pending = { owner: 'owner', business: 'biz', path: '/my-account', step: 1, bankAttempt: 'old-attempt' };
+  sessionStorage.setItem('keepintax.setup.return', JSON.stringify(pending));
+  localStorage.setItem('keepintax.setup.pending-bank-return:owner', JSON.stringify({ ...pending, startedAt: Date.now() }));
+  spyOn(window, 'confirm').and.returnValue(true);
+  const navigateByUrl = jasmine.createSpy().and.resolveTo(true);
+  const resetDemoTestData = jasmine.createSpy().and.returnValue(of({ restartOnboarding: true }));
+  const page = {
+    userData: { canSelfResetDemoData: true },
+    isDelegatedClientView: () => false,
+    isResettingDemoData: Object.assign(() => false, { set: jasmine.createSpy() }),
+    authService: { getCurrentAuthUser: () => ({ uid: 'owner' }) },
+    router: { navigateByUrl },
+    adminPanelService: { resetDemoTestData },
+  };
+  MyAccountPage.prototype.resetDemoData.call(page as unknown as MyAccountPage);
+  expect(resetDemoTestData).toHaveBeenCalledTimes(1);
+  expect(navigateByUrl).toHaveBeenCalledWith('/agent/setup', { replaceUrl: true });
+  expect(pendingSetupBankAttempt('owner')).toBeUndefined();
+  expect(localStorage.getItem('keepintax.setup.pending-bank-return:owner')).toBeNull();
  });
  it('records an exact browser callback as waiting and retains it across modal reopen',()=>{
   sessionStorage.setItem('keepintax.setup.return',JSON.stringify({owner:'owner',business:'biz',path:'/my-account',step:1,bankAttempt:'matched',bankConnected:true}));

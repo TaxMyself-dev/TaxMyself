@@ -23,6 +23,15 @@ export const ONBOARDING_IDENTITIES = {
 } as const;
 export type OnboardingDemoKey = keyof typeof ONBOARDING_IDENTITIES;
 
+/** UI and dispatch eligibility. Writes still use the persisted owner capability. */
+export function canRestartOnboardingDemo(user: { firebaseId?: string; email?: string; id?: string } | null | undefined): boolean {
+  return process.env.ONBOARDING_DEMO_ENABLED === 'true' &&
+    process.env.DB_DATABASE === 'keepintax-dev' &&
+    Object.entries(ONBOARDING_IDENTITIES).some(([key, identity]) =>
+      user?.firebaseId === `onboarding-demo-${key}-v1` && user.email === identity.email && user.id === identity.id,
+    );
+}
+
 /** Registration only. Never pass the waiting fixture to the generic seeder. */
 export function onboardingRegistration(
   key: OnboardingDemoKey,
