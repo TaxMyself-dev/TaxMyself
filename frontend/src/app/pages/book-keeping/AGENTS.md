@@ -85,4 +85,4 @@ Final blocked rows expose server-validated per-row retry and manual review actio
 Blocked file rows expose a server-validated retry action; selected retry uses Drive identities and itemType/id checkbox keys. Never infer a paid-call retry from ERROR alone or change accounting approval. See ../../../../../docs/features/document-processing-retry.md.
 
 ## Business customer lists
-The customers tab lists and manages contacts in the chosen business. It selects the only numbered business automatically. The accountant clients panel is a separate delegation feature. See docs/features/agent-document-drafts.md.
+The customers tab lists and manages contacts in the chosen business. It defaults to the numbered PRIMARY business or the first numbered business in server order, preserving a valid manual choice. The picker is hidden for a single business. The accountant clients panel is a separate delegation feature. See docs/features/agent-document-drafts.md.

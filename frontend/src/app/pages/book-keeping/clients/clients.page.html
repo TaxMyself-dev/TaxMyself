@@ -8,8 +8,9 @@
             <app-filter-tab [config]="businessFilters" [parentForm]="businessForm" [mobileSheet]="true"
                 (apply)="fetchClients()" />
         } @else if (businessOptions().length > 1) {
+            <span class="business-label" aria-hidden="true">עסק</span>
             <app-input-select [parentForm]="businessForm" controlName="businessNumber"
-                labelText="עסק" placeholder="בחר עסק" [items]="businessOptions()"
+                ariaLabel="עסק" placeholder="בחר עסק" [items]="businessOptions()"
                 (onChangeInputSelect)="fetchClients()">
             </app-input-select>
         }
