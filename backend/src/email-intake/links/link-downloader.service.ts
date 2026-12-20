@@ -4,6 +4,7 @@ import { Injectable } from '@nestjs/common';
 import { parse } from 'parse5';
 import * as puppeteer from 'puppeteer-core';
 import { existsSync } from 'fs';
+import { execFile } from 'child_process';
 import { chown, mkdtemp, readdir, readFile, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -59,6 +60,64 @@ export function staticCandidates(html: string, base: string) {
   visit(parse(html));
   return { candidates, text: texts.join(' ').slice(0, 1600) };
 }
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Link cleanup timed out')), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function closeLinkBrowser(browser: puppeteer.Browser): Promise<boolean> {
+  const child = browser.process();
+  const exited = () => child?.exitCode != null || child?.signalCode != null;
+  let onExit: () => void;
+  const exit = child?.once ? new Promise<void>(resolve => {
+    onExit = resolve;
+    child.once('exit', onExit);
+    if (exited()) resolve();
+  }) : Promise.resolve();
+  try {
+    if (exited()) return true;
+    try {
+      if (process.platform === 'win32' && child?.pid) {
+        // Puppeteer's Windows fallback invokes taskkill synchronously. Send CDP close ourselves.
+        const graceful = async () => {
+          const session = await browser.target().createCDPSession();
+          await session.send('Browser.close');
+        };
+        // Chrome may close the CDP connection before it replies to Browser.close.
+        // The child exit, rather than that reply, confirms graceful shutdown.
+        void graceful().catch(() => {});
+        await within(exit, 3000);
+      } else {
+        await within(browser.close().then(() => exit), 1500);
+      }
+      return true;
+    } catch {
+      if (!exited() && process.platform === 'win32' && child?.pid) {
+        await new Promise<void>(resolve => {
+          execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'],
+            {timeout:1500, windowsHide:true}, () => resolve());
+        });
+      }
+      if (!exited()) {
+        try { child?.kill('SIGKILL'); } catch {}
+      }
+      await within(exit, 1500).catch(() => {});
+      return false;
+    }
+  } finally {
+    if (onExit) child.removeListener('exit', onExit);
+    if (process.platform === 'win32' && child?.pid) {
+      try { browser.disconnect(); } catch {}
+    }
+  }
+}
+
 export interface LinkDownloadContext {
   costOwner?: import('../../ai-costs/ai-costs.service').CostOwner;
   costParentId?: string;
@@ -138,8 +197,10 @@ export class LinkDownloader {
       }
       stage = 'browser_wait';
       httpStatus = undefined;
+      const cleanup = { failed: false };
       return {
-        bytes: await this.browserDownload(current, context, metrics, signal),
+        bytes: await this.browserDownload(current, context, metrics, signal, cleanup),
+        ...(cleanup.failed ? { diagnostic: { stage: 'cleanup', cleanupFailed: true } } : {}),
         metrics,
         ms: Date.now() - start,
       };
@@ -201,6 +262,7 @@ export class LinkDownloader {
     context: LinkDownloadContext,
     metrics: LinkMetrics,
     signal: AbortSignal,
+    cleanup: { failed: boolean },
   ) {
     while (this.active >= emailBrowserConcurrency() && !signal.aborted)
       await new Promise((r) => setTimeout(r, 100));
@@ -219,11 +281,8 @@ export class LinkDownloader {
     let abort: () => void;
     let stage = 'browser_start';
     let failure: LinkDownloadError | undefined;
-    const killBrowser = () => {
-      try {
-        browser?.process()?.kill('SIGKILL');
-      } catch {}
-    };
+    let closing: Promise<boolean>;
+    const closeBrowser = () => closing ??= closeLinkBrowser(browser);
     try {
       const executablePath = this.executable();
       if (!executablePath)
@@ -239,6 +298,7 @@ export class LinkDownloader {
       browser = await puppeteer.launch({
         executablePath,
         headless: true,
+        userDataDir: join(directory, 'profile'),
         // Fail closed for the default context and any unexpected new context.
         // Only the explicit per-job context below may write to its private temp dir.
         downloadBehavior: { policy: 'deny' },
@@ -262,7 +322,7 @@ export class LinkDownloader {
         ],
       });
       abort = () => {
-        killBrowser();
+        void closeBrowser().catch(() => {});
       };
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) throw Error();
@@ -454,55 +514,23 @@ export class LinkDownloader {
       throw failure;
     } finally {
       if (abort) signal.removeEventListener('abort', abort);
-      let cleanupFailed = false;
       try {
         if (browser) {
-          let kill: ReturnType<typeof setTimeout>;
-          try {
-            await Promise.race([
-              browser.close(),
-              new Promise<never>((_resolve, reject) => {
-                kill = setTimeout(() => {
-                  killBrowser();
-                  reject(new Error('Browser cleanup timed out'));
-                }, 1500);
-              }),
-            ]);
-          } catch {
-            cleanupFailed = true;
-            killBrowser();
-          } finally {
-            clearTimeout(kill);
-          }
+          try { cleanup.failed = !(await closeBrowser()); } catch { cleanup.failed = true; }
         }
-        if (proxy)
+        if (proxy) {
+          try { await within(proxy.close(), 1500); } catch { cleanup.failed = true; }
+        }
+        if (directory) {
           try {
-            await proxy.close();
-          } catch {
-            cleanupFailed = true;
-          }
-        if (directory)
-          try {
-            await rm(directory, { recursive: true, force: true });
-          } catch {
-            cleanupFailed = true;
-          }
+            await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+          } catch { cleanup.failed = true; }
+        }
       } finally {
         this.active--;
       }
-      if (cleanupFailed) {
-        if (failure)
-          (failure as any).diagnostic = {
-            ...linkFailure(stage, failure),
-            cleanupFailed: true,
-          };
-        else
-          throw Object.assign(
-            new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'),
-            {
-              diagnostic: { stage: 'cleanup', cleanupFailed: true },
-            },
-          );
+      if (cleanup.failed && failure) {
+        Object.assign(failure, { diagnostic: { ...linkFailure(stage, failure), cleanupFailed: true } });
       }
     }
   }

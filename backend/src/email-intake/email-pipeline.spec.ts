@@ -219,6 +219,20 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableDownload).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.pdf.inspect).not.toHaveBeenCalled();expect(f.links.download).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
   });
   it('makes no link call when links were filtered out',async()=>{const f=fixture(4);await f.service.step(f.run);expect(f.links.download).not.toHaveBeenCalled();});
+  it('stores an already downloaded link and records a cleanup warning instead of a failure', async () => {
+    const f = fixture(4);
+    f.run.options_json.sources = 'links';
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id')
+      ? [{id:'file',message_id:'m',part_path:'link:x'}]
+      : sql.includes('SUM(size_bytes)') ? [{bytes:0}] : []);
+    f.links.download.mockResolvedValue({bytes:Buffer.from('%PDF-verified'),diagnostic:{stage:'cleanup',cleanupFailed:true}});
+    await f.service.step(f.run);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("state='DOWNLOADED'"),expect.any(Array),expect.anything());
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','WARNING',{
+      itemId:'file',linkDiagnostic:{stage:'cleanup',cleanupFailed:true},
+    });
+    expect(f.query.mock.calls.some(([sql,params]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && params[0]==='FAILED')).toBe(false);
+  });
   it('reserves a link attempt durably before opening the URL',async()=>{
     const f=fixture(4);f.run.options_json.sources='links';f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',message_id:'m',part_path:'link:x'}]:s.includes('SUM(size_bytes)')?[{bytes:0}]:[]);await f.service.step(f.run);
     const reservation=f.query.mock.invocationCallOrder[f.query.mock.calls.findIndex(([s,p])=>s.startsWith('UPDATE email_pipeline_artifacts SET state=')&&p[0]==='LINK_ATTEMPT_RESERVED')];

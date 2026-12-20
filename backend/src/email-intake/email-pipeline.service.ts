@@ -329,6 +329,7 @@ export class EmailPipelineService implements OnModuleDestroy {
       if (!rows.length) return this.advance(run);
       await this.itemOperations(run, rows, async row => {
         let bytes: Buffer;
+        let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
         if (stage === 'LINKS') {
           // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
           await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
@@ -336,6 +337,7 @@ export class EmailPipelineService implements OnModuleDestroy {
           const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
           const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
           bytes = result.bytes;
+          cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
         } else bytes = await this.reader.durableDownload(integration, row.message_id, row.part_path);
         if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
         await this.store.db.transaction(async manager => {
@@ -344,6 +346,9 @@ export class EmailPipelineService implements OnModuleDestroy {
           if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
           await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
         });
+        if (cleanupDiagnostic?.cleanupFailed) {
+          await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
+        }
         await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
       }); return;
     }

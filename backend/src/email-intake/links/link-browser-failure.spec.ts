@@ -3,6 +3,9 @@ jest.mock('../../ai-quota/openai-fetch', () => ({
   createQuotaFetch: () => global.fetch,
 }));
 import * as puppeteer from 'puppeteer-core';
+import { writeFile } from 'fs/promises';
+import { join } from 'path';
+import { EventEmitter } from 'events';
 import { LinkDownloader } from './link-downloader.service';
 import { linkFailure } from './link-failure';
 
@@ -190,6 +193,61 @@ describe('browser startup isolation and cleanup', () => {
     expect(error.diagnostic.cleanupFailed).toBe(true);
     expect((t.service as any).active).toBe(0);
     expect(kill).toHaveBeenCalled();
+  });
+  it('keeps a verified PDF when closing Chrome or its proxy fails', async () => {
+    const t = fixture();
+    const kill = jest.fn();
+    t.close.mockRejectedValueOnce(Error('proxy failed'));
+    const pdf = Buffer.from('%PDF-verified');
+    launch.mockResolvedValue({
+      createBrowserContext: async options => {
+        await writeFile(join(options.downloadBehavior.downloadPath, 'invoice.pdf'), pdf);
+        return {newPage: async () => ({
+          setBypassServiceWorker: async () => {},
+          setRequestInterception: async () => {},
+          on: jest.fn(),
+          goto: async () => {},
+        })};
+      },
+      close: jest.fn().mockRejectedValue(Error('locked profile')),
+      process: () => ({kill}),
+    });
+    await expect(t.service.download('https://docs.example.org/view', t.context)).resolves.toMatchObject({
+      bytes: pdf, diagnostic: {stage:'cleanup',cleanupFailed:true},
+    });
+    expect(kill).toHaveBeenCalledTimes(1);
+    expect((t.service as any).active).toBe(0);
+    expect(launch.mock.calls[0][0].userDataDir).toMatch(/keepintax-link-.*[\\/]profile$/);
+  });
+  it('waits for the owned Chrome process to exit on Windows', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    try {
+      const t = fixture();
+      const child = Object.assign(new EventEmitter(), {pid:123,exitCode:null,signalCode:null,kill:jest.fn()});
+      const send = jest.fn(async () => {
+        setImmediate(() => {
+          child.exitCode = 0;
+          child.emit('exit', 0);
+        });
+        throw new Error('CDP connection closed first');
+      });
+      const close = jest.fn();
+      const disconnect = jest.fn();
+      launch.mockResolvedValue({
+        createBrowserContext: jest.fn().mockRejectedValue(Error('context failed')),
+        target: () => ({createCDPSession: async () => ({send})}),
+        close, disconnect, process: () => child,
+      });
+      await expect(t.service.download('https://docs.example.org/view', t.context)).rejects.toMatchObject({
+        code:'LINK_BROWSER_UNAVAILABLE',
+      });
+      expect(send).toHaveBeenCalledWith('Browser.close');
+      expect(close).not.toHaveBeenCalled();
+      expect(child.kill).not.toHaveBeenCalled();
+      expect(disconnect).toHaveBeenCalled();
+      expect(child.listenerCount('exit')).toBe(0);
+    } finally { Object.defineProperty(process, 'platform', platform); }
   });
   it('allows only fixed diagnostic fields and known operational codes', () => {
     const result = linkFailure('secret', {
