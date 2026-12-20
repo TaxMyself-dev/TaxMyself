@@ -1,4 +1,5 @@
-import { Component, computed, effect, EventEmitter, inject, Input, input, OnInit, output, Output, Signal, signal, WritableSignal } from '@angular/core';
+import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LeftPanelComponent } from "../left-panel/left-panel.component";
 import { ButtonComponent } from "../button/button.component";
 import { InputSelectComponent } from "../input-select/input-select.component";
@@ -6,8 +7,7 @@ import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, FormControl } 
 import { IRowDataTable, ISelectItem } from 'src/app/shared/interface';
 import { inputsSize } from 'src/app/shared/enums';
 import { ButtonColor, ButtonSize } from '../button/button.enum';
-import { vi } from 'date-fns/locale';
-import { catchError, EMPTY, finalize } from 'rxjs';
+import { finalize } from 'rxjs';
 import { TransactionsService } from 'src/app/pages/transactions/transactions.page.service';
 import { MessageService } from 'primeng/api';
 
@@ -19,17 +19,18 @@ import { MessageService } from 'primeng/api';
   imports: [LeftPanelComponent, ButtonComponent, InputSelectComponent, ReactiveFormsModule]
 })
 
-export class AccountAssociationDialogComponent implements OnInit {
-  formBuilder = inject(FormBuilder);
-    messageService = inject(MessageService);
+export class AccountAssociationDialogComponent {
+  private readonly formBuilder = inject(FormBuilder);
+  private readonly messageService = inject(MessageService);
+  private readonly destroyRef = inject(DestroyRef);
   
-  transactionService = inject(TransactionsService);
+  private readonly transactionService = inject(TransactionsService);
   isVisible = input<boolean>(false);
   accounts = input<ISelectItem[]>([]);
   rowData = input<IRowDataTable>(null);
   visibleChange = output<{visible: boolean, data: boolean}>();
   openAddBillClicked = output<boolean>();
-  isLoading: WritableSignal<boolean> = signal(false);
+  readonly isLoading = signal(false);
 
   buttonSize = ButtonSize;
   buttonColor = ButtonColor;
@@ -45,15 +46,14 @@ export class AccountAssociationDialogComponent implements OnInit {
     });
   }
 
-  ngOnInit() {
+  onVisibleChange(visible: boolean): void {
+    if (!this.isLoading()) this.visibleChange.emit({ visible, data: false });
   }
 
-  onVisibleChange(visible: boolean, data = false): void {
-    this.visibleChange.emit({visible: visible, data: data});
-  }
-
-  associationPaymentMethod(event: any): void {
-    this.isLoading.set(true);
+  associationPaymentMethod(bill: number): void {
+    if (this.isLoading() || !this.myForm.valid || bill !== this.myForm.get('account').value) return;
+    // Clear only this action's previous feedback on immediate retry.
+    this.messageService.clear('association');
     const paymentIdentifierRaw = this.rowData()?.paymentIdentifier?.toString() ?? '';
     const paymentIdentifierDigits = paymentIdentifierRaw.replace(/\D/g, '');
 
@@ -69,43 +69,41 @@ export class AccountAssociationDialogComponent implements OnInit {
           : 'CREDIT_CARD';
 
     if (!paymentMethodType) {
-      this.isLoading.set(false);
       this.messageService.add({
         severity: 'error',
         summary: 'שגיאה',
         detail: 'לא הצלחנו לזהות אוטומטית את סוג אמצעי התשלום עבור אמצעי התשלום שבחרת.',
         life: 5000,
-        key: 'br',
+        key: 'association',
       });
       return;
     }
 
-    this.addSource(this.myForm.get('account').value, paymentIdentifierRaw, paymentMethodType);
-  }
-
-  addSource(bill: number, paymentIdentifier: string, paymentMethodType: string ): void {
-      this.transactionService.addSource(bill, paymentIdentifier, paymentMethodType, typeof this.rowData()?.sourceRecordId === 'number' ? this.rowData().sourceRecordId as number : undefined)
-        .pipe(
-          finalize(() => this.isLoading.set(false)),
-          catchError((err) => {
-            console.log('err in add source: ', err);
-            return EMPTY;
-          })
-        )
-        .subscribe(() => {
-          this.onVisibleChange(false, true);
+    const sourceRecordId = this.rowData()?.['sourceRecordId'];
+    this.isLoading.set(true);
+    this.transactionService.addSource(bill, paymentIdentifierRaw, paymentMethodType,
+      typeof sourceRecordId === 'number' ? sourceRecordId : undefined)
+      .pipe(takeUntilDestroyed(this.destroyRef), finalize(() => this.isLoading.set(false)))
+      .subscribe({
+        next: () => {
+          this.visibleChange.emit({ visible: false, data: true });
           this.messageService.add({
-          severity: 'success',
-          summary: 'Success',
-          detail:"שיוך אמצעי תשלום לחשבון בוצע בהצלחה!",
-          life: 3000,
-          key: 'br'
-        })
-        })
-    }
+            severity: 'success', summary: 'הצלחה', key: 'association', life: 3000,
+            detail: 'אמצעי התשלום שויך לחשבון בהצלחה.',
+          });
+        },
+        error: err => {
+          this.messageService.add({
+            severity: 'error', summary: 'שיוך אמצעי התשלום', key: 'association', life: 5000,
+            detail: err?.status === 0
+              ? 'אין חיבור לשרת. בדקו את החיבור לאינטרנט ונסו שוב.'
+              : 'לא ניתן לשייך את אמצעי התשלום לחשבון. נסו שוב.',
+          });
+        },
+      });
+  }
 
   openAddBill(): void {
-    this.openAddBillClicked.emit(true)
+    if (!this.isLoading()) this.openAddBillClicked.emit(true);
   }
-
 }

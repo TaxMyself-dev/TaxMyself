@@ -1,10 +1,10 @@
 
 
-<p-drawer [styleClass]="mobileForm() ? 'app-left-panel-drawer mobile-form-drawer' : 'app-left-panel-drawer'" [style]="{width: 'min(550px, 100vw)', maxWidth: '100vw'}" [showCloseIcon]="false" [visible]="visible()" position="left" [modal]="true" (visibleChange)="onVisibleChange($event)">
+<p-drawer [dismissible]="dismissible()" [styleClass]="mobileForm() ? 'app-left-panel-drawer mobile-form-drawer' : 'app-left-panel-drawer'" [style]="{width: 'min(550px, 100vw)', maxWidth: '100vw'}" [showCloseIcon]="false" [visible]="visible()" position="left" [modal]="true" (visibleChange)="onVisibleChange($event)">
   <ng-template #header>
     <div class="wrap-header">
       @if (mobileForm()) {
-        <div class="mobile-form-close"><app-p-button [buttonText]="'סגור'" [buttonColor]="buttonColor.TRANSPARET"
+        <div class="mobile-form-close"><app-p-button [disabled]="!dismissible()" [buttonText]="'סגור'" [buttonColor]="buttonColor.TRANSPARET"
           [buttonSize]="buttonSize.ICON" [icon]="'pi pi-times'" [iconOnly]="true"
           (onButtonClicked)="onVisibleChange(false)"></app-p-button></div>
       }
