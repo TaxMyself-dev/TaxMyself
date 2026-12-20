@@ -11,3 +11,30 @@ describe('memory-gated intake capacity',()=>{
   process.env.EMAIL_SCAN_CONCURRENCY='13';process.env.EMAIL_LINK_BROWSER_CONCURRENCY='3';expect(emailScanConcurrency(4*1024**3)).toBe(4);expect(emailBrowserConcurrency(4*1024**3)).toBe(1);
  });
 });
+
+it('uses measured host memory only for local Windows jobs without a reported constraint', () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  const previousLocal = process.env.LOCAL_EMAIL_JOBS;
+  const previousSlots = process.env.EMAIL_LINK_BROWSER_CONCURRENCY;
+  const memory = jest.spyOn(process, 'constrainedMemory').mockReturnValue(0);
+  try {
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+    process.env.EMAIL_LINK_BROWSER_CONCURRENCY = '2';
+    delete process.env.LOCAL_EMAIL_JOBS;
+    expect(emailBrowserConcurrency()).toBe(1);
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    expect(emailBrowserConcurrency()).toBe(require('node:os').totalmem() >= 3*1024**3 ? 2 : 1);
+    memory.mockReturnValue(2*1024**3);
+    expect(emailBrowserConcurrency()).toBe(1);
+    memory.mockReturnValue(0);
+    Object.defineProperty(process, 'platform', { ...platform, value: 'linux' });
+    expect(emailBrowserConcurrency()).toBe(1);
+  } finally {
+    Object.defineProperty(process, 'platform', platform);
+    memory.mockRestore();
+    if (previousLocal === undefined) delete process.env.LOCAL_EMAIL_JOBS;
+    else process.env.LOCAL_EMAIL_JOBS = previousLocal;
+    if (previousSlots === undefined) delete process.env.EMAIL_LINK_BROWSER_CONCURRENCY;
+    else process.env.EMAIL_LINK_BROWSER_CONCURRENCY = previousSlots;
+  }
+});

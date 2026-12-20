@@ -1,3 +1,5 @@
+import { totalmem } from 'node:os';
+
 const EXTENDED_MEMORY = 3 * 1024 * 1024 * 1024;
 
 /** Extended parallelism requires a measured container limit of at least 3GiB. */
@@ -6,6 +8,14 @@ export function emailScanConcurrency(limit = process.constrainedMemory() || 0): 
   if (!Number.isInteger(requested) || requested < 1 || requested > 12) return 4;
   return requested > 8 && limit < EXTENDED_MEMORY ? 8 : requested;
 }
-export function emailBrowserConcurrency(limit = process.constrainedMemory() || 0): number {
+function browserMemoryLimit(): number {
+  const limit = process.constrainedMemory();
+  if (limit) return limit;
+  // Windows does not report a process constraint for this local worktree.
+  if (process.platform === 'win32' && process.env.LOCAL_EMAIL_JOBS === 'true') return totalmem();
+  return 0;
+}
+
+export function emailBrowserConcurrency(limit = browserMemoryLimit()): number {
   return Number(process.env.EMAIL_LINK_BROWSER_CONCURRENCY ?? 1) === 2 && limit >= EXTENDED_MEMORY ? 2 : 1;
 }
