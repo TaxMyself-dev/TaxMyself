@@ -16,3 +16,23 @@ input[type="number"] {
     direction: ltr;
     text-align: right; // Keep text alignment to the right for RTL layout
 }
+
+.password-field {
+    position: relative;
+
+    input.p-inputtext {
+        padding-left: 44px !important;
+    }
+
+    app-p-button {
+        position: absolute;
+        left: 2px;
+        bottom: 0;
+    }
+
+    ::ng-deep button.p-button {
+        width: 40px;
+        height: 36px;
+        padding: 0;
+    }
+}
