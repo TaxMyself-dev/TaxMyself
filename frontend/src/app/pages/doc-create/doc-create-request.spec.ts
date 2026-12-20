@@ -18,6 +18,8 @@ describe('document preview and create request coordination', () => {
   let page: any, request: Subject<Blob>, tab: any;
   beforeEach(() => {
     page = Object.create(DocCreatePage.prototype);
+    page.analytics = { record: jasmine.createSpy('record analytics') };
+    page.documentAnalyticsSteps = new Set();
     page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.createPDFIsLoading = signal(false);
     page.createPreviewPDFIsLoading = signal(false);
@@ -271,6 +273,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('persists a pending invoice before requesting its allocation', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.analytics = { record: jasmine.createSpy('record analytics') };
     page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     const payload: any = {
       docData: {
@@ -305,6 +308,7 @@ describe('voluntary SHAAM allocation', () => {
 
   it('does not repeat an Approval request after an unknown outcome', () => {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.analytics = { record: jasmine.createSpy('record analytics') };
     page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.allocationNumberLoading = signal(false);
     page.shaamService = {

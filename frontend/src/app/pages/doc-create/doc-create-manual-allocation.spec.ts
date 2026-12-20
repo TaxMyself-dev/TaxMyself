@@ -5,6 +5,7 @@ import { DocCreatePage } from './doc-create.page';
 describe('manual allocation from document creation', () => {
   function setup(): any {
     const page = Object.create(DocCreatePage.prototype) as any;
+    page.analytics = { record: jasmine.createSpy('record analytics') };
     page.showAllocationDecisionDialog = signal(true);
     page.createPDFIsLoading = signal(false);
     page.createPreviewPDFIsLoading = signal(false);
@@ -13,6 +14,8 @@ describe('manual allocation from document creation', () => {
       () => page.createPDFIsLoading() || page.createPreviewPDFIsLoading() || page.allocationNumberLoading(),
     );
     page.selectedBusinessNumber = '';
+    page.fileSelected = signal('TAX_INVOICE');
+    page.refreshSavedDraftAvailability = jasmine.createSpy('refresh draft availability');
     page.buildDocPayload = jasmine.createSpy().and.returnValue({
       docData: {
         issuerBusinessNumber: '515151515',
@@ -38,6 +41,7 @@ describe('manual allocation from document creation', () => {
     page.onCreateWithManualAllocation();
 
     expect(page.showAllocationDecisionDialog()).toBeFalse();
+    expect(page.analytics.record).toHaveBeenCalledOnceWith('document_submitted');
     expect(page.docCreateService.createDoc).toHaveBeenCalledWith(
       jasmine.objectContaining({
         docData: jasmine.objectContaining({
