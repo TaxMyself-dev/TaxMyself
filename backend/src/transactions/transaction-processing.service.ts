@@ -1,5 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import {
   BadRequestException,
@@ -54,12 +52,6 @@ interface BillInfo {
   businessNumber: string | null;
 }
 
-interface QuickState {
-  cache: FullTransactionCache;
-  slim: SlimTransaction | null;
-  expense: Expense | null;
-}
-
 /**
  * Core pipeline for the Feezback transaction flow.
  *
@@ -74,11 +66,6 @@ interface QuickState {
 @Injectable()
 export class TransactionProcessingService {
   private readonly logger = new Logger(TransactionProcessingService.name);
-  private readonly quickUndo = new Map<string, {
-    userId: string; actor: string; expires: number;
-    before: QuickState; after: QuickState; undoing?: boolean;
-  }>();
-
   constructor(
     @InjectRepository(SlimTransaction)
     private readonly slimRepo: Repository<SlimTransaction>,
@@ -668,7 +655,7 @@ export class TransactionProcessingService {
     );
   }
 
-  private async quickState(manager: EntityManager, userId: string, externalTransactionId: string): Promise<QuickState> {
+  private async lockQuickClassification(manager: EntityManager, userId: string, externalTransactionId: string) {
     const where = { userId, externalTransactionId };
     const lock = { mode: 'pessimistic_write' as const };
     const cache = await manager.getRepository(FullTransactionCache).findOne({ where, lock });
@@ -679,17 +666,16 @@ export class TransactionProcessingService {
       throw new HttpException({ type: 'blocked_report_submitted',
         message: 'התנועה נכללת בדוח שכבר הוגש ולכן לא ניתן לשנות את הסיווג שלה.' }, 423);
     }
-    return { cache, slim, expense };
+    return { cache, slim };
   }
 
-  async quickClassify(userId: string, actor: string, input: {
+  async quickClassify(userId: string, input: {
     externalTransactionId: string; confirmOverride?: boolean; expectedCategory?: string;
     expectedSubCategory?: string; businessNumber?: string;
   }, classificationOnly: boolean) {
     const { externalTransactionId } = input;
-    const result = await this.runQuickTransaction('classify', async manager => {
-      const before = await this.quickState(manager, userId, externalTransactionId);
-      const { cache, slim } = before;
+    await this.runQuickTransaction(async manager => {
+      const { cache, slim } = await this.lockQuickClassification(manager, userId, externalTransactionId);
       const business = slim?.businessNumber ?? cache.businessNumber;
       if (input.businessNumber != null && input.businessNumber !== business) {
         throw new ConflictException('שיוך העסק השתנה. יש לרענן את התנועה.');
@@ -709,55 +695,11 @@ export class TransactionProcessingService {
         externalTransactionId, category: 'שונות', subCategory: 'שונות',
         vatPercent: 0, taxPercent: 0, reductionPercent: 0, isEquipment: false, isRecognized: false,
       }, classificationOnly);
-      const after = await this.quickState(manager, userId, externalTransactionId);
-      return { before, after };
     });
-    // Only an opaque handle leaves the server. Allow five seconds for network
-    // transit around the 10-second UI window. Fail closed after a restart.
-    const undoToken = randomUUID();
-    this.quickUndo.set(undoToken, { userId, actor, ...result, expires: Date.now() + 15_000 });
-    setTimeout(() => this.quickUndo.delete(undoToken), 15_000).unref();
-    return { undoToken };
+    return { classified: true };
   }
 
-  async undoQuickClassification(userId: string, actor: string, token: string, classificationOnly: boolean) {
-    const receipt = this.quickUndo.get(token);
-    const stale = () => new ConflictException('לא ניתן לבטל. הזמן חלף או שהתנועה השתנתה.');
-    if (!receipt || receipt.userId !== userId || receipt.actor !== actor || receipt.expires <= Date.now()) throw stale();
-    if (receipt.undoing) throw stale();
-    receipt.undoing = true;
-    try {
-      const { before, after } = receipt;
-      const checkReceipt = () => {
-        if (receipt.expires <= Date.now() || this.quickUndo.get(token) !== receipt) throw stale();
-      };
-      await this.runQuickTransaction('undo', async manager => {
-        checkReceipt();
-        // Match deleteRuleForUser: rule -> cache -> slim. quickState takes expense last.
-        if (before.slim?.classificationRuleId != null && !await manager.getRepository(ClassifiedTransactions)
-          .findOne({ where: { id: before.slim.classificationRuleId, userId }, lock: { mode: 'pessimistic_read' } })) throw stale();
-        const current = await this.quickState(manager, userId, after.cache.externalTransactionId);
-        checkReceipt();
-        if (!current.slim || !isDeepStrictEqual(current, after) ||
-            (classificationOnly && (current.slim.confirmed || current.cache.confirmed))) throw stale();
-
-        // TypeORM save can mutate its input even if a later write rolls back.
-        if (before.expense && current.expense && !isDeepStrictEqual(before.expense, current.expense)) {
-          await this.expensesService.restoreQuickClassificationExpense({ ...before.expense }, current.expense, manager);
-        }
-        if (before.slim) await manager.getRepository(SlimTransaction).save({ ...before.slim });
-        else await manager.getRepository(SlimTransaction).delete({ id: current.slim.id, userId });
-        await manager.getRepository(FullTransactionCache).save({ ...before.cache });
-      });
-      this.quickUndo.delete(token);
-      return { undone: true };
-    } finally {
-      receipt.undoing = false;
-    }
-  }
-
-  private async runQuickTransaction<T>(operation: 'classify' | 'undo', work: (manager: EntityManager) => Promise<T>): Promise<T> {
-    const action = operation === 'undo' ? 'לבטל את הסיווג' : 'לסווג את התנועה';
+  private async runQuickTransaction(work: (manager: EntityManager) => Promise<void>): Promise<void> {
     for (let attempt = 0; ; attempt++) {
       try {
         return await this.dataSource.transaction(work);
@@ -765,12 +707,12 @@ export class TransactionProcessingService {
         if (error instanceof HttpException) throw error;
         const db = error?.driverError ?? error;
         if (db?.code !== 'ER_LOCK_DEADLOCK' && db?.errno !== 1213) {
-          this.logger.error(`Quick classification ${operation} failed without a retryable deadlock`);
-          throw new InternalServerErrorException(`לא ניתן ${action} כרגע. יש לרענן את התנועות ולבדוק את הסיווג.`);
+          this.logger.error(`Quick classification failed without a retryable deadlock`);
+          throw new InternalServerErrorException(`לא ניתן לסווג את התנועה כרגע. יש לרענן את התנועות ולבדוק את הסיווג.`);
         }
         if (attempt >= 3) {
-          throw new ServiceUnavailableException({ type: operation === 'undo' ? 'undo_busy' : 'classify_busy',
-            message: `לא ניתן ${action} עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.` });
+          throw new ServiceUnavailableException({ type: 'classify_busy',
+            message: `לא ניתן לסווג את התנועה עקב עומס זמני. יש לרענן את התנועות ולבדוק את הסיווג.` });
         }
         // MySQL rolled back the whole transaction. Retry with fresh locks and a fresh snapshot.
         await new Promise(resolve => setTimeout(resolve, 40 * 2 ** attempt + Math.floor(Math.random() * 30)));

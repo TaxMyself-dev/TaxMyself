@@ -3,10 +3,9 @@ import { TransactionProcessingService } from './transaction-processing.service';
 import { FullTransactionCache } from './full-transaction-cache.entity';
 import { SlimTransaction } from './slim-transaction.entity';
 import { Expense } from '../expenses/expenses.entity';
-import { ExpensesService } from '../expenses/expenses.service';
-import { CategoryType, ExpenseApprovalStatus } from '../enum';
+import { CategoryType } from '../enum';
 
-describe('quick classification and undo', () => {
+describe('quick classification and manual reclassification', () => {
   function setup(businessNumber = 'A') {
     const key = { userId: 'owner', externalTransactionId: 'tx' };
     const state: any = { cache: { ...key, id: 5, billId: 1, businessNumber, category: null, amount: -30 },
@@ -28,7 +27,7 @@ describe('quick classification and undo', () => {
       } } };
     const service: any = Object.create(TransactionProcessingService.prototype);
     Object.assign(service, {
-      quickUndo: new Map(), logger: { error: jest.fn() }, dataSource: { transaction: fn => fn(manager) },
+      logger: { error: jest.fn() }, dataSource: { transaction: fn => fn(manager) },
       withManager: () => service, cacheRepo: repo('cache'), slimRepo: repo('slim'),
       expenseRepo: { ...repo('expense'), manager: { ...manager, queryRunner: { isTransactionActive: true } } },
       upsertSlimTransactions: async ([values]) => state.slim = { id: 7, ...state.slim, ...values },
@@ -37,7 +36,6 @@ describe('quick classification and undo', () => {
         effectiveTransactionClassification: async (_, bn, dto) => ({ category: dto.category, subCategory: dto.subCategory,
           subCategoryId: bn === 'A' ? 42 : 84, taxPercent: 0 }),
         reclassifyExpenseFromNames: jest.fn(async (expense, values, m) => m.getRepository(Expense).save({ ...expense, ...values })),
-        restoreQuickClassificationExpense: jest.fn(async (previous, _, m) => m.getRepository(Expense).save(previous)),
       },
     });
     const controller = Object.assign(Object.create(TransactionsController.prototype), {
@@ -46,27 +44,34 @@ describe('quick classification and undo', () => {
     const request = { user: { firebaseId: 'owner', actorFirebaseId: 'actor' } };
     const submit = (extra = {}) => controller.quickClassifyTransaction(request,
       { externalTransactionId: 'tx', confirmed: true, businessNumber, ...extra });
-    const undo = token => controller.undoQuickClassification(request, token);
     const previous = () => {
       state.slim = { ...key, businessNumber, id: 7, category: 'wood', subCategory: 'oak', subCategoryId: 8,
         taxPercent: 75, isRejected: true, matchedDocumentId: 12, reviewDisposition: 'annual' };
       Object.assign(state.cache, { category: 'wood', subCategory: 'oak', subCategoryId: 8 });
     };
-    return { state, service, submit, undo, previous, manager, locks };
+    return { state, service, submit, controller, request, previous, manager, locks };
   }
   const replace = { confirmOverride: true, expectedCategory: 'wood', expectedSubCategory: 'oak' };
-  it.each(['A', 'B'])('restores an unclassified transaction for business %s', async bn => {
-    const { state, submit, undo } = setup(bn);
-    const original = structuredClone(state);
-    const { undoToken } = await submit();
-    expect(state.slim).toMatchObject({ businessNumber: bn, subCategoryId: bn === 'A' ? 42 : 84, category: 'שונות' });
-    await undo(undoToken);
-    expect(state).toEqual(original);
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
+  it.each(['A', 'B'])('reclassifies a quick pick through the normal endpoint for %s', async bn => {
+    const { submit, state, controller, request, locks } = setup(bn);
+    await expect(submit()).resolves.toEqual({ classified: true });
+    expect(locks).toEqual(['cache', 'slim', 'expense']);
+    expect(state.slim).toMatchObject({ businessNumber: bn, subCategoryId: bn === 'A' ? 42 : 84,
+      category: 'שונות', subCategory: 'שונות', classificationRuleId: null });
+    const input = { externalTransactionId: 'tx', businessNumber: bn, isSingleUpdate: true,
+      category: 'office', subCategory: 'paper' };
+    await expect(controller.classifyTransaction(request, input)).rejects.toMatchObject({
+      status: 409, response: { type: 'confirm_override' },
+    });
+    expect(state.slim.category).toBe('שונות');
+    await controller.classifyTransaction(request, { ...input, confirmOverride: true });
+    for (const row of [state.cache, state.slim]) {
+      expect(row).toMatchObject({ businessNumber: bn, category: 'office', subCategory: 'paper' });
+    }
   });
   const deadlock = { driverError: { code: 'ER_LOCK_DEADLOCK', errno: 1213 } };
-  it.each(['A', 'B'])('restarts quick classify after a deadlock and issues one usable receipt for %s', async bn => {
-    const { service, state, manager, submit, undo, previous } = setup(bn);
+  it.each(['A', 'B'])('restarts quick classify after a deadlock for %s', async bn => {
+    const { service, state, manager, submit, previous } = setup(bn);
     if (bn === 'B') previous();
     const original = structuredClone(state);
     service.dataSource.transaction = jest.fn(fn => fn(manager)).mockImplementationOnce(async fn => {
@@ -74,12 +79,9 @@ describe('quick classification and undo', () => {
       Object.assign(state, structuredClone(original));
       throw deadlock;
     });
-    const { undoToken } = await submit(bn === 'B' ? replace : {});
+    await submit(bn === 'B' ? replace : {});
     expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
-    expect(service.quickUndo.size).toBe(1);
     expect(state.slim.category).toBe('שונות');
-    await undo(undoToken);
-    expect(state).toEqual(original);
   });
   it.each(['business', 'classification', 'lock'])('rechecks %s when a quick classification retries', async change => {
     const { service, state, manager, submit } = setup();
@@ -91,81 +93,23 @@ describe('quick classification and undo', () => {
     });
     await expect(submit()).rejects.toMatchObject({ status: change === 'lock' ? 423 : 409 });
     expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
-    expect(service.quickUndo.size).toBe(0);
     expect(state.slim).toBeNull();
   });
-  it('stops after three quick classification retries without issuing a receipt', async () => {
+  it('stops after three quick classification retries', async () => {
     const { service, submit } = setup();
     service.dataSource.transaction = jest.fn().mockRejectedValue(deadlock);
     await expect(submit()).rejects.toMatchObject({ status: 503,
       response: { type: 'classify_busy', message: expect.stringContaining('לסווג') } });
     expect(service.dataSource.transaction).toHaveBeenCalledTimes(4);
-    expect(service.quickUndo.size).toBe(0);
-  });
-  it('locks the rule before cache, slim and expense and restores the original rule', async () => {
-    const { state, submit, undo, previous, locks } = setup();
-    previous(); state.slim.classificationRuleId = 17;
-    const { undoToken } = await submit(replace);
-    locks.length = 0;
-    await undo(undoToken);
-    expect(locks).toEqual(['ClassifiedTransactions', 'cache', 'slim', 'expense']);
-    expect(state.slim.classificationRuleId).toBe(17);
-  });
-  it.each(['A', 'B'])('retries a rolled-back write and restores business %s exactly once', async bn => {
-    const { state, submit, undo, service, manager, previous } = setup(bn);
-    previous();
-    const original = structuredClone(state);
-    const { undoToken } = await submit(replace);
-    let attempts = 0;
-    service.dataSource.transaction = async fn => {
-      const snapshot = structuredClone(state);
-      await fn(manager);
-      if (++attempts < 4) {
-        Object.assign(state, snapshot);
-        throw deadlock;
-      }
-    };
-    await expect(undo(undoToken)).resolves.toEqual({ undone: true });
-    expect(attempts).toBe(4);
-    expect(state).toEqual(original);
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
-  });
-  it.each(['edit', 'lock', 'expire'])('revalidates %s after a deadlock', async change => {
-    const { state, service, submit, undo, manager } = setup();
-    const { undoToken } = await submit();
-    service.dataSource.transaction = jest.fn(fn => fn(manager)).mockImplementationOnce(async () => {
-      if (change === 'edit') state.slim.category = 'new edit';
-      if (change === 'lock') state.cache.isLocked = true;
-      if (change === 'expire') service.quickUndo.get(undoToken).expires = 0;
-      throw { errno: 1213 };
-    });
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: change === 'lock' ? 423 : 409 });
-    expect(service.dataSource.transaction).toHaveBeenCalledTimes(2);
-    expect(state.slim.category).toBe(change === 'edit' ? 'new edit' : 'שונות');
-  });
-  it('limits retries and returns a safe error after persistent contention', async () => {
-    const { service, submit, undo } = setup();
-    const { undoToken } = await submit();
-    service.dataSource.transaction = jest.fn().mockRejectedValue(deadlock);
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 503,
-      response: { type: 'undo_busy', message: expect.stringContaining('עומס זמני') } });
-    expect(service.dataSource.transaction).toHaveBeenCalledTimes(4);
   });
   it('never retries an unrelated database failure or returns its text', async () => {
-    const { service, submit, undo } = setup();
-    const { undoToken } = await submit();
+    const { service, submit } = setup();
     service.dataSource.transaction = jest.fn().mockRejectedValue(new Error('SQL details'));
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 500, message: expect.stringContaining('לא ניתן לבטל') });
+    await expect(submit()).rejects.toMatchObject({ status: 500, message: expect.stringContaining('לא ניתן לסווג') });
     expect(service.dataSource.transaction).toHaveBeenCalledTimes(1);
   });
-  it('excludes concurrent requests for the same receipt', async () => {
-    const { submit, undo } = setup();
-    const { undoToken } = await submit();
-    const results = await Promise.allSettled([undo(undoToken), undo(undoToken)]);
-    expect(results.map(r => r.status).sort()).toEqual(['fulfilled', 'rejected']);
-  });
   it('requires explicit consent, the right business and matching prior labels', async () => {
-    const { submit, previous, state, undo } = setup();
+    const { submit, previous, state } = setup();
     previous();
     const old = structuredClone(state);
     await expect(submit({ confirmed: false })).rejects.toMatchObject({ status: 400 });
@@ -173,38 +117,16 @@ describe('quick classification and undo', () => {
     await expect(submit()).rejects.toMatchObject({ response: { type: 'confirm_override' } });
     await expect(submit({ ...replace, expectedCategory: 'stale' })).rejects.toMatchObject({ status: 409 });
     expect(state).toEqual(old);
-    const result = await submit(replace);
+    await submit(replace);
     await expect(submit(replace)).rejects.toMatchObject({ status: 409 });
-    await undo(result.undoToken);
-    expect(state).toEqual(old);
+    expect(state.slim.category).toBe('שונות');
   });
-  it('checks actor, effective user and current state', async () => {
-    const { submit, service, state, undo } = setup();
-    const { undoToken } = await submit();
-    for (const [owner, actor] of [['foreign', 'actor'], ['owner', 'other']]) {
-      await expect(service.undoQuickClassification(owner, actor, undoToken, false)).rejects.toMatchObject({ status: 409 });
-    }
-    state.slim.category = 'new edit';
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 });
-    expect(state.slim.category).toBe('new edit');
-  });
-  it('rejects an expired token', async () => {
-    const { submit, undo } = setup();
-    const { undoToken } = await submit();
-    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 16_000);
-    try { await expect(undo(undoToken)).rejects.toMatchObject({ status: 409 }); }
-    finally { now.mockRestore(); }
-  });
-  it.each(['cache', 'slim'])('honors %s locks before writing and when undoing', async field => {
-    const { submit, previous, state, undo } = setup();
+  it.each(['cache', 'slim'])('honors %s locks before writing', async field => {
+    const { submit, previous, state } = setup();
     previous();
     state[field].isLocked = true;
     await expect(submit(replace)).rejects.toMatchObject({ status: 423 });
-    state[field].isLocked = false;
-    const { undoToken } = await submit(replace);
-    state[field].isLocked = true;
-    await expect(undo(undoToken)).rejects.toMatchObject({ status: 423 });
-    expect(state.slim.category).toBe('שונות');
+    expect(state.slim.category).toBe('wood');
   });
   it('asks before replacing an existing manual pick and keeps the lock absolute', async () => {
     const { service, state, previous } = setup();
@@ -225,27 +147,17 @@ describe('quick classification and undo', () => {
       .resolves.toMatchObject({ status: 'confirm_override' });
     expect(state.slim.category).toBe('wood');
   });
-  it('restores the linked expense in the same transaction and rechecks permissions', async () => {
-    const { service, previous, state, submit, undo, manager } = setup();
+  it('protects reported expenses and keeps approved expenses in sync for an authorized user', async () => {
+    const { service, previous, state, submit } = setup();
     previous();
     state.slim.confirmed = true;
-    state.expense = { id: 123, category: 'wood' };
-    const old = structuredClone(state);
-    const { undoToken } = await submit(replace);
+    state.expense = { id: 123, category: 'wood', isReported: true };
+    await expect(submit(replace)).rejects.toMatchObject({ status: 423 });
+    state.expense.isReported = false;
+    await expect(service.quickClassify('owner', { externalTransactionId: 'tx', ...replace }, true))
+      .rejects.toMatchObject({ status: 409 });
+    expect(state.expense.category).toBe('wood');
+    await submit(replace);
     expect(state.expense.category).toBe('שונות');
-    await expect(service.undoQuickClassification('owner', 'actor', undoToken, true)).rejects.toMatchObject({ status: 409 });
-    await undo(undoToken);
-    expect(service.expensesService.restoreQuickClassificationExpense).toHaveBeenCalledWith(old.expense, expect.anything(), manager);
-    expect(state).toEqual(old);
-  });
-  it('rebuilds journal and depreciation with the restored approved snapshot', async () => {
-    const expense = { id: 4, journalEntryNumber: 8, approvalStatus: ExpenseApprovalStatus.APPROVED };
-    const manager = { getRepository: () => ({ save: async value => value }) };
-    const service = Object.assign(Object.create(ExpensesService.prototype), { assertExpensePeriodUnlocked: jest.fn(),
-      rewriteExpenseJournal: jest.fn(), depreciationService: { syncExistingYears: jest.fn() } });
-    await service.restoreQuickClassificationExpense(expense, { ...expense }, manager);
-    expect(service.assertExpensePeriodUnlocked).toHaveBeenCalledTimes(2);
-    expect(service.rewriteExpenseJournal).toHaveBeenCalledWith(expense, manager);
-    expect(service.depreciationService.syncExistingYears).toHaveBeenCalledWith(expense, manager);
   });
 });

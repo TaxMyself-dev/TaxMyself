@@ -885,17 +885,7 @@ export class TransactionsController {
     if (body?.confirmed !== true || typeof body.externalTransactionId !== 'string' || !body.externalTransactionId.trim()) {
       throw new BadRequestException('יש לאשר את הסיווג המהיר');
     }
-    return this.processingService.quickClassify(userId, request.user.actorFirebaseId ?? userId, body,
-      !(await this.canManageExpenses(request)));
-  }
-
-  @Post('quick-classify/undo')
-  @RequiredDelegationScope(DelegationScope.EXPENSES_APPROVE)
-  @AllowRepresentedClientOperation()
-  @UseGuards(FirebaseAuthGuard)
-  async undoQuickClassification(@Req() request: AuthenticatedRequest, @Body('undoToken') token: string) {
-    const userId = request.user.firebaseId;
-    return this.processingService.undoQuickClassification(userId, request.user.actorFirebaseId ?? userId, token,
+    return this.processingService.quickClassify(userId, body,
       !(await this.canManageExpenses(request)));
   }
 

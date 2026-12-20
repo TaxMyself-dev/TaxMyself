@@ -414,19 +414,6 @@ export class ExpensesService {
         return saved;
     }
 
-    async restoreQuickClassificationExpense(previous: Expense, current: Expense, manager: EntityManager) {
-        await this.assertExpensePeriodUnlocked(current);
-        await this.assertExpensePeriodUnlocked(previous);
-        if (current.journalEntryNumber != null && previous.journalEntryNumber == null) {
-            await this.bookkeepingService.deleteJournalEntry(current.journalEntryNumber, current.businessNumber, manager);
-        }
-        const restored = await manager.getRepository(Expense).save(previous);
-        if (restored.journalEntryNumber != null) await this.rewriteExpenseJournal(restored, manager);
-        if (restored.approvalStatus === ExpenseApprovalStatus.APPROVED) {
-            await this.depreciationService.syncExistingYears(restored, manager);
-        }
-    }
-
     /**
      * Phase 4.2 (C1) — PATCH expenses/:id/reclassify. Full reclassification
      * onto a different sub_category, CARD LAW ONLY (D1: picking a card IS the

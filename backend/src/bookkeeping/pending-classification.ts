@@ -80,7 +80,7 @@ export async function reconcilePendingClassifications(
         // Deletion/rename is handled separately; never substitute another label.
         if (!resolved) continue;
         const patch = transactionClassification(resolved);
-        // Same order as rule removal and quick undo: rule, cache, slim.
+        // Same order as rule removal: rule, cache, slim.
         // A rule's optional business wins; otherwise its bill supplies scope.
         // Never collapse rules belonging to different businesses into one law.
         for (const rule of rules.filter(r => r.category === pair.category && r.subCategory === pair.subCategory)) {

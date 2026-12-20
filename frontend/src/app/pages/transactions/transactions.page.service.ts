@@ -345,14 +345,9 @@ export class TransactionsService implements OnInit {
   }
 
   quickClassify(externalTransactionId: string, businessNumber?: string, category?: string, subCategory?: string) {
-    return this.http.post<{ undoToken: string }>(environment.apiUrl + 'transactions/quick-classify', {
+    return this.http.post<{ classified: boolean }>(environment.apiUrl + 'transactions/quick-classify', {
       externalTransactionId, businessNumber, confirmed: true, confirmOverride: !!category,
       expectedCategory: category, expectedSubCategory: subCategory,
     }, { headers: businessNumber ? { businessnumber: businessNumber } : undefined });
-  }
-
-  undoQuickClassification(undoToken: string, businessNumber?: string) {
-    return this.http.post(environment.apiUrl + 'transactions/quick-classify/undo', { undoToken },
-      { headers: businessNumber ? { businessnumber: businessNumber } : undefined });
   }
 }
