@@ -1,3 +1,5 @@
+import { permits } from '../email-read-queue';
+import { pipelineTimed, pipelineTrace } from '../email-pipeline.telemetry';
 import { emailBrowserConcurrency } from '../email-pull-capacity';
 import { linkFailure, unsupportedBrowserSandbox } from './link-failure';
 import { Injectable } from '@nestjs/common';
@@ -123,10 +125,12 @@ export interface LinkDownloadContext {
   costParentId?: string;
   assertAllowed: () => Promise<void>;
   reserveModel: () => Promise<void>;
+  releaseDirect?: () => void;
 }
 @Injectable()
 export class LinkDownloader {
   private active = 0;
+  private browserAdmission?: ReturnType<typeof permits>;
   private sandboxUnavailable = false;
   constructor(
     readonly network: LinkNetwork,
@@ -142,68 +146,91 @@ export class LinkDownloader {
     };
     const controller = new AbortController();
     const signal = controller.signal;
-    const timeout = setTimeout(() => controller.abort(), LINK_TIMEOUT_MS);
+    const workStarted = performance.now();
+    let timeout = setTimeout(() => controller.abort(), LINK_TIMEOUT_MS);
     const start = Date.now();
     let stage = 'direct_fetch';
     let httpStatus: number | undefined;
     try {
-      await context.assertAllowed();
-      publicLink(url);
       let current = url;
-      for (let step = 0; step < 3; step++) {
-        stage = 'direct_fetch';
-        httpStatus = undefined;
-        const response = await this.network.get(current, signal);
-        httpStatus = response.status;
-        if ([401, 403].includes(response.status))
-          throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
-        if ([404, 410].includes(response.status))
-          throw new LinkDownloadError('LINK_EXPIRED');
-        if (response.status !== 200)
-          throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
-        if (response.bytes.subarray(0, 5).toString() === '%PDF-')
-          return {
-            bytes: await this.checked(response.bytes),
-            metrics,
-            ms: Date.now() - start,
-          };
-        if (response.type.includes('application/pdf'))
-          throw new LinkDownloadError('LINK_INVALID_FILE');
-        if (
-          !response.type.includes('text/html') ||
-          response.bytes.length > 1024 * 1024
-        )
-          throw new LinkDownloadError('LINK_INVALID_FILE');
-        stage = 'static_selection';
-        const data = staticCandidates(
-          response.bytes.toString('utf8'),
-          response.url,
-        );
-        this.assertPageAccessible(data.text);
-        const embedded = data.candidates.filter((c) =>
-          ['IFRAME', 'EMBED', 'OBJECT'].includes(c.tag),
-        );
-        const selected =
-          embedded.length === 1
-            ? embedded[0].id
-            : chooseDeterministically(data.candidates);
-        const candidate = data.candidates.find((c) => c.id === selected);
-        if (!candidate?.url) {
-          current = response.url;
-          break;
-        }
+      const directBytes = await pipelineTimed('LINK_DIRECT_DOWNLOAD', async () => {
         await context.assertAllowed();
-        current = candidate.url;
-      }
+        publicLink(url);
+        for (let step = 0; step < 3; step++) {
+          stage = 'direct_fetch';
+          httpStatus = undefined;
+          const response = await this.network.get(current, signal);
+          httpStatus = response.status;
+          if ([401, 403].includes(response.status))
+            throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
+          if ([404, 410].includes(response.status))
+            throw new LinkDownloadError('LINK_EXPIRED');
+          if (response.status !== 200)
+            throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
+          if (response.bytes.subarray(0, 5).toString() === '%PDF-')
+            return this.checked(response.bytes);
+          if (response.type.includes('application/pdf'))
+            throw new LinkDownloadError('LINK_INVALID_FILE');
+          if (
+            !response.type.includes('text/html') ||
+            response.bytes.length > 1024 * 1024
+          )
+            throw new LinkDownloadError('LINK_INVALID_FILE');
+          stage = 'static_selection';
+          const data = staticCandidates(
+            response.bytes.toString('utf8'),
+            response.url,
+          );
+          this.assertPageAccessible(data.text);
+          const embedded = data.candidates.filter((c) =>
+            ['IFRAME', 'EMBED', 'OBJECT'].includes(c.tag),
+          );
+          const selected =
+            embedded.length === 1
+              ? embedded[0].id
+              : chooseDeterministically(data.candidates);
+          const candidate = data.candidates.find((c) => c.id === selected);
+          if (!candidate?.url) {
+            current = response.url;
+            break;
+          }
+          await context.assertAllowed();
+          current = candidate.url;
+        }
+        return undefined;
+      });
+      if (directBytes) return { bytes: directBytes, metrics, ms: Date.now() - start };
+      context.releaseDirect?.();
       stage = 'browser_wait';
       httpStatus = undefined;
-      const cleanup = { failed: false };
-      return {
-        bytes: await this.browserDownload(current, context, metrics, signal, cleanup),
-        ...(cleanup.failed ? { diagnostic: { stage: 'cleanup', cleanupFailed: true } } : {}),
-        metrics,
-        ms: Date.now() - start,
-      };
+      clearTimeout(timeout);
+      const remainingMs = LINK_TIMEOUT_MS - (performance.now() - workStarted);
+      if (signal.aborted || remainingMs <= 0) {
+        throw Object.assign(new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'), {
+          diagnostic: { stage: 'direct_fetch', reason: 'OVERALL_TIMEOUT' },
+        });
+      }
+      const waitStarted = performance.now();
+      const releaseBrowser = await (this.browserAdmission ??= permits(emailBrowserConcurrency()))();
+      try {
+        await pipelineTrace.getStore()?.record('WAIT_FINISHED', {
+          reason: 'LINK_CHROME_QUEUE_WAIT', waitMs: performance.now() - waitStarted,
+        });
+        timeout = setTimeout(() => controller.abort(), remainingMs);
+        const cleanup = { failed: false };
+        const bytes = await pipelineTimed('LINK_CHROME_DOWNLOAD', async () => {
+          await context.assertAllowed();
+          return this.browserDownload(current, context, metrics, signal, cleanup);
+        });
+        return {
+          bytes,
+          ...(cleanup.failed ? { diagnostic: { stage: 'cleanup', cleanupFailed: true } } : {}),
+          metrics,
+          ms: Date.now() - start,
+        };
+      } finally {
+        releaseBrowser();
+      }
     } catch (error) {
       const safe =
         error instanceof LinkDownloadError
@@ -264,12 +291,6 @@ export class LinkDownloader {
     signal: AbortSignal,
     cleanup: { failed: boolean },
   ) {
-    while (this.active >= emailBrowserConcurrency() && !signal.aborted)
-      await new Promise((r) => setTimeout(r, 100));
-    if (signal.aborted)
-      throw Object.assign(new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'), {
-        diagnostic: { stage: 'browser_wait', reason: 'BROWSER_SLOT_TIMEOUT' },
-      });
     if (this.sandboxUnavailable)
       throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
         diagnostic: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },

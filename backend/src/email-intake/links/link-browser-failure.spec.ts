@@ -8,6 +8,7 @@ import { join } from 'path';
 import { EventEmitter } from 'events';
 import { LinkDownloader } from './link-downloader.service';
 import { linkFailure } from './link-failure';
+import { pipelineTrace } from '../email-pipeline.telemetry';
 
 const launch = puppeteer.launch as jest.Mock;
 function fixture() {
@@ -267,6 +268,44 @@ describe('browser startup isolation and cleanup', () => {
     });
     expect(JSON.stringify(result)).not.toMatch(/private|secret|token/);
   });
+});
+
+it('releases the direct queue and preserves the remaining execution budget while Chrome is busy', async () => {
+  jest.useFakeTimers();
+  try {
+    const t = fixture();
+    const record = jest.fn(async () => {});
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
+    const bytes = Buffer.from('%PDF-fixture');
+    const browser = jest.spyOn(t.service as any, 'browserDownload')
+      .mockImplementationOnce(async () => { await firstGate; return bytes; })
+      .mockImplementationOnce(async (_url, _context, _metrics, signal: AbortSignal) => {
+        expect(signal.aborted).toBe(false);
+        return bytes;
+      });
+    t.network.get.mockImplementation(async (url: string) => ({
+      url, status: 200, type: url.endsWith('.pdf') ? 'application/pdf' : 'text/html',
+      bytes: url.endsWith('.pdf') ? bytes : Buffer.from('<html>viewer</html>'),
+    }));
+    const releaseDirect = jest.fn();
+    const start = (path: string) => pipelineTrace.run({runId:'run',stage:'LINKS',record},
+      () => t.service.download('https://docs.example.org/' + path, {...t.context, releaseDirect}));
+    const first = start('first');
+    const second = start('second');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(browser).toHaveBeenCalledTimes(1);
+    expect(releaseDirect).toHaveBeenCalledTimes(2);
+    await expect(start('direct.pdf')).resolves.toMatchObject({bytes});
+    await jest.advanceTimersByTimeAsync(46000);
+    expect(browser).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await expect(first).resolves.toMatchObject({bytes});
+    await expect(second).resolves.toMatchObject({bytes});
+    expect(record).toHaveBeenCalledWith('WAIT_FINISHED', {reason:'LINK_CHROME_QUEUE_WAIT',waitMs:46000});
+    expect(record).toHaveBeenCalledWith('DEPENDENCY_SUCCEEDED', expect.objectContaining({reason:'LINK_CHROME_DOWNLOAD'}));
+    expect(record).toHaveBeenCalledWith('DEPENDENCY_SUCCEEDED', expect.objectContaining({reason:'LINK_DIRECT_DOWNLOAD'}));
+  } finally { jest.useRealTimers(); }
 });
 
 describe('bounded extended-memory browser slots',()=>{

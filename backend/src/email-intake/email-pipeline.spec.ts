@@ -219,6 +219,35 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.reader.durableDownload).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.pdf.inspect).not.toHaveBeenCalled();expect(f.links.download).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();
   });
   it('makes no link call when links were filtered out',async()=>{const f=fixture(4);await f.service.step(f.run);expect(f.links.download).not.toHaveBeenCalled();});
+  it('lets a direct link finish while another waits for Chrome', async () => {
+    const f = fixture(4);
+    f.run.options_json.concurrency = 1;
+    const rows = [{id:'chrome',message_id:'a',part_path:'link:a'}, {id:'direct',message_id:'b',part_path:'link:b'}];
+    let finishChrome!: () => void;
+    const chromePending = new Promise<void>(resolve => { finishChrome = resolve; });
+    let directStarted!: () => void;
+    const direct = new Promise<void>(resolve => { directStarted = resolve; });
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? rows
+      : sql.includes('SUM(size_bytes)') ? [{bytes:0}] : []);
+    f.links.download.mockImplementationOnce(async (_url, ctx) => {
+      ctx.releaseDirect();
+      await chromePending;
+      return {bytes:Buffer.from('%PDF-chrome')};
+    }).mockImplementationOnce(async () => {
+      directStarted();
+      return {bytes:Buffer.from('%PDF-direct')};
+    });
+    const processing = f.service.step(f.run);
+    try {
+      await direct;
+      expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','WAIT_FINISHED',
+        expect.objectContaining({itemId:'direct',reason:'LINK_DIRECT_QUEUE_WAIT'}));
+    } finally {
+      finishChrome();
+      await processing;
+    }
+    expect(f.query.mock.calls.filter(([sql]) => sql.includes("state='DOWNLOADED'"))).toHaveLength(2);
+  });
   it('stores an already downloaded link and records a cleanup warning instead of a failure', async () => {
     const f = fixture(4);
     f.run.options_json.sources = 'links';

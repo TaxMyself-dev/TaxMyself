@@ -1,7 +1,7 @@
 export interface EmailReadLimits { requests: number; batchSize: number; writes: number; buffered: number }
 
 /** FIFO admission. A reservation is held until its group's last write completes. */
-function permits(capacity: number) {
+export function permits(capacity: number) {
   let active = 0;
   const waiting: { weight: number; enter: (release: () => void) => void }[] = [];
   const pump = () => {
