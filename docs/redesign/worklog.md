@@ -2819,3 +2819,7 @@ Integrated 713def5c locally. Ordered locking, bounded retries and Hebrew errors 
 ## 2026-12-20 — Quick classification and automatic refresh
 
 Integrated 3579d614 locally. Cash flow and home refresh after classification and undo. [Verification](../tasks/active/quick-refresh.md).
+
+## 2026-12-20 — Quick classification progress
+
+Integrated 3b13a68c locally. Row progress persists through refresh after classification and undo. [Verification](../tasks/active/quick-loader.md).

@@ -1,6 +1,6 @@
 # Quick classification loading feedback
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-quick-loader
 - Branch: codex/quick-loader
@@ -33,4 +33,4 @@ ChromeHeadless 40/40 page and classification tests plus 50/50 table and menu tes
 
 ## Integration
 
-Awaiting explicit local integration approval. Manually verify row progress and click undo while the table is still refreshing.
+Approved local fast-forward from f910947f to 3b13a68c on 2026-12-20. Verified local launch config, frontend 4200, backend 3000, process directories and API http://localhost:3000/ before merging. git diff --exit-code 3b13a68c main and git diff --check f910947f..main passed. Identical tree 9834a2d5, so the focused results above were reused. Clean worktree removed after verified backup. Branch preserved. No push. Manually verify row progress and click undo while the table is still refreshing.

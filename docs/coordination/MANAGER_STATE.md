@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Quick classification progress — 2026-12-20
+
+Local main advanced from f910947f to 3b13a68c. [Verification](../tasks/active/quick-loader.md) covers loading through list refresh on home and cash flow. No push.
+
 ## Quick classification and refresh — 2026-12-20
 
 Local main advanced from 1a0867f4 to 3579d614. [Verification](../tasks/active/quick-refresh.md) covers ordered refresh writes, classification retry and retained list updates. No push.
