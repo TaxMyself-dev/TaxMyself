@@ -2835,3 +2835,7 @@ Integrated 2ca05688 locally. Failed saves retain the selected account and displa
 ## 2026-12-20 — Settings scroll
 
 Integrated 6abdf816 locally. Recheck the actual scroll position after transient layout changes. [Verification](../tasks/active/settings-anchor.md).
+
+## 2026-12-20 — Home expense menu
+
+Integrated f4544902 locally. The menu stays accessible over banking notices. [Verification](../tasks/active/expense-menu-alert.md).

@@ -1,6 +1,6 @@
 # Home expense menu and banking alert
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Branch: codex/expense-menu-alert
 - Worktree: TaxMyself-expense-menu-alert
 - Base: local main 84e214be
@@ -18,6 +18,6 @@ cd frontend && NODE_OPTIONS=--max-old-space-size=4096 NG_BUILD_MAX_WORKERS=2 nod
 git diff --cached --check
 ```
 
-Chrome Headless 158, real PrimeNG toast, banking service and CDK menu in an isolated RTL host with simulated OB-03 and callback spies. Checks 320×568, 390×844 and 1366×768, menu and dismiss hit targets, close independence, manual action and normal outside dismissal. No live financial data, device test or production build. Local commit only.
+Chrome Headless 158, real PrimeNG toast, banking service and CDK menu in an isolated RTL host with simulated OB-03 and callback spies. Checks 320×568, 390×844 and 1366×768, menu and dismiss hit targets, close independence, manual action and normal outside dismissal. No live financial data, device test or production build. Integrated locally from 84e214be to f4544902 by fast-forward. Verified the tested tree is unchanged and git diff --check passed. No push.
 
 Both runs passed 8/8. The final run also verifies actual overlap at 320px with the home positioning order. Staged diff check passed.

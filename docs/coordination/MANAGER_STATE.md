@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Home expense menu — 2026-12-20
+
+Local main advanced from 84e214be to f4544902. [Verification](../tasks/active/expense-menu-alert.md) covers banking alert overlap and independent dismissal. No push.
+
 ## Settings scroll — 2026-12-20
 
 Local main advanced from 2da71978 to 6abdf816. [Verification](../tasks/active/settings-anchor.md) covers delayed category loading and manual navigation. No push.
