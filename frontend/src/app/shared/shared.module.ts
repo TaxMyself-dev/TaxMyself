@@ -1,3 +1,4 @@
+import { AdminRowCardComponent, AdminViewportDirective } from '../components/admin-row-card/admin-row-card.component';
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms';
@@ -58,6 +59,7 @@ import { SelectModule } from 'primeng/select';
 @NgModule({
   declarations: [CustomToolbarComponent,ModalExpensesComponent,TableComponent,SortDateComponent,SelectMonthComponent,SelectYearComponent,PopupConfirmComponent,selectSupplierComponent,addSupplierComponent,ItemNavigateComponent, SearchBarComponent, GenericSelectComponent, SelectMonthFormatComponent, GenericInputComponent,collapseComponent, AddBillComponent,AddTransactionComponent, CustomInputComponent,editRowComponent, TabBarComponent, UpdateDataComponent, CategoryManagementComponent, BookingAccountCatalogComponent, FilterInputComponent, PopupSelectComponent, MultiInputComponent, TransManagementComponent,ToastComponent, PopupMessageComponent, ButtonComponentIonic, ClientsDashboardComponent],
   imports: [
+    AdminRowCardComponent, AdminViewportDirective,
     OpenBankingManagementComponent,
     CommonModule,
     IonicModule,

@@ -1,4 +1,6 @@
 import { TestBed } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { MessageService } from 'primeng/api';
 import { AdminPanelService, AdminFeezbackDateRangePullResult } from 'src/app/services/admin-panel.service';
@@ -54,7 +56,7 @@ describe('FeezbackTransactionsDialogComponent diagnostics', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [FeezbackTransactionsDialogComponent],
-      providers: [
+      providers: [provideNoopAnimations(), provideRouter([]),
         {
           provide: AdminPanelService,
           useValue: { getFeezbackSources: () => of({ accounts: null, cards: null }) },
@@ -106,5 +108,36 @@ describe('FeezbackTransactionsDialogComponent diagnostics', () => {
   it('formats timestamps as unambiguous ISO 8601 UTC values', () => {
     expect(component.formatTimestamp('2026-10-02T10:32:35.476Z'))
       .toBe('2026-10-02T10:32:35.476Z');
+  });
+
+  for (const width of [320, 1366]) it('shows diagnostics and normalized transactions at ' + width, async () => {
+    const frame = window.frameElement as HTMLElement;
+    const original = frame.style.cssText;
+    const html = document.documentElement;
+    const hydrated = html.classList.contains('hydrated');
+    try {
+      frame.style.cssText = 'display:block!important;height:640px!important;width:' + width + 'px!important';
+      html.classList.add('hydrated');
+      const fixture = TestBed.createComponent(FeezbackTransactionsDialogComponent);
+      fixture.componentRef.setInput('isVisible', true);
+      fixture.componentInstance.debugResult.set({...result, sourceResults:[{
+        ...result.sourceResults[0],transactionCount:1,
+        normalizedTransactions:[{transactionDate:'2026-07-01',merchantName:'Test merchant',amount:125,currency:'ILS',
+          externalTransactionId:'transaction-12345'} as any],
+      }]});
+      fixture.detectChanges();
+      const root: HTMLElement = fixture.nativeElement;
+      root.querySelectorAll('details').forEach(el => el.open = true);
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const content = root.querySelector<HTMLElement>('.dialog-content')!;
+      expect(content.getBoundingClientRect().width).toBeLessThanOrEqual(width);
+      expect(content.scrollWidth).toBeLessThanOrEqual(content.clientWidth + 1);
+      expect(root.querySelector(width === 320 ? '.mrc' : '.transactions-table-wrap table')!.textContent)
+        .toContain('transaction-12345');
+      expect(root.textContent).toContain('diag-1');
+    } finally {
+      frame.style.cssText = original;
+      if (!hydrated) html.classList.remove('hydrated');
+    }
   });
 });

@@ -1,3 +1,4 @@
+<ng-container adminViewport #viewport="adminViewport" />
 <div class="booking-account-catalog">
   <div class="table-wrap">
     <div class="table-header-row">
@@ -31,6 +32,24 @@
           <i class="pi pi-spin pi-spinner-dotted"></i>
           <span>טוען...</span>
         </div>
+      } @else {
+        @if (mode === 'admin' && viewport.mobile()) {
+        @for (row of filteredRows(); track row.id) {
+          <app-admin-row-card [heading]="row.name" [highlight]="row.isActive ? 'פעיל' : 'לא פעיל (ייחוס)'"
+            [fields]="{
+              'קוד מערכת': isReferenceRow(row) ? '—' : row.code, 'חתך': row.sectionName || '—',
+              'קוד 6111': row.code6111 || '—', 'קטגוריה (6111)': row.category6111 || '—',
+              'תת-קטגוריה (6111)': row.subCategory6111 || '—', 'חלק': formPartLabel(row.formPart),
+              '% מע״מ': row.vatPercent ?? '—', '% מס': row.taxPercent ?? '—', 'פחת': row.reductionPercent ?? '—',
+              'נראה לסוגי עסק': businessTypesLabel(row)
+            }"
+            [commands]="row.isActive
+              ? [{name:'edit',title:'ערוך',icon:'pi pi-pencil'}, {name:'delete',title:'מחק',icon:'pi pi-trash'}]
+              : isReferenceRow(row) ? [{name:'activate',title:'הפעל',icon:'pi pi-check'}] : []"
+            (command)="onMobileCommand($event, row)" />
+        } @empty {
+          <p>{{ rows().length === 0 ? 'אין כרטיסים' : 'אין כרטיסים התואמים לסינון' }}</p>
+        }
       } @else {
         <table class="accounts-table">
           <thead>
@@ -84,10 +103,11 @@
             }
           </tbody>
         </table>
+      }
 
         <!-- Hover-only row actions — no dedicated table column; floats over
              the hovered row's own position instead (see onRowEnter). -->
-        @if (hoveredRow(); as row) {
+        @if ((mode !== 'admin' || !viewport.mobile()) && hoveredRow(); as row) {
           <div class="row-actions-overlay" [style.top.px]="hoveredRowTop()" [style.height.px]="hoveredRowHeight()"
             (mouseenter)="onOverlayEnter()" (mouseleave)="onOverlayLeave()">
             @if (!row.isActive && isReferenceRow(row)) {
@@ -251,7 +271,12 @@
     הכרטיס <strong>{{ blockingAccountLabel() }}</strong> לא {{ blockingAction() === 'delete' ? 'נמחק' : 'הושבת' }} —
     קיימות תתי-קטגוריות מקושרות לכרטיס ולכן לא ניתן {{ blockingAction() === 'delete' ? 'למחוק' : 'להשבית' }} אותו:
   </p>
-  <table class="blocking-table">
+  @if (mode === 'admin' && viewport.mobile()) {
+        @for (item of blockingSubCategories(); track item.id) {
+          <app-admin-row-card [heading]="item.name" [fields]="{'היקף': scopeLabel(item.chartOwnerKey)}" />
+        }
+      } @else {
+        <table class="blocking-table">
     <thead>
       <tr>
         <th>שם</th>
@@ -267,6 +292,7 @@
       }
     </tbody>
   </table>
+      }
   <ng-template pTemplate="footer">
     <app-p-button [buttonColor]="ButtonColor.BLACK" [buttonText]="'סגור'" [buttonSize]="buttonSize.SMALL" (onButtonClicked)="closeBlockingDialog()"></app-p-button>
   </ng-template>

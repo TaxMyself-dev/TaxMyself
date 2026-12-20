@@ -16,6 +16,10 @@ import { AuthService } from '../../services/auth.service';
 import { AdminAiCostsComponent } from './admin-ai-costs.component';
 import { AdminFeezbackComponent } from './admin-feezback.component';
 import { AdminShaamAllocationsComponent } from './admin-shaam-allocations.component';
+import { AdminContentComponent } from './admin-content.component';
+import { AdminDocumentationComponent } from './admin-documentation.component';
+import { AdminTaxFileComponent } from './admin-tax-file.component';
+import { TransManagementComponent } from '../../shared/trans-management/trans-management.component';
 import { AdminPanelPage } from './admin-panel.page';
 import { AdminBillingComponent } from '../../shared/admin-billing/admin-billing.component';
 import { BookingAccountCatalogComponent } from '../../shared/booking-account-catalog/booking-account-catalog.component';
@@ -94,21 +98,79 @@ describe('Admin action layout', () => {
           host.querySelector('details')!.open = true;
           await render();
           expect(host.querySelectorAll('.paging button').length).toBe(5);
+          const sync = spyOn(costs,'sync');
+          host.querySelectorAll<HTMLButtonElement>('details .paging button').forEach(button => button.click());
+          expect(sync.calls.allArgs()).toEqual([['fx-sync'],['soniox-sync'],['reprice']]);
+          const load = spyOn(costs,'load');
+          host.querySelector<HTMLButtonElement>('.filters button')!.click();
+          expect(load).toHaveBeenCalled();
+        }
+        if (tab.value === 'tax-file') {
+          const tax: AdminTaxFileComponent = fixture.debugElement.query(By.directive(AdminTaxFileComponent)).componentInstance;
+          tax.users = [{firebaseId:'customer',fName:'בדיקה'} as any];
+          tax.loadingUsers = false;
+          const change = spyOn(tax,'onClientChange');
+          await render();
+          const select = host.querySelector<HTMLSelectElement>('.picker-grid select')!;
+          select.value = 'customer';
+          select.dispatchEvent(new Event('change'));
+          expect(change).toHaveBeenCalled();
+          expect(tax.selectedUserId).toBe('customer');
+        }
+        if (tab.value === 'documentation') {
+          const docs: AdminDocumentationComponent = fixture.debugElement.query(By.directive(AdminDocumentationComponent)).componentInstance;
+          for (const [index,button] of Array.from(host.querySelectorAll<HTMLButtonElement>('.module-grid button')).entries()) {
+            button.click();
+            await render();
+            expect(docs.activeModuleId).toBe(docs.modules[index].id);
+          }
+        }
+        if (tab.value === 'content') {
+          const content: AdminContentComponent = fixture.debugElement.query(By.directive(AdminContentComponent)).componentInstance;
+          host.querySelector<HTMLButtonElement>('.guide-card')!.click();
+          expect(content.guideOpen).toBeTrue();
+          content.closeGuide();
+          expect(content.guideOpen).toBeFalse();
         }
         if (tab.value === 'shaam-allocations') {
           const allocations: AdminShaamAllocationsComponent = fixture.debugElement.query(By.directive(AdminShaamAllocationsComponent)).componentInstance;
           allocations.attempts = [{attemptId:1,requestId:'12345678-1234-1234-1234-123456789012'} as any];
           allocations.loading = false;
           await render();
+          const resolve = spyOn(allocations,'resolve');
+          host.querySelectorAll<HTMLButtonElement>('.attempt button').forEach(button => button.click());
+          expect(resolve.calls.allArgs().map(args=>args[1])).toEqual(['CONFIRMED_NOT_ACCEPTED','CONFIRMED_APPROVED']);
+          const refresh = spyOn(allocations,'load');
+          host.querySelector<HTMLButtonElement>('.shaam-unknown header button')!.click();
+          expect(refresh).toHaveBeenCalled();
         }
         if (tab.value === 'feezback') {
           const fees: AdminFeezbackComponent = fixture.debugElement.query(By.directive(AdminFeezbackComponent)).componentInstance;
           fees.enabled.set(true);
           fees.loading.set(false);
           await render();
+          const refresh = spyOn(fees,'reload');
+          host.querySelector<HTMLButtonElement>('.feezback-control header button')!.click();
+          expect(refresh).toHaveBeenCalled();
         }
         if (tab.value === 'trans-management') {
           await Promise.all(Array.from(host.querySelectorAll('ion-button'), button => button.componentOnReady()));
+          const trans: TransManagementComponent = fixture.debugElement.query(By.directive(TransManagementComponent)).componentInstance;
+          const fetch = spyOn(trans,'fetchUserAccounts');
+          const buttons = host.querySelectorAll<HTMLElement>('.feezback-actions ion-button');
+          buttons[0].click();
+          await render();
+          expect(trans.consentDialogVisible()).toBeTrue();
+          host.querySelector<HTMLButtonElement>('.consent-dialog__close-top')!.click();
+          expect(trans.consentDialogVisible()).toBeFalse();
+          buttons[1].click();
+          expect(fetch).toHaveBeenCalled();
+          if (trans.showSimPanel) {
+            const simulate = spyOn(trans,'runSimulation'), reset = spyOn(trans,'resetSimulation');
+            host.querySelectorAll<HTMLElement>('.sync-sim-actions ion-button').forEach(button => button.click());
+            expect(simulate.calls.count()).toBe(4);
+            expect(reset).toHaveBeenCalled();
+          }
           await render();
         }
         if (tab.value === 'demo-data') {
@@ -116,6 +178,18 @@ describe('Admin action layout', () => {
           demo.profiles.set([{id:'sample',label:'דמו',description:'בדיקה',email:'example@example.com',password:'test',exists:true,supportsDirectCardScenario:true}]);
           demo.loading.set(false);
           await render();
+          const buttons = host.querySelectorAll<HTMLButtonElement>('.profile-actions button');
+          const handlers = [spyOn(demo,'onSeed'),spyOn(demo,'onEnterAsPrimary'),spyOn(demo,'onReset'),
+            spyOn(demo,'onSeedLegacyDuplicates'),spyOn(demo,'onApplyDirectCardFix')];
+          expect(buttons[0].disabled).toBeTrue();
+          for (let i=1; i<handlers.length; i++) {
+            buttons[i].click();
+            expect(handlers[i]).toHaveBeenCalled();
+          }
+          demo.profiles.set([{...demo.profiles()[0],exists:false}]);
+          await render();
+          host.querySelector<HTMLButtonElement>('.profile-actions button')!.click();
+          expect(handlers[0]).toHaveBeenCalled();
         }
         if (tab.value === 'billing') {
           const billing: AdminBillingComponent = fixture.debugElement.query(By.directive(AdminBillingComponent)).componentInstance;
