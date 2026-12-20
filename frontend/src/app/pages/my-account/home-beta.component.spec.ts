@@ -95,6 +95,31 @@ describe('Home beta', () => {
     };
     return { f, http, overview, view, files };
   }
+  function checkCardLayout(root: HTMLElement, exempt: boolean) {
+    const originalWidth = root.style.width;
+    for (const width of [320, 390, 820, 1140, 1800]) {
+      root.style.width = width + 'px';
+      const area = root.querySelector('section')!;
+      expect(area.scrollWidth).withContext('width ' + width).toBeLessThanOrEqual(width + 1);
+      const blue = root.querySelector('.hero .blue')!.getBoundingClientRect();
+      const lime = root.querySelector('.potential')!.getBoundingClientRect();
+      const link = root.querySelector('.calculation-link button')!.getBoundingClientRect();
+      expect(link.width).toBeGreaterThan(0);
+      expect(link.left - lime.left).toBeGreaterThanOrEqual(0);
+      expect(link.left - lime.left).toBeLessThan(30);
+      expect(lime.bottom - link.bottom).toBeGreaterThanOrEqual(0);
+      expect(lime.bottom - link.bottom).toBeLessThan(24);
+      if (width <= 780) {
+        expect(lime.top).toBeGreaterThan(blue.bottom);
+        expect(lime.width).toBeCloseTo(blue.width, 0);
+      } else {
+        expect(blue.left).toBeGreaterThan(lime.right);
+        expect(blue.width / (blue.width + lime.width)).toBeCloseTo(exempt ? 0.6 : 0.4, 2);
+      }
+    }
+    root.style.width = originalWidth;
+  }
+
   function calculation(showVat = true) {
     const amounts = { vat: showVat ? 4.5 : null, tax: showVat ? 38.59 : 40.12 };
     const rates = { vat: showVat ? 25 : null, tax: 34 };
@@ -121,15 +146,7 @@ describe('Home beta', () => {
     expect(root.querySelectorAll('.payment').length).toBe(1);
     expect(root.querySelector('.breakdown')).toBeNull();
     expect(root.querySelectorAll('.metric').length).toBe(2);
-    for (const width of [320, 390, 820, 1140]) {
-      root.style.width = width + 'px';
-      const area = root.querySelector('section')!;
-      expect(area.scrollWidth).withContext('width ' + width).toBeLessThanOrEqual(width + 1);
-      const blue = root.querySelector('.hero .blue')!.getBoundingClientRect();
-      const lime = root.querySelector('.potential')!.getBoundingClientRect();
-      if (width < 780) expect(lime.top).toBeGreaterThan(blue.bottom);
-      else expect(blue.left).toBeGreaterThan(lime.right);
-    }
+    checkCardLayout(root, false);
     http.verify();
   });
 
@@ -195,6 +212,7 @@ describe('Home beta', () => {
     f.detectChanges();
     const root = f.nativeElement as HTMLElement;
     expect(root.querySelectorAll('.metric').length).toBe(1);
+    checkCardLayout(root, true);
     root.querySelector<HTMLButtonElement>('.calculation-link button')!.click();
     f.detectChanges();
     await f.whenStable();

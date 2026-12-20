@@ -78,7 +78,7 @@
         @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
       </div>
       @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
-      <div class="hero" [class.single]="!d.calculation">
+      <div class="hero" [class.single]="!d.calculation" [class.exempt]="d.calculation?.showVat === false">
         <article class="blue">
           <h2>הוצאות העסק</h2>
           <i class="pi pi-receipt" aria-hidden="true"></i>

@@ -319,6 +319,10 @@ article i + h2 {
   .sample span { font-size: 15px; }
 }
 
+@container (width > 780px) {
+  .hero.exempt { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+}
+
 @container (max-width:780px) {
   .hero {
     grid-template-columns: 1fr;

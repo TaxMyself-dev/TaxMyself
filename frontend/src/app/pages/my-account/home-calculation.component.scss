@@ -15,6 +15,11 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+.potential > app-p-button {
+  justify-self: end;
+  margin-inline-end: clamp(6px, 1cqi, 14px);
+  text-align: end;
+}
 .metrics, .fields {
   display: grid;
   grid-auto-flow: column;

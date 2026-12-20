@@ -118,3 +118,13 @@ including responsive layout and synthetic rule edits. No live business records.
   about component sizes (including home-beta 6.89 kB vs 6 kB warning),
   initial bundle size and unrelated imports/dependencies. No release, cloud,
   integration or production verification. No push or merge.
+
+### Card proportions and calculation link — follow-up to 2b59287b4
+
+At widths over 780px the expenses card takes 60% of available column space
+for exempt profiles and 40% for VAT profiles. Both keep stacked cards on
+mobile and place the calculation action at the bottom left of the lime card.
+Local presentation and class binding only. The same isolated frontend npm
+test invocation above compiled the affected templates and passed 12/12
+in Chrome Headless (exit 0), measuring both variants at 320, 390, 820,
+1140 and 1800px. No API, accounting, permission or database changes.
