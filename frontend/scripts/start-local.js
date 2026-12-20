@@ -39,8 +39,10 @@ async function startWorktree() {
   const source = 'src/environments/environment.ts';
   const localDevelopment = values.configuration === 'development';
   const base = localDevelopment ? 'environment.local' : 'environment.local-base';
+  // Angular resolves imports from a replacement against the original module's directory.
+  const basePath = path.join(frontend, 'src/environments', base).split(path.sep).join('/');
   const environmentText =
-    "import { environment as base } from '../frontend/src/environments/" + base + "';\n" +
+    'import { environment as base } from ' + JSON.stringify(basePath) + ';\n' +
     'export const environment = { ...base, apiUrl: ' + JSON.stringify(apiUrl) + ' };\n';
   fs.writeFileSync(path.join(localDirectory, 'environment.worktree.ts'), environmentText);
   if (localDevelopment) process.env.NG_BUILD_MAX_WORKERS ??= '2';
