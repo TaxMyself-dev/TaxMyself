@@ -3,6 +3,7 @@ import { platformBrowserDynamic } from '@angular/platform-browser-dynamic';
 
 import { AppModule } from './app/app.module';
 import { initializeFirebaseAuthPersistence } from './app/shared/auth/firebase-auth-persistence';
+import { restoreOnboardingDemoLogin } from './app/shared/auth/onboarding-demo-login';
 import { environment } from './environments/environment';
 
 if (environment.production) {
@@ -16,5 +17,6 @@ if (environment.production) {
 // afterwards via StartupService.
 initializeFirebaseAuthPersistence();
 
-platformBrowserDynamic().bootstrapModule(AppModule)
+restoreOnboardingDemoLogin()
+  .then(() => platformBrowserDynamic().bootstrapModule(AppModule))
   .catch(err => console.log(err));

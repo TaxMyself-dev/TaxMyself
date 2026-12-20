@@ -45,7 +45,7 @@ export function onboardingRegistration(
   const licensed = key === 'licensed';
   return {
     id: `onboarding-${key}`,
-    label: licensed ? 'דמו אונבורדינג — עסק ובית' : 'דמו אונבורדינג — עסק ובית (תמר)',
+    label: licensed ? 'אונבורדינג · עמית (עוסק מורשה)' : 'אונבורדינג · תמר (עוסק פטור)',
     description:
       'זהות סינתטית חדשה; חיבורים, פרופיל עסק ושיוכים מתחילים ריקים.',
     email: identity.email,

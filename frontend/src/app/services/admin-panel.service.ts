@@ -144,6 +144,13 @@ export class AdminPanelService {
     );
   }
 
+  openOnboardingDemo(id: string): Observable<{ token: string }> {
+    return this.http.post<{ token: string }>(
+      environment.apiUrl + 'demo-data/profiles/' + encodeURIComponent(id) + '/onboarding-login',
+      {},
+    );
+  }
+
   resetDemoProfile(id: string): Observable<DemoResetResult> {
     return this.http.post<DemoResetResult>(
       `${environment.apiUrl}demo-data/profiles/${id}/reset`,
@@ -338,6 +345,7 @@ export interface DemoSubUser {
 }
 
 export interface DemoProfileListItem {
+  onboardingOwnerLogin?: boolean;
   id: string;
   label: string;
   description: string;

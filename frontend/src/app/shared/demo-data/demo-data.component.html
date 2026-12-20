@@ -20,8 +20,10 @@
             <dl class="profile-creds">
               <dt>אימייל</dt>
               <dd><code>{{ profile.email }}</code></dd>
-              <dt>סיסמה</dt>
-              <dd><code>{{ profile.password }}</code></dd>
+              @if (!profile.onboardingOwnerLogin) {
+                <dt>סיסמה</dt>
+                <dd><code>{{ profile.password }}</code></dd>
+              }
             </dl>
             <div class="profile-status">
               @if (profile.exists) {

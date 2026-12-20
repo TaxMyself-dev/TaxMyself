@@ -12,6 +12,15 @@ verification the flow returns to its existing server-selected host. Duration
 and Max identity confirmation are demonstration steps. The provider choices do
 not call third parties or change the mailbox demo flows.
 
+## Admin panel
+
+In DEV, **Admin panel → Demo data** includes the Tamar and Amit onboarding
+cards. **Create user** provisions the fixed synthetic identity when absent.
+**Enter as user** opens its real demo session in a separate tab, using a
+Firebase custom token rather than delegated view-as. Close the demo tab to
+return to the unchanged admin session. **Reset user** clears onboarding
+progress and synthetic data while retaining the account.
+
 ## Restarting a walkthrough
 
 Sign in as an existing onboarding demo owner in DEV. In **My account**, use

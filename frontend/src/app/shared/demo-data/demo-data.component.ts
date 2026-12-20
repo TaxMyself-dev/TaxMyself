@@ -7,6 +7,7 @@ import { catchError, EMPTY, finalize } from 'rxjs';
 import { ButtonComponent } from 'src/app/components/button/button.component';
 import { InputSelectComponent } from 'src/app/components/input-select/input-select.component';
 import { ButtonColor, ButtonSize } from 'src/app/components/button/button.enum';
+import { openOnboardingDemoTab } from '../auth/onboarding-demo-login';
 import { AuthService } from 'src/app/services/auth.service';
 import { ClientPanelService } from 'src/app/services/clients-panel.service';
 import {
@@ -103,7 +104,9 @@ export class DemoDataComponent implements OnInit {
   onReset(profile: DemoProfileListItem): void {
     if (this.busyProfileId()) return;
     // Native confirm — simple, reliable, no DI scoping concerns with PrimeNG.
-    const ok = window.confirm(
+    const ok = profile.onboardingOwnerLogin
+      ? window.confirm('לאפס את ההתקדמות ואת החיבורים המדומים? המשתמש יישמר.')
+      : window.confirm(
       `האם למחוק את המשתמש "${profile.label}" יחד עם כל הנתונים שלו?\n` +
         'הפעולה לא ניתנת לביטול.',
     );
@@ -257,7 +260,11 @@ export class DemoDataComponent implements OnInit {
   // "exit" button to return to the admin view.
 
   onEnterAsPrimary(profile: DemoProfileListItem): void {
-    if (!profile.exists) return;
+    if (!profile.exists || this.busyProfileId()) return;
+    if (profile.onboardingOwnerLogin) {
+      this.openOnboardingOwner(profile);
+      return;
+    }
     if (!profile.firebaseId) {
       this.toastError(new Error('No firebaseId on profile'), 'משתמש דמו ללא firebaseId — נסה ליצור מחדש');
       return;
@@ -272,6 +279,32 @@ export class DemoDataComponent implements OnInit {
       return;
     }
     this.enterAsUser(client.firebaseId, client.label);
+  }
+
+  private openOnboardingOwner(profile: DemoProfileListItem): void {
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      this.toastError(undefined, 'יש לאפשר פתיחת טאב חדש כדי להיכנס למשתמש הדמו');
+      return;
+    }
+    this.busyProfileId.set(profile.id);
+    this.adminPanelService.openOnboardingDemo(profile.id).pipe(
+      finalize(() => this.busyProfileId.set(null)),
+    ).subscribe({
+      next: ({ token }) => {
+        if (tab.closed) return;
+        try {
+          openOnboardingDemoTab(tab, token);
+        } catch (error) {
+          tab.close();
+          this.toastError(error, 'לא ניתן לפתוח את משתמש הדמו');
+        }
+      },
+      error: (error) => {
+        tab.close();
+        this.toastError(error, 'לא ניתן לפתוח את משתמש הדמו');
+      },
+    });
   }
 
   private enterAsUser(firebaseId: string, label: string): void {
@@ -296,7 +329,7 @@ export class DemoDataComponent implements OnInit {
     this.messageService.add({
       severity: 'success',
       summary: 'משתמש דמו נוצר',
-      detail: `${result.email} / ${result.password}`,
+      detail: profile.onboardingOwnerLogin ? result.email : `${result.email} / ${result.password}`,
       life: 8000,
       key: 'br',
     });
@@ -312,7 +345,7 @@ export class DemoDataComponent implements OnInit {
       (a, b) => a + b,
       0,
     );
-    const detail = result.existed
+    const detail = profile.onboardingOwnerLogin ? 'האונבורדינג חזר לנקודת ההתחלה' : result.existed
       ? `${totalRows} שורות נמחקו`
       : 'לא נמצא משתמש דמו - לא היה מה לאפס';
     this.messageService.add({
