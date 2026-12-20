@@ -1,4 +1,7 @@
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
+import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
+import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -19,7 +22,7 @@ import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
 type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income';
-interface Payment {
+export interface Payment {
   id: string;
   transactionId: number | null;
   name: string;
@@ -48,7 +51,7 @@ interface Evidence {
   hasFile: boolean;
 }
 interface Overview {
-  vat: { amount: number | null; count: number } | null;
+  calculation: Calculation | null;
   mode: Management;
   connected: boolean;
   banking: boolean;
@@ -104,7 +107,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [CommonModule, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [CommonModule, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -163,23 +166,19 @@ export class HomeBetaComponent {
     unknown: 'טרם שויך',
   };
   readonly filterLabels: Record<Filter, string> = {
-    all: 'הכול',
-    business: 'עסקיות',
-    private: 'פרטיות',
+    all: 'הכל',
+    business: 'הוצאות עסקיות',
+    private: 'הוצאות פרטיות',
     unclassified: 'טרם סווגו',
-    missing: 'חסר מסמך',
+    missing: 'ללא מסמך',
     linked: 'עם מסמך',
     income: 'הכנסות',
     other: 'אחר',
   };
   readonly filters = computed(() =>
-    Object.entries(this.filterLabels)
-      .map(([key, label]) => ({
-        key: key as Filter,
-        label,
-        count: filterPayments(this.data()?.rows ?? [], key as Filter).length,
-      }))
-      .filter((f) => f.count || f.key === 'all' || f.key === this.filter())
+    (['all', 'business', 'private', 'unclassified', 'missing'] as const).map(value => ({
+      value, label: this.filterLabels[value], count: filterPayments(this.data()?.rows ?? [], value).length,
+    }))
   );
   readonly visible = computed(() => filterPayments(this.data()?.rows ?? [], this.filter()));
   readonly pending = computed(
@@ -359,6 +358,10 @@ export class HomeBetaComponent {
         this.message.set('המסמך התקבל לעיבוד. השיוך יוצג לאחר סיום הבדיקה.');
       },
     });
+  }
+  saveRule({ rule, done }: RuleChange) {
+    if (this.busy() || this.loading()) return;
+    this.writes.next({ path: 'estimate-rule', body: { ...this.params(), ...rule }, done });
   }
   match() {
     this.writes.next({

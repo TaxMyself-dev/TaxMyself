@@ -39,7 +39,8 @@ import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { DocumentsService } from '../documents/documents.service';
 import { ReportReviewService } from './report-review.service';
-import { homePeriod, HomePayment, summarizeHome, homeVat, safeHomeFiles } from './home-beta.model';
+import { homePeriod, HomePayment, summarizeHome, safeHomeFiles } from './home-beta.model';
+import { calculateHome, EstimateRule, validRuleRate } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 
 export function betaEligible(owner: Pick<User, 'email' | 'role'>, req: AuthenticatedRequest) {
@@ -174,6 +175,9 @@ export class HomeBetaController {
             'd.documentType',
             'e.id',
             'e.totalVatPayable',
+            'e.totalTaxPayable',
+            'e.taxPercentSnapshot',
+            'e.vatPercentSnapshot',
             'e.documentVatAmount',
             'e.approvalStatus',
             'd.id',
@@ -243,16 +247,11 @@ export class HomeBetaController {
     return {
       ctx,
       eligible,
+      payments,
+      docs,
       result: {
         ...summary,
         excludedFiles,
-        vat:
-          !ctx.business.businessType || isExemptBusinessType(ctx.business.businessType)
-            ? null
-            : homeVat(
-                candidates.filter((d) => linked.has(d.id)),
-                payments,
-              ),
         banking,
         expenses,
         connected: !!owner.hasOpenBanking,
@@ -274,7 +273,41 @@ export class HomeBetaController {
     @Query('business') bn: string,
     @Query('period') period: string,
   ) {
-    return (await this.read(req, bn, period)).result;
+    const { ctx, payments, docs, result } = await this.read(req, bn, period);
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, calculation: null };
+    const rules: EstimateRule[] = await this.db.query(
+      'SELECT target, vat_percent AS vat, tax_percent AS tax FROM home_beta_estimate_rule ' +
+      'WHERE owner_uid=? AND business_id=? AND period_key=?', [...ctx.keys, period],
+    );
+    const calculation = calculateHome(payments, result.rows, docs, period,
+      !isExemptBusinessType(ctx.business.businessType), rules);
+    return { ...result, calculation };
+  }
+
+  @Post('estimate-rule')
+  async estimateRule(@Req() req: AuthenticatedRequest, @Body() body: EstimateRule & {
+    business: string; period: string; reset?: boolean;
+  }) {
+    const { ctx, payments, docs, result } = await this.read(req, body.business, body.period);
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) throw new ForbiddenException();
+    const showVat = !isExemptBusinessType(ctx.business.businessType);
+    const { categories } = calculateHome(payments, result.rows, docs, body.period, showVat, []);
+    if (!categories.some(c => (c.editable && c.target === body.target) ||
+        c.lines.some(l => l.editable && l.target === body.target))) throw new ConflictException();
+    const keys = [...ctx.keys, body.period, body.target];
+    if (body.reset === true) {
+      await this.db.query('DELETE FROM home_beta_estimate_rule WHERE owner_uid=? AND business_id=? ' +
+        'AND period_key=? AND target=?', keys);
+    } else {
+      if (!validRuleRate(body.tax) || (showVat ? !validRuleRate(body.vat) : body.vat != null))
+        throw new BadRequestException();
+      await this.db.query(
+        'INSERT INTO home_beta_estimate_rule (owner_uid,business_id,period_key,target,vat_percent,tax_percent) ' +
+        'VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE vat_percent=VALUES(vat_percent),tax_percent=VALUES(tax_percent)',
+        [...keys, showVat ? body.vat : null, body.tax],
+      );
+    }
+    return { ok: true };
   }
 
   @Post('match')

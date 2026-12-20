@@ -39,8 +39,9 @@ p {
   flex: 1;
 }
 .metrics {
-  font-size: 20px;
-  gap: 12px 24px;
+  font-size: 18px;
+  gap: 8px 18px;
+  .done { color: #166753; padding-inline-end: 14px; border-inline-end: 1px solid #c8d9d5; }
 }
 .metrics small {
   margin-inline-start: auto;
@@ -53,7 +54,8 @@ small {
 }
 .hero {
   display: grid;
-  grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  &.single { grid-template-columns: minmax(0, 1fr); }
   gap: 18px;
 }
 article {
@@ -87,8 +89,23 @@ article i + h2 {
 .blue {
   background: #dee9fc;
 }
-.lime {
-  background: #ebfd71;
+.hero .blue {
+  align-items: stretch;
+  padding: clamp(16px, 2cqi, 26px);
+  font-size: clamp(16px, 1.7cqi, 20px);
+  strong { font-size: clamp(33px, 4cqi, 52px); }
+  i { font-size: 21px; top: 22px; left: 22px; }
+  .progress { height: 10px; }
+  .legend { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .gross {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #c7d6ef;
+    bdi { font-weight: 700; font-size: 1.1em; }
+  }
 }
 .progress {
   display: flex;
@@ -138,7 +155,7 @@ article i + h2 {
 .linked {
   color: #166753;
 }
-.payment {
+.payment-head, .payment {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(80px, 1fr) 44px;
   align-items: center;
@@ -161,6 +178,24 @@ article i + h2 {
 }
 .filters {
   gap: 8px;
+  justify-content: space-between;
+}
+.payment-head {
+  background: #f1f5fa;
+  color: #536483;
+  border-radius: 12px;
+  font-size: 16px;
+  border: 0;
+  padding-block: 10px;
+  span:last-child { text-align: left; }
+}
+.payment:not(.document) {
+  margin-top: -18px;
+  padding-block: 12px;
+  cursor: pointer;
+  .linked, .missing { justify-self: start; border-radius: 18px; padding: 4px 10px; font-size: 16px; }
+  .linked { background: #e2f6ef; }
+  .missing { background: #fff0df; }
 }
 
 /* A clearly labelled, non-interactive example, separate from the owner's data. */
@@ -297,6 +332,8 @@ article i + h2 {
   .tools .spacer {
     display: none;
   }
+  .payment-head { display: none; }
+  .filters { margin-bottom: 12px; }
   .payment,
   .payment.document {
     grid-template-columns: minmax(0, 1fr) auto 44px;

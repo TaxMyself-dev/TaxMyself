@@ -71,16 +71,17 @@
     }
     @if (d.banking) {
       <div class="metrics">
+        <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
         <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
         <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
-        @if (d.expenses) { <span>נקלטו <b>{{d.documents.length}}</b> מסמכים</span> }
+        @if (d.expenses) { <span>שייכנו <b>{{d.linked}}</b> מסמכים</span> }
         @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
       </div>
       @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
-      <div class="hero">
+      <div class="hero" [class.single]="!d.calculation">
         <article class="blue">
           <h2>הוצאות העסק</h2>
-          @if(d.vat?.amount != null && d.total!==null){ <b>סך ההוצאות העסקיות <bdi>{{d.total | currency:'ILS'}}</bdi></b> }
+          <i class="pi pi-receipt" aria-hidden="true"></i>
           @if (d.expenses && d.businessCount) {
             <div><strong>{{d.linked}} מתוך {{d.businessCount}}</strong> הוצאות עם מסמך תואם</div>
             <div class="progress" aria-hidden="true">
@@ -93,43 +94,31 @@
               @if (d.businessCount-d.linked-d.paper-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
             </div>
           } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
+          <div class="gross"><span>סך ההוצאות העסקיות</span>
+            @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
+            @else { <small>חסר שער המרה</small> }
+          </div>
         </article>
-        <article class="lime">
-          <i class="pi pi-wallet" aria-hidden="true"></i>
-          @if(d.vat?.amount != null){
-            <h2>פוטנציאל קיזוז מע״מ</h2>
-            <strong><bdi>{{d.vat.amount | currency:'ILS':'symbol':'1.0-2'}}</bdi></strong>
-            <span>אומדן לפי {{d.vat.count}} מסמכים משויכים עם נתוני מע״מ</span>
-          } @else {
-          <h2>סך ההוצאות העסקיות</h2>
-          @if (d.total!==null) { <strong><bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi></strong> }
-          @else { <p>חסר שער המרה לחישוב הסכום בשקלים</p> }
-          <span>לפי תנועות הבנק והאשראי בתקופה</span>
-          }
-        </article>
-      </div>
-      @if (d.expenses && d.missing) {
-        <div class="notice">
-          <b><i class="pi pi-file"></i> {{d.missing===1?'להוצאה אחת חסר מסמך':'ל־'+d.missing+' הוצאות חסר מסמך'}}</b>
-          @if(pending()){
-            <app-p-button buttonText="חיפוש התאמות" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="match()" />
-          }
-          <app-p-button buttonText="להשלמת המסמכים" [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" icon="pi pi-arrow-left" (onButtonClicked)="select('missing')" />
-        </div>
-      }
-      <h2>התנועות שלי</h2>
-      <div class="filters">
-        @for(f of filters();track f.key){
-          <app-p-button [buttonText]="f.label+' '+f.count" [buttonColor]="filter()===f.key?color.BLACK:color.WHITE_BORDER_LIGHT"
-            [buttonSize]="size.AUTO" (onButtonClicked)="select(f.key)" />
+        @if(d.calculation; as calc) {
+          <app-home-calculation [calculation]="calc" [rows]="d.rows" [gross]="d.total"
+            [subtitle]="(business().businessName || business().businessNumber) + ' · ' + period().label"
+            [busy]="busy() || loading()" [error]="error()" (saveRule)="saveRule($event)" />
         }
       </div>
+      <div class="filters">
+        <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
+          ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
+        @if (d.expenses && d.missing && pending()) {
+          <app-p-button buttonText="חיפוש התאמות" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="match()" />
+        }
+      </div>
+      <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
         <div class="payment" (click)="detail.set(row)">
           <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
           <span>{{row.subCategory || row.category || 'טרם סווגה'}}</span>
           <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
-            {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : filterLabels[row.kind]}}
+            {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
           </span>
           <bdi>{{row.amount | currency:row.currency}}</bdi>
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="detail.set(row)" />

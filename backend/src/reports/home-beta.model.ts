@@ -1,15 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
-import { Expense } from '../expenses/expenses.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
-import { roundMoney, validateVatBreakdown } from '../expenses/vat-breakdown';
-import { ApprovalStatus, DocumentKind, ExpenseApprovalStatus, RecognitionType } from '../enum';
-import {
-  ExtractedDocument,
-  ExtractedDocStatus,
-  ExtractedDocumentType,
-} from '../documents/extracted-document.entity';
+import { ExtractedDocument } from '../documents/extracted-document.entity';
 import { ExpenseReportScope } from '../enum';
 
 export function homePeriod(key: string) {
@@ -23,65 +16,6 @@ export type HomePayment = FullTransactionCache & {
   slim?: SlimTransaction;
   sub?: SubCategory;
 };
-
-/** Only actual documented VAT. Approved rows use the posted snapshot;
- * pending rows require a resolved, recognized accounting card. */
-export function homeVat(docs: Array<ExtractedDocument & { expense?: Expense }>, payments: HomePayment[]) {
-  const byDocument = new Map(
-    payments.filter((p) => p.slim?.matchedDocumentId).map((p) => [p.slim.matchedDocumentId, p]),
-  );
-  const posted = new Set<number>();
-  let cents = 0,
-    count = 0;
-  for (const d of docs) {
-    const payment = byDocument.get(d.id);
-    if (
-      !payment ||
-      payment.slim.id !== d.matchedTransactionId ||
-      d.documentKind !== DocumentKind.EXPENSE_INVOICE
-    )
-      continue;
-    if (d.status === ExtractedDocStatus.APPROVED) {
-      const e = d.expense;
-      if (
-        !e ||
-        e.approvalStatus !== ExpenseApprovalStatus.APPROVED ||
-        e.documentVatAmount == null ||
-        e.totalVatPayable == null ||
-        posted.has(e.id)
-      )
-        continue;
-      posted.add(e.id);
-      cents += Math.round(Number(e.totalVatPayable) * 100);
-    } else {
-      const sub = payment.sub;
-      if (
-        !sub?.account ||
-        sub.isPrivate ||
-        sub.approvalStatus !== ApprovalStatus.APPROVED ||
-        sub.account.recognitionType !== RecognitionType.RECOGNIZED ||
-        sub.account.vatPercent == null ||
-        d.vat == null ||
-        d.amount == null ||
-        d.currency !== 'ILS' ||
-        d.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR
-      )
-        continue;
-      try {
-        validateVatBreakdown(Number(d.amount), {
-          documentVatAmount: Number(d.vat),
-          vatTaxableBase: d.vatTaxableBase == null ? null : Number(d.vatTaxableBase),
-          vatExemptAmount: d.vatExemptAmount == null ? null : Number(d.vatExemptAmount),
-        });
-      } catch {
-        continue;
-      }
-      cents += Math.round(roundMoney((Number(d.vat) * Number(sub.account.vatPercent)) / 100) * 100);
-    }
-    count++;
-  }
-  return { count, amount: count ? cents / 100 : null };
-}
 
 // A Drive download contains the entire original file. Never export a subset
 // of the records in a multi-document source, even across businesses/periods.

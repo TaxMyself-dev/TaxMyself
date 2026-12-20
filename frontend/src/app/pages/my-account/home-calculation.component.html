@@ -1,0 +1,143 @@
+@let c = calculation();
+<ng-template #money let-value>
+  <bdi>{{value == null ? '—' : (value | currency:'ILS':'symbol':'1.0-2')}}</bdi>
+</ng-template>
+<article class="potential" dir="rtl">
+  <div class="metrics">
+    @for (m of metrics(); track m.key) {
+      <div class="metric">
+        <h2>{{m.title}} <i [class]="m.key==='vat' ? 'pi pi-wallet' : 'pi pi-file-check'" aria-hidden="true"></i></h2>
+        <strong><ng-container *ngTemplateOutlet="money; context: {$implicit: m.value}" /></strong>
+        <div class="meter" [class.empty]="!m.value" aria-hidden="true"><span [style.width.%]="m.share"></span></div>
+        <div class="split"><span>עם מסמך תואם</span>
+          <ng-container *ngTemplateOutlet="money; context: {$implicit: m.documented ?? (m.value == null ? null : 0)}" />
+        </div>
+        <div class="split estimate"><span>אומדן ללא מסמך תואם ({{c.estimateCount}})</span>
+          <ng-container *ngTemplateOutlet="money; context: {$implicit: m.estimated ?? (m.value == null ? null : 0)}" />
+        </div>
+      </div>
+    }
+  </div>
+  @if (c.categories.length) {
+    <app-p-button class="calculation-link" buttonText="לצפייה בחישוב ועדכון כללי סיווג" variant="text"
+      [buttonSize]="size.AUTO" icon="pi pi-arrow-left" iconPosition="right" (onButtonClicked)="opened.set(true)" />
+  } @else { <small>החישוב יופיע כשנזהה הוצאות עסקיות בתקופה הזו.</small> }
+</article>
+@if (c.showVat || c.excluded) {
+  <small class="note">
+    @if(c.showVat) { אותם נתוני הוצאות משמשים לשני החישובים. אין לחבר את הסכומים. }
+    @if(c.excluded) { חסרים נתונים לחישוב מלא של {{c.excluded}} מההוצאות. }
+  </small>
+}
+
+@if (opened()) {
+  <p-dialog header="חישוב ההוצאות וכללי הסיווג" [modal]="true" [visible]="true" [rtl]="true"
+    [style]="{width:'min(970px,96vw)',maxHeight:'92dvh'}" [draggable]="false" [resizable]="false"
+    (visibleChange)="close()">
+    <div class="breakdown" dir="rtl">
+      <div class="context">{{subtitle()}}</div>
+      <div class="summary">
+        <b>{{c.categories.length}} קטגוריות</b> · {{c.estimateCount}} תנועות באומדן ללא מסמך תואם
+      </div>
+      <ng-template #editor>
+        @if (editing(); as e) {
+          <div class="editor">
+            <b>{{e.single ? 'כלל לתנועה בלבד' : 'כלל לקטגוריה'}} · {{e.name}}</b>
+            <small>{{e.single ? 'השינוי יחול על התנועה הזו בלבד.' : 'הכלל יחול על התנועות הפתוחות בקטגוריה. כללים אישיים לתנועות יישמרו.'}}
+              השינוי ישפיע רק על האומדן בדף הבית לעסק ולתקופה שנבחרו. הדוחות לא ישתנו.</small>
+            <div class="fields">
+              @if (c.showVat) {
+                <app-input-text type="number" [parentForm]="form" controlName="vat" [min]="0" [max]="100" [step]="0.01"
+                  labelText="מוכר למע״מ (%)" errorText="יש להזין אחוז בין 0 ל־100, עד שתי ספרות אחרי הנקודה" />
+              }
+              <app-input-text type="number" [parentForm]="form" controlName="tax" [min]="0" [max]="100" [step]="0.01"
+                labelText="מוכר למס הכנסה (%)" errorText="יש להזין אחוז בין 0 ל־100, עד שתי ספרות אחרי הנקודה" />
+            </div>
+            <div class="actions">
+              <app-p-button [buttonText]="e.single ? 'החלה על התנועה בלבד' : 'שמירת כלל לקטגוריה'"
+                [buttonColor]="color.BLACK" [buttonSize]="size.AUTO" [disabled]="busy() || form.invalid" (onButtonClicked)="save()" />
+              <app-p-button buttonText="ביטול" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO"
+                [disabled]="busy()" (onButtonClicked)="editing.set(null)" />
+              @if(e.custom) {
+                <app-p-button [buttonText]="e.single ? 'חזרה לכלל הקטגוריה' : 'איפוס כלל הקטגוריה'" variant="text"
+                  [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="save(true)" />
+              }
+            </div>
+          </div>
+        }
+      </ng-template>
+      <div class="calc-grid" [class.exempt]="!c.showVat">
+        <div class="calc-row heading">
+          <span>קטגוריה</span><span>סכום ההוצאה</span>
+          @if (c.showVat) { <span>מוכר למע״מ</span> }
+          <span>מוכר למס הכנסה</span>
+        </div>
+        @for (cat of c.categories; track cat.target) {
+          @let open = expanded() === cat.target;
+          <div class="calc-row category" [class.open]="open">
+            <div class="name">
+              <app-p-button [buttonText]="(open ? 'סגירת ' : 'פירוט ') + cat.name" [iconOnly]="true"
+                [icon]="open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" variant="text" [buttonSize]="size.ICON"
+                (onButtonClicked)="toggle(cat)" />
+              <div (click)="toggle(cat)"><b>{{cat.name}}</b><small>{{cat.lines.length}} תנועות</small></div>
+            </div>
+            <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: cat.gross}" /></div>
+            @for (m of metrics(); track m.key) {
+              @let rate = commonRate(cat.lines, m.key);
+              <div>
+                <ng-container *ngTemplateOutlet="money; context: {$implicit: cat.amounts[m.key]}" />
+                <small class="rate">@if(rate != null) { <bdi dir="ltr">{{rate | number:'1.0-2'}}%</bdi> }@else if(cat.amounts[m.key]!=null) { שיעור משתנה · }
+                  {{m.key === 'vat' ? 'מוכר למע״מ' : 'מוכר למס הכנסה'}}</small>
+              </div>
+            }
+            <div class="action">
+              @if(cat.editable) {
+                <app-p-button buttonText="עריכת כלל" icon="pi pi-pencil" [buttonSize]="size.AUTO" [buttonColor]="color.WHITE_BORDER_LIGHT"
+                  [disabled]="busy()" (onButtonClicked)="edit(cat)" />
+              }
+            </div>
+          </div>
+          @if(editing()?.target===cat.target) { <ng-container *ngTemplateOutlet="editor" /> }
+          @if(open) {
+            @for (line of cat.lines; track line.target) {
+              @let p = payments().get(line.id);
+              <div class="calc-row transaction">
+                <div><b>{{p?.name}}</b><small>{{p?.date | date:'dd.MM'}} ·
+                  {{line.source==='document' ? 'עם מסמך' : line.source==='estimate' ? 'אומדן' : 'חסרים נתונים'}}
+                  @if(line.custom){ · כלל אישי }
+                </small></div>
+                <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: line.gross}" /></div>
+                @for(m of metrics(); track m.key) {
+                  <div><span class="mobile">{{m.key==='vat' ? 'מוכר למע״מ' : 'מוכר למס הכנסה'}}</span>
+                    <ng-container *ngTemplateOutlet="money; context: {$implicit: line.amounts[m.key]}" /></div>
+                }
+                <div class="action">
+                  @if(line.editable) {
+                    <app-p-button buttonText="כלל לתנועה" variant="text" [buttonSize]="size.AUTO"
+                      [disabled]="busy()" (onButtonClicked)="edit(cat,line)" />
+                  } @else { <small>לצפייה בלבד</small> }
+                </div>
+              </div>
+              @if(editing()?.target===line.target) { <ng-container *ngTemplateOutlet="editor" /> }
+            }
+          }
+        }
+        <div class="calc-row total">
+          <b>סה״כ פוטנציאל</b>
+          <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: gross()}" /></div>
+          @for(m of metrics(); track m.key) {
+            <div><span class="mobile">{{m.key==='vat' ? 'מוכר למע״מ' : 'מוכר למס הכנסה'}}</span>
+              <mark><ng-container *ngTemplateOutlet="money; context: {$implicit: m.value}" /></mark></div>
+          }
+        </div>
+      </div>
+      @if(error()) { <p role="alert">{{error()}}</p> }
+      <div class="footer">
+        <small>סכום ההוצאה לפי התנועה. החישוב לפי המסמך התואם, ובהיעדרו לפי אומדן.
+          @if(c.excluded){ תוצאות שמסומנות בקו לא נכללו בסכום המחושב. }
+        </small>
+        <app-p-button buttonText="סיום" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="close()" />
+      </div>
+    </div>
+  </p-dialog>
+}

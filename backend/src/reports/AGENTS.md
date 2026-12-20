@@ -88,8 +88,18 @@ The overview reads a calendar pair from cache and scoped evidence without
 triggering inbox processing or posting. A separate opt-in registers the business.
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.
-The VAT estimate covers only supported reciprocal business matches with
-explicit amounts. It is not a report or an accounting approval.
+The home projection is independent of approval and reports. calculateHome
+groups business payments by category. It uses posted expense snapshots or
+validated matched invoice amounts with card defaults. Unmatched, editable
+payments use the period's VAT_RATES gross-inclusive estimate and the existing
+expense formula. Missing FX, stale links and unsupported data stay unpriced.
+Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
+
+POST home-beta/estimate-rule rechecks scope and the editable target against
+the owner's period before one keyed upsert or reset. Only the overview reads
+these rules. Transaction takes precedence over category, then card. Category
+labels and external payment identity determine the target within that period.
+No posting, change to accounting rules, or ZIP snapshot invalidation.
 
 The archive includes eligible pending and approved invoices, deduplicated by
 Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
@@ -97,4 +107,4 @@ are withheld. Only explicit confirmation by an external-accountant user records
 delivery of a current snapshot. The marker is per owner, business and period.
 See the HOME BETA block in docs/redesign/cutover.sql. The development helper
 backend/scripts/home-beta-dev-schema.cjs checks the development target, applies
-only these two additive tables with --apply and checks column names with --check.
+only these three additive tables with --apply and checks column names with --check.

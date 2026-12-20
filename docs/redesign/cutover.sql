@@ -3429,6 +3429,17 @@ CREATE TABLE IF NOT EXISTS home_beta_management (
   PRIMARY KEY (owner_uid, business_id)
 ) ENGINE=InnoDB;
 
+CREATE TABLE IF NOT EXISTS home_beta_estimate_rule (
+  owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
+  business_id INT NOT NULL,
+  period_key CHAR(7) NOT NULL,
+  target CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  vat_percent DECIMAL(5,2) NULL,
+  tax_percent DECIMAL(5,2) NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (owner_uid, business_id, period_key, target)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS home_beta_delivery (
   owner_uid VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,
   business_id INT NOT NULL,

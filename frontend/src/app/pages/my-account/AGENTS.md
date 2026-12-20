@@ -123,6 +123,19 @@ time separate from the automatic dashboard reload after an action.
 Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
 and my-account-profile-refresh.spec.ts. Use synthetic data only.
 
+### Connected home calculations
+
+Show five compact, non-deselectable transaction filters with counts. The
+missing filter selects business rows with evidence=missing. The segmented
+control defaults are unchanged elsewhere. HomeCalculationComponent shows
+the full period totals even while a list filter is active. Omit the VAT
+metric, column and editor for exempt businesses. Keep the calculation table
+inside the dialog. An absent number is unknown, never the same as zero.
+The editor writes a home-only estimate for this business and calendar pair,
+with transaction overrides ahead of category rules. On success reload the
+overview, preserving the expanded category. Never change approval or report
+workflow from here. Destroy dialog state on owner, period or business change.
+
 ### Disconnected home invitation
 
 For an owner with a business and no open banking connection, the invitation

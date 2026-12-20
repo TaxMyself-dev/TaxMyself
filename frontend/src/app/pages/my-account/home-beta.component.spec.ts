@@ -95,6 +95,122 @@ describe('Home beta', () => {
     };
     return { f, http, overview, view, files };
   }
+  function calculation(showVat = true) {
+    const amounts = { vat: showVat ? 4.5 : null, tax: showVat ? 38.59 : 40.12 };
+    const rates = { vat: showVat ? 25 : null, tax: 34 };
+    const line = { target: 'single', id: 'a', gross: 118, custom: false, amounts, rates, editable: true, source: 'estimate' };
+    return { showVat, amounts, documented: { vat: null, tax: null }, estimated: amounts, estimateCount: 1,
+      excluded: 0, categories: [{ target: 'group', name: 'תחבורה', gross: 118, amounts, lines: [line], editable: true, rule: null }] };
+  }
+
+  it('uses five stable compact filters and a single selected value, including zero counts', async () => {
+    const { f, overview, view, http } = setup();
+    overview.flush({ ...view, calculation: calculation() });
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'));
+    expect(tabs.map(tab => tab.textContent.trim().replace(/\s+/g, ' '))).toEqual(
+      ['הכל 2', 'הוצאות עסקיות 1', 'הוצאות פרטיות 1', 'טרם סווגו 0', 'ללא מסמך 1']);
+    expect(tabs[0].getAttribute('aria-checked')).toBe('true');
+    tabs[4].click();
+    tabs[4].click();
+    f.detectChanges();
+    expect(tabs[4].getAttribute('aria-checked')).toBe('true');
+    expect(root.querySelectorAll('.payment').length).toBe(1);
+    expect(root.querySelector('.breakdown')).toBeNull();
+    expect(root.querySelectorAll('.metric').length).toBe(2);
+    for (const width of [320, 390, 820, 1140]) {
+      root.style.width = width + 'px';
+      const area = root.querySelector('section')!;
+      expect(area.scrollWidth).withContext('width ' + width).toBeLessThanOrEqual(width + 1);
+      const blue = root.querySelector('.hero .blue')!.getBoundingClientRect();
+      const lime = root.querySelector('.potential')!.getBoundingClientRect();
+      if (width < 780) expect(lime.top).toBeGreaterThan(blue.bottom);
+      else expect(blue.left).toBeGreaterThan(lime.right);
+    }
+    http.verify();
+  });
+
+  it('shows category rates only in the dialog and writes the selected transaction or category', async () => {
+    const { f, overview, view, http } = setup();
+    const data = { ...view, calculation: calculation() };
+    overview.flush(data);
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    function click(selector: string) {
+      root.querySelector<HTMLButtonElement>(selector)!.click();
+      f.detectChanges();
+    }
+    click('.calculation-link button');
+    await f.whenStable();
+    f.detectChanges();
+    const dialog = root.querySelector<HTMLElement>('.breakdown')!;
+    const label = dialog.querySelector('.category')!.textContent.replace(/\s+/g,' ');
+    expect(label).toContain('25% מוכר למע״מ');
+    expect(label).toContain('34% מוכר למס הכנסה');
+    expect(dialog.querySelector('.transaction')).toBeNull();
+    click('.category .name button');
+    expect(dialog.querySelector('.transaction')!.textContent).toContain('בית דפוס');
+    expect(dialog.querySelector('.transaction')!.textContent).not.toMatch(/%|×/);
+    click('.transaction .action button');
+    for (const width of [290, 350, 800]) {
+      dialog.style.width = width + 'px';
+      expect(dialog.scrollWidth).withContext('dialog ' + width).toBeLessThanOrEqual(width + 1);
+    }
+    const vat = dialog.querySelector<HTMLInputElement>('#vat')!;
+    vat.value = '101';
+    vat.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    expect(dialog.querySelector<HTMLButtonElement>('.actions button')!.disabled).toBeTrue();
+    vat.value = '60';
+    vat.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    click('.actions button');
+    const save = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    expect(save.request.body).toEqual({ business: '123', period: f.componentInstance.period().key,
+      vat: 60, tax: 34, reset: false, target: 'single' });
+    save.flush({ok:true});
+    http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    f.detectChanges();
+    expect(dialog.querySelector('.editor')).toBeNull();
+    click('.category .action button');
+    click('.actions button');
+    const category = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    expect(category.request.body.target).toBe('group');
+    category.flush({}, { status: 409, statusText: 'Conflict' });
+    f.detectChanges();
+    expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+    f.componentInstance.period.set(f.componentInstance.periods[1]);
+    f.detectChanges();
+    expect(root.querySelector('.breakdown')).toBeNull();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    http.verify();
+  });
+
+  it('omits VAT from the card, popup and submitted rates of an exempt business', async () => {
+    const { f, overview, view, http } = setup();
+    overview.flush({ ...view, calculation: calculation(false) });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    expect(root.querySelectorAll('.metric').length).toBe(1);
+    root.querySelector<HTMLButtonElement>('.calculation-link button')!.click();
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    root.querySelector<HTMLButtonElement>('.category .action button')!.click();
+    f.detectChanges();
+    expect(root.querySelector('.breakdown')!.textContent).not.toContain('מע״מ');
+    expect(root.querySelector('#vat')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.actions button')!.click();
+    const save = http.expectOne(r => r.url.endsWith('/estimate-rule'));
+    expect(save.request.body.vat).toBeNull();
+    save.flush({ ok: true });
+    http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, calculation: calculation(false) });
+    http.verify();
+  });
+
   it('renders both branches in RTL at mobile and desktop widths, filters without changing the period totals', () => {
     const { f, http, overview, view } = setup();
     overview.flush(view);

@@ -23,10 +23,11 @@ async function run() {
     .filter(Boolean);
   const expected = {
     home_beta_management: 'owner_uid,business_id,management,updated_at',
+    home_beta_estimate_rule: 'owner_uid,business_id,period_key,target,vat_percent,tax_percent,updated_at',
     home_beta_delivery: 'owner_uid,business_id,period_key,snapshot_hash,confirmed_at',
   };
   if (
-    ddl.length !== 2 ||
+    ddl.length !== Object.keys(expected).length ||
     !ddl.every(
       (sql, i) =>
         sql.startsWith('CREATE TABLE IF NOT EXISTS ' + Object.keys(expected)[i] + ' (') &&

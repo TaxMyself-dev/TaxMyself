@@ -82,3 +82,39 @@ changed during schema setup. No provider requests or application boot.
 - Chrome Headless home-beta.component.spec.ts passed 9/9 using mocked data.
   The four management modes retain sync time, matching, archive access and
   export. Delivery confirmation remains specific to external accountants.
+
+## Calculation popup and connected home revision — approved for development
+
+Continue from e42c9127e. Use five transaction filters, documented and estimated
+amounts, exempt-aware category detail, and period-scoped home estimate rules.
+Keep catalog, reports, posting, onboarding, access checks and ZIP semantics intact.
+Focused checks: home-beta Jest and Angular home-beta.component Chrome Headless,
+including responsive layout and synthetic rule edits. No live business records.
+
+### Connected revision verification
+
+- Tier: shared control opt-in plus component behavior, internal API and backend
+  domain. The only consumer of the new compact/non-empty mode is HomeBeta.
+  The two original segmented control defaults and home parent contract remain
+  unchanged. No new route or dependency.
+- Backend npm.cmd test -- --runInBand --runTestsByPath src/reports/home-beta.spec.ts
+  passed 14/14, exit 0. Includes actual vs estimated cents, exempt businesses,
+  missing data, snapshots, target scope, override order, reset, and ZIP behavior.
+- Frontend npm.cmd test -- --watch=false --browsers=ChromeHeadless --progress=false
+  --ts-config=tsconfig.home-beta.spec.json --include=src/app/pages/my-account/home-beta.component.spec.ts
+  passed 12/12, exit 0. First run exposed Bootstrap row gutters and numeric
+  input string coercion. Both fixed. Verified synthetic widths 320/390/820/1140
+  and dialog widths 290/350/800, both rule scopes, exempt form and invalid input.
+- Updated development schema through node scripts/home-beta-dev-schema.cjs --apply
+  on keepintax-dev only. Verified three table column lists, exit 0. Only
+  home_beta_estimate_rule is new. The rule is specific to the owner, business,
+  period and category or transaction. No actual user records read or written.
+- No change to ledger, approvals, reports, delegation, billing, security policy
+  or third-party contracts. No live sign-in, provider, or database round-trip
+  with an actual business. Before release check saving and clearing a rule across
+  devices on an authorized demo. Local work only, pending Elazar's review.
+- Cross-package verification for the changed dashboard response and write:
+  npm.cmd run build in backend and frontend each exited 0. Angular warned
+  about component sizes (including home-beta 6.89 kB vs 6 kB warning),
+  initial bundle size and unrelated imports/dependencies. No release, cloud,
+  integration or production verification. No push or merge.

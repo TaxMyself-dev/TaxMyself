@@ -1,5 +1,6 @@
 import { betaEligible, HomeBetaController } from './home-beta.controller';
-import { homePeriod, summarizeHome, homeVat, safeHomeFiles } from './home-beta.model';
+import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
+import { calculateHome } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 import { homePreparationOnly } from '../guards/home-preparation';
 import { DEMO_PROFILES } from '../demo-data/profiles';
@@ -37,34 +38,70 @@ describe('home beta', () => {
     expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 1, paper: 1, total: 40 });
     expect(data.rows[5].documentId).toBeNull();
   });
-  it('uses explicit VAT and a resolved card only, preferring approved snapshots', () => {
-    const doc = {
-      id: 7,
-      documentKind: 'EXPENSE_INVOICE',
-      matchedTransactionId: 1,
-      status: 'pending_review',
-      vat: '18',
-      amount: '118',
-      currency: 'ILS',
-    };
-    const p: any = {
-      slim: { id: 1, matchedDocumentId: 7 },
-      sub: { approvalStatus: 'APPROVED', account: { recognitionType: 'RECOGNIZED', vatPercent: 50 } },
-    };
-    expect(homeVat([doc as any], [p])).toEqual({ amount: 9, count: 1 });
-    expect(homeVat([{ ...doc, vat: null } as any], [p]).amount).toBeNull();
-    expect(
-      homeVat(
-        [
-          {
-            ...doc,
-            status: 'approved',
-            expense: { id: 1, documentVatAmount: 18, approvalStatus: 'APPROVED', totalVatPayable: 6 },
-          } as any,
-        ],
-        [p],
-      ).amount,
-    ).toBe(6);
+  const payment = {
+    externalTransactionId: 'one', amount: -118, category: 'transport',
+    slim: { id: 1, isRecognized: true, matchedDocumentId: 7 },
+    sub: { approvalStatus: 'APPROVED', isPrivate: false,
+      account: { recognitionType: 'RECOGNIZED', vatPercent: 50, taxPercent: 50 } },
+  };
+  const missing = { ...payment, externalTransactionId: 'two', slim: { id: 2, isRecognized: true } };
+  const doc = { id: 7, documentKind: 'EXPENSE_INVOICE', matchedTransactionId: 1,
+    status: 'pending_review', vat: '18', amount: '118', currency: 'ILS' };
+  function project(payments: any[], docs: any[], showVat = true, rules = [], period = '2026-11') {
+    return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules);
+  }
+  it('separates actual VAT from the annual-rate estimate and never sums private or income rows', () => {
+    const c = project([payment, missing, { ...missing, amount: 30 }, { ...missing, sub: { isPrivate: true } }],
+      [{ ...doc, vat: '12' }]);
+    expect(c.documented).toEqual({ vat: 6, tax: 56 });
+    expect(c.estimated).toEqual({ vat: 9, tax: 54.5 });
+    expect(c.amounts).toEqual({ vat: 15, tax: 110.5 });
+    expect(c.categories[0].gross).toBe(236);
+    expect(project([{ ...missing, amount: -117 }], [], true, [], '2024-11').estimated.vat).toBe(8.5);
+    expect(project([payment, missing], [doc], false).amounts).toEqual({ vat: null, tax: 118 });
+  });
+  it('leaves unsupported amounts out and preserves zero as a real value', () => {
+    for (const d of [{ ...doc, vat: null }, { ...doc, vat: 500 }, { ...doc, matchedTransactionId: 3 }]) {
+      expect(project([payment], [d]).excluded).toBe(1);
+    }
+    expect(project([payment], [{ ...doc, vat: 0 }]).amounts.vat).toBe(0);
+    expect(project([{ ...missing, currency: 'USD' }, { ...missing, sub: null }], []).excluded).toBe(2);
+  });
+  it('applies transaction before category and never overwrites a posted snapshot', () => {
+    const group = project([payment, missing], [doc]).categories[0];
+    const rules = [{ target: group.target, vat: 25, tax: 34 },
+      { target: group.lines[1].target, vat: 100, tax: 0 }];
+    const changed = project([payment, missing], [doc], true, rules);
+    expect(changed.documented).toEqual({ vat: 4.5, tax: 38.59 });
+    expect(changed.estimated).toEqual({ vat: 18, tax: 0 });
+    const expense = { id: 1, documentVatAmount: 18, approvalStatus: 'APPROVED',
+      totalVatPayable: 6, totalTaxPayable: 75, vatPercentSnapshot: 33.33, taxPercentSnapshot: 67 };
+    const posted = project([payment], [{ ...doc, status: 'approved', expense }], true, rules);
+    expect(posted.amounts).toEqual({ vat: 6, tax: 75 });
+    expect(posted.categories[0].editable).toBe(false);
+  });
+  it('checks the owner, period, editable target and rate range before a scoped atomic write or reset', async () => {
+    const query = jest.fn();
+    const ctx = { banking: true, expenses: true, keys: ['demo', 5], business: { businessType: 'LICENSED' } };
+    const self = { db: { query }, read: async () => ({ ctx, payments: [missing], docs: [],
+      result: summarizeHome([missing] as any, []) }) };
+    const save = (body: any) => HomeBetaController.prototype.estimateRule.call(self, req, body);
+    const target = project([missing], []).categories[0].lines[0].target;
+    const body = { target, period: '2026-11', business: 'example', vat: 25, tax: 34 };
+    for (const tax of [-1, 101, null, '10', 5.123]) await expect(save({ ...body, tax })).rejects.toThrow();
+    await expect(save({ ...body, target: 'unknown' })).rejects.toThrow();
+    ctx.expenses = false;
+    await expect(save(body)).rejects.toThrow();
+    ctx.expenses = true;
+    ctx.business.businessType = 'EXEMPT';
+    await expect(save(body)).rejects.toThrow();
+    expect(query).not.toHaveBeenCalled();
+    await save({ ...body, vat: null });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO home_beta_estimate_rule'),
+      ['demo', 5, body.period, target, null, 34]);
+    await save({ ...body, reset: true });
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM home_beta_estimate_rule'),
+      ['demo', 5, body.period, target]);
   });
   it('scopes matching to the displayed unresolved documents and payments', async () => {
     const matchDocumentsForBusiness = jest.fn();
