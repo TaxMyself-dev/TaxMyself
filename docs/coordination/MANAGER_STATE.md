@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Registration passwords — 2026-12-20
+
+Local main advanced from e0ae491d to 0533d53e. [Verification](../tasks/active/register-password.md) covers both registration modes at three widths. No push.
+
 ## Quick classification progress — 2026-12-20
 
 Local main advanced from f910947f to 3b13a68c. [Verification](../tasks/active/quick-loader.md) covers loading through list refresh on home and cash flow. No push.

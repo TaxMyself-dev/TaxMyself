@@ -1,6 +1,6 @@
 # Password visibility in registration
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Task manager and worker: Codex
 - Worktree: TaxMyself-register-password
 - Branch: codex/register-password
@@ -30,4 +30,4 @@ The initial 6/6 run checked hit targets after scrolling. A stricter RTL check be
 
 ## Integration
 
-Awaiting explicit approval for local main. No push.
+Approved local fast-forward from e0ae491d to 0533d53e on 2026-12-20. Verified main launch settings, API http://localhost:3000/ and running frontend 4200 and backend 3000 from main. git diff --exit-code 0533d53e main and git diff --check e0ae491d..main passed. Identical tree 8360aec5, so the final six test results were reused. Clean worktree removed after verified backup. Branch preserved. No push.

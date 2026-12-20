@@ -2823,3 +2823,7 @@ Integrated 3579d614 locally. Cash flow and home refresh after classification and
 ## 2026-12-20 — Quick classification progress
 
 Integrated 3b13a68c locally. Row progress persists through refresh after classification and undo. [Verification](../tasks/active/quick-loader.md).
+
+## 2026-12-20 — Registration password controls
+
+Integrated 0533d53e locally. Independent password visibility controls in both registration modes. [Verification](../tasks/active/register-password.md).
