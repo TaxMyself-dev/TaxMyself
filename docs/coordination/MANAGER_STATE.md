@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Settings scroll — 2026-12-20
+
+Local main advanced from 2da71978 to 6abdf816. [Verification](../tasks/active/settings-anchor.md) covers delayed category loading and manual navigation. No push.
+
 ## Account association — 2026-12-20
 
 Local main advanced from cc8385b3 to 2ca05688. [Verification](../tasks/active/association-feedback.md) covers selection retention, error handling and retries. No push.

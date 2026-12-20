@@ -2831,3 +2831,7 @@ Integrated 0533d53e locally. Independent password visibility controls in both re
 ## 2026-12-20 — Account association feedback
 
 Integrated 2ca05688 locally. Failed saves retain the selected account and display Hebrew feedback. [Verification](../tasks/active/association-feedback.md).
+
+## 2026-12-20 — Settings scroll
+
+Integrated 6abdf816 locally. Recheck the actual scroll position after transient layout changes. [Verification](../tasks/active/settings-anchor.md).
