@@ -45,6 +45,17 @@ describe('staged email settings',()=>{
     expect(f.nativeElement.textContent).not.toContain('זמני ספק בשלב הקריאה');
     f.destroy();
   });
+  it('explains link download errors in the event report', () => {
+    const f = create();
+    f.componentInstance.available.set(true);
+    f.componentInstance.report.set({...report(), events: [{
+      id:1, stage:'LINKS', itemId:'link', outcome:'FAILED', elapsedMs:45000, waitMs:0, at:'2026-12-10T08:00:00Z',
+      details:{code:'LINK_DOWNLOAD_UNAVAILABLE', linkDiagnostic:{stage:'browser_wait',reason:'BROWSER_SLOT_TIMEOUT'}},
+    }]});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('מגבלת הזמן חלפה בהמתנה לדפדפן');
+    f.destroy();
+  });
   it('shows host pressure by stage only when a run has runtime samples', () => {
     const f = create();
     f.componentInstance.available.set(true);

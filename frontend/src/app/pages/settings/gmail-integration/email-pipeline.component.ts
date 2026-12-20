@@ -84,6 +84,20 @@ export class EmailPipelineComponent implements OnInit, OnDestroy {
   }
   resetError(e:any){const code=e.error?.code||e.error?.message;return ({RESET_WORK_STILL_ACTIVE:'יש עבודה שעדיין פועלת. בטלו את הריצה והמתינו לסיום העבודות לפני איפוס.',RESET_PREVIOUS_TEST_REQUIRED:'יש לאפס ידנית את הבדיקה הקודמת לפני התחלת בדיקה חדשה.',RESET_UNKNOWN_AI_REQUIRES_REVIEW:'יש תוצאת AI לא ודאית. האיפוס נחסם כדי שלא למחוק את הראיות או לחייב שוב בטעות.',RESET_SHARED_OR_FINANCIAL_REFERENCE:'האיפוס נחסם: יש נתונים משותפים או קישור לרישום כספי.',RESET_DOCUMENT_ALREADY_REVIEWED:'האיפוס נחסם: מסמך כבר טופל או נרשם. נתונים אלה נשמרו.'} as Record<string,string>)[code]||'האיפוס או ההפעלה נחסמו. ייתכן שיש עבודה פעילה, נתון שאינו שייך לבדיקה או קובץ שלא ניתן לאמת. הדוחות נשמרו.';}
   comparisonCount(row:Pick<PipelineReport,'counts'>,kind:string){return row.counts.filter(c=>c.kind===kind).reduce((total,c)=>total+Number(c.count),0);}
+  readonly linkDiagnosticLabels: Record<string, string> = {
+    direct_fetch: 'בקשה ישירה לאתר', static_selection: 'חיפוש קובץ בדף', browser_wait: 'המתנה לדפדפן',
+    browser_start: 'פתיחת דפדפן', browser_navigation: 'טעינת הדף', browser_selection: 'בחירת קובץ בדפדפן',
+    browser_download: 'הורדה בדפדפן', cleanup: 'סגירת הדפדפן', unknown: 'שלב לא ידוע',
+    OVERALL_TIMEOUT: 'הניסיון הגיע למגבלת הזמן', BROWSER_SLOT_TIMEOUT: 'מגבלת הזמן חלפה בהמתנה לדפדפן',
+    SANDBOX_UNSUPPORTED: 'סביבת הבידוד של הדפדפן אינה זמינה', EXECUTABLE_MISSING: 'הדפדפן לא נמצא',
+    MODEL_INPUT_LIMIT: 'תוכן הדף עבר את מגבלת הקלט', MODEL_CALL_LIMIT: 'מוצו שתי פניות למודל עבור הקישור',
+    MODEL_COST_LIMIT: 'הפנייה הייתה חורגת מתקציב המודל לקישור',
+    MODEL_NOT_CONFIGURED: 'בחירה באמצעות מודל אינה מוגדרת', MODEL_HTTP_ERROR: 'שירות בחירת הקובץ החזיר שגיאה',
+    MODEL_RESPONSE_INCOMPLETE: 'שירות בחירת הקובץ החזיר תשובה חלקית',
+    MODEL_INVALID_SELECTION: 'המודל בחר אפשרות שאינה זמינה', MODEL_REQUESTED_MANUAL: 'המודל ביקש בחירה ידנית',
+    NO_SAFE_CANDIDATE: 'לא זוהתה אפשרות הורדה בטוחה', NO_FILE_AFTER_SELECTION: 'הבחירה בדף לא הניבה קובץ',
+  };
+
   downloadComparisons(){this.saveJson('email-timing-comparison.json',this.comparisons());}
   private saveJson(name:string,value:unknown){const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   metric(stage:string){return this.report()?.stages.find(s=>s.stage===stage);}

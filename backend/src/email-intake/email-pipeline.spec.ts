@@ -293,6 +293,19 @@ describe('held work and transaction safety',()=>{
 describe('diagnostic access and telemetry',()=>{
   it.each([{user:{firebaseId:'u',actorFirebaseId:'v'}},{user:{firebaseId:'u'},isDelegatedAccess:true},{user:{firebaseId:'u'},isAdminImpersonation:true},{}])('rejects non-owner access',async request=>{const p:any={store:{available:jest.fn()}};await expect(new EmailPipelineController(p).capabilities(request)).rejects.toThrow();expect(p.store.available).not.toHaveBeenCalled();});
   it('records dependency failure without leaking the provider message',async()=>{const record=jest.fn().mockResolvedValue(undefined);await expect(pipelineTrace.run({runId:'r',stage:'READ',record},()=>pipelineTimed('MAIL_PROVIDER',async()=>{throw Object.assign(Error('secret'),{code:'ECONNRESET'});}))).rejects.toThrow('secret');expect(record).toHaveBeenCalledWith('DEPENDENCY_FAILED',expect.objectContaining({code:'ECONNRESET',reason:'MAIL_PROVIDER'}));expect(JSON.stringify(record.mock.calls)).not.toContain('secret');});
+  it('records only allowlisted link failure details in the run report', async () => {
+    const db: any = {query:jest.fn().mockResolvedValue([])};
+    const store = new EmailPipelineStore(db);
+    jest.spyOn(store, 'fence').mockResolvedValue(undefined);
+    const error = Object.assign(new Error('secret URL'), {
+      code:'LINK_DOWNLOAD_UNAVAILABLE',
+      diagnostic:{stage:'direct_fetch',httpStatus:503,reason:'secret token',url:'secret URL'},
+    });
+    await expect(store.measured({id:'run'} as any,'LINKS',async () => { throw error; },'link')).rejects.toBe(error);
+    const details = JSON.parse(db.query.mock.calls.at(-1)[1][6]);
+    expect(details).toEqual({code:'LINK_DOWNLOAD_UNAVAILABLE',causeCode:'LINK_DOWNLOAD_UNAVAILABLE',
+      linkDiagnostic:{stage:'direct_fetch',httpStatus:503}});
+  });
   it('does not access schema when diagnostics are disabled',async()=>{const original=process.env.EMAIL_PIPELINE_ENABLED;delete process.env.EMAIL_PIPELINE_ENABLED;const db:any={query:jest.fn()};try{expect(await new EmailPipelineStore(db).available()).toBe(false);expect(db.query).not.toHaveBeenCalled();}finally{if(original===undefined)delete process.env.EMAIL_PIPELINE_ENABLED;else process.env.EMAIL_PIPELINE_ENABLED=original;}});
   it('clamps event times and allowlists fields',async()=>{const db:any={query:jest.fn().mockResolvedValue([])};const store=new EmailPipelineStore(db);await store.event({id:'r'} as any,'LIST','SUCCEEDED',{elapsedMs:-1,waitMs:-2,secret:'must not leak'} as any);expect(db.query.mock.calls[0][1].slice(4,6)).toEqual([0,0]);expect(JSON.stringify(db.query.mock.calls)).not.toContain('must not leak');});
 });

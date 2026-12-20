@@ -53,6 +53,13 @@
               @if (event.details['reason']) { <span> · {{event.details['reason']}}</span> }
               @if (event.details['code']) { <span> · {{event.details['code']}}</span> }
               @if (event.details['causeCode']) { <span> · {{event.details['causeCode']}}</span> }
+              @if (event.details['linkDiagnostic']; as diagnostic) {
+                <span> · שלב הכשל {{linkDiagnosticLabels[diagnostic.stage] || diagnostic.stage}}</span>
+                @if (diagnostic.reason) { <span> · {{linkDiagnosticLabels[diagnostic.reason] || diagnostic.reason}}</span> }
+                @if (diagnostic.httpStatus) { <span> · HTTP {{diagnostic.httpStatus}}</span> }
+                @if (diagnostic.systemCode || diagnostic.type) { <span> · {{diagnostic.systemCode || diagnostic.type}}</span> }
+                @if (diagnostic.cleanupFailed) { <span> · ניקוי הדפדפן נכשל</span> }
+              }
             </li>
           }</ol>
         </details>

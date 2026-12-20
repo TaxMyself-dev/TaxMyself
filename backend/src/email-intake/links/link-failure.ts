@@ -1,6 +1,7 @@
 const stages = new Set([
   'direct_fetch',
   'static_selection',
+  'browser_wait',
   'browser_start',
   'browser_navigation',
   'browser_selection',
@@ -8,7 +9,12 @@ const stages = new Set([
   'cleanup',
   'unknown',
 ]);
-const reasons = new Set(['SANDBOX_UNSUPPORTED', 'EXECUTABLE_MISSING']);
+const reasons = new Set([
+  'SANDBOX_UNSUPPORTED', 'EXECUTABLE_MISSING', 'OVERALL_TIMEOUT', 'BROWSER_SLOT_TIMEOUT',
+  'MODEL_INPUT_LIMIT', 'MODEL_CALL_LIMIT', 'MODEL_COST_LIMIT', 'MODEL_NOT_CONFIGURED',
+  'MODEL_HTTP_ERROR', 'MODEL_RESPONSE_INCOMPLETE', 'MODEL_INVALID_SELECTION', 'MODEL_REQUESTED_MANUAL',
+  'NO_SAFE_CANDIDATE', 'NO_FILE_AFTER_SELECTION',
+]);
 const codes = new Set([
   'ECONNRESET',
   'ECONNREFUSED',

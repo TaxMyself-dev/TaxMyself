@@ -136,7 +136,7 @@ export class LinkDownloader {
         await context.assertAllowed();
         current = candidate.url;
       }
-      stage = 'browser_start';
+      stage = 'browser_wait';
       httpStatus = undefined;
       return {
         bytes: await this.browserDownload(current, context, metrics, signal),
@@ -148,10 +148,14 @@ export class LinkDownloader {
         error instanceof LinkDownloadError
           ? error
           : new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
+      const diagnostic = linkFailure(stage, error, httpStatus);
+      if (signal.aborted && safe.code === 'LINK_DOWNLOAD_UNAVAILABLE' && !diagnostic.reason) {
+        diagnostic.reason = 'OVERALL_TIMEOUT';
+      }
       Object.assign(safe, {
         metrics,
         ms: Date.now() - start,
-        diagnostic: linkFailure(stage, error, httpStatus),
+        diagnostic,
       });
       throw safe;
     } finally {
@@ -201,7 +205,9 @@ export class LinkDownloader {
     while (this.active >= emailBrowserConcurrency() && !signal.aborted)
       await new Promise((r) => setTimeout(r, 100));
     if (signal.aborted)
-      throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
+      throw Object.assign(new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'), {
+        diagnostic: { stage: 'browser_wait', reason: 'BROWSER_SLOT_TIMEOUT' },
+      });
     if (this.sandboxUnavailable)
       throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
         diagnostic: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },
@@ -401,7 +407,9 @@ export class LinkDownloader {
           !isDocumentCandidate(selected) ||
           unsafeAction(selected.text)
         )
-          throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
+          throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
+            diagnostic: { stage: 'browser_selection', reason: choice === 'manual' ? 'MODEL_REQUESTED_MANUAL' : 'NO_SAFE_CANDIDATE' },
+          });
         await context.assertAllowed();
         if (selected.url) publicLink(new URL(selected.url, page.url()).href);
         postOrigin = new URL(page.url()).origin;
@@ -420,7 +428,9 @@ export class LinkDownloader {
         }
         postOrigin = null;
       }
-      throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
+      throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
+        diagnostic: { stage, reason: signal.aborted ? 'OVERALL_TIMEOUT' : 'NO_FILE_AFTER_SELECTION' },
+      });
     } catch (error) {
       if (stage === 'browser_start' && unsupportedBrowserSandbox(error)) {
         this.sandboxUnavailable = true;
