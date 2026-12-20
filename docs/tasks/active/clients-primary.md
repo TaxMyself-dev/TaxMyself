@@ -1,6 +1,6 @@
 # Primary business on the bookkeeping clients tab
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED_LOCAL
 - Base: local main 2be268f6
 - Branch: codex/clients-primary
 - Worktree: TaxMyself-clients-primary
@@ -24,3 +24,4 @@ The initial test command preceded dependency installation completion and did not
 Chrome Headless 158 with the actual page and mocked clients and dialog services, 360×640 and 1366×768, one and two businesses, delayed options, primary second, manual changes, refresh and missing businesses. Existing HTTP scope test included. No real client changes, production build or push.
 
 Final result: 5/5 passed. Staged diff check passed.
+Integrated locally from 2be268f6 to 1fd860bb by fast-forward. Verified identical tested tree and git diff --check. No push.

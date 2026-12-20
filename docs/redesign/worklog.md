@@ -2839,3 +2839,7 @@ Integrated 6abdf816 locally. Recheck the actual scroll position after transient 
 ## 2026-12-20 — Home expense menu
 
 Integrated f4544902 locally. The menu stays accessible over banking notices. [Verification](../tasks/active/expense-menu-alert.md).
+
+## 2026-12-20 — Clients business selection
+
+Integrated 1fd860bb locally. Clients default to the primary business. [Verification](../tasks/active/clients-primary.md).

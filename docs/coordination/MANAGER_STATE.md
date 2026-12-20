@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Primary business in clients — 2026-12-20
+
+Local main advanced from 2be268f6 to 1fd860bb. [Verification](../tasks/active/clients-primary.md) covers primary selection, business switching and RTL layout. No push.
+
 ## Home expense menu — 2026-12-20
 
 Local main advanced from 84e214be to f4544902. [Verification](../tasks/active/expense-menu-alert.md) covers banking alert overlap and independent dismissal. No push.
