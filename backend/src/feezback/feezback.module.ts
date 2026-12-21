@@ -1,3 +1,4 @@
+import { BANK_HISTORY } from '../trial-history.service';
 import { FeezbackCacheCleanupService } from './feezback-cache-cleanup.service';
 import { FeezbackDisconnectionService } from './feezback-disconnection.service';
 import { forwardRef, Module } from '@nestjs/common';
@@ -43,6 +44,7 @@ import { FeezbackLifecycleSubscriber } from './lifecycle/feezback-lifecycle.subs
   ],
   controllers: [FeezbackController, FeezbackLifecycleController],
   providers: [
+    { provide: BANK_HISTORY, useExisting: FeezbackService },
     FeezbackLifecycleService,
     FeezbackLifecycleSubscriber,
     FeezbackCacheCleanupService,
@@ -55,6 +57,6 @@ import { FeezbackLifecycleSubscriber } from './lifecycle/feezback-lifecycle.subs
     FeezbackConsentApiService,
     SharedService,
   ],
-  exports: [FeezbackService, FeezbackApiService, FeezbackLifecycleService],
+  exports: [BANK_HISTORY, FeezbackService, FeezbackApiService, FeezbackLifecycleService],
 })
 export class FeezbackModule { }

@@ -1,3 +1,4 @@
+import { MAIL_HISTORY } from '../trial-history.service';
 import { BillingModule } from '../billing/billing.module';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
@@ -59,7 +60,9 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
     DocumentImportModule,
   ],
   controllers: [IntegrationsController, LinkManualController],
-  providers: [LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
-  exports: [UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
+  providers: [
+    { provide: MAIL_HISTORY, useExisting: GmailSyncService },
+    LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
+  exports: [MAIL_HISTORY, UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
 })
 export class IntegrationsModule {}
