@@ -327,10 +327,35 @@ describe('staged email boundaries (offline)',()=>{
     });
     expect(f.query.mock.calls.some(([sql,params]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && params[0]==='FAILED')).toBe(false);
   });
-  it('reserves a link attempt durably before opening the URL',async()=>{
-    const f=fixture(4);f.run.options_json.sources='links';f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',message_id:'m',part_path:'link:x'}]:s.includes('SUM(size_bytes)')?[{bytes:0}]:[]);await f.service.step(f.run);
-    const reservation=f.query.mock.invocationCallOrder[f.query.mock.calls.findIndex(([s,p])=>s.startsWith('UPDATE email_pipeline_artifacts SET state=')&&p[0]==='LINK_ATTEMPT_RESERVED')];
-    expect(reservation).toBeLessThan(f.links.download.mock.invocationCallOrder[0]);
+  it('reserves preflight before reading and fences a browser action before it can run', async () => {
+    const f=fixture(4);
+    f.run.options_json.sources='links';
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? [{id:'a',message_id:'m',part_path:'link:x'}]
+      : sql.includes('SUM(size_bytes)') ? [{bytes:0}]
+      : sql.includes("SET state='LINK_ATTEMPT_RESERVED'") ? {affectedRows:1} : []);
+    f.links.download.mockImplementation(async (_url, context) => {
+      expect(f.query.mock.calls.some(([sql,args]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && args[0]==='LINK_PREFLIGHT')).toBe(true);
+      await context.reserveBrowserAction();
+      return {bytes:Buffer.from('%PDF-fixture')};
+    });
+    await f.service.step(f.run);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("SET state='LINK_ATTEMPT_RESERVED'"), ['a','run'], expect.anything());
+  });
+  it('recovers only a first interrupted preflight and preserves paid or ambiguous outcomes', async () => {
+    const f=fixture(4);
+    f.query.mockResolvedValueOnce([
+      {id:'safe',state:'LINK_PREFLIGHT',retried:null},
+      {id:'replayed',state:'LINK_PREFLIGHT',retried:1},
+      {id:'unknown',state:'LINK_ATTEMPT_RESERVED',retried:null},
+    ]);
+    await (f.service as any).recoverLinkAttempts(f.run);
+    expect(f.query.mock.calls.slice(1).map(([,args]) => [args[0],args[2]])).toEqual([
+      ['SELECTED','safe'],['FAILED','replayed'],['FAILED','unknown'],
+    ]);
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','RETRY',{itemId:'safe',reason:'LINK_PREFLIGHT_INTERRUPTED_REQUEUED'});
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','FAILED',{
+      itemId:'unknown',code:'LINK_ATTEMPT_INTERRUPTED',reason:'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION',
+    });
   });
   it('INSPECT performs only lightweight inspection and no Drive work',async()=>{
     const f=fixture(5);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',mime_type:'application/pdf'}]:s.includes('SELECT content')?[{content:Buffer.from('%PDF-')}]:[]);await f.service.step(f.run);expect(f.pdf.inspect).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();

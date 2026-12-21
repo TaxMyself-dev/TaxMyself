@@ -103,9 +103,7 @@ export class EmailPipelineService implements OnModuleDestroy {
             .then(r => { if (r.affectedRows !== 1) throw new Error('PIPELINE_LEASE_LOST'); }).catch(e => { leaseError = e; }).finally(() => { heartbeat = undefined; });
         }, 20000); timer.unref();
         try {
-          const interrupted = await this.store.query("SELECT id FROM email_pipeline_artifacts WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
-          for (const item of interrupted) await this.store.event(run, 'LINKS', 'FAILED', { itemId: item.id, code: 'LINK_ATTEMPT_INTERRUPTED', reason: 'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION' });
-          await this.store.query("UPDATE email_pipeline_artifacts SET state='FAILED' WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
+          await this.recoverLinkAttempts(run);
           await this.step(run); if (leaseError) throw leaseError;
         }
         catch (error) {
@@ -143,6 +141,31 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.fence(run);
     await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
   }
+  private async recoverLinkAttempts(run: PipelineRun) {
+    const outcomes = await this.store.db.transaction(async manager => {
+      await this.store.fence(run, manager);
+      const interrupted = await this.store.query(
+        "SELECT id,state,JSON_EXTRACT(metadata_json,'$.linkRecoveryRetried') retried FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('LINK_PREFLIGHT','LINK_ATTEMPT_RESERVED') FOR UPDATE",
+        [run.id], manager);
+      for (const item of interrupted) {
+        const retry = item.state === 'LINK_PREFLIGHT' && item.retried == null;
+        await this.store.query(
+          "UPDATE email_pipeline_artifacts SET state=?,metadata_json=IF(?='SELECTED',JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkRecoveryRetried',1),metadata_json) WHERE id=? AND run_id=?",
+          [retry ? 'SELECTED' : 'FAILED', retry ? 'SELECTED' : 'FAILED', item.id, run.id], manager);
+        item.retry = retry;
+      }
+      return interrupted;
+    });
+    for (const item of outcomes) {
+      await this.store.event(run, 'LINKS', item.retry ? 'RETRY' : 'FAILED', {
+        itemId: item.id,
+        ...(item.retry ? {} : { code: 'LINK_ATTEMPT_INTERRUPTED' }),
+        reason: item.retry ? 'LINK_PREFLIGHT_INTERRUPTED_REQUEUED'
+          : item.state === 'LINK_PREFLIGHT' ? 'LINK_RECOVERY_RETRY_EXHAUSTED' : 'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION',
+      });
+    }
+  }
+
   private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, stage = EMAIL_STAGES[run.stage_index]) {
     const admitted = performance.now();
     const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
@@ -383,11 +406,22 @@ export class EmailPipelineService implements OnModuleDestroy {
         let bytes: Buffer;
         let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
         if (stage === 'LINKS') {
-          // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
-          await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
+          // Only preflight can be retried after interruption. Fence before model calls and browser actions.
+          await this.change(run, row.id, 'LINK_PREFLIGHT');
           const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
           const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
-          const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          const reserveExternalAction = async () => {
+            await assertAllowed();
+            await this.store.db.transaction(async manager => {
+              await this.store.fence(run, manager);
+              const result = await this.store.query(
+                "UPDATE email_pipeline_artifacts SET state='LINK_ATTEMPT_RESERVED' WHERE id=? AND run_id=? AND state IN ('LINK_PREFLIGHT','LINK_ATTEMPT_RESERVED')",
+                [row.id, run.id], manager);
+              if (!result.affectedRows) throw Error('LINK_ATTEMPT_RESERVATION_LOST');
+            });
+          };
+          const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
+            reserveBrowserAction: reserveExternalAction, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
           bytes = result.bytes;
           cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
         } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
