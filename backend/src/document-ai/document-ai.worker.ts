@@ -1,3 +1,6 @@
+import { safePipelineError } from '../email-intake/email-pipeline.policy';
+import { documentAiFailure } from './document-ai.failure';
+import { AnalysisResultFenceError } from './document-ai.types';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
 import { Optional } from '@nestjs/common';
@@ -43,6 +46,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
   ) {}
   @Cron('*/2 * * * * *', { name: 'documentAiDispatch' })
   async tick() {
+    await this.dispatchAvailable();
+  }
+
+  async tickEmail() {
+    await this.dispatchAvailable('GMAIL');
+  }
+
+  private async dispatchAvailable(purpose?: 'GMAIL') {
     if (schedulerDispatch() || this.stopping || this.dispatching) return;
     this.dispatching = true;
     try {
@@ -55,8 +66,8 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         this.active.size < profile.concurrency &&
         admitted++ < profile.concurrency
       ) {
-        const completion = await this.store.claimCompletion(profile);
-        const job = completion || (await this.store.claimNext(profile));
+        const completion = await this.store.claimCompletion(profile, undefined, purpose);
+        const job = completion || (await this.store.claimNext(profile, undefined, purpose));
         if (!job) break;
         const task = this.run(job, profile)
           .catch(() =>
@@ -65,7 +76,8 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           .finally(() => this.active.delete(task));
         this.active.add(task);
       }
-    } catch {
+    } catch (error) {
+      this.logger.warn(JSON.stringify({ event: 'document.ai.dispatch_failure', ...safePipelineError(error) }));
       if (!this.configurationError)
         this.logger.warn(
           'Document AI requires reviewed schema, measured capacity and a configured provider; no dispatch performed',
@@ -324,6 +336,12 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       return;
     let lostLease = false;
     let providerRequestId: string | undefined;
+    let failureStage = 'provider_call';
+    let providerOutcomeReceived = false;
+    let resultSaveAttempts = 0;
+    let providerCallMs: number;
+    let saveResultMs: number;
+    let preparationMs: number;
     let pendingHeartbeat: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
       if (!pendingHeartbeat)
@@ -342,7 +360,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     try {
       if (!['COMPLETING', 'RESULT_SAVED'].includes(job.state)) {
         assertDocumentExecution();
+        const preparing = performance.now();
         const input = await this.executor.prepareQueuedAnalysis(job, profile);
+        preparationMs = performance.now() - preparing;
         input.quotaGroup = job.capacity_key;
         assertDocumentExecution();
         if (lostLease) throw new Error('Preparation lease lost');
@@ -351,7 +371,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             state: 'RESULT_SAVED',
             result_json: JSON.stringify(input.cached),
             timings_json: JSON.stringify({
-              preparationMs: Date.now() - started,
+              preparationMs,
               reused: 1,
             }),
           });
@@ -375,6 +395,11 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
             throw new ProviderRejectedError('PROVIDER_NOT_CONFIGURED');
           const aiStart = Date.now();
           let outcome;
+          const callProvider = async () => {
+            const calling = performance.now();
+            try { return await provider.analyze(input, job.model); }
+            finally { providerCallMs = performance.now() - calling; }
+          };
           try {
             assertDocumentExecution();
             if (this.costs) {
@@ -406,7 +431,8 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                 usage = value;
               };
               try {
-                outcome = await provider.analyze(input, job.model);
+                outcome = await callProvider();
+                providerOutcomeReceived = true;
                 usage = outcome.usage || usage;
               } finally {
                 await this.costs.settle(owner, {
@@ -438,7 +464,10 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                     : undefined,
                 });
               }
-            } else outcome = await provider.analyze(input, job.model);
+            } else {
+              outcome = await callProvider();
+              providerOutcomeReceived = true;
+            }
           } catch (error) {
             if (error instanceof ProviderRejectedError) {
               await this.store.rejectBeforeProcessing(
@@ -460,6 +489,14 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
                   error instanceof ProviderUnknownError
                     ? error.requestId
                     : undefined,
+                failureStage,
+                preparationMs,
+                providerCallMs,
+                providerStartedAt: new Date(aiStart).toISOString(),
+                aiMs: Date.now() - aiStart,
+                providerOutcomeReceived,
+                resultSaveAttempts,
+                failure: documentAiFailure(error),
               }),
               lease_token: null,
               lease_expires_at: null,
@@ -474,19 +511,53 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           if (lostLease) throw new Error('Paid outcome lease lost');
           const memory = process.memoryUsage(),
             usedCpu = process.cpuUsage(cpu);
-          await this.store.saveResult(job, profile, outcome, {
+          const saveTimings = {
             ...input.timings,
-            preparationMs: aiStart - started,
+            preparationMs,
+                providerCallMs,
             aiMs: Date.now() - aiStart,
             waitMs: Math.max(0, started - new Date(job.created_at).getTime()),
             processRssBytes: memory.rss,
             processHeapBytes: memory.heapUsed,
             processCpuMicrosDuringJob: usedCpu.user + usedCpu.system,
-          });
+          };
+          failureStage = 'save_result';
+          const saving = performance.now();
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            assertDocumentExecution();
+            if (lostLease) throw new AnalysisResultFenceError();
+            resultSaveAttempts = attempt;
+            try {
+              await this.store.saveResult(job, profile, outcome, saveTimings);
+              saveResultMs = performance.now() - saving;
+              break;
+            } catch (error) {
+              this.logger.warn(
+                JSON.stringify({
+                  event: 'document_ai_result_save_failed',
+                  jobId: job.id,
+                  attemptId: job.attempt_id,
+                  saveAttempt: attempt,
+                  providerRequestId,
+                  failure: documentAiFailure(error),
+                }),
+              );
+              if (attempt === 3 || error instanceof AnalysisResultFenceError)
+                throw error;
+              await new Promise((resolve) =>
+                setTimeout(resolve, attempt * 100),
+              );
+            }
+          }
         }
       }
       assertDocumentExecution();
-      await this.store.patch(job, { state: 'COMPLETING' });
+      await this.store.patch(job, {
+        state: 'COMPLETING',
+        ...(saveResultMs === undefined ? {} : { timings_json: JSON.stringify({
+          ...analysisContext((job as any).timings_json), saveResultMs, resultSaveAttempts,
+        }) }),
+      });
       const completing = Date.now();
       const result = await this.executor.completeQueuedAnalysis(
         job,
@@ -511,7 +582,13 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         await this.store.patch(job, {
           state: 'UNKNOWN',
           error_code: 'AI_UNKNOWN_OUTCOME',
-          timings_json: JSON.stringify({ providerRequestId }),
+          timings_json: JSON.stringify({
+            providerRequestId,
+            failureStage,
+            providerOutcomeReceived,
+            resultSaveAttempts,
+            failure: documentAiFailure(error),
+          }),
           lease_token: null,
           lease_expires_at: null,
         });
@@ -544,6 +621,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         this.logger.warn(
           JSON.stringify({
             event: 'document_ai_unknown',
+            failureStage,
+            providerOutcomeReceived,
+            resultSaveAttempts,
             jobId: job.id,
             attemptId: job.attempt_id,
           }),

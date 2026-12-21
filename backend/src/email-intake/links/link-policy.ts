@@ -68,15 +68,54 @@ const text = (n: any, depth = 0): string =>
     : n.nodeName === '#text'
     ? n.value
     : (n.childNodes || []).map((child) => text(child, depth + 1)).join(' ');
+export type NonDocumentLinkReason = 'LINK_APP_LISTING' | 'LINK_SOCIAL_PROFILE';
+// Exact hosts and narrowly recognized paths only. Uncertain URLs stay eligible.
+export function nonDocumentLinkReason(value: string): NonDocumentLinkReason | undefined {
+  let u: URL;
+  try { u = new URL(value); } catch { return undefined; }
+  if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return undefined;
+  const h = u.hostname.toLowerCase();
+  if (h === 'play.google.com' && /^\/store\/apps\/details\/?$/.test(u.pathname) && u.searchParams.has('id')) return 'LINK_APP_LISTING';
+  if (h === 'apps.apple.com' && /^\/(?:[a-z]{2}\/)?app\/(?:[^/]+\/)?id\d+\/?$/.test(u.pathname) && !u.search) return 'LINK_APP_LISTING';
+  if (u.search || u.hash || /\.(?:pdf|xml|csv|zip|docx?|xlsx?|png|jpe?g)\/?$/i.test(u.pathname)) return undefined;
+  if (['linkedin.com', 'www.linkedin.com'].includes(h) && /^\/(?:company|in)\/[a-z0-9_.-]+\/?$/i.test(u.pathname)) return 'LINK_SOCIAL_PROFILE';
+  if (['facebook.com', 'www.facebook.com', 'instagram.com', 'www.instagram.com'].includes(h) && /^\/[a-z0-9_.-]+\/?$/i.test(u.pathname) && !/^\/(?:l\.php|share|sharer|redirect|reel|p|stories|download|documents?|files?)\/?$/i.test(u.pathname)) return 'LINK_SOCIAL_PROFILE';
+  return undefined;
+}
+
+export function classifyDiscoveredLink(value: string, label: string, context = ''): { skip?: string; deferred?: string } {
+  const known = nonDocumentLinkReason(value);
+  if (known) return { skip: known };
+  let url: URL;
+  try { url = new URL(value); } catch { return {}; }
+  const name = label.trim().replace(/\s+/g, ' ');
+  const path = url.pathname;
+  const genericContext = !/\/(?:redirect|download|files?|documents?)(?:\/|$)/i.test(path);
+  if (/\.(?:png|jpe?g|gif|webp|svg|ico)$/i.test(path) && !url.search) return { skip: 'LINK_IMAGE_ASSET' };
+  if (/\.(?:pdf|xml|zip|docx?|xlsx?)$/i.test(path) || /\/documents?\/(?:view|download)(?:\/|$)/i.test(path)) return {};
+  if (/\b(?:download|view|open)\s+(?:your\s+|the\s+)?(?:invoice|receipt|document|pdf)\b|(?:הורדת|להורדת|לצפייה ב)\s*(?:ה?מסמך|ה?חשבונית|ה?קבלה)/i.test(name)) return {};
+  if (/^(?:help center|support site|documentation|contact (?:us|support)|learn more about your workspace invoice and charges|מרכז העזרה|תיעוד|צור קשר)$/i.test(name) ||
+      (/^(?:support|help|docs|knowledge)\./i.test(url.hostname) && !url.search && !/\/(?:redirect|download|files?)(?:\/|$)/i.test(path))) return { skip: 'LINK_HELP_OR_DOCUMENTATION' };
+  if (/^(?:home(?:page)?|(?:link to )?(?:the )?home ?page\b.*|(?:קישור ל)?דף הבית(?:\s.*)?)$/i.test(name) ||
+      (path === '/' && !url.search && /^(?:auth|login)\./i.test(url.hostname) && !/^(?:לחצו כאן|click here|להורדה)$/i.test(name))) return { skip: 'LINK_GENERIC_NAVIGATION' };
+  if (/^(?:shop now|claim (?:your|my) .+ deal|לקנייה עכשיו)$/i.test(name)) return { skip: 'LINK_MARKETING' };
+  if (/^(?:click here|לחצו? כאן|כאן|לחצי כאן)[.!]?$/i.test(name) &&
+      !matchesAccountingDocumentKeyword(context)) return { deferred: 'LINK_AMBIGUOUS_ACTION' };
+  return {};
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
-  const found = new Map<string, { path: string; url: string; label: string }>();
+  type DiscoveredLink = { path: string; url: string; label: string; skip?: string; deferred?: string };
+  const found = new Map<string, DiscoveredLink>();
+  const filtered = new Map<string, DiscoveredLink>();
   const subject =
     message.payload.headers?.find((h) => h.name?.toLowerCase() === 'subject')
       ?.value || '';
-  const add = (value: string, label: string, context: string) => {
+  const add = (value: string, label: string, context: string, nearby = '') => {
     if (unsafeAction(label) || unrelatedAction(label)) return;
+    const decision = classifyDiscoveredLink(value, label, nearby);
     if (
-      !explicitDocumentAction(label) &&
+      !decision.skip && !decision.deferred && !explicitDocumentAction(label) &&
       !isDocumentCandidate({id:'',text:'',url:value,tag:'A'}) &&
       !(
         /click|view|open|לחצ|לחץ|כאן|צפייה|צפה|פתח/i.test(label) &&
@@ -85,12 +124,16 @@ export function extractDocumentLinks(message: EmailMessage) {
     )
       return;
     try {
+      const { skip, deferred } = decision;
       const url = publicLink(value).href;
-      if (!found.has(url) && found.size < 10)
-        found.set(url, {
+      const destination = skip ? filtered : found;
+      if (!destination.has(url) && destination.size < 10)
+        destination.set(url, {
           path: 'link:' + createHash('sha256').update(url).digest('hex'),
           url,
           label: label.slice(0, 160),
+          ...(skip ? { skip } : {}),
+          ...(deferred ? { deferred } : {}),
         });
     } catch {
       /* Unsupported schemes are never queued or opened. */
@@ -114,7 +157,13 @@ export function extractDocumentLinks(message: EmailMessage) {
           if (['script', 'style', 'noscript'].includes(n.tagName)) return;
           if (n.tagName === 'a') {
             const href = n.attrs?.find((a) => a.name === 'href')?.value;
-            if (href) add(href, text(n), subject);
+            if (href) {
+              const parent = n.parentNode;
+              const siblings = ['p', 'span', 'strong', 'td', 'li'].includes(parent?.tagName)
+                ? (parent.childNodes || []).filter((node: any) => node !== n && node.nodeName === '#text').map((node: any) => node.value).join(' ')
+                : '';
+              add(href, text(n), subject, siblings);
+            }
           }
           for (const child of n.childNodes || []) visit(child, depth + 1);
         };
@@ -132,7 +181,7 @@ export function extractDocumentLinks(message: EmailMessage) {
     for (const child of part.parts || []) walk(child, depth + 1);
   };
   walk(message.payload, 0);
-  return [...found.values()];
+  return [...found.values(), ...filtered.values()];
 }
 export function chooseDeterministically(
   candidates: LinkCandidate[],
@@ -151,6 +200,7 @@ export function chooseDeterministically(
 }
 
 export function isDocumentCandidate(candidate: LinkCandidate): boolean {
+  if (classifyDiscoveredLink(candidate.url || '', candidate.text).skip || /^(?:(?:קישור ל)?דף הבית(?:\s|$)|(?:link to )?(?:the )?home ?page\b)/i.test(candidate.text.trim())) return false;
   if (documentAction(candidate.text)) return true;
   // Hostnames and signed query tokens are not evidence that a link is a document.
   // In particular a "back to all scenarios" link on an invoice-named host must

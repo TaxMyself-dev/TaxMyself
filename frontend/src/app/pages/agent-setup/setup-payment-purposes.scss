@@ -1,0 +1,98 @@
+.payment-purposes { margin-block:24px; }
+.payment-purpose-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0 8px; }
+.payment-purpose-table .payment-name-column { width:54%; }
+.payment-purpose-table :is(th,td) { padding:4px 10px; vertical-align:middle; background:white; border-block:1px solid #ebebeb; }
+.payment-purpose-table th { text-align:start; font-weight:400; overflow-wrap:anywhere; }
+.payment-purpose-table td { text-align:end; }
+.payment-purpose-table app-payment-identity { align-items:center; }
+.payment-business-picker { display:flex; align-items:center; gap:6px; text-align:start; }
+.business-select-size { display:grid; min-width:min(150px, 100%); max-width:100%; }
+.business-select-size > * { grid-area:1 / 1; min-width:0; }
+.business-select-size > span { visibility:hidden; white-space:nowrap; overflow:hidden; padding-inline:12px 42px; }
+[payment-business] { margin-inline-start:5px; border:0; border-radius:20px; padding:1px 6px; background:#e8f4ee; color:#204f56; font:inherit; font-size:12px; cursor:pointer; }
+@media(max-width:600px) {
+  .payment-purpose-table .payment-name-column { width:48%; }
+  .payment-purpose-table :is(th,td) { padding-inline:5px; font-size:12px; }
+}
+
+.payment-purpose-table tr > :first-child {
+  border-inline-start: 1px solid #ebebeb;
+  border-start-start-radius: 32px;
+  border-end-start-radius: 32px;
+}
+.payment-purpose-table tr > :last-child {
+  border-inline-end: 1px solid #ebebeb;
+  border-start-end-radius: 32px;
+  border-end-end-radius: 32px;
+}
+
+.payment-purpose-table thead { position: absolute; clip-path: inset(50%); }
+
+.bank-add-source { margin-block-start: 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+
+.payment-purpose-table th { inline-size: 55%; }
+.payment-purpose-table td { inline-size: 45%; }
+.source-purpose-group {
+  display: inline-flex;
+  align-items: center;
+  max-inline-size: 100%;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid #ebebeb;
+  border-radius: 22px;
+  background: #f1f1f1;
+}
+.source-purpose-choice {
+  border: 0;
+  border-radius: 20px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  background: transparent;
+  color: #363636;
+  cursor: pointer;
+}
+.source-purpose-choice[aria-pressed="true"] { background: #363636; color: white; }
+.source-purpose-choice:disabled { opacity:.65; }
+.payment-purpose-table .editing-source > * { border-end-start-radius:0; border-end-end-radius:0; border-bottom:0; }
+.payment-purpose-table .payment-editor > td { border-start-start-radius:0; border-start-end-radius:0; border-inline:1px solid #ebebeb; border-top:0; position:relative; top:-8px; }
+[payment-business] i { font-size:10px; }
+.payment-purposes { container-type: inline-size; }
+@container (max-width: 640px) {
+  .payment-purpose-table, .payment-purpose-table tbody { display: block; }
+  .payment-purpose-table colgroup { display: none; }
+  .payment-purpose-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-top: 10px;
+    padding: 12px;
+    border: 1px solid #ebebeb;
+    border-radius: 20px;
+  }
+  .payment-purpose-table tbody tr > :is(th, td) {
+    inline-size: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    top: auto;
+  }
+  .payment-purpose-table tbody .editing-source { border-end-start-radius: 0; border-end-end-radius: 0; border-bottom: 0; }
+  .payment-purpose-table tbody .payment-editor { margin-top: 0; padding-top: 0; border-top: 0; border-start-start-radius: 0; border-start-end-radius: 0; }
+  .payment-purpose-table ::ng-deep app-payment-identity .copy {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-size: 14px;
+  }
+  .source-purpose-group { display: flex; box-sizing: border-box; }
+  .source-purpose-choice { flex: 1 1 auto; padding: 10px 4px; white-space: normal; }
+  .payment-business-picker { flex-wrap: wrap; justify-content: flex-end; }
+  .business-select-size { flex: 1 1 150px; grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 360px) {
+  .business-select-size { flex-basis: 100%; }
+}

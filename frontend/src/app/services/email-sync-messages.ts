@@ -38,6 +38,9 @@ export function emailRunIssueLines(run:GmailDurableRun):{label:string;count:numb
   for(const issue of run.issues||[]) {
     let label:string;
     if(issue.state==='RETRY') label=issue.scope==='message'?'קריאת הודעות ממתינה לניסיון אוטומטי נוסף':'קליטת פריטים ממתינה לניסיון אוטומטי נוסף';
+    else if(issue.code==='ATTACHMENT_EMPTY') label='קבצים מצורפים שהתקבלו ללא תוכן — יש להעלות קובץ תקין';
+    else if(issue.code==='ATTACHMENT_TOO_LARGE') label='קבצים מצורפים שגודלם מעל 10MB — יש להקטין את הקובץ לפני העלאה';
+    else if(issue.code==='ATTACHMENT_UNSUPPORTED_TYPE') label='קבצים מצורפים בפורמט שאינו נתמך';
     else if(issue.scope==='link') label=EMAIL_LINK_REASONS[issue.code||'']||'הורדת הקישור לא הושלמה; הסיבה אינה ידועה';
     else label=issue.scope==='message'?'הודעות שלא ניתן היה לקרוא; הסריקה שלהן לא הושלמה':'קבצים מצורפים שלא ניתן היה לקלוט';
     groups.set(label,(groups.get(label)||0)+issue.count);

@@ -1,5 +1,14 @@
 # Primary manager state
 
+## Mobile onboarding — 2026-12-21
+
+Local integration of d4c7e470 with 78b167fa preserves the mail upload channels and finish label.
+The integrated tree passed 60 classification tests, 81 onboarding tests per Chrome viewport
+and two additional render checks at 390px. Nest and Angular production builds passed after
+separating payment styles within the setup component. No budget changes, schema changes,
+external service changes, accounting writes, authorization changes, push or deployment.
+The internal results API adds classificationOutgoingCount for automatic progress.
+
 ## Simplify quick classification — 2026-12-20
 
 Local main advanced from a0740c01 to e3c7517d. [Verification](../tasks/active/remove-quick-undo.md) covers 53 focused checks. No push.

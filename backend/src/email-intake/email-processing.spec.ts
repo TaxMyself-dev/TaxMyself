@@ -328,3 +328,128 @@ describe('temporary exclusive DEV processing ownership',()=>{
  it('refuses exclusivity outside safe DEV settings before querying work',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);process.env.NODE_ENV='production';await expect(t.worker.tick()).rejects.toThrow('safe DEV');expect(t.store.dueWork).not.toHaveBeenCalled();});
  it('rejects a different database and releases unretained connections',async()=>{const t=subject();t.store.dueWork=jest.fn(async()=>[]);const release=jest.fn().mockResolvedValue(undefined);t.store.db.createQueryRunner=()=>({connect:async()=>{},query:async()=>[{db:'other'}],release});await expect(t.worker.tick()).rejects.toThrow('keepintax-dev');expect(release).toHaveBeenCalledTimes(2);});
 });
+
+describe('immediate and parallel handoff (offline)', () => {
+  it('prepares two files from one business concurrently without duplicate handoff during a cron race', async () => {
+    const t = subject();
+    const rows = Array.from({ length: 12 }, (_, i) => ({
+      ...t.work,
+      id: 300 + i,
+    }));
+    const live = new Map(rows.map((row) => [row.id, { ...row }]));
+    t.store.dueWork = jest.fn(async (id?: number, owner?: string) =>
+      [...live.values()]
+        .filter(
+          (row) =>
+            (id === undefined ||
+              (row.id === id && row.firebase_id === owner)) &&
+            row.email_work_state === 'READY',
+        )
+        .map((row) => ({ ...row })),
+    );
+    t.store.claimWork.mockImplementation(async (work) => {
+      const row = live.get(work.id);
+      if (
+        row.email_work_state !== work.email_work_state ||
+        row.email_lease_token
+      )
+        return null;
+      row.email_lease_token = 'lease-' + work.id;
+      return row.email_lease_token;
+    });
+    let active = 0,
+      peak = 0;
+    t.documents.queueEmailWork.mockImplementation(async (work) => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((resolve) => setImmediate(resolve));
+      live.get(work.id).email_work_state = 'AI_QUEUED';
+      work.email_work_state = 'AI_QUEUED';
+      active--;
+    });
+    await Promise.all([
+      t.worker.tick(),
+      ...rows.flatMap((row) => [
+        t.worker.handoff(row.id, 'owner'),
+        t.worker.handoff(row.id, 'owner'),
+      ]),
+    ]);
+    expect(peak).toBe(2);
+    expect(t.documents.queueEmailWork).toHaveBeenCalledTimes(12);
+    expect(
+      new Set(t.documents.queueEmailWork.mock.calls.map(([row]) => row.id))
+        .size,
+    ).toBe(12);
+    expect(t.documents.extractEmailWork).not.toHaveBeenCalled();
+    expect(
+      [...live.values()].every((row) => row.email_work_state === 'AI_QUEUED'),
+    ).toBe(true);
+    const acquired = t.store.query.mock.calls.filter(([sql]) =>
+      sql.includes('GET_LOCK'),
+    );
+    expect(
+      acquired.some(([, args]) =>
+        String(args?.[0]).startsWith('email-prepare:'),
+      ),
+    ).toBe(true);
+  });
+  it('immediately queues only the exact owned ready document and leaves terminal rows untouched', async () => {
+    const t = subject();
+    t.store.dueWork = jest
+      .fn()
+      .mockResolvedValue([{ ...t.work, firebase_id: 'other' }]);
+    await t.worker.handoff(t.work.id, 'owner');
+    expect(t.documents.queueEmailWork).not.toHaveBeenCalled();
+    t.store.dueWork.mockResolvedValue([
+      { ...t.work, email_work_state: 'PASSWORD_REQUIRED' },
+    ]);
+    await t.worker.handoff(t.work.id, 'owner');
+    expect(t.documents.queueEmailWork).not.toHaveBeenCalled();
+    t.store.dueWork.mockResolvedValue([t.work]);
+    await t.worker.handoff(t.work.id, 'owner');
+    expect(t.documents.queueEmailWork).toHaveBeenCalledTimes(1);
+    expect(t.store.dueWork).toHaveBeenLastCalledWith(t.work.id, 'owner');
+  });
+  it('leaves work durable when another instance owns the processing slots', async () => {
+    const t = subject();
+    t.store.query.mockImplementation(async (sql: string) =>
+      sql.includes('GET_LOCK') ? [{ acquired: 0 }] : [],
+    );
+    t.store.dueWork = jest.fn();
+    await t.worker.handoff(t.work.id, 'owner');
+    expect(t.store.dueWork).not.toHaveBeenCalled();
+    expect(t.documents.queueEmailWork).not.toHaveBeenCalled();
+    expect((t.worker as any).busySlots.size).toBe(0);
+  });
+  it('retains business serialization for result routing', async () => {
+    const t = subject('RESULT_SAVED');
+    t.work.email_result_json = { invoices: [], intakeDecision: 'uncertain' };
+    await t.worker.runOne(t.work);
+    const lock = t.store.query.mock.calls.find(([sql]) =>
+      sql.includes('GET_LOCK'),
+    );
+    expect(String((lock as any)[1][0])).toMatch(/^inbox-ocr:/);
+  });
+});
+
+it('drains same-business saved results serially instead of skipping them during parallel preparation', async () => {
+  const t = subject('RESULT_SAVED');
+  const rows = Array.from({ length: 8 }, (_, i) => ({
+    ...t.work,
+    id: 800 + i,
+  }));
+  t.store.dueWork = jest.fn().mockResolvedValue(rows);
+  let active = 0,
+    peak = 0;
+  const seen: number[] = [];
+  jest.spyOn(t.worker, 'runOne').mockImplementation(async (work) => {
+    active++;
+    peak = Math.max(peak, active);
+    seen.push(work.id);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+  });
+  await t.worker.tick();
+  expect(seen).toHaveLength(8);
+  expect(peak).toBe(1);
+});

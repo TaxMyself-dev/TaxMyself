@@ -56,6 +56,7 @@ export const analyzeDocument = async (
     apiKey: process.env.OPENAI_API_KEY,
     fetch: createQuotaFetch("background", {
       beforeSend: input.beforeAnalyze,
+      requestTimeoutMs: 45_000,
       estimate: { inputTokens: input.estimatedInput, images: input.images },
     }),
   })(modelId(input.model, "frozen OCR model"))
@@ -77,10 +78,9 @@ export const analyzeDocument = async (
     model,
     maxRetries: 0,
     maxOutputTokens: input.maxOutputTokens,
-    abortSignal: AbortSignal.any([
-      AbortSignal.timeout(45_000),
-      ...(input.signal ? [input.signal] : []),
-    ]),
+    // The transport starts the 45s budget after quota/source preparation.
+    // The host's round cancellation still covers the entire operation.
+    abortSignal: input.signal,
     providerOptions: { openai: { store: false, reasoningEffort: "low" } },
     instructions:
       documentAnalysisInstructions +

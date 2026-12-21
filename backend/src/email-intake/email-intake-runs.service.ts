@@ -1,8 +1,16 @@
+import { emailWorkerLock } from './email-worker-scope';
+import { emailBrowserConcurrency } from './email-pull-capacity';
+import { drainEmailLanes } from './email-pull-lanes';
+import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
+import { AttachmentRejectedError } from './attachment-rejected.error';
+import { hasEmailMemoryHeadroom } from './email-memory-pressure';
+import { emailWorkFailure } from './email-work-failure';
+import { linkFailure } from './links/link-failure';
 import { Injectable, Logger, Optional, OnModuleDestroy } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
 import { Cron } from '@nestjs/schedule';
 import { QueryRunner } from 'typeorm';
-import { EmailIntakeStore, EmailRun } from './email-intake.store';
+import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
 import { EmailIntakeStorage } from './email-intake.storage';
 import {
   GmailReaderService,
@@ -23,6 +31,7 @@ import { LinkDownloadError } from './links/link-policy';
 export class EmailIntakeRunsService implements OnModuleDestroy {
   private exclusiveRunner?: QueryRunner;
   private running = false;
+  private providerLimitedUntil = 0;
   private readonly logger = new Logger(EmailIntakeRunsService.name);
   constructor(
     readonly store: EmailIntakeStore,
@@ -161,7 +170,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             (
               await runner.query(
                 'SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS owned',
-                ['gmail-durable-scan'],
+                [emailWorkerLock('gmail-durable-scan')],
               )
             )[0]?.owned,
           ) === 1;
@@ -170,7 +179,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           Number(
             (
               await runner.query('SELECT GET_LOCK(?,0) AS acquired', [
-                'gmail-durable-scan',
+                emailWorkerLock('gmail-durable-scan'),
               ])
             )[0]?.acquired,
           ) === 1;
@@ -205,7 +214,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     } finally {
       try {
         if (held && !exclusive)
-          await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-scan']);
+          await runner.query('SELECT RELEASE_LOCK(?)', [emailWorkerLock('gmail-durable-scan')]);
       } finally {
         try {
           if (!exclusive || !held) {
@@ -224,17 +233,31 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     this.exclusiveRunner = undefined;
     if (!runner) return;
     try {
-      await runner.query('SELECT RELEASE_LOCK(?)', ['gmail-durable-scan']);
+      await runner.query('SELECT RELEASE_LOCK(?)', [emailWorkerLock('gmail-durable-scan')]);
     } finally {
       await runner.release();
     }
   }
   async step(run: EmailRun): Promise<boolean> {
-    if (!this.enabled()) return false;
+    if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
     const token = await this.store.leaseRun(run.id);
     if (!token) return false;
+    let leaseError: unknown;
+    let renewal: Promise<void> | undefined;
+    const heartbeat = setInterval(() => {
+      if (renewal || leaseError) return;
+      renewal = this.store.query('UPDATE email_import_runs SET lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)',[run.id,token])
+        .then(result => { if (result?.affectedRows !== 1) throw new Error('Run lease renewal lost'); })
+        .catch(error => { leaseError = error; })
+        .finally(() => { renewal = undefined; });
+    },30_000);
+    heartbeat.unref();
     let progressed = false;
     let stage = 'load_integration';
+    const metrics = new EmailPullMetrics();
+    let laneStats: Awaited<ReturnType<typeof drainEmailLanes>> | undefined;
+    const admissionDeadline = Date.now() + 30_000;
+    const concurrency = Date.now() < this.providerLimitedUntil ? 1 : emailScanConcurrency();
     try {
       const integration = await this.integrations.findOwnedByIdOrThrow(
         run.integration_id,
@@ -246,59 +269,60 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         });
       if (integration.lastSyncStatus === 'ERROR')
         await this.integrations.markSyncRunning(integration.id);
-      // One metadata message + at most two downloads per leased step.
-      stage = 'load_message';
-      for (const item of await this.store.items(run.id, 'message', 1)) {
+      const canAdmit = () => !leaseError && Date.now() < admissionDeadline && hasEmailMemoryHeadroom()
+        && (concurrency === 1 || Date.now() >= this.providerLimitedUntil);
+      let metadataFailureStage = 'load_message';
+      const processMessage = async (item: EmailItem) => {
+        metadataFailureStage = 'load_message';
+        if (!hasEmailMemoryHeadroom()) return;
         progressed = true;
         try {
-          await this.store.recordParts(
-            run,
-            token,
-            item,
-            await this.reader.durableParts(integration, item.message_id),
-          );
+          const parts = await metrics.measure('read_message', () => this.reader.durableParts(integration, item.message_id));
+          await metrics.measure('persist_parts', () => this.store.recordParts(run, token, item, parts));
         } catch (error) {
           if (error instanceof EmailRuleBlockedError) {
             await this.store.finishItem(run,token,item,'FILTERED');
-            continue;
+            return;
           }
           if (
             error instanceof EmailProviderError &&
             ['AUTH', 'ACCESS', 'CONFIG'].includes(error.category)
           )
             throw error;
-          this.logFailure(run, stage, error);
+          if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
+          this.logFailure(run, 'load_message', error, item);
           await this.store.retryItem(run, token, item, 'MESSAGE_RETRY');
         }
-      }
-      stage = 'download_attachment';
-      const partFailures: unknown[] = [];
-      await Promise.all(
-        (
-          await this.store.items(run.id, 'part', 2)
-        ).map(async (item) => {
+
+      };
+      const processPart = async (item: EmailItem) => {
+          if (!hasEmailMemoryHeadroom()) return;
           if(item.part_path.startsWith('link:')){
             return this.store.withLinkLock(item.id,async()=>{
             if(!await this.store.beginLink(run,token,item))return;
             progressed = true;
             try{
               if(!this.links)throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
-              const url=await this.reader.assertLinkedSource(integration,item.message_id,item.part_path);
+              const url=await metrics.measure('read_link_source', () => this.reader.assertLinkedSource(integration,item.message_id,item.part_path));
               const assertAllowed=async()=>{
                 if(this.routing){const metadata=typeof item.source_metadata_json==='string'?JSON.parse(item.source_metadata_json):item.source_metadata_json||{};await this.routing.assertAllowed(run.firebase_id,run.integration_id,metadata.gmailFrom);}
                 const current=await this.integrations.findOwnedByIdOrThrow(run.integration_id,run.firebase_id);
                 if(current.status!==IntegrationStatus.ACTIVE)throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
               };
-              const downloaded=await this.links.download(url,{costOwner:{owner:run.firebase_id,actor:run.firebase_id},costParentId:String(item.id),assertAllowed,reserveModel:async()=>{
+              const downloaded=await metrics.measure('download_link', () => this.links.download(url,{costOwner:{owner:run.firebase_id,actor:run.firebase_id},costParentId:String(item.id),assertAllowed,reserveModel:async()=>{
                 await assertAllowed();
                 await this.store.linkTelemetry(run,token,item,{paidAttemptReserved:true});
-              }});
+              }}));
               await this.store.linkTelemetry(run,token,item,{...downloaded.metrics,ms:downloaded.ms});
-              const result=await this.storage.accept(run,item,downloaded.bytes);
+              const result=await metrics.measure('store_link', () => this.storage.accept(run,item,downloaded.bytes));
               await this.store.finishItem(run,token,item,result.duplicate?'DUPLICATE':'IMPORTED',result.id);
             }catch(error){
               if(error instanceof EmailRuleBlockedError){await this.store.finishItem(run,token,item,'FILTERED');return;}
-              if(error?.metrics)await this.store.linkTelemetry(run,token,item,{...error.metrics,ms:error.ms});
+              await this.store.linkTelemetry(run, token, item, {
+                ...(error?.metrics || {}),
+                ...(Number.isFinite(error?.ms) ? { ms: error.ms } : {}),
+                failure: linkFailure('unknown', error),
+              });
               // Never replay a possibly paid browser/model attempt after a crash or failure.
               await this.store.finishItem(run,token,item,'BLOCKED',error?.intakeWorkId,error instanceof LinkDownloadError?error.code:'LINK_DOWNLOAD_UNAVAILABLE');
             }
@@ -306,22 +330,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             });
           }
           progressed = true;
+          let itemStage = 'download_attachment';
           try {
-            const result = await this.storage.accept(
-              run,
-              item,
-              await this.reader.durableDownload(
-                integration,
-                item.message_id,
-                item.part_path,
-              ),
-            );
+            const bytes = await metrics.measure('download_attachment', () => this.reader.durableDownload(
+              integration, item.message_id, item.part_path,
+            ));
+            itemStage = 'store_attachment';
+            const result = await metrics.measure('store_attachment', () => this.storage.accept(run, item, bytes));
+            itemStage = 'finish_attachment';
             await this.store.finishItem(
-              run,
-              token,
-              item,
-              result.duplicate ? 'DUPLICATE' : 'IMPORTED',
-              result.id,
+              run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id,
             );
           } catch (error) {
             if (error instanceof EmailRuleBlockedError) {
@@ -332,10 +350,14 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               error instanceof EmailProviderError &&
               ['AUTH', 'ACCESS', 'CONFIG'].includes(error.category)
             ) {
-              partFailures.push(error);
+              throw error;
+            }
+            if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
+            this.logFailure(run, itemStage, error, item);
+            if (error instanceof AttachmentRejectedError) {
+              await this.store.finishItem(run, token, item, 'BLOCKED', undefined, error.code);
               return;
             }
-            this.logFailure(run, stage, error);
             await this.store.retryItem(
               run,
               token,
@@ -344,15 +366,65 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
               error?.intakeWorkId,
             );
           }
-        }),
-      );
-      if (partFailures.length) throw partFailures[0];
-      const summary = await this.store.summary(run);
-      const unfinished =
-        (summary.messages.DISCOVERED || 0) +
-        (summary.messages.RETRY || 0) +
-        (summary.attachments.DISCOVERED || 0) +
-        (summary.attachments.RETRY || 0);
+
+      };
+      if (concurrency >= 3) {
+        stage = 'scan_lanes';
+        const initialMessages = await this.store.items(run.id, 'message', 1);
+        const needsMetadata = initialMessages.length > 0 || run.scan_state !== 'DONE';
+        const initialFiles = await this.store.items(run.id, 'part', 1, 'attachment');
+        const initialLinks = await this.store.items(run.id, 'part', 1, 'link');
+        const hasFiles = needsMetadata || initialFiles.some(item => !item.part_path.startsWith('link:'));
+        const hasLinks = needsMetadata || initialLinks.some(item => item.part_path.startsWith('link:'));
+        const metadataSlots = needsMetadata ? (concurrency >= 5 ? 2 : 1) : 0;
+        const linkSlots = hasLinks ? (hasFiles ? Math.min(emailBrowserConcurrency(),concurrency-metadataSlots-1) : Math.min(2, concurrency-metadataSlots)) : 0;
+        const fileSlots = hasFiles ? concurrency - metadataSlots - linkSlots : 0;
+        let pageInFlight: Promise<void> | undefined;
+        const nextMessage = async (started: ReadonlySet<string>): Promise<EmailItem | undefined> => {
+          while (canAdmit()) {
+            const items = await this.store.items(run.id, 'message', 20);
+            const item = items.find(item => !started.has(item.id));
+            if (item) return item;
+            if (items.length) return;
+            if (!pageInFlight) { const pendingPage = (async () => {
+            const [current] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (!current) throw new Error('Run lease changed');
+            if (current.scan_state === 'DONE') return;
+            metadataFailureStage = 'list_messages';
+            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration,run.query_text,current.page_token || undefined));
+            if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
+            await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
+            })(); pageInFlight = pendingPage;
+              try { await pendingPage; } finally { if (pageInFlight === pendingPage) pageInFlight = undefined; }
+            } else await pageInFlight;
+            const [fresh] = await this.store.query('SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',[run.id,token]);
+            if (fresh?.scan_state === 'DONE' && !(await this.store.items(run.id,'message',1)).length) return;
+          }
+        };
+        const nextPart = async (lane: 'attachment' | 'link', started: ReadonlySet<string>) =>
+          (await this.store.items(run.id,'part',20,lane)).find(item =>
+            !started.has(item.id) && item.part_path.startsWith('link:') === (lane === 'link'));
+        laneStats = await drainEmailLanes([
+          {name:'metadata',slots:metadataSlots,producer:true,next:nextMessage,process:processMessage},
+          {name:'attachment',slots:fileSlots,next:started=>nextPart('attachment',started),process:processPart},
+          {name:'link',slots:linkSlots,next:started=>nextPart('link',started),process:processPart},
+        ],canAdmit);
+        if (laneStats.errors.length) { stage = laneStats.errors[0].lane === 'metadata' ? metadataFailureStage : 'lane_' + laneStats.errors[0].lane; throw laneStats.errors[0].error; }
+      } else {
+        // A low configured cap or provider backoff retains the serial fallback.
+        const messageBatch = await this.store.items(run.id,'message',16);
+        const messages = await settleEmailPool(messageBatch,concurrency,processMessage,canAdmit);
+        const messageFailure = messages.find(result=>result.status==='rejected');
+        if (messageFailure?.status==='rejected') throw messageFailure.reason;
+        const ordinary = (await this.store.items(run.id,'part',20,'attachment')).filter(item=>!item.part_path.startsWith('link:'));
+        const selected = ordinary.length ? ordinary : messageBatch.length===0 && run.scan_state==='DONE'
+          ? await this.store.items(run.id,'part',2,'link') : [];
+        const parts = await settleEmailPool(selected,concurrency,processPart,canAdmit);
+        const partFailure = parts.find(result=>result.status==='rejected');
+        if (partFailure?.status==='rejected') throw partFailure.reason;
+      }
+      if (leaseError) throw leaseError;
+      const summary = await metrics.measure('summarize_sources', () => this.store.summary(run));
       const current = (
         await this.store.query(
           'SELECT * FROM email_import_runs WHERE id=? AND lease_token=?',
@@ -360,20 +432,20 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         )
       )[0];
       if (!current) throw new Error('Run lease changed');
-      if (!unfinished && current.scan_state !== 'DONE') {
+      if (concurrency < 3 && canAdmit() && !(summary.messages.DISCOVERED || 0) && current.scan_state !== 'DONE') {
         stage = 'list_messages';
-        const page = await this.reader.durablePage(
+        const page = await metrics.measure('list_messages', () => this.reader.durablePage(
           integration,
           run.query_text,
           current.page_token || undefined,
-        );
+        ));
         if (page.nextPageToken && page.nextPageToken === current.page_token)
           throw new EmailProviderError('CONTRACT');
         await this.store.savePage(run, token, page.ids, page.nextPageToken);
         progressed = true;
       }
       stage = 'refresh_run';
-      const status = await this.store.refreshRun(run);
+      const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run, token));
       stage = 'finalize_sync';
       if (status.pull === 'COMPLETE' && run.sync_type !== 'MANUAL') {
         let cursor = new Date(run.started_at);
@@ -415,6 +487,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         await this.store.query("UPDATE email_import_runs SET query_text=?,page_token=NULL,page_history_json=NULL,scan_state='READY',error_code='RULES_CHANGED' WHERE id=? AND lease_token=?",[error.query,run.id,token]);
         return false;
       }
+      if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
       const category =
         error instanceof EmailProviderError ? error.category : 'TRANSIENT';
       this.logFailure(run, stage, error);
@@ -466,13 +539,16 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       }
       return false;
     } finally {
+      clearInterval(heartbeat);
+      if (renewal) await renewal;
+      this.logger.log(JSON.stringify({ event: 'email.pull.step', runId: run.id, concurrency, progressed, lanes: laneStats && { admitted: laneStats.admitted, counts: laneStats.counts, peakActive: laneStats.peakActive }, ...metrics.snapshot() }));
       await this.store.query(
         'UPDATE email_import_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?',
         [run.id, token],
       );
     }
   }
-  private logFailure(run: EmailRun, stage: string, error: unknown): void {
+  private logFailure(run: EmailRun, stage: string, error: unknown, item?: EmailItem): void {
     const failure =
       error instanceof EmailProviderError
         ? error
@@ -483,7 +559,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         runId: run.id,
         integrationId: run.integration_id,
         stage,
-        category: failure.category,
+        itemId: item?.id,
+        attempt: item ? (item.attempts || 0) + 1 : undefined,
+        category: error instanceof AttachmentRejectedError ? 'PERMANENT' : failure.category,
+        causes: emailWorkFailure({id:run.id,email_run_id:run.id}, stage, error).causes,
         httpStatus: failure.details.httpStatus,
         providerCode: failure.details.providerCode,
       }),

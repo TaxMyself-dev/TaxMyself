@@ -1,3 +1,5 @@
+import { gmailBatchBody, parseGmailMessageBatch } from '../providers/gmail-message-batch';
+import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { EmailAccountContext, EmailToolkit } from '../providers/email-provider';
@@ -41,6 +43,19 @@ export function objectValue(value: unknown): Record<string, any> {
 @Injectable()
 export class ComposioClientService {
   private sdk?: ComposioSdk;
+  private readonly gmailMessageAccountChecks = new Map<string, Promise<boolean>>();
+  private operations = 0;
+  private readonly timings: Record<string, { calls: number; failures: number; sumMs: number; maxMs: number }> = {};
+  timingSnapshot() { return structuredClone(this.timings); }
+  private async measured<T>(operation: string, action: () => Promise<T>): Promise<T> {
+    const timing = this.timings[operation] ||= { calls: 0, failures: 0, sumMs: 0, maxMs: 0 };
+    timing.calls++; const start = Date.now();
+    try { return await action(); } catch (error) { timing.failures++; throw error; }
+    finally {
+      const ms = Date.now() - start; timing.sumMs += ms; timing.maxMs = Math.max(timing.maxMs, ms);
+      if (++this.operations % 100 === 0) this.logger.log(JSON.stringify({ event: 'email.provider.timing', phaseSumsOverlap: true, operations: this.timingSnapshot() }));
+    }
+  }
   private readonly logger = new Logger(ComposioClientService.name);
 
   environment(): string {
@@ -86,6 +101,9 @@ export class ComposioClientService {
   }
 
   async assertAccount(account: EmailAccountContext, requireActive = true): Promise<boolean> {
+    return this.measured('account_lookup', () => this.lookupAccount(account, requireActive));
+  }
+  private async lookupAccount(account: EmailAccountContext, requireActive: boolean): Promise<boolean> {
     if (account.environment !== this.environment() || !account.connectedAccountId) throw new EmailProviderError('ACCESS');
     try {
       const toolkit = account.toolkit || 'gmail';
@@ -109,13 +127,43 @@ export class ComposioClientService {
     } catch (error) { const safe = this.safeError(error); this.logFailure('account_lookup', account.toolkit || 'gmail', safe); throw safe; }
   }
 
+  private async assertGmailMessageAccount(account: EmailAccountContext): Promise<boolean> {
+    const key = JSON.stringify([
+      account.environment, account.firebaseId, account.connectedAccountId,
+      process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID,
+    ]);
+    const inFlight = this.gmailMessageAccountChecks.get(key);
+    if (inFlight) return inFlight;
+
+    // Share only a pending ownership check. Every later request needs a new proof.
+    const check = this.assertAccount(account);
+    this.gmailMessageAccountChecks.set(key, check);
+    try {
+      return await check;
+    } finally {
+      this.gmailMessageAccountChecks.delete(key);
+    }
+  }
+
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
+    return pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args)));
+  }
+  private async executeRead(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     const toolkit = account.toolkit || 'gmail';
     const allowed: readonly string[] = toolkit === 'outlook' ? OUTLOOK_READ_TOOLS : GMAIL_READ_TOOLS;
     if (!allowed.includes(tool)) throw new EmailProviderError('ACCESS');
-    await this.assertAccount(account);
+    const gmailMessage = toolkit === 'gmail' && tool === 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID';
+    const measureRead = gmailMessage && pipelineTrace.getStore()?.stage === 'READ';
+    const verify = () => gmailMessage ? this.assertGmailMessageAccount(account) : this.assertAccount(account);
+    if (measureRead) await pipelineTimed('GMAIL_ACCOUNT_CHECK', verify);
+    else await verify();
     const version = process.env[toolkit === 'outlook' ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
     if (!version || !/^\d{8}_\d+$/.test(version)) throw new EmailProviderError('CONFIG');
+    const fetch = () => this.fetchTool(account, toolkit, tool, version, args);
+    return measureRead ? pipelineTimed('GMAIL_MESSAGE_FETCH', fetch) : fetch();
+  }
+
+  private async fetchTool(account: EmailAccountContext, toolkit: EmailToolkit, tool: EmailReadTool, version: string, args: Record<string, unknown>) {
     for (let attempt = 0; ; attempt++) {
       try {
         const result = objectValue(await this.client().tools.execute(tool, {
@@ -137,6 +185,32 @@ export class ComposioClientService {
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
       }
     }
+  }
+
+  async fetchGmailMessageBatch(account: EmailAccountContext, ids: readonly string[], download: (url: string) => Promise<Buffer>) {
+    if (this.environment() !== 'dev' || (account.toolkit && account.toolkit !== 'gmail')) throw new EmailProviderError('ACCESS');
+    const binaryBody = gmailBatchBody(ids);
+    await pipelineTimed('GMAIL_BATCH_ACCOUNT_CHECK', () => this.assertAccount(account));
+    const apiKey = process.env.COMPOSIO_API_KEY;
+    if (!apiKey) throw new EmailProviderError('CONFIG');
+    return pipelineTimed('GMAIL_MESSAGE_BATCH_FETCH', async () => {
+      const response = await pipelineTimed('GMAIL_BATCH_PROXY_HTTP', () => fetch('https://backend.composio.dev/api/v3.1/tools/execute/proxy', {
+        method: 'POST', redirect: 'error', signal: AbortSignal.timeout(20_000),
+        headers: { 'Content-Type': 'application/json', 'x-api-key': apiKey },
+        body: JSON.stringify({ endpoint: 'https://gmail.googleapis.com/batch/gmail/v1', method: 'POST',
+          user_id: this.userId(account.firebaseId), connected_account_id: account.connectedAccountId, binary_body: binaryBody }),
+      }));
+      if (!response.ok) throw this.safeError({status: response.status});
+      const result = objectValue(await response.json());
+      if (result.status !== 200) throw this.safeError({status: result.status});
+      const contentType = Object.entries(result.headers || {}).find(([key]) => key.toLowerCase() === 'content-type')?.[1];
+      const type = typeof contentType === 'string' ? contentType : result.binary_data?.content_type;
+      if (typeof type !== 'string' || !/^multipart\/mixed\b/i.test(type)) throw new EmailProviderError('CONTRACT');
+      const body = typeof result.data === 'string' ? result.data
+        : typeof result.binary_data?.url === 'string' ? (await pipelineTimed('GMAIL_BATCH_RESPONSE_DOWNLOAD', () => download(result.binary_data.url))).toString('utf8') : null;
+      if (body === null) throw new EmailProviderError('CONTRACT');
+      return parseGmailMessageBatch(ids, type, body);
+    });
   }
 
   async remove(account: EmailAccountContext): Promise<void> {

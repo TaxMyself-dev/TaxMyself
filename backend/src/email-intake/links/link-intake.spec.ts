@@ -117,6 +117,29 @@ describe('durable linked source integration', () => {
     );
     expect(t.storage.accept).not.toHaveBeenCalled();
   });
+  it('persists safe failure diagnostics with the existing download metrics', async () => {
+    const t = setup();
+    t.links.download.mockRejectedValue(
+      Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
+        metrics: { calls: 0 },
+        ms: 5,
+        diagnostic: {
+          stage: 'browser_start',
+          reason: 'SANDBOX_UNSUPPORTED',
+          stderr: 'private token',
+        },
+      }),
+    );
+    await t.service.step(run);
+    const calls = t.store.linkTelemetry.mock.calls;
+    const payload = calls[calls.length - 1][3];
+    expect(payload).toMatchObject({
+      calls: 0,
+      ms: 5,
+      failure: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },
+    });
+    expect(JSON.stringify(payload)).not.toMatch(/private|token|stderr/);
+  });
   it('does not repeat an interrupted attempt whose source reservation is already consumed', async () => {
     const t = setup();
     t.store.beginLink.mockResolvedValue(false);
@@ -211,8 +234,16 @@ describe('shared scanner/manual source lock', () => {
   it('does not start a download while a manual upload owns the source lock', async () => {
     const operation = jest.fn();
     const runner: any = {
-      isTransactionActive:false,
-      startTransaction:jest.fn(async()=>{runner.isTransactionActive=true}),commitTransaction:jest.fn(async()=>{runner.isTransactionActive=false}),rollbackTransaction:jest.fn(async()=>{runner.isTransactionActive=false}),
+      isTransactionActive: false,
+      startTransaction: jest.fn(async () => {
+        runner.isTransactionActive = true;
+      }),
+      commitTransaction: jest.fn(async () => {
+        runner.isTransactionActive = false;
+      }),
+      rollbackTransaction: jest.fn(async () => {
+        runner.isTransactionActive = false;
+      }),
       connect: jest.fn(),
       query: jest.fn(async () => [{ acquired: 0 }]),
       release: jest.fn(),
@@ -242,8 +273,16 @@ describe('manual linked-document handling', () => {
       },
     };
     const runner: any = {
-      isTransactionActive:false,
-      startTransaction:jest.fn(async()=>{runner.isTransactionActive=true}),commitTransaction:jest.fn(async()=>{runner.isTransactionActive=false}),rollbackTransaction:jest.fn(async()=>{runner.isTransactionActive=false}),
+      isTransactionActive: false,
+      startTransaction: jest.fn(async () => {
+        runner.isTransactionActive = true;
+      }),
+      commitTransaction: jest.fn(async () => {
+        runner.isTransactionActive = false;
+      }),
+      rollbackTransaction: jest.fn(async () => {
+        runner.isTransactionActive = false;
+      }),
       connect: jest.fn(),
       release: jest.fn(),
       query: jest.fn(async (sql: string) =>
@@ -315,19 +354,47 @@ describe('manual linked-document handling', () => {
     ]);
   });
 
-  it('replaces a retained failed source atomically without deleting its original file',async()=>{
-    const t=setup();t.row.state='IMPORTED';(t.row as any).imported_document_id=41;
-    t.store.work=jest.fn(async()=>({id:41,drive_file_id:'old-file',email_work_state:'WORK_BLOCKED'}));
-    const original=t.runner.query.getMockImplementation();t.runner.query.mockImplementation(async(sql,p)=>sql.startsWith('SELECT COUNT')?[{count:0}]:original(sql,p));
-    expect(await t.service.replace('owner','item','123',file)).toMatchObject({accepted:true});
-    expect(t.runner.startTransaction).toHaveBeenCalled();expect(t.runner.commitTransaction).toHaveBeenCalled();
-    expect(t.runner.query.mock.calls.some(([sql])=>sql.includes("email_work_state='REPLACED'"))).toBe(true);
-    expect(t.runner.query.mock.calls.some(([sql])=>/DELETE FROM/.test(sql))).toBe(false);
+  it('replaces a retained failed source atomically without deleting its original file', async () => {
+    const t = setup();
+    t.row.state = 'IMPORTED';
+    (t.row as any).imported_document_id = 41;
+    t.store.work = jest.fn(async () => ({
+      id: 41,
+      drive_file_id: 'old-file',
+      email_work_state: 'WORK_BLOCKED',
+    }));
+    const original = t.runner.query.getMockImplementation();
+    t.runner.query.mockImplementation(async (sql, p) =>
+      sql.startsWith('SELECT COUNT') ? [{ count: 0 }] : original(sql, p),
+    );
+    expect(await t.service.replace('owner', 'item', '123', file)).toMatchObject(
+      { accepted: true },
+    );
+    expect(t.runner.startTransaction).toHaveBeenCalled();
+    expect(t.runner.commitTransaction).toHaveBeenCalled();
+    expect(
+      t.runner.query.mock.calls.some(([sql]) =>
+        sql.includes("email_work_state='REPLACED'"),
+      ),
+    ).toBe(true);
+    expect(
+      t.runner.query.mock.calls.some(([sql]) => /DELETE FROM/.test(sql)),
+    ).toBe(false);
   });
-  it('rolls back source publication and releases locks on linkage failure',async()=>{
-    const t=setup(),original=t.runner.query.getMockImplementation();t.runner.query.mockImplementation(async(sql,p)=>sql.startsWith('UPDATE email_import_items')?{affectedRows:0}:original(sql,p));
-    await expect(t.service.replace('owner','item','123',file)).rejects.toThrow('state changed');
-    expect(t.runner.rollbackTransaction).toHaveBeenCalled();expect(t.runner.commitTransaction).not.toHaveBeenCalled();expect(t.runner.release).toHaveBeenCalled();
+  it('rolls back source publication and releases locks on linkage failure', async () => {
+    const t = setup(),
+      original = t.runner.query.getMockImplementation();
+    t.runner.query.mockImplementation(async (sql, p) =>
+      sql.startsWith('UPDATE email_import_items')
+        ? { affectedRows: 0 }
+        : original(sql, p),
+    );
+    await expect(
+      t.service.replace('owner', 'item', '123', file),
+    ).rejects.toThrow('state changed');
+    expect(t.runner.rollbackTransaction).toHaveBeenCalled();
+    expect(t.runner.commitTransaction).not.toHaveBeenCalled();
+    expect(t.runner.release).toHaveBeenCalled();
   });
   it('rejects cross-business handling and a new sender block before storing', async () => {
     const t = setup();

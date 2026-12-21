@@ -181,23 +181,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .reminder-close { position: absolute; top: 4px; inset-inline-end: 4px; }
 
 
-.payment-purposes { margin-block:24px; }
-.payment-purpose-table { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:0 8px; }
-.payment-purpose-table .payment-name-column { width:54%; }
-.payment-purpose-table :is(th,td) { padding:4px 10px; vertical-align:middle; background:white; border-block:1px solid #ebebeb; }
-.payment-purpose-table th { text-align:start; font-weight:400; overflow-wrap:anywhere; }
-.payment-purpose-table td { text-align:end; }
-.payment-purpose-table app-payment-identity { align-items:center; }
-.payment-business-picker { display:flex; align-items:center; gap:6px; text-align:start; }
-.business-select-size { display:grid; min-width:min(150px, 100%); max-width:100%; }
-.business-select-size > * { grid-area:1 / 1; min-width:0; }
-.business-select-size > span { visibility:hidden; white-space:nowrap; overflow:hidden; padding-inline:12px 42px; }
-[payment-business] { margin-inline-start:5px; border:0; border-radius:20px; padding:1px 6px; background:#e8f4ee; color:#204f56; font:inherit; font-size:12px; cursor:pointer; }
-@media(max-width:600px) {
-  .payment-purpose-table .payment-name-column { width:48%; }
-  .payment-purpose-table :is(th,td) { padding-inline:5px; font-size:12px; }
-}
-
 .bank-waiting {
   min-block-size: 11rem;
   display: grid;
@@ -416,7 +399,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   background: #e8f4ee;
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
-.footer ::ng-deep app-p-button:last-child button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
+.footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
 @media (min-width: 761px) {
   .steps { flex-basis: 278px; }
 }
@@ -466,16 +449,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   border-radius: 12px;
 }
 .mail-account .badge { margin-inline-start: auto; background: #54b999; color: #fff; }
-.payment-purpose-table tr > :first-child {
-  border-inline-start: 1px solid #ebebeb;
-  border-start-start-radius: 32px;
-  border-end-start-radius: 32px;
-}
-.payment-purpose-table tr > :last-child {
-  border-inline-end: 1px solid #ebebeb;
-  border-start-end-radius: 32px;
-  border-end-end-radius: 32px;
-}
 .bank-connection, .bank-retry {
   display: flex;
   align-items: center;
@@ -496,7 +469,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   .bank-connection, .bank-retry, .expense-breakdown { flex-wrap: wrap; }
   .category-list { flex-basis: 100%; }
 }
-.payment-purpose-table thead { position: absolute; clip-path: inset(50%); }
+
 :host ::ng-deep .owner-setup-dialog .p-dialog-header {
   position: relative;
   padding: 0;
@@ -510,28 +483,10 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 :is(.step-map-copy, .step-map-copy small, .body h1, .body .lead) { font-weight: 400; }
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
-.footer > app-p-button:last-child { grid-column: 3; margin: 0; }
+.footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
 .setup-back { justify-self: start; grid-column: 1; }
 .setup-later { grid-column: 2; }
 .footer ::ng-deep .setup-back button, .footer ::ng-deep .setup-later button { color: #204f56; }
-.introduction-content textarea {
-  width: 100%;
-  min-height: 80px;
-  height: 80px;
-  padding: 12px 14px;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-  color: #363636;
-  font: inherit;
-  resize: vertical;
-}
-.section-0 ::ng-deep input {
-  min-height: 44px;
-  padding: 10px 14px;
-  border: 1px solid #ebebeb;
-  border-radius: 12px;
-  box-shadow: none;
-}
 .bank-step .payment-purposes > h2, .mailbox-connection h2,
 .classification-card h2, .classification-details h2 {
   font-size: 20px;
@@ -546,9 +501,17 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .mail-account-identity strong { font-size: 18px; color: #363636; }
 .mail-account-identity > span { color: #808080; }
 
-@media(max-width: 480px) {
-  .footer { column-gap: 6px; }
-  .footer ::ng-deep .setup-later button { padding-inline: 4px; }
+@media (max-width: 680px) {
+  :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding: 8px 12px; }
+  .footer { grid-template-columns: auto 1fr auto; gap: 4px; }
+  .setup-later { justify-self: center; }
+  .footer ::ng-deep app-p-button button { padding-inline: 8px; min-block-size: 44px; }
+  .footer ::ng-deep .setup-back button { inline-size: 44px; }
+  .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(30vw, 160px); }
+}
+@media (max-width: 360px) {
+  :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding-inline: 6px; }
+  .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }
 }
 .classification-card .classified-heading { margin-block-start:22px; }
 .classification-details { margin-block-start:8px; }
@@ -570,43 +533,22 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .intro-option ::ng-deep button.p-button.white-border:is(:hover, :not(:hover)) { background:white; border-color:#ebebeb; color:#363636; }
 .intro-option.intro-selected ::ng-deep button.p-button.white-border:is(:hover, :not(:hover)) { background:#eaf5ef; border-color:#54b999; color:#204f56; }
-.bank-add-source { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
-.dictation-input { position:relative; display:grid; grid-template-columns:minmax(0,1fr); }
-.dictation-input::after { content:attr(data-dictation-text) " "; visibility:hidden; white-space:pre-wrap; overflow-wrap:anywhere; border:1px solid transparent; }
-.dictation-input textarea, .dictation-input::after { grid-area:1 / 1; box-sizing:border-box; padding:12px 14px; padding-inline-end:54px; min-height:55px; font:inherit; }
-.dictation-input textarea { height:100%; min-width:0; overflow:hidden; resize:none; }
-.story-input textarea, .story-input::after { min-height:105px; }
-.dictation-input.with-status textarea, .dictation-input.with-status::after { padding-block-end:39px; }
-.payment-purpose-table th { inline-size: 55%; }
-.payment-purpose-table td { inline-size: 45%; }
-.source-purpose-group {
-  display: inline-flex;
-  align-items: center;
-  max-inline-size: 100%;
-  padding: 3px;
-  gap: 2px;
+
+/* Mirror the form value so drafts, dictation and width changes resize identically. */
+.answer-input { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+.answer-input::after { content: attr(data-answer) "\200b"; visibility: hidden; }
+.answer-input textarea, .answer-input::after {
+  grid-area: 1 / 1;
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 12px 14px;
   border: 1px solid #ebebeb;
-  border-radius: 22px;
-  background: #f1f1f1;
-}
-.source-purpose-choice {
-  border: 0;
-  border-radius: 20px;
-  padding: 7px 10px;
+  border-radius: 12px;
   font: inherit;
-  font-size: 14px;
-  white-space: nowrap;
-  background: transparent;
-  color: #363636;
-  cursor: pointer;
+  line-height: 22px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.source-purpose-choice[aria-pressed="true"] { background: #363636; color: white; }
-.source-purpose-choice:disabled { opacity:.65; }
-.payment-purpose-table .editing-source > * { border-end-start-radius:0; border-end-end-radius:0; border-bottom:0; }
-.payment-purpose-table .payment-editor > td { border-start-start-radius:0; border-start-end-radius:0; border-inline:1px solid #ebebeb; border-top:0; position:relative; top:-8px; }
-[payment-business] i { font-size:10px; }
-@media (max-width: 520px) {
-  .payment-purpose-table th { inline-size: 40%; }
-  .payment-purpose-table td { inline-size: 60%; }
-  .source-purpose-choice { padding-inline: 4px; font-size: 11px; }
-}
+.answer-input textarea { width: 100%; height: 100%; color: #363636; overflow: hidden; resize: none; }
+.dictation-input textarea, .dictation-input::after { padding-inline-end: 54px; }
+.dictation-input.with-status textarea, .dictation-input.with-status::after { padding-block-end: 39px; }
