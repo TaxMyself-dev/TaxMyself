@@ -100,7 +100,7 @@
           <p class="gmail-error">הגישה ב־KeepInTax נעצרה, אך ביטול החיבור אצל ספק החיבור טרם הושלם.</p>
           <app-p-button [buttonText]="'נסה שוב לנתק'" [severity]="'danger'" [variant]="'outlined'"
             [disabled]="isDisconnecting(account.id)" [isLoading]="isDisconnecting(account.id)"
-            (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+            (onButtonClicked)="confirmDisconnectMailbox(account)"></app-p-button>
         } @else if (!account.connected) {
 
           <!-- הרשאה פגה / אבדה (EXPIRED) — יש לחבר מחדש -->
@@ -117,7 +117,7 @@
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
               [isLoading]="isDisconnecting(account.id)"
-              (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+              (onButtonClicked)="confirmDisconnectMailbox(account)"></app-p-button>
           </div>
 
         } @else if (account.lastSyncStatus === 'RUNNING') {
@@ -136,7 +136,7 @@
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
               [isLoading]="isDisconnecting(account.id)"
-              (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+              (onButtonClicked)="confirmDisconnectMailbox(account)"></app-p-button>
           </div>
 
         } @else if (account.initialImportCompleted) {
@@ -159,7 +159,7 @@
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
               [isLoading]="isDisconnecting(account.id)"
-              (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+              (onButtonClicked)="confirmDisconnectMailbox(account)"></app-p-button>
           </div>
 
         } @else {
@@ -202,7 +202,7 @@
             <app-p-button [buttonText]="'נתק הרשאה'" [severity]="'danger'" [variant]="'outlined'"
               [buttonSize]="buttonSize.SMALL" [disabled]="isDisconnecting(account.id)"
               [isLoading]="isDisconnecting(account.id)"
-              (onButtonClicked)="confirmDisconnectGmail(account)"></app-p-button>
+              (onButtonClicked)="confirmDisconnectMailbox(account)"></app-p-button>
           </div>
 
         }

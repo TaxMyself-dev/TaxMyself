@@ -396,29 +396,29 @@ export class GmailIntegrationComponent implements OnInit {
     );
   }
 
-  /** מבקש אישור ואז מנתק את הרשאת הגישה לחשבון Gmail ספציפי. */
-  confirmDisconnectGmail(account: GmailAccountSyncStatus): void {
+  confirmDisconnectMailbox(account: GmailAccountSyncStatus): void {
     if (this.isDisconnecting(account.id)) return;
+    const provider = account.provider === 'MICROSOFT' ? 'Outlook' : 'Gmail';
     this.confirmationService.confirm({
-      header: 'ניתוק הרשאת Gmail',
-      message: `האם לנתק את חשבון ${account.accountEmail ?? 'ה-Gmail'}? לאחר הניתוק לא נוכל למשוך מסמכים חדשים ממנו.`,
+      header: `ניתוק הרשאת ${provider}`,
+      message: `האם לנתק את חשבון ${account.accountEmail || provider}? לאחר הניתוק לא נוכל למשוך מסמכים חדשים ממנו.`,
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'נתק הרשאה',
       rejectLabel: 'ביטול',
-      accept: () => this.disconnectGmail(account.id),
+      accept: () => this.disconnectMailbox(account.id, provider),
     });
   }
 
-  private disconnectGmail(integrationId: number): void {
+  private disconnectMailbox(integrationId: number, provider: 'Gmail' | 'Outlook'): void {
     this.setDisconnecting(integrationId, true);
-    this.integrationsService.disconnectGoogleIntegration(integrationId).subscribe({
+    this.integrationsService.disconnectEmailIntegration(integrationId).subscribe({
       next: () => {
         this.setDisconnecting(integrationId, false);
         this.syncState.refresh();
         this.messageService.add({
           severity: 'success',
           summary: 'הצלחה',
-          detail: 'הרשאת Gmail נותקה בהצלחה',
+          detail: `הרשאת ${provider} נותקה בהצלחה`,
           life: 4000,
           key: 'br',
         });
@@ -429,7 +429,7 @@ export class GmailIntegrationComponent implements OnInit {
         this.messageService.add({
           severity: 'error',
           summary: 'שגיאה',
-          detail: 'לא הצלחנו לנתק את הרשאת Gmail. נסה שוב.',
+          detail: `לא הצלחנו לנתק את הרשאת ${provider}. נסה שוב.`,
           life: 4000,
           key: 'br',
         });
