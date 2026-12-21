@@ -3,7 +3,7 @@
   --finance-ink: #152c25;
   --finance-accent: #157553;
   --finance-tint: #e9f5ed;
-  max-width: 63rem;
+  max-width: 55rem;
   min-height: min(39rem, calc(100dvh - 3rem));
   padding: 0;
   margin: clamp(.75rem, 4vw, 3rem) auto;
@@ -31,7 +31,7 @@
 .finance-header strong { font-size: clamp(1.6rem, 4vw, 2.3rem); font-weight: 800; }
 .finance-header span { color: var(--finance-ink); border: 1px solid currentColor; border-radius: 3rem; padding: .15rem .7rem; font-size: .85rem; }
 .finance-content { container-type: inline-size; max-width: 48rem; margin-inline: auto; padding: clamp(1.15rem, 5vw, 4rem); }
-.finance-content h2 { font-size: clamp(1.6rem, 5vw, 2.7rem); line-height: 1.2; margin: 0 0 1rem; font-weight: 750; }
+.finance-content h2 { font-size: clamp(1.45rem, 4vw, 2.1rem); line-height: 1.2; margin: 0 0 1rem; font-weight: 750; }
 .finance-content h3 { font-size: 1.18rem; margin: 1.6rem 0 .75rem; }
 .finance-content p { line-height: 1.55; margin: 0 0 1.15rem; }
 .finance-transit { min-height: 19rem; display: grid; place-content: center; justify-items: center; text-align: center; }
@@ -71,3 +71,9 @@
   .finance-providers article app-p-button { grid-column: 2; }
   .finance-transit { min-height: 14rem; }
 }
+
+.finance-baskets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; margin-block: 1rem; }
+.finance-baskets span { background: var(--finance-tint); padding: .75rem .4rem; border-radius: .4rem; text-align: center; }
+.finance-demo[data-destination="card"] .finance-header { background: #142749; color: white; border-color: #3bdac2; }
+.finance-demo[data-destination="card"] .finance-header span { color: white; }
+.finance-demo[data-destination="card"] .finance-identify { border-inline-start: .35rem solid #3bdac2; padding-inline-start: 1rem; }

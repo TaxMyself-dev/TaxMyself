@@ -72,6 +72,8 @@ describe('OnboardingDemoProviderComponent',()=>{
     tick(850);
     fixture.detectChanges();
     // Ionic hides the document until hydration, which this component fixture skips.
+    click('מקור מידע');
+    fixture.detectChanges();
     const html = document.documentElement;
     const wasHydrated = html.classList.contains('hydrated');
     html.classList.add('hydrated');
@@ -97,6 +99,7 @@ describe('OnboardingDemoProviderComponent',()=>{
 
     const verifyProvider = (provider: string, destination: string) => {
       click('בחירת ' + provider);
+      click('המשך להרשאות');
       fixture.detectChanges();
       const consent = root.querySelector<HTMLInputElement>('#finance-sharing-consent')!;
       expect(consent.checked).toBeFalse();

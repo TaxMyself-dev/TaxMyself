@@ -92,7 +92,6 @@
         }
       }
       @case (1) {
-        @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
         @let bank = bankView();
         @switch (bank) {
           @case ('invite') {
@@ -147,6 +146,7 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
+                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -323,7 +323,9 @@
 <app-setup-bank-consent
   [visible]="bankConsentVisible()"
   [checked]="bankConsentChecked()"
+  [loading]="bankConnecting()"
+  [error]="bankConsentError()"
   (checkedChange)="bankConsentChecked.set($event)"
   (accepted)="confirmBank()"
-  (closed)="bankConsentVisible.set(false)"
+  (closed)="!bankConnecting() && bankConsentVisible.set(false)"
 />

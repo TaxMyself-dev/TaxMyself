@@ -281,6 +281,8 @@ export class SetupComponent implements OnDestroy {
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
+  readonly bankConnecting = signal(false);
+  readonly bankConsentError = signal('');
   private reconnectCheck = false;
 
   async reconnectSource(id: number) {
@@ -312,6 +314,8 @@ export class SetupComponent implements OnDestroy {
   }
 
   requestBank() {
+    if (this.bankConnecting()) return;
+    this.bankConsentError.set('');
     if (this.pendingIntroduction()) {
       void this.move(1);
       return;
@@ -320,20 +324,28 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(true);
   }
   async confirmBank() {
-    if (!this.bankConsentChecked()) return;
+    if (!this.bankConsentChecked() || this.bankConnecting() || this.busy()) return;
     if (this.pendingIntroduction()) {
       this.bankConsentVisible.set(false);
       await this.move(1);
       return;
     }
+    const owner = this.owner;
+    const generation = this.generation;
+    this.bankConnecting.set(true);
+    this.bankConsentError.set('');
     try {
       if (this.state()?.businessUnderstood) await this.authorizeAutomation();
-      this.bankConsentVisible.set(false);
+      if (!this.valid(owner, generation)) return;
       await this.bank();
+      if (this.valid(owner, generation)) {
+        if (this.error()) this.bankConsentError.set(this.error());
+        else this.bankConsentVisible.set(false);
+      }
     } catch {
-      this.error.set(
-        "יש לאשר תחילה את הבנת העסק לפני הפעלת הסיווג. אפשר להמשיך לנווט בין השלבים."
-      );
+      if (this.valid(owner, generation)) this.bankConsentError.set('המעבר לבנקאות פתוחה לא הושלם. אפשר לנסות שוב.');
+    } finally {
+      if (this.valid(owner, generation)) this.bankConnecting.set(false);
     }
   }
   readonly reminderDismissed = signal(false);
@@ -1283,6 +1295,8 @@ export class SetupComponent implements OnDestroy {
     this.warning.set(false);
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
+    this.bankConnecting.set(false);
+    this.bankConsentError.set('');
     this.accountDialog.set(false);
     this.sourceAssignmentQueue = undefined;
     this.savingSourcePurpose.set(new Map());
@@ -1465,24 +1479,37 @@ export class SetupComponent implements OnDestroy {
     if (!owner) return false;
     const serial = ++this.readSerial;
     const revealAttempt = revealBankSources ? this.bankReturn()?.attempt : undefined;
-    let state = await firstValueFrom(
-      this.http.get<SetupState>(this.base, {
-        params: business ? { businessNumber: business } : {},
-      })
-    );
-    if (!this.valid(owner, generation)) return false;
-    const [status, mail, demoState] = await Promise.all([
-      this.agent.status(),
-      state.syntheticConnections
-        ? Promise.resolve(null)
-        : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(
-            () => null
-          ),
-      state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
-    ]);
+    // A provider callback uses the original ordering so the just-persisted sources
+    // and its connection status are read at the same point in the return flow.
+    let state: SetupState;
+    let status: Awaited<ReturnType<MyAgentService['status']>>;
+    let mail: ReturnType<typeof this.mailStatus>;
+    const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
+      params: business ? { businessNumber: business } : {},
+    }));
+    const requestMail = (current: SetupState) => current.syntheticConnections
+      ? Promise.resolve(null)
+      : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null);
+    if (revealBankSources) {
+      // Use the live status after the source read for this callback.
+      state = await requestState();
+      if (!this.valid(owner, generation)) return false;
+      [status, mail] = await Promise.all([this.agent.status(), requestMail(state)]);
+    } else {
+      const setup = requestState();
+      [state, status, mail] = await Promise.all([setup, this.agent.status(), setup.then(requestMail)]);
+    }
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
         (!this.visible() || this.step() !== 1 || this.bankReturn()?.attempt !== revealAttempt))) return false;
+    if (state.syntheticConnections) {
+      void this.demo.current().then(demoState => {
+        if (this.valid(owner, generation) && serial === this.readSerial)
+          this.demoConnections.set(demoState);
+      }).catch(() => undefined);
+    } else {
+      this.demoConnections.set(null);
+    }
     const banking = this.bankReturn();
     const preserveSources = !revealBankSources && banking?.business === state.businessNumber && banking.phase !== 'ready';
     if (preserveSources) {
@@ -1492,7 +1519,6 @@ export class SetupComponent implements OnDestroy {
       }));
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
-    this.demoConnections.set(demoState);
     this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
     this.mailStatus.set(mail);
     if (this.dirty || connectionsOnly) {
@@ -1692,7 +1718,12 @@ export class SetupComponent implements OnDestroy {
             this.bankReturn.set(updated);
             saveSetupBankReturn(updated);
           }
-          await this.load(state.businessNumber,owner,generation,true);
+          this.state.update(current => current && {
+            ...current,
+            sources: current.sources.map(item => item.id === id ? { ...item, billId: bill.id } : item),
+            unassigned: current.unassigned.filter(sourceId => sourceId !== id),
+          });
+          this.assignmentForm.controls[String(id)]?.setValue(String(bill.id), { emitEvent: false });
         }
       } catch {
         if (this.valid(owner,generation)) {
@@ -1858,7 +1889,7 @@ export class SetupComponent implements OnDestroy {
         this.step.set(next);
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
-          await this.ensureAccounts();
+          if (!this.state()?.syntheticConnections) await this.ensureAccounts();
           this.startPolling();
         }
         if (next === 3 && this.state()?.businessUnderstood === true)
