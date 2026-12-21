@@ -21,6 +21,9 @@
     @if (report(); as r) {
       <section aria-label="התקדמות משיכה בשלבים" aria-live="polite">
         <h4>{{stateLabel(r.run.state)}}</h4>
+        @if (r.readyForReview != null && r.readyForReview > 0 && !r.run.state.startsWith('RESET')) {
+          <p><strong>{{r.readyForReview}} מסמכים מוכנים לאישור</strong></p>
+        }
         <p>התחלה: {{r.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}} · עדכון אחרון: {{r.run.updatedAt|date:'HH:mm:ss'}} · תוקף הפעלת הבדיקה עד {{r.run.expiresAt|date:'dd/MM HH:mm'}}</p>
         @if (r.run.state==='RESET') {<p>נתוני העבודה נמחקו באיפוס יזום. הזמנים, הכמויות והשגיאות של הריצה המקורית נשמרו להשוואה.</p>}
         <p>זמן שחלף בריצה: {{(r.run.elapsedMs||0)/1000|number:'1.1-1'}} שניות. @if (r.run.lastProgressAt) { התקדמות אחרונה: {{r.run.lastProgressAt|date:'HH:mm:ss'}} }</p>

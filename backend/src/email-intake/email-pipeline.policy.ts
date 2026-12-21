@@ -6,7 +6,22 @@ export interface EmailPipelineOptions {
   stopAfter: EmailStage;
   sources: 'attachments' | 'links' | 'both';
   concurrency: number;
+  progressive?: true;
+  stageSlots?: Partial<Record<EmailStage, number>>;
 }
+export function progressiveStageSlots(): NonNullable<EmailPipelineOptions['stageSlots']> {
+  const slots: Partial<Record<EmailStage, number>> = {};
+  for (const stage of ['FILTER', 'ATTACHMENTS', 'LINKS', 'INSPECT', 'STORE', 'QUEUE', 'COMPLETE'] as const) {
+    const name = 'EMAIL_PIPELINE_' + stage + '_SLOTS';
+    const raw = process.env[name];
+    if (!raw) continue;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < 1 || value > 12) throw new Error('INVALID_' + name);
+    slots[stage] = value;
+  }
+  return slots;
+}
+
 export function pipelineOptions(value: unknown): EmailPipelineOptions {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new BadRequestException('Invalid pipeline settings');
   const v = value as Record<string, unknown>;

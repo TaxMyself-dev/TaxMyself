@@ -56,6 +56,14 @@ describe('staged email settings',()=>{
     expect(f.nativeElement.textContent).toContain('מגבלת הזמן חלפה בהמתנה לדפדפן');
     f.destroy();
   });
+  it('shows review-ready documents during a running import', () => {
+    const f = create();
+    f.componentInstance.available.set(true);
+    f.componentInstance.report.set({...report('RUNNING'), readyForReview:3});
+    f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('3 מסמכים מוכנים לאישור');
+    f.destroy();
+  });
   it('shows host pressure by stage only when a run has runtime samples', () => {
     const f = create();
     f.componentInstance.available.set(true);

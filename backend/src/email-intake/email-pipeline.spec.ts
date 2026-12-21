@@ -1,7 +1,7 @@
 import { EmailPipelineService } from './email-pipeline.service';
 import { EmailPipelineStore } from './email-pipeline.store';
 import { EmailPipelineController } from './email-pipeline.controller';
-import { EMAIL_STAGES, pipelineOptions, pipelinePool, selectedSource, safePipelineError, validatePipelineDates } from './email-pipeline.policy';
+import { EMAIL_STAGES, pipelineOptions, pipelinePool, progressiveStageSlots, selectedSource, safePipelineError, validatePipelineDates } from './email-pipeline.policy';
 import { pipelineTrace, pipelineTimed } from './email-pipeline.telemetry';
 import * as capacity from '../document-ai/document-ai.capacity';
 import { DocumentAiStore } from '../document-ai/document-ai.store';
@@ -209,6 +209,100 @@ describe('staged email boundaries (offline)',()=>{
     expect(committed.read.sort()).toEqual(['first','second']);
     expect(f.reader.durableParts.mock.calls.map(call => call[1]).sort()).toEqual(['a','a','b','b']);
     expect(f.query.mock.calls.filter(([sql]) => sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts'))).toHaveLength(2);
+  });
+  it('reads attachment metadata only on the first pass of a new progressive run', async () => {
+    const f = fixture(1);
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    f.query.mockResolvedValueOnce([{id:'message',message_id:'m'}]);
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'attachments');
+  });
+
+  it('does not repeat the message scan in a progressive links-only run', async () => {
+    const f = fixture(4);
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'links'};
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).not.toHaveBeenCalled();
+    expect(f.query.mock.calls.some(([sql])=>sql.includes('$.linkPassCompleted'))).toBe(false);
+  });
+
+  it('commits links and the resumed scan marker before attempting link downloads', async () => {
+    const f = fixture(4);
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    let scanned = false;
+    f.reader.durableParts.mockResolvedValue([{path:'link:x',filename:'linked.pdf',mimeType:'application/pdf'}]);
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.includes('JSON_EXTRACT(metadata_json')) return scanned ? [] : [{id:'message',message_id:'m'}];
+      if (sql.includes('JSON_SET(COALESCE(metadata_json')) { scanned=true; return []; }
+      if (sql.startsWith('SELECT id,message_id,part_path') && params[1]==='SELECTED') {
+        expect(scanned).toBe(true);
+        return [{id:'link',message_id:'m',part_path:'link:x'}];
+      }
+      if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
+      return [];
+    });
+    f.links.download.mockResolvedValue({bytes:Buffer.from('%PDF-fixture')});
+    await f.service.step(f.run);
+    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'links');
+    expect(f.links.download).toHaveBeenCalledTimes(1);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('INSERT IGNORE INTO email_pipeline_artifacts'),
+      expect.arrayContaining(['link:x','link','SELECTED']),expect.anything());
+  });
+
+  it('runs downstream document stages while attachment downloads are still active', async () => {
+    const f = fixture(3);
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    const laneCalls: string[] = [];
+    let release!: () => void;
+    const downloading = new Promise<void>(resolve => {release=resolve;});
+    let releaseStore!: () => void;
+    const storing = new Promise<void>(resolve => {releaseStore=resolve;});
+    const steps = jest.spyOn(f.service as any,'processStage').mockImplementation(async (_run,_integration,stage:string,primary=true) => {
+      laneCalls.push(stage);
+      if (stage==='ATTACHMENTS') await downloading;
+      else expect(primary).toBe(false);
+      if (stage==='STORE') await storing;
+      if (stage==='QUEUE') releaseStore();
+      if (stage==='COMPLETE') release();
+    });
+    await f.service.step(f.run);
+    expect(laneCalls).toEqual(['ATTACHMENTS','INSPECT','STORE','QUEUE','ANALYZE','COMPLETE']);
+    expect(steps.mock.calls.some(call=>call[2]==='LINKS')).toBe(false);
+  });
+
+  it('marks the second artifact for the same progressive import as duplicate', async () => {
+    const f = fixture(6);
+    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
+    const rows = [{id:'attachment',message_id:'a',part_path:'root.1',content_hash:'same'}, {id:'link',message_id:'b',part_path:'link:x',content_hash:'same'}];
+    f.storage.accept.mockResolvedValue({id:42,duplicate:false});
+    const stored: string[] = [];
+    let firstSaved = false;
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('SELECT id,message_id')) return params[1]==='INSPECTED' ? rows : [];
+      if (sql.startsWith('SELECT content')) return [{content:Buffer.from('%PDF-verified')}];
+      if (sql.startsWith('SELECT email_work_state')) return [{email_work_state:'PIPELINE_HELD'}];
+      if (sql.startsWith('SELECT id FROM email_pipeline_artifacts')) return firstSaved ? [{id:'attachment'}] : [];
+      if (sql.startsWith('UPDATE email_pipeline_artifacts SET import_id')) {
+        stored.push(params[1]); firstSaved=true;
+      }
+      return [];
+    });
+    const service = f.service as any;
+    await service.processStage(f.run,{status:'ACTIVE'},'STORE',false);
+    expect(stored).toEqual(['STORED','DUPLICATE']);
+  });
+
+  it('reads stage-specific limits only from the backend configuration', () => {
+    const before = process.env.EMAIL_PIPELINE_ATTACHMENTS_SLOTS;
+    try {
+      process.env.EMAIL_PIPELINE_ATTACHMENTS_SLOTS = '6';
+      expect(progressiveStageSlots().ATTACHMENTS).toBe(6);
+      process.env.EMAIL_PIPELINE_ATTACHMENTS_SLOTS = '13';
+      expect(() => progressiveStageSlots()).toThrow('INVALID_EMAIL_PIPELINE_ATTACHMENTS_SLOTS');
+    } finally {
+      if (before===undefined) delete process.env.EMAIL_PIPELINE_ATTACHMENTS_SLOTS;
+      else process.env.EMAIL_PIPELINE_ATTACHMENTS_SLOTS=before;
+    }
   });
   it('FILTER records a disabled link as skipped',async()=>{
     const f=fixture(2);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'link',part_path:'link:x',metadata_json:{}}]:[]);await f.service.step(f.run);

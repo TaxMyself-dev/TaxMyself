@@ -179,7 +179,7 @@ export class GmailReaderService {
     return this.emailProvider.getMessageBatch(this.accountContext(integration), ids);
   }
 
-  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage) {
+  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both') {
     this.assertUsableIntegration(integration);
     const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(this.accountContext(integration), messageId);
     const parts: Array<{path:string;filename:string;mimeType:string;skip?:string;metadata?:Record<string,any>}> = [];
@@ -195,9 +195,9 @@ export class GmailReaderService {
       const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
       parts.push({metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
     };
-    walk(message.payload,'root',0);
+    if (source !== 'links') walk(message.payload,'root',0);
     const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
-    for(const link of extractDocumentLinks(message))parts.push({
+    for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
       path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
       ...(link.skip ? {skip:link.skip} : {}),
       metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label},

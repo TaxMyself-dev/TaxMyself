@@ -1,3 +1,4 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import { drainEmailReadQueue, validateEmailReadLimits } from './email-read-queue';
 import { pipelineTimed, pipelineTrace } from './email-pipeline.telemetry';
 import { EmailPipelineRuntime } from './email-pipeline-runtime';
@@ -7,7 +8,7 @@ import { Injectable, ConflictException, BadRequestException, Logger, OnModuleDes
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
 import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
-import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
+import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, progressiveStageSlots, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { GmailReaderService } from '../integrations/services/gmail-reader.service';
 import { UserIntegrationsService } from '../integrations/services/user-integrations.service';
@@ -35,6 +36,10 @@ export class EmailPipelineService implements OnModuleDestroy {
   async start(owner: string, integrationId: number, body: any) {
     await this.store.requireAvailable();
     const options = pipelineOptions(body?.options);
+    if (process.env.LOCAL_EMAIL_JOBS === 'true' && options.stopAfter === 'COMPLETE') {
+      options.progressive = true;
+      options.stageSlots = progressiveStageSlots();
+    }
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
     validatePipelineDates(body?.fromDate, body?.toDate, today);
     const integration = await this.integrations.findOwnedByIdOrThrow(integrationId, owner);
@@ -69,6 +74,7 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.db.transaction(async manager => {
       await this.store.query("UPDATE email_pipeline_runs SET state='CANCELLED' WHERE id=? AND owner=? AND state IN ('RUNNING','PAUSED','FAILED','EXPIRED')", [id, owner], manager);
       await this.store.query("UPDATE email_import_runs SET pull_state='DIAGNOSTIC_END',processing_state='ATTENTION',error_code='USER_CANCELLED',pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [id, owner], manager);
+      await this.store.query("UPDATE document_processing_jobs j JOIN email_pipeline_runs r ON r.id=? AND r.owner=j.owner SET j.state='BLOCKED',j.error_code='USER_CANCELLED' WHERE j.owner=? AND r.options_json->>'$.progressive'='true' AND j.state='READY' AND j.lease_token IS NULL AND j.context_json->>'$.pipelineRunId'=r.id", [id, owner]);
       // Paid in-flight work is never deleted/replayed. Only unreleased, explicitly held work is cancelled.
       await this.store.query("UPDATE document_processing_jobs SET state='BLOCKED',error_code='USER_CANCELLED' WHERE owner=? AND state='PAUSED' AND JSON_UNQUOTE(JSON_EXTRACT(context_json,'$.pipelineRunId'))=?", [owner, id], manager);
     });
@@ -131,17 +137,17 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.query('UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=?', [next, state, run.id, run.lease_token]);
   }
   private async rows(run: PipelineRun, state: string, kind?: string, limit = 20) {
-    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
   }
   private async change(run: PipelineRun, id: string, state: string) {
     await this.store.fence(run);
     await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
   }
-  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>) {
-    const stage = EMAIL_STAGES[run.stage_index]; const admitted = performance.now();
+  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, stage = EMAIL_STAGES[run.stage_index]) {
+    const admitted = performance.now();
     const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
     try {
-      await pipelinePool(rows, run.options_json.concurrency, async row => {
+      await pipelinePool(rows, run.options_json.stageSlots?.[stage] ?? run.options_json.concurrency, async row => {
         const record = async (outcome: string, input: PipelineEventInput) => {
           const event = { ...input, itemId: row.id };
           if (events) events.push({ outcome, input: event, at: new Date() });
@@ -239,11 +245,48 @@ export class EmailPipelineService implements OnModuleDestroy {
     const integration = await this.integrations.findOwnedByIdOrThrow(run.integration_id, run.owner);
     if (integration.status !== 'ACTIVE') throw new Error('MAILBOX_INACTIVE');
     if (stage === 'LIST') return this.listPages(run, integration);
-    if (stage === 'READ') {
+    // The existing run lease covers both lanes. Always drain them before releasing it.
+    if (!run.options_json.progressive || run.stage_index < EMAIL_STAGES.indexOf('ATTACHMENTS') || stage === 'COMPLETE') {
+      return this.processStage(run, integration, stage);
+    }
+    const downstream = EMAIL_STAGES.slice(Math.max(EMAIL_STAGES.indexOf('INSPECT'), run.stage_index + 1));
+    const stop = new AbortController();
+    const pump = async (lane: EmailStage) => {
+      try {
+        while (!stop.signal.aborted) {
+          await this.processStage(run, integration, lane, false);
+          await wait(500, undefined, {signal: stop.signal});
+        }
+      } catch (error) {
+        if (stop.signal.aborted && error.name === 'AbortError') return;
+        stop.abort();
+        throw error;
+      }
+    };
+    const tasks = await Promise.allSettled([
+      this.processStage(run, integration, stage).finally(() => stop.abort()),
+      ...downstream.map(pump),
+    ]);
+    for (const result of tasks) if (result.status === 'rejected') throw result.reason;
+  }
+
+  private async processStage(run: PipelineRun, integration: UserIntegration, stage: EmailStage, primary = true) {
+    const advance = () => primary ? this.advance(run) : Promise.resolve();
+    const linkPass = stage === 'LINKS' && run.options_json.progressive && run.options_json.sources === 'both';
+    const scanSource = linkPass || (run.options_json.progressive && run.options_json.sources === 'links')
+      ? 'links' : run.options_json.progressive ? 'attachments' : 'both';
+    if (stage === 'READ' || linkPass) {
       const deadline = performance.now() + 30_000;
+      let passComplete = false;
       for (let batch = 0; batch < 4 && performance.now() < deadline; batch++) {
-        const rows: { id: string; message_id: string }[] = await this.rows(run, 'DISCOVERED', 'message', process.env.LOCAL_EMAIL_JOBS === 'true' ? 200 : 20);
-        if (!rows.length) return this.advance(run);
+        const rows: { id: string; message_id: string }[] = linkPass
+          ? await this.store.query("SELECT id,message_id FROM email_pipeline_artifacts WHERE run_id=? AND kind='message' AND state IN ('READ','FAILED') AND JSON_EXTRACT(metadata_json,'$.linkPassCompleted') IS NULL ORDER BY created_at,id LIMIT 200", [run.id])
+          : await this.rows(run, 'DISCOVERED', 'message', process.env.LOCAL_EMAIL_JOBS === 'true' ? 200 : 20);
+        if (!rows.length) {
+          if (!linkPass) return advance();
+          passComplete = true;
+          break;
+        }
         const limits = this.readLimits(run.options_json.concurrency);
         const events: BufferedPipelineEvent[] = [];
         const admitted = performance.now();
@@ -251,7 +294,7 @@ export class EmailPipelineService implements OnModuleDestroy {
           const record = async (kind: string, input: PipelineEventInput) => {
             events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
           };
-          return pipelineTrace.run({runId: run.id, stage: 'READ', itemId, record},
+          return pipelineTrace.run({runId: run.id, stage, itemId, record},
             () => pipelineTimed(reason, action));
         };
         try {
@@ -265,9 +308,13 @@ export class EmailPipelineService implements OnModuleDestroy {
               trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
             return Promise.all(group.map(async row => {
               const message = prefetched?.get(row.message_id);
-              const individual = () => request(() => trace(row.id, 'GMAIL_INDIVIDUAL_READ', () => this.reader.durableParts(integration, row.message_id)));
+              const partsFor = (prefetched?: Parameters<GmailReaderService['durableParts']>[2]) =>
+                scanSource === 'both'
+                  ? (prefetched ? this.reader.durableParts(integration, row.message_id, prefetched) : this.reader.durableParts(integration, row.message_id))
+                  : this.reader.durableParts(integration, row.message_id, prefetched, scanSource);
+              const individual = () => request(() => trace(row.id, linkPass ? 'GMAIL_LINK_PASS_READ' : 'GMAIL_INDIVIDUAL_READ', () => partsFor()));
               try {
-                const parts = message ? await this.reader.durableParts(integration, row.message_id, message).catch(individual) : await individual();
+                const parts = message ? await partsFor(message).catch(individual) : await individual();
                 return {parts, started};
               } catch (error) { return {error, started}; }
             }));
@@ -283,7 +330,7 @@ export class EmailPipelineService implements OnModuleDestroy {
                   readIds.push(item.id);
                   for (const part of result.parts) {
                     artifacts.push([randomUUID(), run.id, item.message_id, part.path,
-                      part.path.startsWith('link:') ? 'link' : 'attachment', part.filename, part.mimeType,
+                      part.path.startsWith('link:') ? 'link' : 'attachment', ...(linkPass ? [part.skip ? 'SKIPPED' : 'SELECTED'] : []), part.filename, part.mimeType,
                       JSON.stringify({ ...part.metadata, skip: part.skip })]);
                   }
                 }
@@ -292,41 +339,46 @@ export class EmailPipelineService implements OnModuleDestroy {
                 await this.store.fence(run, manager);
                 for (let offset = 0; offset < artifacts.length; offset += 100) {
                   const chunk = artifacts.slice(offset, offset + 100);
-                  const values = chunk.map(() => "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
+                  const values = chunk.map(() => linkPass ? '(?,?,?,?,?,?,?,?,?)' : "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
                   await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
                 }
                 for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
                   if (!ids.length) continue;
                   const placeholders = ids.map(() => '?').join(',');
-                  await this.store.query("UPDATE email_pipeline_artifacts SET state=? WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [state, run.id, ...ids], manager);
+                  if (linkPass) {
+                    const stateUpdate = state === 'FAILED' ? "state='FAILED'," : '';
+                    await this.store.query("UPDATE email_pipeline_artifacts SET " + stateUpdate + "metadata_json=JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkPassCompleted',TRUE) WHERE run_id=? AND id IN (" + placeholders + ")", [run.id, ...ids], manager);
+                  } else {
+                    await this.store.query("UPDATE email_pipeline_artifacts SET state=? WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [state, run.id, ...ids], manager);
+                  }
                 }
               }));
               const at = new Date();
               for (const { item, result } of entries) {
                 events.push('error' in result
                   ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
-                  : {at,outcome:'SUCCEEDED',input:{itemId:item.id,elapsedMs:performance.now()-result.started}});
+                  : {at,outcome:linkPass ? 'LINK_MESSAGE_SCANNED' : 'SUCCEEDED',input:{itemId:item.id,elapsedMs:performance.now()-result.started}});
               }
             },
           });
         } finally {
-          if (events.length) await this.store.recordBatch(run, 'READ', events);
+          if (events.length) await this.store.recordBatch(run, stage, events);
         }
       }
-      return;
+      if (!passComplete) return;
     }
     if (stage === 'FILTER') {
-      const rows = await this.rows(run, 'FOUND'); if (!rows.length) return this.advance(run);
+      const rows = await this.rows(run, 'FOUND'); if (!rows.length) return advance();
       await this.itemOperations(run, rows, async row => {
         const metadata = jsonValue(row.metadata_json) || {};
         const skip = metadata.skip || (!selectedSource(run.options_json, row.part_path) ? 'SOURCE_DISABLED' : null);
         if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
         else await this.change(run, row.id, 'SELECTED');
-      }); return;
+      }, stage); return;
     }
     if (stage === 'ATTACHMENTS' || stage === 'LINKS') {
       const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
-      if (!rows.length) return this.advance(run);
+      if (!rows.length) return advance();
       await this.itemOperations(run, rows, async row => {
         let bytes: Buffer;
         let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
@@ -350,32 +402,47 @@ export class EmailPipelineService implements OnModuleDestroy {
           await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
         }
         await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-      }); return;
+      }, stage); return;
     }
     if (stage === 'INSPECT') {
-      const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return this.advance(run);
+      const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return advance();
       await this.itemOperations(run, rows, async row => {
         const [file] = await this.store.query('SELECT content FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
         const result = row.mime_type === 'application/pdf' ? await pipelineTimed('FILE_PDF_INSPECTION', () => this.pdf.inspect(file.content)) : { kind: 'readable' };
         await this.store.query('UPDATE email_pipeline_artifacts SET inspection_json=? WHERE id=? AND run_id=?', [JSON.stringify({ hash: createHash('sha256').update(file.content).digest('hex'), result }), row.id, run.id]);
         await this.change(run, row.id, result.kind === 'readable' ? 'INSPECTED' : result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : 'INVALID');
         if (result.kind !== 'readable') await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: result.kind.toUpperCase() });
-      }); return;
+      }, stage); return;
     }
     if (stage === 'STORE') {
-      const rows = [...await this.rows(run, 'INSPECTED'), ...await this.rows(run, 'PASSWORD_REQUIRED')]; if (!rows.length) return this.advance(run);
-      await this.itemOperations(run, rows, async row => {
+      const rows = [...await this.rows(run, 'INSPECTED'), ...await this.rows(run, 'PASSWORD_REQUIRED')]; if (!rows.length) return advance();
+      const byHash = new Map<string, Promise<void>>();
+      const save = async (row: typeof rows[number]) => {
         const [file] = await this.store.query('SELECT content,inspection_json FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
         const [legacy] = await this.intake.query('SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?', [run.id, run.owner]);
         const item = { id: row.id, run_id: run.id, message_id: row.message_id, part_path: row.part_path, filename: row.filename, mime_type: row.mime_type, source_metadata_json: jsonValue(row.metadata_json) } as EmailItem;
         const result = await pipelineTimed('FILE_STORAGE_ACCEPT', () => this.storage.accept(legacy as EmailRun, item, file.content, { hold: true, ...(file.inspection_json ? { inspection: jsonValue(file.inspection_json) } : {}) }));
-        await this.store.fence(run);
-        const [retained] = await this.store.query('SELECT email_work_state FROM imported_documents WHERE id=? AND firebase_id=?', [result.id, run.owner]);
-        await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?', [result.id, result.duplicate ? 'DUPLICATE' : retained?.email_work_state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED_STORED' : 'STORED', row.id, run.id]);
-      }); return;
+        await this.store.db.transaction(async manager => {
+          await this.store.fence(run, manager);
+          const [retained] = await this.store.query('SELECT email_work_state FROM imported_documents WHERE id=? AND firebase_id=?', [result.id, run.owner], manager);
+          const [canonical] = run.options_json.progressive && !result.duplicate
+            ? await this.store.query("SELECT id FROM email_pipeline_artifacts WHERE run_id=? AND import_id=? AND id<>? AND state NOT IN ('DUPLICATE','FAILED') LIMIT 1", [run.id, result.id, row.id], manager)
+            : [];
+          const state = result.duplicate || canonical ? 'DUPLICATE' : retained?.email_work_state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED_STORED' : 'STORED';
+          await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?', [result.id, state, row.id, run.id], manager);
+        });
+      };
+      await this.itemOperations(run, rows, async row => {
+        if (!run.options_json.progressive) return save(row);
+        const key = row.content_hash || row.id;
+        const previous = byHash.get(key) ?? Promise.resolve();
+        const pending = previous.catch(() => {}).then(() => save(row));
+        byHash.set(key, pending);
+        try { await pending; } finally { if (byHash.get(key) === pending) byHash.delete(key); }
+      }, stage); return;
     }
     if (stage === 'QUEUE') {
-      const rows = await this.rows(run, 'STORED'); if (!rows.length) return this.advance(run);
+      const rows = await this.rows(run, 'STORED'); if (!rows.length) return advance();
       const profile = capacityProfile();
       await this.itemOperations(run, rows, async row => {
         await this.routing.assertImportedAllowed(run.owner, row.import_id);
@@ -386,7 +453,7 @@ export class EmailPipelineService implements OnModuleDestroy {
           const job = await this.ai.enqueue({ owner: run.owner, business: work.business_number, purpose: 'GMAIL', source: 'GMAIL', hash: work.content_hash, filename: work.filename, mimeType: work.mime_type, size: work.size, policy: GMAIL_POLICY_VERSION, context: { importId: work.id, pipelineRunId: run.id }, contextKey: String(work.id), fileId: work.drive_file_id, folderId: work.drive_folder_id, paused: true }, profile, manager);
           await this.store.query("UPDATE email_pipeline_artifacts SET job_id=?,state='QUEUED' WHERE id=? AND run_id=?", [job.id, row.id, run.id], manager);
         }));
-      }); return;
+      }, stage); return;
     }
     if (stage === 'ANALYZE') {
       const queued = await this.rows(run, 'QUEUED');
@@ -420,15 +487,16 @@ export class EmailPipelineService implements OnModuleDestroy {
           await this.store.event(run, stage, job.state === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', { itemId: job.id, code: job.error_code || undefined, elapsedMs: at && job.started_at ? Math.max(0, at.getTime() - new Date(job.started_at).getTime()) : 0, reason: 'DOCUMENT_AI_JOB_TOTAL' });
         }
       }
+      if (!primary) return;
       const [pending] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('QUEUED','ANALYZING')", [run.id]);
-      if (!Number(pending.n)) await this.advance(run);
+      if (!Number(pending.n)) await advance();
       else await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_AI_QUEUE_OR_PROVIDER', count: Number(pending.n) });
       return;
     }
     if (stage === 'COMPLETE') {
       await this.store.fence(run);
-      const held = await this.store.query("SELECT a.id artifact_id,d.* FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_run_id=? AND d.email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') AND a.id=(SELECT MIN(x.id) FROM email_pipeline_artifacts x WHERE x.run_id=a.run_id AND x.import_id=d.id AND x.state='ANALYZED') ORDER BY d.id LIMIT 20", [run.owner, run.id, run.id]);
-      for (const work of held) {
+      const held: {artifact_id: string; id: number; business_number: string; drive_file_id: string | null; drive_folder_id: string | null}[] = await this.store.query("SELECT a.id artifact_id,d.* FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_run_id=? AND d.email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') AND a.id=(SELECT MIN(x.id) FROM email_pipeline_artifacts x WHERE x.run_id=a.run_id AND x.import_id=d.id AND x.state='ANALYZED') ORDER BY d.id LIMIT 20", [run.owner, run.id, run.id]);
+      await pipelinePool(held, run.options_json.stageSlots?.COMPLETE ?? 1, async work => {
         let databaseOperation = false;
         try {
           await this.store.measured(run, stage, async () => {
@@ -457,17 +525,18 @@ export class EmailPipelineService implements OnModuleDestroy {
           // Leave the saved result and import state intact. All aliases share this disposition.
           await this.store.query("UPDATE email_pipeline_artifacts SET state='FAILED' WHERE run_id=? AND import_id=? AND state='ANALYZED'", [run.id, work.id]);
         }
-      }
+      });
       const failures = await this.store.query("SELECT a.id,d.email_error_code FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_work_state IN ('WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED')", [run.owner, run.id]);
       for (const failure of failures) {
         await this.change(run, failure.id, 'FAILED');
         await this.store.event(run, stage, 'FAILED', { itemId: failure.id, ...safePipelineError({ code: failure.email_error_code || 'DOCUMENT_FINALIZATION_FAILED' }) });
       }
+      if (!primary) return;
       const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents d WHERE email_run_id=? AND (email_work_state NOT IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') OR NOT EXISTS (SELECT 1 FROM email_pipeline_artifacts a WHERE a.run_id=d.email_run_id AND a.import_id=d.id AND a.state='FAILED')) AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id]);
       if (Number(pending.n)) { await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_FINALIZATION', count: Number(pending.n) }); return; }
       const [failed] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]);
       await this.store.query("UPDATE email_import_runs SET pull_state='COMPLETE',processing_state=?,pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [Number(failed.n) ? 'ATTENTION' : 'COMPLETE', run.id, run.owner]);
-      await this.advance(run);
+      await advance();
     }
   }
 }
