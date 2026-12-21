@@ -251,6 +251,16 @@ describe("owner setup actual modal composition", () => {
     }
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
+    const footerButtons = Array.from(modal.querySelectorAll<HTMLButtonElement>('.footer button'));
+    expect(footerButtons.map(button => button.textContent?.trim())).toEqual(['', 'אשלים בהמשך', 'התחל סיווג']);
+    expect(footerButtons[0].getAttribute('aria-label')).toBe('חזרה');
+    const centers = footerButtons.map(button => {
+      const rect = button.getBoundingClientRect();
+      return (rect.top + rect.bottom) / 2;
+    });
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2);
+    const addSource = modal.querySelector('.bank-add-source')!.getBoundingClientRect();
+    expect(addSource.top - table.getBoundingClientRect().bottom).toBeGreaterThanOrEqual(23);
     const mixed = table.querySelector<HTMLButtonElement>('#source-mixed-7')!;
     mixed.click(); fixture.detectChanges();
     expect(mixed.getAttribute('aria-pressed')).toBe('true');
@@ -349,7 +359,7 @@ describe("owner setup actual modal composition", () => {
     fixture.detectChanges();
     spyOn(component, 'move').and.callFake(async step => { component.step.set(step); });
     const start = Array.from(modal.querySelectorAll('button')).find(
-      button => button.textContent?.includes('התחל סיווג והמשך'),
+      button => button.textContent?.trim() === 'התחל סיווג',
     )!;
     expect(start.disabled).toBeFalse();
     start.click();

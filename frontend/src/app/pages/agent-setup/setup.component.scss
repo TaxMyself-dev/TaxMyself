@@ -530,11 +530,15 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 
 @media (max-width: 680px) {
   :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding: 8px 12px; }
-  .footer { grid-template-columns: auto minmax(0, 1fr); gap: 4px 8px; }
-  .footer > app-p-button:last-child:not(.setup-back) { grid-column: 2; grid-row: 1; justify-self: end; }
-  .setup-back { grid-row: 1; }
-  .setup-later { grid-column: 1 / -1; grid-row: 2; justify-self: center; }
-  .footer ::ng-deep app-p-button button { padding-inline: 10px; white-space: normal; }
+  .footer { grid-template-columns: auto 1fr auto; gap: 4px; }
+  .setup-later { justify-self: center; }
+  .footer ::ng-deep app-p-button button { padding-inline: 8px; min-block-size: 44px; }
+  .footer ::ng-deep .setup-back button { inline-size: 44px; }
+  .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(30vw, 160px); }
+}
+@media (max-width: 360px) {
+  :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding-inline: 6px; }
+  .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }
 }
 .classification-card .classified-heading { margin-block-start:22px; }
 .classification-details { margin-block-start:8px; }
@@ -556,7 +560,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .intro-option ::ng-deep button.p-button.white-border:is(:hover, :not(:hover)) { background:white; border-color:#ebebeb; color:#363636; }
 .intro-option.intro-selected ::ng-deep button.p-button.white-border:is(:hover, :not(:hover)) { background:#eaf5ef; border-color:#54b999; color:#204f56; }
-.bank-add-source { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
+.bank-add-source { margin-block-start: 24px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
 /* Mirror the form value so drafts, dictation and width changes resize identically. */
 .answer-input { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
 .answer-input::after { content: attr(data-answer) "\200b"; visibility: hidden; }
