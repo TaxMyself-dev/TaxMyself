@@ -23,10 +23,11 @@ interface DemoBankSource {
   imports: [CommonModule, FormsModule, CheckboxModule, ButtonComponent, InputTextComponent],
   template: `
     @if (state?.provider === 'bank') {
-      <section class="finance-demo" dir="rtl" [attr.data-destination]="bankDestination" aria-labelledby="bank-demo-title">
+      <section class="finance-demo" dir="rtl" [attr.data-destination]="bankDestination"
+        [attr.data-step]="state.authorization === 'started' ? bankStep : null" aria-labelledby="bank-demo-title">
         <header class="finance-header">
           <strong>{{ bankDestination === 'feezback' ? 'פיזבק' : bankProviderName }}</strong>
-          <span>נתוני תרגול</span>
+          <span>הדגמת Keepintax · נתוני תרגול</span>
         </header>
         @if (state.authorization === 'started') {
           <div class="finance-content">
@@ -40,11 +41,11 @@ interface DemoBankSource {
                   [disabled]="busy" (onButtonClicked)="bankSourceMenu = !bankSourceMenu" />
                 @if (bankSourceMenu) {
                 <div class="finance-providers">
-                  <article><span class="finance-icon bank-icon" aria-hidden="true">₪</span><div><strong>בנק הפועלים</strong><small>חשבונות בנק</small></div>
-                    <app-p-button buttonText="בחירת בנק הפועלים" [disabled]="busy" (onButtonClicked)="startBankProvider('bank')" />
+                  <article><i class="pi pi-building" aria-hidden="true"></i>
+                    <app-p-button buttonText="בחירת בנק הפועלים" variant="text" [disabled]="busy" (onButtonClicked)="startBankProvider('bank')" />
                   </article>
-                  <article><span class="finance-icon card-icon" aria-hidden="true">▰</span><div><strong>מקס</strong><small>כרטיסי אשראי</small></div>
-                    <app-p-button buttonText="בחירת מקס" [disabled]="busy" (onButtonClicked)="startBankProvider('card')" />
+                  <article><i class="pi pi-credit-card" aria-hidden="true"></i>
+                    <app-p-button buttonText="בחירת מקס" variant="text" [disabled]="busy" (onButtonClicked)="startBankProvider('card')" />
                   </article>
                 </div>
                 }
@@ -76,7 +77,7 @@ interface DemoBankSource {
                   <span>פרטים</span><span>יתרות</span><span>תנועות</span>
                 </div>
                 <h3>למשך כמה זמן לשתף את המידע?</h3>
-                <div class="actions">
+                <div class="finance-durations">
                   @for (duration of durations; track duration) {
                     <app-p-button [buttonText]="(duration === bankDuration ? '✓ ' : '') + duration" variant="outlined"
                       [disabled]="busy" (onButtonClicked)="bankDuration = duration" />
@@ -112,7 +113,7 @@ interface DemoBankSource {
                 <div class="finance-items">
                   @for (source of providerSources; track source.sourceName) {
                     <article [class.selected]="providerSelection.includes(source.sourceName)">
-                      <span class="finance-icon" aria-hidden="true">{{ bankProvider === 'bank' ? '₪' : '▰' }}</span>
+                      <span class="finance-item-mark" aria-hidden="true"><i [class]="bankProvider === 'bank' ? 'pi pi-building' : 'pi pi-credit-card'"></i></span>
                       <app-p-button [buttonText]="(providerSelection.includes(source.sourceName) ? '✓ ' : '') + sourceLabel(source.sourceName)"
                         variant="outlined" [disabled]="busy" (onButtonClicked)="toggleProviderSource(source.sourceName)" />
                     </article>
@@ -144,7 +145,7 @@ interface DemoBankSource {
                 <div class="finance-transit" role="status"><i aria-hidden="true"></i><h2 id="bank-demo-title">מעבירים את האישור לפיזבק</h2></div>
               }
               @case ('finish') {
-                <h2 id="bank-demo-title">החיבור ל{{ bankProviderName }} הצליח</h2>
+                <h2 id="bank-demo-title">שיתוף המידע אושר</h2>
                 <div class="finance-summary"><strong>{{ selection.length }} מקורות נבחרו לשיתוף</strong><p>אפשר להוסיף מקור נוסף או להמשיך לאונבורדינג.</p></div>
                 <div class="finance-actions">
                   <app-p-button buttonText="סיום וחזרה ל־Keepintax" [isLoading]="busy" [disabled]="busy" (onButtonClicked)="finishBankDemo()" />

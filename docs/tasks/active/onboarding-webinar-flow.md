@@ -35,3 +35,18 @@ The last setup fixture now awaits the initial read before using a fake clock.
 The focused setup rerun (session 48167, start 15:24:27 +02) passed 64/64,
 exit 0. Product code was identical for both runs. Logs are in workspace
 verification/webinar-tune-*.log. Frontend 4227 and backend 3027 returned 200.
+
+## Follow-up: reference layouts
+
+The reference screenshots informed the compact source menu and permission form,
+the grouped bank account selection, and the example card tiles and review panel.
+The screens use shared Keepintax buttons and carry a visible practice-data label.
+The completion screen describes the approved sharing, including when a user
+returns to the summary after opening the source list again.
+
+ChromeHeadless ran the targeted provider spec on base 4463e3144 plus the final
+template and SCSS, using tsconfig.onboarding-demo-spec.json and a temporary Karma
+configuration on port 9893. All 7 passed, exit 0, session 11838, start
+2026-12-21 20:26:50 +02. Visible 360px and 940px checks cover the source menu.
+The test compiled the changed template and SCSS. Log:
+workspace verification/webinar-layout-browser.log.
