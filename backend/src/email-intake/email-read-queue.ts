@@ -1,7 +1,7 @@
 export interface EmailReadLimits { requests: number; batchSize: number; writes: number; buffered: number }
 
 /** FIFO admission. A reservation is held until its group's last write completes. */
-function permits(capacity: number) {
+export function permits(capacity: number) {
   let active = 0;
   const waiting: { weight: number; enter: (release: () => void) => void }[] = [];
   const pump = () => {
@@ -11,7 +11,22 @@ function permits(capacity: number) {
       enter(() => { active -= weight; pump(); });
     }
   };
-  return (weight = 1) => new Promise<() => void>(enter => { waiting.push({weight, enter}); pump(); });
+  return (weight = 1, signal?: AbortSignal) => new Promise<() => void>((resolve, reject) => {
+    const abort = () => {
+      const index = waiting.indexOf(ticket);
+      if (index !== -1) waiting.splice(index, 1);
+      reject(new Error('QUEUE_ADMISSION_ABORTED'));
+      pump();
+    };
+    const ticket = { weight, enter: (release: () => void) => {
+      signal?.removeEventListener('abort', abort);
+      resolve(release);
+    } };
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener('abort', abort, { once: true });
+    waiting.push(ticket);
+    pump();
+  });
 }
 
 export function validateEmailReadLimits(limits: EmailReadLimits) {

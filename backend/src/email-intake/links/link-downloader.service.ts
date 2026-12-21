@@ -126,6 +126,7 @@ export interface LinkDownloadContext {
   assertAllowed: () => Promise<void>;
   reserveModel: () => Promise<void>;
   reserveBrowserAction?: () => Promise<void>;
+  onBrowserFallback?: (signal: AbortSignal) => Promise<void>;
 }
 @Injectable()
 export class LinkDownloader {
@@ -200,6 +201,7 @@ export class LinkDownloader {
         current = candidate.url;
       }
       stage = 'browser_wait';
+      await context.onBrowserFallback?.(signal);
       httpStatus = undefined;
       const cleanup = { failed: false };
       return {
@@ -233,7 +235,7 @@ export class LinkDownloader {
   }
   private assertPageAccessible(text: string) {
     if (
-      /link (?:has )?expired|קישור.*(?:פג|תוקף)|document (?:was )?removed/i.test(
+      /link (?:has )?expired|(?:תוקף הקישור פג|הקישור פג(?: תוקף)?|הקישור אינו בתוקף)|document (?:was )?removed/i.test(
         text,
       )
     )

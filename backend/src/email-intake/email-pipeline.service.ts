@@ -1,5 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
-import { drainEmailReadQueue, validateEmailReadLimits } from './email-read-queue';
+import { drainEmailReadQueue, permits, validateEmailReadLimits } from './email-read-queue';
 import { pipelineTimed, pipelineTrace } from './email-pipeline.telemetry';
 import { EmailPipelineRuntime } from './email-pipeline-runtime';
 import { EmailPipelineResetService } from './email-pipeline-reset.service';
@@ -7,6 +7,7 @@ import { Optional } from '@nestjs/common';
 import { Injectable, ConflictException, BadRequestException, Logger, OnModuleDestroy } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { randomUUID, createHash } from 'crypto';
+import { EntityManager } from 'typeorm';
 import { EmailPipelineStore, PipelineRun, PipelineEventInput, BufferedPipelineEvent, jsonValue } from './email-pipeline.store';
 import { EMAIL_STAGES, EmailStage, pipelineOptions, pipelinePool, progressiveStageSlots, selectedSource, validatePipelineDates, safePipelineError } from './email-pipeline.policy';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
@@ -438,14 +439,26 @@ export class EmailPipelineService implements OnModuleDestroy {
   private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number, includeDeferred = true) {
     const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment', 20, includeDeferred);
     if (!rows.length) return false;
+    if (stage === 'ATTACHMENTS' && run.options_json.progressive) {
+      await this.downloadAttachments(run, integration, rows);
+      return true;
+    }
+    // Allow a bounded second group to wait for Chrome without holding the direct-fetch permits.
+    const directSlot = stage === 'LINKS' && slots ? permits(slots) : undefined;
+    const browserAdmission = directSlot ? permits(slots!) : undefined;
     await this.itemOperations(run, rows, async row => {
       let bytes: Buffer;
       let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
       if (stage === 'LINKS') {
         // Only preflight can be retried after interruption. Fence before model calls and browser actions.
         await this.change(run, row.id, 'LINK_PREFLIGHT');
-        const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
-        const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
+        const verifySource = () => pipelineTimed('GMAIL_LINK_SOURCE_VALIDATION',
+          () => this.reader.assertLinkedSource(integration, row.message_id, row.part_path));
+        const assertAllowed = async () => { await this.store.fence(run); await verifySource(); };
+        const waiting = performance.now();
+        let releaseDirect = directSlot ? await directSlot() : undefined;
+        const leaveDirect = () => { releaseDirect?.(); releaseDirect = undefined; };
+        let releaseBrowser: (() => void) | undefined;
         const reserveExternalAction = async () => {
           await assertAllowed();
           await this.store.db.transaction(async manager => {
@@ -456,24 +469,93 @@ export class EmailPipelineService implements OnModuleDestroy {
             if (!result.affectedRows) throw Error('LINK_ATTEMPT_RESERVATION_LOST');
           });
         };
-        const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
-          reserveBrowserAction: reserveExternalAction, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
-        bytes = result.bytes;
-        cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
+        try {
+          if (directSlot) await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason: 'LINK_DIRECT_QUEUE', waitMs: performance.now() - waiting });
+          const url = await verifySource();
+          const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
+            reserveBrowserAction: reserveExternalAction,
+            onBrowserFallback: browserAdmission && (async signal => {
+              const waiting = performance.now();
+              try {
+                releaseBrowser = await browserAdmission(1, signal);
+                leaveDirect();
+              } finally {
+                await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason: 'LINK_BROWSER_ADMISSION', waitMs: performance.now() - waiting });
+              }
+            }),
+            costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+          bytes = result.bytes;
+          cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
+        } finally {
+          leaveDirect();
+          releaseBrowser?.();
+        }
       } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
       if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
       await pipelineTimed('DOWNLOADED_FILE_DB_WRITE', () => this.store.db.transaction(async manager => {
         await this.store.fence(run, manager);
-        const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
-        if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
-        await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
+        await this.writeDownloaded(run, row.id, bytes, manager);
       }));
       if (cleanupDiagnostic?.cleanupFailed) {
         await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
       }
       await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-    }, stage, slots);
+    }, stage, directSlot ? slots! * 2 : slots);
     return true;
+  }
+
+  private async writeDownloaded(run: PipelineRun, id: string, bytes: Buffer, manager: EntityManager) {
+    const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
+    if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
+    await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), id, run.id], manager);
+  }
+
+  private async downloadAttachments(run: PipelineRun, integration: UserIntegration, rows: { id: string; message_id: string; part_path: string }[]) {
+    const admitted = performance.now();
+    const slots = run.options_json.stageSlots?.ATTACHMENTS ?? run.options_json.concurrency;
+    await drainEmailReadQueue(rows, { requests: slots, batchSize: 1, writes: 1, buffered: slots + 2 },
+      async ([row], request) => request(async () => {
+        const events: BufferedPipelineEvent[] = [];
+        const record = async (outcome: string, input: PipelineEventInput) => {
+          events.push({ outcome, input: { ...input, itemId: row.id }, at: new Date() });
+        };
+        await this.store.fence(run);
+        const started = performance.now();
+        await record('WAIT_FINISHED', { reason: 'LOCAL_CONCURRENCY_SLOT', waitMs: started - admitted });
+        await record('STARTED', {});
+        return pipelineTrace.run({ runId: run.id, stage: 'ATTACHMENTS', itemId: row.id, record }, async () => {
+          try {
+            const bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
+            if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
+            return [{ bytes, readyAt: performance.now(), started, events, record }];
+          } catch (error) {
+            await record('FAILED', { reason: 'ATTACHMENT_FETCH', ...safePipelineError(error), elapsedMs: performance.now() - started });
+            return [{ bytes: undefined, readyAt: performance.now(), started, events, record }];
+          }
+        });
+      }),
+      async (row, result) => {
+        const { bytes, readyAt, started, events, record } = result;
+        try {
+          if (!bytes) {
+            await this.change(run, row.id, 'FAILED');
+            return;
+          }
+          await record('WAIT_FINISHED', { reason: 'ATTACHMENT_WRITE_QUEUE', waitMs: performance.now() - readyAt });
+          await pipelineTrace.run({ runId: run.id, stage: 'ATTACHMENTS', itemId: row.id, record },
+            () => pipelineTimed('DOWNLOADED_FILE_DB_WRITE', () => this.store.downloadTransaction(run,
+              manager => this.writeDownloaded(run, row.id, bytes, manager))));
+          await record('BYTES', { bytes: bytes.length });
+          await record('SUCCEEDED', { elapsedMs: performance.now() - started });
+        } catch (error) {
+          const failure = safePipelineError(error);
+          await record('FAILED', { reason: 'ATTACHMENT_PERSIST', ...failure });
+          if (failure.code !== 'TEMPORARY_RUN_STORAGE_LIMIT') throw error;
+          await this.change(run, row.id, 'FAILED');
+        } finally {
+          await this.store.recordBatch(run, 'ATTACHMENTS', events);
+        }
+      });
   }
 
   private async processStage(run: PipelineRun, integration: UserIntegration, stage: EmailStage, primary = true) {

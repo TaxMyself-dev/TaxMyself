@@ -10,7 +10,7 @@ import { EmailIntakeStore } from './email-intake.store';
 
 function fixture(stage = 0) {
   const query = jest.fn().mockResolvedValue([]);
-  const store: any = { query, recordBatch: jest.fn().mockResolvedValue(undefined), db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
+  const store: any = { query, downloadTransaction: jest.fn(async (_run, write) => write({})), recordBatch: jest.fn().mockResolvedValue(undefined), db: { transaction: (fn: any) => fn({}) }, fence: jest.fn().mockResolvedValue(undefined), event: jest.fn().mockResolvedValue(undefined), measured: jest.fn((_r,_s,fn) => fn()), requireAvailable: jest.fn().mockResolvedValue(undefined) };
   const reader: any = { durablePage: jest.fn().mockResolvedValue({ ids: ['m1','m2'] }), durableParts: jest.fn().mockResolvedValue([]), durableDownload: jest.fn().mockResolvedValue(Buffer.from('file')), assertLinkedSource: jest.fn().mockResolvedValue('https://example.org/file') };
   const integrations: any = { findOwnedByIdOrThrow: jest.fn().mockResolvedValue({ status:'ACTIVE', connectionBackend:'COMPOSIO' }) };
   const routing: any = { initial: jest.fn().mockResolvedValue({ initialBusiness:'b' }), assertImportedAllowed:jest.fn() };
@@ -294,6 +294,69 @@ describe('staged email boundaries (offline)',()=>{
     }
     expect(f.links.download).toHaveBeenCalledTimes(6);
     expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[5,'RUNNING','run','lease']);
+  });
+
+  it('continues fetching attachments while one writer is blocked and advances after all writes', async () => {
+    const f = fixture(3);
+    f.run.options_json = {...f.run.options_json, progressive:true, stopAfter:'ATTACHMENTS', sources:'both', concurrency:4};
+    const files = Array.from({length: 6}, (_, i) => ({id: String(i), message_id: String(i), part_path:'root.0'}));
+    const written = new Set<string>();
+    let releaseWrite!: () => void;
+    const writeGate = new Promise<void>(resolve => { releaseWrite = resolve; });
+    let reachedSix!: () => void;
+    const fetchedSix = new Promise<void>(resolve => { reachedSix = resolve; });
+    f.reader.durableDownload.mockImplementation(async () => {
+      if (f.reader.durableDownload.mock.calls.length === 6) reachedSix();
+      return Buffer.from('%PDF-attachment');
+    });
+    f.store.downloadTransaction.mockImplementation(async (_run, save) => {
+      await writeGate;
+      await save({});
+    });
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('SELECT id,message_id,part_path') && params[1] === 'SELECTED') return files.filter(row => !written.has(row.id));
+      if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
+      if (sql.includes("state='DOWNLOADED'")) written.add(params[3]);
+      if (sql.includes('SET stage_index=?')) expect(written.size).toBe(6);
+      return [];
+    });
+    const running = f.service.step(f.run);
+    try {
+      await fetchedSix;
+      expect(f.store.downloadTransaction).toHaveBeenCalledTimes(1);
+      expect(written.size).toBe(0);
+    } finally {
+      releaseWrite();
+      await running;
+    }
+    expect(written.size).toBe(6);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[4,'PAUSED','run','lease']);
+  });
+
+  it('releases direct download slots as soon as a link enters the Chrome lane', async () => {
+    const f = fixture(4);
+    const rows = Array.from({length: 5}, (_, i) => ({id: String(i), message_id: String(i), part_path:'link:x'}));
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id,part_path') ? rows
+      : sql.startsWith('SELECT COALESCE(SUM') ? [{bytes:0}] : []);
+    let releaseBrowser!: () => void;
+    const browser = new Promise<void>(resolve => { releaseBrowser = resolve; });
+    let fifthStarted!: () => void;
+    const fifth = new Promise<void>(resolve => { fifthStarted = resolve; });
+    f.links.download.mockImplementation(async (_url, context) => {
+      if (f.links.download.mock.calls.length === 5) fifthStarted();
+      await context.onBrowserFallback(new AbortController().signal);
+      await browser;
+      return {bytes:Buffer.from('%PDF-fixture')};
+    });
+    const running = (f.service as any).downloadBatch(f.run, {status:'ACTIVE'}, 'LINKS', 4);
+    try {
+      await fifth;
+      expect(f.links.download).toHaveBeenCalledTimes(5);
+      expect(f.query.mock.calls.some(([sql]) => sql.includes("state='DOWNLOADED'"))).toBe(false);
+    } finally {
+      releaseBrowser();
+      await running;
+    }
   });
 
   it('runs downstream document stages while attachment downloads are still active', async () => {

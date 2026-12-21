@@ -11,7 +11,7 @@ import { applySenderExclusions, EmailRuleBlockedError, EmailRulesChangedError, e
 
 @Injectable()
 export class ComposioGmailProvider extends EmailProvider {
-  private readonly messages = new EmailMessageCache();
+  private readonly messages = new EmailMessageCache(120_000, 128);
   constructor(private readonly composio: ComposioClientService, private readonly integrations: UserIntegrationsService, private readonly downloads: EmailAttachmentDownloadService) { super(); }
 
   private async assertLocalAccount(account: EmailAccountContext, requireSender=false) {
@@ -63,10 +63,14 @@ export class ComposioGmailProvider extends EmailProvider {
     return { ids, nextPageToken: data.nextPageToken || undefined };
   }
 
+  private messageKey(account: EmailAccountContext, messageId: string) {
+    return JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId, messageId]);
+  }
+
   async getMessage(account: EmailAccountContext, messageId: string, options?: { fresh?: boolean }): Promise<EmailMessage> {
     await this.assertLocalAccount(account);
     let loaded = false;
-    const key = JSON.stringify([account.environment, account.firebaseId, account.connectedAccountId, messageId]);
+    const key = this.messageKey(account, messageId);
     const message = await this.messages.get(key, async () => {
       loaded = true;
       return this.fetchMessage(account, messageId);
@@ -96,7 +100,9 @@ export class ComposioGmailProvider extends EmailProvider {
           const payload = data.payload as EmailPart;
           const senderEmail = payload.headers?.find(header => header.name.toLowerCase() === 'from')?.value;
           await this.assertLocalAccount({ ...account, senderEmail }, true);
-          messages.set(id, { id, threadId: data.threadId, snippet: data.snippet, payload });
+          const message = { id, threadId: data.threadId, snippet: data.snippet, payload };
+          this.messages.remember(this.messageKey(account, id), message);
+          messages.set(id, message);
         } catch { /* Let the individual path apply the established sender/ownership error handling. */ }
       }
     } catch { /* A rejected proxy or unreadable response leaves all messages for individual reads. */ }

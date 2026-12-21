@@ -1,6 +1,7 @@
 import { EmailMessageCache } from './email-message-cache';
 import { ComposioGmailProvider } from './composio-gmail.provider';
 import { EmailProviderError } from './email-provider.error';
+import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 const message = (id='m', data='x') => ({ id, payload: { headers: [{name:'From',value:'sender@example.com'}], body: {data} } });
 it('coalesces concurrent MIME reads and returns independent copies', async () => {
   const cache=new EmailMessageCache(); let finish:any;
@@ -26,8 +27,9 @@ describe('cached Gmail MIME keeps live security boundaries',()=>{
   function setup(){
     const execute=jest.fn(async()=>({messageId:'m',payload:message().payload}));
     const assertAccount=jest.fn(async()=>true);
+    const fetchGmailMessageBatch=jest.fn(async()=>new Map([['m', {payload:message().payload}]]));
     const integrations:any={findByConnectedAccountId:jest.fn(async()=>({status:'ACTIVE',connectionBackend:'COMPOSIO'})),expireConnectedAccount:jest.fn()};
-    const provider=new ComposioGmailProvider({execute,assertAccount} as any,integrations,{} as any);
+    const provider=new ComposioGmailProvider({execute,assertAccount,fetchGmailMessageBatch} as any,integrations,{} as any);
     return {provider,execute,assertAccount,integrations};
   }
   it('reuses the message but rechecks remote membership and current sender rules',async()=>{
@@ -35,6 +37,25 @@ describe('cached Gmail MIME keeps live security boundaries',()=>{
     expect(t.execute).toHaveBeenCalledTimes(1);expect(t.assertAccount).toHaveBeenCalledTimes(1);
     t.integrations.findByConnectedAccountId.mockResolvedValue({status:'ACTIVE',connectionBackend:'COMPOSIO',emailRouting:{rules:[{sender:'sender@example.com',action:'BLOCK'}]}});
     await expect(t.provider.getMessage(account,'m')).rejects.toThrow('EMAIL_SENDER_BLOCKED');expect(t.execute).toHaveBeenCalledTimes(1);
+  });
+  it('reuses a validated batch message only inside its run and still checks account access', async () => {
+    const t = setup();
+    const previous = process.env.LOCAL_EMAIL_JOBS;
+    process.env.LOCAL_EMAIL_JOBS = 'true';
+    try {
+      const trace = {runId:'a', stage:'LINKS' as const, record:jest.fn()};
+      await pipelineTrace.run(trace, async () => {
+        expect((await t.provider.getMessageBatch(account, ['m','other'])).has('m')).toBe(true);
+        await t.provider.getMessage(account, 'm');
+        expect(t.execute).not.toHaveBeenCalled();
+        expect(t.assertAccount).toHaveBeenCalledTimes(1);
+      });
+      await pipelineTrace.run({...trace, runId:'b'}, () => t.provider.getMessage(account, 'm'));
+      expect(t.execute).toHaveBeenCalledTimes(1);
+    } finally {
+      if (previous === undefined) delete process.env.LOCAL_EMAIL_JOBS;
+      else process.env.LOCAL_EMAIL_JOBS = previous;
+    }
   });
   it('rejects revoked remote accounts and local disconnects even on a cache hit',async()=>{
     const t=setup();await t.provider.getMessage(account,'m');t.assertAccount.mockRejectedValue(new EmailProviderError('AUTH'));

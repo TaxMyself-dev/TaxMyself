@@ -45,6 +45,24 @@ export class EmailPipelineStore {
     const [current] = await this.query("SELECT id FROM email_pipeline_runs WHERE id=? AND owner=? AND state='RUNNING' AND lease_token=? AND lease_expires_at>UTC_TIMESTAMP(3)" + (manager ? ' FOR UPDATE' : ''), [run.id, run.owner, run.lease_token], manager);
     if (!current) throw new ConflictException('PIPELINE_LEASE_LOST');
   }
+  async downloadTransaction(run: PipelineRun, write: (manager: EntityManager) => Promise<void>) {
+    const runner = this.db.createQueryRunner();
+    try {
+      await pipelineTimed('ATTACHMENT_DB_CONNECTION', () => runner.connect());
+      await runner.startTransaction();
+      try {
+        await pipelineTimed('ATTACHMENT_DB_RUN_LOCK', () => this.fence(run, runner.manager));
+        await pipelineTimed('ATTACHMENT_DB_WRITE', () => write(runner.manager));
+        await pipelineTimed('ATTACHMENT_DB_COMMIT', () => runner.commitTransaction());
+      } catch (error) {
+        if (runner.isTransactionActive) await runner.rollbackTransaction();
+        throw error;
+      }
+    } finally {
+      await runner.release();
+    }
+  }
+
   async event(run: PipelineRun, stage: EmailStage, outcome: string, input: PipelineEventInput = {}, at?: Date) {
     await this.db.query("INSERT INTO email_pipeline_events (run_id,stage,item_id,outcome,elapsed_ms,wait_ms,details_json,at) VALUES (?,?,?,?,?,?,?,COALESCE(?,UTC_TIMESTAMP(3)))",
       this.eventValues(run, stage, outcome, input, at));

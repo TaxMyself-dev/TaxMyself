@@ -205,10 +205,10 @@ export class GmailReaderService {
     return parts;
   }
   async assertLinkedSource(integration:UserIntegration,messageId:string,path:string):Promise<string>{
-    // Refetch through the existing provider boundary: current ownership/sender rules apply.
-    const parts=await this.durableParts(integration,messageId);
+    // Reuse fresh MIME from the provider cache while rechecking ownership and sender rules.
+    const parts=await this.durableParts(integration,messageId,undefined,'links');
     const part=parts.find(p=>p.path===path&&p.path.startsWith('link:'));
-    if(!part?.metadata?.documentLink)throw new EmailProviderError('CONTRACT');
+    if(!part?.metadata?.documentLink || part.skip)throw new EmailProviderError('CONTRACT');
     return String(part.metadata.documentLink);
   }
   async durableDownload(integration: UserIntegration, messageId: string, path: string): Promise<Buffer> {
