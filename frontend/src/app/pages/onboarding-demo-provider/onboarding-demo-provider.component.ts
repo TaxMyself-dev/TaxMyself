@@ -3,6 +3,7 @@ import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output } from '@a
 import { HttpClient } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { CheckboxModule } from 'primeng/checkbox';
+import { RadioButtonModule } from 'primeng/radiobutton';
 import { firstValueFrom } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from 'src/app/components/button/button.component';
@@ -20,7 +21,7 @@ interface DemoBankSource {
 /** Embedded by the onboarding/settings host; no alternate onboarding or guard bypass. */
 @Component({
   selector: 'app-onboarding-demo-provider', standalone: true,
-  imports: [CommonModule, FormsModule, CheckboxModule, ButtonComponent, InputTextComponent],
+  imports: [CommonModule, FormsModule, CheckboxModule, RadioButtonModule, ButtonComponent, InputTextComponent],
   template: `
     @if (state?.provider === 'bank') {
       <section class="finance-demo" dir="rtl" [attr.data-destination]="bankDestination"
@@ -37,7 +38,7 @@ interface DemoBankSource {
               }
               @case ('sources') {
                 <h2 id="bank-demo-title">מאיפה לשתף את המידע?</h2>
-                <app-p-button buttonText="מקור מידע" icon="pi pi-chevron-down" variant="outlined"
+                <app-p-button class="finance-source-select" buttonText="מקור מידע" icon="pi pi-chevron-down" variant="outlined"
                   [disabled]="busy" (onButtonClicked)="bankSourceMenu = !bankSourceMenu" />
                 @if (bankSourceMenu) {
                 <div class="finance-providers">
@@ -55,16 +56,20 @@ interface DemoBankSource {
               }
               @case ('identity') {
                 <h2 id="bank-demo-title">מתן הרשאה</h2>
-                <div class="finance-summary"><strong>מקור מידע</strong><p>{{ bankProviderName }}</p></div>
-                <h3>סוג החשבון</h3>
-                <div class="actions">
-                  @for (kind of bankAccountKinds; track kind) {
-                    <app-p-button [buttonText]="(bankAccountKind === kind ? '✓ ' : '') + kind"
-                      variant="outlined" (onButtonClicked)="bankAccountKind = kind" />
+                <div class="finance-field"><span>מקור מידע</span>{{ bankProviderName }}</div>
+                <fieldset class="finance-account-kind">
+                  <legend>סוג החשבון</legend>
+                  @for (kind of bankAccountKinds; track kind; let index = $index) {
+                    <div>
+                      <p-radioButton [inputId]="'finance-account-kind-' + index" name="finance-account-kind"
+                        [value]="kind" [(ngModel)]="bankAccountKind" />
+                      <label [for]="'finance-account-kind-' + index">{{ kind }}</label>
+                    </div>
                   }
-                </div>
+                </fieldset>
                 <h3>אמצעי זיהוי</h3>
-                <div class="finance-summary"><strong>תעודת זהות</strong><p><bdi>{{ demoIdentity }}</bdi></p></div>
+                <div class="finance-field"><span>אמצעי זיהוי</span>תעודת זהות</div>
+                <div class="finance-field"><span>מספר תעודת זהות לדוגמה</span><bdi>{{ demoIdentity }}</bdi></div>
                 <div class="finance-actions">
                   <app-p-button buttonText="המשך להרשאות" (onButtonClicked)="bankStep = 'permissions'" />
                   <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankStep = 'sources'" />
@@ -74,12 +79,14 @@ interface DemoBankSource {
                 <h2 id="bank-demo-title">איזה מידע לשתף?</h2>
                 <div class="finance-summary"><strong>{{ bankProviderName }}</strong><p>{{ bankProvider === 'bank' ? 'פרטי חשבון, יתרות ותנועות' : 'פרטי כרטיס ותנועות אשראי' }}</p></div>
                 <div class="finance-baskets" aria-label="המידע שנכלל בשיתוף">
-                  <span>פרטים</span><span>יתרות</span><span>תנועות</span>
+                  <span><i class="pi pi-building" aria-hidden="true"></i>פרטים</span>
+                  <span><i class="pi pi-wallet" aria-hidden="true"></i>יתרות</span>
+                  <span><i class="pi pi-arrow-right-arrow-left" aria-hidden="true"></i>תנועות</span>
                 </div>
                 <h3>למשך כמה זמן לשתף את המידע?</h3>
                 <div class="finance-durations">
                   @for (duration of durations; track duration) {
-                    <app-p-button [buttonText]="(duration === bankDuration ? '✓ ' : '') + duration" variant="outlined"
+                    <app-p-button [class.finance-chosen]="duration === bankDuration" [buttonText]="(duration === bankDuration ? '✓ ' : '') + duration" variant="outlined"
                       [disabled]="busy" (onButtonClicked)="bankDuration = duration" />
                   }
                 </div>
@@ -99,7 +106,7 @@ interface DemoBankSource {
                 <div class="finance-identify">
                   <h2 id="bank-demo-title">הזדהות ב{{ bankProviderName }}</h2>
                   <p>הקלידו את מספר תעודת הזהות לדוגמה <bdi><strong>{{ demoIdentity }}</strong></bdi>.</p>
-                  <app-input-text labelText="תעודת זהות לדוגמה" ariaLabel="תעודת זהות לדוגמה" placeholder="הקלידו מספר לדוגמה"
+                  <app-input-text class="finance-demo-id" labelText="תעודת זהות לדוגמה" ariaLabel="תעודת זהות לדוגמה" placeholder="הקלידו מספר לדוגמה"
                     (onInputText)="bankDemoIdValid = $event === demoIdentity" />
                   <div class="finance-actions">
                     <app-p-button buttonText="אישור זהות והמשך" [disabled]="!bankDemoIdValid || busy" (onButtonClicked)="bankStep = 'items'" />
@@ -129,7 +136,7 @@ interface DemoBankSource {
               @case ('review') {
                 <h2 id="bank-demo-title">אישור שיתוף המידע</h2>
                 <p>ההרשאה מאפשרת לפיזבק להעביר ל־Keepintax את המידע שבחרתם.</p>
-                <div class="finance-summary">
+                <div class="finance-summary finance-review-summary">
                   <strong>{{ bankProviderName }} · נועם לוי</strong>
                   <ul>
                     @for (name of providerSelection; track name) { <li>{{ sourceLabel(name) }}</li> }

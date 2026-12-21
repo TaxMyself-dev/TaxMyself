@@ -99,8 +99,30 @@ describe('OnboardingDemoProviderComponent',()=>{
 
     const verifyProvider = (provider: string, destination: string) => {
       click('בחירת ' + provider);
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.detectChanges();
+      const kinds = root.querySelectorAll<HTMLInputElement>('.finance-account-kind input[type="radio"]');
+      expect(kinds.length).toBe(destination === 'bank' ? 3 : 2);
+      expect(kinds[0].checked).toBeTrue();
+      kinds[1].click();
+      fixture.detectChanges();
+      expect(kinds[1].checked).toBeTrue();
       click('המשך להרשאות');
       fixture.detectChanges();
+      const durationGrid = root.querySelector<HTMLElement>('.finance-durations')!;
+      const htmlWasHydrated = html.classList.contains('hydrated');
+      html.classList.add('hydrated');
+      try {
+        for (const width of [940, 360]) {
+          root.style.width = width + 'px';
+          expect(durationGrid.clientWidth).toBeGreaterThan(0);
+          expect(durationGrid.scrollWidth).toBeLessThanOrEqual(durationGrid.clientWidth + 1);
+        }
+      } finally {
+        root.style.width = '';
+        if (!htmlWasHydrated) html.classList.remove('hydrated');
+      }
       const consent = root.querySelector<HTMLInputElement>('#finance-sharing-consent')!;
       expect(consent.checked).toBeFalse();
       consent.click();

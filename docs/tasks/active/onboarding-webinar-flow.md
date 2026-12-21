@@ -50,3 +50,18 @@ configuration on port 9893. All 7 passed, exit 0, session 11838, start
 2026-12-21 20:26:50 +02. Visible 360px and 940px checks cover the source menu.
 The test compiled the changed template and SCSS. Log:
 workspace verification/webinar-layout-browser.log.
+
+## Follow-up: reference colors and controls
+
+Applied provider-specific colors, button shapes, field treatments and selection
+states to the synthetic banking screens. Feezback account type uses PrimeNG
+radio controls. The screenshots guide the visual treatment, with a persistent
+demo label and a synthetic identity step.
+
+The focused ChromeHeadless provider spec compiled the template and styles and
+passed 7/7 on base c48b56fdb plus the final provider and spec changes.
+Karma ran on port 9893, session 45137, starting 2026-12-21 20:45:01 +02.
+The last run exited 0 after the radio fixture was updated to let Angular settle
+its template-driven value before assertion. Coverage includes provider routes,
+radio selection, source and duration layouts at 360px and 940px, and return.
+Log: workspace verification/webinar-reference-browser.log.
