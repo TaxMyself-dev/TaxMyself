@@ -17,3 +17,9 @@ node node_modules/@angular/cli/bin/ng.js test --watch=false --progress=false --b
 ```
 
 Final execution used command session 49123. Its timestamps and exit code 0 are in `frontend/.angular/ai-onboarding-reminder-visible.log`. The Angular test compilation covered the changed templates and their navigation consumer. No production build or authenticated live-backend run was performed.
+
+## Compilation follow-up
+
+On base c0ab1c0b5, the mobile navigation profile block incorrectly referenced the AI trigger's owner alias. Restoring the profile alias removes the TS2339 errors. The first production attempt then reported a 6-byte stylesheet budget error in setup.component.scss. Consolidating two identical mailbox selectors retains all declarations and preserves the production budget.
+
+The final checks on the corrected source both exited 0 in command session 20006. The focused Chrome run passed 22 cases across desktop and mobile using TopNav and owner setup render specs. The full production build completed with warnings. The local verification logs are template-fix-focused-final.log and template-fix-build-final.log, with timestamps and exit codes.

@@ -39,7 +39,7 @@
     </ng-template>
 
     <nav id="mobile-main-navigation" class="mobile-navigation" aria-label="ניווט ראשי" dir="rtl">
-      @if (profile()?.firebaseId === owner) {
+      @if (profile(); as user) {
         <div class="mobile-navigation-profile">
           <app-account-image [imagePath]="user.profileImagePath" [contextKey]="user.firebaseId || ''"
             [fallback]="(user.fName?.charAt(0) || '') + (user.lName?.charAt(0) || '')" />
