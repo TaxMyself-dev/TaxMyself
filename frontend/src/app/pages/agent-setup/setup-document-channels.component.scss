@@ -1,0 +1,76 @@
+:host {
+  display: block;
+  margin-block-start: 16px;
+  color: #1d4b52;
+}
+
+h2 {
+  margin: 0;
+  font-size: 17px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+p {
+  margin: 0 0 9px;
+  color: #50696c;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.channels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.channel {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 56px;
+  padding: 9px 13px;
+  border: 1px solid #dce8e5;
+  border-radius: 11px;
+  background: #f5f9f8;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.channel:hover {
+  border-color: #a8cbc0;
+  background: #edf6f3;
+  color: inherit;
+}
+
+.channel:focus-visible {
+  outline: 2px solid #1d4b52;
+  outline-offset: 2px;
+}
+
+.channel-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 9px;
+}
+
+.whatsapp { background: #e3f3ed; color: #147953; }
+.drive { background: #edf2f7; }
+.drive img { width: 18px; height: 18px; }
+
+.channel-copy { min-width: 0; }
+.channel-copy strong,
+.channel-copy small { display: block; }
+.channel-copy strong { font-size: 14px; }
+.channel-copy small { margin-block-start: 3px; color: #49646a; font-size: 12px; }
+
+@media (max-width: 520px) {
+  .channels { grid-template-columns: minmax(0, 1fr); }
+}

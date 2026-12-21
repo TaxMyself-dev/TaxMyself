@@ -1,3 +1,4 @@
+import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
 import { SetupBankConsentComponent } from "./setup-bank-consent.component";
 import { SetupResultProgressComponent } from './setup-result-progress.component';
 import { SetupDictationComponent } from './setup-dictation.component';
@@ -207,6 +208,7 @@ export function connectionReturnMessage(url: string): string {
     ReactiveFormsModule,
     ButtonComponent,
     SetupBankConsentComponent,
+    SetupDocumentChannelsComponent,
     InputTextComponent,
     InputSelectComponent,
   ],
