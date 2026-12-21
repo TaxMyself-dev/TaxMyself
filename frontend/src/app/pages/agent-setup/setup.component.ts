@@ -40,7 +40,6 @@ import { SetupCollectionService } from "./setup-collection.service";
 import { DialogModule } from "primeng/dialog";
 import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
-import { InputTextComponent } from "../../components/input-text/input-text.component";
 import { InputSelectComponent } from "../../components/input-select/input-select.component";
 import {
   IntegrationsService,
@@ -207,7 +206,6 @@ export function connectionReturnMessage(url: string): string {
     ReactiveFormsModule,
     ButtonComponent,
     SetupBankConsentComponent,
-    InputTextComponent,
     InputSelectComponent,
   ],
   templateUrl: "./setup.component.html",
@@ -755,6 +753,10 @@ export class SetupComponent implements OnDestroy {
   }
 
   async backFromSetup() {
+    if (this.understandingDialog()) {
+      this.understandingDialog.set(false);
+      return;
+    }
     const index = this.stepIndex();
     if (index > 0) await this.move(this.stepOrder[index - 1]);
 

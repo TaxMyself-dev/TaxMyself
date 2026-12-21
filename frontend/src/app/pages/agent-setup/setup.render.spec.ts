@@ -105,7 +105,14 @@ describe("owner setup actual modal composition", () => {
     expect(modal.textContent).not.toContain("דיווח ופרטים נוספים");
     expect(modal.querySelectorAll(".introduction-section").length).toBe(3);
     fixture.componentInstance.introductionSection.set(2); fixture.detectChanges();
-    expect(modal.querySelector('#setup-business-story')).not.toBeNull();
+    const story = modal.querySelector<HTMLTextAreaElement>('#setup-business-story')!;
+    expect(story.rows).toBe(1);
+    const storyHeight = story.offsetHeight;
+    expect(storyHeight).toBeLessThanOrEqual(50);
+    fixture.componentInstance.form.controls.businessStory.setValue('שורה ראשונה\nשורה שנייה');
+    fixture.detectChanges();
+    expect(story.offsetHeight).toBeGreaterThan(storyHeight);
+    fixture.componentInstance.form.controls.businessStory.setValue('');
     expect(modal.textContent).not.toContain('מהי תקופת דיווח המע״מ');
     const stepMap = modal.querySelector<HTMLElement>('nav.steps')!;
     expect(stepMap.querySelectorAll('.step').length).toBe(4);
@@ -141,6 +148,8 @@ describe("owner setup actual modal composition", () => {
     expect(getComputedStyle(activity).overflowY).toBe('hidden');
     component.form.controls.activity.setValue('');
     fixture.detectChanges();
+    expect(activity.rows).toBe(1);
+    expect(activity.offsetHeight).toBe(storyHeight);
     component.voiceField.set('activity');
     component.voice.state.set('connecting');
     fixture.detectChanges();
@@ -153,14 +162,29 @@ describe("owner setup actual modal composition", () => {
       if(key==='vehicleUse') component.choose('vehicle','yes');
       component.choose(key,'other');
       fixture.detectChanges();
-      const input=modal.querySelector(`app-input-text[controlName="${key}Other"] input`) as HTMLInputElement;
+      const input=modal.querySelector(`#setup-${key}Other`) as HTMLTextAreaElement;
       expect(input).withContext(key+' must open a free answer').toBeTruthy();
+      const compact = input.offsetHeight;
+      input.value = 'פירוט'.repeat(100);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+      expect(input.offsetHeight).toBeGreaterThan(compact);
+      expect(input.scrollHeight).toBeLessThanOrEqual(input.clientHeight + 1);
       input.value='תשובה מותאמת '+key;
       input.dispatchEvent(new Event('input',{bubbles:true}));
+      fixture.detectChanges();
+      expect(input.offsetHeight).toBe(compact);
       expect(component.value(key+'Other')).toBe(input.value);
     }
     component.introductionSection.set(0); component.choose('workplace','home');fixture.detectChanges();
-    expect(modal.querySelector('app-input-text[controlName="workplaceOther"]')).toBeNull();
+    expect(modal.querySelector('#setup-workplaceOther')).toBeNull();
+    component.understandingDialog.set(true);
+    fixture.detectChanges();
+    expect(modal.querySelector('.footer .pi-arrow-right')).not.toBeNull();
+    modal.querySelector<HTMLButtonElement>('.setup-back button')!.click();
+    fixture.detectChanges();
+    expect(component.understandingDialog()).toBeFalse();
+    expect(component.value('workplace')).toBe('home');
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
@@ -211,7 +235,20 @@ describe("owner setup actual modal composition", () => {
     expect(picker.closest('tr')?.previousElementSibling).toBe(sourceRow);
     const logo = sourceRow.querySelector('img')!.getBoundingClientRect();
     const buttons = sourceRow.querySelector('.source-purpose-group')!.getBoundingClientRect();
-    expect(Math.abs((logo.top + logo.bottom - buttons.top - buttons.bottom) / 2)).toBeLessThan(20);
+    if (table.clientWidth <= 640) {
+      expect(buttons.top).toBeGreaterThanOrEqual(logo.bottom);
+    } else {
+      expect(Math.abs((logo.top + logo.bottom - buttons.top - buttons.bottom) / 2)).toBeLessThan(20);
+    }
+    for (const control of Array.from(modal.querySelectorAll<HTMLElement>('.footer button, .source-purpose-choice, .payment-business-picker button, .payment-business-picker app-input-select'))) {
+      const area = control.closest('.footer, .source-purpose-group, .payment-business-picker')!.getBoundingClientRect();
+      const rect = control.getBoundingClientRect();
+      expect(rect.left).withContext(control.textContent!).toBeGreaterThanOrEqual(area.left - 1);
+      expect(rect.right).withContext(control.textContent!).toBeLessThanOrEqual(area.right + 1);
+      expect(rect.left).toBeGreaterThanOrEqual(bounds.left);
+      expect(rect.right).toBeLessThanOrEqual(bounds.right);
+      expect(control.scrollWidth).toBeLessThanOrEqual(control.clientWidth + 1);
+    }
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
     const mixed = table.querySelector<HTMLButtonElement>('#source-mixed-7')!;
