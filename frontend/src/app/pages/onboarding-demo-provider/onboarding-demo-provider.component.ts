@@ -1,6 +1,8 @@
 import { CommonModule } from '@angular/common';
-import { Component, EventEmitter, Input, OnChanges, Output } from '@angular/core';
+import { Component, EventEmitter, Input, OnChanges, OnDestroy, Output } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
+import { CheckboxModule } from 'primeng/checkbox';
 import { firstValueFrom } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from 'src/app/components/button/button.component';
@@ -9,7 +11,7 @@ import { InputTextComponent } from 'src/app/components/input-text/input-text.com
 type GmailStep = 'handoff' | 'account' | 'confirm' | 'permissions' | 'success';
 
 type BankProvider = 'bank' | 'card';
-type BankStep = 'intro' | 'sources' | 'permissions' | 'verify' | 'items' | 'review' | 'finish';
+type BankStep = 'intro' | 'sources' | 'permissions' | 'handoff' | 'verify' | 'items' | 'review' | 'returning' | 'finish';
 interface DemoBankSource {
   sourceName: string;
   sourceType: 'BANK_ACCOUNT' | 'CREDIT_CARD';
@@ -18,8 +20,143 @@ interface DemoBankSource {
 /** Embedded by the onboarding/settings host; no alternate onboarding or guard bypass. */
 @Component({
   selector: 'app-onboarding-demo-provider', standalone: true,
-  imports: [CommonModule, ButtonComponent, InputTextComponent],
+  imports: [CommonModule, FormsModule, CheckboxModule, ButtonComponent, InputTextComponent],
   template: `
+    @if (state?.provider === 'bank') {
+      <section class="finance-demo" dir="rtl" [attr.data-destination]="bankDestination" aria-labelledby="bank-demo-title">
+        <header class="finance-header">
+          <strong>{{ bankDestination === 'feezback' ? 'פיזבק' : bankProviderName }}</strong>
+          <span>הדגמה ללקוחות</span>
+        </header>
+        @if (state.authorization === 'started') {
+          <div class="finance-content">
+            @switch (bankStep) {
+              @case ('intro') {
+                <div class="finance-transit" role="status"><i aria-hidden="true"></i><h2 id="bank-demo-title">מעבירים אותך לפיזבק</h2></div>
+              }
+              @case ('sources') {
+                <h2 id="bank-demo-title">מאיפה תרצו לשתף מידע?</h2>
+                <p>בחרו בנק או חברת אשראי כדי להמשיך לחיבור.</p>
+                <div class="finance-providers">
+                  <article><span class="finance-icon bank-icon" aria-hidden="true">₪</span><div><strong>בנק הפועלים</strong><small>חשבונות בנק</small></div>
+                    <app-p-button buttonText="בחירת בנק הפועלים" [disabled]="busy" (onButtonClicked)="startBankProvider('bank')" />
+                  </article>
+                  <article><span class="finance-icon card-icon" aria-hidden="true">▰</span><div><strong>מקס</strong><small>כרטיסי אשראי</small></div>
+                    <app-p-button buttonText="בחירת מקס" [disabled]="busy" (onButtonClicked)="startBankProvider('card')" />
+                  </article>
+                </div>
+                @if (selection.length) {
+                  <app-p-button buttonText="חזרה לסיכום" variant="text" (onButtonClicked)="bankStep = 'finish'" />
+                }
+              }
+              @case ('permissions') {
+                <h2 id="bank-demo-title">מתן הרשאה לשיתוף מידע</h2>
+                <div class="finance-summary"><strong>{{ bankProviderName }}</strong><p>{{ bankProvider === 'bank' ? 'פרטי חשבון, יתרות ותנועות' : 'פרטי כרטיס ותנועות אשראי' }}</p></div>
+                <h3>לכמה זמן לשתף את המידע?</h3>
+                <div class="actions">
+                  @for (duration of durations; track duration) {
+                    <app-p-button [buttonText]="(duration === bankDuration ? '✓ ' : '') + duration" variant="outlined"
+                      [disabled]="busy" (onButtonClicked)="bankDuration = duration" />
+                  }
+                </div>
+                <div class="finance-consent">
+                  <p-checkbox inputId="finance-sharing-consent" [binary]="true" [(ngModel)]="bankConsent" [disabled]="busy" />
+                  <label for="finance-sharing-consent">אני מאשר/ת את שיתוף המידע בהדגמה</label>
+                </div>
+                <div class="finance-actions">
+                  <app-p-button [buttonText]="'אישור ומעבר אל ' + bankProviderName" [disabled]="busy || !bankConsent" (onButtonClicked)="showBankTransition('handoff', 'verify')" />
+                  <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankStep = 'sources'" />
+                </div>
+              }
+              @case ('handoff') {
+                <div class="finance-transit" role="status"><i aria-hidden="true"></i><h2 id="bank-demo-title">מעבירים אותך אל {{ bankProviderName }}</h2><p>שם תוכלו לבחור את {{ bankProvider === 'bank' ? 'החשבונות' : 'הכרטיסים' }} לשיתוף.</p></div>
+              }
+              @case ('verify') {
+                <div class="finance-identify">
+                  <h2 id="bank-demo-title">הזדהות ב{{ bankProviderName }}</h2>
+                  <p>הקלידו את מספר תעודת הזהות לדוגמה <bdi><strong>{{ demoIdentity }}</strong></bdi>.</p>
+                  <app-input-text labelText="תעודת זהות לדוגמה" ariaLabel="תעודת זהות לדוגמה" placeholder="הקלידו מספר לדוגמה"
+                    (onInputText)="bankDemoIdValid = $event === demoIdentity" />
+                  <div class="finance-actions">
+                    <app-p-button buttonText="אישור זהות והמשך" [disabled]="!bankDemoIdValid || busy" (onButtonClicked)="bankStep = 'items'" />
+                    <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankStep = 'permissions'" />
+                  </div>
+                </div>
+              }
+              @case ('items') {
+                <h2 id="bank-demo-title">{{ bankProvider === 'bank' ? 'מאילו חשבונות לשתף מידע?' : 'מאילו כרטיסים לשתף מידע?' }}</h2>
+                <p>בחרו אחד או יותר מהפריטים של נועם לוי.</p>
+                <div class="finance-items">
+                  @for (source of providerSources; track source.sourceName) {
+                    <article [class.selected]="providerSelection.includes(source.sourceName)">
+                      <span class="finance-icon" aria-hidden="true">{{ bankProvider === 'bank' ? '₪' : '▰' }}</span>
+                      <app-p-button [buttonText]="(providerSelection.includes(source.sourceName) ? '✓ ' : '') + sourceLabel(source.sourceName)"
+                        variant="outlined" [disabled]="busy" (onButtonClicked)="toggleProviderSource(source.sourceName)" />
+                    </article>
+                  } @empty {
+                    <p>אין מקורות מסוג זה בחשבון הדמו.</p>
+                  }
+                </div>
+                <div class="finance-actions">
+                  <app-p-button buttonText="סקירת ההרשאה" [disabled]="busy || !providerSelection.length" (onButtonClicked)="bankStep = 'review'" />
+                  <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankDemoIdValid = false; bankStep = 'verify'" />
+                </div>
+              }
+              @case ('review') {
+                <h2 id="bank-demo-title">אישור שיתוף המידע</h2>
+                <p>ההרשאה מאפשרת לפיזבק להעביר ל־Keepintax את המידע שבחרתם.</p>
+                <div class="finance-summary">
+                  <strong>{{ bankProviderName }} · נועם לוי</strong>
+                  <ul>
+                    @for (name of providerSelection; track name) { <li>{{ sourceLabel(name) }}</li> }
+                  </ul>
+                  <p>משך השיתוף · {{ bankDuration }}</p>
+                </div>
+                <div class="finance-actions">
+                  <app-p-button buttonText="אישור וחזרה לפיזבק" [disabled]="busy" (onButtonClicked)="approveBankProvider()" />
+                  <app-p-button buttonText="חזרה" variant="text" (onButtonClicked)="bankStep = 'items'" />
+                </div>
+              }
+              @case ('returning') {
+                <div class="finance-transit" role="status"><i aria-hidden="true"></i><h2 id="bank-demo-title">מעבירים את האישור לפיזבק</h2></div>
+              }
+              @case ('finish') {
+                <h2 id="bank-demo-title">החיבור ל{{ bankProviderName }} הצליח</h2>
+                <div class="finance-summary"><strong>{{ selection.length }} מקורות נבחרו לשיתוף</strong><p>אפשר להוסיף מקור נוסף או להמשיך לאונבורדינג.</p></div>
+                <div class="finance-actions">
+                  <app-p-button buttonText="סיום וחזרה ל־Keepintax" [isLoading]="busy" [disabled]="busy" (onButtonClicked)="finishBankDemo()" />
+                  <app-p-button buttonText="שיתוף מידע ממקור נוסף" variant="outlined" [disabled]="busy" (onButtonClicked)="bankStep = 'sources'" />
+                </div>
+              }
+            }
+            @if (bankStep === 'sources' || bankStep === 'permissions' || bankStep === 'verify' || bankStep === 'items' || bankStep === 'review') {
+              <footer class="finance-footer"><app-p-button buttonText="ביטול וחזרה ל־Keepintax" variant="text" [disabled]="busy" (onButtonClicked)="cancelBankDemo()" /></footer>
+            }
+          </div>
+        } @else {
+          <div class="finance-content">
+            <h2 id="bank-demo-title">{{ state.authorization === 'pending' ? 'ההרשאה ממתינה לאישור' : state.authorization === 'verified' ? 'חיבור המקורות הושלם' : 'החיבור הסתיים' }}</h2>
+            <div class="finance-actions">
+              @if (state.authorization === 'pending') {
+                <app-p-button buttonText="השלמת החיבור" [isLoading]="busy" [disabled]="busy" (onButtonClicked)="complete(false)" />
+              }
+              <app-p-button buttonText="חזרה ל־Keepintax" [disabled]="busy" (onButtonClicked)="returnToHost()" />
+            </div>
+          </div>
+        }
+      </section>
+    } @else if (!state) {
+      <section class="finance-demo" dir="rtl">
+        <div class="finance-content">
+          @if (error) {
+            <p role="alert">{{ error }}</p>
+            <app-p-button buttonText="ניסיון חוזר" [disabled]="busy" (onButtonClicked)="refresh()" />
+          } @else {
+            <div class="finance-transit" role="status"><i aria-hidden="true"></i><h2>פותחים את החיבור…</h2></div>
+          }
+        </div>
+      </section>
+    } @else {
     <section dir="rtl" aria-labelledby="demo-provider-title">
       <h2 id="demo-provider-title">ספק סינתטי — הדמיה ב־DEV בלבד</h2>
       <p>אין כאן גישה לבנק, לכרטיס אשראי או למייל אמיתי. אימות וייבוא מוצגים כמצבים נפרדים.</p>
@@ -75,104 +212,17 @@ interface DemoBankSource {
         </div>
       }
       <div *ngIf="state?.authorization === 'started' && state.provider !== 'gmail'">
-        @if (state.provider === 'bank') {
-          <div class="bank-demo" aria-labelledby="bank-demo-title">
-            <p class="demo-location">{{ bankStep === 'verify' || bankStep === 'items' || bankStep === 'review' ? bankProviderName : 'פיזבק' }} · הדגמה</p>
-            @switch (bankStep) {
-              @case ('intro') {
-                <h3 id="bank-demo-title">שיתוף מידע פיננסי</h3>
-                <p>בהדגמה משתמשים בחשבונות ובכרטיסים לדוגמה.</p>
-                <app-p-button buttonText="בחירת מקור מידע" [disabled]="busy" (onButtonClicked)="bankStep = 'sources'" />
-              }
-              @case ('sources') {
-                <h3 id="bank-demo-title">מאיפה לשתף מידע?</h3>
-                <div class="actions">
-                  <app-p-button buttonText="בנק הפועלים" [disabled]="busy" (onButtonClicked)="startBankProvider('bank')" />
-                  <app-p-button buttonText="מקס" [disabled]="busy" (onButtonClicked)="startBankProvider('card')" />
-                </div>
-                @if (selection.length) {
-                  <app-p-button buttonText="לסיום ושמירת החיבורים" [disabled]="busy" (onButtonClicked)="bankStep = 'finish'" />
-                }
-              }
-              @case ('permissions') {
-                <h3 id="bank-demo-title">שיתוף מידע מ{{ bankProviderName }}</h3>
-                <p>{{ bankProvider === 'bank' ? 'פרטים, יתרות ותנועות בחשבון' : 'פרטים, יתרות ותנועות בכרטיס' }}</p>
-                <p>משך שיתוף להדגמה</p>
-                <div class="actions">
-                  @for (duration of durations; track duration) {
-                    <app-p-button [buttonText]="(duration === bankDuration ? '✓ ' : '') + duration"
-                      [disabled]="busy" (onButtonClicked)="bankDuration = duration" />
-                  }
-                </div>
-                <div class="actions">
-                  <app-p-button [buttonText]="'אישור ומעבר אל ' + bankProviderName" [disabled]="busy" (onButtonClicked)="bankStep = bankProvider === 'card' ? 'verify' : 'items'" />
-                  <app-p-button buttonText="חזרה" [disabled]="busy" (onButtonClicked)="bankStep = 'sources'" />
-                </div>
-              }
-              @case ('verify') {
-                <h3 id="bank-demo-title">כניסה מדומה למקס</h3>
-                <p>המשיכו עם פרופיל ההדגמה, נועם לוי.</p>
-                <div class="actions">
-                  <app-p-button buttonText="אימות מדומה והמשך" [disabled]="busy" (onButtonClicked)="bankStep = 'items'" />
-                  <app-p-button buttonText="חזרה" [disabled]="busy" (onButtonClicked)="bankStep = 'permissions'" />
-                </div>
-              }
-              @case ('items') {
-                <h3 id="bank-demo-title">{{ bankProvider === 'bank' ? 'אילו חשבונות לשתף?' : 'אילו כרטיסים לשתף?' }}</h3>
-                <p>אפשר לבחור פריט אחד או יותר.</p>
-                <div class="actions">
-                  @for (source of providerSources; track source.sourceName) {
-                    <app-p-button [buttonText]="(providerSelection.includes(source.sourceName) ? '✓ ' : '') + sourceLabel(source.sourceName)"
-                      [disabled]="busy" (onButtonClicked)="toggleProviderSource(source.sourceName)" />
-                  } @empty {
-                    <p>אין מקורות מסוג זה בחשבון הדמו.</p>
-                  }
-                </div>
-                <div class="actions">
-                  <app-p-button buttonText="סקירת ההרשאה" [disabled]="busy || !providerSelection.length" (onButtonClicked)="bankStep = 'review'" />
-                  <app-p-button buttonText="חזרה" [disabled]="busy" (onButtonClicked)="bankStep = bankProvider === 'card' ? 'verify' : 'permissions'" />
-                </div>
-              }
-              @case ('review') {
-                <h3 id="bank-demo-title">אישור שיתוף המידע</h3>
-                <ul>
-                  @for (name of providerSelection; track name) {
-                    <li>{{ sourceLabel(name) }}</li>
-                  }
-                </ul>
-                <p>משך השיתוף בהדגמה · {{ bankDuration }}</p>
-                <div class="actions">
-                  <app-p-button buttonText="אישור וחזרה לפיזבק" [disabled]="busy" (onButtonClicked)="approveBankProvider()" />
-                  <app-p-button buttonText="חזרה" [disabled]="busy" (onButtonClicked)="bankStep = 'items'" />
-                </div>
-              }
-              @case ('finish') {
-                <h3 id="bank-demo-title">ההרשאה בהדגמה הושלמה</h3>
-                <p>{{ selection.length }} מקורות לדוגמה נבחרו.</p>
-                <div class="actions">
-                  <app-p-button buttonText="סיום ושמירת החיבורים" [disabled]="busy" (onButtonClicked)="finishBankDemo()" />
-                  <app-p-button buttonText="שיתוף מידע ממקור נוסף" [disabled]="busy" (onButtonClicked)="bankStep = 'sources'" />
-                </div>
-              }
-            }
-          </div>
-        }
         <div class="choices" *ngFor="let mailbox of choices.mailboxes">
           <app-p-button [buttonText]="(mailboxKey === mailbox.key ? '✓ ' : '') + mailbox.email"
             [disabled]="busy" (onButtonClicked)="mailboxKey = mailbox.key" />
         </div>
         <div class="actions">
-          @if (state.provider !== 'bank') {
+          @if (state.provider === 'outlook') {
             <app-p-button buttonText="הדגם הצלחה" [disabled]="busy" (onButtonClicked)="outcome('success')" />
           }
           <app-p-button buttonText="הדגם ביטול" [disabled]="busy" (onButtonClicked)="outcome('cancel')" />
           <app-p-button buttonText="הדגם תקלה" [disabled]="busy" (onButtonClicked)="outcome('failure')" />
-          <app-p-button *ngIf="state.provider === 'bank'" buttonText="הרשאה הושלמה, אימות ממתין" [disabled]="busy || !selection.length" (onButtonClicked)="outcome('pending')" />
         </div>
-      </div>
-      <div class="actions" *ngIf="state?.provider === 'bank' && ['pending','verified'].includes(state.authorization)">
-        <app-p-button buttonText="בדיקת DEV: השלם אימות" [disabled]="busy" (onButtonClicked)="complete(false)" />
-        <app-p-button buttonText="בדיקת DEV: הדגם כשל בייבוא" [disabled]="busy" (onButtonClicked)="complete(true)" />
       </div>
       <div *ngIf="state?.origin !== 'onboarding' && state?.provider !== 'bank' && state?.authorization === 'verified'">
         <p>החיבור לבדו אינו אוסף מסמכים. בחרו טווח והתחילו איסוף במפורש.</p>
@@ -189,10 +239,12 @@ interface DemoBankSource {
         <app-p-button buttonText="בדוק מצב מהשרת" [disabled]="busy" (onButtonClicked)="refresh()" />
         <app-p-button buttonText="חזור למסך שממנו יצאתי" [disabled]="busy || !state" (onButtonClicked)="returnToHost()" />
       </div>
-    </section>`,
+    </section>
+    }`,
+  styleUrls: ['./onboarding-webinar-flow.scss'],
   styles: [`section{max-width:52rem;margin:1.5rem auto;padding:1.5rem;border:1px solid #ddd;border-radius:1rem}.actions{display:flex;flex-wrap:wrap;gap:.75rem;margin-block:1rem}.choices{margin-block:.5rem}.bank-demo{padding:clamp(.75rem,3vw,1.5rem);background:#f2f7f7;border-inline-start:.25rem solid #125d63;border-radius:.5rem}.demo-location{color:#125d63;font-weight:700}`],
 })
-export class OnboardingDemoProviderComponent implements OnChanges {
+export class OnboardingDemoProviderComponent implements OnChanges, OnDestroy {
   @Input() attemptId = '';
   @Input({required:true}) ownerUid = '';
   @Input() apiRoot = environment.apiUrl;
@@ -201,6 +253,10 @@ export class OnboardingDemoProviderComponent implements OnChanges {
   state: any = null; choices: any = {}; selection: string[] = []; mailboxKey = '';
   gmailStep: GmailStep = 'handoff';
   bankStep: BankStep = 'intro';
+  readonly demoIdentity = '000000000';
+  bankDemoIdValid = false;
+  bankConsent = false;
+  private bankTimer?: ReturnType<typeof setTimeout>;
   bankProvider: BankProvider = 'bank';
   readonly durations = ['יום אחד', '3 חודשים', '6 חודשים', 'שנה'];
   bankDuration = 'שנה';
@@ -208,13 +264,43 @@ export class OnboardingDemoProviderComponent implements OnChanges {
 
   from = '2026-11-01'; to = '2026-11-30'; busy = false; error = ''; private revision=0;
   constructor(private readonly http: HttpClient) {}
-  ngOnChanges() { this.revision++;this.busy=false;this.state=null;this.choices={};this.selection=[];this.mailboxKey='';this.gmailStep='handoff';this.bankStep='intro';this.providerSelection=[]; if(this.attemptId) void this.refresh(); }
+  ngOnChanges() { clearTimeout(this.bankTimer);this.revision++;this.busy=false;this.state=null;this.choices={};this.selection=[];this.mailboxKey='';this.gmailStep='handoff';this.bankStep='intro';this.bankDemoIdValid=false;this.bankConsent=false;this.providerSelection=[]; if(this.attemptId) void this.refresh(); }
+  ngOnDestroy(): void {
+    this.revision++;
+    clearTimeout(this.bankTimer);
+  }
+
   private path(suffix='') { return `${this.apiRoot.replace(/\/$/,'')}/demo-data/onboarding/connections/${encodeURIComponent(this.attemptId)}${suffix}`; }
   async refresh() {
     await this.run(async()=>Promise.all([
       firstValueFrom(this.http.get(this.path())),firstValueFrom(this.http.get(this.path('/choices'))),
-    ]),([state,choices])=>{this.state=state;this.choices=choices;if(state.authorization!=='started'||this.bankStep==='intro')this.selection=[...(state.selection||[])];if(state.provider!=='gmail'||state.authorization!=='started'||this.gmailStep==='handoff')this.mailboxKey=state.mailboxKey||'';});
+    ]),([state,choices])=>{this.state=state;this.choices=choices;if(state.authorization!=='started'||this.bankStep==='intro')this.selection=[...(state.selection||[])];if(state.provider!=='gmail'||state.authorization!=='started'||this.gmailStep==='handoff')this.mailboxKey=state.mailboxKey||'';
+      if (state.provider === 'bank' && state.authorization === 'started' && this.bankStep === 'intro') {
+        this.showBankTransition('intro', 'sources');
+      }
+    });
   }
+  get bankDestination(): 'feezback' | BankProvider {
+    return this.bankStep === 'verify' || this.bankStep === 'items' || this.bankStep === 'review'
+      ? this.bankProvider : 'feezback';
+  }
+
+  showBankTransition(step: 'intro' | 'handoff' | 'returning', next: BankStep): void {
+    const revision = this.revision;
+    clearTimeout(this.bankTimer);
+    if (step === 'handoff') this.bankDemoIdValid = false;
+    this.bankStep = step;
+    this.bankTimer = setTimeout(() => {
+      if (revision === this.revision && this.bankStep === step) this.bankStep = next;
+    }, 850);
+  }
+
+  async cancelBankDemo(): Promise<void> {
+    const revision = this.revision;
+    await this.outcome('cancel');
+    if (revision === this.revision && this.state?.authorization === 'canceled') this.returnToHost();
+  }
+
   get bankProviderName(): string {
     return this.bankProvider === 'bank' ? 'בנק הפועלים' : 'מקס';
   }
@@ -232,6 +318,8 @@ export class OnboardingDemoProviderComponent implements OnChanges {
   startBankProvider(provider: BankProvider): void {
     this.bankProvider = provider;
     this.bankDuration = 'שנה';
+    this.bankDemoIdValid = false;
+    this.bankConsent = false;
     this.providerSelection = this.providerSources.map(source => source.sourceName)
       .filter(name => this.selection.includes(name));
     this.bankStep = 'permissions';
@@ -247,7 +335,7 @@ export class OnboardingDemoProviderComponent implements OnChanges {
     if (!this.providerSelection.length) return;
     const providerNames = new Set(this.providerSources.map(source => source.sourceName));
     this.selection = [...this.selection.filter(name => !providerNames.has(name)), ...this.providerSelection];
-    this.bankStep = 'finish';
+    this.showBankTransition('returning', 'finish');
   }
 
   async finishBankDemo(): Promise<void> {
