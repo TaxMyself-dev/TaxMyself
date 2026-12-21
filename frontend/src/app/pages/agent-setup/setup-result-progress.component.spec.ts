@@ -21,7 +21,7 @@ it('keeps the spinner to the right of the status when a measured result count ar
   expect(host.querySelector('bdi')?.textContent).toBe('50%');
 });
 
-it('retains a full bar until it is dismissed, and shows the next run', () => {
+it('keeps measured progress accurate through completion, dismissal and restart', () => {
   TestBed.configureTestingModule({imports:[SetupResultProgressComponent]});
   const fixture = TestBed.createComponent(SetupResultProgressComponent);
   const host: HTMLElement = fixture.nativeElement;
@@ -29,18 +29,18 @@ it('retains a full bar until it is dismissed, and shows the next run', () => {
   fixture.detectChanges();
   expect(host.querySelector('.pi-spin')).not.toBeNull();
   expect(host.querySelector('button')).toBeNull();
-  expect(host.querySelector('bdi')?.textContent).toBe('99.9%');
+  expect(host.querySelector('bdi')?.textContent).toBe('100%');
 
   fixture.componentRef.setInput('progress', {completed: 43, total: 50, percent: 86});
   fixture.componentRef.setInput('finished', true);
   fixture.detectChanges();
   expect(host.hidden).toBeFalse();
-  expect(host.querySelector('progress')?.position).toBe(1);
-  expect(statusText(host)).toContain('הצגת התוצאות הושלמה');
+  expect(host.querySelector('progress')?.position).toBe(43 / 50);
+  expect(statusText(host)).not.toContain('הצגת התוצאות הושלמה');
   expect(statusText(host)).toContain('43 מתוך 50');
   expect(host.querySelector('.pi-spin')).toBeNull();
   const dismiss = host.querySelector<HTMLButtonElement>('.progress-end button')!;
-  expect(dismiss.previousElementSibling?.textContent).toBe('100%');
+  expect(dismiss.previousElementSibling?.textContent).toBe('86%');
   dismiss.click();
   fixture.detectChanges();
   expect(host.hidden).toBeTrue();
@@ -55,6 +55,8 @@ it('retains a full bar until it is dismissed, and shows the next run', () => {
   fixture.componentRef.setInput('progress', {completed: 50, total: 50, percent: 100});
   fixture.detectChanges();
   expect(host.hidden).toBeFalse();
+  expect(host.querySelector('progress')?.position).toBe(1);
+  expect(statusText(host)).toContain('הצגת התוצאות הושלמה');
 });
 
 function statusText(host: HTMLElement) { return host.querySelector('.progress-status')?.textContent ?? ''; }

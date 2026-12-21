@@ -13,6 +13,13 @@
       </div>
     }
   </nav>
+  <ng-template #detailAnswer let-field let-label="label">
+    <label [for]="'setup-' + field">{{label}}</label>
+    <div class="answer-input" [attr.data-answer]="value(field)" [formGroup]="form">
+      <textarea rows="1" [id]="'setup-' + field" [formControlName]="field"
+        [readonly]="busy()" placeholder="פרט במילים שלך"></textarea>
+    </div>
+  </ng-template>
   <ng-template #dictation let-field>
     <app-setup-dictation [voice]="voice" [mine]="voiceField() === field" [disabled]="busy()"
       (toggle)="voiceField() === field && voice.active ? (voice.state() === 'recording' ? voice.finish() : voice.cancel()) : startVoice(field)" />
@@ -43,15 +50,15 @@
             @if (introductionErrors() && missingIntroduction(0).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
         <div class="question" [class.invalid]="invalidIntroduction('activity')">
           <h2><label for="setup-activity">ספר לנו מה העסק עושה</label></h2>
-          <div class="dictation-input" [attr.data-dictation-text]="value('activity')" [class.with-status]="voiceField() === 'activity' && voice.active" [formGroup]="form">
-            <textarea id="setup-activity" formControlName="activity" rows="2" [readonly]="busy()" placeholder="שירותים, מוצרים ותחומי הפעילות שלך"></textarea>
+          <div class="answer-input dictation-input" [attr.data-answer]="value('activity')" [class.with-status]="voiceField() === 'activity' && voice.active" [formGroup]="form">
+            <textarea id="setup-activity" formControlName="activity" rows="1" [readonly]="busy()" placeholder="שירותים, מוצרים ותחומי הפעילות שלך"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'activity'}" />
           </div>
           @if (voiceField() === 'activity' && voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
         </div>
-        <div class="question" [class.invalid]="invalidIntroduction('workplace')"><h2>איפה אתה עובד?</h2><div class="choices workplace-options">@for (option of places; track option.value) {<button type="button" class="workplace-option" [attr.aria-pressed]="value('workplace')===option.value" [disabled]="busy()" (click)="choose('workplace',option.value)">@if (option.value !== 'other') {<img [src]="'assets/owner-onboarding/workplace-' + (option.value === 'home' ? 'home' : option.value === 'office' ? 'office' : 'both') + '.svg'" alt="" /> }{{option.text}}</button>}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question vehicle-question" [class.invalid]="invalidIntroduction('vehicle', 'vehicleUse')"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicle')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleOther" labelText="רכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
-        @if (value('vehicle')==='yes') {<div class="conditional"><h2>מה השימוש העיקרי ברכב?</h2><div class="choices">@for (option of uses; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicleUse')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicleUse',option.value)" />}</div>@if (value('vehicleUse')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleUseOther" labelText="השימוש ברכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>}</div>
+        <div class="question" [class.invalid]="invalidIntroduction('workplace')"><h2>איפה אתה עובד?</h2><div class="choices workplace-options">@for (option of places; track option.value) {<button type="button" class="workplace-option" [attr.aria-pressed]="value('workplace')===option.value" [disabled]="busy()" (click)="choose('workplace',option.value)">@if (option.value !== 'other') {<img [src]="'assets/owner-onboarding/workplace-' + (option.value === 'home' ? 'home' : option.value === 'office' ? 'office' : 'both') + '.svg'" alt="" /> }{{option.text}}</button>}</div>@if (value('workplace')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'workplaceOther', label: 'איפה אתה עובד? — פירוט אחר'}" /></div>}</div>
+        <div class="question vehicle-question" [class.invalid]="invalidIntroduction('vehicle', 'vehicleUse')"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicle')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'vehicleOther', label: 'רכב — פירוט אחר'}" /></div>}
+        @if (value('vehicle')==='yes') {<div class="conditional"><h2>מה השימוש העיקרי ברכב?</h2><div class="choices">@for (option of uses; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicleUse')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicleUse',option.value)" />}</div>@if (value('vehicleUse')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'vehicleUseOther', label: 'השימוש ברכב — פירוט אחר'}" /></div>}</div>}</div>
 
           </div>}
         </section>
@@ -62,10 +69,10 @@
 </button>
           @if (introductionSection() === 1) {<div class="introduction-content section-1" id="setup-intro-1">
             @if (introductionErrors() && missingIntroduction(1).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
-        <div class="question" [class.invalid]="invalidIntroduction('materials', 'materialDetails')"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('materials')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialsOther" labelText="רכישת מוצרים או חומרי גלם — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
-        @if (value('materials')==='yes') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialDetails" labelText="אילו מוצרים או חומרי גלם?" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question" [class.invalid]="invalidIntroduction('employees')"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('employees')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="employeesOther" labelText="עובדים נוספים — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        @for (question of additionalQuestions; track question.key) {<div class="question" [class.invalid]="invalidIntroduction(question.key)"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button class="intro-option" [class.intro-selected]="value(question.key)===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)" />}</div>@if(value(question.key)==='other'){<div class="conditional"><app-input-text [parentForm]="form" [controlName]="question.key+'Other'" [labelText]="question.text+' — פירוט אחר'" placeholder="פרט במילים שלך" [disabled]="busy()"/></div>}</div>}
+        <div class="question" [class.invalid]="invalidIntroduction('materials', 'materialDetails')"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('materials')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'materialsOther', label: 'רכישת מוצרים או חומרי גלם — פירוט אחר'}" /></div>}
+        @if (value('materials')==='yes') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'materialDetails', label: 'אילו מוצרים או חומרי גלם?'}" /></div>}</div>
+        <div class="question" [class.invalid]="invalidIntroduction('employees')"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('employees')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'employeesOther', label: 'עובדים נוספים — פירוט אחר'}" /></div>}</div>
+        @for (question of additionalQuestions; track question.key) {<div class="question" [class.invalid]="invalidIntroduction(question.key)"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button class="intro-option" [class.intro-selected]="value(question.key)===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)" />}</div>@if(value(question.key)==='other'){<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: question.key + 'Other', label: question.text + ' — פירוט אחר'}" /></div>}</div>}
 
           </div>}
         </section>
@@ -79,8 +86,8 @@
         @if (needsReporting()) {<div class="question" [class.invalid]="invalidIntroduction('period')"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
         <div class="question"><h2><label for="setup-business-story">מה עוד חשוב שנדע על העסק שלך?</label></h2>
           <p class="muted">אפשר לספר במילים שלך על העבודה, הלקוחות, הספקים או ההוצאות. השאלה אינה חובה.</p>
-          <div class="dictation-input story-input" [attr.data-dictation-text]="value('businessStory')" [class.with-status]="voiceField() === 'businessStory' && voice.active" [formGroup]="form">
-            <textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="5" maxlength="2000" [readonly]="busy()" placeholder="ספר לנו קצת על העסק…"></textarea>
+          <div class="answer-input dictation-input" [attr.data-answer]="value('businessStory')" [class.with-status]="voiceField() === 'businessStory' && voice.active" [formGroup]="form">
+            <textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="1" maxlength="2000" [readonly]="busy()" placeholder="ספר לנו קצת על העסק…"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'businessStory'}" />
           </div>
           @if (voiceField() === 'businessStory' && voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
@@ -191,6 +198,9 @@
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
+            @if (results()?.classificationOutgoingCount != null && results().classificationOutgoingCount < outgoingCount) {
+              מתוכן {{outgoingCount - results().classificationOutgoingCount}} כבר סווגו ידנית.
+            }
             @if (results()?.window; as window) {
               <bdi dir="ltr">{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</bdi>
             }
@@ -315,7 +325,24 @@
   }
   @if (error()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
-  </div><ng-template #footer>@if (!understandingDialog()) {<div class="footer" dir="rtl">@if (step()) {<app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="backFromSetup()" />}@if (step() < 2) {<app-p-button class="setup-later" buttonText="אשלים את השאלון בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />}@if (step()!==2) {<app-p-button [buttonText]="step()===1?'התחל סיווג והמשך':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />} @else {<app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div>}</ng-template>
+  </div>
+  <ng-template #footer>
+    <div class="footer" dir="rtl">
+      @if (step() || understandingDialog()) {
+        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
+      }
+      @if (!understandingDialog()) {
+        @if (step() < 2) {
+          <app-p-button class="setup-later" buttonText="אשלים בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />
+        }
+        @if (step() !== 2) {
+          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
+        } @else {
+          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />
+        }
+      }
+    </div>
+  </ng-template>
 </p-dialog>
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
