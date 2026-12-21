@@ -1,3 +1,4 @@
+import { BillingModule } from '../billing/billing.module';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
 import { UsersModule } from '../users/users.module';
@@ -43,6 +44,7 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
  */
 @Module({
   imports: [
+    BillingModule,
     UsersModule,
     ProtectedPdfModule,
     EmailIntakeModule,

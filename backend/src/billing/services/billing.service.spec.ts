@@ -374,6 +374,20 @@ describe('BillingService.createCheckout — catalog selection', () => {
     );
   });
 
+  it.each(['amount', 'date'])('rejects changed %s before opening an early payment', async mismatch => {
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 100, status: SubscriptionStatus.TRIAL });
+    planRepo.findOne.mockResolvedValue({ ...REFERRAL_OPEN_BANKING, modules: [ModuleName.OPEN_BANKING] });
+    const preview = await service.previewCheckout('client-1', { planId: 100 }) as any;
+    expect(preview.finalAmountAgorot).toBe(5900);
+    expect(preview.nextBillingDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await expect(service.createCheckout(OWNER_ACTOR, { planId: 100, startEnrollmentNow: 42,
+      confirmedAmountAgorot: mismatch === 'amount' ? 5800 : 5900,
+      confirmedNextDate: mismatch === 'date' ? '2000-01-01' : preview.nextBillingDate,
+    })).rejects.toThrow('המחיר או מועד החיוב השתנו');
+    expect(cardcomService.createLowProfileCheckout).not.toHaveBeenCalled();
+    expect(subscriptionRepo.update).not.toHaveBeenCalled();
+  });
+
   it.each([[99, true], [100, false]])('honors plan %s with hasOpenBanking=%s', async (planId, hasOpenBanking) => {
     userRepo.findOne.mockResolvedValue({ hasOpenBanking, email: 'a@b.com' });
     await service.createCheckout(OWNER_ACTOR, { planId } as any);

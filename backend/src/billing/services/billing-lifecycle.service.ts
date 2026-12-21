@@ -20,6 +20,7 @@ import { BillingProviderRuntimeService } from './billing-provider-runtime.servic
 
 export interface CanonicalBillingPeriodInput {
   deferredProration?: import('../domain/deferred-plan-proration').DeferredProrationQuote;
+  startEnrollmentNow?: number;
   pricingFingerprint?: string;
   planChangeSnapshot?: import('../domain/billing-plan-change').PlanChangeSnapshot;
   actor: BillingMutationActorContext;

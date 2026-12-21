@@ -8,6 +8,15 @@ export class CreateCheckoutDto {
   @Type(() => Number)
   planId: number;
 
+  @IsOptional() @IsInt() @Min(1)
+  startEnrollmentNow?: number;
+
+  @IsOptional() @IsInt() @Min(0)
+  confirmedAmountAgorot?: number;
+
+  @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  confirmedNextDate?: string;
+
   /** Prevent a stale debt-settlement screen from initiating a new purchase. */
   @IsOptional()
   @IsBoolean()

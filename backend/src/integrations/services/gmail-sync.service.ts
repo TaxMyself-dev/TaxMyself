@@ -1,3 +1,6 @@
+import { billingBoundary } from '../../billing/domain/billing-debt-periods';
+import { BillingService } from '../../billing/services/billing.service';
+import { onboardingWindow } from '../../shared/onboarding-window';
 import { EmailIntakeRunsService } from '../../email-intake/email-intake-runs.service';
 import {
   BadRequestException,
@@ -100,6 +103,7 @@ export class GmailSyncService {
     private readonly gmailDriveImportService: GmailDriveImportService,
     @Optional() private readonly protectedPdf?: ProtectedPdfService,
     @Optional() private readonly durableRuns?: EmailIntakeRunsService,
+    private readonly billing?: BillingService,
   ) {}
 
   // --- Date boundaries -------------------------------------------------------
@@ -125,6 +129,48 @@ export class GmailSyncService {
 
   // --- Sync status (frontend polling target) ----------------------------------
 
+  private async trialMinimum(owner: string) {
+    if (!await this.billing?.trialHistoryLimited(owner)) return null;
+    const { from } = onboardingWindow();
+    return from > this.getMinFromDate() ? from : this.getMinFromDate();
+  }
+
+  async ownerQuery(owner: string, from?: string, to?: string, raw?: string) {
+    const min = await this.trialMinimum(owner);
+    if (!min) return from && to ? this.buildDateRangeQuery(from, to) : raw;
+    if (raw || (from && from < min)) {
+      throw new BadRequestException('בתקופת הניסיון אפשר למשוך מסמכים החל מ־' + min + '. להרחבת הטווח אפשר להצטרף למנוי.');
+    }
+    const start = from || min;
+    const end = to || this.getMaxToDate();
+    this.validateDateRange(start, end);
+    return 'after:' + billingBoundary(start).getTime() / 1000 +
+      ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
+  }
+
+  async completeTrialHistory(owner: string) {
+    const start = this.getMinFromDate();
+    const end = this.getMaxToDate();
+    const accounts = await Promise.all([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT]
+      .map(provider => this.userIntegrationsService.findAllActiveByUserAndProvider(owner, provider)));
+    for (const row of accounts.flat()) {
+      if (!row.initialImportCompletedAt || row.remoteDisconnectPending ||
+          (row.initialImportFromDate && row.initialImportFromDate <= start && row.initialImportToDate &&
+           row.initialImportToDate >= start)) continue;
+      // Manual imports preserve the incremental cursor and use existing document deduplication.
+      const until = row.initialImportFromDate && row.initialImportFromDate > start && row.initialImportFromDate <= end
+        ? new Date(Date.parse(row.initialImportFromDate + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10) : end;
+      const query = 'after:' + billingBoundary(start).getTime() / 1000 +
+        ' before:' + billingBoundary(this.dayAfter(until)).getTime() / 1000;
+      try {
+        if (this.durableRuns?.enabled()) await this.durableRuns.startManual(owner, [row.id], { query });
+        else await this.gmailDriveImportService.importAllForUser(owner, [row.id], { query });
+      } catch {
+        this.logger.warn('Could not start historical mailbox import after activation');
+      }
+    }
+  }
+
   async getSyncStatus(firebaseId: string): Promise<GmailSyncStatusResponse> {
     // Visible accounts only: a REVOKED (user-disconnected) mailbox must not
     // reappear in the UI. EXPIRED accounts stay so the user can reconnect.
@@ -146,7 +192,7 @@ export class GmailSyncService {
     };
     return {
       ...(runs ? { runs } : {}),
-      minFromDate: this.getMinFromDate(),
+      minFromDate: await this.trialMinimum(firebaseId) ?? this.getMinFromDate(),
       maxToDate: this.getMaxToDate(),
       accounts: integrations.map((integration) => ({
         id: integration.id,
@@ -183,11 +229,11 @@ export class GmailSyncService {
     toDate: string,
   ): Promise<{ started: true; runId?: string }> {
     const integration = await this.getConnectedIntegration(firebaseId, integrationId);
-    this.validateDateRange(fromDate, toDate);
+    const query = await this.ownerQuery(firebaseId, fromDate, toDate);
     this.assertNoConflictingRun(integration);
 
     if(this.durableRuns?.enabled()) {
-      const runId=await this.durableRuns.start(integration,{type:'INITIAL',query:this.buildDateRangeQuery(fromDate,toDate),from:fromDate,to:toDate});
+      const runId=await this.durableRuns.start(integration,{type:'INITIAL',query,from:fromDate,to:toDate});
       await this.userIntegrationsService.markSyncRunning(integration.id);
       return {started:true,runId};
     }
@@ -203,7 +249,7 @@ export class GmailSyncService {
 
     // Deliberately not awaited: a range import can take many minutes and must
     // not block (or time out) the HTTP request. runInitialImport never throws.
-    void this.runInitialImport(integration, context, fromDate, toDate);
+    void this.runInitialImport(integration, context, fromDate, toDate, query!);
 
     return { started: true };
   }
@@ -318,6 +364,7 @@ export class GmailSyncService {
     context: GmailSyncRunContext,
     fromDate: string,
     toDate: string,
+    query: string,
   ): Promise<void> {
     const runStartedAt = new Date();
     const skipStats = new SkippedAttachmentsAccumulator();
@@ -325,7 +372,7 @@ export class GmailSyncService {
     this.logRunStart(context);
     try {
       const result = await this.gmailDriveImportService.importFromGmail(integration, {
-        query: this.buildDateRangeQuery(fromDate, toDate),
+        query,
         // No maxMessages: the reader pages through the entire range.
         includeFileDetails: false,
         skipStats,
@@ -388,8 +435,10 @@ export class GmailSyncService {
       return { outcome: 'skipped', detail: 'no sync cursor' };
     }
 
+    const minimum = await this.trialMinimum(integration.firebaseId);
+    const after = Math.floor(Math.max(integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS,
+      minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
     if(this.durableRuns?.enabled()) {
-      const after=Math.floor((integration.lastSuccessfulSyncAt.getTime()-NIGHTLY_SYNC_OVERLAP_MS)/1000);
       await this.durableRuns.start(integration,{type:'NIGHTLY',query:'after:'+after});
       return {outcome:'skipped',detail:'Durable scan queued; completion tracked separately'};
     }
@@ -413,9 +462,7 @@ export class GmailSyncService {
     try {
       // Epoch seconds, not a YYYY/MM/DD date: after: with a date is
       // day-granular and timezone-fuzzy; the epoch form is exact.
-      const afterEpochSeconds = Math.floor(
-        (integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS) / 1000,
-      );
+      const afterEpochSeconds = after;
       const result = await this.gmailDriveImportService.importFromGmail(integration, {
         query: `after:${afterEpochSeconds}`,
         includeFileDetails: false,

@@ -1,3 +1,4 @@
+import { checkTrialPurchase } from '../domain/trial-purchase';
 import { allocateDeferredProration } from '../domain/deferred-plan-proration';
 import { BillingTasksService } from './billing-tasks.service';
 import { HOSTED_PAGE_REPLACED, isUnpaidHostedPage } from '../domain/hosted-checkout-policy';
@@ -182,6 +183,7 @@ export class BillingRenewalDeferredError extends Error {
 
 export interface OpenBillingAttemptInput {
   deferredProration?: import('../domain/deferred-plan-proration').DeferredProrationQuote;
+  startEnrollmentNow?: number;
   pricingFingerprint?: string;
   actor: BillingMutationActorContext;
   subscriptionId: number;
@@ -721,10 +723,7 @@ export class BillingAttemptOrchestrationService {
               metadata: Raw(column => `JSON_UNQUOTE(JSON_EXTRACT(${column}, '$.policy')) = :obPolicy`,
                 { obPolicy: 'OPEN_BANKING_TRIAL_V1' }) }, order: { id: 'DESC' },
           });
-          if (enrollment?.metadata?.command === 'READY' ||
-            (enrollment?.metadata?.command === 'PREPARE' && subscription.paymentMethodId)) {
-            throw new ConflictException('יש לבטל את ההצטרפות לבנקאות פתוחה לפני התחלת רכישה אחרת.');
-          }
+          checkTrialPurchase(subscription, enrollment, input.planId, input.startEnrollmentNow);
           if (subscription.billingAccessMode === BillingAccessMode.COMPLIMENTARY_FULL ||
             ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(subscription.status) ||
             subscription.currentPeriodStart || subscription.currentPeriodEnd) {

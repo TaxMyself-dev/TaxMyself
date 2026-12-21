@@ -227,7 +227,7 @@ export class IntegrationsController {
 
     const parsedMax = maxResults ? parseInt(maxResults, 10) : undefined;
     const result = await this.gmailReaderService.fetchAttachments(integration, {
-      query: q,
+      query: await this.gmailSyncService.ownerQuery(firebaseId, undefined, undefined, q),
       maxResults: Number.isFinite(parsedMax) ? parsedMax : undefined,
     });
 
@@ -284,9 +284,7 @@ export class IntegrationsController {
     if (hasDates && (!body.fromDate || !body.toDate || body.q != null)) {
       throw new BadRequestException('Provide both fromDate and toDate without a Gmail query override');
     }
-    const query = hasDates
-      ? this.gmailSyncService.buildDateRangeQuery(body.fromDate, body.toDate)
-      : body.q;
+    const query = await this.gmailSyncService.ownerQuery(firebaseId, body.fromDate, body.toDate, body.q);
     if(this.durableRuns?.enabled())return this.durableRuns.startManual(firebaseId,body.integrationIds,{businessNumber:body.businessNumber?.trim(),query});
     return this.gmailDriveImportService.importAllForUser(firebaseId, body.integrationIds, {
       // Optional: when omitted, DocumentImportService resolves the target

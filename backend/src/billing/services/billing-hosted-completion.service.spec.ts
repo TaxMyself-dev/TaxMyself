@@ -231,6 +231,7 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
     const subscriptionRepo = { findOne: jest.fn(async () => ({ ...sub })) };
     const planRepo = { findOne: jest.fn(async () => PLAN) };
 
+    const activation = { next: jest.fn() };
     const service = new BillingHostedCompletionService(
       dataSource as any,
       subscriptionRepo as any,
@@ -239,7 +240,7 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
       receipts as any,
       issuer as any,
       events,
-      cardcom as any,
+      cardcom as any, activation as any,
     );
     const params = {
       firebaseId: 'owner',
@@ -247,7 +248,7 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
       billingAttemptId: 44,
     };
     return {
-      service,
+      service, activation,
       orchestration,
       sub,
       updates,
@@ -389,6 +390,8 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
     expect(await f.service.completeCapturedHostedAttempt(f.params)).toBe('COMPLETED');
     expect(f.sub.currentPeriodStart).toEqual(NOW);
     expect(f.sub.currentPeriodEnd).toEqual(end);
+    expect(f.activation.next).toHaveBeenCalledTimes(1);
+    expect(f.activation.next).toHaveBeenCalledWith('owner');
   });
 
   beforeEach(() => {

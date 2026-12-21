@@ -1,3 +1,5 @@
+import { BillingStateService } from 'src/app/services/billing-state.service';
+const activeBilling = { provide: BillingStateService, useValue: { effectiveStatus: () => 'ACTIVE' } };
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -175,7 +177,7 @@ describe('Rendered mailbox routing controls',()=>{
   afterEach(()=>{document.body.style.display=originalBodyDisplay;});
   it('renders the multi-business choice with application controls and a non-overflowing action footer',async()=>{
     const connect=jasmine.createSpy().and.returnValue(EMPTY);
-    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[
+    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[activeBilling,
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{getGoogleConnectUrl:connect,getEmailRoutingOptions:()=>of({businesses:[{businessNumber:'123456789',businessName:'עסק א'},{businessNumber:'987654321',businessName:'עסק ב'}]})}},
@@ -196,7 +198,7 @@ describe('Rendered mailbox routing controls',()=>{
   it('renders multiple editable rules and sends changes made through the form',async()=>{
     const config={settings:{businessNumber:'123456789',rules:[{sender:'old@example.com',action:'BLOCK'}]},businesses:[{businessNumber:'123456789',businessName:'עסק לדוגמה'}]};
     const save=jasmine.createSpy().and.returnValue(of({settings:config.settings}));
-    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[
+    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[activeBilling,
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{getEmailRouting:()=>of(config),saveEmailRouting:save}},
@@ -281,7 +283,7 @@ describe('Latest Gmail pull presentation',()=>{
     const account={id:17,connected:true,initialImportCompleted:true,lastSyncStatus:'SUCCESS'};
     const run={id:'latest',integrationId:17,pull_state:'COMPLETE',processing_state:'RUNNING',messages:{SCANNED:7,BLOCKED:2},attachments:{IMPORTED:4,DUPLICATE:1},documents:{READY:4}};
     const status=signal<any>({runs:[run,{...run,id:'old',processing_state:'COMPLETE'}]});
-    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[
+    await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[activeBilling,
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{}},
@@ -337,7 +339,7 @@ describe('rendered retry warning',()=>{
   document.body.style.display='block';const send=jasmine.createSpy().and.returnValue(new Subject());
   const account={id:17,accountEmail:'mail@example.com',connected:true,status:'ACTIVE',initialImportCompleted:true,lastSyncStatus:'SUCCESS',passwordRequiredCount:8};
   const status={runs:[{id:'run',integrationId:17,pull_state:'COMPLETE',processing_state:'ATTENTION',messages:{},attachments:{},documents:{WORK_BLOCKED:13}}]};
-  await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
+  await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[activeBilling,provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
    {provide:AuthService,useValue:{isViewingAsClient:()=>false}}, {provide:IntegrationsService,useValue:{retryMailboxProcessing:send}},
    {provide:GmailSyncStateService,useValue:{refresh:()=>{},status:signal(status),accounts:signal([account]),loading:signal(false),isStarting:()=>false}},
    {provide:GenericService,useValue:{isMobile:signal(width<600)}},{provide:MessageService,useValue:{add:()=>{}}},{provide:ConfirmationService,useValue:{}}

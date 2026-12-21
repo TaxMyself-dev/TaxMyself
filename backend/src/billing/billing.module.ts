@@ -1,3 +1,4 @@
+import { TrialActivation } from './services/trial-activation';
 import { BillingTaskController, BillingTaskGuard, BillingChargeTaskGuard } from './billing-task.controller';
 import { BillingTasksService } from './services/billing-tasks.service';
 import { forwardRef, Module } from '@nestjs/common';
@@ -99,6 +100,7 @@ import { BusinessModule } from 'src/business/business.module';
     AdminBillingController,
   ],
   providers: [
+    TrialActivation,
     BillingTasksService,
     BillingTaskGuard,
     BillingChargeTaskGuard,
@@ -135,6 +137,7 @@ import { BusinessModule } from 'src/business/business.module';
     SubscriptionGuard,
   ],
   exports: [
+    TrialActivation,
     OpenBankingEnrollmentService,
     BillingService,
     BillingAttemptOrchestrationService,

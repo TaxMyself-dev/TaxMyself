@@ -1,3 +1,4 @@
+import { BillingService } from '../../billing/services/billing.service';
 import { Test, TestingModule } from '@nestjs/testing';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
@@ -23,6 +24,7 @@ describe('GmailSyncService — incremental sync targets the specific integration
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GmailSyncService,
+        { provide: BillingService, useValue: { trialHistoryLimited: async () => false } },
         { provide: GmailDriveImportService, useValue: importService },
         { provide: UserIntegrationsService, useValue: userIntegrationsService },
       ],

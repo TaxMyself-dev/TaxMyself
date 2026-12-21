@@ -113,6 +113,15 @@ describe('Open banking trial enrollment', () => {
     expect(sub.status).toBe('TRIAL'); expect(sub.nextBillingDate).toEqual(end); expect(sub.trialEnd).toEqual(end);
     expect(await service.activateDue(7)).toBe(false);
   });
+  it('does not charge again at the old trial end after early activation', async () => {
+    sub.paymentMethodId = 1; await prepare(); await service.connectionVerified('owner');
+    const next = new Date(end.getTime() + 20 * 86400000);
+    Object.assign(sub, { status: 'ACTIVE', currentPeriodStart: new Date(), nextBillingDate: next });
+    jest.setSystemTime(end);
+    expect(await service.activateDue(7)).toBe(false);
+    expect(sub.nextBillingDate).toEqual(next);
+    expect(events.map(e => e.metadata.command)).toEqual(['PREPARE', 'READY']);
+  });
   it('promotes once at the exact boundary and retains approved first-period pricing', async () => {
     sub.paymentMethodId = 1; await prepare(); await service.connectionVerified('owner');
     jest.setSystemTime(end); await service.activateDue(7); await service.activateDue(7);

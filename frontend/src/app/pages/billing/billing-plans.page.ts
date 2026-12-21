@@ -1,3 +1,4 @@
+import { ButtonComponent } from '../../components/button/button.component';
 import { PlanCardComponent } from './plan-card.component';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
@@ -68,7 +69,7 @@ export interface PlanVM {
 @Component({
   standalone: true,
   selector: 'app-billing-plans',
-  imports: [ProgressSpinner, RouterLink, PlanCardComponent],
+  imports: [ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
   templateUrl: './billing-plans.page.html',
   styleUrl: './billing-plans.page.scss',
 })
@@ -143,9 +144,47 @@ export class BillingPlansPage implements OnInit {
     }
   }
 
-  async checkout(planId: number): Promise<void> {
+  readonly trialQuote = signal<{
+    planId: number; name: string; banking: boolean; eventId?: number;
+    finalAmountAgorot: number; nextBillingDate: string;
+  } | null>(null);
+  readonly shekels = formatShekels;
+  readonly dateLabel = formatDate;
+
+  canStartNow(planId: number) {
+    const enrollment = this.billing.billingState()?.openBankingEnrollment;
+    return !enrollment || (this.billing.effectiveStatus() === 'TRIAL' &&
+      enrollment.status === 'READY' && enrollment.planId === planId);
+  }
+
+  async checkout(planId: number, confirmTrial = false): Promise<void> {
     if (this.checkingOutPlanId() !== null || this.confirmingChange() || this.billing.billingState()?.pendingCancellation ||
-      this.billing.billingState()?.openBankingEnrollment) return;
+      !this.canStartNow(planId)) return;
+    const trial = this.billing.effectiveStatus() === 'TRIAL';
+    const eventId = this.billing.billingState()?.openBankingEnrollment?.eventId;
+    const quote = this.trialQuote();
+    if (confirmTrial && (!trial || !quote || quote.planId !== planId || quote.eventId !== eventId)) {
+      this.trialQuote.set(null);
+      this.showError('פרטי המנוי השתנו. יש לבחור תוכנית מחדש.');
+      return;
+    }
+    if (trial && !confirmTrial) {
+      this.feedback.set(null);
+      this.trialQuote.set(null);
+      this.checkingOutPlanId.set(planId);
+      try {
+        const preview = await firstValueFrom(this.http.post<{ finalAmountAgorot: number; nextBillingDate: string }>(
+          `${environment.apiUrl}billing/checkout/preview`, { planId }));
+        if (!preview.nextBillingDate || !Number.isSafeInteger(preview.finalAmountAgorot)) throw new Error();
+        const plan = this.rawPlans().find(p => p.id === planId);
+        this.trialQuote.set({ planId, eventId, name: plan?.name ?? '', banking: !!eventId || !!plan?.modules.includes('OPEN_BANKING'),
+          finalAmountAgorot: preview.finalAmountAgorot, nextBillingDate: preview.nextBillingDate });
+      } catch (err: any) {
+        this.showError(err?.error?.message ?? 'לא ניתן לטעון את פרטי התשלום. אפשר לנסות שוב.');
+      } finally { this.checkingOutPlanId.set(null); }
+      return;
+    }
+    this.trialQuote.set(null);
     this.feedback.set(null);
     if (this.billing.effectiveStatus() === 'ACTIVE') {
       if (planId === this.currentPlanId() || this.billing.hasBillingOverride()) return;
@@ -164,7 +203,8 @@ export class BillingPlansPage implements OnInit {
       const result = await firstValueFrom(
         this.http.post<{ paymentUrl?: string; lowProfileId?: string; status?: 'REDIRECT' | 'PROCESSING' | 'COMPLETED' | 'APPLIED' }>(
           `${environment.apiUrl}billing/checkout`,
-          { planId },
+          confirmTrial && quote ? { planId, startEnrollmentNow: quote.eventId,
+            confirmedAmountAgorot: quote.finalAmountAgorot, confirmedNextDate: quote.nextBillingDate } : { planId },
         )
       );
       if (result.status === 'APPLIED') {

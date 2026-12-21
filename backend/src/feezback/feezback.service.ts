@@ -1181,6 +1181,13 @@ export class FeezbackService {
     dateFrom?: string,
     dateTo?: string,
   ): Promise<any> {
+    if (sub.endsWith('_sub') && await this.billingService?.trialHistoryLimited?.(sub.slice(0, -4))) {
+      const { from, to } = onboardingWindow();
+      if (!dateFrom || !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom) || dateFrom < from ||
+          !dateTo || !/^\d{4}-\d{2}-\d{2}$/.test(dateTo) || dateTo > to || dateTo < dateFrom) {
+        throw new BadRequestException('בתקופת הניסיון ניתן למשוך תנועות מהחודש הנוכחי ומשני החודשים הקודמים.');
+      }
+    }
     const match = transactionsLink.match(/\/consents\/([^/?]+)\/accounts\/([^/?]+)\/transactions(?:[/?]|$)/);
     if (!match) {
       throw Object.assign(
@@ -2715,6 +2722,19 @@ export class FeezbackService {
     }
   }
 
+  private readonly adminHistory = new AsyncLocalStorage<boolean>();
+
+  adminRetrySource(owner: string, type: 'bank' | 'card', id: string, record?: number) {
+    return this.adminHistory.run(true, () => this.retrySource(owner, type, id, record));
+  }
+
+  async ownerHistoryWindow(owner: string) {
+    if (!this.adminHistory?.getStore() && await this.billingService?.trialHistoryLimited?.(owner)) {
+      return onboardingWindow();
+    }
+    return this.getSyncWindow(owner);
+  }
+
   private getSyncWindow(owner?: string): { from: string; to: string } {
     const bounded = this.onboardingPullWindow?.getStore() ?? (owner && experimentWindow(owner));
     if (bounded) return bounded;
@@ -2743,6 +2763,14 @@ export class FeezbackService {
       .filter(source => FeezbackService.hasStoredConsent(source));
     return sources.length > 0 && sources.every(source =>
       source.status === 'success' && source.resultRunId === runId);
+  }
+
+  async completeTrialHistory(owner: string) {
+    const user = await this.userRepository.findOne({ where: { firebaseId: owner }, select: ['hasOpenBanking', 'email'] });
+    if (!user?.hasOpenBanking || usesSyntheticOpenBanking(user.email) || !await this.billingService.hasModuleAccess(owner, ModuleName.OPEN_BANKING)) return;
+    const previous = this.runningFullSyncByUser.get(owner);
+    if (previous) await previous.catch(() => undefined);
+    await this.triggerFullSync(owner, 'manual');
   }
 
   async triggerFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual'): Promise<void> {
@@ -3191,7 +3219,7 @@ export class FeezbackService {
       const userName = [user?.fName, user?.lName].filter(Boolean).join(' ') || masked;
       const tTotal = Date.now();
 
-      const window = this.getSyncWindow(firebaseId);
+      const window = await this.ownerHistoryWindow(firebaseId);
 
       // Inner helper — fetch bank + cards for one date window, process, persist source results.
       const runPass = async (from: string, to: string, label: string) => {
@@ -3490,7 +3518,7 @@ export class FeezbackService {
   }
 
   private async pullOneSourceForIdentity(firebaseId: string, type: 'bank' | 'card', sourceId: string, sub: string, sourceRecordId?: number): Promise<SourceResult> {
-    const { from: dateFrom, to: dateTo } = this.getSyncWindow(firebaseId);
+    const { from: dateFrom, to: dateTo } = await this.ownerHistoryWindow(firebaseId);
 
     // Card: reuse the proven single-card path (resourceId-based, no re-pull-all).
     if (type === 'card') {
@@ -3599,7 +3627,7 @@ export class FeezbackService {
   }
 
   private async retrySourceForIdentity(firebaseId: string, type: 'bank' | 'card', sourceId: string, sub: string, sourceRecordId?: number): Promise<SourceResult> {
-    const { from: dateFrom, to: dateTo } = this.getSyncWindow(firebaseId);
+    const { from: dateFrom, to: dateTo } = await this.ownerHistoryWindow(firebaseId);
 
     if (type === 'card') {
       const userName = await this.resolveUserLabel(firebaseId);

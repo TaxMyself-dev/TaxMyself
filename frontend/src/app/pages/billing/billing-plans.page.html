@@ -20,9 +20,27 @@
         <p>המנוי מיועד לביטול. כדי לשנות תוכנית, יש לבטל קודם את בקשת הביטול בלשונית המנוי שלי.</p>
       </section>
     }
-    @if (billing.billingState()?.openBankingEnrollment) {
+    @if (trialQuote(); as quote) {
+      <section class="plan-change-panel" aria-live="polite" dir="rtl">
+        <h2>להתחיל היום את מנוי {{ quote.name }}?</h2>
+        <p>המנוי יאפשר להשלים מסמכים מהמייל מתחילת השנה@if (quote.banking) { ותנועות בנק ואשראי של עד שנה אחורה}.</p>
+        <p>עם הפעלת המנוי תקופת הניסיון תסתיים. מועד החיוב החדש יחליף את המועד המקורי.</p>
+        <p>לתשלום היום <strong>{{ shekels(quote.finalAmountAgorot) }} ₪ כולל מע״מ</strong></p>
+        <p>בהפעלה היום, החיוב הבא יהיה ב־{{ dateLabel(quote.nextBillingDate) }}.</p>
+        <div class="plan-change-actions">
+          <app-p-button [buttonText]="quote.finalAmountAgorot ? 'אישור והמשך לתשלום' : 'אישור הפעלה ללא חיוב'"
+            (onButtonClicked)="checkout(quote.planId, true)" />
+          <app-p-button buttonText="המשך בתקופת הניסיון" variant="outlined" (onButtonClicked)="trialQuote.set(null)" />
+        </div>
+      </section>
+    }
+    @if (!trialQuote() && billing.billingState()?.openBankingEnrollment; as enrollment) {
       <section class="plan-change-panel">
-        <p>כבר אישרת תנאי מנוי לחיבור הבנק בתקופת הניסיון. אפשר לנהל את ההצטרפות לפני שבוחרים תוכנית אחרת.</p>
+        @if (enrollment.status === 'READY' && billing.effectiveStatus() === 'TRIAL') {
+          <p>התוכנית שבחרת תתחיל בסיום הניסיון. אפשר להקדים את תחילתה ולשמור על חיבור הבנק.</p>
+          <app-p-button buttonText="שדרוג עכשיו" [disabled]="checkingOutPlanId() !== null"
+            (onButtonClicked)="checkout(enrollment.planId)" />
+        } @else { <p>אפשר לנהל את ההצטרפות לבנקאות פתוחה לפני בחירת תוכנית אחרת.</p> }
         <a routerLink="/billing/open-banking">ניהול ההצטרפות</a>
       </section>
     }
@@ -61,6 +79,7 @@
       </section>
     }
 
+    @if (!trialQuote()) {
     @if (isLoading()) {
       <div class="plans-loading">
         <p-progressSpinner strokeWidth="3" styleClass="plans-spinner" />
@@ -74,7 +93,7 @@
         @for (plan of plans(); track plan.id) {
 
           <app-plan-card [plan]="plan"
-            [disabled]="checkingOutPlanId() !== null || confirmingChange() || !!billing.billingState()?.pendingCancellation || (billing.effectiveStatus() === 'ACTIVE' && plan.id === currentPlanId()) || billing.hasBillingOverride() || !!billing.billingState()?.openBankingEnrollment"
+            [disabled]="checkingOutPlanId() !== null || confirmingChange() || !!billing.billingState()?.pendingCancellation || (billing.effectiveStatus() === 'ACTIVE' && plan.id === currentPlanId()) || billing.hasBillingOverride() || !canStartNow(plan.id)"
             [busy]="checkingOutPlanId() === plan.id"
             [buttonLabel]="billing.effectiveStatus() === 'ACTIVE' ? (plan.id === currentPlanId() ? 'התוכנית הנוכחית שלך' : 'בחירת תוכנית זו') : 'התחל עכשיו'"
             (action)="checkout(plan.id)" />
@@ -82,6 +101,7 @@
       </div>
 
       <p class="pricing__vat-note">המחירים אינם כוללים מע״מ</p>
+    }
     }
 
   </div>

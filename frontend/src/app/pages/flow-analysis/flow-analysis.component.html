@@ -35,6 +35,7 @@
 </ng-template>
 
 <main>
+  <app-trial-history-notice kind="flow" [start]="lastSubmittedFormValue()?.dateFrom ?? null" />
   <!-- Line chart -->
   <div class="chart-card">
     <div class="chart-card__header">

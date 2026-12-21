@@ -1,3 +1,4 @@
+import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { HomeBetaComponent } from './home-beta.component';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
@@ -55,7 +56,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
   templateUrl: './my-account.page.html',
   styleUrls: ['./my-account.page.scss'],
   standalone: true,
-  imports: [HomeBetaComponent, AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
+  imports: [TrialHistoryNoticeComponent, HomeBetaComponent, AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
     CommonModule,
     FormsModule,
     IonicModule,

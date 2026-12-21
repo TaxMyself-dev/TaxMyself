@@ -1,3 +1,4 @@
+import { checkTrialPurchase } from '../domain/trial-purchase';
 import { allocateDeferredProration, DeferredProrationQuote } from './deferred-plan-proration';
 import { renewalPeriodStart } from './billing-renewal-policy';
 import { ConflictException } from '@nestjs/common';
@@ -10,6 +11,7 @@ import { BillingAccessMode, BillingAttemptStatus, BillingEventType, BillingOblig
 import { assertPricingFingerprint, frozenPricePlanPatch } from './subscription-pricing';
 /** A free service period is not a captured payment: no provider, receipt or journal entry. */
 export async function applyZeroPricePeriod(manager: EntityManager, input: { subscriptionId: number; planId: number;
+  startEnrollmentNow?: number;
   deferredProration?: DeferredProrationQuote;
   start: Date; end: Date; anchor: number; fingerprint?: string; agreementEventId?: number; initial: boolean; actorFirebaseId: string }): Promise<boolean> {
   const sub = await manager.findOne(Subscription, { where: { id: input.subscriptionId }, lock: { mode: 'pessimistic_write' } });
@@ -22,10 +24,7 @@ export async function applyZeroPricePeriod(manager: EntityManager, input: { subs
     const commands = await manager.find(BillingEvent, { where: { subscriptionId: sub.id,
       eventType: BillingEventType.PLAN_CHANGE_REQUESTED }, order: { id: 'DESC' } });
     const enrollment = commands.find(e => e.metadata?.policy === 'OPEN_BANKING_TRIAL_V1');
-    if (enrollment?.metadata?.command === 'READY' ||
-      (enrollment?.metadata?.command === 'PREPARE' && sub.paymentMethodId)) {
-      throw new ConflictException('יש לבטל את ההצטרפות העתידית לפני בחירת תוכנית אחרת');
-    }
+    checkTrialPurchase(sub, enrollment, input.planId, input.startEnrollmentNow);
   }
   if (input.initial ? ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status) || !!sub.currentPeriodStart || !!sub.currentPeriodEnd
     : sub.status !== SubscriptionStatus.ACTIVE || sub.planId !== input.planId || !sub.nextBillingDate) {

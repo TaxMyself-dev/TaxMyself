@@ -26,6 +26,26 @@ describe('BillingPlansPage plan changes', () => {
   });
   afterEach(() => http.verify());
 
+  it('previews the agreed plan and only submits its exact terms on confirmation', async () => {
+    state.billingState.set({ subscription: { status: 'TRIAL' },
+      openBankingEnrollment: { status: 'READY', eventId: 44, planId: 2 } });
+    await page.checkout(3);
+    http.expectNone(`${environment.apiUrl}billing/checkout/preview`);
+    const preview = page.checkout(2);
+    http.expectOne(`${environment.apiUrl}billing/checkout/preview`).flush({
+      nextBillingDate: '2027-01-21', finalAmountAgorot: 1234 });
+    await preview;
+    http.expectNone(`${environment.apiUrl}billing/checkout`);
+    const submit = page.checkout(2, true);
+    const req = http.expectOne(`${environment.apiUrl}billing/checkout`);
+    expect(req.request.body).toEqual({ planId: 2, startEnrollmentNow: 44,
+      confirmedAmountAgorot: 1234, confirmedNextDate: '2027-01-21' });
+    req.flush({ message: 'declined' }, { status: 409, statusText: 'Conflict' });
+    await submit;
+    expect(state.billingState().openBankingEnrollment.eventId).toBe(44);
+    expect(page.trialQuote()).toBeNull();
+  });
+
   it('redirects a server-owned pending checkout without loading or creating another payment', async () => {
     state.billingState.set({ subscription: { status: 'TRIAL_EXPIRED' }, plan: null,
       pendingPlanChange: null, pendingCheckout: { status: 'PENDING', flow: 'PLANS' } });
@@ -137,7 +157,10 @@ describe('BillingPlansPage plan changes', () => {
     state.effectiveStatus = () => 'TRIAL';
     const beforeUrl = window.location.href;
     sessionStorage.setItem('tm.checkoutLowProfileId', 'old-checkout');
-    const operation = page.checkout(2);
+    const preview = page.checkout(2);
+    http.expectOne(`${environment.apiUrl}billing/checkout/preview`).flush({finalAmountAgorot: 0, nextBillingDate: '2026-12-05'});
+    await preview;
+    const operation = page.checkout(2, true);
     http.expectOne(`${environment.apiUrl}billing/checkout`).flush({ status: 'APPLIED', nextBillingDate: '2026-12-05' });
     await operation;
     expect(state.refreshBillingState).toHaveBeenCalledTimes(1);
@@ -149,7 +172,10 @@ describe('BillingPlansPage plan changes', () => {
   it('rejects an invalid initial checkout response without navigation', async () => {
     state.effectiveStatus = () => 'TRIAL';
     const beforeUrl = window.location.href;
-    const operation = page.checkout(2);
+    const preview = page.checkout(2);
+    http.expectOne(`${environment.apiUrl}billing/checkout/preview`).flush({finalAmountAgorot: 0, nextBillingDate: '2026-12-05'});
+    await preview;
+    const operation = page.checkout(2, true);
     http.expectOne(`${environment.apiUrl}billing/checkout`).flush({});
     await operation;
     expect(page.checkingOutPlanId()).toBeNull();

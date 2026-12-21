@@ -1,3 +1,4 @@
+import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
 import { finalize } from 'rxjs';
 import { emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines, emailRunProgressMessage, emailRunAnalysisLabel } from 'src/app/services/email-sync-messages';
@@ -37,7 +38,7 @@ import { inputsSize } from 'src/app/shared/enums';
   templateUrl: './gmail-integration.component.html',
   styleUrls: ['./gmail-integration.component.scss'],
   standalone: true,
-  imports: [
+  imports: [TrialHistoryNoticeComponent,
     CommonModule,
     ReactiveFormsModule,
     FormsModule,

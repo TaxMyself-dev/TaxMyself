@@ -1,3 +1,4 @@
+import { TrialHistoryNoticeComponent } from 'src/app/components/trial-history-notice.component';
 import { Component, computed, effect, inject, Signal, signal } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -116,7 +117,7 @@ function isSameDate(a: Date, b: Date): boolean {
   selector: 'app-flow-analysis',
   templateUrl: './flow-analysis.component.html',
   styleUrls: ['./flow-analysis.component.scss'],
-  imports: [
+  imports: [TrialHistoryNoticeComponent,
     SegmentedControlComponent,
     ReactiveFormsModule,
     CustomDateRangeComponent,

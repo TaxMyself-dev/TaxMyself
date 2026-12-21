@@ -18,7 +18,7 @@ describe('Consent-aware transaction synchronization', () => {
     Object.assign(service, { userSyncStateService: sync, identityScope: new AsyncLocalStorage(),
       pullRunScope: new AsyncLocalStorage(), logger: { error: jest.fn(), log: jest.fn(), warn: jest.fn() },
       userRepository: { findOne: jest.fn(async () => ({ hasOpenBanking: true })) },
-      billingService: { hasModuleAccess: jest.fn(async () => true) }, userSubs: async () => ['owner_sub', 'owner_sub_spouse'],
+      billingService: { trialHistoryLimited: jest.fn(async () => false), hasModuleAccess: jest.fn(async () => true) }, userSubs: async () => ['owner_sub', 'owner_sub_spouse'],
       withConnectedUserLock: async (_id, fn) => fn(), markConnectedSyncFinished: jest.fn(),
       getAndSaveBankTransactions: jest.fn(async (_id, sub, _b, _f, _t, ids) => result(rows.filter(source =>
         source.type === 'bank' && ids.includes(source.resourceId) && (sub.endsWith('_spouse') ? source.connectionRole === 'spouse' : source.connectionRole === 'primary')))),
@@ -44,20 +44,33 @@ describe('Consent-aware transaction synchronization', () => {
     await service.doFullSync('owner', 'manual', 'owner', null, 'run');
     expect(service.getAndSaveBankTransactions).not.toHaveBeenCalled();
     expect(service.getAndSaveUserCardTransactions).not.toHaveBeenCalled();
-    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run');
+    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run', service.getSyncWindow('owner'));
   });
   it.each(['login', 'manual', 'webhook'])('card-only %s sync succeeds without any bank request', async trigger => {
     const { service } = fixture([row(1), row(2, { type: 'bank', consentId: null, status: 'failed' })]);
     service.getAndSaveBankTransactions.mockRejectedValue({ status: 401, responseBody: { error: { code: 'INSUFFICIENT_CONSENT' } } });
     await service.doFullSync('owner', trigger, 'owner', null, 'run');
     expect(service.getAndSaveBankTransactions).not.toHaveBeenCalled();
-    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run');
+    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run', service.getSyncWindow('owner'));
   });
   it('bank-only sync never requests cards', async () => {
     const { service } = fixture([row(1, { type: 'bank' })]);
     await service.doFullSync('owner', 'manual', 'owner', null, 'run');
     expect(service.getAndSaveUserCardTransactions).not.toHaveBeenCalled();
-    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run');
+    expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0, undefined, 'run', service.getSyncWindow('owner'));
+  });
+  it.each(['login', 'manual', 'webhook'])('uses the trial range for both providers and recorded coverage on %s', async trigger => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-21T10:00:00Z'));
+    try {
+      const { service } = fixture([row(1), row(2, {type: 'bank'})]);
+      service.billingService.trialHistoryLimited.mockResolvedValue(true);
+      await service.doFullSync('owner', trigger, 'owner', null, 'run');
+      for (const request of [service.getAndSaveBankTransactions, service.getAndSaveUserCardTransactions]) {
+        expect(request).toHaveBeenCalledWith('owner', 'owner_sub', 'booked', '2026-10-01', '2026-12-21', expect.any(Array));
+      }
+      expect(service.markConnectedSyncFinished).toHaveBeenCalledWith('owner', 'completed', 'success', 0,
+        undefined, 'run', { from: '2026-10-01', to: '2026-12-21' });
+    } finally { jest.useRealTimers(); }
   });
   it.each(['ILS', 'USD', 'EUR'])('matches %s outcomes by permanent ID, regardless of provider labels', async currency => {
     const source = row(9, { sourceId: '8389-' + currency });

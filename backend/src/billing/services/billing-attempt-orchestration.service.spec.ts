@@ -290,6 +290,22 @@ describe('BillingAttemptOrchestrationService', () => {
     expect(queryRunner.rollbackTransaction).toHaveBeenCalled();
   });
 
+  it.each([44, 45])('checks the exact READY approval under lock (event %s)', async eventId => {
+    const trialEnd = new Date(Date.now() + 86400000);
+    manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL,
+      planId: 3, trialEnd, currentPeriodStart: null, currentPeriodEnd: null })
+      .mockResolvedValueOnce({ id: 44, metadata: { policy: 'OPEN_BANKING_TRIAL_V1', command: 'READY',
+        planId: 3, trialEnd: trialEnd.toISOString() } });
+    const request = service.createOrGetAttempt({ ...openInput(), paymentMethodId: undefined,
+      enforceInitialPurchase: true, startEnrollmentNow: eventId, kind: BillingObligationKind.CHECKOUT,
+      trigger: BillingAttemptTrigger.CHECKOUT, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED });
+    if (eventId === 44) await expect(request).resolves.toBeDefined();
+    else {
+      await expect(request).rejects.toThrow('השתנו');
+      expect(manager.save).not.toHaveBeenCalled();
+    }
+  });
+
   it('blocks a parallel initial checkout while trial banking billing is approved', async () => {
     manager.findOne.mockResolvedValueOnce({ ...subscription(), status: SubscriptionStatus.TRIAL,
       currentPeriodStart: null, currentPeriodEnd: null })

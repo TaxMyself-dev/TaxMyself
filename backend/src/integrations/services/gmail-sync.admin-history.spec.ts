@@ -10,6 +10,28 @@ describe('Email history date and ownership boundaries', () => {
     service = new GmailSyncService(integrations, importer, undefined, durable);
   });
   afterEach(() => jest.useRealTimers());
+  it('bounds trial fallback and initial imports in Jerusalem and rejects raw query overrides', async () => {
+    service = new GmailSyncService(integrations, importer, undefined, durable, { trialHistoryLimited: async () => true } as any);
+    await expect(service.ownerQuery('client')).resolves.toBe('after:' + Date.parse('2026-08-31T21:00:00Z')/1000 +
+      ' before:' + Date.parse('2026-11-28T22:00:00Z')/1000);
+    await expect(service.ownerQuery('client', undefined, undefined, 'in:anywhere')).rejects.toThrow('הניסיון');
+    await expect(service.startInitialImport('client', 7, '2026-08-31', '2026-09-03')).rejects.toThrow('הניסיון');
+    expect(durable.start).not.toHaveBeenCalled();
+    jest.setSystemTime(new Date('2026-12-31T22:30:00Z'));
+    expect(await service.ownerQuery('client')).toContain('after:' + Date.parse('2026-12-31T22:00:00Z')/1000);
+    await service.startAdminImport('client',7,'2025-01-01','2025-12-01');
+    expect(durable.start).toHaveBeenCalledTimes(1);
+  });
+  it('fills only the missing prefix of initialized mailboxes on activation', async () => {
+    durable.startManual = jest.fn();
+    integrations.findAllActiveByUserAndProvider = jest.fn().mockResolvedValueOnce([
+      {id: 1, initialImportCompletedAt: new Date(), initialImportFromDate: '2026-09-01'},
+      {id: 2, initialImportCompletedAt: null}]).mockResolvedValueOnce([]);
+    await service.completeTrialHistory('client');
+    expect(durable.startManual).toHaveBeenCalledTimes(1);
+    expect(durable.startManual).toHaveBeenCalledWith('client',[1], {query:
+      'after:' + Date.parse('2025-12-31T22:00:00Z')/1000 + ' before:' + Date.parse('2026-08-31T21:00:00Z')/1000});
+  });
   it('uses January 1 of the current Israel year including the local year rollover', () => {
     expect(service.getMinFromDate()).toBe('2026-01-01');
     expect(() => service.buildDateRangeQuery('2025-12-31', '2026-01-01')).toThrow();

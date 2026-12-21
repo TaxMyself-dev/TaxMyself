@@ -314,9 +314,9 @@ export class FeezbackController {
     // Build sub identifier (same format as in consent JWT and webhook)
     const sub = `${firebaseId}_sub`;
 
-    // Set default dates: from 1/1/2026 to 3/2/2026 if not provided
-    const defaultDateFrom = dateFrom || '2026-01-01';
-    const defaultDateTo = dateTo || '2026-03-02'; // Format: YYYY-MM-DD
+    const bounds = await this.feezbackService.ownerHistoryWindow(firebaseId);
+    const defaultDateFrom = dateFrom || bounds.from;
+    const defaultDateTo = dateTo || bounds.to;
 
     // this.logger.log(`Fetching transactions for firebaseId: ${firebaseId}, sub: ${sub}`);
     // this.logger.log(`Transactions link: ${transactionsLink}`);
@@ -332,6 +332,7 @@ export class FeezbackController {
       );
       return transactions;
     } catch (error: any) {
+      if (error instanceof BadRequestException) throw error;
       // this.logger.error(`Failed to fetch transactions: ${error.message}`, error.stack);
       throw new Error(`Failed to fetch transactions: ${error.message}`);
     }
@@ -461,7 +462,7 @@ export class FeezbackController {
     if (!body?.type || !body?.sourceId) throw new BadRequestException('type and sourceId are required');
 
     const targetMask = `${targetFirebaseId.substring(0, 8)}...`;
-    const result = await this.feezbackService.retrySource(targetFirebaseId, body.type, body.sourceId, body.sourceRecordId);
+    const result = await this.feezbackService.adminRetrySource(targetFirebaseId, body.type, body.sourceId, body.sourceRecordId);
     this.logger.log(
       `[Admin][PullSource] Done | target=${targetMask} | type=${body.type} | sourceId=${body.sourceId} | status=${result.status} | count=${result.transactionCount}`,
     );
@@ -504,9 +505,7 @@ export class FeezbackController {
         };
       }
 
-      const today = new Date();
-      const dateFrom = '2026-01-01';
-      const dateTo = today.toISOString().split('T')[0];
+      const { from: dateFrom, to: dateTo } = await this.feezbackService.ownerHistoryWindow(firebaseId);
 
       const transactionsResponse = await this.feezbackService.getAccountTransactions(
         sub,
@@ -674,9 +673,7 @@ export class FeezbackController {
         };
       }
 
-      const today = new Date();
-      const dateFrom = '2026-01-01';
-      const dateTo = today.toISOString().split('T')[0];
+      const { from: dateFrom, to: dateTo } = await this.feezbackService.ownerHistoryWindow(firebaseId);
 
       const transactionsResponse = await this.feezbackService.getAccountTransactions(
         sub,

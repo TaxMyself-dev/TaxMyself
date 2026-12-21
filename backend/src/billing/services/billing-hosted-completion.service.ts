@@ -1,3 +1,4 @@
+import { TrialActivation } from './trial-activation';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -82,6 +83,7 @@ export class BillingHostedCompletionService {
     private readonly billingIssuerConfigService: BillingIssuerConfigService,
     private readonly billingEventService: BillingEventService,
     @Optional() private readonly cardcomService?: CardcomService,
+    @Optional() private readonly trialActivation?: TrialActivation,
   ) {}
 
   async completeCapturedHostedAttempt(params: {
@@ -339,6 +341,7 @@ export class BillingHostedCompletionService {
     });
 
     if (activated) {
+      if (initialPurchase && !source && !change) this.trialActivation?.next(firebaseId);
       let tokenRecoveryReason: HostedTokenRecoveryReason | null =
         'LOOKUP_UNAVAILABLE';
       if (lookup && 'card' in lookup) {

@@ -1,3 +1,4 @@
+import { TrialHistoryService } from './trial-history.service';
 import { AgentDocumentOperation } from './agent-harness/agent-document-operation.entity';
 import { DocumentDraft } from './documents/document-draft.entity';
 import { assertDevCompletionEnvironment, devCompletionScheduleOptions } from './billing/domain/dev-completion-mode';
@@ -228,7 +229,7 @@ new Logger('Bootstrap').log(
     ...(process.env.NODE_ENV !== 'production' && process.env.WHATSAPP_DEV_ENABLED === 'true' ? [WhatsappDevelopmentModule] : []),
     HttpModule, UsersModule, ReportsModule, ExpensesModule, TransactionsModule, BusinessModule, SharedModule, MailModule, DelegationModule, DocumentsModule, ClientsModule, BookkeepingModule, FeezbackModule, ShaamModule, FeezbackWebhookModule, AccountantTasksModule, AnnualReportModule, ReportWorkflowModule, NotificationsModule, DemoDataModule, GoogleDriveModule, BillingModule, IntegrationsModule, DocumentImportModule, InboundEmailModule, DepreciationModule, AgentHarnessModule],
   controllers: [AppController],
-  providers: [AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
+  providers: [TrialHistoryService, AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
 })
 export class AppModule {
 

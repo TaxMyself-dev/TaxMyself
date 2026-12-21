@@ -1,3 +1,4 @@
+import { TrialActivation } from './trial-activation';
 import { paymentHistoryEvidence, PaymentHistoryBreakdown } from '../domain/payment-history-breakdown';
 import {
   BadGatewayException,
@@ -126,6 +127,7 @@ export class BillingService {
     @Optional() private readonly openBankingEnrollment?: OpenBankingEnrollmentService,
     @Optional() private readonly payerProfiles?: BillingPayerProfileService,
     @Optional() private readonly hostedCompletion?: BillingHostedCompletionService,
+    @Optional() private readonly trialActivation?: TrialActivation,
   ) {}
 
   // ─── Plans ──────────────────────────────────────────────────────────────────
@@ -426,6 +428,12 @@ export class BillingService {
 
   // ─── Checkout preview ────────────────────────────────────────────────────────
 
+  async trialHistoryLimited(firebaseId: string): Promise<boolean> {
+    const sub = await this.subscriptionRepo.findOne({ where: { firebaseId } });
+    return !!sub && sub.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL &&
+      [SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status);
+  }
+
   async previewCheckout(firebaseId: string, dto: CheckoutPreviewDto, actor?: BillingMutationActorContext) {
     const subscription = await this.subscriptionRepo.findOne({ where: { firebaseId } });
     if (subscription?.status === SubscriptionStatus.ACTIVE) {
@@ -467,7 +475,10 @@ export class BillingService {
       dto.planId,
     );
 
+    const today = billingDate(new Date());
     return {
+      ...(subscription?.status === SubscriptionStatus.TRIAL ?
+        { nextBillingDate: nextBillingPeriod(today, Number(today.slice(8))) } : {}),
       originalAmountAgorot: pricing.originalAmountAgorot,
       discountAmountAgorot: pricing.discountAmountAgorot,
       finalAmountAgorot: pricing.finalAmountAgorot,
@@ -565,6 +576,10 @@ export class BillingService {
     }
 
     const plan = requestedPlan;
+    if (dto.startEnrollmentNow != null && (subscription.status !== SubscriptionStatus.TRIAL ||
+        !plan.modules?.includes(ModuleName.OPEN_BANKING) || dto.recoveryOnly || dto.planChangeQuote)) {
+      throw new ConflictException('לא ניתן להקדים את תחילת המנוי עבור תוכנית זו.');
+    }
     if (!isDebtRecovery) {
       if (!isPlanInCatalog(subscription.billingCatalog, plan)) {
         throw new ForbiddenException('התוכנית אינה זמינה במסלול שלך.');
@@ -602,15 +617,23 @@ export class BillingService {
       plan.id,
     );
 
+    if (dto.startEnrollmentNow != null || dto.confirmedAmountAgorot != null) {
+      const today = billingDate(new Date());
+      if (subscription.status !== SubscriptionStatus.TRIAL || dto.confirmedAmountAgorot !== pricing.finalAmountAgorot ||
+          dto.confirmedNextDate !== nextBillingPeriod(today, Number(today.slice(8)))) {
+        throw new ConflictException('המחיר או מועד החיוב השתנו. יש לבדוק ולאשר מחדש.');
+      }
+    }
     if (!changeSnapshot && !collection && !recoverySnapshot && pricing.finalAmountAgorot === 0) {
       const start = new Date();
       const anchor = Number(billingDate(start).slice(8));
       const end = nextBillingInstant(start, anchor);
       await this.subscriptionRepo.manager.transaction(manager => applyZeroPricePeriod(manager, {
-        subscriptionId: subscription.id, planId: plan.id, start, end, anchor, initial: true,
+        subscriptionId: subscription.id, planId: plan.id, start, end, anchor, initial: true, startEnrollmentNow: dto.startEnrollmentNow,
         fingerprint: 'pricingFingerprint' in pricing ? pricing.pricingFingerprint as string : undefined,
         actorFirebaseId: firebaseId,
       }));
+      this.trialActivation?.next(firebaseId);
       return { status: 'APPLIED', effectiveAt: start.toISOString() };
     }
 
@@ -648,6 +671,7 @@ export class BillingService {
       if (!this.billingLifecycleService) throw new ConflictException('Canonical billing purchase is not configured');
       const start = billingDate(new Date());
       const purchaseInput = {
+        ...(dto.startEnrollmentNow != null ? { startEnrollmentNow: dto.startEnrollmentNow } : {}),
         actor, subscriptionId: subscription.id, planId: plan.id,
         ...('pricingFingerprint' in pricing ? { pricingFingerprint: pricing.pricingFingerprint as string } : {}),
         periodStart: start, periodEnd: nextBillingPeriod(start, Number(start.slice(8))),
