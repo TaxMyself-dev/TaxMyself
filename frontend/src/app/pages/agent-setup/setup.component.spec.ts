@@ -555,6 +555,24 @@ describe("owner setup state and tenant boundaries", () => {
       queryParams: { onboarding: "documents", businessNumber: "biz" },
     });
   });
+  it("retries a failed mailbox start but does not start a second active import", async () => {
+    await load();
+    component.state.set({ ...data(), missing: [], unassigned: [] });
+    spyOn<any>(component, "saveProfile").and.resolveTo();
+    spyOn(component, "authorizeAutomation").and.resolveTo();
+    spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const mailJob = { kind: "mail" as const, key: "mail:1", label: "Gmail", startedAt: "2026-12-21T22:00:00Z" };
+    component.collection.jobs.set([{ ...mailJob, state: "failed" }]);
+    const start = spyOn(component.collection, "start").and.resolveTo();
+
+    await component.finish();
+    await component.finish();
+    expect(start).toHaveBeenCalledTimes(2);
+
+    component.collection.jobs.set([{ ...mailJob, state: "running" }]);
+    await component.finish();
+    expect(start).toHaveBeenCalledTimes(2);
+  });
   it("assigns by permanent source id and an owned account", async () => {
     await load();
     component.assignmentForm.controls["7"].setValue("999");

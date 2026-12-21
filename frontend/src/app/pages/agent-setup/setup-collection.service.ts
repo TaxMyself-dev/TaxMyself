@@ -1,5 +1,5 @@
 import { Injectable, effect, inject, signal, computed, untracked } from "@angular/core";
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
 import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { IntegrationsService } from "../../services/integrations.service";
@@ -9,6 +9,17 @@ import {
 } from "../../services/sync-status.service";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 import { environment } from "src/environments/environment";
+type MailStartFailure = "connection" | "access" | "request" | "conflict" | "service";
+
+function mailStartFailure(error: unknown): MailStartFailure {
+  if (!(error instanceof HttpErrorResponse)) return "service";
+  if (error.status === 0) return "connection";
+  if ([401, 403].includes(error.status)) return "access";
+  if (error.status === 400) return "request";
+  if (error.status === 409) return "conflict";
+  return "service";
+}
+
 export interface SetupCollectionJob {
   key: string;
   label: string;
@@ -20,6 +31,7 @@ export interface SetupCollectionJob {
   integrationId?: number;
   startedAt: string;
   sawRunning?: boolean;
+  mailStartFailure?: MailStartFailure;
 }
 /** Navigation-independent progress, scoped to the authenticated owner and this tab. */
 @Injectable({ providedIn: "root" })
@@ -38,6 +50,19 @@ export class SetupCollectionService {
   private readonly startingMail = signal(false);
   readonly mailActive = computed(() => this.startingMail() || this.queuedMail() ||
     this.jobs().some((job) => job.kind === "mail" && job.state === "running"));
+  readonly mailRetryable = computed(() => !this.mailActive() &&
+    !this.jobs().some(job => job.kind === "mail" && job.state === "success"));
+  readonly mailStartFailureMessage = computed(() => {
+    const failure = this.jobs().find(job => job.kind === "mail" && job.state === "failed" && job.mailStartFailure)?.mailStartFailure;
+    if (!failure) return null;
+    return ({
+      connection: "לא הצלחנו להגיע לשרת כדי להתחיל את המשיכה.",
+      access: "בקשת המשיכה נדחתה בגלל הרשאות. בדקו את חיבור המייל.",
+      request: "פרטי המשיכה לא התקבלו. בדקו את חשבון המייל ואת הגדרות הקליטה.",
+      conflict: "המשיכה לא נפתחה בגלל מצב הייבוא הנוכחי. בדקו את הסטטוס בהגדרות המייל.",
+      service: "השרת לא הצליח להתחיל את המשיכה.",
+    } satisfies Record<MailStartFailure, string>)[failure];
+  });
   private classifyAfterBank = false;
   private checking = false;
   private ticks = 0;
@@ -232,11 +257,11 @@ export class SetupCollectionService {
                       status.maxToDate
                     )
                   );
-              } catch {
-                if (this.valid(owner)) this.update(key, { state: "failed" });
+              } catch (error) {
+                if (this.valid(owner)) this.update(key, { state: "failed", mailStartFailure: mailStartFailure(error) });
               }
             }
-          } catch {
+          } catch (error) {
             if (this.valid(owner)) {
               this.jobs.update((rows) => [
                 ...rows,
@@ -245,6 +270,7 @@ export class SetupCollectionService {
                   kind: "mail",
                   label: "בדיקת תיבות המייל",
                   state: "failed",
+                  mailStartFailure: mailStartFailure(error),
                   startedAt,
                 },
               ]);

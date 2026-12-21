@@ -1987,7 +1987,7 @@ export class SetupComponent implements OnDestroy {
     const owner = this.owner,
       generation = this.generation;
     if (!owner) return;
-    if (this.mailCollectionStarted) {
+    if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
       this.dismiss(true);
       return;
     }

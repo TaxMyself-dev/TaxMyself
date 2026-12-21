@@ -42,7 +42,7 @@ describe('Home beta', () => {
   });
   function fixture(bankConnected = true, multipleBusinesses = false) {
     const files = { downloadFile: jasmine.createSpy() };
-    const collection = { mailActive: signal(false), jobs: signal<SetupCollectionJob[]>([]) };
+    const collection = { mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
@@ -143,6 +143,30 @@ describe('Home beta', () => {
     }
     tick(10000);
     http.expectNone(r => r.url.endsWith('/overview'));
+    f.destroy();
+  }));
+
+  it('shows the start failure on the home card after the request stops', fakeAsync(() => {
+    const { f, http, overview, view, collection } = setup();
+    const root: HTMLElement = f.nativeElement;
+    const job: SetupCollectionJob = {
+      kind: 'mail', key: 'mail:1', label: 'Gmail', state: 'running',
+      startedAt: '2026-11-11T08:00:00Z',
+    };
+    overview.flush(view);
+    collection.jobs.set([job]);
+    collection.mailActive.set(true);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('מחפשים מסמכים');
+
+    collection.jobs.set([{ ...job, state: 'failed' }]);
+    collection.mailStartFailureMessage.set('לא הצלחנו להגיע לשרת כדי להתחיל את המשיכה.');
+    collection.mailActive.set(false);
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('לא הצלחנו להגיע לשרת');
+    expect(root.querySelector('.mail-spinner')).toBeNull();
     f.destroy();
   }));
 

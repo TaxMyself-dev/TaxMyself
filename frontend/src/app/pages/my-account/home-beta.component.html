@@ -106,7 +106,7 @@
                   מחפשים מסמכים במייל
                 </div>
               } @else if (mailImportIncomplete()) {
-                <div class="mail-import-status" role="status">משיכת המסמכים מהמייל לא הושלמה</div>
+                <div class="mail-import-status" role="status">{{mailImportFailureMessage() || 'משיכת המסמכים מהמייל לא הושלמה'}}</div>
               }
               @if (mailImportResult(); as result) {
                 <div class="mail-document">

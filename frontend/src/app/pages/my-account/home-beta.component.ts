@@ -185,6 +185,7 @@ export class HomeBetaComponent {
       row.evidence === 'linked' && row.documentId === document.id);
     return { document, payment, amount: payment ? Math.abs(payment.amount) : null };
   });
+  readonly mailImportFailureMessage = this.collection.mailStartFailureMessage;
   readonly mailImportIncomplete = computed(() => this.showMailOutcome() &&
     this.collection.jobs().some(job =>
       job.kind === 'mail' && (job.state === 'failed' || job.state === 'partial' || job.state === 'pending')
