@@ -169,49 +169,71 @@ describe('OnboardingDemoProviderComponent',()=>{
     expect(returnSpy).toHaveBeenCalledOnceWith('onboarding-connections');
   }));
 
-  it('connects a Gmail fixture after both confirmation steps and returns to onboarding', async () => {
-    const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
-    fixture.componentRef.setInput('ownerUid', 'demo-owner');
-    fixture.detectChanges();
-    fixture.componentInstance.state = { provider: 'gmail', authorization: 'started' };
-    fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
-    fixture.detectChanges();
-    const demo = fixture.componentInstance;
-    demo.attemptId = 'gmail';
-    demo.apiRoot = component.apiRoot;
-    const returned = jasmine.createSpy('return');
-    demo.returned.subscribe(returned);
+  for (const [provider, providerName] of [['gmail', 'Gmail'], ['outlook', 'Outlook']]) {
+    it('connects a ' + providerName + ' fixture after both confirmation steps and returns to onboarding', async () => {
+      const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
+      fixture.componentRef.setInput('ownerUid', 'demo-owner');
+      fixture.detectChanges();
+      fixture.componentInstance.state = { provider, authorization: 'started' };
+      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
+      fixture.detectChanges();
+      const demo = fixture.componentInstance;
+      demo.attemptId = provider;
+      demo.apiRoot = component.apiRoot;
+      const returned = jasmine.createSpy('return');
+      demo.returned.subscribe(returned);
 
-    const click = (label: string) => {
+      const click = (label: string) => {
+        fixture.detectChanges();
+        const root: HTMLElement = fixture.nativeElement;
+        const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
+        expect(button).withContext(label).toBeDefined();
+        button!.click();
+      };
+      click('המשך לבחירת תיבה');
+      click('demo@example.invalid');
+      http.expectNone(status(provider) + '/outcome');
+      click('המשך להרשאות');
       fixture.detectChanges();
       const root: HTMLElement = fixture.nativeElement;
-      const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
-      expect(button).withContext(label).toBeDefined();
-      button!.click();
-    };
-    click('המשך לבחירת תיבה');
-    click('demo@example.invalid');
-    http.expectNone(status('gmail') + '/outcome');
-    click('המשך להרשאות');
-    http.expectNone(status('gmail') + '/outcome');
-    click('אישור וחיבור Gmail');
-    const request = http.expectOne(status('gmail') + '/outcome');
-    expect(request.request.body).toEqual({ outcome: 'success', selection: [], mailboxKey: 'primary' });
-    request.flush({ provider: 'gmail', authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' });
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Gmail התחבר בהצלחה');
-    expect(returned).not.toHaveBeenCalled();
-    click('חזרה ל־Keepintax');
-    expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
-  });
+      const html = document.documentElement;
+      const wasHydrated = html.classList.contains('hydrated');
+      html.classList.add('hydrated');
+      try {
+        const panel = root.querySelector<HTMLElement>('.mail-demo')!;
+        for (const width of [940, 360]) {
+          root.style.width = width + 'px';
+          expect(panel.clientWidth).toBeGreaterThan(0);
+          expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+        }
+      } finally {
+        root.style.width = '';
+        if (!wasHydrated) html.classList.remove('hydrated');
+      }
+      click('חזרה');
+      click('בחירת תיבה אחרת');
+      click('demo@example.invalid');
+      click('המשך להרשאות');
+      http.expectNone(status(provider) + '/outcome');
+      click('אישור וחיבור ' + providerName);
+      const request = http.expectOne(status(provider) + '/outcome');
+      expect(request.request.body).toEqual({ outcome: 'success', selection: [], mailboxKey: 'primary' });
+      request.flush({ provider, authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(providerName + ' התחבר בהצלחה');
+      expect(returned).not.toHaveBeenCalled();
+      click('חזרה ל־Keepintax');
+      expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
+    });
+  }
   it('keeps explicit document collection available after Gmail connects from settings', () => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
     fixture.componentRef.setInput('ownerUid', 'demo-owner');
     fixture.detectChanges();
     const demo = fixture.componentInstance;
     demo.state = { provider: 'gmail', authorization: 'verified', origin: 'settings' };
-    demo.gmailStep = 'success';
+    demo.mailStep = 'success';
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Gmail התחבר בהצלחה');
     expect(fixture.nativeElement.textContent).toContain('התחל איסוף ממתין');

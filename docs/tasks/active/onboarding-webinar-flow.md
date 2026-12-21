@@ -65,3 +65,18 @@ The last run exited 0 after the radio fixture was updated to let Angular settle
 its template-driven value before assertion. Coverage includes provider routes,
 radio selection, source and duration layouts at 360px and 940px, and return.
 Log: workspace verification/webinar-reference-browser.log.
+
+## Follow-up: mailbox demo walkthrough
+
+Gmail and Outlook now share a simulated handoff, mailbox picker, account
+confirmation, permission review and success screen. The walkthrough sends only
+the existing fixture mailbox key through the synthetic outcome endpoint.
+Settings still exposes explicit document collection after verification.
+
+The targeted provider spec passed 8/8 in ChromeHeadless on base 649470c55 plus
+the final mailbox template, styles and spec, exit 0. Karma ran on port 9893,
+session 62237, starting 2026-12-21 20:53:33 +02. Both providers cover backing
+out of permission review, choosing the mailbox again, approval and host return.
+Permission screens were measured at 360px and 940px. The run compiled the
+affected Angular template and SCSS and retained the banking walkthrough checks.
+Log: workspace verification/webinar-mail-browser.log.
