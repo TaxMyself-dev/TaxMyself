@@ -1,7 +1,7 @@
 <aside class="setup-banner" dir="rtl" aria-live="polite">
   @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>הגדרת האוטומציה עדיין לא הושלמה. יש להשלים את התנאים כדי לאפשר סיווג אוטומטי.</span><app-p-button buttonText="להשלמת ההגדרה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
 </aside>
-<p-dialog [visible]="visible()" (visibleChange)="!$event && close()" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy()" [closeOnEscape]="!busy()" [dismissableMask]="false" styleClass="owner-setup-dialog" [style]="{width:'min(1080px, calc(100vw - 24px))',height:'min(844px, calc(100dvh - 24px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',flexDirection:'column'}">
+<p-dialog [visible]="visible()" (visibleChange)="!$event && (understandingDialog() ? understandingDialog.set(false) : close())" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy() && !understandingBusy()" [closeOnEscape]="!busy() && !understandingBusy()" [dismissableMask]="false" styleClass="owner-setup-dialog" [style]="{width:'min(1080px, calc(100vw - 24px))',height:'min(844px, calc(100dvh - 24px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',flexDirection:'column'}">
   <ng-template #header><span class="visually-hidden">האונבורדינג שלך</span></ng-template><ng-template #closeicon><img src="assets/owner-onboarding/close.svg" alt="" /></ng-template>
   <div class="setup-layout">
   <nav class="steps" aria-label="שלבי ההגדרה">
@@ -29,6 +29,9 @@
     @if (step() !== 1 && step() !== 3 && classificationActive()) {<div class="notice" role="status"><p-progressSpinner ariaLabel="הסיווג ממשיך ברקע" [style]="{width:'36px',height:'36px'}"/><span>הסיווג ממשיך ברקע. ההוצאות שיימצאו יופיעו אוטומטית במסך התוצאות.</span></div>}
     @switch (step()) {
       @case (0) {
+        @if (understandingDialog()) {
+          <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
+        } @else {
         <h1>שנכיר קצת את העסק שלך?</h1><p class="lead">כמה פרטים קצרים יעזרו לנו להבין מה קשור לעסק שלך.</p>
         @if (introductionNotice()) {<p class="notice" role="status">{{introductionNotice()}}</p>}
         <section class="introduction-section">
@@ -86,6 +89,7 @@
         </section>
 
 
+        }
       }
       @case (1) {
         @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
@@ -306,7 +310,7 @@
   }
   @if (error()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
-  </div><ng-template #footer><div class="footer" dir="rtl">@if (step()) {<app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="backFromSetup()" />}@if (step() < 2) {<app-p-button class="setup-later" buttonText="אשלים את השאלון בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />}@if (step()!==2) {<app-p-button [buttonText]="step()===1?'התחל סיווג והמשך':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיים':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div></ng-template>
+  </div><ng-template #footer>@if (!understandingDialog()) {<div class="footer" dir="rtl">@if (step()) {<app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="backFromSetup()" />}@if (step() < 2) {<app-p-button class="setup-later" buttonText="אשלים את השאלון בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />}@if (step()!==2) {<app-p-button [buttonText]="step()===1?'התחל סיווג והמשך':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיים':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div>}</ng-template>
 </p-dialog>
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
@@ -318,7 +322,3 @@
   (accepted)="confirmBank()"
   (closed)="bankConsentVisible.set(false)"
 />
-
-<p-dialog header="כך הבנו את העסק שלך" [visible]="understandingDialog()" (visibleChange)="understandingDialog.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!understandingBusy() && !busy()" [style]="{width:'min(760px, calc(100vw - 24px))',maxHeight:'90dvh',direction:'rtl'}">
-<app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
-</p-dialog>

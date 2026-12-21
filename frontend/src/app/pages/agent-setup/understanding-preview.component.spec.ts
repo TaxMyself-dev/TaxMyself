@@ -46,7 +46,7 @@ describe("business understanding presentation", () => {
     f.componentRef.setInput("ownerName", " אלעזר ");
     f.detectChanges();
     const el = f.nativeElement as HTMLElement;
-    expect(el.querySelector(".greeting")!.textContent).toBe("היי אלעזר 🙂");
+    expect(el.querySelector(".greeting")!.textContent).toBe("אלעזר, ");
     expect(el.querySelector(".summary")!.textContent).toContain(data().summary);
     const bodyStyle = document.body.getAttribute("style");
     document.body.style.setProperty("display", "block", "important");
@@ -56,20 +56,43 @@ describe("business understanding presentation", () => {
       f.detectChanges();
       const summary = el.querySelector(".summary") as HTMLElement;
       expect(summary.getBoundingClientRect().width).toBeGreaterThan(0);
+      const cards = el.querySelector(".cards") as HTMLElement;
+      expect(cards.scrollWidth).toBeLessThanOrEqual(cards.clientWidth + 1);
       expect(summary.scrollWidth).toBeLessThanOrEqual(summary.clientWidth + 1);
     }
     if (bodyStyle === null) document.body.removeAttribute("style");
     else document.body.setAttribute("style", bodyStyle);
     f.componentRef.setInput("ownerName", "<b>שם אחר</b>");
     f.detectChanges();
-    expect(el.querySelector(".greeting")!.textContent).toBe("היי <b>שם אחר</b> 🙂");
+    expect(el.querySelector(".greeting")!.textContent).toBe("<b>שם אחר</b>, ");
     expect(el.querySelector(".greeting b")).toBeNull();
     f.componentRef.setInput("ownerName", "   ");
     f.detectChanges();
-    expect(el.querySelector(".greeting")!.textContent).toBe("היי 🙂");
+    expect(el.querySelector(".greeting")).toBeNull();
     f.componentRef.setInput("profile", null);
     f.detectChanges();
     expect(el.querySelector(".greeting")).toBeNull();
+  });
+  it("shows the story before the three recognized facts and links a vehicle fact by its source", () => {
+    const f = TestBed.createComponent(UnderstandingPreviewComponent);
+    f.componentRef.setInput("profile", {
+      ...data(), status: "ready", question: null, issues: [],
+      facts: [
+        { id: "work", dimension: "activity", value: "פיתוח תוכנה", state: "supported" },
+        data().facts[0],
+        { id: "car", dimension: "resources", value: "בעיקר לעסק", state: "supported", evidence: [{ sourceId: "vehicle" }] },
+      ],
+    });
+    f.detectChanges();
+    const el = f.nativeElement as HTMLElement;
+    expect(el.querySelector(".summary")?.nextElementSibling).toBe(el.querySelector(".cards"));
+    expect(Array.from(el.querySelectorAll(".cards dd")).map(card => card.textContent)).toEqual([
+      "פיתוח תוכנה", "עובדת מהבית", "בעיקר לעסק",
+    ]);
+    f.componentRef.setInput("busy", true);
+    f.detectChanges();
+    expect(el.querySelector("p-progressSpinner")).not.toBeNull();
+    expect(el.querySelector(".actions")).toBeNull();
   });
   it("separates disputed facts and renders one question", () => {
     const f = TestBed.createComponent(UnderstandingPreviewComponent);
@@ -86,6 +109,10 @@ describe("business understanding presentation", () => {
       el.querySelector('[aria-label="גרסאות במחלוקת"]')!.textContent
     ).toContain("עסקים בלבד");
     expect(el.querySelectorAll("textarea").length).toBe(1);
+    expect(el.querySelector(".needs-clarification")?.textContent).toContain("דרושה הבהרה");
+    expect(el.querySelector("label")?.textContent).toBe("עסקים, פרטיים או שניהם?");
+    expect(el.querySelector(".cards")?.textContent).toContain("עובדת מהבית");
+    expect(el.querySelector(".cards")?.textContent).not.toContain("עסקים בלבד");
   });
   it("hides linked contested facts even if marked supported", () => {
     const f = TestBed.createComponent(UnderstandingPreviewComponent),
@@ -167,7 +194,7 @@ describe("business understanding presentation", () => {
     c.profile=p;c.reviewMode=true;c.correcting=true;c.reply.setValue('draft');
     const deferred=spyOn(c.defer,'emit'),answer=spyOn(c.answer,'emit');f.detectChanges();
     expect(f.nativeElement.textContent).toContain('ביטול');c.cancelCorrection();f.detectChanges();
-    expect(c.correcting).toBeFalse();expect(c.profile).toBe(p);expect(c.reply.value).toBe('');expect(deferred).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();expect(f.nativeElement.textContent).toContain('מעולה, הבנתם אותי בדיוק');
+    expect(c.correcting).toBeFalse();expect(c.profile).toBe(p);expect(c.reply.value).toBe('');expect(deferred).not.toHaveBeenCalled();expect(answer).not.toHaveBeenCalled();expect(f.nativeElement.textContent).toContain('הכול נכון, נמשיך');
   });
 
 });

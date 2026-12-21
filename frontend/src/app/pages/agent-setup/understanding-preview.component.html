@@ -1,0 +1,70 @@
+<section class="business-review" dir="rtl" aria-labelledby="business-review-title" [attr.aria-busy]="busy">
+  @if (busy) {
+    <h1 id="business-review-title">מכינים סיכום קצר</h1>
+    <div class="loading" role="status">
+      <p-progressSpinner ariaLabel="מכינים את הסיכום" [style]="{width: '42px', height: '42px'}" />
+      <strong>קוראים את התשובות שלך</strong>
+      <span>מיד נראה לך מה הבנו על העסק.</span>
+    </div>
+  } @else {
+    @let clarifying = profile?.status === 'clarification_needed' && !!profile?.question;
+    <h1 id="business-review-title">{{ correcting ? 'מה תרצה לתקן?' : clarifying ? 'רק פרט אחד חסר' : 'זה העסק שלך?' }}</h1>
+    @if (error) { <p class="error" role="alert">{{ error }}</p> }
+    @if (profile; as current) {
+      @let previewCards = cards();
+      <p class="summary">@if (ownerName.trim()) { <span class="greeting">{{ ownerName.trim() }}, </span> }{{ current.summary }}</p>
+      @if (previewCards.length) {
+        <dl class="cards">
+          @for (card of previewCards; track card.label) {
+            <div [class.needs-clarification]="card.needsClarification">
+              <dt>{{ card.label }}</dt>
+              <dd>{{ card.value }}</dd>
+            </div>
+          }
+        </dl>
+      }
+      @if (supported().length || disputed().length) {
+        <details class="details">
+          <summary>פרטים נוספים</summary>
+          <ul aria-label="פרטים נתמכים">
+            @for (fact of supported(); track fact.id) { <li>{{ fact.value }}</li> }
+          </ul>
+          @if (disputed().length) {
+            <p>פרטים שעדיין בבירור</p>
+            <ul aria-label="גרסאות במחלוקת">
+              @for (fact of disputed(); track fact.id) { <li>{{ fact.value }}</li> }
+            </ul>
+          }
+        </details>
+      }
+      @if (clarifying || (reviewMode && correcting)) {
+        <div class="question">
+          <label for="understanding-reply">{{ correcting ? 'מה פספסנו או מה צריך לתקן?' : current.question?.text }}</label>
+          <textarea pTextarea id="understanding-reply" [formControl]="reply" rows="3" maxlength="1500"
+            [placeholder]="correcting ? 'אפשר לכתוב בקצרה מה צריך לשנות' : 'אפשר לענות בקצרה'"></textarea>
+        </div>
+        <div class="actions">
+          <app-p-button buttonText="עדכון הסיכום" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO"
+            [disabled]="!reply.value.trim() || reply.value.length > 1500" (onButtonClicked)="submit()" />
+          <app-p-button [buttonText]="correcting ? 'ביטול' : 'אשלים בהמשך'" [buttonColor]="C.WHITE_BORDER"
+            [buttonSize]="S.AUTO" (onButtonClicked)="cancelCorrection()" />
+        </div>
+      } @else if (reviewMode && current.status === 'ready') {
+        <div class="actions">
+          <app-p-button buttonText="הכול נכון, נמשיך" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="confirm.emit()" />
+          <app-p-button buttonText="יש לי תיקון" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="correcting = true" />
+        </div>
+      } @else if (current.status === 'unresolved') {
+        <p class="muted" role="status">יש פרטים שעדיין צריך לברר. אפשר להשלים אותם בהמשך.</p>
+        @if (reviewMode) {
+          <div class="actions">
+            <app-p-button buttonText="אוסיף פרטים כדי לדייק" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="correcting = true" />
+            <app-p-button buttonText="אשלים בהמשך" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="defer.emit()" />
+          </div>
+        }
+      }
+    } @else if (reviewMode) {
+      <div class="actions"><app-p-button buttonText="חזרה לפרטי העסק" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="defer.emit()" /></div>
+    }
+  }
+</section>
