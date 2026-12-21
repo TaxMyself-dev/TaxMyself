@@ -1,0 +1,25 @@
+@if (visible()) {
+  <section class="reminder" dir="rtl" aria-label="השלמת תהליך האונבורדינג"
+    (keydown.escape)="$event.stopPropagation(); later()">
+    <div class="reminder-background" aria-hidden="true">
+      <img src="assets/ai-chat/onboarding-reminder-glow.svg" class="reminder-glow" alt="" />
+      <img src="assets/ai-chat/onboarding-reminder-glow-outer.svg" class="reminder-glow-outer" alt="" />
+      <img src="assets/ai-chat/onboarding-reminder-bubble.svg" class="reminder-bubble" alt="" />
+      <img src="assets/ai-chat/onboarding-reminder-pulse.svg" class="reminder-pulse" alt="" />
+    </div>
+    <app-p-button class="reminder-close" buttonText="סגירת תזכורת אונבורדינג"
+      icon="onboarding-reminder-close-icon" [iconOnly]="true" variant="text"
+      [buttonColor]="ButtonColor.TRANSPARET" [buttonSize]="ButtonSize.ICON"
+      (onButtonClicked)="later()" />
+    <div class="reminder-content">
+      <p aria-live="polite">
+        היי{{ firstName.trim() ? ' ' : '' }}<bdi>{{ firstName.trim() }}</bdi>,<br />
+        אני רואה שלא סיימת את תהליך האונבורדינג<br />
+        תסיים את התהליך ותתחיל לחסוך
+      </p>
+      <app-p-button class="reminder-continue" buttonText="שנמשיך?"
+        [buttonColor]="ButtonColor.YELLOW" [buttonSize]="ButtonSize.SMALL"
+        (onButtonClicked)="continueOnboarding()" />
+    </div>
+  </section>
+}

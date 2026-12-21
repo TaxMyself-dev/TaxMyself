@@ -1,3 +1,5 @@
+import { environment } from 'src/environments/environment';
+import { OnboardingInvitationComponent } from '../../pages/agent-onboarding/onboarding-invitation.component';
 import { AiChatService } from '../ai-chat/ai-chat.service';
 import { WhatsappSupportComponent, whatsappSupportUrl } from '../whatsapp-support/whatsapp-support.component';
 import { AgentBellComponent } from '../my-agent/agent-bell.component';
@@ -27,7 +29,7 @@ import { AppRefreshService } from 'src/app/services/pwa/app-refresh.service';
     standalone: true,
     templateUrl: './topNav.component.html',
     styleUrls: ['./topNav.component.scss'],
-    imports: [WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
+    imports: [OnboardingInvitationComponent, WhatsappSupportComponent, AgentBellComponent, ButtonModule, MenubarModule, ImageModule, ButtonComponent, DrawerModule, DatePipe, NgTemplateOutlet, RouterLink, RouterLinkActive, AccountImageComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class TopNavComponent {
@@ -79,6 +81,12 @@ export class TopNavComponent {
             map(e => (e as NavigationEnd).urlAfterRedirects),
         ),
         { initialValue: this.router.url },
+    );
+
+    readonly onboardingApiUrl = environment.apiUrl;
+    readonly showOnboardingReminder = computed(() =>
+        this.currentUrl().split(/[?#]/, 1)[0] === '/my-account' &&
+        !this.aiChat.isOpen() && !this.mobileNavigationOpen() && !this.settingsMenu.isOpen()
     );
 
     readonly isOnDocCreate = computed(() => this.currentUrl().startsWith('/doc-create'));

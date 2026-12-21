@@ -1,3 +1,5 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AiChatWarmupService } from '../ai-chat/ai-chat-warmup.service';
 import { AiChatService } from '../ai-chat/ai-chat.service';
 import { MyAgentService } from '../my-agent/my-agent.service';
@@ -23,13 +25,23 @@ describe('settings navigation entry', () => {
   let refresh: jasmine.Spy;
   const aiOwner = signal<string | null>(null);
   const openAi = jasmine.createSpy('open AI');
+  let alreadyHydrated: boolean;
+  beforeEach(() => {
+    // The app normally sets this during Ionic startup. An isolated
+    // TestBed fixture still needs a visible body for layout and focus.
+    alreadyHydrated = document.documentElement.classList.contains('hydrated');
+    document.documentElement.classList.add('hydrated');
+  });
+  afterEach(() => {
+    if (!alreadyHydrated) document.documentElement.classList.remove('hydrated');
+  });
   beforeEach(() => {
     isMobile.set(false);
     aiOwner.set(null);
     openAi.calls.reset();
     isOpen.set(false);
     installed.set(false);refreshing.set(false);refresh=jasmine.createSpy().and.returnValue(Promise.resolve());
-    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
+    TestBed.configureTestingModule({imports:[TopNavComponent,NoopAnimationsModule],providers:[provideRouter([]),provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>null,onboardingContext:()=>null,unread:signal(0)}},
       {provide:AiChatWarmupService,useValue:{prepare:()=>{}}},
       {provide:SettingsMenuService,useValue:{isMobile,isOpen}},
       {provide:AiChatService,useValue:{owner:aiOwner,isOpen:()=>false,open:openAi}},
@@ -39,6 +51,65 @@ describe('settings navigation entry', () => {
       {provide:AppRefreshService,useValue:{isRefreshing:refreshing,refreshSharedState:refresh}},
     ]});
   });
+  it('anchors the dashboard reminder to the AI trigger and restores focus on close', async () => {
+    const router = TestBed.inject(Router);
+    spyOnProperty(router, 'url').and.returnValue('/my-account');
+    const mobileViewport = window.matchMedia('(max-width: 700px)').matches;
+    isMobile.set(mobileViewport);
+    aiOwner.set('test-owner');
+    const fixture = TestBed.createComponent(TopNavComponent);
+    fixture.componentRef.setInput('profile', { firebaseId: 'test-owner', fName: 'פיני', lastLoginAt: 'test-reminder-login' });
+    sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
+    fixture.detectChanges();
+    const http = TestBed.inject(HttpTestingController);
+    http.expectOne(req => req.url.endsWith('/api/agent-profile/businesses'))
+      .flush([{ number: '222', onboardingStatus: 'in_progress' }]);
+    fixture.detectChanges();
+    const entry: HTMLElement = fixture.nativeElement.querySelector('.ai-chat-entry');
+    const reminder = entry.querySelector<HTMLElement>('.reminder')!;
+    const trigger = entry.querySelector<HTMLButtonElement>('.ai-chat-trigger button')!;
+    const close = reminder.querySelector<HTMLButtonElement>('.reminder-close button')!;
+    const continueButton = reminder.querySelector<HTMLButtonElement>('.reminder-continue button')!;
+    await Promise.all(Array.from(reminder.querySelectorAll('img'), img => img.decode()));
+    const closeIcon = close.querySelector<HTMLElement>('.onboarding-reminder-close-icon')!;
+    const iconUrl = getComputedStyle(closeIcon).backgroundImage.match(/url\("?(.*?)"?\)/)?.[1];
+    expect(iconUrl).toContain('/assets/ai-chat/onboarding-reminder-close.svg');
+    const closeAsset = new Image();
+    closeAsset.src = iconUrl!;
+    await closeAsset.decode();
+    expect(closeIcon.getBoundingClientRect().width).toBeCloseTo(17.9, 1);
+    console.info('Onboarding reminder viewport:', window.innerWidth, mobileViewport ? 'mobile' : 'desktop');
+    const bounds = reminder.getBoundingClientRect();
+    const triggerBounds = trigger.getBoundingClientRect();
+    const actionBounds = continueButton.getBoundingClientRect();
+    expect(bounds.top).toBeGreaterThanOrEqual(triggerBounds.bottom);
+    if (mobileViewport) {
+      expect(bounds.left).toBeGreaterThanOrEqual(12);
+      expect(bounds.right).toBeLessThanOrEqual(document.documentElement.clientWidth - 12);
+      expect(actionBounds.bottom).toBeLessThan(bounds.bottom);
+      expect(getComputedStyle(entry, '::after').content).toBe('""');
+    } else {
+      expect(bounds.right).toBeCloseTo(triggerBounds.right, 0);
+      expect(bounds.width).toBe(531);
+      const bubble = reminder.querySelector<HTMLImageElement>('.reminder-bubble')!;
+      const bubbleBounds = bubble.getBoundingClientRect();
+      expect(bubbleBounds.width).toBe(539);
+      expect(bubbleBounds.height).toBe(137);
+      expect(bubbleBounds.left - bounds.left).toBe(-4);
+      expect(bubbleBounds.top - bounds.top).toBe(4);
+    }
+    expect(actionBounds.width).toBe(126);
+    expect(actionBounds.height).toBe(39);
+    close.focus();
+    close.click();
+    fixture.detectChanges();
+    expect(entry.querySelector('.reminder')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    http.expectOne(req => req.url.endsWith('/api/agent-profile/defer')).flush({});
+    http.verify();
+    sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
+  });
+
   for (const admin of [false, true]) {
     it(`opens canonical settings directly without a menu for ${admin ? 'admin' : 'customer'}`, () => {
       const f=TestBed.createComponent(TopNavComponent);f.componentRef.setInput('isAdmin',admin);f.detectChanges();

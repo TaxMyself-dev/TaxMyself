@@ -1,8 +1,16 @@
 <ng-template #assistantTrigger>
-  @if (aiChat.owner()) {
-    <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
-      iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
-      [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+  @if (aiChat.owner(); as owner) {
+    <div class="ai-chat-entry" #assistantEntry>
+      <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
+        iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
+        [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+      @if (profile()?.firebaseId === owner) {
+        <app-onboarding-invitation [apiUrl]="onboardingApiUrl" [ownerUid]="owner"
+          [sessionId]="profile()?.lastLoginAt || ''" [firstName]="profile()?.fName || ''"
+          [allowPopup]="showOnboardingReminder()"
+          (dismissed)="assistantEntry.querySelector('button')?.focus()" />
+      }
+    </div>
   }
 </ng-template>
 
@@ -31,7 +39,7 @@
     </ng-template>
 
     <nav id="mobile-main-navigation" class="mobile-navigation" aria-label="ניווט ראשי" dir="rtl">
-      @if (profile(); as user) {
+      @if (profile()?.firebaseId === owner) {
         <div class="mobile-navigation-profile">
           <app-account-image [imagePath]="user.profileImagePath" [contextKey]="user.firebaseId || ''"
             [fallback]="(user.fName?.charAt(0) || '') + (user.lName?.charAt(0) || '')" />
