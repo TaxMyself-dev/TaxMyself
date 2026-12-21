@@ -1208,10 +1208,16 @@ export class AutoClassificationService {
     const responded = respondedIds.length
       ? `c.id IN (${respondedIds.map(() => '?').join(',')})`
       : 'FALSE';
+    // Keep the bank import total intact. Manual decisions are outside both progress counts.
+    const automaticOutgoing = "c.amount < 0 AND NOT (manual.classificationSource <=> 'USER')";
     const [imports] = await this.db.query(
       `SELECT COUNT(*) AS count, SUM(c.amount < 0) AS outgoingCount,
-        SUM(c.amount < 0 AND ${responded}) AS respondedOutgoingCount
-        FROM full_transactions_cache c WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
+        SUM(${automaticOutgoing}) AS classificationOutgoingCount,
+        SUM(${automaticOutgoing} AND ${responded}) AS respondedOutgoingCount
+        FROM full_transactions_cache c
+        LEFT JOIN slim_transactions manual ON manual.userId=c.userId
+          AND manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber
+        WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [...respondedIds, user.firebaseId, business],
     );
@@ -1222,6 +1228,7 @@ export class AutoClassificationService {
       importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
+      classificationOutgoingCount: Number(imports?.classificationOutgoingCount ?? 0),
       respondedOutgoingCount: Number(imports?.respondedOutgoingCount ?? 0),
       decisions: decisions.sort((a, b) => b.id - a.id),
       analysis: analysisResult,

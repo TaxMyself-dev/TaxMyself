@@ -193,6 +193,9 @@
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
+            @if (results()?.classificationOutgoingCount != null && results().classificationOutgoingCount < outgoingCount) {
+              מתוכן {{outgoingCount - results().classificationOutgoingCount}} כבר סווגו ידנית.
+            }
             @if (results()?.window; as window) {
               <bdi dir="ltr">{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</bdi>
             }

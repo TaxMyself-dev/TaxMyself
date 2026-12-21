@@ -327,6 +327,17 @@ describe("owner setup actual modal composition", () => {
     expect(refreshedTable.querySelector('img')?.getAttribute('src')).toBe('assets/banks/12.png');
     component.results.set({pending:0,rows:[]});
     component.step.set(3);fixture.detectChanges();
+    const emptyResults = component.results();
+    component.results.set({pending:0, rows:[], importedOutgoingCount:253, classificationOutgoingCount:245,
+      respondedOutgoingCount:245, analysis:{runId:'previous', status:'complete', saving:false}});
+    fixture.detectChanges();
+    expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
+    expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
+    expect(modal.querySelector('[data-result-progress]')?.textContent).toContain('245 מתוך 245');
+    expect(modal.querySelector('[data-result-progress] bdi')?.textContent).toBe('100%');
+    expect(modal.querySelector('[data-result-progress] .pi-spin')).toBeNull();
+    component.results.set(emptyResults);
+    fixture.detectChanges();
     const emptyCards = modal.querySelectorAll('.result-totals > .classification-total');
     expect(emptyCards.length).toBe(2);
     expect(emptyCards[0].textContent).toContain('0 הוצאות');
@@ -530,7 +541,8 @@ describe("owner setup actual modal composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
     const completeBar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
-    expect(completeBar.position).toBe(1);
+    expect(completeBar.position).toBe(20 / 65);
+    expect(progress.textContent).toContain('30.7%');
     const closeBar = modal.querySelector<HTMLButtonElement>('[data-result-progress] button[aria-label="סגירת פס ההתקדמות"]')!;
     expect(closeBar).not.toBeNull();
     closeBar.click();

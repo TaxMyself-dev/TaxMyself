@@ -352,7 +352,11 @@ The expense and deduction cards share the same recognized rows. During explicit 
 
 While waiting for the first result, the screen shows the progress bar without placeholder transactions. Previously saved results remain visible during a new run.
 
-The results bar reaches 100% when the analysis has ended and the results have appeared on screen. Saving continues independently. Failed or missing model decisions and unavailable categories become clarification questions alongside business and private results. Existing authorization and transaction freshness checks still govern writes.
+The import summary includes all imported outgoing transactions. The progress denominator excludes transactions already classified manually for this owner and business. The numerator counts distinct results in that same set, including clarification questions. The bar and percentage use the same ratio even when analysis ends with partial results. Saving continues independently.
+
+On return from banking with automation already enabled or a prior classification request, check current results for the selected business. Reuse saved results when there are imported outgoing transactions and no pending work. An active analysis or save continues without another dispatch. A failed refresh leaves the user on the banking step so they can retry. A completed historical analysis does not wait for a new rendering milestone. Bank import coverage is evaluated independently from classification progress.
+
+Failed or missing model decisions and unavailable categories become clarification questions alongside business and private results. Existing authorization and transaction freshness checks still govern writes.
 
 Explicit onboarding publishes validated model labels to the one-second result
 poll as groups return. Its read-only card displays labeled results only. It

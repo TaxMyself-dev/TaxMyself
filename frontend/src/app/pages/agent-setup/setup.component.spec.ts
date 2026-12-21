@@ -758,6 +758,47 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base+'/accounts/defaults').flush({...data(),missing:[],businessUnderstood:true});
     await moving;expect(component.step()).toBe(1);expect(component.understandingDialog()).toBeFalse();
   });
+  for (const pending of [0, 1]) {
+    it('checks current results before re-entry with ' + pending + ' new transactions', async () => {
+      await load();
+      component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
+      component.status.update(status => ({...status!, enabled:true}));
+      component.step.set(1);
+      component.classificationRequested.set(pending > 0);
+      component.results.set({pending:1 - pending, importedOutgoingCount:253, rows:[]});
+      const dispatch = spyOn(component, 'collectAndClassify').and.resolveTo();
+      const move = spyOn(component, 'move').and.resolveTo();
+      const next = component.next();
+      await component.next();
+      http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({
+        pending, importedOutgoingCount:253 + pending, classificationOutgoingCount:245 + pending,
+        respondedOutgoingCount:245, rows:[], analysis:{runId:'previous',status:'complete',saving:false},
+      });
+      await next;
+      expect(dispatch).toHaveBeenCalledTimes(pending);
+      expect(move).toHaveBeenCalledOnceWith(3);
+      if (!pending) {
+        component.step.set(3);
+        expect(component.classificationActive()).toBeFalse();
+        expect(component.resultProgress()).toEqual({total:245, completed:245, percent:100});
+        expect(component.resultProgressFinished()).toBeTrue();
+      }
+    });
+  }
+  it('does not dispatch or navigate on a failed re-entry check', async () => {
+    await load();
+    component.state.set({...data(), businessUnderstood:true, missing:[], unassigned:[]});
+    component.status.update(status => ({...status!, enabled:true}));
+    component.step.set(1);
+    const dispatch = spyOn(component, 'collectAndClassify');
+    const next = component.next();
+    http.expectOne(r => r.url.endsWith('/onboarding/result')).flush({}, {status:503,statusText:'Unavailable'});
+    await next;
+    expect(component.error()).toBeTruthy();
+    expect(component.busy()).toBeFalse();
+    expect(component.step()).toBe(1);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
   it('keeps the loader for pending work but not clarification-only outcomes', async () => {
     await load();component.results.set({pending:3,counts:[],rows:[]});expect(component.classificationActive()).toBeFalse();component.classificationRequested.set(true);expect(component.classificationActive()).toBeTrue();
     component.results.set({pending:0,counts:[{state:'waiting',count:6}],rows:[]});expect(component.classificationActive()).toBeFalse();

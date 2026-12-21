@@ -406,7 +406,8 @@ export class SetupComponent implements OnDestroy {
   classificationActive() {
     const analysis = this.analysis();
     if (analysis) return analysis.status === 'running' || analysis.saving ||
-      (analysis.status === 'complete' && this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
+      (analysis.status === 'complete' && this.requestedAnalysis() === analysis.runId &&
+        this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
     if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
     return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') ||
       (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) ||
@@ -415,7 +416,7 @@ export class SetupComponent implements OnDestroy {
   readonly results = signal<any>(null);
   readonly resultProgress = computed(() => {
     const data = this.results();
-    const total = Number(data?.importedOutgoingCount ?? 0);
+    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const received = data?.respondedOutgoingCount;
     if (total <= 0 || received == null) return null;
     const completed = Math.min(total, Math.max(0, Number(received)));
@@ -425,7 +426,8 @@ export class SetupComponent implements OnDestroy {
     const result = this.results();
     if (!result || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
-    if (analysis) return analysis.status === 'complete' && this.renderedAnalysis() === analysis.runId;
+    if (analysis) return analysis.status === 'complete' &&
+      (this.requestedAnalysis() !== analysis.runId || this.renderedAnalysis() === analysis.runId);
     if (this.classificationActive()) return false;
     return this.resultProgress()?.percent === 100 ||
       (this.classificationRequested() && !this.error() && Number(result.pending ?? 0) === 0);
@@ -772,8 +774,27 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     if (this.step() === 1) {
-      if (!this.canEnable()) return;
-      if (!this.classificationRequested() && !this.processing()) void this.collectAndClassify(true);
+      if (this.busy() || !this.canEnable()) return;
+      const state = this.state()!;
+      const owner = this.owner, generation = this.generation;
+      if (!owner) return;
+      let dispatch = !this.classificationRequested() && !this.processing();
+      if (!state.devExperiment && !state.syntheticConnections && !this.processing() &&
+          (this.status()?.enabled || this.classificationRequested())) {
+        // Step 1 does not poll results. Recheck before reusing a previous run.
+        this.busy.set(true);
+        try {
+          await this.readResults();
+        } finally {
+          if (this.valid(owner, generation)) this.busy.set(false);
+        }
+        if (!this.valid(owner, generation) || this.state()?.businessNumber !== state.businessNumber ||
+            this.step() !== 1 || !this.canEnable() || this.error() === RESULTS_REFRESH_ERROR) return;
+        const result = this.results();
+        const running = result?.analysis?.status === 'running' || result?.analysis?.saving;
+        dispatch = !running && (result?.pending !== 0 || !result?.importedOutgoingCount);
+      }
+      if (dispatch) void this.collectAndClassify(true);
       await this.move(3);
       return;
     }
