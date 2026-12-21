@@ -40,6 +40,18 @@ describe('home beta', () => {
     expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 1, paper: 1, total: 40 });
     expect(data.rows[5].documentId).toBeNull();
   });
+  it('uses a saved private override for one payment without changing others in its category', () => {
+    const sharedCategory = { category: 'דיור והוצאות הבית', subCategory: 'חשמל', sub: { id: 5, isPrivate: false } };
+    const overview = summarizeHome([
+      { ...sharedCategory, amount: -342, slim: { id: 1, privateOverride: true, isRecognized: false } },
+      { ...sharedCategory, amount: -206.04, slim: { id: 2, privateOverride: false, isRecognized: true } },
+    ] as any, []);
+    expect(overview.rows.map(row => [row.kind, row.evidence])).toEqual([
+      ['private', 'unknown'],
+      ['business', 'missing'],
+    ]);
+    expect(overview).toMatchObject({ businessCount: 1, total: 206.04, missing: 1 });
+  });
   const payment = {
     externalTransactionId: 'one', amount: -118, category: 'transport', subCategory: 'fuel',
     slim: { id: 1, isRecognized: true, matchedDocumentId: 7 },
