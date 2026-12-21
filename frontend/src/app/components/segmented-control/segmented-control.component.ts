@@ -16,6 +16,7 @@ import { SegmentContentDirective } from './segment-content.directive';
 export interface SegmentedOption {
   label: string;
   value: any;
+  count?: number;
 }
 
 @Component({
@@ -36,6 +37,8 @@ export interface SegmentedOption {
 export class SegmentedControlComponent implements ControlValueAccessor {
 
   // ── Inputs ──────────────────────────────────────────────────────
+  compact = input(false);
+  allowEmpty = input(true);
   options   = input<SegmentedOption[]>([]);
   ariaLabel = input<string | undefined>(undefined);
 
@@ -85,7 +88,7 @@ export class SegmentedControlComponent implements ControlValueAccessor {
   select(value: any): void {
     if (this.isDisabled()) return;
   
-    const nextValue = this.selectedValue() === value ? null : value;
+    const nextValue = this.allowEmpty() && this.selectedValue() === value ? null : value;
   
     this.selectedValue.set(nextValue);
     this.onChange(nextValue);

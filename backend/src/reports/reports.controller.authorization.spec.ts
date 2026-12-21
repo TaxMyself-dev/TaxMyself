@@ -33,6 +33,12 @@ describe('ReportsController review UI capability', () => {
     expect(result.canManageExpenses).toBe(false);
   });
 
+  it('disables approval for a beta owner preparing documents without a delegation', async () => {
+    const { controller } = setup(false);
+    const request = { user: { firebaseId: 'demo', role: 'user' }, homePreparationOnly: true } as any;
+    expect((await controller.getReportPreview(request, body)).canManageExpenses).toBe(false);
+  });
+
   it('grants capability to an accountant holding EXPENSES_APPROVE', async () => {
     const { controller, sharedService } = setup(true);
     const request = {

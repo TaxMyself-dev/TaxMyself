@@ -41,7 +41,9 @@ import {
   findSupplierByIdentity,
   normalizeSupplierName,
 } from '../shared/supplier-identity.util';
-import { ApprovalStatus, BusinessType, DocumentKind, OwnerType, VATReportingType, VAT_RATES } from '../enum';
+import { applyReviewOverrides, loadItemOverrides, matchingItem } from './home-beta.overrides';
+import { isDemoEmail } from '../demo-data/profiles';
+import { ApprovalStatus, BusinessType, DocumentKind, OwnerType, UserRole, VATReportingType, VAT_RATES } from '../enum';
 import { MatchingService } from './matching.service';
 import {
   ReportPreviewResponse,
@@ -473,6 +475,19 @@ export class ReportReviewService {
     // exactly what approval would post (D9 live-resolution preview).
     const catalogCtx = await this.catalogContextService.forUser(firebaseId, businessNumber);
     const mergedCatalog = await this.catalogService.getMergedExpenseCatalog(catalogCtx);
+    const itemOverrides = (isDemoEmail(user.email) || user.role?.includes(UserRole.ADMIN))
+      ? await loadItemOverrides(this.dataSource, firebaseId, businessNumber,
+        txCacheRows.map(r => r.slim.id), docs.map(d => d.id))
+      : new Map();
+    const summarizeDocument = (doc: ExtractedDocument) => {
+      const summary = this.toDocSummary(doc, supplierIndexes);
+      // The owner's explicit selection for this document takes priority over supplier defaults.
+      if (matchingItem(itemOverrides, 'document', doc.id, doc.category, doc.subCategory)) {
+        summary.category = doc.category;
+        summary.subCategory = doc.subCategory;
+      }
+      return summary;
+    };
 
     // Step 4 — assemble rows.
     const matchedDocIds = new Set<number>();
@@ -489,7 +504,7 @@ export class ReportReviewService {
       if (!doc.matchedTransactionId) continue;
       const tx = txBySlimId.get(doc.matchedTransactionId);
       if (!tx) continue;
-      const document = this.toDocSummary(doc, supplierIndexes);
+      const document = summarizeDocument(doc);
       const transaction = this.toTxSummary(tx.slim, tx.cache);
       rows.push({
         type: 'matched',
@@ -516,7 +531,7 @@ export class ReportReviewService {
     // the matched-row tx-wins flip — there's nothing to prefer over here).
     for (const doc of docs) {
       if (matchedDocIds.has(doc.id)) continue;
-      const document = this.toDocSummary(doc, supplierIndexes);
+      const document = summarizeDocument(doc);
       rows.push({
         type: 'doc_only',
         document,
@@ -551,6 +566,7 @@ export class ReportReviewService {
       });
     }
 
+    if (itemOverrides.size) applyReviewOverrides(itemOverrides, rows);
     return {
       mode,
       rows,

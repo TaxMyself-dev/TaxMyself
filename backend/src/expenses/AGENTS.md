@@ -75,3 +75,9 @@ preference on the server; the cashflow list follows it without a show-excluded t
 Apply docs/features/direct-card-cashflow.sql manually before booting this version.
 The script is also appended to cutover.sql and was applied only to keepintax-dev.
 See docs/features/direct-card-cashflow.md for schema, demo, testing and limits.
+
+### Home beta preparation mode
+
+For owners flagged homePreparationOnly by the guard, addExpense uses the
+existing represented-client submission path. This permits preparation
+without approving the expense. See [guard scope](../guards/AGENTS.md#home-beta-approval-restrictions).

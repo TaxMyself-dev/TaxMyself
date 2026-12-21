@@ -1,5 +1,6 @@
 <div
   class="segmented-control"
+  [class.compact]="compact()"
   role="radiogroup"
   [attr.aria-label]="ariaLabel() ?? null"
   [attr.aria-disabled]="isDisabled() ? true : null">
@@ -18,6 +19,7 @@
         (click)="select(option.value)"
         (keydown)="onKeydown($event, i)">
         {{ option.label }}
+        @if (compact() && option.count != null) { <span>{{option.count}}</span> }
       </button>
 
       @let slot = slotForOption(option.value);

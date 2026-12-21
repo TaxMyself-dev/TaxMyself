@@ -2859,3 +2859,10 @@ Integrated 64716f8a locally. [Verification](../tasks/active/2026-12-17-report-sc
 ## 2026-12-20 — Quick classification
 
 Integrated e3c7517d locally. Corrections use normal reclassification. [Verification](../tasks/active/remove-quick-undo.md).
+
+## 2026-12-21 — Opt-in home dashboard
+
+Integrated the home beta through 0104c718c on 8d0e4d66f. A business-specific
+subcategory default applies across open periods. Preserve item exceptions
+and frozen approvals. Dev-only additive schema already verified. No production
+DDL. [Scope and verification](../tasks/active/home-dashboard-beta.md).

@@ -103,3 +103,53 @@ The page wrapper uses its parent's available width (100%), not viewport width
 (100vw), so opening or resizing the AI side panel reflows the page inside the
 routed content area. This is a presentation invariant; accounting, data and
 authorization behavior are unchanged.
+
+## Opt-in home beta
+
+The existing dashboard is the default. The new section replaces the suggested
+actions and transaction area only after an admin or demo owner opts in. Admin
+impersonation is limited to a demo profile. Never infer authorization from the UI.
+HomeBetaComponent resets detail and package state on identity, business, period
+or banking changes. The initial period is the current Jan–Feb style pair. The
+filters only affect the displayed list. A successful download enables a separate confirmation
+for an external accountant. There is no email send. Returning to the old home
+does not reset accounting permissions for enrolled businesses.
+
+Loading the home dashboard is read-only. Do not post enter or management on
+opening, switching businesses or changing the reporting period. Leave existing
+approval permissions and report entry behavior unchanged. Only a stored external
+mode is used to offer explicit ZIP delivery confirmation. Keep the last sync
+time separate from the automatic dashboard reload after an action.
+
+Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
+and my-account-profile-refresh.spec.ts. Use synthetic data only.
+
+### Connected home calculations
+
+Show five compact, non-deselectable transaction filters with counts. The
+missing filter selects business rows with evidence=missing. The segmented
+control defaults are unchanged elsewhere. HomeCalculationComponent shows
+the full period totals even while a list filter is active. Omit the VAT
+metric, column and editor for exempt businesses. Keep the calculation table
+inside the dialog. An absent number is unknown, never the same as zero.
+The editor distinguishes a business-wide subcategory default from an
+individual decision. Changing the default applies to open and future items
+in all periods. Selecting a new subcategory alone inherits its defaults.
+A percentage edit is a one-time exception, with a return-to-default action.
+A separate list inside the dialog covers pending unlinked expense invoices.
+On success reload the overview. Keep the dialog open and clear the editor.
+Destroy dialog state on owner, period or business change. No approval action.
+
+### Disconnected home invitation
+
+For an owner with a business and no open banking connection, the invitation
+and labelled expense illustration replace the entire lower dashboard. Do not
+render business/period pickers, management, export or document actions below
+it. Skip enrollment and overview requests while the profile is disconnected.
+The onboarding dialog retains its business picker for multi-business owners.
+The primary action uses the existing owner-only onboardingContext check and
+ONBOARDING_PATH for the selected business. Keep the bank consent fallback
+for owners without access to onboarding. Never start setup while impersonating.
+The shared ButtonSize.HERO action spans the center below both columns.
+At 640 CSS pixels and below it follows the pitch and precedes the illustration.
+See the home-beta branch entry in the setup topic.

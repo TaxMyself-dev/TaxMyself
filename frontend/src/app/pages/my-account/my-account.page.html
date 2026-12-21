@@ -3,7 +3,7 @@
   (preferenceSaved)="getTransToClassify()"></app-direct-card-notice>
 <app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
 
-<div class="page-wrapper" [class.page-wrapper--delegated]="isDelegatedClientView()">
+<div class="page-wrapper" [class.page-wrapper--beta]="betaOwner() && betaOwner() === userData?.firebaseId && canPreviewHome()" [class.page-wrapper--delegated]="isDelegatedClientView()">
     @if (feezbackDialogVisible()) {
       <div class="feezback-dialog-backdrop" (click)="closeFeezbackDialog()">
         <div class="feezback-dialog" (click)="$event.stopPropagation()">
@@ -428,6 +428,10 @@
         </div>
         }
         <div class="dashboard-actions" [class.dashboard-actions--delegated]="isDelegatedClientView()">
+            @if (canPreviewHome()) {
+              <app-p-button [buttonText]="betaOwner() === userData.firebaseId ? 'חזרה לדף הבית הקודם' : 'דף הבית החדש · בטא'"
+                [buttonColor]="buttonColor.YELLOW" [buttonSize]="buttonSize.AUTO" (onButtonClicked)="toggleHome()" />
+            }
             <app-menu-button
                 class="vat-report-payment-button"
                 icon="pi pi-chevron-down"
@@ -448,6 +452,11 @@
             }
         </div>
      </div>
+    @if (canPreviewHome() && betaOwner() === userData.firebaseId) {
+      <app-home-beta [owner]="betaOwner()" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
+        [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"
+        (classify)="onClassifyTransaction($event)" (associate)="onAssociateAccount($event)" />
+    } @else {
      <!-- ─── Open Banking CTA Banner (Figma nodes 2520:53911 → 2520:53930) ─── -->
      @if (!isDelegatedClientView() && !hasOpenBanking()) {
      <div class="banking-banner">
@@ -559,6 +568,7 @@
 
 }
 
+    }
 @if (visibleAccountAssociationDialog()) {
     <app-account-association-dialog
         (visibleChange)="closeAccountAssociation($event)"

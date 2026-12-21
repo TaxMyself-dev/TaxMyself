@@ -70,5 +70,18 @@ describe('effective pending classification reconciliation', () => {
     expect(pendingSql[0]).toContain('s.confirmed = true OR s.isLocked = true');
     expect(sql.some(q => q.startsWith('UPDATE \u0060classified_transactions'))).toBe(true);
     expect(sql.some(q => q.startsWith('UPDATE \u0060expense'))).toBe(false);
+
+    sql.length = 0;
+    catalog.resolveByName.mockClear();
+    await reconcilePendingClassifications(manager, catalog, {
+      businessNumber: 'biz', userId: 'owner', subCategoryName: 'fuel',
+      selected: { ...resolved, subCategory: { ...resolved.subCategory, category: { name: 'other' } } },
+    });
+    expect(sql).toHaveLength(0);
+    await reconcilePendingClassifications(manager, catalog, {
+      businessNumber: 'biz', userId: 'owner', subCategoryName: 'fuel', selected: resolved,
+    });
+    expect(sql.some(q => q.includes('slim_transactions'))).toBe(true);
+    expect(catalog.resolveByName).not.toHaveBeenCalled();
   });
 });

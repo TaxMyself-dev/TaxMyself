@@ -25,7 +25,7 @@ export function transactionClassification(resolved: ResolvedSubCategory) {
   };
 }
 
-export interface PendingCatalogFilter { userId?: string; businessNumber?: string; subCategoryName?: string }
+export interface PendingCatalogFilter { userId?: string; businessNumber?: string; selected?: ResolvedSubCategory; subCategoryName?: string }
 
 /** Called inside the catalog write transaction, and before reading old pending
  * data. Correlated guards are evaluated by UPDATE, so approved/locked rows and
@@ -72,11 +72,12 @@ export async function reconcilePendingClassifications(
     });
     const pairs = new Map<string, { category: string; subCategory: string }>();
     for (const row of [...pending, ...cachePending, ...rules]) {
+      if (filter.selected && row.category !== filter.selected.subCategory.category.name) continue;
       if (!row.category || !row.subCategory || (filter.subCategoryName && row.subCategory !== filter.subCategoryName)) continue;
       pairs.set(JSON.stringify([row.category, row.subCategory]), row);
     }
     for (const pair of pairs.values()) {
-        const resolved = await catalog.resolveByName(pair.category, pair.subCategory, ctx);
+        const resolved = filter.selected ?? await catalog.resolveByName(pair.category, pair.subCategory, ctx);
         // Deletion/rename is handled separately; never substitute another label.
         if (!resolved) continue;
         const patch = transactionClassification(resolved);

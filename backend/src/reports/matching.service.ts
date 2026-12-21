@@ -76,6 +76,7 @@ export class MatchingService {
     userIndex: number,
     businessNumber: string,
     range: { from: Date; to: Date },
+    scope?: { documents:number[]; transactions:number[] },
   ): Promise<{ paired: number; docsConsidered: number; txsConsidered: number }> {
     const tag = `biz=${businessNumber} [${range.from.toISOString().slice(0, 10)}..${range.to.toISOString().slice(0, 10)}]`;
     console.log(`[matcher] START ${tag}`);
@@ -94,11 +95,13 @@ export class MatchingService {
       .andWhere('d.deletedAt IS NULL')
       .andWhere('d.matchedTransactionId IS NULL')
       .andWhere('d.date <= :to', { to: range.to })
+      .andWhere(scope ? 'd.id IN (:...docs) AND d.date >= :from' : '1=1', scope ? {docs:scope.documents,from:range.from} : {})
       .andWhere('d.amount IS NOT NULL')
       .andWhere('d.date IS NOT NULL')
       .getMany();
 
     if (docs.length === 0) {
+      if(scope) return {paired:0,docsConsidered:0,txsConsidered:0};
       const wider = await this.docRepo
         .createQueryBuilder('d')
         .where('d.userId = :uid', { uid: userIndex })
@@ -157,9 +160,11 @@ export class MatchingService {
       .andWhere('slim.matchedDocumentId IS NULL')
       // Upper bound only — see docs query above for rationale.
       .andWhere('cache.transactionDate <= :to', { to: range.to })
+      .andWhere(scope ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1', scope ? {txs:scope.transactions,from:range.from} : {})
       .getRawMany<{ slimId: number; amount: string | number; date: Date | string }>();
 
     if (txRows.length === 0) {
+      if(scope) return {paired:0,docsConsidered:docs.length,txsConsidered:0};
       // Dump every slim row for THIS USER (any business, any state) so we
       // can spot the common failure modes: row exists but isRecognized=false,
       // confirmed=true, on a different businessNumber, or no slim row at

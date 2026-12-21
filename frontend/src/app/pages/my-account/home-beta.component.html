@@ -1,0 +1,193 @@
+<section dir="rtl" [attr.aria-label]="showInvitation() ? 'היכרות עם ניהול הוצאות' : 'סיכום התקופה'">
+  @if (showInvitation()) {
+    <div class="invitation" role="region" aria-labelledby="expense-intro">
+      <div class="pitch">
+        <div class="intro"><i class="pi pi-sparkles" aria-hidden="true"></i> כבר מפיקים מסמכים ב־<bdi>KeepInTax</bdi>?</div>
+        <h2 id="expense-intro">עכשיו גם ההוצאות<br>עוברות <span>לאוטומט.</span></h2>
+        <p>נזהה הוצאות מהבנק ומכרטיסי האשראי, נתאים להן חשבוניות מהמייל ונראה לכם מה חסר לפני הדיווח.</p>
+      </div>
+      <figure class="example">
+        <figcaption><strong>ההוצאות שלכם</strong><span>דוגמה להמחשה</span></figcaption>
+        <div class="sample">
+          <i class="pi pi-print" aria-hidden="true"></i>
+          <b>בית דפוס</b><bdi>₪350</bdi>
+          <span><i class="pi pi-check-circle" aria-hidden="true"></i> נמצאה חשבונית</span>
+        </div>
+        <div class="sample">
+          <i class="pi pi-car" aria-hidden="true"></i>
+          <b>תחנת דלק</b><bdi>₪280</bdi>
+          <span><i class="pi pi-check-circle" aria-hidden="true"></i> נמצאה חשבונית</span>
+        </div>
+        <div class="sample attention">
+          <i class="pi pi-shopping-bag" aria-hidden="true"></i>
+          <b>ציוד משרדי</b><bdi>₪125</bdi>
+          <span><i class="pi pi-exclamation-circle" aria-hidden="true"></i> חסרה חשבונית</span>
+        </div>
+      </figure>
+      <div class="invitation-action">
+        @if (canStartSetup()) {
+          <app-p-button class="start-setup" buttonText="בואו נתחיל" icon="pi pi-arrow-left" iconPosition="left"
+            [buttonColor]="color.YELLOW" [buttonSize]="size.HERO" (onButtonClicked)="startSetup()" />
+          <small>מתחילים בהיכרות קצרה עם העסק שלכם</small>
+        } @else if (canConnect()) {
+          <app-p-button buttonText="לחיבור בנק וכרטיסי אשראי" icon="pi pi-arrow-left"
+            [buttonColor]="color.YELLOW" [buttonSize]="size.HERO" (onButtonClicked)="connect.emit()" />
+        } @else {
+          <small>רק בעלי החשבון יכולים להתחיל את ההיכרות מהחשבון שלהם.</small>
+        }
+      </div>
+    </div>
+  } @else {
+  <div class="tools">
+    @if (business(); as b) {
+      @if (businesses().length > 1) {
+        <app-menu-button [buttonText]="b.businessName || b.businessNumber" [items]="businessItems()" [buttonSize]="size.AUTO" icon="pi pi-chevron-down" ariaLabel="בחירת עסק" [disabled]="busy()" />
+      } @else { <strong>{{b.businessName}}</strong> }
+      <span class="spacer"></span>
+      <app-menu-button [buttonText]="period().label" [items]="periodItems" [buttonSize]="size.AUTO" icon="pi pi-calendar" ariaLabel="בחירת תקופה" [disabled]="busy()" />
+      @if (data()?.exportCount) {
+        <app-p-button buttonText="הורדת ZIP לרואה החשבון" icon="pi pi-download" [buttonColor]="color.WHITE_BORDER_LIGHT"
+          [buttonSize]="size.AUTO" [disabled]="loading() || busy()" (onButtonClicked)="download()" />
+      }
+    } @else { <p>כדי להציג את ההוצאות צריך להגדיר עסק.</p><app-p-button buttonText="להגדרות" (onButtonClicked)="settings()" /> }
+  </div>
+  @if (error()) { <p role="alert">{{error()}}</p> }
+  @if (message()) { <p role="status">{{message()}}</p> }
+  @if (busy()) { <p role="status">הפעולה מתבצעת…</p> }
+  @if (loading() && !data()) { <p role="status">טוענים את נתוני העסק…</p> }
+  @if (data(); as d) {
+    @if(d.excludedFiles){
+      <p role="status">מחוץ ל־ZIP נשארו {{d.excludedFiles}} קבצים שמכילים גם מסמכים אחרים. יש לבדוק אותם בנפרד לפני המסירה.</p>
+    }
+    @if (d.mode==='external') {
+      <div class="delivery">
+        @if (d.delivered) { <span>✓ הועבר לרואה החשבון ב־{{d.previousDelivery | date:'dd.MM.yyyy'}}</span> }
+        @else if (d.previousDelivery) { <span>החומר השתנה מאז המסירה ב־{{d.previousDelivery | date:'dd.MM.yyyy'}}</span> }
+        @else { <span>החומר לתקופה זו טרם סומן כמועבר</span> }
+        @if (!d.delivered && downloadVersion()===d.version) {
+          <app-p-button buttonText="סימון כהועבר לרואה החשבון" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="delivery.set(true)" />
+        }
+      </div>
+    }
+    @if (d.banking) {
+      <div class="metrics">
+        <b class="done"><i class="pi pi-sparkles" aria-hidden="true"></i> מה עשינו עבורך</b>
+        <span>משכנו <b>{{d.rows.length}}</b> תנועות</span>
+        <span>זיהינו <b>{{d.businessCount}}</b> הוצאות עסקיות</span>
+        @if (d.expenses) { <span>שייכנו <b>{{d.linked}}</b> מסמכים</span> }
+        @if (d.lastSync && d.syncStatus==='success') { <small>סנכרון אחרון {{d.lastSync | date:'dd.MM HH:mm'}}</small> }
+      </div>
+      @if (d.syncStatus==='failed'||d.syncStatus==='partial_success') { <p role="status">הסנכרון לא הושלם. ייתכן שחלק מהתנועות חסרות.</p> }
+      <div class="hero" [class.single]="!d.calculation" [class.exempt]="d.calculation?.showVat === false">
+        <article class="blue">
+          <h2>הוצאות העסק</h2>
+          <i class="pi pi-receipt" aria-hidden="true"></i>
+          @if (d.expenses && d.businessCount) {
+            <div><strong>{{d.linked}} מתוך {{d.businessCount}}</strong> הוצאות עם מסמך תואם</div>
+            <div class="progress" aria-hidden="true">
+              <span [style.width.%]="100*d.linked/d.businessCount"></span>
+              <span [style.width.%]="100*d.paper/d.businessCount"></span>
+              <span [style.width.%]="100*d.missing/d.businessCount"></span>
+            </div>
+            <div class="legend">
+              <span>{{d.linked}} עם מסמך</span><span>{{d.paper}} מסמך פיזי</span><span>{{d.missing}} חסר מסמך</span>
+              @if (d.businessCount-d.linked-d.paper-d.missing; as rest) { <span>{{rest}} לבדיקה</span> }
+            </div>
+          } @else { <p>{{d.businessCount ? 'הצגת המסמכים אינה זמינה במינוי הנוכחי' : 'עדיין לא זוהו הוצאות עסקיות בתקופה הזו'}}</p> }
+          <div class="gross"><span>סך ההוצאות העסקיות</span>
+            @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
+            @else { <small>חסר שער המרה</small> }
+          </div>
+        </article>
+        @if(d.calculation; as calc) {
+          <app-home-calculation [calculation]="calc" [rows]="d.rows" [gross]="d.total"
+            [subtitle]="(business().businessName || business().businessNumber) + ' · ' + period().label"
+            [busy]="busy() || loading()" [error]="error()" (saveRule)="saveRule($event)" />
+        }
+      </div>
+      <div class="filters">
+        <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
+          ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />
+        @if (d.expenses && d.missing && pending()) {
+          <app-p-button buttonText="חיפוש התאמות" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="match()" />
+        }
+      </div>
+      <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
+      @for (row of visible().slice(0,limit());track row.id) {
+        <div class="payment" (click)="detail.set(row)">
+          <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
+          <span>{{row.subCategory || row.category || 'טרם סווגה'}}</span>
+          <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
+            {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
+          </span>
+          <bdi>{{row.amount | currency:row.currency}}</bdi>
+          <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="detail.set(row)" />
+        </div>
+      } @empty { <p>לא נמצאו תנועות בתצוגה הזו.</p> }
+      @if(visible().length>limit()){<app-p-button buttonText="תנועות נוספות" [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="limit.set(limit()+20)" />}
+    } @else {
+      @if (d.connected) {
+        <p role="status">נתוני הבנק אינם זמינים במינוי הנוכחי.</p>
+      }
+      <div class="document-actions">
+        @if(d.documents.length){
+          <b>{{d.documents.length}} מסמכים בתקופה</b>
+        } @else {
+          <b>אפשר גם להוסיף מסמכים בנפרד</b>
+        }
+        <app-p-button buttonText="העלאת מסמך" icon="pi pi-upload" [buttonSize]="size.AUTO"
+          [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="upload.emit({businessNumber:business().businessNumber,businessName:business().businessName})" />
+        @if(canConnect()){
+          <app-p-button buttonText="לחיבור המייל בהגדרות" [buttonSize]="size.AUTO" variant="text" (onButtonClicked)="settings()" />
+        }
+      </div>
+    }
+    @if(d.documents.length){
+      <div class="notice">
+        <h2>מסמכים אחרונים</h2>
+        <app-p-button buttonText="לכל המסמכים" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="archive()" />
+      </div>
+      @for(doc of d.documents.slice(0,5);track doc.id){
+        <div class="payment document">
+          <b>{{doc.name}}</b><span>{{doc.date | date:'dd.MM.yyyy'}}</span>
+          <bdi>{{doc.amount | currency:doc.currency}}</bdi>
+          <app-p-button [buttonText]="'הצגת מסמך '+doc.name" icon="pi pi-eye" [disabled]="!doc.hasFile" [buttonSize]="size.ICON" variant="text" [iconOnly]="true" (onButtonClicked)="preview.set(doc.id)" />
+        </div>
+      }
+    }
+  }
+  }
+</section>
+@if(detail();as row){
+  <p-dialog header="פרטי התנועה" [modal]="true" [visible]="true" [rtl]="true" [style]="{width:'min(540px,94vw)'}" (visibleChange)="detail.set(null)">
+    <article class="blue"><h2>{{row.name}}</h2><strong><bdi>{{row.amount | currency:row.currency}}</bdi></strong>
+      <span>{{row.date|date:'dd.MM.yyyy'}} · {{row.billName}}</span></article>
+    <div class="notice">
+      <div><b>{{filterLabels[row.kind]}}</b><small>{{row.category}} {{row.subCategory}}</small></div>
+      @if(row.editable){
+        <app-p-button [buttonText]="row.billId==null?'שיוך חשבון':'סיווג התנועה'" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
+      } @else { <span>לצפייה בלבד</span> }
+    </div>
+    @if(row.documentId){
+      <app-p-button buttonText="צפייה במסמך" icon="pi pi-eye" [buttonColor]="color.BLACK" (onButtonClicked)="preview.set(row.documentId)" />
+    } @else if(row.kind==='business' && data()?.expenses){
+      <p>{{evidenceLabels[row.evidence]}}</p>
+      @if(row.editable && row.evidence==='missing'){
+        <input #file hidden type="file" accept="application/pdf,image/jpeg,image/png,image/webp" (change)="attach(file,row)">
+        <app-p-button buttonText="צילום או העלאת מסמך" icon="pi pi-upload" [buttonColor]="color.BLACK" [isLoading]="busy()" [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
+      }
+    }
+    @if(error()){<p role="alert">{{error()}}</p>}
+  </p-dialog>
+}
+@if(preview();as id){
+  <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="preview.set(null)">
+    <app-document-file-preview [documentId]="id" [businessNumber]="business().businessNumber" />
+  </p-dialog>
+}
+<p-dialog header="החומר הועבר לרואה החשבון?" [visible]="delivery()" [modal]="true" [rtl]="true" [style]="{width:'min(470px,95vw)'}" (visibleChange)="delivery.set(false)">
+  <p>{{business()?.businessName}} · {{period().label}}</p>
+  <p>יש לסמן רק לאחר העברת הקובץ לרואה החשבון. הסימון אינו שולח את הקובץ.</p>
+  @if(error()){<p role="alert">{{error()}}</p>}
+  <app-p-button buttonText="כן, העברתי את החומר" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" [isLoading]="busy()" (onButtonClicked)="confirmDelivery()" />
+</p-dialog>
