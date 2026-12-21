@@ -134,7 +134,9 @@ export class EmailPipelineService implements OnModuleDestroy {
     const [errors] = next >= EMAIL_STAGES.length ? await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]) : [];
     const state = next >= EMAIL_STAGES.length ? Number(errors?.n || 0) ? 'ATTENTION' : 'COMPLETE' : next > EMAIL_STAGES.indexOf(run.options_json.stopAfter) ? 'PAUSED' : 'RUNNING';
     await this.store.event(run, EMAIL_STAGES[run.stage_index], 'STAGE_FINISHED');
-    await this.store.query('UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=?', [next, state, run.id, run.lease_token]);
+    const updated = await this.store.query("UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=? AND state='RUNNING'", [next, state, run.id, run.lease_token]);
+    if (updated.affectedRows === 0) throw new Error('PIPELINE_LEASE_LOST');
+    return state === 'RUNNING' ? EMAIL_STAGES[next] : undefined;
   }
   private async rows(run: PipelineRun, state: string, kind?: string, limit = 20) {
     return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
@@ -143,11 +145,11 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.fence(run);
     await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
   }
-  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, stage = EMAIL_STAGES[run.stage_index]) {
+  private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, stage = EMAIL_STAGES[run.stage_index], slots = run.options_json.stageSlots?.[stage] ?? run.options_json.concurrency) {
     const admitted = performance.now();
     const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
     try {
-      await pipelinePool(rows, run.options_json.stageSlots?.[stage] ?? run.options_json.concurrency, async row => {
+      await pipelinePool(rows, slots, async row => {
         const record = async (outcome: string, input: PipelineEventInput) => {
           const event = { ...input, itemId: row.id };
           if (events) events.push({ outcome, input: event, at: new Date() });
@@ -263,109 +265,184 @@ export class EmailPipelineService implements OnModuleDestroy {
         throw error;
       }
     };
+    let drainStarted: number;
+    let drainStage = stage;
+    const processPrimary = async () => {
+      if (stage === 'LINKS' && run.options_json.sources === 'both') return this.processLinkPass(run, integration, stop);
+      const next = await this.processStage(run, integration, stage);
+      if (stage === 'ATTACHMENTS' && next === 'LINKS' && run.options_json.sources === 'both' && !stop.signal.aborted) {
+        // The attachment stage is durably finished. Reuse its lease while the document stages keep working.
+        const linksRun = { ...run, stage_index: EMAIL_STAGES.indexOf('LINKS'), cursor: null };
+        drainStage = 'LINKS';
+        await this.processLinkPass(linksRun, integration, stop);
+      }
+    };
     const tasks = await Promise.allSettled([
-      this.processStage(run, integration, stage).finally(() => stop.abort()),
+      processPrimary().finally(() => {
+        drainStarted = performance.now();
+        stop.abort();
+      }),
       ...downstream.map(pump),
     ]);
     for (const result of tasks) if (result.status === 'rejected') throw result.reason;
+    await this.store.event(run, drainStage, 'WAIT_FINISHED', { reason: 'IN_FLIGHT_DOWNSTREAM_DRAIN', waitMs: performance.now() - drainStarted });
+  }
+
+  private async scanMessages(run: PipelineRun, integration: UserIntegration, stage: 'READ' | 'LINKS', signal?: AbortSignal) {
+    const linkPass = stage === 'LINKS';
+    const scanSource = linkPass || (run.options_json.progressive && run.options_json.sources === 'links')
+      ? 'links' : run.options_json.progressive ? 'attachments' : 'both';
+    const deadline = performance.now() + 30_000;
+    for (let batch = 0; batch < 4 && !signal?.aborted && performance.now() < deadline; batch++) {
+      const rows: { id: string; message_id: string }[] = linkPass
+        ? await this.store.query("SELECT id,message_id FROM email_pipeline_artifacts WHERE run_id=? AND kind='message' AND state IN ('READ','FAILED') AND JSON_EXTRACT(metadata_json,'$.linkPassCompleted') IS NULL ORDER BY created_at,id LIMIT 200", [run.id])
+        : await this.rows(run, 'DISCOVERED', 'message', process.env.LOCAL_EMAIL_JOBS === 'true' ? 200 : 20);
+      if (!rows.length) return true;
+      const limits = this.readLimits(run.options_json.concurrency);
+      const events: BufferedPipelineEvent[] = [];
+      const admitted = performance.now();
+      const trace = async <T>(itemId: string | undefined, reason: string, action: () => Promise<T>) => {
+        const record = async (kind: string, input: PipelineEventInput) => {
+          events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
+        };
+        return pipelineTrace.run({runId: run.id, stage, itemId, record},
+          () => pipelineTimed(reason, action));
+      };
+      try {
+        await drainEmailReadQueue(rows, limits, async (group, request) => {
+          await this.store.fence(run);
+          const started = performance.now();
+          for (const row of group) {
+            events.push({at:new Date(),outcome:'WAIT_FINISHED',input:{itemId:row.id,waitMs:started-admitted,reason:'LOCAL_CONCURRENCY_SLOT'}});
+          }
+          const prefetched = group.length > 1 ? await request(() =>
+            trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
+          return Promise.all(group.map(async row => {
+            const message = prefetched?.get(row.message_id);
+            const partsFor = (prefetched?: Parameters<GmailReaderService['durableParts']>[2]) =>
+              scanSource === 'both'
+                ? (prefetched ? this.reader.durableParts(integration, row.message_id, prefetched) : this.reader.durableParts(integration, row.message_id))
+                : this.reader.durableParts(integration, row.message_id, prefetched, scanSource);
+            const individual = () => request(() => trace(row.id, linkPass ? 'GMAIL_LINK_PASS_READ' : 'GMAIL_INDIVIDUAL_READ', () => partsFor()));
+            try {
+              const parts = message ? await partsFor(message).catch(individual) : await individual();
+              return {parts, started};
+            } catch (error) { return {error, started}; }
+          }));
+        }, {
+          size: 20,
+          save: async entries => {
+            const readIds: string[] = [], failedIds: string[] = [];
+            const artifacts: (string | undefined)[][] = [];
+            for (const { item, result } of entries) {
+              if ('error' in result) {
+                failedIds.push(item.id);
+              } else {
+                readIds.push(item.id);
+                for (const part of result.parts) {
+                  artifacts.push([randomUUID(), run.id, item.message_id, part.path,
+                    part.path.startsWith('link:') ? 'link' : 'attachment', ...(linkPass ? [part.skip ? 'SKIPPED' : 'SELECTED'] : []), part.filename, part.mimeType,
+                    JSON.stringify({ ...part.metadata, skip: part.skip })]);
+                }
+              }
+            }
+            await trace(undefined, 'EMAIL_READ_DB_WRITE', () => this.store.db.transaction(async manager => {
+              await this.store.fence(run, manager);
+              for (let offset = 0; offset < artifacts.length; offset += 100) {
+                const chunk = artifacts.slice(offset, offset + 100);
+                const values = chunk.map(() => linkPass ? '(?,?,?,?,?,?,?,?,?)' : "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
+                await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
+              }
+              for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
+                if (!ids.length) continue;
+                const placeholders = ids.map(() => '?').join(',');
+                if (linkPass) {
+                  const stateUpdate = state === 'FAILED' ? "state='FAILED'," : '';
+                  await this.store.query("UPDATE email_pipeline_artifacts SET " + stateUpdate + "metadata_json=JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkPassCompleted',TRUE) WHERE run_id=? AND id IN (" + placeholders + ")", [run.id, ...ids], manager);
+                } else {
+                  await this.store.query("UPDATE email_pipeline_artifacts SET state=? WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [state, run.id, ...ids], manager);
+                }
+              }
+            }));
+            const at = new Date();
+            for (const { item, result } of entries) {
+              events.push('error' in result
+                ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
+                : {at,outcome:linkPass ? 'LINK_MESSAGE_SCANNED' : 'SUCCEEDED',input:{itemId:item.id,elapsedMs:performance.now()-result.started}});
+            }
+          },
+        });
+      } finally {
+        if (events.length) await this.store.recordBatch(run, stage, events);
+      }
+    }
+    return false;
+  }
+
+  private async processLinkPass(run: PipelineRun, integration: UserIntegration, stop: AbortController) {
+    const { signal } = stop;
+    let scanComplete = false;
+    const scan = async () => {
+      while (!signal.aborted && !scanComplete) {
+        scanComplete = await this.scanMessages(run, integration, 'LINKS', signal);
+      }
+    };
+    const download = async () => {
+      while (!signal.aborted) {
+        // An empty result only proves completion if the scanner had finished before the query.
+        const scanWasComplete = scanComplete;
+        const found = await this.downloadBatch(run, integration, 'LINKS', 4);
+        if (found) continue;
+        if (scanWasComplete) return;
+        await wait(250, undefined, { signal }).catch(error => {
+          if (!signal.aborted || error.name !== 'AbortError') throw error;
+        });
+      }
+    };
+    const stopOnError = async (work: () => Promise<void>) => {
+      try { await work(); }
+      catch (error) { stop.abort(); throw error; }
+    };
+    const tasks = await Promise.allSettled([stopOnError(scan), stopOnError(download)]);
+    for (const result of tasks) if (result.status === 'rejected') throw result.reason;
+    if (!signal.aborted) return this.advance(run);
+  }
+
+  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number) {
+    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
+    if (!rows.length) return false;
+    await this.itemOperations(run, rows, async row => {
+      let bytes: Buffer;
+      let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
+      if (stage === 'LINKS') {
+        // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
+        await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
+        const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
+        const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
+        const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+        bytes = result.bytes;
+        cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
+      } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
+      if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
+      await pipelineTimed('DOWNLOADED_FILE_DB_WRITE', () => this.store.db.transaction(async manager => {
+        await this.store.fence(run, manager);
+        const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
+        if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
+        await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
+      }));
+      if (cleanupDiagnostic?.cleanupFailed) {
+        await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
+      }
+      await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
+    }, stage, slots);
+    return true;
   }
 
   private async processStage(run: PipelineRun, integration: UserIntegration, stage: EmailStage, primary = true) {
     const advance = () => primary ? this.advance(run) : Promise.resolve();
-    const linkPass = stage === 'LINKS' && run.options_json.progressive && run.options_json.sources === 'both';
-    const scanSource = linkPass || (run.options_json.progressive && run.options_json.sources === 'links')
-      ? 'links' : run.options_json.progressive ? 'attachments' : 'both';
-    if (stage === 'READ' || linkPass) {
-      const deadline = performance.now() + 30_000;
-      let passComplete = false;
-      for (let batch = 0; batch < 4 && performance.now() < deadline; batch++) {
-        const rows: { id: string; message_id: string }[] = linkPass
-          ? await this.store.query("SELECT id,message_id FROM email_pipeline_artifacts WHERE run_id=? AND kind='message' AND state IN ('READ','FAILED') AND JSON_EXTRACT(metadata_json,'$.linkPassCompleted') IS NULL ORDER BY created_at,id LIMIT 200", [run.id])
-          : await this.rows(run, 'DISCOVERED', 'message', process.env.LOCAL_EMAIL_JOBS === 'true' ? 200 : 20);
-        if (!rows.length) {
-          if (!linkPass) return advance();
-          passComplete = true;
-          break;
-        }
-        const limits = this.readLimits(run.options_json.concurrency);
-        const events: BufferedPipelineEvent[] = [];
-        const admitted = performance.now();
-        const trace = async <T>(itemId: string | undefined, reason: string, action: () => Promise<T>) => {
-          const record = async (kind: string, input: PipelineEventInput) => {
-            events.push({ at: new Date(), outcome: kind, input: {...input, itemId} });
-          };
-          return pipelineTrace.run({runId: run.id, stage, itemId, record},
-            () => pipelineTimed(reason, action));
-        };
-        try {
-          await drainEmailReadQueue(rows, limits, async (group, request) => {
-            await this.store.fence(run);
-            const started = performance.now();
-            for (const row of group) {
-              events.push({at:new Date(),outcome:'WAIT_FINISHED',input:{itemId:row.id,waitMs:started-admitted,reason:'LOCAL_CONCURRENCY_SLOT'}});
-            }
-            const prefetched = group.length > 1 ? await request(() =>
-              trace(undefined, 'GMAIL_BATCH_REQUEST', () => this.reader.durableMessageBatch(integration, group.map(row => row.message_id)))) : undefined;
-            return Promise.all(group.map(async row => {
-              const message = prefetched?.get(row.message_id);
-              const partsFor = (prefetched?: Parameters<GmailReaderService['durableParts']>[2]) =>
-                scanSource === 'both'
-                  ? (prefetched ? this.reader.durableParts(integration, row.message_id, prefetched) : this.reader.durableParts(integration, row.message_id))
-                  : this.reader.durableParts(integration, row.message_id, prefetched, scanSource);
-              const individual = () => request(() => trace(row.id, linkPass ? 'GMAIL_LINK_PASS_READ' : 'GMAIL_INDIVIDUAL_READ', () => partsFor()));
-              try {
-                const parts = message ? await partsFor(message).catch(individual) : await individual();
-                return {parts, started};
-              } catch (error) { return {error, started}; }
-            }));
-          }, {
-            size: 20,
-            save: async entries => {
-              const readIds: string[] = [], failedIds: string[] = [];
-              const artifacts: (string | undefined)[][] = [];
-              for (const { item, result } of entries) {
-                if ('error' in result) {
-                  failedIds.push(item.id);
-                } else {
-                  readIds.push(item.id);
-                  for (const part of result.parts) {
-                    artifacts.push([randomUUID(), run.id, item.message_id, part.path,
-                      part.path.startsWith('link:') ? 'link' : 'attachment', ...(linkPass ? [part.skip ? 'SKIPPED' : 'SELECTED'] : []), part.filename, part.mimeType,
-                      JSON.stringify({ ...part.metadata, skip: part.skip })]);
-                  }
-                }
-              }
-              await trace(undefined, 'EMAIL_READ_DB_WRITE', () => this.store.db.transaction(async manager => {
-                await this.store.fence(run, manager);
-                for (let offset = 0; offset < artifacts.length; offset += 100) {
-                  const chunk = artifacts.slice(offset, offset + 100);
-                  const values = chunk.map(() => linkPass ? '(?,?,?,?,?,?,?,?,?)' : "(?,?,?,?,?,'FOUND',?,?,?)").join(',');
-                  await this.store.query("INSERT IGNORE INTO email_pipeline_artifacts (id,run_id,message_id,part_path,kind,state,filename,mime_type,metadata_json) VALUES " + values, chunk.flat(), manager);
-                }
-                for (const [state, ids] of [['READ', readIds], ['FAILED', failedIds]] as const) {
-                  if (!ids.length) continue;
-                  const placeholders = ids.map(() => '?').join(',');
-                  if (linkPass) {
-                    const stateUpdate = state === 'FAILED' ? "state='FAILED'," : '';
-                    await this.store.query("UPDATE email_pipeline_artifacts SET " + stateUpdate + "metadata_json=JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkPassCompleted',TRUE) WHERE run_id=? AND id IN (" + placeholders + ")", [run.id, ...ids], manager);
-                  } else {
-                    await this.store.query("UPDATE email_pipeline_artifacts SET state=? WHERE run_id=? AND state='DISCOVERED' AND id IN (" + placeholders + ")", [state, run.id, ...ids], manager);
-                  }
-                }
-              }));
-              const at = new Date();
-              for (const { item, result } of entries) {
-                events.push('error' in result
-                  ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
-                  : {at,outcome:linkPass ? 'LINK_MESSAGE_SCANNED' : 'SUCCEEDED',input:{itemId:item.id,elapsedMs:performance.now()-result.started}});
-              }
-            },
-          });
-        } finally {
-          if (events.length) await this.store.recordBatch(run, stage, events);
-        }
-      }
-      if (!passComplete) return;
+    if (stage === 'READ') {
+      if (await this.scanMessages(run, integration, stage)) return advance();
+      return;
     }
     if (stage === 'FILTER') {
       const rows = await this.rows(run, 'FOUND'); if (!rows.length) return advance();
@@ -377,32 +454,10 @@ export class EmailPipelineService implements OnModuleDestroy {
       }, stage); return;
     }
     if (stage === 'ATTACHMENTS' || stage === 'LINKS') {
-      const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
-      if (!rows.length) return advance();
-      await this.itemOperations(run, rows, async row => {
-        let bytes: Buffer;
-        let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
-        if (stage === 'LINKS') {
-          // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
-          await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
-          const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
-          const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
-          const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
-          bytes = result.bytes;
-          cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
-        } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
-        if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
-        await pipelineTimed('DOWNLOADED_FILE_DB_WRITE', () => this.store.db.transaction(async manager => {
-          await this.store.fence(run, manager);
-          const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
-          if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
-          await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
-        }));
-        if (cleanupDiagnostic?.cleanupFailed) {
-          await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
-        }
-        await this.store.event(run, stage, 'BYTES', { itemId: row.id, bytes: bytes.length });
-      }, stage); return;
+      if (!(await this.downloadBatch(run, integration, stage))) return advance();
+      if (stage === 'ATTACHMENTS' && run.options_json.progressive && run.options_json.sources === 'both'
+        && !(await this.rows(run, 'SELECTED', 'attachment', 1)).length) return advance();
+      return;
     }
     if (stage === 'INSPECT') {
       const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return advance();
@@ -532,7 +587,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         await this.store.event(run, stage, 'FAILED', { itemId: failure.id, ...safePipelineError({ code: failure.email_error_code || 'DOCUMENT_FINALIZATION_FAILED' }) });
       }
       if (!primary) return;
-      const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents d WHERE email_run_id=? AND (email_work_state NOT IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') OR NOT EXISTS (SELECT 1 FROM email_pipeline_artifacts a WHERE a.run_id=d.email_run_id AND a.import_id=d.id AND a.state='FAILED')) AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id]);
+      const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents d WHERE email_run_id=? AND firebase_id=? AND NOT (email_work_state='STAGING' AND COALESCE(email_error_code,'')='STORAGE_RETRY' AND email_lease_token IS NULL AND EXISTS (SELECT 1 FROM email_pipeline_artifacts a WHERE a.run_id=d.email_run_id AND a.content_hash=d.content_hash AND a.state='FAILED')) AND (email_work_state NOT IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') OR NOT EXISTS (SELECT 1 FROM email_pipeline_artifacts a WHERE a.run_id=d.email_run_id AND a.import_id=d.id AND a.state='FAILED')) AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id, run.owner]);
       if (Number(pending.n)) { await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_FINALIZATION', count: Number(pending.n) }); return; }
       const [failed] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]);
       await this.store.query("UPDATE email_import_runs SET pull_state='COMPLETE',processing_state=?,pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [Number(failed.n) ? 'ATTENTION' : 'COMPLETE', run.id, run.owner]);

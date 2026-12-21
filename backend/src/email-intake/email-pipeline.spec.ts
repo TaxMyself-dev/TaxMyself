@@ -226,27 +226,70 @@ describe('staged email boundaries (offline)',()=>{
     expect(f.query.mock.calls.some(([sql])=>sql.includes('$.linkPassCompleted'))).toBe(false);
   });
 
-  it('commits links and the resumed scan marker before attempting link downloads', async () => {
+  it('downloads committed links with four slots while scanning, then waits for late links', async () => {
     const f = fixture(4);
-    f.run.options_json = {...f.run.options_json,progressive:true,stopAfter:'COMPLETE',sources:'both'};
-    let scanned = false;
-    f.reader.durableParts.mockResolvedValue([{path:'link:x',filename:'linked.pdf',mimeType:'application/pdf'}]);
+    f.run.options_json = {...f.run.options_json, progressive:true, stopAfter:'COMPLETE', sources:'both', concurrency:4};
+    const scanned = new Set<string>();
+    const selected = new Map<string, {id: string; message_id: string; part_path: string}>();
+    const reserved = new Set<string>();
+    const finished = new Set<string>();
+    let releaseScan!: () => void;
+    const scanGate = new Promise<void>(resolve => { releaseScan = resolve; });
+    let releaseDownloads!: () => void;
+    const downloadGate = new Promise<void>(resolve => { releaseDownloads = resolve; });
+    let firstFourStarted!: () => void;
+    const firstFour = new Promise<void>(resolve => { firstFourStarted = resolve; });
+    f.reader.durableParts.mockImplementation(async (_integration, message: string) => {
+      if (message === 'late') await scanGate;
+      return Array.from({ length: message === 'first' ? 5 : 1 }, (_, i) =>
+        ({ path: 'link:' + message + '-' + i, filename: 'linked.pdf', mimeType: 'application/pdf' }));
+    });
     f.query.mockImplementation(async (sql, params) => {
-      if (sql.includes('JSON_EXTRACT(metadata_json')) return scanned ? [] : [{id:'message',message_id:'m'}];
-      if (sql.includes('JSON_SET(COALESCE(metadata_json')) { scanned=true; return []; }
-      if (sql.startsWith('SELECT id,message_id,part_path') && params[1]==='SELECTED') {
-        expect(scanned).toBe(true);
-        return [{id:'link',message_id:'m',part_path:'link:x'}];
+      if (sql.includes('JSON_EXTRACT(metadata_json')) {
+        const message = ['first', 'late'].find(id => !scanned.has(id));
+        return message ? [{id:message, message_id:message}] : [];
+      }
+      if (sql.startsWith('INSERT IGNORE INTO email_pipeline_artifacts')) {
+        for (let i = 0; i < params.length; i += 9) {
+          const [id,, message_id, part_path] = params.slice(i, i+4);
+          selected.set(id, {id, message_id, part_path});
+        }
+      }
+      if (sql.includes('JSON_SET(COALESCE(metadata_json')) scanned.add(params[1]);
+      if (sql.startsWith('SELECT id,message_id,part_path') && params[1] === 'SELECTED') {
+        return [...selected.values()].filter(row => scanned.has(row.message_id) && !reserved.has(row.id));
+      }
+      if (params?.[0] === 'LINK_ATTEMPT_RESERVED') {
+        expect(scanned.has(selected.get(params[1])!.message_id)).toBe(true);
+        expect(reserved.has(params[1])).toBe(false);
+        reserved.add(params[1]);
       }
       if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
+      if (sql.includes("state='DOWNLOADED'")) finished.add(params[3]);
+      if (sql.includes('SET stage_index=?')) {
+        expect(scanned.size).toBe(2);
+        expect(finished.size).toBe(6);
+      }
       return [];
     });
-    f.links.download.mockResolvedValue({bytes:Buffer.from('%PDF-fixture')});
-    await f.service.step(f.run);
-    expect(f.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'links');
-    expect(f.links.download).toHaveBeenCalledTimes(1);
-    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('INSERT IGNORE INTO email_pipeline_artifacts'),
-      expect.arrayContaining(['link:x','link','SELECTED']),expect.anything());
+    f.links.download.mockImplementation(async () => {
+      if (f.links.download.mock.calls.length === 4) firstFourStarted();
+      await downloadGate;
+      return {bytes:Buffer.from('%PDF-fixture')};
+    });
+    const running = f.service.step(f.run);
+    try {
+      await firstFour;
+      expect(f.links.download).toHaveBeenCalledTimes(4);
+      expect(scanned.has('late')).toBe(false);
+      expect(f.query.mock.calls.some(([sql]) => sql.includes('SET stage_index=?'))).toBe(false);
+    } finally {
+      releaseScan();
+      releaseDownloads();
+      await running;
+    }
+    expect(f.links.download).toHaveBeenCalledTimes(6);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[5,'RUNNING','run','lease']);
   });
 
   it('runs downstream document stages while attachment downloads are still active', async () => {
@@ -268,6 +311,58 @@ describe('staged email boundaries (offline)',()=>{
     await f.service.step(f.run);
     expect(laneCalls).toEqual(['ATTACHMENTS','INSPECT','STORE','QUEUE','ANALYZE','COMPLETE']);
     expect(steps.mock.calls.some(call=>call[2]==='LINKS')).toBe(false);
+  });
+
+  it('starts the link scan after the last attachment is saved while document finalization is still active', async () => {
+    const f = fixture(3);
+    f.run.options_json = {...f.run.options_json, progressive:true, stopAfter:'COMPLETE', sources:'both'};
+    let releaseDownload!: (bytes: Buffer) => void;
+    const download = new Promise<Buffer>(resolve => { releaseDownload = resolve; });
+    let releaseFinalization!: () => void;
+    const finalization = new Promise<void>(resolve => { releaseFinalization = resolve; });
+    const attachment = {id:'attachment', message_id:'m', part_path:'file'};
+    let saved = false;
+    let stageCommitted = false;
+    let linkScanned = false;
+    const processStage = (f.service as any).processStage.bind(f.service);
+    jest.spyOn(f.service as any, 'processStage').mockImplementation(async (...args) =>
+      args[2] === 'COMPLETE' ? finalization : processStage(...args));
+    f.reader.durableDownload.mockReturnValue(download);
+    f.reader.durableParts.mockImplementation(async () => {
+      expect(stageCommitted).toBe(true);
+      linkScanned = true;
+      return [];
+    });
+    let scanSaved = false;
+    f.query.mockImplementation(async (sql, params) => {
+      if (sql.startsWith('SELECT id,message_id,part_path') && params[2] === 'attachment') return saved ? [] : [attachment];
+      if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
+      if (sql.includes("state='DOWNLOADED'")) saved = true;
+      if (sql.includes('SET stage_index=?') && params[0] === 4) {
+        expect(saved).toBe(true);
+        stageCommitted = true;
+      }
+      if (sql.includes('JSON_EXTRACT(metadata_json')) return scanSaved ? [] : [{id:'message',message_id:'m'}];
+      if (sql.includes('JSON_SET(COALESCE(metadata_json')) scanSaved = true;
+      return [];
+    });
+    const running = f.service.step(f.run);
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(linkScanned).toBe(false);
+      releaseDownload(Buffer.from('%PDF-attachment'));
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(linkScanned).toBe(true);
+      expect(f.store.event).not.toHaveBeenCalledWith(expect.anything(),'LINKS','WAIT_FINISHED',
+        expect.objectContaining({reason:'IN_FLIGHT_DOWNSTREAM_DRAIN'}));
+    } finally {
+      releaseDownload(Buffer.from('%PDF-attachment'));
+      releaseFinalization();
+      await running;
+    }
+    expect(f.reader.durableParts).toHaveBeenCalledTimes(1);
+    expect(f.store.event).toHaveBeenCalledWith(expect.anything(),'LINKS','WAIT_FINISHED',
+      expect.objectContaining({reason:'IN_FLIGHT_DOWNSTREAM_DRAIN'}));
   });
 
   it('marks the second artifact for the same progressive import as duplicate', async () => {

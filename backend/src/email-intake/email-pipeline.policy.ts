@@ -42,11 +42,15 @@ export function savedEmailPipelineState(context: Record<string, any>, importRunI
 export function safePipelineError(error: any): { code: string; causeCode?: string; httpStatus?: number } {
   const cause = error?.cause?.driverError || error?.cause || error?.driverError || error;
   const codedMessage = typeof error?.message === 'string' ? error.message.split(':')[0] : undefined;
-  const code = error?.code || error?.category || cause?.code || codedMessage || 'OPERATION_FAILED';
   const safe = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,100}$/.test(v) ? v : undefined;
-  const status = error?.response?.status ?? error?.statusCode ?? error?.status ?? error?.code;
-  const httpStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
-  return { code: safe(code) || (httpStatus ? 'HTTP_' + httpStatus : 'OPERATION_FAILED'),
+  const providerError = error?.response?.data?.error ?? cause?.response?.data?.error;
+  const status = [error?.response?.status, error?.statusCode, error?.status, cause?.status, providerError?.code, error?.code]
+    .map(value => typeof value === 'string' && /^\d{3}$/.test(value) ? Number(value) : value)
+    .find(value => Number.isInteger(value) && value >= 400 && value <= 599);
+  const httpStatus = typeof status === 'number' ? status : undefined;
+  const code = [providerError?.errors?.[0]?.reason, providerError?.status, error?.code, error?.category, cause?.code, codedMessage]
+    .map(safe).find(value => value && !/^\d{3}$/.test(value));
+  return { code: code || (httpStatus ? 'HTTP_' + httpStatus : 'OPERATION_FAILED'),
     ...(safe(cause?.code) ? { causeCode: safe(cause.code) } : {}), ...(httpStatus ? { httpStatus } : {}) };
 }
 export function validatePipelineDates(from: string, to: string, today: string) {
