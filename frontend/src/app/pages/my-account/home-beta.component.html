@@ -98,6 +98,35 @@
             @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
             @else { <small>חסר שער המרה</small> }
           </div>
+          @if (d.expenses && (mailImportActive() || mailImportResult() || mailImportIncomplete())) {
+            <div class="mail-import">
+              @if (mailImportActive()) {
+                <div class="mail-import-status" role="status">
+                  <span class="mail-spinner" aria-hidden="true"></span>
+                  מחפשים מסמכים במייל
+                </div>
+              } @else if (mailImportIncomplete()) {
+                <div class="mail-import-status" role="status">משיכת המסמכים מהמייל לא הושלמה</div>
+              }
+              @if (mailImportResult(); as result) {
+                <div class="mail-document">
+                  <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
+                  <div aria-live="polite">
+                    <b>{{result.document.name}}</b>
+                    @if (result.payment; as payment) {
+                      <small>הותאם לתנועה בסך <bdi>{{result.amount | currency:payment.currency}}</bdi></small>
+                    } @else {
+                      <small>התקבל מהמייל</small>
+                    }
+                  </div>
+                  @if (result.document.hasFile) {
+                    <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
+                      (onButtonClicked)="preview.set(result.document.id)" />
+                  }
+                </div>
+              }
+            </div>
+          }
         </article>
         @if(d.calculation; as calc) {
           <app-home-calculation [calculation]="calc" [rows]="d.rows" [gross]="d.total"

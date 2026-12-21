@@ -106,6 +106,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       currency: d.currency || 'ILS',
       status: d.status,
       source: d.source,
+      createdAt: d.createdAt,
       hasFile: !!d.driveFileId,
     })),
   };

@@ -201,6 +201,7 @@ export class HomeBetaController {
             'd.subCategoryId',
             'd.category',
             'd.subCategory',
+            'd.createdAt',
             'd.updatedAt',
             'sub.id',
             'sub.isPrivate',

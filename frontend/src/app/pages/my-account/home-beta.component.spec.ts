@@ -2,7 +2,9 @@ import { By } from '@angular/platform-browser';
 import { HomeCalculationComponent } from './home-calculation.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
 import { provideRouter, Router } from '@angular/router';
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, TestBed, tick } from '@angular/core/testing';
+import { signal } from '@angular/core';
+import { SetupCollectionJob, SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -40,10 +42,12 @@ describe('Home beta', () => {
   });
   function fixture(bankConnected = true, multipleBusinesses = false) {
     const files = { downloadFile: jasmine.createSpy() };
+    const collection = { mailActive: signal(false), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
         provideRouter([]),
+        { provide: SetupCollectionService, useValue: collection },
         { provide: MyAgentService, useValue: { onboardingContext: () => 'demo' } },
         provideHttpClient(),
         provideHttpClientTesting(),
@@ -63,10 +67,10 @@ describe('Home beta', () => {
     f.componentRef.setInput('owner', 'demo');
     f.componentRef.setInput('bankConnected', bankConnected);
     f.detectChanges();
-    return { f, http, files };
+    return { f, http, files, collection };
   }
   function setup() {
-    const { f, http, files } = fixture();
+    const { f, http, files, collection } = fixture();
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -95,8 +99,53 @@ describe('Home beta', () => {
         { id: 'b', name: 'פרטי', kind: 'private', amount: -8, currency: 'ILS', date: '2026-11-11' },
       ],
     };
-    return { f, http, overview, view, files };
+    return { f, http, overview, view, files, collection };
   }
+  it('shows documents as mail arrives and refreshes the first match without clearing the filter', fakeAsync(() => {
+    const { f, http, overview, view, collection } = setup();
+    const root: HTMLElement = f.nativeElement;
+    const job: SetupCollectionJob = {
+      kind: 'mail', key: 'mail:1', label: 'Gmail', state: 'running',
+      startedAt: '2026-11-11T08:00:00Z',
+    };
+    collection.jobs.set([job]);
+    collection.mailActive.set(true);
+    overview.flush(view);
+    f.componentInstance.select('business');
+    f.componentInstance.limit.set(40);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('מחפשים מסמכים במייל');
+
+    const document = { id: 7, name: 'חשבונית', source: 'EMAIL', createdAt: '2026-11-11T08:02:00Z', hasFile: true };
+    tick(5000);
+    http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, documents: [document] });
+    f.detectChanges();
+    expect(root.querySelector('.mail-document')?.textContent).toContain('התקבל מהמייל');
+
+    collection.jobs.set([{ ...job, state: 'success' }]);
+    collection.mailActive.set(false);
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush({
+      ...view, documents: [document], linked: 1, missing: 0,
+      rows: [{ ...view.rows[0], evidence: 'linked', documentId: 7 }, view.rows[1]],
+    });
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')).toBeNull();
+    expect(root.querySelector('.mail-document')?.textContent).toContain('הותאם לתנועה');
+    expect(root.querySelector('.blue strong')?.textContent).toContain('1 מתוך 1');
+    expect(f.componentInstance.filter()).toBe('business');
+    expect(f.componentInstance.limit()).toBe(40);
+    for (const width of [320, 390, 820, 1440]) {
+      root.style.width = width + 'px';
+      const card = root.querySelector('.mail-import') as HTMLElement;
+      expect(card.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+    }
+    tick(10000);
+    http.expectNone(r => r.url.endsWith('/overview'));
+    f.destroy();
+  }));
+
   function checkCardLayout(root: HTMLElement, exempt: boolean) {
     const originalWidth = root.style.width;
     for (const width of [320, 390, 820, 1140, 1800]) {

@@ -523,6 +523,21 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.warning()).toBeTrue();
     expect(consent).not.toHaveBeenCalled();
   });
+  it("opens the new home for the onboarded business while mail collection runs", async () => {
+    await load();
+    component.state.set({ ...data(), missing: [], unassigned: [] });
+    spyOn<any>(component, "saveProfile").and.resolveTo();
+    spyOn(component, "authorizeAutomation").and.resolveTo();
+    const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+
+    await component.finish();
+
+    expect(collection).toHaveBeenCalledWith("owner", false, false, true);
+    expect(navigate).toHaveBeenCalledWith(["/my-account"], {
+      queryParams: { onboarding: "documents", businessNumber: "biz" },
+    });
+  });
   it("assigns by permanent source id and an owned account", async () => {
     await load();
     component.assignmentForm.controls["7"].setValue("999");

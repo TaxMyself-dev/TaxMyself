@@ -1891,15 +1891,20 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  dismiss() {
+  dismiss(completed = false) {
     this.clearUnderstanding();
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
     this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
-    if (this.router.url.startsWith("/agent/setup"))
+    if (completed) {
+      void this.router.navigate(["/my-account"], {
+        queryParams: { onboarding: "documents", businessNumber: this.state()?.businessNumber },
+      });
+    } else if (this.router.url.startsWith("/agent/setup")) {
       void this.router.navigateByUrl("/ai");
+    }
   }
   openClassificationPreview() {
     const state = this.state();
@@ -1925,7 +1930,7 @@ export class SetupComponent implements OnDestroy {
       generation = this.generation;
     if (!owner) return;
     if (this.mailCollectionStarted) {
-      this.dismiss();
+      this.dismiss(true);
       return;
     }
     this.error.set("");
@@ -1947,7 +1952,7 @@ export class SetupComponent implements OnDestroy {
         const mailOnly = !synthetic && !this.state()?.devExperiment;
         void this.collection.start(owner, synthetic, false, mailOnly);
         this.busy.set(false);
-        this.dismiss();
+        this.dismiss(true);
       }
     } catch {
       if (this.valid(owner, generation))

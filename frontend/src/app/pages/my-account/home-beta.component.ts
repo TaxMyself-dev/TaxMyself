@@ -4,10 +4,10 @@ import { SegmentedControlComponent } from '../../components/segmented-control/se
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
-import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Subject, switchMap } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -15,6 +15,7 @@ import { MenuButtonComponent } from '../../components/menu-button/menu-button.co
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentFilePreviewComponent } from '../../components/document-file-preview/document-file-preview.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
+import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { ONBOARDING_PATH } from '../agent-onboarding/onboarding-navigation';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
@@ -49,6 +50,8 @@ interface Evidence {
   currency: string;
   status: string;
   hasFile: boolean;
+  source?: string;
+  createdAt?: string;
 }
 interface Overview {
   calculation: Calculation | null;
@@ -116,7 +119,9 @@ export class HomeBetaComponent {
   private files = inject(FilesService);
   private generic = inject(GenericService);
   private router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private agent = inject(MyAgentService);
+  private readonly collection = inject(SetupCollectionService);
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
@@ -131,7 +136,8 @@ export class HomeBetaComponent {
   readonly businesses = this.generic.businesses;
   readonly selected = signal('');
   readonly business = computed(
-    () => this.businesses().find((b) => b.businessNumber === this.selected()) || this.businesses()[0]
+    () => this.businesses().find((b) => b.businessNumber ===
+      (this.selected() || this.onboardingBusiness())) || this.businesses()[0]
   );
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
@@ -149,6 +155,40 @@ export class HomeBetaComponent {
     });
   }
 
+  readonly mailImportActive = computed(() =>
+    this.agent.onboardingContext() === this.owner() && this.collection.mailActive()
+  );
+  private readonly showMailResult = signal(false);
+  private readonly onboardingBusiness = toSignal(this.route.queryParamMap.pipe(
+    map(params => params.get('onboarding') === 'documents' ? params.get('businessNumber') : null)
+  ), { initialValue: null });
+  private readonly onboardingMailArrival = toSignal(this.route.queryParamMap.pipe(
+    map(params => params.get('onboarding') === 'documents')
+  ), { initialValue: false });
+  private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
+    (this.onboardingMailArrival() || this.showMailResult()));
+  readonly mailImportResult = computed(() => {
+    if (!this.showMailOutcome()) return null;
+    const jobs = this.collection.jobs().filter(job => job.kind === 'mail');
+    const startedAt = Math.max(...jobs.map(job => Date.parse(job.startedAt)));
+    const overview = this.data();
+    if (!Number.isFinite(startedAt) || !overview) return null;
+
+    const document = overview.documents.reduce<Evidence | null>((latest, item) => {
+      const createdAt = Date.parse(item.createdAt ?? '');
+      if (item.source !== 'EMAIL' || !(createdAt >= startedAt)) return latest;
+      return !latest || createdAt > Date.parse(latest.createdAt!) ||
+        (createdAt === Date.parse(latest.createdAt!) && item.id > latest.id) ? item : latest;
+    }, null);
+    if (!document) return null;
+    const payment = overview.rows.find(row => row.kind === 'business' &&
+      row.evidence === 'linked' && row.documentId === document.id);
+    return { document, payment, amount: payment ? Math.abs(payment.amount) : null };
+  });
+  readonly mailImportIncomplete = computed(() => this.showMailOutcome() &&
+    this.collection.jobs().some(job =>
+      job.kind === 'mail' && (job.state === 'failed' || job.state === 'partial' || job.state === 'pending')
+    ));
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
@@ -196,7 +236,7 @@ export class HomeBetaComponent {
       action: () => this.selected.set(b.businessNumber),
     }))
   );
-  private reads = new Subject<void>();
+  private reads = new Subject<boolean>();
   private writes = new Subject<{ path: string; body: object; done: () => void }>();
   private downloads = new Subject<void>();
   private context = '';
@@ -207,14 +247,15 @@ export class HomeBetaComponent {
   constructor() {
     this.reads
       .pipe(
-        switchMap(() => {
+        switchMap((background) => {
           if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
           this.loading.set(true);
-          this.error.set('');
+          if (!background) this.error.set('');
           const params = this.params();
           return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
             catchError(() => {
-              this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
+              if (!background || !this.data())
+                this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
               return EMPTY;
             }),
             finalize(() => this.loading.set(false))
@@ -298,13 +339,29 @@ export class HomeBetaComponent {
           this.downloadVersion.set('');
           this.select('all');
         }
-        this.reads.next();
+        this.reload();
       });
+    });
+    effect((onCleanup) => {
+      if (!this.mailImportActive()) {
+        if (untracked(this.showMailResult)) untracked(() => this.refreshMailOverview(true));
+        return;
+      }
+      this.showMailResult.set(true);
+      const timer = setInterval(() => this.refreshMailOverview(), 5000);
+      onCleanup(() => clearInterval(timer));
     });
   }
 
+  private refreshMailOverview(settled = false) {
+    if (this.agent.onboardingContext() === this.owner() && !this.busy() &&
+        (!this.loading() || (settled && this.data()))) {
+      this.reads.next(true);
+    }
+  }
+
   reload() {
-    this.reads.next();
+    this.reads.next(false);
   }
   select(f: Filter) {
     this.filter.set(f);

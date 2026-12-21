@@ -616,6 +616,11 @@ export class MyAccountPage implements OnInit {
     console.log("MyAccountPage initialized");
 
     this.userData = this.authService.getUserDataFromLocalStorage();
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+      if (params.get('onboarding') === 'documents' && this.canPreviewHome()) {
+        this.betaOwner.set(this.userData.firebaseId);
+      }
+    });
 
     if (this.userData?.employmentStatus === 'employee' && this.userData?.spouseEmploymentStatus === 'employee') {
       this.isOnlyEmployer.set(true);
