@@ -1,4 +1,5 @@
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
+import { HomeBetaComponent } from './home-beta.component';
 import { AccountImageComponent } from 'src/app/components/account-image/account-image.component';
 import { BankingSupportError, OpenBankingErrorComponent, bankingRequestError } from 'src/app/components/open-banking-management/open-banking-error.component';
 import { IGenericTableAction } from 'src/app/components/generic-table/table-actions';
@@ -54,7 +55,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
   templateUrl: './my-account.page.html',
   styleUrls: ['./my-account.page.scss'],
   standalone: true,
-  imports: [AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
+  imports: [HomeBetaComponent, AgentConsentComponent, AccountImageComponent, OpenBankingErrorComponent, DirectCardNoticeComponent,
     CommonModule,
     FormsModule,
     IonicModule,
@@ -77,6 +78,21 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
 export class MyAccountPage implements OnInit {
   // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
   readonly directNoticeActive = signal(true);
+  readonly betaOwner = signal('');
+  readonly betaRefresh = signal(0);
+
+  canPreviewHome(): boolean {
+    if (!this.userData?.firebaseId) return false;
+    if (this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
+      return this.authService.canAdminOperateViewingDemoUser() && this.userData.isDemo === true;
+    }
+    return this.userData.isDemo === true || !!this.userData.role?.includes('ADMIN');
+  }
+
+  toggleHome(): void {
+    if (!this.canPreviewHome()) return;
+    this.betaOwner.set(this.betaOwner() === this.userData.firebaseId ? '' : this.userData.firebaseId);
+  }
   readonly agentConsentReturn=signal(false);
   readonly directNoticeRefresh = signal(0);
   readonly bankingError = signal<BankingSupportError | null>(null);
@@ -1389,6 +1405,7 @@ export class MyAccountPage implements OnInit {
 
 
   getTransToClassify(): void {
+    this.betaRefresh?.update(n => n + 1);
     console.log("Fetching transactions to classify...");
     if (!this.transToClassify) this.transToClassify = this.transactionRows.asObservable();
     this.transactionRead?.unsubscribe();
@@ -1665,9 +1682,9 @@ export class MyAccountPage implements OnInit {
     if (photo) this.openQuickUploadToDrive(photo);
   }
 
-  openQuickUploadToDrive(capturedFile?: File): void {
+  openQuickUploadToDrive(capturedFile?: File, business?: {businessNumber: string; businessName?: string}): void {
     if (!this.canUploadToDrive()) return;
-    this.dialogService.open(QuickUploadDriveDialogComponent, {
+    const ref = this.dialogService.open(QuickUploadDriveDialogComponent, {
       header: 'העלאה מהירה ל-Drive',
       width: '480px',
       style: { maxWidth: '95vw' },
@@ -1676,7 +1693,12 @@ export class MyAccountPage implements OnInit {
       dismissableMask: true,
       modal: true,
       focusOnShow: false,
-      data: capturedFile ? { capturedFile } : undefined,
+      data: business ?? (capturedFile ? { capturedFile } : undefined),
     });
+    if (this.betaOwner()) {
+      ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
+        if (result?.uploaded) this.betaRefresh.update(n => n + 1);
+      });
+    }
   }
 }

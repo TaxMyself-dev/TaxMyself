@@ -1347,6 +1347,9 @@ export class SetupComponent implements OnDestroy {
     const bankReturn = readSetupBankReturn(owner);
     if (this.prompted && !manual && !marker) return;
     this.bankReturn.set(bankReturn);
+    // A provider return must always resume its original owner-bound step.
+    const entry = manual && !marker && !bankReturn ? this.router.parseUrl(this.router.url).queryParamMap : null;
+    const homeBusiness = entry?.get("from") === "home-beta" ? entry.get("businessNumber")?.trim() : undefined;
     const generation = this.generation;
     this.busy.set(true);
     if (!this.state() && this.bankWaiting()) {
@@ -1354,11 +1357,11 @@ export class SetupComponent implements OnDestroy {
       this.openWhenClear();
     }
     try {
-      await this.load(marker?.business ?? bankReturn?.business, owner, generation);
+      await this.load(marker?.business ?? bankReturn?.business ?? homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
       const pending = this.status()?.businesses?.find((b) => b.missing.length);
       if (
-        !marker && !this.bankReturn() &&
+        !marker && !this.bankReturn() && !homeBusiness &&
         !this.state()!.missing.length &&
         pending &&
         pending.number !== this.state()!.businessNumber
@@ -1377,7 +1380,7 @@ export class SetupComponent implements OnDestroy {
       this.step.set(
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
-          : this.state()!.businessUnderstood === false ||
+          : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
           : this.state()!.unassigned.length

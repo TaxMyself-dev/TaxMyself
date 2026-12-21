@@ -45,3 +45,11 @@ after awaits, and clear both timers on stop/destroy are mandatory. Never queue
 missed ticks or let a stale async callback refresh metadata after restart. Keep
 independent owner-bound connection notifications, user/business checks and
 saved-only UI results.1s is scheduled cadence, not a network-latency guarantee.
+
+## Home beta entry
+
+The owner route /agent/setup with from=home-beta and a businessNumber requests
+that business through the existing owner-scoped loader and starts at step 0,
+retaining answers. A pending provider return overrides the home invitation.
+This presentation choice grants no access, connection, consent or automation.
+Other entry points retain their existing step selection.

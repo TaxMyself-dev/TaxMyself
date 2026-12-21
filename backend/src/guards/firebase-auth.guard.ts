@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
+import { HOME_EXPENSE_CAPABILITY, homePreparationOnly } from './home-preparation';
 import { Reflector } from '@nestjs/core';
 import * as admin from 'firebase-admin';
 import { Delegation, DelegationStatus, DelegationScope } from '../delegation/delegation.entity';
@@ -85,7 +86,19 @@ export class FirebaseAuthGuard implements CanActivate {
       context.getHandler(),
     );
 
+    const enforceBeta = async () => {
+      const handler = context.getHandler();
+      const approval = requiredScope === DelegationScope.EXPENSES_APPROVE;
+      if (!approval && !this.reflector.get<boolean>(HOME_EXPENSE_CAPABILITY, handler)) return;
+      if (!await homePreparationOnly(this.userRepository, request, handler.name)) return;
+      request.homePreparationOnly = true;
+      if (approval && !this.reflector.get<boolean>(ALLOW_REPRESENTED_CLIENT_SUBMISSION_KEY, handler)) {
+        throw new ForbiddenException('האישור החשבונאי אינו זמין במצב הניהול של העסק');
+      }
+    };
+
     if (!clientUserId) {
+      await enforceBeta();
       // EXPENSES_APPROVE is an accounting-decision capability. Once an
       // ACTIVE accountant represents the owner, a self-request must not be
       // able to approve/edit/delete expenses merely because it carries the
@@ -118,6 +131,7 @@ export class FirebaseAuthGuard implements CanActivate {
       // based on the verified actor's persisted ADMIN role, never on a header
       // or any other client-controlled bypass flag.
       request.isAdminImpersonation = true;
+      await enforceBeta();
       return true;
     }
 

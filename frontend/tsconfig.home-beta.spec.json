@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.spec.json",
+  "compilerOptions": { "types": ["jasmine", "node"] },
+  "include": [
+    "src/app/pages/my-account/home-beta.component.spec.ts",
+    "src/app/pages/my-account/my-account-profile-refresh.spec.ts",
+    "src/**/*.d.ts"
+  ]
+}

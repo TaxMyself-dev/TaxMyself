@@ -134,10 +134,14 @@ describe("owner setup state and tenant boundaries", () => {
 
     expectWaitingBankDialog();
   });
-  it("shows the waiting loader when the callback was captured before the setup host loads", async () => {
+  it("resumes the waiting bank callback ahead of a home invitation", async () => {
     await load();
     fixture.destroy();
     captureBankCallback();
+
+    Object.defineProperty(TestBed.inject(Router), "url", {
+      value: "/agent/setup?from=home-beta&businessNumber=second", configurable: true,
+    });
 
     fixture = TestBed.createComponent(SetupComponent);
     component = fixture.componentInstance;
@@ -167,6 +171,24 @@ describe("owner setup state and tenant boundaries", () => {
     facts: [],
     issues: [],
     question: null,
+  });
+  it("starts at the introduction for the selected home business, preserving saved answers", async () => {
+    await load();
+    component.visible.set(false);
+    Object.defineProperty(TestBed.inject(Router), "url", {
+      value: "/agent/setup?from=home-beta&businessNumber=second", configurable: true,
+    });
+    const opening = component.maybeOpen();
+    http.expectOne(r => r.url === base && r.params.get("businessNumber") === "second").flush({
+      ...data(), businessNumber: "second", businessUnderstood: true, missing: [], unassigned: [],
+      businesses: [{ number: "second", name: "עסק נוסף", type: "LICENSED" }],
+      answers: { ...data().answers, activity: "צילום" },
+    });
+    await opening;
+    expect(component.step()).toBe(0);
+    expect(component.form.get("activity")?.value).toBe("צילום");
+    expect(component.state()?.businessNumber).toBe("second");
+    expect(consent).not.toHaveBeenCalled();
   });
   it("does not auto-open over the classification experiment and routes only saved demo state to it", async () => {
     await load();

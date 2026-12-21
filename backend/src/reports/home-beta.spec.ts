@@ -1,0 +1,271 @@
+import { betaEligible, HomeBetaController } from './home-beta.controller';
+import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
+import { saveHomeRule } from './home-beta.rules';
+import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
+import { calculateHome } from './home-beta.calculation';
+import { buildHomeZip } from './home-beta.zip';
+import { homePreparationOnly } from '../guards/home-preparation';
+import { DEMO_PROFILES } from '../demo-data/profiles';
+
+const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
+const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
+const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
+describe('home beta', () => {
+  it('isolates real users, admin impersonation and accountant access', () => {
+    const admin = { ...req, user: { role: 'agent' }, isAdminImpersonation: true };
+    expect(betaEligible(ordinary, req)).toBe(false);
+    expect(betaEligible(demo, req)).toBe(true);
+    expect(betaEligible({ ...ordinary, role: ['ADMIN'] }, req)).toBe(true);
+    expect(betaEligible(ordinary, admin)).toBe(false);
+    expect(betaEligible(demo, admin)).toBe(true);
+    expect(betaEligible(demo, { ...admin, isDelegatedAccess: true })).toBe(false);
+  });
+  it('uses exclusive end of calendar pairs across years', () => {
+    expect(homePeriod('2026-11')).toEqual({ from: '2026-11-01', until: '2027-01-01' });
+    expect(() => homePeriod('2026-12')).toThrow();
+  });
+  it('counts only two-sided matches and keeps physical evidence distinct', () => {
+    const p = { category: 'work', amount: -10, slim: { id: 1, isRecognized: true, matchedDocumentId: 7 } };
+    const data = summarizeHome(
+      [
+        p,
+        { ...p, slim: { id: 2, isRecognized: true, hasPhysicalDocument: true } },
+        { ...p, slim: { id: 3, isRecognized: true } },
+        { ...p, sub: { isPrivate: true } },
+        { ...p, amount: 10 },
+        { ...p, slim: { ...p.slim, id: 4 } },
+      ] as any,
+      [{ id: 7, matchedTransactionId: 1 }] as any,
+    );
+    expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 1, paper: 1, total: 40 });
+    expect(data.rows[5].documentId).toBeNull();
+  });
+  const payment = {
+    externalTransactionId: 'one', amount: -118, category: 'transport', subCategory: 'fuel',
+    slim: { id: 1, isRecognized: true, matchedDocumentId: 7 },
+    sub: { id: 30, category: { name: 'transport' }, name: 'fuel', approvalStatus: 'APPROVED', isPrivate: false,
+      account: { id: 40, isActive: true, sectionId: 9, reportScope: 'pnl', type: 'expense', recognitionType: 'RECOGNIZED', vatPercent: 50, taxPercent: 50 } },
+  };
+  const missing = { ...payment, externalTransactionId: 'two', slim: { id: 2, isRecognized: true } };
+  const doc = { id: 7, documentKind: 'EXPENSE_INVOICE', matchedTransactionId: 1,
+    status: 'pending_review', vat: '18', amount: '118', currency: 'ILS' };
+  function project(payments: any[], docs: any[], showVat = true, rules = new Map(), period = '2026-11', catalog: any[] = []) {
+    return calculateHome(payments, summarizeHome(payments, docs).rows, docs, period, showVat, rules, catalog);
+  }
+  it('separates actual VAT from the annual-rate estimate and never sums private or income rows', () => {
+    const c = project([payment, missing, { ...missing, amount: 30 }, { ...missing, sub: { isPrivate: true } }],
+      [{ ...doc, vat: '12' }]);
+    expect(c.documented).toEqual({ vat: 6, tax: 56 });
+    expect(c.estimated).toEqual({ vat: 9, tax: 54.5 });
+    expect(c.amounts).toEqual({ vat: 15, tax: 110.5 });
+    expect(c.categories[0].gross).toBe(236);
+    expect(project([{ ...missing, amount: -117 }], [], true, new Map(), '2024-11').estimated.vat).toBe(8.5);
+    expect(project([payment, missing], [doc], false).amounts).toEqual({ vat: null, tax: 118 });
+  });
+  it('leaves unsupported amounts out and preserves zero as a real value', () => {
+    for (const d of [{ ...doc, vat: null }, { ...doc, vat: 500 }, { ...doc, matchedTransactionId: 3 }]) {
+      expect(project([payment], [d]).excluded).toBe(1);
+    }
+    expect(project([payment], [{ ...doc, vat: 0 }]).amounts.vat).toBe(0);
+    expect(project([{ ...missing, currency: 'USD' }, { ...missing, sub: null }], []).excluded).toBe(2);
+  });
+  const fuel = { ...payment.sub, id: 55, account: { ...payment.sub.account, vatPercent: 25, taxPercent: 34 } };
+  const insurance = { ...payment.sub, id: 56, name: 'insurance' };
+  const custom = { category: 'transport', subCategory: 'fuel', vat: 66.67, tax: 0 };
+  it('applies effective defaults across periods without crossing siblings, exceptions or posted snapshots', () => {
+    const rules = new Map([['transaction:2', custom]]);
+    const insured = { ...missing, subCategory: 'insurance', externalTransactionId: 'three',
+      slim: { ...missing.slim, id: 3 } };
+    for (const period of ['2025-01', '2026-11', '2027-03']) {
+      const result = project([payment, missing, insured], [doc], true, rules, period, [fuel, insurance]);
+      expect(result.categories.map(c => c.name)).toEqual(['fuel', 'insurance']);
+      expect(result.documented).toEqual({ vat: 4.5, tax: 38.59 });
+      expect(result.categories[0].lines[1].amounts).toEqual({ vat: 12, tax: 0 });
+      expect(result.categories[1].amounts).toEqual({ vat: 9, tax: 54.5 });
+    }
+    for (const approvedByUserId of ['owner', 'accountant']) {
+      const expense = { id: 1, approvedByUserId, documentVatAmount: 18, approvalStatus: 'APPROVED',
+        totalVatPayable: 6, totalTaxPayable: 75, vatPercentSnapshot: 33.33, taxPercentSnapshot: 67 };
+      const posted = project([payment], [{ ...doc, status: 'approved', expense }], true, rules, '2026-11', [fuel]);
+      expect(posted.amounts).toEqual({ vat: 6, tax: 75 });
+      expect(posted.categories[0].editable).toBe(false);
+    }
+  });
+
+  function writer() {
+    const tx = { ...missing.slim, externalTransactionId: 'two', category: 'transport', subCategory: 'fuel', businessNumber: 'A' };
+    const document = { ...doc, category: 'transport', subCategory: 'fuel', matchedTransactionId: null };
+    const documents = [document];
+    const view = project([missing], documents, true, new Map(), '2026-11', [fuel, insurance]);
+    const records: any = { Business: { id: 1 }, SlimTransaction: tx, ExtractedDocument: document,
+      FullTransactionCache: { id: 20, businessNumber: 'A' } };
+    const update = jest.fn();
+    const manager: any = { query: jest.fn(), getRepository: (entity: any) =>
+      ({ findOne: async () => records[entity.name], update }) };
+    const catalog: any = { getMergedExpenseCatalog: async () => [fuel, insurance],
+      resolveSubCategory: async () => ({ subCategory: insurance, ...insurance.account }),
+      buildScope: jest.fn().mockReturnValue({ chartOwnerKey: 'CLIENT_A' }),
+      findOrCreateVariantAccount: jest.fn().mockResolvedValue({ id: 99 }), repointSubCategoryAccount: jest.fn() };
+    const ctx = { uid: 'owner', owner: { index: 1 }, business: { id: 1 } };
+    const context = { userId: 'owner', businessNumber: 'A' };
+    const group = view.categories[0];
+    const save = (props: any) => saveHomeRule(manager, catalog, context, ctx, {
+      target: group.lines[0].target, subId: fuel.id, business: 'A', period: '2026-11', vat: 66.67, tax: 0, ...props,
+    }, view, [missing as any], documents as any);
+    return { records, manager, update, catalog, save, group, view };
+  }
+
+  it('repoints only the selected client subcategory and refuses stale or out of scope selections', async () => {
+    const { save, manager, catalog, group } = writer();
+    for (const invalid of [{ tax: -1 }, { tax: 100.01 }, { vat: 5.123 }, { vat: '25' }, { subId: 99 },
+      { business: 'B' }, { target: 'unknown' }, { target: group.target, subId: insurance.id }])
+      await expect(save(invalid)).rejects.toThrow();
+    await save({target: group.target});
+    expect(catalog.findOrCreateVariantAccount).toHaveBeenCalledWith({ chartOwnerKey: 'CLIENT_A' },
+      expect.objectContaining({ vatPercent: 66.67, taxPercent: 0 }), 'fuel', fuel.account, 'transport', true);
+    expect(catalog.repointSubCategoryAccount).toHaveBeenCalledWith(fuel.id, 99, expect.objectContaining({businessNumber: 'A'}));
+    expect(manager.query).not.toHaveBeenCalled();
+  });
+
+  it('isolates one item, supports reassignment and clears the exception without changing a rule', async () => {
+    const { save, manager, update, catalog } = writer();
+    await save({});
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT INTO home_beta_item_override'),
+      ['owner', 'A', 'transaction', 2, 'transport', 'fuel', 66.67, 0]);
+    expect(update).not.toHaveBeenCalled();
+    await save({ subId: insurance.id, reset: true });
+    expect(update).toHaveBeenCalledWith({ id: 2, userId: 'owner' },
+      expect.objectContaining({ subCategoryId: insurance.id, classificationRuleId: null, classificationType: 'ONE_TIME' }));
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('DELETE'), ['owner', 'A', 'transaction', 2]);
+    expect(catalog.repointSubCategoryAccount).not.toHaveBeenCalled();
+  });
+
+  it('rechecks approved, reported and locked sources before any item change', async () => {
+    const { save, manager, records, update, view } = writer();
+    records.SlimTransaction.isLocked = true;
+    await expect(save({})).rejects.toThrow();
+    records.SlimTransaction.isLocked = false;
+    records.Expense = { id: 50, isReported: true };
+    await expect(save({})).rejects.toThrow();
+    records.Expense = null;
+    records.ExtractedDocument.status = 'approved';
+    await expect(save({target: view.standalone[0].target})).rejects.toThrow();
+    expect(manager.query).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('keeps standalone documents out of totals and loads decimal exceptions into the approval preview', async () => {
+    const { save, manager, update, view } = writer();
+    expect(view.categories[0].lines.length).toBe(1);
+    await save({ target: view.standalone[0].target, subId: insurance.id });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({id: 7}), expect.objectContaining({subCategory: 'insurance'}));
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('INSERT'),
+      ['owner', 'A', 'document', 7, 'transport', 'insurance', 66.67, 0]);
+    manager.query.mockResolvedValue([{ ...custom, kind: 'document', id: 7, subCategory: 'insurance', vat: '66.67' },
+      { ...custom, kind: 'transaction', id: 2 }]);
+    const overrides = await loadItemOverrides(manager, 'owner', 'A', [2], [7]);
+    const c = { status: 'READY', categoryName: 'transport', vatPercent: 25, taxPercent: 34 };
+    const rows: any[] = [{ type: 'doc_only', document: { documentId: 7 }, classification: { ...c, subCategoryName: 'insurance' } },
+      { type: 'tx_only', transaction: { slimTransactionId: 2 }, classification: { ...c, subCategoryName: 'fuel' } },
+      { type: 'tx_only', transaction: { slimTransactionId: 2 }, classification: { ...c, subCategoryName: 'insurance' } }];
+    applyReviewOverrides(overrides, rows);
+    expect(rows.map(r => r.classification.vatPercent)).toEqual([66.67, 66.67, 25]);
+    expect(rows[0].classification.taxPercent).toBe(0);
+  });
+  it('scopes matching to the displayed unresolved documents and payments', async () => {
+    const matchDocumentsForBusiness = jest.fn();
+    const self: any = {
+      matching: { matchDocumentsForBusiness },
+      read: async () => ({
+        ctx: { banking: true, expenses: true, uid: 'demo', owner: { index: 2 } },
+        eligible: [
+          { id: 4, currency: 'ILS', status: 'pending_review' },
+          { id: 7, status: 'approved' },
+        ],
+        result: {
+          rows: [
+            { transactionId: 3, editable: true, evidence: 'missing', ils: 1 },
+            { transactionId: 2, editable: false, evidence: 'missing', ils: 1 },
+          ],
+        },
+      }),
+    };
+    await HomeBetaController.prototype.match.call(self, req, { business: 'a', period: '2026-11' });
+    expect(matchDocumentsForBusiness).toHaveBeenCalledWith('demo', 2, 'a', expect.anything(), {
+      documents: [4],
+      transactions: [3],
+    });
+  });
+  it('never treats an unknown FX conversion as shekels', () => {
+    expect(
+      summarizeHome(
+        [{ amount: -11, currency: 'USD', category: 'software', slim: { isRecognized: true } }] as any,
+        [],
+      ).total,
+    ).toBeNull();
+  });
+  it('does not authorize an expense by trusting a different business header', async () => {
+    const users = {
+      findOne: jest.fn().mockResolvedValue(demo),
+      query: jest.fn().mockResolvedValue([{ businessNumber: 'restricted' }]),
+    };
+    const request = {
+      ...req,
+      params: { id: 2 },
+      body: { businessNumber: 'self' },
+      user: { ...req.user, businessNumber: 'self' },
+    };
+    expect(await homePreparationOnly(users as any, request, 'approvePendingExpense')).toBe(true);
+    expect(await homePreparationOnly(users as any, request, 'approveMatched')).toBe(false);
+    expect(await homePreparationOnly(users as any, request, 'saveTransToExpenses')).toBe(true);
+  });
+  it('rejects changing management when represented', async () => {
+    const self: any = { scope: async () => ({ represented: true }) };
+    await expect(
+      HomeBetaController.prototype.choose.call(self, req, { business: 'a', mode: 'self' }),
+    ).rejects.toThrow();
+  });
+  it('requires separate explicit confirmation of a current external package', async () => {
+    const query = jest.fn();
+    const self: any = {
+      db: { query },
+      read: async () => ({
+        ctx: { keys: ['demo', 1], mode: 'external' },
+        eligible: [{}],
+        result: { version: 'v2' },
+      }),
+    };
+    const confirm = (version: string, confirmed: boolean) =>
+      HomeBetaController.prototype.delivered.call(self, req, {
+        business: 'a',
+        period: '2026-11',
+        version,
+        confirmed,
+      });
+    await expect(confirm('v1', true)).rejects.toThrow();
+    await expect(confirm('v2', false)).rejects.toThrow();
+    expect(query).not.toHaveBeenCalled();
+    await confirm('v2', true);
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+  it('excludes the entire original if a sibling document is outside the export', () => {
+    const docs = [
+      { id: 1, driveFileId: 'mixed' },
+      { id: 2, driveFileId: 'clean' },
+    ];
+    expect(safeHomeFiles(docs, [...docs, { id: 3, driveFileId: 'mixed' }])).toEqual({
+      eligible: [docs[1]],
+      excludedFiles: 1,
+    });
+    expect(safeHomeFiles(docs, []).eligible).toEqual([]);
+  });
+  it('downloads shared source files once and includes workbook in the zip', async () => {
+    const download = jest.fn().mockResolvedValue({ buffer: Buffer.from('fixture'), filename: '../../x.pdf' });
+    const doc = { driveFileId: 'file', supplier: '../store', id: 5, date: '2026-11-01' };
+    const bytes = await buildHomeZip([doc, { ...doc, id: 6 }] as any, [], download);
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(bytes.subarray(0, 2).toString()).toBe('PK');
+    expect(bytes.includes(Buffer.from('ריכוז הוצאות.xlsx'))).toBe(true);
+    expect(bytes.includes(Buffer.from('../store'))).toBe(false);
+  });
+});

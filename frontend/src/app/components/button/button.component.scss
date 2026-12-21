@@ -1,3 +1,26 @@
+// Prominent action, opt-in via ButtonSize.HERO. Keep the normal button states.
+:host ::ng-deep .p-button.hero-action {
+  width: min(282px, 82cqi);
+  min-height: 58px;
+  gap: 15px;
+  padding: 10px 16px;
+  font: 700 25px/1.1 Simpler, Arial, sans-serif;
+  box-shadow: 0 7px 15px #204f561f;
+
+  .p-button-icon { font-size: 22px; order: 1; }
+  .p-button-label { flex: 0 1 auto; font: inherit; }
+
+  &.yellow:enabled {
+    background-color: #ebfd71;
+    border-color: #ebfd71;
+    color: #000;
+  }
+  &.yellow:enabled:hover {
+    background-color: #d9ef70;
+    border-color: #d9ef70;
+  }
+}
+
 // Reusable destructive action: white fill, red label and border.
 :host ::ng-deep .p-button.red-outline {
   background: white;

@@ -929,3 +929,11 @@ No push/deploy/DB/model/schema operations. Feature worktree C:/Users/user/Keepin
 ## Required onboarding questions — local integration 2026-12-08
 Explicit local-only approval: main4529cfd9 merged source95f4b85d asb1606e54 without conflicts. Integrated verification passed78 backend tests/4 suites,38 setup component/render tests, Nest build and Angular production build (retry99489ms). First Angular build process crashed with exit-1073741819 and no code diagnostic; only the build was retried, successfully. Existing warnings remain. Main local defaults4200/3000/API localhost:3000 verified before merge. No schema/env/DB/model operations, deployment or push. Exact evidence: docs/tasks/active/onboarding-additional-questions.md.
 Feature worktree is clean and fully merged; retained conservatively because an active frontend launcher remains and its checkout ownership has not been conclusively ruled out. No process termination or forced worktree removal; branch/commits preserved. Current local-main manual testing and explicit push approval remain required before any main push.
+
+## Home dashboard beta — 2026-12-21
+
+Approved main delivery for developer handoff. Combined 8d0e4d66f and
+0104c718c with both dashboard imports preserved. 81 Jest and 82 Karma tests
+passed and both package builds succeeded. Local 4200/3000 checked. No
+deployment, live data or database operations during integration. Keep the
+developer's VS Code branch in place. [Handoff](../tasks/active/home-dashboard-beta.md).

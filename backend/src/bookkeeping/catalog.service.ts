@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, FindOptionsWhere, In, Like, Repository } from 'typeorm';
+import { DataSource, EntityManager, FindOptionsWhere, In, IsNull, Like, Repository } from 'typeorm';
 import { PendingCatalogFilter, reconcilePendingClassifications } from './pending-classification';
 import { Category } from './category.entity';
 import { SubCategory } from './sub-category.entity';
@@ -157,14 +157,24 @@ export class CatalogService {
   }
 
   private async persistSubCategory(sub: SubCategory): Promise<SubCategory> {
-    return this.dataSource.transaction(async manager => {
+    const persist = async (manager: EntityManager) => {
       const saved = await manager.getRepository(SubCategory).save(sub);
-      await reconcilePendingClassifications(manager, this.withManager(manager), {
+      const catalog = this.withManager(manager);
+      // A newly created pointer may have only a parent ID. Load the committed
+      // pair inside this transaction rather than matching a sibling by name.
+      const selected = saved.businessNumber && this.subCategoryRepo.manager === manager
+        ? await catalog.resolveSubCategory(saved.id, { businessNumber: saved.businessNumber, userId: saved.userId })
+        : undefined;
+      await reconcilePendingClassifications(manager, catalog, {
         subCategoryName: saved.name,
         ...(saved.businessNumber ? { businessNumber: saved.businessNumber } : {}),
+        ...(selected ? { selected, userId: saved.userId } : {}),
       });
       return saved;
-    });
+    };
+    // A scoped catalog must commit its variant, pointer and pending refresh together.
+    const manager = this.subCategoryRepo.manager;
+    return manager?.queryRunner?.isTransactionActive ? persist(manager) : this.dataSource.transaction(persist);
   }
 
   /**
@@ -582,11 +592,17 @@ export class CatalogService {
     nameHint: string,
     baseAccount?: BookingAccount | null,
     categoryName?: string | null,
+    preserveMapping = false,
   ): Promise<BookingAccount | null> {
     const existing = await this.accountRepo.findOne({
       where: {
         chartOwnerKey: scope.chartOwnerKey,
         isActive: true,
+        ...(preserveMapping && baseAccount ? {
+          type: baseAccount.type, sectionId: baseAccount.sectionId,
+          code6111: baseAccount.code6111 ?? IsNull(), reportScope: baseAccount.reportScope,
+          name: `${nameHint} — מוכר ${law.taxPercent}%/${law.vatPercent}%`,
+        } : {}),
         vatPercent: law.vatPercent,
         taxPercent: law.taxPercent,
         reductionPercent: law.reductionPercent,
@@ -599,11 +615,10 @@ export class CatalogService {
     const sectionId = await this.resolveVariantSectionId(baseAccount, categoryName);
     if (sectionId === null) return null;
 
-    const code = await this.accountCodeAllocator.getNextAccountCode({
-      ownerType: scope.ownerType,
-      type: 'expense',
-      chartOwnerKey: scope.chartOwnerKey,
-    });
+    const allocation = { ownerType: scope.ownerType, type: 'expense' as const, chartOwnerKey: scope.chartOwnerKey };
+    const code = preserveMapping
+      ? await this.accountCodeAllocator.getNextAccountCode(allocation, this.accountRepo.manager)
+      : await this.accountCodeAllocator.getNextAccountCode(allocation);
 
     const lawSummary = `מוכר ${law.taxPercent}%/${law.vatPercent}%`;
     return this.accountRepo.save(

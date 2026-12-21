@@ -18,6 +18,7 @@ import { FirebaseAuthGuard } from 'src/guards/firebase-auth.guard';
 import { SubscriptionGuard } from 'src/guards/subscription.guard';
 import { RequireModule } from 'src/decorators/require-module.decorator';
 import { RequiredDelegationScope } from 'src/decorators/required-delegation-scope.decorator';
+import { HomeExpenseCapability } from '../guards/home-preparation';
 import { AllowRepresentedClientOperation } from 'src/decorators/allow-represented-client-submission.decorator';
 import { DelegationScope } from 'src/delegation/delegation.entity';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
@@ -700,6 +701,7 @@ export class TransactionsController {
   }
 
   @Get('get-incomes')
+  @HomeExpenseCapability()
   @UseGuards(FirebaseAuthGuard)
   @UsePipes(new ValidationPipe({ transform: true }))
   async getIncomesForBill(
@@ -727,6 +729,7 @@ export class TransactionsController {
 
 
   @Get('get-expenses')
+  @HomeExpenseCapability()
   @UseGuards(FirebaseAuthGuard)
   @UsePipes(new ValidationPipe({ transform: true }))
   async getForBill(
@@ -947,6 +950,7 @@ export class TransactionsController {
 
 
   @Get('get-transaction-to-confirm-and-add-to-expenses')
+  @HomeExpenseCapability()
   @UseGuards(FirebaseAuthGuard)
   @UsePipes(new ValidationPipe({ transform: true }))
   async getExpensesToBuildReport(
@@ -1029,6 +1033,7 @@ export class TransactionsController {
   }
 
   private async canManageExpenses(request: AuthenticatedRequest): Promise<boolean> {
+    if (request.homePreparationOnly) return false;
     const userId = request.user?.firebaseId;
     return !!request.isAdminImpersonation
       || (request.user?.role === 'agent'

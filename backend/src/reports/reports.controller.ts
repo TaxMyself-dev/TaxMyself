@@ -23,6 +23,7 @@ import { extname } from 'path';
 import { SubscriptionGuard } from 'src/guards/subscription.guard';
 import { RequireModule } from 'src/decorators/require-module.decorator';
 import { RequiredDelegationScope } from 'src/decorators/required-delegation-scope.decorator';
+import { HomeExpenseCapability } from '../guards/home-preparation';
 import { DelegationScope } from 'src/delegation/delegation.entity';
 import { DocumentKind, ModuleName } from 'src/enum';
 import { parseBooleanQueryFlag } from './pnl-report-query.util';
@@ -85,6 +86,7 @@ export class ReportsController {
      *  delegation can still open the review modal; approving a row is
      *  separately gated on EXPENSES_APPROVE at the approve-* endpoints. */
     @Post('me/preview')
+    @HomeExpenseCapability()
     @RequiredDelegationScope(DelegationScope.DOCUMENTS_READ)
     @UseGuards(FirebaseAuthGuard)
     async getReportPreview(
@@ -110,11 +112,11 @@ export class ReportsController {
         { from, to },
         { focusDocumentId },
       );
-      preview.canManageExpenses = !!request.isAdminImpersonation
+      preview.canManageExpenses = !request.homePreparationOnly && (!!request.isAdminImpersonation
         || (request.user?.role === 'agent'
           && (request.user?.delegationScopes ?? []).includes(DelegationScope.EXPENSES_APPROVE))
         || (request.user?.role !== 'agent'
-          && !(await this.sharedService.isRepresentedByAccountant(firebaseId)));
+          && !(await this.sharedService.isRepresentedByAccountant(firebaseId))));
       return preview;
     }
 

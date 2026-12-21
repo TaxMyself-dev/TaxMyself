@@ -187,3 +187,9 @@ admin sync-if-empty do not create this context. See
 
 
 Confirmed-onboarding automation (2026-12-08) may explicitly call classifyPendingForAgent with isSingleUpdate=true and automatic.oneTime=true. It uses classifyManually's same classification-only/period/catalog/protected-expense guards but stamps both slim and cache classificationSource=SYSTEM and ONE_TIME, without creating a merchant rule or backfilling neighbors. Ordinary manual calls retain the default USER source and legacy three-argument call; other automatic callers retain permanent-only enforcement. Consent/profile/source revalidation plus agent_auto_items outcome are inside the preflight transaction and roll back with classification writes. Never let client DTOs choose origin/automatic flags.
+
+### Home beta preparation mode
+
+The income, expense and report-preparation reads use HomeExpenseCapability.
+When homePreparationOnly is set, canManageExpenses returns false. See
+[guard scope](../guards/AGENTS.md#home-beta-approval-restrictions).
