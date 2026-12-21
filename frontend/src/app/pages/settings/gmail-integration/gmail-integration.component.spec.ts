@@ -12,25 +12,31 @@ import { MessageService, ConfirmationService } from 'primeng/api';
 import { AuthService } from 'src/app/services/auth.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { GmailSyncStateService } from 'src/app/services/gmail-sync-state.service';
-import { IntegrationsService } from 'src/app/services/integrations.service';
+import { GmailAccountSyncStatus, IntegrationsService } from 'src/app/services/integrations.service';
 import { GmailIntegrationComponent } from './gmail-integration.component';
 
 describe('Gmail connection controls', () => {
   let component: GmailIntegrationComponent;
   let connect: jasmine.Spy;
   let refresh: jasmine.Spy;
+  let disconnect: jasmine.Spy;
+  let confirm: jasmine.Spy;
+  let notify: jasmine.Spy;
   let viewingAsClient: boolean;
   beforeEach(() => {
     viewingAsClient = false;
     connect = jasmine.createSpy().and.returnValue(EMPTY);
     refresh = jasmine.createSpy();
+    disconnect = jasmine.createSpy();
+    confirm = jasmine.createSpy();
+    notify = jasmine.createSpy();
     TestBed.configureTestingModule({ providers: [
       { provide: AuthService, useValue: { isViewingAsClient: () => viewingAsClient } },
-      { provide: IntegrationsService, useValue: { getOutlookConnectUrl: connect,getGoogleConnectUrl: connect,getEmailRouting:()=>of({settings:{businessNumber:'123456789',rules:[]},businesses:[{businessNumber:'123456789',businessName:'עסק'}]}),getEmailRoutingOptions:()=>of({businesses:[{businessNumber:'123456789',businessName:'עסק'}]}), disconnectGoogleIntegration: () => throwError(() => new Error('remote failure')) } },
+      { provide: IntegrationsService, useValue: { getOutlookConnectUrl: connect,getGoogleConnectUrl: connect,getEmailRouting:()=>of({settings:{businessNumber:'123456789',rules:[]},businesses:[{businessNumber:'123456789',businessName:'עסק'}]}),getEmailRoutingOptions:()=>of({businesses:[{businessNumber:'123456789',businessName:'עסק'}]}), disconnectEmailIntegration: disconnect } },
       { provide: GmailSyncStateService, useValue: { refresh, accounts: signal([]), status: signal(null) } },
       { provide: GenericService, useValue: { isMobile: signal(false) } },
-      { provide: MessageService, useValue: { add: jasmine.createSpy() } },
-      { provide: ConfirmationService, useValue: {} },
+      { provide: MessageService, useValue: { add: notify } },
+      { provide: ConfirmationService, useValue: { confirm } },
     ] });
     component = TestBed.runInInjectionContext(() => new GmailIntegrationComponent());
   });
@@ -95,11 +101,45 @@ describe('Gmail connection controls', () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 
-  it('reloads server state after a failed remote disconnect so the pending retry is visible', () => {
-    (component as any).disconnectGmail(42);
-    expect(refresh).toHaveBeenCalled();
-    expect(component.isDisconnecting(42)).toBeFalse();
-  });
+  for (const { provider, label, id } of [
+    { provider: 'GOOGLE', label: 'Gmail', id: 42 } as const,
+    { provider: 'MICROSOFT', label: 'Outlook', id: 43 } as const,
+  ]) {
+    it(`disconnects ${label} through the shared email service after confirmation`, () => {
+      const response = new Subject<void>();
+      disconnect.and.returnValue(response);
+      component.confirmDisconnectMailbox({ id, provider, accountEmail: null } as GmailAccountSyncStatus);
+      const confirmation = confirm.calls.mostRecent().args[0];
+      expect(confirmation.header).toBe(`ניתוק הרשאת ${label}`);
+      expect(confirmation.message).toContain(`חשבון ${label}`);
+      expect(disconnect).not.toHaveBeenCalled();
+
+      confirmation.accept();
+      expect(disconnect).toHaveBeenCalledOnceWith(id);
+      expect(component.isDisconnecting(id)).toBeTrue();
+      response.next();
+      response.complete();
+
+      expect(component.isDisconnecting(id)).toBeFalse();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+        severity: 'success', detail: `הרשאת ${label} נותקה בהצלחה`,
+      }));
+    });
+
+    it(`shows a ${label} error and refreshes the pending disconnection state`, () => {
+      disconnect.and.returnValue(throwError(() => new Error('remote failure')));
+      component.confirmDisconnectMailbox({ id, provider } as GmailAccountSyncStatus);
+      confirm.calls.mostRecent().args[0].accept();
+
+      expect(disconnect).toHaveBeenCalledOnceWith(id);
+      expect(component.isDisconnecting(id)).toBeFalse();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(notify).toHaveBeenCalledOnceWith(jasmine.objectContaining({
+        severity: 'error', detail: `לא הצלחנו לנתק את הרשאת ${label}. נסה שוב.`,
+      }));
+    });
+  }
 });
 
 describe('Mailbox routing settings',()=>{
