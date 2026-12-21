@@ -42,3 +42,12 @@ the explicit port flag it is skipped. Docker setup: mysql:8.0, bind
 127.0.0.1:33421:3306, MYSQL_ALLOW_EMPTY_PASSWORD=yes,
 MYSQL_DATABASE=drive_id_comparison_test, tmpfs /var/lib/mysql.
 Runtime profiles, complete environment inventory and safe transition/rollback: docs/features/ai-provider-profiles.md (repository root). OpenAI calls share durable explicit quota pools; no automatic provider/model fallback.
+
+## Retrying a returned result save
+
+See ../../../docs/features/document-ai-result-save-retry.md. Retry only persistence
+of the same returned outcome, at most three attempts with cancellation/lease
+checks; never re-call the provider. A same-attempt committed RESULT_SAVED may be
+adopted after an acknowledgement loss only with matching lease and exact outcome,
+without charging quota twice. Keep sanitized failure stages and historical UNKNOWN
+work untouched; there is no guarantee against process death before persistence.

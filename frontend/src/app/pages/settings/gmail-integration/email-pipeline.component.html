@@ -1,0 +1,90 @@
+<details class="pipeline-panel" dir="rtl">
+  <summary>הגדרות משיכה בשלבים ודוח אבחון</summary>
+  @if (!available()) {<p>המשיכה בשלבים אינה זמינה כרגע בסביבה זו.</p>}
+  @else {
+    <p>כל בדיקה חדשה מתחילה מהשלב הראשון ומגיעה רק עד השלב שבחרתם. אין מעבר אוטומטי לרמת בדיקה גבוהה יותר. בין ניסיונות מאפסים רק בלחיצה יזומה; דוחות הזמנים נשמרים.</p>
+    <div class="pipeline-fields" [formGroup]="form">
+      <app-input-date [parentForm]="form" controlName="fromDate" labelText="מתאריך" [minDate]="minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-date [parentForm]="form" controlName="toDate" labelText="עד תאריך" [minDate]="form.controls.fromDate.value||minDate()" [maxDate]="maxDate()" [size]="size" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="stopAfter" labelText="עד איזה שלב להפעיל בבדיקה החדשה" [items]="stages" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="sources" labelText="מקורות להורדה" [items]="sources" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+      <app-input-select [parentForm]="form" controlName="concurrency" labelText="פעולות משיכה במקביל" [items]="concurrency" [size]="size" [filter]="false" [showClear]="false" [disabled]="report()?.run.state==='RUNNING'||report()?.run.state==='RESETTING'||busy()" />
+    </div>
+    <p class="pipeline-note">איתור וקריאה אינם מורידים קבצים. קישורים עשויים להשתמש בבורר AI בתשלום. בחירה בניתוח או בהשלמה מפעילה ניתוח מסמכים בתשלום. שמירת תשובת AI מתבצעת יחד עם הניתוח כדי לא לאבד תוצאה.</p>
+    <div class="pipeline-actions">
+      <app-p-button buttonText="התחל משיכה לפי ההגדרות" [disabled]="form.invalid||hasUnreset()||busy()" [isLoading]="busy()" (onButtonClicked)="start()" />
+      @if (report() && report()?.run.state!=='RESET') {<app-p-button buttonText="אפס נתוני הבדיקה ושמור דוח" [disabled]="busy()||report()?.run.state==='RUNNING'||report()?.run.leaseActive" (onButtonClicked)="openReset()" />}
+      @if (report()?.run.state==='RUNNING') {<app-p-button buttonText="בטל המשך ריצה" [disabled]="busy()" (onButtonClicked)="cancel()" />}
+    </div>
+    @if (runs().length) {<div class="pipeline-actions">@for (r of runs(); track r.id) {<app-p-button [buttonText]="(r.startedAt|date:'dd/MM HH:mm')+' · '+stateLabel(r.state)" [disabled]="busy()" (onButtonClicked)="selectRun(r.id)" />}</div>}
+    @if (disconnected()) {<p role="alert">הקשר לשרת אבד. לא ניתן לקבוע אם הריצה ממשיכה. מוצג העדכון האחרון שהתקבל.</p>}
+    @if (report(); as r) {
+      <section aria-label="התקדמות משיכה בשלבים" aria-live="polite">
+        <h4>{{stateLabel(r.run.state)}}</h4>
+        @if (r.readyForReview != null && r.readyForReview > 0 && !r.run.state.startsWith('RESET')) {
+          <p><strong>{{r.readyForReview}} מסמכים מוכנים לאישור</strong></p>
+        }
+        <p>התחלה: {{r.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}} · עדכון אחרון: {{r.run.updatedAt|date:'HH:mm:ss'}} · תוקף הפעלת הבדיקה עד {{r.run.expiresAt|date:'dd/MM HH:mm'}}</p>
+        @if (r.run.state==='RESET') {<p>נתוני העבודה נמחקו באיפוס יזום. הזמנים, הכמויות והשגיאות של הריצה המקורית נשמרו להשוואה.</p>}
+        <p>זמן שחלף בריצה: {{(r.run.elapsedMs||0)/1000|number:'1.1-1'}} שניות. @if (r.run.lastProgressAt) { התקדמות אחרונה: {{r.run.lastProgressAt|date:'HH:mm:ss'}} }</p>
+        @if (r.run.state==='RUNNING') {<p>שלב נוכחי: {{label(stages[r.run.stageIndex]?.value||'COMPLETE')}}</p>}
+        <p>ההמתנה להפעלת העיבוד כוללת את ההמתנה להפעלה הראשונה ולחידוש העבודה בין קבוצות. אין לחבר אותה לזמן שחלף.</p>
+        <div class="pipeline-table"><table><caption>תוצאות לפי שלב</caption><thead><tr><th>שלב</th><th>הצליח</th><th>נכשל</th><th>דולג</th><th>זמן שחלף</th><th>המתנה להפעלת העיבוד</th></tr></thead>
+          <tbody>@for (s of stages; track s.value) {@if (metric(s.value); as m) {<tr><th>{{s.name}}</th><td>{{m.succeeded}}</td><td>{{m.failed}}</td><td>{{m.skipped}}</td><td>{{(m.wallMs||0)/1000|number:'1.1-1'}} שנ׳</td><td>{{m.dispatchWaitMs == null ? '—' : ((m.dispatchWaitMs/1000|number:'1.1-1') + ' שנ׳')}}</td></tr>}}</tbody></table></div>
+        @if (r.readProviderTimings; as timing) {
+          <p><strong>זמני ספק בשלב הקריאה</strong>
+            @if (timing.accountCheckMs != null) { · אימות הרשאה: {{timing.accountCheckMs/1000|number:'1.1-1'}} שנ׳ }
+            @if (timing.messageFetchMs != null) { · קריאת הודעות: {{timing.messageFetchMs/1000|number:'1.1-1'}} שנ׳ }
+          </p>
+          <p>כל זמן נמדד בשעון. אימות וקריאה יכולים לחפוף בין הודעות.</p>
+        }
+        @if (r.runtime?.length) {
+          <details>
+            <summary>עומס המחשב בזמן הריצה</summary>
+            <div class="pipeline-table"><table><caption>דגימות עומס לפי שלב</caption><thead><tr>
+              <th>שלב</th><th>דגימות</th><th>שיא מעבד במחשב</th><th>מינימום זיכרון פנוי</th><th>שיא מעבד של Node</th><th>שיא זיכרון של Node</th><th>שיא השהיית Node</th>
+            </tr></thead><tbody>@for (m of r.runtime; track m.stage) {<tr>
+              <th>{{label(m.stage)}}</th><td>{{m.samples}}</td><td>{{m.peakHostCpuPct}}%</td><td>{{m.minHostFreeMiB}} MiB</td><td>{{m.peakNodeCpuPct}}%</td><td>{{m.peakNodeRssMiB}} MiB</td><td>{{m.peakNodeDelayMs == null ? '—' : m.peakNodeDelayMs + ' מ״ש'}}</td>
+            </tr>}</tbody></table></div>
+            <p>מעבד של Node מוצג ביחס לליבה אחת. השיאים עשויים להגיע מדגימות שונות.</p>
+          </details>
+        }
+        <details>
+          <summary>אירועים אחרונים ופירוט שגיאות</summary>
+          <ol>@for (event of r.events; track event.id) {
+            <li>{{event.at|date:'HH:mm:ss'}} · {{label(event.stage)}} · {{outcome(event.outcome)}} · {{event.elapsedMs}} מ״ש
+              @if (event.details['reason']) { <span> · {{event.details['reason']}}</span> }
+              @if (event.details['code']) { <span> · {{event.details['code']}}</span> }
+              @if (event.details['causeCode']) { <span> · {{event.details['causeCode']}}</span> }
+              @if (event.details['linkDiagnostic']; as diagnostic) {
+                <span> · שלב הכשל {{linkDiagnosticLabels[diagnostic.stage] || diagnostic.stage}}</span>
+                @if (diagnostic.reason) { <span> · {{linkDiagnosticLabels[diagnostic.reason] || diagnostic.reason}}</span> }
+                @if (diagnostic.httpStatus) { <span> · HTTP {{diagnostic.httpStatus}}</span> }
+                @if (diagnostic.systemCode || diagnostic.type) { <span> · {{diagnostic.systemCode || diagnostic.type}}</span> }
+                @if (diagnostic.cleanupFailed) { <span> · ניקוי הדפדפן נכשל</span> }
+              }
+            </li>
+          }</ol>
+        </details>
+        <app-p-button buttonText="הורד דוח אבחון מלא" [disabled]="busy()" (onButtonClicked)="downloadReport()" />
+      </section>
+    }
+  }
+    @if (comparisons().length) {
+      <section aria-label="השוואת זמני בדיקות">
+        <h4>השוואת בדיקות קודמות</h4><p>השוו אותו טווח תאריכים, אותם מקורות ואותה מקביליות. הכמויות עשויות להשתנות אם תיבת המייל השתנתה. בחירה בדוח אינה משנה את השלבים שתפעילו בבדיקה הבאה.</p>
+        <div class="pipeline-table"><table><thead><tr><th>ריצה</th><th>עד שלב</th><th>טווח</th><th>מקורות</th><th>מקביליות</th><th>הודעות</th><th>מצורפים</th><th>זמן כולל</th></tr></thead><tbody>
+        @for (row of comparisons(); track row.run.id) {<tr><td><app-p-button [buttonText]="row.run.id.slice(0,8)" (onButtonClicked)="selectRun(row.run.id)" /></td><td>{{label(row.run.options.stopAfter)}}</td><td>{{row.run.fromDate}}–{{row.run.toDate}}</td><td>{{row.run.options.sources==='attachments'?'מצורפים':row.run.options.sources==='links'?'קישורים':'שניהם'}}</td><td>{{row.run.options.concurrency}}</td><td>{{comparisonCount(row,'message')}}</td><td>{{comparisonCount(row,'attachment')}}</td><td>{{(row.run.elapsedMs||0)/1000|number:'1.1-1'}} שנ׳</td></tr>}
+        </tbody></table></div><app-p-button buttonText="הורד דוחות להשוואה" (onButtonClicked)="downloadComparisons()" />
+      </section>
+    }
+    @if (comparisonError()) {<p role="status">{{comparisonError()}}</p>}
+    <p-dialog header="איפוס נתוני הבדיקה" [visible]="resetVisible()" (visibleChange)="resetVisible.set($event)" [modal]="true" [draggable]="false" [style]="{width:'min(32rem,95vw)'}" appendTo="body">
+      <p>ריצה {{report()?.run.id?.slice(0,8)}} · {{report()?.run.startedAt|date:'dd/MM/yyyy HH:mm:ss'}}</p><p>האיפוס יסיר את נתוני העבודה, רישומי המסמכים ותוצאות הניתוח שנוצרו בבדיקה שנבחרה בלבד. דוח הזמנים יישמר. נתונים קודמים ורישומים כספיים מוגנים ממחיקה.</p>
+      <p>הבדיקה הבאה תתחיל מהתחלה. בחרו בעצמכם את השלב הרצוי; שום שלב לא יעלה אוטומטית. ניתוח נוסף עשוי להיות כרוך בתשלום חדש.</p>
+      <div [formGroup]="resetForm"><p-checkbox formControlName="trashDrive" [binary]="true" [inputId]="'pipeline-reset-drive-'+integrationId()" /><label [for]="'pipeline-reset-drive-'+integrationId()">העבר לאשפה גם קבצי Drive שנוצרו בבדיקה ואומתה שייכותם</label></div>
+      <p>ללא בחירה באפשרות זו, קבצי Drive נשארים למחיקה ידנית. אם האימות נכשל, האיפוס לא ימחק את רשומות המסמכים.</p>
+      <div class="pipeline-actions"><app-p-button buttonText="אשר איפוס ושמור דוח" [disabled]="busy()" (onButtonClicked)="reset()" /><app-p-button buttonText="חזור ללא איפוס" (onButtonClicked)="resetVisible.set(false)" /></div>
+    </p-dialog>
+  @if (error()) {<p role="alert">{{error()}}</p>}
+</details>

@@ -245,6 +245,7 @@ export class LinkManualService {
       if (saved.affectedRows !== 1)
         throw new ConflictException('Document state changed');
       await runner.commitTransaction();
+      await this.store.processingWake?.notify(result.id, owner);
       await this.store.refreshRun(run);
       return { accepted: true, alreadyHandled: false };
     } finally {

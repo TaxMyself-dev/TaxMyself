@@ -107,6 +107,7 @@ import { ShaamConnection } from './shaam/entities/shaam-connection.entity';
 import { ShaamOauthState } from './shaam/entities/shaam-oauth-state.entity';
 import { UniformFileSubmission } from './shaam/entities/uniform-file-submission.entity';
 import { ShaamInvoiceAllocationAttempt } from './shaam/entities/shaam-invoice-allocation-attempt.entity';
+import { LocalEmailJobs } from './email-intake/local-email-jobs.service';
 
 
 // Boot-time safety valve (added 2026-07-12 after an accidental synchronize
@@ -228,7 +229,7 @@ new Logger('Bootstrap').log(
     ...(process.env.NODE_ENV !== 'production' && process.env.WHATSAPP_DEV_ENABLED === 'true' ? [WhatsappDevelopmentModule] : []),
     HttpModule, UsersModule, ReportsModule, ExpensesModule, TransactionsModule, BusinessModule, SharedModule, MailModule, DelegationModule, DocumentsModule, ClientsModule, BookkeepingModule, FeezbackModule, ShaamModule, FeezbackWebhookModule, AccountantTasksModule, AnnualReportModule, ReportWorkflowModule, NotificationsModule, DemoDataModule, GoogleDriveModule, BillingModule, IntegrationsModule, DocumentImportModule, InboundEmailModule, DepreciationModule, AgentHarnessModule],
   controllers: [AppController],
-  providers: [AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
+  providers: [LocalEmailJobs, AppService, ReadinessService, MailService, ClientsService, BookkeepingService, BusinessService],
 })
 export class AppModule {
 

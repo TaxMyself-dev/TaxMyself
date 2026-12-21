@@ -1,3 +1,5 @@
+import { pipelineTimed } from './email-pipeline.telemetry';
+import { AttachmentRejectedError } from './attachment-rejected.error';
 import { Injectable, Optional } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -7,11 +9,22 @@ import { Business } from '../business/business.entity';
 import { ImportedDocument } from '../document-import/entities/imported-document.entity';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { ProtectedPdfService } from '../protected-pdf/protected-pdf.service';
-import { PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
+import { PdfInspection, PdfInspectionService } from '../protected-pdf/pdf-inspection.service';
 import { DocumentImportSource } from '../document-import/enums/document-import.enums';
 import { EmailIntakeStore, EmailRun, EmailItem } from './email-intake.store';
 @Injectable()
 export class EmailIntakeStorage {
+  // Only active operations; the existing SQL lease remains authoritative across instances.
+  private readonly contentIntakes = new Map<string, Promise<void>>();
+  private async serializeContent<T>(key: string, operation: () => Promise<T>): Promise<T> {
+    const previous = this.contentIntakes.get(key);
+    let release: () => void;
+    const current = new Promise<void>(resolve => { release = resolve; });
+    this.contentIntakes.set(key, current);
+    if (previous) await previous;
+    try { return await operation(); }
+    finally { release!(); if (this.contentIntakes.get(key) === current) this.contentIntakes.delete(key); }
+  }
   constructor(
     readonly store: EmailIntakeStore,
     @InjectRepository(Business) readonly businesses: Repository<Business>,
@@ -22,7 +35,7 @@ export class EmailIntakeStorage {
     readonly pdf: PdfInspectionService,
     @Optional() readonly routing?: EmailRoutingService,
   ) {}
-  async accept(run: EmailRun, item: EmailItem, bytes: Buffer) {
+  async accept(run: EmailRun, item: EmailItem, bytes: Buffer, options: { hold?: boolean; inspection?: { hash: string; result: PdfInspection } } = {}) {
     if (!this.store.enabled()) throw new Error('Durable intake disabled');
     const metadata = typeof item.source_metadata_json==='string'?JSON.parse(item.source_metadata_json):item.source_metadata_json||{};
     const decision = this.routing ? await this.routing.initial(run.firebase_id,run.integration_id,metadata.gmailFrom) : null;
@@ -39,15 +52,13 @@ export class EmailIntakeStorage {
       business.businessNumber !== run.business_number
     )
       throw new Error('Business folders unavailable');
-    if (
-      !['application/pdf', 'image/jpeg', 'image/png'].includes(
-        item.mime_type,
-      ) ||
-      !bytes.length ||
-      bytes.length > 10 * 1024 * 1024
-    )
-      throw new Error('Attachment requires manual handling');
+    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(item.mime_type))
+      throw new AttachmentRejectedError('ATTACHMENT_UNSUPPORTED_TYPE');
+    if (!bytes.length) throw new AttachmentRejectedError('ATTACHMENT_EMPTY');
+    if (bytes.length > 10 * 1024 * 1024)
+      throw new AttachmentRejectedError('ATTACHMENT_TOO_LARGE');
     const hash = createHash('sha256').update(bytes).digest('hex');
+    return this.serializeContent(JSON.stringify([run.firebase_id, run.business_number, hash]), async () => {
     const existing = await this.imports.findOneBy({
       firebaseId: run.firebase_id,
       businessNumber: run.business_number,
@@ -60,11 +71,12 @@ export class EmailIntakeStorage {
         run.business_number,
       );
       if (work.email_work_state !== 'STAGING')
-        return { id: work.id, duplicate: true };
+        return { id: work.id, duplicate: !(options.hold && work.email_run_id === run.id && work.email_work_state === 'PIPELINE_HELD') };
     }
+    const retainedInspection = options.inspection?.hash === hash ? options.inspection.result : undefined;
     const inspection =
       item.mime_type === 'application/pdf'
-        ? await this.pdf.inspect(bytes)
+        ? retainedInspection || await this.pdf.inspect(bytes)
         : { kind: 'readable' };
     if (inspection.kind === 'password_required') {
       if (!this.protectedPdf.enabled())
@@ -135,22 +147,17 @@ export class EmailIntakeStorage {
     );
     const work = rows[0];
     if (work.email_work_state !== 'STAGING')
-      return { id: work.id, duplicate: true };
+      return { id: work.id, duplicate: !(options.hold && work.email_run_id === run.id && work.email_work_state === 'PIPELINE_HELD') };
     const token = await this.store.claimWork(work);
     if (!token) throw new Error('Content intake busy');
     try {
-      const folder = await this.drive.ensureIntakeStaging(
-        business.driveFolderId,
-      );
-      const candidates = await this.drive.findProtectedUploads(
-        folder,
-        work.email_upload_tag,
-      );
+      const folder = await pipelineTimed('FILE_DRIVE_STAGING_LOOKUP', () => this.drive.ensureIntakeStaging(business.driveFolderId));
+      const candidates = await pipelineTimed('FILE_DRIVE_UPLOAD_RECOVERY', () => this.drive.findProtectedUploads(folder, work.email_upload_tag));
       let id: string;
       for (const candidate of candidates) {
         if (
           createHash('sha256')
-            .update(await this.drive.downloadFile(candidate))
+            .update(await pipelineTimed('FILE_DRIVE_RECOVERY_DOWNLOAD', () => this.drive.downloadFile(candidate)))
             .digest('hex') === hash
         ) {
           id = candidate;
@@ -160,20 +167,20 @@ export class EmailIntakeStorage {
       if (!id && candidates.length)
         throw new Error('Recovery identity mismatch');
       if (!id)
-        id = await this.drive.uploadProtectedFile(
+        id = await pipelineTimed('FILE_DRIVE_UPLOAD', () => this.drive.uploadProtectedFile(
           folder,
           item.filename,
           bytes,
           work.email_upload_tag,
           item.mime_type,
-        );
+        ));
       await this.store.updateWork(work, token, {
         drive_file_id: id,
         drive_file_name: item.filename,
         drive_folder_id: folder,
         email_work_state:
           inspection.kind === 'readable'
-            ? 'MOVE_PENDING'
+            ? options.hold ? 'PIPELINE_HELD' : 'MOVE_PENDING'
             : inspection.kind === 'limit'
               ? 'BLOCKED_LIMIT'
               : 'BLOCKED_INVALID',
@@ -189,5 +196,6 @@ export class EmailIntakeStorage {
       if (error && typeof error === 'object') error.intakeWorkId = work.id;
       throw error;
     }
+    });
   }
 }

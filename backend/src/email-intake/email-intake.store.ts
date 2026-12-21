@@ -1,3 +1,5 @@
+import { pipelineTimed } from '../email-intake/email-pipeline.telemetry';
+import { EmailProcessingWake } from './email-processing-wake';
 import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
@@ -9,6 +11,7 @@ import {
   ConflictException,
   Injectable,
   OnModuleInit,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -82,7 +85,10 @@ export class EmailIntakeStore implements OnModuleInit {
       );
   }
 
-  constructor(readonly db: DataSource) {}
+  constructor(
+    readonly db: DataSource,
+    @Optional() readonly processingWake?: EmailProcessingWake,
+  ) {}
   enabled() {
     return true;
   }
@@ -94,7 +100,8 @@ export class EmailIntakeStore implements OnModuleInit {
     if (!this.enabled())
       throw new ServiceUnavailableException('Durable Gmail intake disabled');
     try {
-      return await (manager || this.db).query(sql, params);
+      if (manager) return await manager.query(sql, params);
+      return await pipelineTimed('DATABASE_ROUND_TRIP', () => this.db.query(sql, params));
     } catch (cause) {
       throw new ServiceUnavailableException(
         'Durable Gmail storage unavailable', {cause},
@@ -129,11 +136,13 @@ export class EmailIntakeStore implements OnModuleInit {
       const active = await this.query(
         'SELECT id' +
           (this.workerScope ? ',worker_scope' : '') +
-          " FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY') LIMIT 1",
+          " FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY','DIAGNOSTIC') LIMIT 1",
         [input.integrationId, input.owner],
         m,
       );
       if (active.length) {
+        const [diagnostic] = await this.query("SELECT id FROM email_import_runs WHERE id=? AND pull_state='DIAGNOSTIC'", [active[0].id], m);
+        if (diagnostic) throw new ConflictException('Mailbox has a staged run; continue or cancel it first');
         if (this.workerScope && active[0].worker_scope !== this.workerScope)
           throw new ConflictException(
             'Mailbox work belongs to another worker scope',
@@ -168,7 +177,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const scope = emailRunScope(this.workerScope);
     return this.query(
       owner
-        ? `SELECT r.* FROM email_import_runs r WHERE r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
+        ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
           r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR
           r.id=(SELECT latest.id FROM email_import_runs latest
             WHERE latest.firebase_id=r.firebase_id AND latest.integration_id=r.integration_id${emailRunScope(this.workerScope,'latest.worker_scope').sql}
@@ -235,11 +244,12 @@ export class EmailIntakeStore implements OnModuleInit {
     runId: string,
     kind: 'message' | 'part',
     limit = 2,
+    lane?: 'attachment' | 'link',
   ): Promise<EmailItem[]> {
     return this.query(
       `SELECT * FROM email_import_items WHERE run_id=? AND part_path${
         kind === 'message' ? '=' : '<>'
-      }'@message' AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY created_at,id LIMIT ?`,
+      }'@message' ${kind === 'part' && lane ? (lane === 'link' ? "AND part_path LIKE 'link:%' " : "AND part_path NOT LIKE 'link:%' ") : ''}AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY ${kind === 'part' && lane !== 'attachment' ? "(JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NOT NULL)," : ''}created_at,id LIMIT ?`,
       [runId, Math.min(20, Math.max(1, limit))],
     );
   }
@@ -315,6 +325,8 @@ export class EmailIntakeStore implements OnModuleInit {
         m,
       );
     });
+    if (importId && ['IMPORTED', 'DUPLICATE'].includes(state))
+      await this.processingWake?.notify(importId, run.firebase_id);
   }
   async beginLink(run:EmailRun,token:string,item:EmailItem){
     return this.transaction(async m=>{
@@ -333,7 +345,7 @@ export class EmailIntakeStore implements OnModuleInit {
   async linkTelemetry(run:EmailRun,token:string,item:EmailItem,metrics:unknown){
     await this.transaction(async m=>{
       await this.fencedRun(run,token,m);
-      await this.query("UPDATE email_import_items SET source_metadata_json=JSON_SET(COALESCE(source_metadata_json,JSON_OBJECT()),'$.linkDownloadMetrics',CAST(? AS JSON)) WHERE id=? AND run_id=?",[JSON.stringify(metrics),item.id,run.id],m);
+      await this.query("UPDATE email_import_items SET source_metadata_json=JSON_SET(COALESCE(source_metadata_json,JSON_OBJECT()),'$.linkDownloadMetrics',JSON_MERGE_PATCH(COALESCE(JSON_EXTRACT(source_metadata_json,'$.linkDownloadMetrics'),JSON_OBJECT()),CAST(? AS JSON))) WHERE id=? AND run_id=?",[JSON.stringify(metrics),item.id,run.id],m);
     });
   }
   async retryItem(
@@ -379,21 +391,22 @@ export class EmailIntakeStore implements OnModuleInit {
     );
     return rows[0];
   }
-  async dueWork(): Promise<EmailWork[]> {
+  async dueWork(id?: number, owner?: string): Promise<EmailWork[]> {
     if (!this.enabled()) return [];
     const scope = emailWorkScope(this.workerScope);
     return this.query(
       "SELECT * FROM imported_documents WHERE source='GMAIL' AND email_work_state IN ('MOVE_PENDING','READY','AI_PREPARED','AI_IN_FLIGHT','RESULT_SAVED','ROUTING_PENDING','MOVE_PROCESSED','DELETE_PENDING','DELETE_RETRY') AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3)) " +
         scope.sql +
+        (id === undefined ? '' : ' AND id=? AND firebase_id=?') +
         ' ORDER BY id LIMIT 20',
-      scope.params,
+      [...scope.params, ...(id === undefined ? [] : [id, owner])],
     );
   }
   async claimWork(work: EmailWork) {
     const scope = emailWorkScope(this.workerScope);
     const token = randomUUID();
     const r = await this.query(
-      'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
+      'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
         scope.sql,
       [
         token,
@@ -606,6 +619,8 @@ export class EmailIntakeStore implements OnModuleInit {
         .map(row => ({scope:row.scope, state:row.state, code:row.error_code || null, count:Number(row.count)})),
       sourceCounts: { links: parts.filter(row=>row.scope==='link').reduce((sum,row)=>sum+Number(row.count),0),
         attachments: parts.filter(row=>row.scope==='attachment').reduce((sum,row)=>sum+Number(row.count),0) },
+      pendingSources: { links: parts.filter(row => row.scope === 'link' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0),
+        attachments: parts.filter(row => row.scope === 'attachment' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0) },
       messages: totals(messages),
       attachments: totals(parts),
       documents: Object.fromEntries(
@@ -613,7 +628,7 @@ export class EmailIntakeStore implements OnModuleInit {
       ),
     };
   }
-  async refreshRun(run: EmailRun) {
+  async refreshRun(run: EmailRun, scannerToken?: string) {
     const summary = await this.summary(run);
     const pending =
       (summary.messages.DISCOVERED || 0) +
@@ -658,9 +673,12 @@ export class EmailIntakeStore implements OnModuleInit {
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=?",
-      [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id],
+      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY'))))",
+      [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id,pull,pull,pull,scannerToken || null,run.id],
     );
-    return { pull, summary };
+    // Polling/downstream refreshes cannot finalize a live scanner lease. Return
+    // the committed state, rather than a possibly stale multi-query summary.
+    const saved = await this.query('SELECT pull_state FROM email_import_runs WHERE id=?',[run.id]);
+    return { pull: saved?.[0]?.pull_state || pull, summary };
   }
 }

@@ -1,3 +1,5 @@
+import { pipelineTimed } from '../email-intake/email-pipeline.telemetry';
+import { isDeepStrictEqual } from 'node:util';
 import {
   emailWorkerScope,
   emailAnalysisScope,
@@ -16,6 +18,7 @@ import {
   AnalysisPurpose,
   AnalysisState,
   AnalysisOutcome,
+  AnalysisResultFenceError,
   analysisContext,
 } from './document-ai.types';
 import {
@@ -30,6 +33,7 @@ import { DocumentAiTasks } from './document-ai-tasks.service';
 import { taskGeneration, taskEligible } from './document-ai-task-generation';
 
 export interface EnqueueAnalysis {
+  paused?: boolean;
   owner: string;
   business: string;
   actor?: string;
@@ -137,7 +141,8 @@ export class DocumentAiStore {
     manager?: EntityManager,
   ): Promise<any> {
     try {
-      return await (manager || this.db).query(sql, params);
+      if (manager) return await manager.query(sql, params);
+      return await pipelineTimed('DATABASE_ROUND_TRIP', () => this.db.query(sql, params));
     } catch (cause) {
       throw new ServiceUnavailableException(
         'Document analysis storage unavailable; reviewed schema is required',
@@ -193,7 +198,7 @@ export class DocumentAiStore {
         profile.key,
         ['FORM_FILL', 'TRANSACTION_LINK'].includes(input.purpose) ? 1 : 0,
         JSON.stringify(input.context || {}),
-        input.fileId ? 'READY' : 'UPLOADING',
+        input.paused ? 'PAUSED' : input.fileId ? 'READY' : 'UPLOADING',
         input.fileId || null,
         input.folderId || null,
         input.expiresAt || null,
@@ -298,7 +303,10 @@ export class DocumentAiStore {
     manager: EntityManager,
   ): Promise<{ state: CapacityState; now: number }> {
     await this.query(
-      'INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL)',
+      // Duplicate-key UPDATE acquires X immediately. INSERT IGNORE takes S and
+      // deadlocks when concurrent holders both upgrade via SELECT FOR UPDATE.
+      // The no-op update preserves the existing token and fairness state.
+      'INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES (?,NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key',
       [p.key],
       manager,
     );
@@ -336,13 +344,14 @@ export class DocumentAiStore {
   async claimNext(
     p: CapacityProfile,
     target?: { id: string; generation: string },
+    purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker, 'q');
     const claimScope = emailAnalysisScope(this.emailWorker);
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(
-        "INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL)",
+        "INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key",
         [],
         m,
       );
@@ -354,7 +363,8 @@ export class DocumentAiStore {
       const { state } = await this.lockedCapacity(p, m);
       const legacy = await this.query(
         "SELECT COUNT(*) AS legacy_count FROM document_processing_jobs WHERE provider='agent' AND state IN ('UPLOADING','READY','PREPARING','IN_FLIGHT','UNKNOWN')",
-        [], m,
+        [],
+        m,
       );
       if (Number(legacy[0]?.legacy_count))
         throw new Error('LEGACY_AGENT_DOCUMENT_JOBS_REQUIRE_REVIEW');
@@ -373,9 +383,10 @@ export class DocumentAiStore {
          AND NOT EXISTS (SELECT 1 FROM document_processing_jobs active WHERE active.owner=q.owner AND active.business=q.business AND active.content_hash=q.content_hash
            AND active.policy_version=q.policy_version AND (active.state IN ('UNKNOWN','IN_FLIGHT') OR (active.state='PREPARING' AND active.lease_expires_at>UTC_TIMESTAMP(3))))
          ${scope.sql}
+         ${purpose ? 'AND q.purpose=?' : ''}
          GROUP BY q.owner,q.business,q.interactive) h ON h.head=j.sequence
         ORDER BY j.sequence`,
-        [p.key, p.provider, ...scope.params],
+        [p.key, p.provider, ...scope.params, ...(purpose ? [purpose] : [])],
         m,
       );
       const selected = chooseJob(heads, state);
@@ -509,7 +520,8 @@ export class DocumentAiStore {
     const result = await this.query(
       'UPDATE document_processing_jobs SET ' +
         keys.map((k) => k + '=?').join(',') +
-        ' WHERE id=? AND owner=? AND business=? AND lease_token=?',
+        ' WHERE id=? AND owner=? AND business=? AND lease_token=?' +
+        (values.state === 'UNKNOWN' ? " AND state='IN_FLIGHT'" : ''),
       [
         ...keys.map((k) => values[k]),
         job.id,
@@ -533,11 +545,27 @@ export class DocumentAiStore {
       await this.db.transaction(async (m) => {
         const { state } = await this.lockedCapacity(p, m);
         const current = await this.get(job.id, job.owner, job.business, m);
+        // A commit may have succeeded even if its acknowledgement was lost.
+        // Recognize only this exact attempt/result; do not reconcile capacity twice.
+        if (
+          current.state === 'RESULT_SAVED' &&
+          job.attempt_id &&
+          current.attempt_id === job.attempt_id &&
+          current.lease_token === job.lease_token &&
+          isDeepStrictEqual(
+            analysisContext(current.result_json),
+            JSON.parse(JSON.stringify(outcome)),
+          )
+        ) {
+          Object.assign(job, current);
+          return;
+        }
         if (
           current.lease_token !== job.lease_token ||
+          current.attempt_id !== job.attempt_id ||
           current.state !== 'IN_FLIGHT'
         )
-          throw new Error('Analysis result fence changed');
+          throw new AnalysisResultFenceError();
         const row: any = current;
         if (outcome.usage && p.provider === 'anthropic') {
           // Reconcile reserved tokens, including overestimates and actual overruns. Missing usage earns no refund.
@@ -650,12 +678,13 @@ export class DocumentAiStore {
   async claimCompletion(
     p: CapacityProfile,
     target?: { id: string; generation: string },
+    purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
     const scope = emailAnalysisScope(this.emailWorker);
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(
-        "INSERT IGNORE INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL)",
+        "INSERT INTO document_ai_capacity (capacity_key,state_json) VALUES ('__document_analysis_admission__',NULL) ON DUPLICATE KEY UPDATE capacity_key=capacity_key",
         [],
         m,
       );
@@ -674,8 +703,9 @@ export class DocumentAiStore {
       const rows = await this.query(
         "SELECT * FROM document_processing_jobs WHERE capacity_key=? AND state='RESULT_SAVED' AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3)) AND completion_attempts<5 AND (next_at IS NULL OR next_at<=UTC_TIMESTAMP(3)) " +
           scope.sql +
+          (purpose ? ' AND purpose=?' : '') +
           ' ORDER BY sequence LIMIT 1 FOR UPDATE',
-        [p.key, ...scope.params],
+        [p.key, ...scope.params, ...(purpose ? [purpose] : [])],
         m,
       );
       if (

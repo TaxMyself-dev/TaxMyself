@@ -246,6 +246,107 @@ describe('OpenAI transport boundary', () => {
       1234,
     );
   });
+  it('starts the provider timeout only after quota and source checks', async () => {
+    let release: () => void;
+    const gate = new Promise<void>((r) => {
+      release = r;
+    });
+    const timeout = jest.spyOn(AbortSignal, 'timeout');
+    const source = jest.fn();
+    const transport = jest.fn().mockResolvedValue(new Response('ok'));
+    const coordinator: any = { acquire: () => gate, observe: jest.fn() };
+    try {
+      const pending = createQuotaFetch('background', {
+        coordinator,
+        fetch: transport,
+        beforeSend: source,
+        requestTimeoutMs: 45000,
+      })('https://api.openai.com/v1/responses', {
+        body: '{"model":"model","max_output_tokens":100}',
+      });
+      await Promise.resolve();
+      expect(timeout).not.toHaveBeenCalled();
+      expect(transport).not.toHaveBeenCalled();
+      release();
+      await pending;
+      expect(source).toHaveBeenCalledTimes(1);
+      expect(timeout).toHaveBeenCalledWith(45000);
+      expect(source.mock.invocationCallOrder[0]).toBeLessThan(
+        timeout.mock.invocationCallOrder[0],
+      );
+      expect(transport.mock.calls[0][1].signal.aborted).toBe(false);
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+  it('keeps parent cancellation before send unpaid and sends nothing', async () => {
+    const parent = new AbortController();
+    parent.abort();
+    const transport = jest.fn();
+    await expect(
+      createQuotaFetch('background', {
+        coordinator: { acquire: jest.fn() } as any,
+        fetch: transport,
+        requestTimeoutMs: 45000,
+      })('https://api.openai.com/v1/responses', {
+        body: '{"model":"model","max_output_tokens":100}',
+        signal: parent.signal,
+      }),
+    ).rejects.toMatchObject({ unpaid: true });
+    expect(transport).not.toHaveBeenCalled();
+  });
+  it('cancels an in-flight provider once without marking it unpaid or replaying', async () => {
+    const parent = new AbortController();
+    const transport = jest.fn(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal.addEventListener(
+            'abort',
+            () => reject(init.signal.reason),
+            { once: true },
+          );
+          parent.abort(new DOMException('cancelled', 'AbortError'));
+        }),
+    );
+    await expect(
+      createQuotaFetch('background', {
+        coordinator: { acquire: jest.fn() } as any,
+        fetch: transport,
+        requestTimeoutMs: 45000,
+      })('https://api.openai.com/v1/responses', {
+        body: '{"model":"model","max_output_tokens":100}',
+        signal: parent.signal,
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+  it('expires the paid request budget without retrying the transport', async () => {
+    const transport = jest.fn(
+      (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal.addEventListener(
+            'abort',
+            () => reject(init.signal.reason),
+            { once: true },
+          );
+        }),
+    );
+    const keepAlive = setTimeout(() => undefined, 200);
+    try {
+      await expect(
+        createQuotaFetch('background', {
+          coordinator: { acquire: jest.fn() } as any,
+          fetch: transport,
+          requestTimeoutMs: 20,
+        })('https://api.openai.com/v1/responses', {
+          body: '{"model":"model","max_output_tokens":100}',
+        }),
+      ).rejects.toMatchObject({ name: 'TimeoutError' });
+      expect(transport).toHaveBeenCalledTimes(1);
+    } finally {
+      clearTimeout(keepAlive);
+    }
+  });
   it('never replays a paid network failure or 5xx and never falls back', async () => {
     const coordinator: any = { acquire: jest.fn(), observe: jest.fn() },
       transport = jest.fn().mockRejectedValue(new Error('ambiguous'));

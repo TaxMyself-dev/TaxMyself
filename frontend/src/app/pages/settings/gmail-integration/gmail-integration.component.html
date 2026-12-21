@@ -29,6 +29,7 @@
     <!-- רשימת חשבונות מחוברים -->
     @for (account of syncState.accounts(); track account.id) {
       <div class="gmail-card">
+        @if (account.connected) {<app-email-pipeline [integrationId]="account.id" [minDate]="minFromDate()" [maxDate]="maxToDate()" />}
         @if (account.passwordRequiredCount) {
           <p role="status">{{ account.passwordRequiredCount }} מסמכים דורשים סיסמה. ניתן להעלות עותק פתוח מתוך רשימת מסמכי העסק.</p>
         }

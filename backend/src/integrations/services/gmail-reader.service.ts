@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { EmailAccountContext, EmailPart, EmailProvider } from '../providers/email-provider';
+import { EmailAccountContext, EmailMessage, EmailPart, EmailProvider } from '../providers/email-provider';
 import { EmailProviderError } from '../providers/email-provider.error';
 import { UserIntegration } from '../entities/user-integration.entity';
 import { IntegrationProvider, IntegrationStatus } from '../enums/integrations.enums';
@@ -174,9 +174,14 @@ export class GmailReaderService {
     this.assertUsableIntegration(integration);
     return this.emailProvider.listMessages(this.accountContext(integration), query, 50, cursor);
   }
-  async durableParts(integration: UserIntegration, messageId: string) {
+  async durableMessageBatch(integration: UserIntegration, ids: readonly string[]) {
     this.assertUsableIntegration(integration);
-    const message = await this.emailProvider.getMessage(this.accountContext(integration), messageId);
+    return this.emailProvider.getMessageBatch(this.accountContext(integration), ids);
+  }
+
+  async durableParts(integration: UserIntegration, messageId: string, prefetched?: EmailMessage, source: 'attachments' | 'links' | 'both' = 'both') {
+    this.assertUsableIntegration(integration);
+    const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(this.accountContext(integration), messageId);
     const parts: Array<{path:string;filename:string;mimeType:string;skip?:string;metadata?:Record<string,any>}> = [];
     const walk = (part: EmailPart, path: string, depth: number) => {
       if (depth > MAX_MIME_DEPTH) throw new EmailProviderError('CONTRACT');
@@ -190,32 +195,43 @@ export class GmailReaderService {
       const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
       parts.push({metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
     };
-    walk(message.payload,'root',0);
+    if (source !== 'links') walk(message.payload,'root',0);
     const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
-    for(const link of extractDocumentLinks(message))parts.push({
+    for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
       path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
-      metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label},
+      ...(link.skip ? {skip:link.skip} : {}),
+      metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred},
     });
     return parts;
   }
   async assertLinkedSource(integration:UserIntegration,messageId:string,path:string):Promise<string>{
-    // Refetch through the existing provider boundary: current ownership/sender rules apply.
-    const parts=await this.durableParts(integration,messageId);
+    // Reuse fresh MIME from the provider cache while rechecking ownership and sender rules.
+    const parts=await this.durableParts(integration,messageId,undefined,'links');
     const part=parts.find(p=>p.path===path&&p.path.startsWith('link:'));
-    if(!part?.metadata?.documentLink)throw new EmailProviderError('CONTRACT');
+    if(!part?.metadata?.documentLink || part.skip)throw new EmailProviderError('CONTRACT');
     return String(part.metadata.documentLink);
   }
   async durableDownload(integration: UserIntegration, messageId: string, path: string): Promise<Buffer> {
     this.assertUsableIntegration(integration);
     const account=this.accountContext(integration);
-    const message=await this.emailProvider.getMessage(account,messageId);
-    account.senderEmail=message.payload.headers?.find(header=>header.name?.toLowerCase()==='from')?.value || null;
-    if(!/^root(?:\.\d+)*$/.test(path))throw new EmailProviderError('CONTRACT');
-    let part=message.payload;
-    for(const index of path.split('.').slice(1)) { if(!/^\d+$/.test(index)||!part.parts?.[Number(index)])throw new EmailProviderError('CONTRACT'); part=part.parts[Number(index)]; }
-    part={...part,filename:part.filename||('attachment-'+path)};
-    const content=await this.downloadPartContent(account,messageId,part);
-    if(!content)throw new EmailProviderError('CONTRACT'); return content;
+    let message=await this.emailProvider.getMessage(account,messageId);
+    const download = async () => {
+      account.senderEmail=message.payload.headers?.find(header=>header.name?.toLowerCase()==='from')?.value || null;
+      if(!/^root(?:\.\d+)*$/.test(path))throw new EmailProviderError('CONTRACT');
+      let part=message.payload;
+      for(const index of path.split('.').slice(1)) { if(!/^\d+$/.test(index)||!part.parts?.[Number(index)])throw new EmailProviderError('CONTRACT'); part=part.parts[Number(index)]; }
+      part={...part,filename:part.filename||('attachment-'+path)};
+      const content=await this.downloadPartContent(account,messageId,part);
+      if(!content)throw new EmailProviderError('CONTRACT'); return content;
+    };
+    try { return await download(); }
+    catch (error) {
+      // Gmail attachment IDs can rotate. Refresh MIME once, never replay auth/rate-limit failures.
+      if (!(error instanceof EmailProviderError) || error.category !== 'NOT_FOUND') throw error;
+      message = await this.emailProvider.getMessage(account,messageId,{fresh:true});
+      return download();
+    }
+
   }
   async *scanMessages(
     integration: UserIntegration,

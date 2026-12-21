@@ -1,7 +1,11 @@
+import { pipelineTimed, pipelineTrace } from '../email-pipeline.telemetry';
+import { emailBrowserConcurrency } from '../email-pull-capacity';
+import { linkFailure, unsupportedBrowserSandbox } from './link-failure';
 import { Injectable } from '@nestjs/common';
 import { parse } from 'parse5';
 import * as puppeteer from 'puppeteer-core';
 import { existsSync } from 'fs';
+import { execFile } from 'child_process';
 import { chown, mkdtemp, readdir, readFile, rm, stat } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -17,6 +21,7 @@ import {
   publicLink,
   unsafeAction,
   unrelatedAction,
+  classifyDiscoveredLink,
   isDocumentCandidate,
 } from './link-policy';
 
@@ -57,15 +62,76 @@ export function staticCandidates(html: string, base: string) {
   visit(parse(html));
   return { candidates, text: texts.join(' ').slice(0, 1600) };
 }
+async function within<T>(work: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Link cleanup timed out')), ms);
+    })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function closeLinkBrowser(browser: puppeteer.Browser): Promise<boolean> {
+  const child = browser.process();
+  const exited = () => child?.exitCode != null || child?.signalCode != null;
+  let onExit: () => void;
+  const exit = child?.once ? new Promise<void>(resolve => {
+    onExit = resolve;
+    child.once('exit', onExit);
+    if (exited()) resolve();
+  }) : Promise.resolve();
+  try {
+    if (exited()) return true;
+    try {
+      if (process.platform === 'win32' && child?.pid) {
+        // Puppeteer's Windows fallback invokes taskkill synchronously. Send CDP close ourselves.
+        const graceful = async () => {
+          const session = await browser.target().createCDPSession();
+          await session.send('Browser.close');
+        };
+        // Chrome may close the CDP connection before it replies to Browser.close.
+        // The child exit, rather than that reply, confirms graceful shutdown.
+        void graceful().catch(() => {});
+        await within(exit, 3000);
+      } else {
+        await within(browser.close().then(() => exit), 1500);
+      }
+      return true;
+    } catch {
+      if (!exited() && process.platform === 'win32' && child?.pid) {
+        await new Promise<void>(resolve => {
+          execFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'],
+            {timeout:1500, windowsHide:true}, () => resolve());
+        });
+      }
+      if (!exited()) {
+        try { child?.kill('SIGKILL'); } catch {}
+      }
+      await within(exit, 1500).catch(() => {});
+      return false;
+    }
+  } finally {
+    if (onExit) child.removeListener('exit', onExit);
+    if (process.platform === 'win32' && child?.pid) {
+      try { browser.disconnect(); } catch {}
+    }
+  }
+}
+
 export interface LinkDownloadContext {
   costOwner?: import('../../ai-costs/ai-costs.service').CostOwner;
   costParentId?: string;
   assertAllowed: () => Promise<void>;
   reserveModel: () => Promise<void>;
+  reserveBrowserAction?: () => Promise<void>;
+  onBrowserFallback?: (signal: AbortSignal) => Promise<void>;
 }
 @Injectable()
 export class LinkDownloader {
   private active = 0;
+  private sandboxUnavailable = false;
   constructor(
     readonly network: LinkNetwork,
     readonly selector: LinkSelector,
@@ -80,14 +146,20 @@ export class LinkDownloader {
     };
     const controller = new AbortController();
     const signal = controller.signal;
+    const budgetStarted = performance.now();
     const timeout = setTimeout(() => controller.abort(), LINK_TIMEOUT_MS);
     const start = Date.now();
+    let stage = 'direct_fetch';
+    let httpStatus: number | undefined;
     try {
       await context.assertAllowed();
       publicLink(url);
       let current = url;
       for (let step = 0; step < 3; step++) {
-        const response = await this.network.get(current, signal);
+        stage = 'direct_fetch';
+        httpStatus = undefined;
+        const response = await pipelineTimed('LINK_HTTP_FETCH', () => this.network.get(current, signal));
+        httpStatus = response.status;
         if ([401, 403].includes(response.status))
           throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
         if ([404, 410].includes(response.status))
@@ -107,6 +179,7 @@ export class LinkDownloader {
           response.bytes.length > 1024 * 1024
         )
           throw new LinkDownloadError('LINK_INVALID_FILE');
+        stage = 'static_selection';
         const data = staticCandidates(
           response.bytes.toString('utf8'),
           response.url,
@@ -127,8 +200,13 @@ export class LinkDownloader {
         await context.assertAllowed();
         current = candidate.url;
       }
+      stage = 'browser_wait';
+      await context.onBrowserFallback?.(signal);
+      httpStatus = undefined;
+      const cleanup = { failed: false };
       return {
-        bytes: await this.browserDownload(current, context, metrics, signal),
+        bytes: await this.browserDownload(current, context, metrics, signal, cleanup),
+        ...(cleanup.failed ? { diagnostic: { stage: 'cleanup', cleanupFailed: true } } : {}),
         metrics,
         ms: Date.now() - start,
       };
@@ -137,15 +215,17 @@ export class LinkDownloader {
         error instanceof LinkDownloadError
           ? error
           : new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
+      const diagnostic = linkFailure(stage, error, httpStatus);
+      if (signal.aborted && safe.code === 'LINK_DOWNLOAD_UNAVAILABLE' && !diagnostic.reason) {
+        diagnostic.reason = 'OVERALL_TIMEOUT';
+      }
+      if (signal.aborted) await pipelineTrace.getStore()?.record('DEPENDENCY_FAILED', {
+        reason: 'LINK_DOWNLOAD_BUDGET_EXPIRED', elapsedMs: performance.now() - budgetStarted, budgetMs: LINK_TIMEOUT_MS,
+      });
       Object.assign(safe, {
         metrics,
         ms: Date.now() - start,
-        diagnostic:
-          error instanceof LinkDownloadError
-            ? undefined
-            : /^[A-Z_]+$/.test(error?.code || '')
-            ? error.code
-            : error?.name,
+        diagnostic,
       });
       throw safe;
     } finally {
@@ -155,7 +235,7 @@ export class LinkDownloader {
   }
   private assertPageAccessible(text: string) {
     if (
-      /link (?:has )?expired|קישור.*(?:פג|תוקף)|document (?:was )?removed/i.test(
+      /link (?:has )?expired|(?:תוקף הקישור פג|הקישור פג(?: תוקף)?|הקישור אינו בתוקף)|document (?:was )?removed/i.test(
         text,
       )
     )
@@ -170,7 +250,7 @@ export class LinkDownloader {
   async checked(bytes: Buffer) {
     if (!bytes.length || bytes.length > LINK_MAX_BYTES)
       throw new LinkDownloadError('LINK_INVALID_FILE');
-    const inspection = await this.pdf.inspect(bytes);
+    const inspection = await pipelineTimed('LINK_PDF_INSPECTION', () => this.pdf.inspect(bytes));
     if (!['readable', 'password_required', 'limit'].includes(inspection.kind))
       throw new LinkDownloadError('LINK_INVALID_FILE');
     return bytes;
@@ -191,29 +271,48 @@ export class LinkDownloader {
     context: LinkDownloadContext,
     metrics: LinkMetrics,
     signal: AbortSignal,
+    cleanup: { failed: boolean },
   ) {
-    while (this.active >= 1 && !signal.aborted)
+    const waiting = performance.now();
+    while (this.active >= emailBrowserConcurrency() && !signal.aborted)
       await new Promise((r) => setTimeout(r, 100));
-    if (signal.aborted)
-      throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
+    const waitMs = performance.now() - waiting;
+    if (signal.aborted) {
+      await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason:'LINK_CHROME_QUEUE', waitMs });
+      throw Object.assign(new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'), {
+        diagnostic: { stage: 'browser_wait', reason: 'BROWSER_SLOT_TIMEOUT' },
+      });
+    }
+    if (this.sandboxUnavailable)
+      throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
+        diagnostic: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },
+      });
     this.active++;
     let browser: puppeteer.Browser;
     let proxy: Awaited<ReturnType<LinkNetwork['proxy']>>;
     let directory: string;
     let abort: () => void;
+    let stage = 'browser_start';
+    let failure: LinkDownloadError | undefined;
+    let closing: Promise<boolean>;
+    const closeBrowser = () => closing ??= closeLinkBrowser(browser);
     try {
+      await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason:'LINK_CHROME_QUEUE', waitMs });
       const executablePath = this.executable();
       if (!executablePath)
-        throw new LinkDownloadError('LINK_BROWSER_UNAVAILABLE');
+        throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
+          diagnostic: { stage: 'browser_start', reason: 'EXECUTABLE_MISSING' },
+        });
       proxy = await this.network.proxy(signal);
       directory = await mkdtemp(join(tmpdir(), 'keepintax-link-'));
       // The image's node user has UID/GID 1000; only its browser may write downloads.
       if (process.platform === 'linux' && process.getuid?.() === 0)
         await chown(directory, 1000, 1000);
       // Separate process/profile; Chromium sandbox stays enabled. Never use the PDF renderer's browser.
-      browser = await puppeteer.launch({
+      browser = await pipelineTimed('LINK_CHROME_START', () => puppeteer.launch({
         executablePath,
         headless: true,
+        userDataDir: join(directory, 'profile'),
         // Fail closed for the default context and any unexpected new context.
         // Only the explicit per-job context below may write to its private temp dir.
         downloadBehavior: { policy: 'deny' },
@@ -235,9 +334,9 @@ export class LinkDownloader {
           '--disable-dev-shm-usage',
           '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
         ],
-      });
+      }));
       abort = () => {
-        browser.process()?.kill('SIGKILL');
+        void closeBrowser().catch(() => {});
       };
       signal.addEventListener('abort', abort, { once: true });
       if (signal.aborted) throw Error();
@@ -247,6 +346,7 @@ export class LinkDownloader {
         downloadBehavior: { policy: 'allowAndName', downloadPath: directory },
       });
       const page = await isolated.newPage();
+      stage = 'browser_navigation';
       await page.setBypassServiceWorker(true);
       await page.setRequestInterception(true);
       let requests = 0,
@@ -292,14 +392,13 @@ export class LinkDownloader {
           })().catch(() => {});
       });
       const navigate = async (target: string) => {
-        await page
-          .goto(target, { waitUntil: 'domcontentloaded', timeout: 10000 })
-          .catch(() => {});
+        await pipelineTimed('LINK_CHROME_NAVIGATION', () =>
+          page.goto(target, { waitUntil: 'domcontentloaded', timeout: 10000 })).catch(() => {});
         await new Promise((r) => setTimeout(r, 350));
       };
       await navigate(url);
       const downloaded = async () => {
-        if (captured) return this.checked(captured);
+        if (captured?.length) return this.checked(captured);
         for (const file of await readdir(directory)) {
           const path = join(directory, file);
           const info = await stat(path).catch((error) => {
@@ -323,7 +422,8 @@ export class LinkDownloader {
         const existing = await downloaded();
         if (existing) return existing;
         if (signal.aborted) throw Error();
-        const data = await page.evaluate(() => {
+        stage = 'browser_selection';
+        const data = await pipelineTimed('LINK_CHROME_DOM_READ', () => page.evaluate(() => {
           const visible = [
             ...document.querySelectorAll('a[href],button,input[type=submit]'),
           ]
@@ -352,7 +452,7 @@ export class LinkDownloader {
               };
             }),
           };
-        });
+        }));
         this.assertPageAccessible(data.text);
         if (await page.$('input[type=password]'))
           throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
@@ -360,19 +460,30 @@ export class LinkDownloader {
           (c) =>
             !unsafeAction(c.text) &&
             !unrelatedAction(c.text) &&
+            !classifyDiscoveredLink(c.url ? c.url : '', c.text).skip &&
             (!c.url || !/^javascript:/i.test(c.url)),
         );
+        const trace = pipelineTrace.getStore();
+        if (trace) {
+          const documentActions = candidates.filter(isDocumentCandidate);
+          await trace.record('LINK_CHROME_OBSERVATION', {
+            reason: /הורדת מסמך pdf/i.test(data.text) ? 'LINK_CHROME_PDF_DOWNLOAD_PAGE' : 'LINK_CHROME_CONTROL_COUNTS',
+            count: data.candidates.length,
+            eligibleCount: candidates.length, documentActionCount: documentActions.length,
+            downloadControlCount: candidates.filter(c => /download|להורדה|הורדת|הורד/i.test(c.text)).length,
+          });
+        }
         let choice = chooseDeterministically(candidates);
         if (!choice) {
           await context.assertAllowed();
-          choice = await this.selector.choose(
+          choice = await pipelineTimed('LINK_CHROME_MODEL_SELECTION', () => this.selector.choose(
             candidates,
             data.text,
             metrics,
             signal,
             context.reserveModel,
             context,
-          );
+          ));
         }
         const selected = candidates.find((c) => c.id === choice);
         if (
@@ -380,39 +491,76 @@ export class LinkDownloader {
           !isDocumentCandidate(selected) ||
           unsafeAction(selected.text)
         )
-          throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
+          throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
+            diagnostic: { stage: 'browser_selection', reason: choice === 'manual' ? 'MODEL_REQUESTED_MANUAL' : 'NO_SAFE_CANDIDATE' },
+          });
         await context.assertAllowed();
         if (selected.url) publicLink(new URL(selected.url, page.url()).href);
+        await context.reserveBrowserAction?.();
         postOrigin = new URL(page.url()).origin;
         postRemaining = 1;
-        await page
-          .$eval(
-            '[data-keepintax-download="' + choice + '"]',
-            (node: HTMLElement) => node.click(),
-          )
-          .catch(() => {});
-        for (let n = 0; n < 15 && !signal.aborted; n++) {
-          await new Promise((r) => setTimeout(r, 100));
-          const bytes = await downloaded();
-          if (bytes) return bytes;
-        }
+        stage = 'browser_download';
+        const file = await pipelineTimed('LINK_CHROME_DOWNLOAD_ACTION', async () => {
+          await page
+            .$eval(
+              '[data-keepintax-download="' + choice + '"]',
+              (node: HTMLElement) => node.click(),
+            )
+            .catch(() => {});
+          for (let n = 0; n < 15 && !signal.aborted; n++) {
+            await new Promise((r) => setTimeout(r, 100));
+            const bytes = await downloaded();
+            if (bytes) return bytes;
+          }
+          return null;
+        });
+        if (file) return file;
         postOrigin = null;
       }
-      throw new LinkDownloadError('LINK_MANUAL_REQUIRED');
+      throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
+        diagnostic: { stage, reason: signal.aborted ? 'OVERALL_TIMEOUT' : 'NO_FILE_AFTER_SELECTION' },
+      });
+    } catch (error) {
+      if (stage === 'browser_start' && unsupportedBrowserSandbox(error)) {
+        this.sandboxUnavailable = true;
+        failure = Object.assign(
+          new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'),
+          {
+            diagnostic: { stage, reason: 'SANDBOX_UNSUPPORTED' },
+          },
+        );
+      } else {
+        failure =
+          error instanceof LinkDownloadError
+            ? error
+            : new LinkDownloadError(
+                stage === 'browser_start'
+                  ? 'LINK_BROWSER_UNAVAILABLE'
+                  : 'LINK_DOWNLOAD_UNAVAILABLE',
+              );
+        Object.assign(failure, { diagnostic: linkFailure(stage, error) });
+      }
+      throw failure;
     } finally {
       if (abort) signal.removeEventListener('abort', abort);
-      if (browser) {
-        const kill = setTimeout(() => browser.process()?.kill('SIGKILL'), 1500);
-        try {
-          await browser.close();
-        } catch {
-        } finally {
-          clearTimeout(kill);
+      try {
+        if (browser) {
+          try { cleanup.failed = !(await pipelineTimed('LINK_CHROME_CLOSE', closeBrowser)); } catch { cleanup.failed = true; }
         }
+        if (proxy) {
+          try { await within(proxy.close(), 1500); } catch { cleanup.failed = true; }
+        }
+        if (directory) {
+          try {
+            await rm(directory, { recursive: true, force: true, maxRetries: 3, retryDelay: 150 });
+          } catch { cleanup.failed = true; }
+        }
+      } finally {
+        this.active--;
       }
-      if (proxy) await proxy.close();
-      if (directory) await rm(directory, { recursive: true, force: true });
-      this.active--;
+      if (cleanup.failed && failure) {
+        Object.assign(failure, { diagnostic: { ...linkFailure(stage, failure), cleanupFailed: true } });
+      }
     }
   }
 }
