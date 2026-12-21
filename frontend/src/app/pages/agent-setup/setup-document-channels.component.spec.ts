@@ -36,7 +36,7 @@ describe("SetupDocumentChannelsComponent", () => {
     expect(whatsapp.target).toBe("_blank");
     expect(whatsapp.textContent).toContain("055-308-1341");
     const drive = root.querySelector<HTMLButtonElement>("button.channel")!;
-    expect(drive.textContent).toContain("תמצא לי את המסמכים");
+    expect(drive.textContent).toContain("העלאה ישירה ל־Drive");
     const whatsappBounds = whatsapp.getBoundingClientRect();
     const driveBounds = drive.getBoundingClientRect();
     expect(whatsappBounds.width).toBeGreaterThan(0);
