@@ -24,12 +24,15 @@ export function savedEmailPipelineState(context: Record<string, any>, importRunI
   if (context.pipelineRunId) return existing ? 'PIPELINE_MOVE_HELD' : 'PIPELINE_RESULT_HELD';
   return existing ? 'MOVE_PROCESSED' : 'RESULT_SAVED';
 }
-export function safePipelineError(error: any): { code: string; causeCode?: string } {
+export function safePipelineError(error: any): { code: string; causeCode?: string; httpStatus?: number } {
   const cause = error?.cause?.driverError || error?.cause || error?.driverError || error;
   const codedMessage = typeof error?.message === 'string' ? error.message.split(':')[0] : undefined;
   const code = error?.code || error?.category || cause?.code || codedMessage || 'OPERATION_FAILED';
   const safe = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_.:-]{1,100}$/.test(v) ? v : undefined;
-  return { code: safe(code) || 'OPERATION_FAILED', ...(safe(cause?.code) ? { causeCode: safe(cause.code) } : {}) };
+  const status = error?.response?.status ?? error?.statusCode ?? error?.status ?? error?.code;
+  const httpStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : undefined;
+  return { code: safe(code) || (httpStatus ? 'HTTP_' + httpStatus : 'OPERATION_FAILED'),
+    ...(safe(cause?.code) ? { causeCode: safe(cause.code) } : {}), ...(httpStatus ? { httpStatus } : {}) };
 }
 export function validatePipelineDates(from: string, to: string, today: string) {
   const valid = (s: string) => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().slice(0, 10) === s;

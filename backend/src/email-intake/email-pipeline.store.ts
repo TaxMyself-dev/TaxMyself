@@ -11,7 +11,7 @@ export interface PipelineRun {
   options_json: EmailPipelineOptions; state: string; stage_index: number; cursor: string | null;
   lease_token: string | null; expires_at: Date; started_at: Date; updated_at: Date;
 }
-export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; reason?: string; count?: number; bytes?: number; runtime?: PipelineRuntimeSample; linkDiagnostic?: ReturnType<typeof linkFailure> };
+export type PipelineEventInput = { itemId?: string; elapsedMs?: number; waitMs?: number; code?: string; causeCode?: string; httpStatus?: number; reason?: string; count?: number; bytes?: number; runtime?: PipelineRuntimeSample; linkDiagnostic?: ReturnType<typeof linkFailure> };
 
 export interface BufferedPipelineEvent { outcome: string; input: PipelineEventInput; at: Date }
 
@@ -63,8 +63,8 @@ export class EmailPipelineStore {
 
   private eventValues(run: PipelineRun, stage: EmailStage | 'RUNTIME', outcome: string, input: PipelineEventInput, at?: Date) {
     // Explicit allowlist: never persist provider messages, SQL, filenames, mail content or URLs.
-    const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, reason, count, bytes, runtime, linkDiagnostic } = input;
-    return [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, reason, count, bytes, runtime, linkDiagnostic: linkDiagnostic && linkFailure('unknown', { diagnostic: linkDiagnostic }) }), at ?? null];
+    const { itemId, elapsedMs = 0, waitMs = 0, code, causeCode, httpStatus, reason, count, bytes, runtime, linkDiagnostic } = input;
+    return [run.id, stage, itemId || null, outcome, Math.max(0, Math.round(elapsedMs)), Math.max(0, Math.round(waitMs)), JSON.stringify({ code, causeCode, httpStatus, reason, count, bytes, runtime, linkDiagnostic: linkDiagnostic && linkFailure('unknown', { diagnostic: linkDiagnostic }) }), at ?? null];
   }
 
   private async readProviderTimings(id: string) {

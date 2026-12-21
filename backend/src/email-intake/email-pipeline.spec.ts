@@ -268,6 +268,37 @@ describe('held work and transaction safety',()=>{
     expect(release).toBeGreaterThanOrEqual(0);expect(f.storage.drive.moveFile.mock.invocationCallOrder[0]).toBeLessThan(f.query.mock.invocationCallOrder[release]);
     expect(f.query.mock.calls[release][1]).toEqual(['inbox',42,'run','owner']);
   });
+  it('retains a failed document result and releases the next document', async () => {
+    const f = fixture(9);
+    f.storage.businesses = {findOneBy:jest.fn().mockResolvedValue({driveInboxFolderId:'inbox',driveProcessedFolderId:'processed'})};
+    f.storage.drive = {
+      getIntakeFileMetadata:jest.fn().mockRejectedValueOnce(Object.assign(Error('discard private URL'),{code:404}))
+        .mockResolvedValueOnce({parents:['inbox']}),
+    };
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT a.id artifact_id') ? [
+      {artifact_id:'bad',id:42,drive_file_id:'file-a'}, {artifact_id:'good',id:43,drive_file_id:'file-b'},
+    ] : sql.startsWith('SELECT COUNT') ? [{n:sql.includes('email_pipeline_artifacts WHERE') ? 1 : 0}] : []);
+    await f.service.step(f.run);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("state='FAILED' WHERE run_id=? AND import_id=?"),['run',42]);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET drive_folder_id='),['inbox',43,'run','owner']);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining('SET stage_index=?'),[10,'ATTENTION','run','lease']);
+    expect(f.query.mock.calls.filter(([sql])=>sql.startsWith('SELECT a.id artifact_id'))[0][0]).toContain('SELECT MIN(x.id)');
+  });
+
+  it('records provider, preparation, result write, and queue time on a completed analysis', async () => {
+    const f = fixture(8);
+    f.query.mockImplementation(async sql => sql.includes('j.timings_json') ? [{
+      id:'a',state:'COMPLETED',created_at:new Date(0),started_at:new Date(2000),finished_at:new Date(4500),
+      timings_json:{preparationMs:100,providerCallMs:1200,saveResultMs:350,completionMs:50},
+    }] : sql.startsWith('SELECT COUNT') ? [{n:0}] : []);
+    await f.service.step(f.run);
+    const events = f.store.recordBatch.mock.calls[0][2];
+    expect(events.map(event=>[event.input.reason,event.input.elapsedMs ?? event.input.waitMs])).toEqual([
+      ['DOCUMENT_AI_QUEUE_WAIT',2000],['DOCUMENT_AI_FILE_PREPARATION',100],['DOCUMENT_AI_PROVIDER_CALL',1200],
+      ['DOCUMENT_AI_RESULT_WRITE',350],['DOCUMENT_AI_JOB_COMPLETION',50],
+    ]);
+  });
+
   it.each([true,false])('reuses PDF inspection only for exact matching bytes (match=%s)',async matching=>{
     const bytes=Buffer.from('%PDF-trusted');const hash=require('crypto').createHash('sha256').update(bytes).digest('hex');
     const store:any={enabled:()=>true,query:jest.fn().mockRejectedValue(Error('STORAGE_BOUNDARY'))};

@@ -1,3 +1,4 @@
+import { pipelineTimed, pipelineTrace } from '../email-pipeline.telemetry';
 import { emailBrowserConcurrency } from '../email-pull-capacity';
 import { linkFailure, unsupportedBrowserSandbox } from './link-failure';
 import { Injectable } from '@nestjs/common';
@@ -153,7 +154,7 @@ export class LinkDownloader {
       for (let step = 0; step < 3; step++) {
         stage = 'direct_fetch';
         httpStatus = undefined;
-        const response = await this.network.get(current, signal);
+        const response = await pipelineTimed('LINK_HTTP_FETCH', () => this.network.get(current, signal));
         httpStatus = response.status;
         if ([401, 403].includes(response.status))
           throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
@@ -264,12 +265,16 @@ export class LinkDownloader {
     signal: AbortSignal,
     cleanup: { failed: boolean },
   ) {
+    const waiting = performance.now();
     while (this.active >= emailBrowserConcurrency() && !signal.aborted)
       await new Promise((r) => setTimeout(r, 100));
-    if (signal.aborted)
+    const waitMs = performance.now() - waiting;
+    if (signal.aborted) {
+      await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason:'LINK_CHROME_QUEUE', waitMs });
       throw Object.assign(new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE'), {
         diagnostic: { stage: 'browser_wait', reason: 'BROWSER_SLOT_TIMEOUT' },
       });
+    }
     if (this.sandboxUnavailable)
       throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
         diagnostic: { stage: 'browser_start', reason: 'SANDBOX_UNSUPPORTED' },
@@ -284,6 +289,7 @@ export class LinkDownloader {
     let closing: Promise<boolean>;
     const closeBrowser = () => closing ??= closeLinkBrowser(browser);
     try {
+      await pipelineTrace.getStore()?.record('WAIT_FINISHED', { reason:'LINK_CHROME_QUEUE', waitMs });
       const executablePath = this.executable();
       if (!executablePath)
         throw Object.assign(new LinkDownloadError('LINK_BROWSER_UNAVAILABLE'), {
@@ -295,7 +301,7 @@ export class LinkDownloader {
       if (process.platform === 'linux' && process.getuid?.() === 0)
         await chown(directory, 1000, 1000);
       // Separate process/profile; Chromium sandbox stays enabled. Never use the PDF renderer's browser.
-      browser = await puppeteer.launch({
+      browser = await pipelineTimed('LINK_CHROME_START', () => puppeteer.launch({
         executablePath,
         headless: true,
         userDataDir: join(directory, 'profile'),
@@ -320,7 +326,7 @@ export class LinkDownloader {
           '--disable-dev-shm-usage',
           '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
         ],
-      });
+      }));
       abort = () => {
         void closeBrowser().catch(() => {});
       };
@@ -383,7 +389,7 @@ export class LinkDownloader {
           .catch(() => {});
         await new Promise((r) => setTimeout(r, 350));
       };
-      await navigate(url);
+      await pipelineTimed('LINK_CHROME_NAVIGATION', () => navigate(url));
       const downloaded = async () => {
         if (captured?.length) return this.checked(captured);
         for (const file of await readdir(directory)) {
@@ -452,14 +458,14 @@ export class LinkDownloader {
         let choice = chooseDeterministically(candidates);
         if (!choice) {
           await context.assertAllowed();
-          choice = await this.selector.choose(
+          choice = await pipelineTimed('LINK_CHROME_MODEL_SELECTION', () => this.selector.choose(
             candidates,
             data.text,
             metrics,
             signal,
             context.reserveModel,
             context,
-          );
+          ));
         }
         const selected = candidates.find((c) => c.id === choice);
         if (
@@ -475,17 +481,21 @@ export class LinkDownloader {
         postOrigin = new URL(page.url()).origin;
         postRemaining = 1;
         stage = 'browser_download';
-        await page
-          .$eval(
-            '[data-keepintax-download="' + choice + '"]',
-            (node: HTMLElement) => node.click(),
-          )
-          .catch(() => {});
-        for (let n = 0; n < 15 && !signal.aborted; n++) {
-          await new Promise((r) => setTimeout(r, 100));
-          const bytes = await downloaded();
-          if (bytes) return bytes;
-        }
+        const file = await pipelineTimed('LINK_CHROME_DOWNLOAD_ACTION', async () => {
+          await page
+            .$eval(
+              '[data-keepintax-download="' + choice + '"]',
+              (node: HTMLElement) => node.click(),
+            )
+            .catch(() => {});
+          for (let n = 0; n < 15 && !signal.aborted; n++) {
+            await new Promise((r) => setTimeout(r, 100));
+            const bytes = await downloaded();
+            if (bytes) return bytes;
+          }
+          return null;
+        });
+        if (file) return file;
         postOrigin = null;
       }
       throw Object.assign(new LinkDownloadError('LINK_MANUAL_REQUIRED'), {
@@ -516,7 +526,7 @@ export class LinkDownloader {
       if (abort) signal.removeEventListener('abort', abort);
       try {
         if (browser) {
-          try { cleanup.failed = !(await closeBrowser()); } catch { cleanup.failed = true; }
+          try { cleanup.failed = !(await pipelineTimed('LINK_CHROME_CLOSE', closeBrowser)); } catch { cleanup.failed = true; }
         }
         if (proxy) {
           try { await within(proxy.close(), 1500); } catch { cleanup.failed = true; }

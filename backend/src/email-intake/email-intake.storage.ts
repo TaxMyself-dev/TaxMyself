@@ -1,3 +1,4 @@
+import { pipelineTimed } from './email-pipeline.telemetry';
 import { AttachmentRejectedError } from './attachment-rejected.error';
 import { Injectable, Optional } from '@nestjs/common';
 import { EmailRoutingService } from './email-routing.service';
@@ -150,18 +151,13 @@ export class EmailIntakeStorage {
     const token = await this.store.claimWork(work);
     if (!token) throw new Error('Content intake busy');
     try {
-      const folder = await this.drive.ensureIntakeStaging(
-        business.driveFolderId,
-      );
-      const candidates = await this.drive.findProtectedUploads(
-        folder,
-        work.email_upload_tag,
-      );
+      const folder = await pipelineTimed('FILE_DRIVE_STAGING_LOOKUP', () => this.drive.ensureIntakeStaging(business.driveFolderId));
+      const candidates = await pipelineTimed('FILE_DRIVE_UPLOAD_RECOVERY', () => this.drive.findProtectedUploads(folder, work.email_upload_tag));
       let id: string;
       for (const candidate of candidates) {
         if (
           createHash('sha256')
-            .update(await this.drive.downloadFile(candidate))
+            .update(await pipelineTimed('FILE_DRIVE_RECOVERY_DOWNLOAD', () => this.drive.downloadFile(candidate)))
             .digest('hex') === hash
         ) {
           id = candidate;
@@ -171,13 +167,13 @@ export class EmailIntakeStorage {
       if (!id && candidates.length)
         throw new Error('Recovery identity mismatch');
       if (!id)
-        id = await this.drive.uploadProtectedFile(
+        id = await pipelineTimed('FILE_DRIVE_UPLOAD', () => this.drive.uploadProtectedFile(
           folder,
           item.filename,
           bytes,
           work.email_upload_tag,
           item.mime_type,
-        );
+        ));
       await this.store.updateWork(work, token, {
         drive_file_id: id,
         drive_file_name: item.filename,

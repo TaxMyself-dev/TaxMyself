@@ -338,14 +338,14 @@ export class EmailPipelineService implements OnModuleDestroy {
           const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
           bytes = result.bytes;
           cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
-        } else bytes = await this.reader.durableDownload(integration, row.message_id, row.part_path);
+        } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
         if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new Error('ATTACHMENT_SIZE_LIMIT');
-        await this.store.db.transaction(async manager => {
+        await pipelineTimed('DOWNLOADED_FILE_DB_WRITE', () => this.store.db.transaction(async manager => {
           await this.store.fence(run, manager);
           const [used] = await this.store.query('SELECT COALESCE(SUM(size_bytes),0) bytes FROM email_pipeline_artifacts WHERE run_id=?', [run.id], manager);
           if (Number(used.bytes) + bytes.length > 128 * 1024 * 1024) throw new Error('TEMPORARY_RUN_STORAGE_LIMIT');
           await this.store.query("UPDATE email_pipeline_artifacts SET content=?,size_bytes=?,content_hash=?,state='DOWNLOADED' WHERE id=? AND run_id=?", [bytes, bytes.length, createHash('sha256').update(bytes).digest('hex'), row.id, run.id], manager);
-        });
+        }));
         if (cleanupDiagnostic?.cleanupFailed) {
           await this.store.event(run, stage, 'WARNING', { itemId: row.id, linkDiagnostic: cleanupDiagnostic });
         }
@@ -356,7 +356,7 @@ export class EmailPipelineService implements OnModuleDestroy {
       const rows = await this.rows(run, 'DOWNLOADED'); if (!rows.length) return this.advance(run);
       await this.itemOperations(run, rows, async row => {
         const [file] = await this.store.query('SELECT content FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
-        const result = row.mime_type === 'application/pdf' ? await this.pdf.inspect(file.content) : { kind: 'readable' };
+        const result = row.mime_type === 'application/pdf' ? await pipelineTimed('FILE_PDF_INSPECTION', () => this.pdf.inspect(file.content)) : { kind: 'readable' };
         await this.store.query('UPDATE email_pipeline_artifacts SET inspection_json=? WHERE id=? AND run_id=?', [JSON.stringify({ hash: createHash('sha256').update(file.content).digest('hex'), result }), row.id, run.id]);
         await this.change(run, row.id, result.kind === 'readable' ? 'INSPECTED' : result.kind === 'password_required' ? 'PASSWORD_REQUIRED' : 'INVALID');
         if (result.kind !== 'readable') await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: result.kind.toUpperCase() });
@@ -368,7 +368,7 @@ export class EmailPipelineService implements OnModuleDestroy {
         const [file] = await this.store.query('SELECT content,inspection_json FROM email_pipeline_artifacts WHERE id=? AND run_id=?', [row.id, run.id]);
         const [legacy] = await this.intake.query('SELECT * FROM email_import_runs WHERE id=? AND firebase_id=?', [run.id, run.owner]);
         const item = { id: row.id, run_id: run.id, message_id: row.message_id, part_path: row.part_path, filename: row.filename, mime_type: row.mime_type, source_metadata_json: jsonValue(row.metadata_json) } as EmailItem;
-        const result = await this.storage.accept(legacy as EmailRun, item, file.content, { hold: true, ...(file.inspection_json ? { inspection: jsonValue(file.inspection_json) } : {}) });
+        const result = await pipelineTimed('FILE_STORAGE_ACCEPT', () => this.storage.accept(legacy as EmailRun, item, file.content, { hold: true, ...(file.inspection_json ? { inspection: jsonValue(file.inspection_json) } : {}) }));
         await this.store.fence(run);
         const [retained] = await this.store.query('SELECT email_work_state FROM imported_documents WHERE id=? AND firebase_id=?', [result.id, run.owner]);
         await this.store.query('UPDATE email_pipeline_artifacts SET import_id=?,state=? WHERE id=? AND run_id=?', [result.id, result.duplicate ? 'DUPLICATE' : retained?.email_work_state === 'PASSWORD_REQUIRED' ? 'PASSWORD_REQUIRED_STORED' : 'STORED', row.id, run.id]);
@@ -379,13 +379,13 @@ export class EmailPipelineService implements OnModuleDestroy {
       const profile = capacityProfile();
       await this.itemOperations(run, rows, async row => {
         await this.routing.assertImportedAllowed(run.owner, row.import_id);
-        await this.store.db.transaction(async manager => {
+        await pipelineTimed('DOCUMENT_AI_QUEUE_WRITE', () => this.store.db.transaction(async manager => {
           await this.store.fence(run, manager);
           const [work] = await this.store.query("SELECT * FROM imported_documents WHERE id=? AND firebase_id=? AND email_run_id=? AND email_work_state='PIPELINE_HELD' FOR UPDATE", [row.import_id, run.owner, run.id], manager);
           if (!work) throw new Error('PIPELINE_IMPORT_UNAVAILABLE');
           const job = await this.ai.enqueue({ owner: run.owner, business: work.business_number, purpose: 'GMAIL', source: 'GMAIL', hash: work.content_hash, filename: work.filename, mimeType: work.mime_type, size: work.size, policy: GMAIL_POLICY_VERSION, context: { importId: work.id, pipelineRunId: run.id }, contextKey: String(work.id), fileId: work.drive_file_id, folderId: work.drive_folder_id, paused: true }, profile, manager);
           await this.store.query("UPDATE email_pipeline_artifacts SET job_id=?,state='QUEUED' WHERE id=? AND run_id=?", [job.id, row.id, run.id], manager);
-        });
+        }));
       }); return;
     }
     if (stage === 'ANALYZE') {
@@ -399,12 +399,25 @@ export class EmailPipelineService implements OnModuleDestroy {
         });
         await this.ai.dispatch(row.job_id);
       }
-      const jobs = await this.store.query("SELECT a.id,j.state,j.error_code,j.timings_json,j.created_at,j.started_at FROM email_pipeline_artifacts a JOIN document_processing_jobs j ON j.id=a.job_id AND j.owner=? WHERE a.run_id=? AND a.state='ANALYZING'", [run.owner, run.id]);
+      const jobs = await this.store.query("SELECT a.id,j.state,j.error_code,j.timings_json,j.created_at,j.started_at,j.finished_at FROM email_pipeline_artifacts a JOIN document_processing_jobs j ON j.id=a.job_id AND j.owner=? WHERE a.run_id=? AND a.state='ANALYZING'", [run.owner, run.id]);
       for (const job of jobs) {
         if (['COMPLETED','BLOCKED','UNKNOWN','FAILED','PASSWORD_REQUIRED'].includes(job.state)) {
           const timings = jsonValue(job.timings_json) || {};
+          const at = job.finished_at ? new Date(job.finished_at) : undefined;
+          const telemetry: BufferedPipelineEvent[] = [];
+          const trackedAt = at ?? new Date();
+          if (job.started_at) telemetry.push({at:new Date(job.started_at),outcome:'WAIT_FINISHED',input:{itemId:job.id,
+            reason:'DOCUMENT_AI_QUEUE_WAIT',waitMs:Math.max(0,new Date(job.started_at).getTime()-new Date(job.created_at).getTime())}});
+          for (const [field, reason] of [
+            ['preparationMs','DOCUMENT_AI_FILE_PREPARATION'], ['providerCallMs','DOCUMENT_AI_PROVIDER_CALL'],
+            ['saveResultMs','DOCUMENT_AI_RESULT_WRITE'], ['completionMs','DOCUMENT_AI_JOB_COMPLETION'],
+          ]) {
+            if (typeof timings[field] !== 'number' || !Number.isFinite(timings[field]) || timings[field] < 0) continue;
+            telemetry.push({at:trackedAt,outcome:'TIMING',input:{itemId:job.id,reason,elapsedMs:timings[field]}});
+          }
+          if (telemetry.length) await this.store.recordBatch(run, stage, telemetry);
           await this.change(run, job.id, job.state === 'COMPLETED' ? 'ANALYZED' : 'FAILED');
-          await this.store.event(run, stage, job.state === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', { itemId: job.id, code: job.error_code || undefined, elapsedMs: Number(timings.aiMs || 0), waitMs: job.started_at ? Math.max(0, new Date(job.started_at).getTime() - new Date(job.created_at).getTime()) : 0, reason: 'DOCUMENT_AI_INCLUDING_DURABLE_RESULT_SAVE' });
+          await this.store.event(run, stage, job.state === 'COMPLETED' ? 'SUCCEEDED' : 'FAILED', { itemId: job.id, code: job.error_code || undefined, elapsedMs: at && job.started_at ? Math.max(0, at.getTime() - new Date(job.started_at).getTime()) : 0, reason: 'DOCUMENT_AI_JOB_TOTAL' });
         }
       }
       const [pending] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('QUEUED','ANALYZING')", [run.id]);
@@ -414,26 +427,43 @@ export class EmailPipelineService implements OnModuleDestroy {
     }
     if (stage === 'COMPLETE') {
       await this.store.fence(run);
-      const held = await this.store.query("SELECT a.id artifact_id,d.* FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND d.email_run_id=? AND d.email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') LIMIT 20", [run.owner, run.id, run.id]);
-      for (const work of held) await this.store.measured(run, stage, async () => {
-        const business = await this.storage.businesses.findOneBy({ firebaseId: run.owner, businessNumber: work.business_number });
-        if (!business?.driveInboxFolderId || !business.driveProcessedFolderId) throw new Error('BUSINESS_FOLDERS_UNAVAILABLE');
-        const metadata = await this.storage.drive.getIntakeFileMetadata(work.drive_file_id);
-        if (metadata.trashed || metadata.parents?.length !== 1 || ![work.drive_folder_id, business.driveInboxFolderId, business.driveProcessedFolderId].includes(metadata.parents[0])) throw new Error('DOCUMENT_LOCATION_CHANGED');
-        let folder = metadata.parents[0];
-        if (![business.driveInboxFolderId,business.driveProcessedFolderId].includes(folder)) {
-          await this.storage.drive.moveFile(work.drive_file_id, folder, business.driveInboxFolderId);
-          folder = business.driveInboxFolderId;
+      const held = await this.store.query("SELECT a.id artifact_id,d.* FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_run_id=? AND d.email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') AND a.id=(SELECT MIN(x.id) FROM email_pipeline_artifacts x WHERE x.run_id=a.run_id AND x.import_id=d.id AND x.state='ANALYZED') ORDER BY d.id LIMIT 20", [run.owner, run.id, run.id]);
+      for (const work of held) {
+        let databaseOperation = false;
+        try {
+          await this.store.measured(run, stage, async () => {
+            if (!work.drive_file_id) throw new Error('DOCUMENT_DRIVE_FILE_MISSING');
+            databaseOperation = true;
+            const business = await pipelineTimed('FINALIZATION_BUSINESS_LOOKUP',
+              () => this.storage.businesses.findOneBy({ firebaseId: run.owner, businessNumber: work.business_number }));
+            databaseOperation = false;
+            if (!business?.driveInboxFolderId || !business.driveProcessedFolderId) throw new Error('BUSINESS_FOLDERS_UNAVAILABLE');
+            const metadata = await pipelineTimed('FINALIZATION_DRIVE_METADATA',
+              () => this.storage.drive.getIntakeFileMetadata(work.drive_file_id));
+            if (metadata.trashed || metadata.parents?.length !== 1 || ![work.drive_folder_id, business.driveInboxFolderId, business.driveProcessedFolderId].includes(metadata.parents[0])) throw new Error('DOCUMENT_LOCATION_CHANGED');
+            let folder = metadata.parents[0];
+            if (![business.driveInboxFolderId,business.driveProcessedFolderId].includes(folder)) {
+              await pipelineTimed('FINALIZATION_DRIVE_MOVE', () => this.storage.drive.moveFile(work.drive_file_id, folder, business.driveInboxFolderId));
+              folder = business.driveInboxFolderId;
+            }
+            databaseOperation = true;
+            await this.store.fence(run);
+            await pipelineTimed('FINALIZATION_RELEASE_DB_WRITE', () => this.store.query("UPDATE imported_documents SET drive_folder_id=?,email_work_state=IF(email_work_state='PIPELINE_RESULT_HELD','RESULT_SAVED','MOVE_PROCESSED') WHERE id=? AND email_run_id=? AND firebase_id=? AND email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD')", [folder, work.id, run.id, run.owner]));
+          }, work.artifact_id, 'RELEASE_RETAINED_RESULT_FOR_FINALIZATION');
+        } catch (error) {
+          const {code} = safePipelineError(error);
+          if (databaseOperation || code === 'PIPELINE_LEASE_LOST' || /^(ER_|PROTOCOL_|POOL_)/.test(code)) throw error;
+          await this.store.fence(run);
+          // Leave the saved result and import state intact. All aliases share this disposition.
+          await this.store.query("UPDATE email_pipeline_artifacts SET state='FAILED' WHERE run_id=? AND import_id=? AND state='ANALYZED'", [run.id, work.id]);
         }
-        await this.store.fence(run);
-        await this.store.query("UPDATE imported_documents SET drive_folder_id=?,email_work_state=IF(email_work_state='PIPELINE_RESULT_HELD','RESULT_SAVED','MOVE_PROCESSED') WHERE id=? AND email_run_id=? AND firebase_id=? AND email_work_state IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD')", [folder, work.id, run.id, run.owner]);
-      }, work.artifact_id, 'RELEASE_RETAINED_RESULT_FOR_FINALIZATION');
+      }
       const failures = await this.store.query("SELECT a.id,d.email_error_code FROM email_pipeline_artifacts a JOIN imported_documents d ON d.id=a.import_id AND d.firebase_id=? WHERE a.run_id=? AND a.state='ANALYZED' AND d.email_work_state IN ('WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED')", [run.owner, run.id]);
       for (const failure of failures) {
         await this.change(run, failure.id, 'FAILED');
         await this.store.event(run, stage, 'FAILED', { itemId: failure.id, ...safePipelineError({ code: failure.email_error_code || 'DOCUMENT_FINALIZATION_FAILED' }) });
       }
-      const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents WHERE email_run_id=? AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id]);
+      const [pending] = await this.store.query("SELECT COUNT(*) n FROM imported_documents d WHERE email_run_id=? AND (email_work_state NOT IN ('PIPELINE_RESULT_HELD','PIPELINE_MOVE_HELD') OR NOT EXISTS (SELECT 1 FROM email_pipeline_artifacts a WHERE a.run_id=d.email_run_id AND a.import_id=d.id AND a.state='FAILED')) AND email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','REPLACED')", [run.id]);
       if (Number(pending.n)) { await this.store.event(run, stage, 'WAITING', { reason: 'DOCUMENT_FINALIZATION', count: Number(pending.n) }); return; }
       const [failed] = await this.store.query("SELECT COUNT(*) n FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('FAILED','INVALID','PASSWORD_REQUIRED','PASSWORD_REQUIRED_STORED')", [run.id]);
       await this.store.query("UPDATE email_import_runs SET pull_state='COMPLETE',processing_state=?,pull_finished_at=COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),processing_finished_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND pull_state='DIAGNOSTIC'", [Number(failed.n) ? 'ATTENTION' : 'COMPLETE', run.id, run.owner]);
