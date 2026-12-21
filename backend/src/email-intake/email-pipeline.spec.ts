@@ -242,10 +242,11 @@ describe('staged email boundaries (offline)',()=>{
     f.reader.durableParts.mockImplementation(async (_integration, message: string) => {
       if (message === 'late') await scanGate;
       return Array.from({ length: message === 'first' ? 5 : 1 }, (_, i) =>
-        ({ path: 'link:' + message + '-' + i, filename: 'linked.pdf', mimeType: 'application/pdf' }));
+        ({ path: 'link:' + message + '-' + i, filename: 'linked.pdf', mimeType: 'application/pdf',
+          metadata: message === 'first' && i === 4 ? {linkDeferred:'LINK_AMBIGUOUS_ACTION'} : {} }));
     });
     f.query.mockImplementation(async (sql, params) => {
-      if (sql.includes('JSON_EXTRACT(metadata_json')) {
+      if (sql.includes("'$.linkPassCompleted'") && sql.startsWith('SELECT')) {
         const message = ['first', 'late'].find(id => !scanned.has(id));
         return message ? [{id:message, message_id:message}] : [];
       }
@@ -257,12 +258,14 @@ describe('staged email boundaries (offline)',()=>{
       }
       if (sql.includes('JSON_SET(COALESCE(metadata_json')) scanned.add(params[1]);
       if (sql.startsWith('SELECT id,message_id,part_path') && params[1] === 'SELECTED') {
-        return [...selected.values()].filter(row => scanned.has(row.message_id) && !reserved.has(row.id));
+        return [...selected.values()].filter(row => scanned.has(row.message_id) && !reserved.has(row.id)
+          && (!sql.includes("'$.linkDeferred') IS NULL") || row.part_path !== 'link:first-4'));
       }
-      if (params?.[0] === 'LINK_ATTEMPT_RESERVED') {
-        expect(scanned.has(selected.get(params[1])!.message_id)).toBe(true);
-        expect(reserved.has(params[1])).toBe(false);
-        reserved.add(params[1]);
+      if (sql.includes("SET state='LINK_ATTEMPT_RESERVED'")) {
+        expect(scanned.has(selected.get(params[0])!.message_id)).toBe(true);
+        expect(reserved.has(params[0])).toBe(false);
+        reserved.add(params[0]);
+        return { affectedRows: 1 };
       }
       if (sql.startsWith('SELECT COALESCE(SUM')) return [{bytes:0}];
       if (sql.includes("state='DOWNLOADED'")) finished.add(params[3]);
@@ -272,7 +275,8 @@ describe('staged email boundaries (offline)',()=>{
       }
       return [];
     });
-    f.links.download.mockImplementation(async () => {
+    f.links.download.mockImplementation(async (_url, context) => {
+      await context.reserveBrowserAction();
       if (f.links.download.mock.calls.length === 4) firstFourStarted();
       await downloadGate;
       return {bytes:Buffer.from('%PDF-fixture')};
@@ -342,7 +346,7 @@ describe('staged email boundaries (offline)',()=>{
         expect(saved).toBe(true);
         stageCommitted = true;
       }
-      if (sql.includes('JSON_EXTRACT(metadata_json')) return scanSaved ? [] : [{id:'message',message_id:'m'}];
+      if (sql.includes("'$.linkPassCompleted'") && sql.startsWith('SELECT')) return scanSaved ? [] : [{id:'message',message_id:'m'}];
       if (sql.includes('JSON_SET(COALESCE(metadata_json')) scanSaved = true;
       return [];
     });
@@ -422,10 +426,35 @@ describe('staged email boundaries (offline)',()=>{
     });
     expect(f.query.mock.calls.some(([sql,params]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && params[0]==='FAILED')).toBe(false);
   });
-  it('reserves a link attempt durably before opening the URL',async()=>{
-    const f=fixture(4);f.run.options_json.sources='links';f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',message_id:'m',part_path:'link:x'}]:s.includes('SUM(size_bytes)')?[{bytes:0}]:[]);await f.service.step(f.run);
-    const reservation=f.query.mock.invocationCallOrder[f.query.mock.calls.findIndex(([s,p])=>s.startsWith('UPDATE email_pipeline_artifacts SET state=')&&p[0]==='LINK_ATTEMPT_RESERVED')];
-    expect(reservation).toBeLessThan(f.links.download.mock.invocationCallOrder[0]);
+  it('reserves preflight before reading and fences a browser action before it can run', async () => {
+    const f=fixture(4);
+    f.run.options_json.sources='links';
+    f.query.mockImplementation(async sql => sql.startsWith('SELECT id,message_id') ? [{id:'a',message_id:'m',part_path:'link:x'}]
+      : sql.includes('SUM(size_bytes)') ? [{bytes:0}]
+      : sql.includes("SET state='LINK_ATTEMPT_RESERVED'") ? {affectedRows:1} : []);
+    f.links.download.mockImplementation(async (_url, context) => {
+      expect(f.query.mock.calls.some(([sql,args]) => sql.startsWith('UPDATE email_pipeline_artifacts SET state=') && args[0]==='LINK_PREFLIGHT')).toBe(true);
+      await context.reserveBrowserAction();
+      return {bytes:Buffer.from('%PDF-fixture')};
+    });
+    await f.service.step(f.run);
+    expect(f.query).toHaveBeenCalledWith(expect.stringContaining("SET state='LINK_ATTEMPT_RESERVED'"), ['a','run'], expect.anything());
+  });
+  it('recovers only a first interrupted preflight and preserves paid or ambiguous outcomes', async () => {
+    const f=fixture(4);
+    f.query.mockResolvedValueOnce([
+      {id:'safe',state:'LINK_PREFLIGHT',retried:null},
+      {id:'replayed',state:'LINK_PREFLIGHT',retried:1},
+      {id:'unknown',state:'LINK_ATTEMPT_RESERVED',retried:null},
+    ]);
+    await (f.service as any).recoverLinkAttempts(f.run);
+    expect(f.query.mock.calls.slice(1).map(([,args]) => [args[0],args[2]])).toEqual([
+      ['SELECTED','safe'],['FAILED','replayed'],['FAILED','unknown'],
+    ]);
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','RETRY',{itemId:'safe',reason:'LINK_PREFLIGHT_INTERRUPTED_REQUEUED'});
+    expect(f.store.event).toHaveBeenCalledWith(f.run,'LINKS','FAILED',{
+      itemId:'unknown',code:'LINK_ATTEMPT_INTERRUPTED',reason:'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION',
+    });
   });
   it('INSPECT performs only lightweight inspection and no Drive work',async()=>{
     const f=fixture(5);f.query.mockImplementation(async s=>s.startsWith('SELECT id,message_id')?[{id:'a',mime_type:'application/pdf'}]:s.includes('SELECT content')?[{content:Buffer.from('%PDF-')}]:[]);await f.service.step(f.run);expect(f.pdf.inspect).toHaveBeenCalled();expect(f.storage.accept).not.toHaveBeenCalled();expect(f.ai.enqueue).not.toHaveBeenCalled();

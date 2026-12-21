@@ -83,17 +83,39 @@ export function nonDocumentLinkReason(value: string): NonDocumentLinkReason | un
   return undefined;
 }
 
+export function classifyDiscoveredLink(value: string, label: string, context = ''): { skip?: string; deferred?: string } {
+  const known = nonDocumentLinkReason(value);
+  if (known) return { skip: known };
+  let url: URL;
+  try { url = new URL(value); } catch { return {}; }
+  const name = label.trim().replace(/\s+/g, ' ');
+  const path = url.pathname;
+  const genericContext = !/\/(?:redirect|download|files?|documents?)(?:\/|$)/i.test(path);
+  if (/\.(?:png|jpe?g|gif|webp|svg|ico)$/i.test(path) && !url.search) return { skip: 'LINK_IMAGE_ASSET' };
+  if (/\.(?:pdf|xml|zip|docx?|xlsx?)$/i.test(path) || /\/documents?\/(?:view|download)(?:\/|$)/i.test(path)) return {};
+  if (/\b(?:download|view|open)\s+(?:your\s+|the\s+)?(?:invoice|receipt|document|pdf)\b|(?:הורדת|להורדת|לצפייה ב)\s*(?:ה?מסמך|ה?חשבונית|ה?קבלה)/i.test(name)) return {};
+  if (/^(?:help center|support site|documentation|contact (?:us|support)|learn more about your workspace invoice and charges|מרכז העזרה|תיעוד|צור קשר)$/i.test(name) ||
+      (/^(?:support|help|docs|knowledge)\./i.test(url.hostname) && !url.search && !/\/(?:redirect|download|files?)(?:\/|$)/i.test(path))) return { skip: 'LINK_HELP_OR_DOCUMENTATION' };
+  if (/^(?:home(?:page)?|(?:link to )?(?:the )?home ?page\b.*|(?:קישור ל)?דף הבית(?:\s.*)?)$/i.test(name) ||
+      (path === '/' && !url.search && /^(?:auth|login)\./i.test(url.hostname) && !/^(?:לחצו כאן|click here|להורדה)$/i.test(name))) return { skip: 'LINK_GENERIC_NAVIGATION' };
+  if (/^(?:shop now|claim (?:your|my) .+ deal|לקנייה עכשיו)$/i.test(name)) return { skip: 'LINK_MARKETING' };
+  if (/^(?:click here|לחצו? כאן|כאן|לחצי כאן)[.!]?$/i.test(name) &&
+      !matchesAccountingDocumentKeyword(context)) return { deferred: 'LINK_AMBIGUOUS_ACTION' };
+  return {};
+}
+
 export function extractDocumentLinks(message: EmailMessage) {
-  type DiscoveredLink = { path: string; url: string; label: string; skip?: NonDocumentLinkReason };
+  type DiscoveredLink = { path: string; url: string; label: string; skip?: string; deferred?: string };
   const found = new Map<string, DiscoveredLink>();
   const filtered = new Map<string, DiscoveredLink>();
   const subject =
     message.payload.headers?.find((h) => h.name?.toLowerCase() === 'subject')
       ?.value || '';
-  const add = (value: string, label: string, context: string) => {
+  const add = (value: string, label: string, context: string, nearby = '') => {
     if (unsafeAction(label) || unrelatedAction(label)) return;
+    const decision = classifyDiscoveredLink(value, label, nearby);
     if (
-      !explicitDocumentAction(label) &&
+      !decision.skip && !decision.deferred && !explicitDocumentAction(label) &&
       !isDocumentCandidate({id:'',text:'',url:value,tag:'A'}) &&
       !(
         /click|view|open|לחצ|לחץ|כאן|צפייה|צפה|פתח/i.test(label) &&
@@ -102,7 +124,7 @@ export function extractDocumentLinks(message: EmailMessage) {
     )
       return;
     try {
-      const skip = nonDocumentLinkReason(value);
+      const { skip, deferred } = decision;
       const url = publicLink(value).href;
       const destination = skip ? filtered : found;
       if (!destination.has(url) && destination.size < 10)
@@ -111,6 +133,7 @@ export function extractDocumentLinks(message: EmailMessage) {
           url,
           label: label.slice(0, 160),
           ...(skip ? { skip } : {}),
+          ...(deferred ? { deferred } : {}),
         });
     } catch {
       /* Unsupported schemes are never queued or opened. */
@@ -134,7 +157,13 @@ export function extractDocumentLinks(message: EmailMessage) {
           if (['script', 'style', 'noscript'].includes(n.tagName)) return;
           if (n.tagName === 'a') {
             const href = n.attrs?.find((a) => a.name === 'href')?.value;
-            if (href) add(href, text(n), subject);
+            if (href) {
+              const parent = n.parentNode;
+              const siblings = ['p', 'span', 'strong', 'td', 'li'].includes(parent?.tagName)
+                ? (parent.childNodes || []).filter((node: any) => node !== n && node.nodeName === '#text').map((node: any) => node.value).join(' ')
+                : '';
+              add(href, text(n), subject, siblings);
+            }
           }
           for (const child of n.childNodes || []) visit(child, depth + 1);
         };
@@ -171,6 +200,7 @@ export function chooseDeterministically(
 }
 
 export function isDocumentCandidate(candidate: LinkCandidate): boolean {
+  if (classifyDiscoveredLink(candidate.url || '', candidate.text).skip || /^(?:(?:קישור ל)?דף הבית(?:\s|$)|(?:link to )?(?:the )?home ?page\b)/i.test(candidate.text.trim())) return false;
   if (documentAction(candidate.text)) return true;
   // Hostnames and signed query tokens are not evidence that a link is a document.
   // In particular a "back to all scenarios" link on an invoice-named host must

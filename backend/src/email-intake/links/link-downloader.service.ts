@@ -21,6 +21,7 @@ import {
   publicLink,
   unsafeAction,
   unrelatedAction,
+  classifyDiscoveredLink,
   isDocumentCandidate,
 } from './link-policy';
 
@@ -124,6 +125,7 @@ export interface LinkDownloadContext {
   costParentId?: string;
   assertAllowed: () => Promise<void>;
   reserveModel: () => Promise<void>;
+  reserveBrowserAction?: () => Promise<void>;
 }
 @Injectable()
 export class LinkDownloader {
@@ -143,6 +145,7 @@ export class LinkDownloader {
     };
     const controller = new AbortController();
     const signal = controller.signal;
+    const budgetStarted = performance.now();
     const timeout = setTimeout(() => controller.abort(), LINK_TIMEOUT_MS);
     const start = Date.now();
     let stage = 'direct_fetch';
@@ -214,6 +217,9 @@ export class LinkDownloader {
       if (signal.aborted && safe.code === 'LINK_DOWNLOAD_UNAVAILABLE' && !diagnostic.reason) {
         diagnostic.reason = 'OVERALL_TIMEOUT';
       }
+      if (signal.aborted) await pipelineTrace.getStore()?.record('DEPENDENCY_FAILED', {
+        reason: 'LINK_DOWNLOAD_BUDGET_EXPIRED', elapsedMs: performance.now() - budgetStarted, budgetMs: LINK_TIMEOUT_MS,
+      });
       Object.assign(safe, {
         metrics,
         ms: Date.now() - start,
@@ -242,7 +248,7 @@ export class LinkDownloader {
   async checked(bytes: Buffer) {
     if (!bytes.length || bytes.length > LINK_MAX_BYTES)
       throw new LinkDownloadError('LINK_INVALID_FILE');
-    const inspection = await this.pdf.inspect(bytes);
+    const inspection = await pipelineTimed('LINK_PDF_INSPECTION', () => this.pdf.inspect(bytes));
     if (!['readable', 'password_required', 'limit'].includes(inspection.kind))
       throw new LinkDownloadError('LINK_INVALID_FILE');
     return bytes;
@@ -384,12 +390,11 @@ export class LinkDownloader {
           })().catch(() => {});
       });
       const navigate = async (target: string) => {
-        await page
-          .goto(target, { waitUntil: 'domcontentloaded', timeout: 10000 })
-          .catch(() => {});
+        await pipelineTimed('LINK_CHROME_NAVIGATION', () =>
+          page.goto(target, { waitUntil: 'domcontentloaded', timeout: 10000 })).catch(() => {});
         await new Promise((r) => setTimeout(r, 350));
       };
-      await pipelineTimed('LINK_CHROME_NAVIGATION', () => navigate(url));
+      await navigate(url);
       const downloaded = async () => {
         if (captured?.length) return this.checked(captured);
         for (const file of await readdir(directory)) {
@@ -416,7 +421,7 @@ export class LinkDownloader {
         if (existing) return existing;
         if (signal.aborted) throw Error();
         stage = 'browser_selection';
-        const data = await page.evaluate(() => {
+        const data = await pipelineTimed('LINK_CHROME_DOM_READ', () => page.evaluate(() => {
           const visible = [
             ...document.querySelectorAll('a[href],button,input[type=submit]'),
           ]
@@ -445,7 +450,7 @@ export class LinkDownloader {
               };
             }),
           };
-        });
+        }));
         this.assertPageAccessible(data.text);
         if (await page.$('input[type=password]'))
           throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
@@ -453,8 +458,19 @@ export class LinkDownloader {
           (c) =>
             !unsafeAction(c.text) &&
             !unrelatedAction(c.text) &&
+            !classifyDiscoveredLink(c.url ? c.url : '', c.text).skip &&
             (!c.url || !/^javascript:/i.test(c.url)),
         );
+        const trace = pipelineTrace.getStore();
+        if (trace) {
+          const documentActions = candidates.filter(isDocumentCandidate);
+          await trace.record('LINK_CHROME_OBSERVATION', {
+            reason: /הורדת מסמך pdf/i.test(data.text) ? 'LINK_CHROME_PDF_DOWNLOAD_PAGE' : 'LINK_CHROME_CONTROL_COUNTS',
+            count: data.candidates.length,
+            eligibleCount: candidates.length, documentActionCount: documentActions.length,
+            downloadControlCount: candidates.filter(c => /download|להורדה|הורדת|הורד/i.test(c.text)).length,
+          });
+        }
         let choice = chooseDeterministically(candidates);
         if (!choice) {
           await context.assertAllowed();
@@ -478,6 +494,7 @@ export class LinkDownloader {
           });
         await context.assertAllowed();
         if (selected.url) publicLink(new URL(selected.url, page.url()).href);
+        await context.reserveBrowserAction?.();
         postOrigin = new URL(page.url()).origin;
         postRemaining = 1;
         stage = 'browser_download';

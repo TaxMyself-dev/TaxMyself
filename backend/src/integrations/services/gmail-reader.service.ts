@@ -200,7 +200,7 @@ export class GmailReaderService {
     for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
       path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
       ...(link.skip ? {skip:link.skip} : {}),
-      metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label},
+      metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date'),documentLink:link.url,documentLinkLabel:link.label,linkDeferred:link.deferred},
     });
     return parts;
   }

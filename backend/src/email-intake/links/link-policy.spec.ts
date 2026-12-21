@@ -1,5 +1,6 @@
 import {
   chooseDeterministically,
+  classifyDiscoveredLink,
   extractDocumentLinks,
   publicLink,
 } from './link-policy';
@@ -381,4 +382,22 @@ describe('mail link relevance',()=>{
 
 it('retains a generic view control within an already-discovered document page',()=>{
  expect(chooseDeterministically([{id:'view',text:'לצפייה',tag:'BUTTON'}])).toBe('view');
+});
+
+describe('discovered link priority', () => {
+  it('keeps opaque actions eligible and gives document paths precedence', () => {
+    expect(classifyDiscoveredLink('https://mail.example.org/go/a', 'לחצו כאן')).toEqual({ deferred: 'LINK_AMBIGUOUS_ACTION' });
+    expect(classifyDiscoveredLink('https://mail.example.org/documents/view/a', 'לחצו כאן')).toEqual({});
+    expect(classifyDiscoveredLink('https://mail.example.org/go/a', 'לחצו כאן', 'לצפייה בחשבונית')).toEqual({});
+  });
+  it('records a generic login root and preserves a deep document redirect', () => {
+    expect(classifyDiscoveredLink('https://auth.example.org/', 'חשבוניות בע״מ')).toEqual({ skip: 'LINK_GENERIC_NAVIGATION' });
+    expect(classifyDiscoveredLink('https://auth.example.org/?next=%2Fdocument', 'חשבוניות בע״מ')).toEqual({});
+  });
+  it('gives a download button precedence over a home link that mentions an invoice', () => {
+    expect(chooseDeterministically([
+      { id: 'home', text: 'קישור לדף הבית של חשבונית ירוקה', url: 'https://example.org/', tag: 'A' },
+      { id: 'download', text: 'להורדה', tag: 'BUTTON' },
+    ])).toBe('download');
+  });
 });

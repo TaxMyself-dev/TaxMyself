@@ -103,9 +103,7 @@ export class EmailPipelineService implements OnModuleDestroy {
             .then(r => { if (r.affectedRows !== 1) throw new Error('PIPELINE_LEASE_LOST'); }).catch(e => { leaseError = e; }).finally(() => { heartbeat = undefined; });
         }, 20000); timer.unref();
         try {
-          const interrupted = await this.store.query("SELECT id FROM email_pipeline_artifacts WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
-          for (const item of interrupted) await this.store.event(run, 'LINKS', 'FAILED', { itemId: item.id, code: 'LINK_ATTEMPT_INTERRUPTED', reason: 'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION' });
-          await this.store.query("UPDATE email_pipeline_artifacts SET state='FAILED' WHERE run_id=? AND state='LINK_ATTEMPT_RESERVED'", [run.id]);
+          await this.recoverLinkAttempts(run);
           await this.step(run); if (leaseError) throw leaseError;
         }
         catch (error) {
@@ -138,13 +136,38 @@ export class EmailPipelineService implements OnModuleDestroy {
     if (updated.affectedRows === 0) throw new Error('PIPELINE_LEASE_LOST');
     return state === 'RUNNING' ? EMAIL_STAGES[next] : undefined;
   }
-  private async rows(run: PipelineRun, state: string, kind?: string, limit = 20) {
-    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
+  private async rows(run: PipelineRun, state: string, kind?: string, limit = 20, includeDeferred = true) {
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + (!includeDeferred && kind === 'link' ? " AND JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NULL" : '') + (kind === 'link' && state === 'SELECTED' ? " ORDER BY (JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NOT NULL),created_at,id LIMIT ?" : ' ORDER BY created_at,id LIMIT ?'), kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
   }
   private async change(run: PipelineRun, id: string, state: string) {
     await this.store.fence(run);
     await this.store.query('UPDATE email_pipeline_artifacts SET state=? WHERE id=? AND run_id=?', [state, id, run.id]);
   }
+  private async recoverLinkAttempts(run: PipelineRun) {
+    const outcomes = await this.store.db.transaction(async manager => {
+      await this.store.fence(run, manager);
+      const interrupted = await this.store.query(
+        "SELECT id,state,JSON_EXTRACT(metadata_json,'$.linkRecoveryRetried') retried FROM email_pipeline_artifacts WHERE run_id=? AND state IN ('LINK_PREFLIGHT','LINK_ATTEMPT_RESERVED') FOR UPDATE",
+        [run.id], manager);
+      for (const item of interrupted) {
+        const retry = item.state === 'LINK_PREFLIGHT' && item.retried == null;
+        await this.store.query(
+          "UPDATE email_pipeline_artifacts SET state=?,metadata_json=IF(?='SELECTED',JSON_SET(COALESCE(metadata_json,JSON_OBJECT()),'$.linkRecoveryRetried',1),metadata_json) WHERE id=? AND run_id=?",
+          [retry ? 'SELECTED' : 'FAILED', retry ? 'SELECTED' : 'FAILED', item.id, run.id], manager);
+        item.retry = retry;
+      }
+      return interrupted;
+    });
+    for (const item of outcomes) {
+      await this.store.event(run, 'LINKS', item.retry ? 'RETRY' : 'FAILED', {
+        itemId: item.id,
+        ...(item.retry ? {} : { code: 'LINK_ATTEMPT_INTERRUPTED' }),
+        reason: item.retry ? 'LINK_PREFLIGHT_INTERRUPTED_REQUEUED'
+          : item.state === 'LINK_PREFLIGHT' ? 'LINK_RECOVERY_RETRY_EXHAUSTED' : 'NO_SAVED_RESULT_AFTER_WORKER_INTERRUPTION',
+      });
+    }
+  }
+
   private async itemOperations(run: PipelineRun, rows: any[], operation: (row: any) => Promise<void>, stage = EMAIL_STAGES[run.stage_index], slots = run.options_json.stageSlots?.[stage] ?? run.options_json.concurrency) {
     const admitted = performance.now();
     const events: BufferedPipelineEvent[] | undefined = stage === 'READ' ? [] : undefined;
@@ -365,6 +388,10 @@ export class EmailPipelineService implements OnModuleDestroy {
               }
             }));
             const at = new Date();
+            if (linkPass) for (const row of artifacts) {
+              const metadata = JSON.parse(row[8] || '{}');
+              if (metadata.skip || metadata.linkDeferred) events.push({at, outcome:metadata.skip ? 'SKIPPED' : 'DEFERRED', input:{itemId:row[0], reason:metadata.skip || metadata.linkDeferred}});
+            }
             for (const { item, result } of entries) {
               events.push('error' in result
                 ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
@@ -391,7 +418,7 @@ export class EmailPipelineService implements OnModuleDestroy {
       while (!signal.aborted) {
         // An empty result only proves completion if the scanner had finished before the query.
         const scanWasComplete = scanComplete;
-        const found = await this.downloadBatch(run, integration, 'LINKS', 4);
+        const found = await this.downloadBatch(run, integration, 'LINKS', 4, scanWasComplete);
         if (found) continue;
         if (scanWasComplete) return;
         await wait(250, undefined, { signal }).catch(error => {
@@ -408,18 +435,29 @@ export class EmailPipelineService implements OnModuleDestroy {
     if (!signal.aborted) return this.advance(run);
   }
 
-  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number) {
-    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment');
+  private async downloadBatch(run: PipelineRun, integration: UserIntegration, stage: 'ATTACHMENTS' | 'LINKS', slots?: number, includeDeferred = true) {
+    const rows = await this.rows(run, 'SELECTED', stage === 'LINKS' ? 'link' : 'attachment', 20, includeDeferred);
     if (!rows.length) return false;
     await this.itemOperations(run, rows, async row => {
       let bytes: Buffer;
       let cleanupDiagnostic: PipelineEventInput['linkDiagnostic'];
       if (stage === 'LINKS') {
-        // Reserve before ANY remote work; interruption is terminal, never an automatic paid replay.
-        await this.change(run, row.id, 'LINK_ATTEMPT_RESERVED');
+        // Only preflight can be retried after interruption. Fence before model calls and browser actions.
+        await this.change(run, row.id, 'LINK_PREFLIGHT');
         const assertAllowed = async () => { await this.store.fence(run); await this.reader.assertLinkedSource(integration, row.message_id, row.part_path); };
         const url = await this.reader.assertLinkedSource(integration, row.message_id, row.part_path);
-        const result = await this.links.download(url, { assertAllowed, reserveModel: assertAllowed, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
+        const reserveExternalAction = async () => {
+          await assertAllowed();
+          await this.store.db.transaction(async manager => {
+            await this.store.fence(run, manager);
+            const result = await this.store.query(
+              "UPDATE email_pipeline_artifacts SET state='LINK_ATTEMPT_RESERVED' WHERE id=? AND run_id=? AND state IN ('LINK_PREFLIGHT','LINK_ATTEMPT_RESERVED')",
+              [row.id, run.id], manager);
+            if (!result.affectedRows) throw Error('LINK_ATTEMPT_RESERVATION_LOST');
+          });
+        };
+        const result = await this.links.download(url, { assertAllowed, reserveModel: reserveExternalAction,
+          reserveBrowserAction: reserveExternalAction, costOwner: { owner: run.owner, actor: run.owner }, costParentId: row.id });
         bytes = result.bytes;
         cleanupDiagnostic = result.diagnostic as PipelineEventInput['linkDiagnostic'];
       } else bytes = await pipelineTimed('ATTACHMENT_DOWNLOAD', () => this.reader.durableDownload(integration, row.message_id, row.part_path));
@@ -450,7 +488,10 @@ export class EmailPipelineService implements OnModuleDestroy {
         const metadata = jsonValue(row.metadata_json) || {};
         const skip = metadata.skip || (!selectedSource(run.options_json, row.part_path) ? 'SOURCE_DISABLED' : null);
         if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
-        else await this.change(run, row.id, 'SELECTED');
+        else {
+          await this.change(run, row.id, 'SELECTED');
+          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
+        }
       }, stage); return;
     }
     if (stage === 'ATTACHMENTS' || stage === 'LINKS') {
