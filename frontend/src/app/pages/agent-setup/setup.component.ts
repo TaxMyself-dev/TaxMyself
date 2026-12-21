@@ -1903,8 +1903,11 @@ export class SetupComponent implements OnDestroy {
       generation = this.generation;
     this.busy.set(true);
     this.error.set("");
+    let failureMessage = "השמירה לא הושלמה. הפרטים נשארו בטופס. אם הפרופיל עודכן בחלון אחר, יש לרענן.";
+    const stepFailure = "לא הצלחנו לפתוח את השלב הבא. אפשר לנסות שוב.";
     try {
       await this.saveProfile();
+      failureMessage = stepFailure;
       if (this.valid(owner, generation)) {
         if (next > 0 && this.pendingIntroduction() &&
             await this.redirectToPendingIntroduction(owner, generation)) return;
@@ -1912,17 +1915,18 @@ export class SetupComponent implements OnDestroy {
         this.step.set(next);
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
-          if (!this.state()?.syntheticConnections) await this.ensureAccounts();
+          if (!this.state()?.syntheticConnections) {
+            failureMessage = "לא הצלחנו להכין את קבוצות השיוך לחשבונות ולכרטיסים. אפשר לחזור לשלב הקודם ולהיכנס שוב.";
+            await this.ensureAccounts();
+            failureMessage = stepFailure;
+          }
           this.startPolling();
         }
         if (next === 3 && this.state()?.businessUnderstood === true)
           void this.readResults();
       }
     } catch {
-      if (this.valid(owner, generation))
-        this.error.set(
-          "השמירה לא הושלמה. הפרטים נשארו בטופס. אם הפרופיל עודכן בחלון אחר, יש לרענן."
-        );
+      if (this.valid(owner, generation)) this.error.set(failureMessage);
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }

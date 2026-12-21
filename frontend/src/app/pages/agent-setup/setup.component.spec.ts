@@ -508,7 +508,24 @@ describe("owner setup state and tenant boundaries", () => {
     await moving;
     expect(component.value("activity")).toBe("עיצוב");
     expect(component.step()).toBe(0);
-    expect(component.error()).toBeTruthy();
+    expect(component.error()).toContain("השמירה לא הושלמה");
+    http.expectNone(base + "/accounts/defaults");
+  });
+  it("reports account group preparation failure without posting an unchanged profile", async () => {
+    await load();
+    const moving = component.move(1);
+    await Promise.resolve();
+
+    http.expectNone(base + "/profile");
+    const defaults = http.expectOne(base + "/accounts/defaults");
+    expect(defaults.request.method).toBe("POST");
+    defaults.flush({}, { status: 500, statusText: "Internal Server Error" });
+    await moving;
+
+    expect(component.step()).toBe(1);
+    expect(component.error()).toContain("לא הצלחנו להכין את קבוצות השיוך");
+    expect(component.error()).not.toContain("השמירה לא הושלמה");
+    expect(component.busy()).toBeFalse();
   });
   it("requires profile completion and source assignments before enabling", async () => {
     await load();
