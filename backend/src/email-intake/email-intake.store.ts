@@ -249,7 +249,7 @@ export class EmailIntakeStore implements OnModuleInit {
     return this.query(
       `SELECT * FROM email_import_items WHERE run_id=? AND part_path${
         kind === 'message' ? '=' : '<>'
-      }'@message' ${kind === 'part' && lane ? (lane === 'link' ? "AND part_path LIKE 'link:%' " : "AND part_path NOT LIKE 'link:%' ") : ''}AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY created_at,id LIMIT ?`,
+      }'@message' ${kind === 'part' && lane ? (lane === 'link' ? "AND part_path LIKE 'link:%' " : "AND part_path NOT LIKE 'link:%' ") : ''}AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY ${kind === 'part' && lane !== 'attachment' ? "(JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NOT NULL)," : ''}created_at,id LIMIT ?`,
       [runId, Math.min(20, Math.max(1, limit))],
     );
   }

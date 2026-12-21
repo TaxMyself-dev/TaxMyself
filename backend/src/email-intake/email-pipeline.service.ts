@@ -135,7 +135,7 @@ export class EmailPipelineService implements OnModuleDestroy {
     await this.store.query('UPDATE email_pipeline_runs SET stage_index=?,state=?,`cursor`=NULL WHERE id=? AND lease_token=?', [next, state, run.id, run.lease_token]);
   }
   private async rows(run: PipelineRun, state: string, kind?: string, limit = 20) {
-    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + ' ORDER BY created_at,id LIMIT ?', kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
+    return this.store.query('SELECT id,message_id,part_path,kind,state,metadata_json,filename,mime_type,content_hash,import_id,job_id,created_at FROM email_pipeline_artifacts WHERE run_id=? AND state=?' + (kind ? ' AND kind=?' : '') + (kind === 'link' && state === 'SELECTED' ? " ORDER BY (JSON_EXTRACT(metadata_json,'$.linkDeferred') IS NOT NULL),created_at,id LIMIT ?" : ' ORDER BY created_at,id LIMIT ?'), kind ? [run.id, state, kind, limit] : [run.id, state, limit]);
   }
   private async change(run: PipelineRun, id: string, state: string) {
     await this.store.fence(run);
@@ -377,6 +377,10 @@ export class EmailPipelineService implements OnModuleDestroy {
                 }
               }));
               const at = new Date();
+              if (linkPass) for (const row of artifacts) {
+                const metadata = JSON.parse(row[8] || '{}');
+                if (metadata.skip || metadata.linkDeferred) events.push({at, outcome:metadata.skip ? 'SKIPPED' : 'DEFERRED', input:{itemId:row[0], reason:metadata.skip || metadata.linkDeferred}});
+              }
               for (const { item, result } of entries) {
                 events.push('error' in result
                   ? {at,outcome:'FAILED',input:{itemId:item.id,...safePipelineError(result.error)}}
@@ -396,7 +400,10 @@ export class EmailPipelineService implements OnModuleDestroy {
         const metadata = jsonValue(row.metadata_json) || {};
         const skip = metadata.skip || (!selectedSource(run.options_json, row.part_path) ? 'SOURCE_DISABLED' : null);
         if (skip) { await this.change(run, row.id, 'SKIPPED'); await this.store.event(run, stage, 'SKIPPED', { itemId: row.id, reason: /^[A-Z_]{1,80}$/.test(skip) ? skip : 'SOURCE_FILTER' }); }
-        else await this.change(run, row.id, 'SELECTED');
+        else {
+          await this.change(run, row.id, 'SELECTED');
+          if (metadata.linkDeferred === 'LINK_AMBIGUOUS_ACTION') await this.store.event(run, stage, 'DEFERRED', { itemId: row.id, reason: metadata.linkDeferred });
+        }
       }, stage); return;
     }
     if (stage === 'ATTACHMENTS' || stage === 'LINKS') {

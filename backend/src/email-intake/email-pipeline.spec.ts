@@ -232,7 +232,7 @@ describe('staged email boundaries (offline)',()=>{
     let scanned = false;
     f.reader.durableParts.mockResolvedValue([{path:'link:x',filename:'linked.pdf',mimeType:'application/pdf'}]);
     f.query.mockImplementation(async (sql, params) => {
-      if (sql.includes('JSON_EXTRACT(metadata_json')) return scanned ? [] : [{id:'message',message_id:'m'}];
+      if (sql.includes("'$.linkPassCompleted'" ) && sql.startsWith('SELECT')) return scanned ? [] : [{id:'message',message_id:'m'}];
       if (sql.includes('JSON_SET(COALESCE(metadata_json')) { scanned=true; return []; }
       if (sql.startsWith('SELECT id,message_id,part_path') && params[1]==='SELECTED') {
         expect(scanned).toBe(true);

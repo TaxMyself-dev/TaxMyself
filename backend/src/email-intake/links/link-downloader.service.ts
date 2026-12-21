@@ -21,6 +21,7 @@ import {
   publicLink,
   unsafeAction,
   unrelatedAction,
+  classifyDiscoveredLink,
   isDocumentCandidate,
 } from './link-policy';
 
@@ -457,6 +458,7 @@ export class LinkDownloader {
           (c) =>
             !unsafeAction(c.text) &&
             !unrelatedAction(c.text) &&
+            !classifyDiscoveredLink(c.url ? c.url : '', c.text).skip &&
             (!c.url || !/^javascript:/i.test(c.url)),
         );
         const trace = pipelineTrace.getStore();
