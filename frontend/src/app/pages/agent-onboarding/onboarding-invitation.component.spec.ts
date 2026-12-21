@@ -5,7 +5,7 @@ import {
   provideHttpClientTesting,
   HttpTestingController,
 } from "@angular/common/http/testing";
-import { provideRouter } from "@angular/router";
+import { provideRouter, Router } from "@angular/router";
 import { OnboardingInvitationComponent } from "./onboarding-invitation.component";
 describe("normal application onboarding invitation", () => {
   const api = "http://localhost:3004/";
@@ -48,6 +48,25 @@ describe("normal application onboarding invitation", () => {
     );
     f.destroy();
   });
+  it("renders the Figma copy and resumes the selected business from the CTA", () => {
+    const f = create();
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    respond([{ number: "222", onboardingStatus: "in_progress" }]);
+    f.componentRef.setInput("firstName", "פיני");
+    f.detectChanges();
+    const reminder: HTMLElement = f.nativeElement.querySelector(".reminder");
+    expect(reminder.dir).toBe("rtl");
+    expect(reminder.textContent).toContain("פיני");
+    expect(reminder.textContent).toContain("אני רואה שלא סיימת את תהליך האונבורדינג");
+    const button = reminder.querySelector<HTMLButtonElement>(".reminder-continue button")!;
+    expect(button.textContent?.trim()).toBe("שנמשיך?");
+    button.click();
+    expect(navigate).toHaveBeenCalledOnceWith(["/agent/setup"], {
+      queryParams: { from: "home-beta", businessNumber: "222" },
+    });
+    expect(f.componentInstance.visible()).toBeFalse();
+  });
+
   it("finds an incomplete second business when the first is complete", () => {
     const f = create();
     respond([
