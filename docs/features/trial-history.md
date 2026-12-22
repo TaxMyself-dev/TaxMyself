@@ -1,6 +1,12 @@
 # Trial history and immediate activation
 
-Standard trials use the current Jerusalem month and the previous two calendar months through today. Bank and card syncs, per-source retries and direct account requests use the owner’s entitlement. Gmail and Outlook initial and manual date ranges also stop at January 1 of this year. Trial mailbox searches use epoch boundaries in Jerusalem, reject custom queries and bound the nightly overlap. Explicit administrator history tools keep their existing privileges. Complimentary accounts are exempt. Reports can still read older stored rows.
+Standard trials use the current Jerusalem month and the previous two calendar months through today. Bank and card syncs, per-source retries and direct account requests use the owner’s entitlement. The same trial dates apply to Gmail and Outlook across January. Mailbox searches use epoch boundaries in Jerusalem, reject custom queries and bound the nightly overlap. Explicit administrator history tools keep their existing privileges. Complimentary accounts are exempt. Reports can still read older stored rows.
+
+## First connection
+
+Apply the FEEZBACK FIRST CONNECTION section in docs/redesign/cutover.sql before starting this backend. It records the earliest available evidence from processed valid/available events, verified enrollment or retained verified sources. Older connections with incomplete evidence may have a later date than the original connection. No signup date is substituted. Dates are Israel calendar dates.
+
+A successful source discovery inserts the first connection under the owner lock. New sources, spouse links, disconnection and reconnection preserve it. Active subscribers can request bank, card and mail data starting one calendar year before this date through today, including earlier tax years. February 29 maps to February 28. For example, a first connection on June 15, 2026 allows June 15, 2025 even after subsequent renewals. Without a recorded connection the existing January 1 mail fallback applies.
 
 ## Billing
 
@@ -10,7 +16,7 @@ Creating a checkout does not revoke the agreement. Only confirmed activation sta
 
 ## History completion
 
-After first purchase activation, an in-process notification requests a fresh bank sync for eligible connected owners and manual history imports for active initialized mailboxes. Existing bank sync locking and document deduplication apply. Historical email jobs preserve incremental cursors. The initial notification is best effort. A restart before dispatch or an existing job on another worker can require a manual refresh. A failed import never reverses or repeats a payment. No schema or provider contract changes are required.
+After first purchase activation, an in-process notification requests a fresh bank sync for eligible connected owners and manual history imports for active initialized mailboxes. Existing bank sync locking and document deduplication apply. Historical email jobs preserve incremental cursors. The initial notification is best effort. A restart before dispatch or an existing job on another worker can require a manual refresh. A failed import never reverses or repeats a payment. This uses the existing provider APIs.
 
 ## Verification
 

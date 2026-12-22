@@ -12,13 +12,13 @@ import { BillingStateService } from '../services/billing-state.service';
         <i class="pi pi-calendar" aria-hidden="true"></i>
         <span>
           @if (kind() === 'mail') {
-            בתקופת הניסיון אפשר למשוך מסמכים מהחודש הנוכחי ומשני החודשים הקודמים, מתחילת השנה לכל המוקדם.
+            בתקופת הניסיון אפשר למשוך מסמכים מהחודש הנוכחי ומשני החודשים הקודמים.
           } @else {
             @if (kind() === 'flow') { <strong>ייתכן שחלק מהתקופה חסר.</strong> }
             בתקופת הניסיון הסנכרון הבנקאי כולל את החודש הנוכחי ושני החודשים הקודמים.
           }
         </span>
-        <a routerLink="/billing/plans">{{ kind() === 'mail' ? 'למשיכה מתחילת השנה' : 'לסנכרון של עד שנה אחורה' }}</a>
+        <a routerLink="/billing/plans">להרחבת טווח הסנכרון</a>
       </aside>
     }`,
   styles: [`
@@ -36,7 +36,6 @@ export class TrialHistoryNoticeComponent {
         this.billing.billingState()?.subscription?.billingAccessMode === 'COMPLIMENTARY_FULL') return false;
     const [year, month] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem',
       year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()).split('-').map(Number);
-    if (this.kind() === 'mail') return month > 3;
     const start = this.start();
     return this.kind() !== 'flow' || (!!start && start < new Date(year, month - 3, 1));
   });

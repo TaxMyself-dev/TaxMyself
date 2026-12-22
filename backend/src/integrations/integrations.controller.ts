@@ -298,8 +298,7 @@ export class IntegrationsController {
 
   /**
    * Sync state for the settings UI: connection, initial-import progress and
-   * the backend-computed date-picker bounds (minFromDate = Jan 1 of the
-   * current year; maxToDate = today). The frontend must not re-derive these.
+   * the owner-specific date picker bounds. The frontend must not re-derive these.
    */
   @Get('google/gmail/sync-status')
   @UseGuards(FirebaseAuthGuard)

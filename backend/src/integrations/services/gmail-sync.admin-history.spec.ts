@@ -1,3 +1,4 @@
+import { onboardingWindow } from '../../shared/onboarding-window';
 import { GmailSyncService } from './gmail-sync.service';
 
 describe('Email history date and ownership boundaries', () => {
@@ -11,18 +12,28 @@ describe('Email history date and ownership boundaries', () => {
   });
   afterEach(() => jest.useRealTimers());
   it('bounds trial fallback and initial imports in Jerusalem and rejects raw query overrides', async () => {
-    service = new GmailSyncService(integrations, importer, undefined, durable, { trialHistoryLimited: async () => true } as any);
+    service = new GmailSyncService(integrations, importer, undefined, durable, { importWindow: async () => ({trial:true,mailFrom: onboardingWindow().from}) } as any);
     await expect(service.ownerQuery('client')).resolves.toBe('after:' + Date.parse('2026-08-31T21:00:00Z')/1000 +
       ' before:' + Date.parse('2026-11-28T22:00:00Z')/1000);
     await expect(service.ownerQuery('client', undefined, undefined, 'in:anywhere')).rejects.toThrow('הניסיון');
     await expect(service.startInitialImport('client', 7, '2026-08-31', '2026-09-03')).rejects.toThrow('הניסיון');
     expect(durable.start).not.toHaveBeenCalled();
     jest.setSystemTime(new Date('2026-12-31T22:30:00Z'));
-    expect(await service.ownerQuery('client')).toContain('after:' + Date.parse('2026-12-31T22:00:00Z')/1000);
+    expect(await service.ownerQuery('client')).toContain('after:' + Date.parse('2026-10-31T22:00:00Z')/1000);
     await service.startAdminImport('client',7,'2025-01-01','2025-12-01');
     expect(durable.start).toHaveBeenCalledTimes(1);
   });
+  it('allows paid history across tax years up to the original bank boundary', async () => {
+    service = new GmailSyncService(integrations, importer, undefined, durable,
+      {importWindow:async () => ({trial:false, mailFrom:'2025-06-15'})} as any);
+    await expect(service.ownerQuery('client','2025-06-14','2026-11-28')).rejects.toThrow('2025-06-15');
+    await expect(service.ownerQuery('client','2025-06-15','2025-06-15')).resolves.toBe(
+      'after:' + Date.parse('2025-06-14T21:00:00Z')/1000 + ' before:' + Date.parse('2025-06-15T21:00:00Z')/1000);
+    await expect(service.ownerQuery('client',undefined,undefined,'after:1')).rejects.toThrow();
+  });
   it('fills only the missing prefix of initialized mailboxes on activation', async () => {
+    service = new GmailSyncService(integrations, importer, undefined, durable,
+      {importWindow:async () => ({trial:false, mailFrom:'2025-06-15'})} as any);
     durable.startManual = jest.fn();
     integrations.findAllActiveByUserAndProvider = jest.fn().mockResolvedValueOnce([
       {id: 1, initialImportCompletedAt: new Date(), initialImportFromDate: '2026-09-01'},
@@ -30,7 +41,7 @@ describe('Email history date and ownership boundaries', () => {
     await service.completeTrialHistory('client');
     expect(durable.startManual).toHaveBeenCalledTimes(1);
     expect(durable.startManual).toHaveBeenCalledWith('client',[1], {query:
-      'after:' + Date.parse('2025-12-31T22:00:00Z')/1000 + ' before:' + Date.parse('2026-08-31T21:00:00Z')/1000});
+      'after:' + Date.parse('2025-06-14T21:00:00Z')/1000 + ' before:' + Date.parse('2026-08-31T21:00:00Z')/1000});
   });
   it('uses January 1 of the current Israel year including the local year rollover', () => {
     expect(service.getMinFromDate()).toBe('2026-01-01');

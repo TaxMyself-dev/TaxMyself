@@ -1,6 +1,5 @@
 import { billingBoundary } from '../../billing/domain/billing-debt-periods';
 import { BillingService } from '../../billing/services/billing.service';
-import { onboardingWindow } from '../../shared/onboarding-window';
 import { EmailIntakeRunsService } from '../../email-intake/email-intake-runs.service';
 import {
   BadRequestException,
@@ -113,10 +112,7 @@ export class GmailSyncService {
     return new Intl.DateTimeFormat('en-CA', { timeZone: ISRAEL_TIMEZONE }).format(new Date());
   }
 
-  /**
-   * Earliest allowed fromDate: January 1st of the CURRENT calendar year,
-   * computed at call time (2026 → 2026-01-01, 2027 → 2027-01-01).
-   */
+  /** Calendar-year fallback for imports without an owner-specific boundary. */
   getMinFromDate(): string {
     const currentYear = Number(this.todayInIsrael().slice(0, 4));
     return `${currentYear}-01-01`;
@@ -129,27 +125,23 @@ export class GmailSyncService {
 
   // --- Sync status (frontend polling target) ----------------------------------
 
-  private async trialMinimum(owner: string) {
-    if (!await this.billing?.trialHistoryLimited(owner)) return null;
-    const { from } = onboardingWindow();
-    return from > this.getMinFromDate() ? from : this.getMinFromDate();
-  }
-
   async ownerQuery(owner: string, from?: string, to?: string, raw?: string) {
-    const min = await this.trialMinimum(owner);
-    if (!min) return from && to ? this.buildDateRangeQuery(from, to) : raw;
+    const window = await this.billing?.importWindow(owner);
+    if (!window) return from && to ? this.buildDateRangeQuery(from, to) : raw;
+    const min = window.mailFrom;
     if (raw || (from && from < min)) {
-      throw new BadRequestException('בתקופת הניסיון אפשר למשוך מסמכים החל מ־' + min + '. להרחבת הטווח אפשר להצטרף למנוי.');
+      throw new BadRequestException((window.trial ? 'בתקופת הניסיון ' : '') +
+        'אפשר למשוך מסמכים החל מ־' + min + '. יש לבחור טווח תאריכים.');
     }
     const start = from || min;
     const end = to || this.getMaxToDate();
-    this.validateDateRange(start, end);
+    this.validateDateRange(start, end, false, min);
     return 'after:' + billingBoundary(start).getTime() / 1000 +
       ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
   }
 
   async completeTrialHistory(owner: string) {
-    const start = this.getMinFromDate();
+    const start = (await this.billing?.importWindow(owner))?.mailFrom ?? this.getMinFromDate();
     const end = this.getMaxToDate();
     const accounts = await Promise.all([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT]
       .map(provider => this.userIntegrationsService.findAllActiveByUserAndProvider(owner, provider)));
@@ -192,7 +184,7 @@ export class GmailSyncService {
     };
     return {
       ...(runs ? { runs } : {}),
-      minFromDate: await this.trialMinimum(firebaseId) ?? this.getMinFromDate(),
+      minFromDate: (await this.billing?.importWindow(firebaseId))?.mailFrom ?? this.getMinFromDate(),
       maxToDate: this.getMaxToDate(),
       accounts: integrations.map((integration) => ({
         id: integration.id,
@@ -299,7 +291,7 @@ export class GmailSyncService {
     return integration;
   }
 
-  private validateDateRange(fromDate: string, toDate: string, historical = false): void {
+  private validateDateRange(fromDate: string, toDate: string, historical = false, minFromDate = this.getMinFromDate()): void {
     if (!this.isValidCalendarDate(fromDate)) {
       throw new BadRequestException(`fromDate "${fromDate}" is not a valid calendar date`);
     }
@@ -309,11 +301,10 @@ export class GmailSyncService {
 
     // All three values are YYYY-MM-DD, so plain string comparison is correct
     // and sidesteps timezone parsing entirely.
-    const minFromDate = this.getMinFromDate();
     const maxToDate = this.getMaxToDate();
     if (!historical && fromDate < minFromDate) {
       throw new BadRequestException(
-        `fromDate cannot be earlier than ${minFromDate} (January 1st of the current year)`,
+        `fromDate cannot be earlier than ${minFromDate}`,
       );
     }
     if (toDate > maxToDate) {
@@ -435,7 +426,7 @@ export class GmailSyncService {
       return { outcome: 'skipped', detail: 'no sync cursor' };
     }
 
-    const minimum = await this.trialMinimum(integration.firebaseId);
+    const minimum = (await this.billing?.importWindow(integration.firebaseId))?.mailFrom;
     const after = Math.floor(Math.max(integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS,
       minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
     if(this.durableRuns?.enabled()) {

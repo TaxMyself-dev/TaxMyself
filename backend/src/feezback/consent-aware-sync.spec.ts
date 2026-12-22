@@ -18,7 +18,7 @@ describe('Consent-aware transaction synchronization', () => {
     Object.assign(service, { userSyncStateService: sync, identityScope: new AsyncLocalStorage(),
       pullRunScope: new AsyncLocalStorage(), logger: { error: jest.fn(), log: jest.fn(), warn: jest.fn() },
       userRepository: { findOne: jest.fn(async () => ({ hasOpenBanking: true })) },
-      billingService: { trialHistoryLimited: jest.fn(async () => false), hasModuleAccess: jest.fn(async () => true) }, userSubs: async () => ['owner_sub', 'owner_sub_spouse'],
+      billingService: { hasModuleAccess: jest.fn(async () => true) }, userSubs: async () => ['owner_sub', 'owner_sub_spouse'],
       withConnectedUserLock: async (_id, fn) => fn(), markConnectedSyncFinished: jest.fn(),
       getAndSaveBankTransactions: jest.fn(async (_id, sub, _b, _f, _t, ids) => result(rows.filter(source =>
         source.type === 'bank' && ids.includes(source.resourceId) && (sub.endsWith('_spouse') ? source.connectionRole === 'spouse' : source.connectionRole === 'primary')))),
@@ -63,7 +63,7 @@ describe('Consent-aware transaction synchronization', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-21T10:00:00Z'));
     try {
       const { service } = fixture([row(1), row(2, {type: 'bank'})]);
-      service.billingService.trialHistoryLimited.mockResolvedValue(true);
+      service.billingService.importWindow = async () => ({from:'2026-10-01',to:'2026-12-21',trial:true});
       await service.doFullSync('owner', trigger, 'owner', null, 'run');
       for (const request of [service.getAndSaveBankTransactions, service.getAndSaveUserCardTransactions]) {
         expect(request).toHaveBeenCalledWith('owner', 'owner_sub', 'booked', '2026-10-01', '2026-12-21', expect.any(Array));

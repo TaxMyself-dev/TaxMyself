@@ -24,7 +24,7 @@ describe('GmailSyncService — incremental sync targets the specific integration
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         GmailSyncService,
-        { provide: BillingService, useValue: { trialHistoryLimited: async () => false } },
+        { provide: BillingService, useValue: { importWindow: async () => null } },
         { provide: GmailDriveImportService, useValue: importService },
         { provide: UserIntegrationsService, useValue: userIntegrationsService },
       ],

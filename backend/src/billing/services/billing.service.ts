@@ -1,3 +1,4 @@
+import { monthsBefore, onboardingWindow } from '../../shared/onboarding-window';
 import { TrialActivation } from './trial-activation';
 import { paymentHistoryEvidence, PaymentHistoryBreakdown } from '../domain/payment-history-breakdown';
 import {
@@ -426,12 +427,22 @@ export class BillingService {
     return modules.every((module) => modulesAccess.includes(module));
   }
 
-  // ─── Checkout preview ────────────────────────────────────────────────────────
-
-  async trialHistoryLimited(firebaseId: string): Promise<boolean> {
+  /** Owner-level bounds for external imports. Reporting and admin ranges are independent. */
+  async importWindow(firebaseId: string) {
     const sub = await this.subscriptionRepo.findOne({ where: { firebaseId } });
-    return !!sub && sub.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL &&
+    const trial = !!sub && sub.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL &&
       [SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status);
+    const { from, to } = onboardingWindow();
+    if (trial) return { from, to, trial, mailFrom: from };
+    if (sub?.status !== SubscriptionStatus.ACTIVE && sub?.billingAccessMode !== BillingAccessMode.COMPLIMENTARY_FULL) {
+      return { from, to, trial, mailFrom: from };
+    }
+    const [record] = await this.userRepo.query(
+      "SELECT DATE_FORMAT(connected_on, '%Y-%m-%d') AS firstDay FROM feezback_first_connection WHERE firebase_id = ?",
+      [firebaseId],
+    );
+    const earliest = monthsBefore(record?.firstDay ?? to, 12);
+    return { from: earliest, to, trial, mailFrom: record ? earliest : to.slice(0, 4) + '-01-01' };
   }
 
   async previewCheckout(firebaseId: string, dto: CheckoutPreviewDto, actor?: BillingMutationActorContext) {

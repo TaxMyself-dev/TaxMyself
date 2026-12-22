@@ -22,11 +22,20 @@ describe('bank history entitlement', () => {
     await result;
     expect(triggerFullSync).toHaveBeenCalledWith('owner', 'manual');
   });
+  it('uses the fixed paid window for full sync and direct account requests', async () => {
+    const bounds = {from:'2025-06-15',to:'2026-12-22',trial:false};
+    const service = Object.assign(Object.create(FeezbackService.prototype), {
+      billingService: {importWindow: jest.fn().mockResolvedValue(bounds)},
+    });
+    expect(await service.ownerHistoryWindow('owner')).toEqual({from:bounds.from,to:bounds.to});
+    await expect(service.getAccountTransactions('owner_sub','link','booked','2025-06-14',bounds.to))
+      .rejects.toThrow('2025-06-15');
+  });
   it('keeps admin retries isolated from concurrent owner pulls, including January', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-31T22:30:00Z'));
     const service = Object.assign(Object.create(FeezbackService.prototype), {
       adminHistory: new AsyncLocalStorage<boolean>(),
-      billingService: { trialHistoryLimited: async () => true },
+      billingService: { importWindow: async () => ({from:'2026-11-01',to:'2027-01-01',trial:true}) },
       getSyncWindow: () => ({ from: '2026-01-01', to: '2027-01-01' }),
       retrySource: async () => service.ownerHistoryWindow('owner'),
     });

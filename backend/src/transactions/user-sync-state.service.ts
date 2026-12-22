@@ -1,3 +1,4 @@
+import { billingDate } from '../billing/domain/billing-debt-periods';
 import { bankingFlowTrace } from '../feezback/core/banking-flow-trace';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
@@ -377,6 +378,13 @@ export class UserSyncStateService {
         sourcesRefreshFailureReason: result.failureReason ?? null,
         ...(result.complete && result.sourcesRefreshed !== false ? {lastSourcesRefreshAt:observedAt} : {}),
       } as UserSyncState, ['userId']);
+      if (result.connected && result.sourcesRefreshed !== false) {
+        // Under the same owner lock. Disconnects, spouse links and retries never reset the date.
+        await manager.query(
+          'INSERT INTO feezback_first_connection (firebase_id, connected_on) VALUES (?, ?) ' +
+          'ON DUPLICATE KEY UPDATE connected_on = connected_on', [userId, billingDate(observedAt)],
+        );
+      }
       if (result.connected || result.complete) {
         await manager.getRepository(User).update({ firebaseId: userId }, { hasOpenBanking: result.connected });
       }

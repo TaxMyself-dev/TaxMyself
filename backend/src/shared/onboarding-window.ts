@@ -1,3 +1,11 @@
+/** Calendar arithmetic, including short months and leap days. */
+export function monthsBefore(isoDay: string, count: number): string {
+  const [year, month, day] = isoDay.split('-').map(Number);
+  const last = new Date(Date.UTC(year, month - count, 0));
+  last.setUTCDate(Math.min(day, last.getUTCDate()));
+  return last.toISOString().slice(0, 10);
+}
+
 /** Current Jerusalem calendar month and the two preceding months, through today. */
 export function onboardingWindow(now = new Date()) {
   const to = new Intl.DateTimeFormat('en-CA', {

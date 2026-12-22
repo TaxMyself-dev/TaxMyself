@@ -3516,3 +3516,38 @@ CREATE TABLE IF NOT EXISTS home_beta_delivery (
   PRIMARY KEY (owner_uid, business_id, period_key)
 ) ENGINE=InnoDB;
 -- HOME BETA END
+
+-- FEEZBACK FIRST CONNECTION BEGIN
+-- Run before deploying the backend. Historical evidence is restricted to
+-- verified enrollment, a successful valid/available event or a retained verified consent.
+-- Never derive this date from signup, a transaction or a consent-link request.
+CREATE TABLE IF NOT EXISTS feezback_first_connection (
+  firebase_id VARCHAR(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL PRIMARY KEY,
+  connected_on DATE NOT NULL
+) ENGINE=InnoDB;
+
+SET @fb_saved_zone = @@session.time_zone;
+SET SESSION time_zone = '+00:00';
+INSERT INTO feezback_first_connection (firebase_id, connected_on)
+SELECT u.firebaseId, DATE(CONVERT_TZ(MIN(e.first_at), '+00:00', 'Asia/Jerusalem'))
+FROM `user` u
+JOIN (
+  SELECT REGEXP_REPLACE(SUBSTRING_INDEX(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.payload.user')), '@', 1),
+                        '_sub(_spouse)?$', '', 1, 0, 'c') AS owner_id, received_at AS first_at
+  FROM feezback_webhook_events
+  WHERE processed_at IS NOT NULL AND processing_error IS NULL
+    AND (event_type = 'UserDataIsAvailable' OR
+         (event_type = 'ConsentStatusChanged' AND LOWER(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.payload.currentStatus'))) = 'valid'))
+    AND REGEXP_LIKE(SUBSTRING_INDEX(JSON_UNQUOTE(JSON_EXTRACT(payload_json, '$.payload.user')), '@', 1), '_sub(_spouse)?$', 'c')
+  UNION ALL
+  SELECT firebase_id, created_at FROM billing_event
+  WHERE JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.policy')) = 'OPEN_BANKING_TRIAL_V1'
+    AND JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.command')) = 'READY'
+  UNION ALL
+  SELECT userId, consentVerifiedAt FROM user_source_sync_state
+  WHERE NULLIF(TRIM(consentId), '') IS NOT NULL AND consentVerifiedAt IS NOT NULL
+) e ON BINARY e.owner_id = BINARY u.firebaseId
+GROUP BY u.firebaseId
+ON DUPLICATE KEY UPDATE connected_on = feezback_first_connection.connected_on;
+SET SESSION time_zone = @fb_saved_zone;
+-- FEEZBACK FIRST CONNECTION END

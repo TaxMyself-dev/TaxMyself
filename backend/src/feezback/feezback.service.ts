@@ -1181,11 +1181,12 @@ export class FeezbackService {
     dateFrom?: string,
     dateTo?: string,
   ): Promise<any> {
-    if (sub.endsWith('_sub') && await this.billingService?.trialHistoryLimited?.(sub.slice(0, -4))) {
-      const { from, to } = onboardingWindow();
+    if (sub.endsWith('_sub') && this.billingService?.importWindow) {
+      const { from, to, trial } = await this.billingService.importWindow(sub.slice(0, -4));
       if (!dateFrom || !/^\d{4}-\d{2}-\d{2}$/.test(dateFrom) || dateFrom < from ||
           !dateTo || !/^\d{4}-\d{2}-\d{2}$/.test(dateTo) || dateTo > to || dateTo < dateFrom) {
-        throw new BadRequestException('בתקופת הניסיון ניתן למשוך תנועות מהחודש הנוכחי ומשני החודשים הקודמים.');
+        throw new BadRequestException(trial ? 'בתקופת הניסיון אפשר למשוך תנועות מהחודש הנוכחי ומשני החודשים הקודמים.'
+          : 'אפשר למשוך תנועות החל מ־' + from + ' ועד היום.');
       }
     }
     const match = transactionsLink.match(/\/consents\/([^/?]+)\/accounts\/([^/?]+)\/transactions(?:[/?]|$)/);
@@ -2729,10 +2730,11 @@ export class FeezbackService {
   }
 
   async ownerHistoryWindow(owner: string) {
-    if (!this.adminHistory?.getStore() && await this.billingService?.trialHistoryLimited?.(owner)) {
-      return onboardingWindow();
+    if (this.adminHistory?.getStore() || !this.billingService?.importWindow || experimentWindow(owner)) {
+      return this.getSyncWindow(owner);
     }
-    return this.getSyncWindow(owner);
+    const { from, to } = await this.billingService.importWindow(owner);
+    return { from, to };
   }
 
   private getSyncWindow(owner?: string): { from: string; to: string } {
@@ -2748,7 +2750,7 @@ export class FeezbackService {
   /** Only invoked after an exact onboarding attempt verifies and saves its sources. */
   async prefetchOnboardingTransactions(firebaseId: string): Promise<void> {
     if (devExperimentEnabled()) return;
-    const window = onboardingWindow();
+    const window = this.billingService?.importWindow ? await this.ownerHistoryWindow(firebaseId) : onboardingWindow();
     const state = await this.userSyncStateService.getSyncState(firebaseId);
     const coverage = fullSyncCoverage(state);
     if (state?.fullProcessStatus === 'completed' && state.fullResultStatus === 'success' &&
