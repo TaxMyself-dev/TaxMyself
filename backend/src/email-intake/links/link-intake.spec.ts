@@ -27,6 +27,7 @@ describe('durable linked source integration', () => {
     const events: string[] = [];
     const store: any = {
       enabled: () => true,
+      canScanLinks: async () => true,
       leaseRun: async () => 'token',
       withLinkLock: async (_id, operation) => operation(),
       items: async (_id, kind) => (kind === 'part' ? [item] : []),

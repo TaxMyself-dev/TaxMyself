@@ -40,6 +40,8 @@ describe('server-owned email worker routing', () => {
     const query = jest.fn(async (sql: string) =>
       sql.includes('FROM user_integrations')
         ? [{ id: 19, status: 'ACTIVE' }]
+        : sql.includes("pull_state='DIAGNOSTIC'")
+        ? []
         : sql.startsWith('SELECT id')
         ? active
         : sql.startsWith('INSERT')

@@ -5,7 +5,7 @@ import { EmailIntakeRunsService } from './email-intake-runs.service';
 function fixture() {
   const run:any={id:'run',firebase_id:'owner',business_number:'business',integration_id:1,sync_type:'MANUAL',scan_state:'DONE'};
   const item:any={id:'source',message_id:'private-message',part_path:'root.0',mime_type:'application/pdf',attempts:0,state:'DISCOVERED'};
-  const store:any={enabled:()=>true,leaseRun:async()=> 'lease',
+  const store:any={enabled:()=>true,canScanLinks:async()=>false,leaseRun:async()=> 'lease',
     items:async(_id:string,kind:string)=>kind==='part'&&['DISCOVERED','RETRY'].includes(item.state)?[item]:[],
     finishItem:jest.fn(async(_r:any,_t:any,_i:any,state:string,_id:any,code:string)=>{item.state=state;item.error_code=code;}),
     retryItem:jest.fn(async()=>{item.state='RETRY';}),

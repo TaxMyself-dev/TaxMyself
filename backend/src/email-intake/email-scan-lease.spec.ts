@@ -8,7 +8,7 @@ describe('scanner lease renewal during slow source I/O',()=>{
   const rows=Array.from({length:count},(_,i)=>({id:String(i),message_id:'m',part_path:'root.'+i,state:'DISCOVERED'}));
   const finish:Array<()=>void>=[];
   const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT *')?[run]:sql.startsWith('UPDATE email_import_runs SET lease_expires_at')?{affectedRows:renewed}:{affectedRows:1});
-  const store:any={enabled:()=>true,leaseRun:async()=> 't',query,items:async(_r,kind,limit,lane)=>kind==='part'&&lane!=='link'?rows.filter(r=>r.state==='DISCOVERED').slice(0,limit):[],finishItem:async(_r,_t,item,state)=>{item.state=state;},summary:async()=>({messages:{},attachments:{}}),refreshRun:jest.fn(async()=>({pull:'COMPLETE'}))};
+  const store:any={enabled:()=>true,canScanLinks:async()=>false,leaseRun:async()=> 't',query,items:async(_r,kind,limit,lane)=>kind==='part'&&lane!=='link'?rows.filter(r=>r.state==='DISCOVERED').slice(0,limit):[],finishItem:async(_r,_t,item,state)=>{item.state=state;},summary:async()=>({messages:{},attachments:{}}),refreshRun:jest.fn(async()=>({pull:'COMPLETE'}))};
   const reader:any={durableDownload:jest.fn(()=>new Promise(resolve=>finish.push(()=>resolve(Buffer.from('pdf')))))};
   const worker=new EmailIntakeRunsService(store,reader,{findOwnedByIdOrThrow:async()=>({status:'ACTIVE'}),finishManualSync:async()=>{},markSyncError:async()=>{}} as any,{} as any,{accept:async()=>({id:1,duplicate:false})} as any);
   return{run,rows,finish,query,store,reader,worker};

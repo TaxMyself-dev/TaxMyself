@@ -240,16 +240,29 @@ export class EmailIntakeStore implements OnModuleInit {
       );
     });
   }
-  async items(
-    runId: string,
-    kind: 'message' | 'part',
-    limit = 2,
-    lane?: 'attachment' | 'link',
-  ): Promise<EmailItem[]> {
+  async canScanLinks(runId: string): Promise<boolean> {
+    const [row] = await this.query(
+      `SELECT 1 AS ready FROM email_import_runs r WHERE r.id=? AND r.scan_state='DONE'
+        AND NOT EXISTS (SELECT 1 FROM email_import_items i WHERE i.run_id=r.id
+          AND i.state IN ('DISCOVERED','RETRY') AND i.part_path<>'@link-scan' AND i.part_path NOT LIKE 'link:%')`,
+      [runId],
+    );
+    return Number(row?.ready) === 1;
+  }
+  async items(runId: string, kind: 'message' | 'link-scan' | 'part', limit = 2, lane?: 'attachment' | 'link'): Promise<EmailItem[]> {
+    const path = kind === 'message' ? "part_path='@message'"
+      : kind === 'link-scan' ? "part_path='@link-scan'"
+      : lane === 'link' ? "part_path LIKE 'link:%'"
+      : lane === 'attachment' ? "part_path NOT IN ('@message','@link-scan') AND part_path NOT LIKE 'link:%'"
+      : "part_path NOT IN ('@message','@link-scan')";
+    const linkOrder = kind === 'part' && lane !== 'attachment'
+      ? "(JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NOT NULL)," : '';
+    const deferLinks = kind === 'part' && lane === 'link'
+      ? "AND (JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NULL OR NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=email_import_items.run_id AND pending.part_path='@link-scan' AND pending.state IN ('DISCOVERED','RETRY')))" : '';
     return this.query(
-      `SELECT * FROM email_import_items WHERE run_id=? AND part_path${
-        kind === 'message' ? '=' : '<>'
-      }'@message' ${kind === 'part' && lane ? (lane === 'link' ? "AND part_path LIKE 'link:%' " : "AND part_path NOT LIKE 'link:%' ") : ''}AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ORDER BY ${kind === 'part' && lane !== 'attachment' ? "(JSON_EXTRACT(source_metadata_json,'$.linkDeferred') IS NOT NULL)," : ''}created_at,id LIMIT ?`,
+      `SELECT * FROM email_import_items WHERE run_id=? AND ${path}
+        AND state IN ('DISCOVERED','RETRY') AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) ${deferLinks}
+        ORDER BY ${linkOrder}created_at,id LIMIT ?`,
       [runId, Math.min(20, Math.max(1, limit))],
     );
   }
@@ -264,6 +277,7 @@ export class EmailIntakeStore implements OnModuleInit {
       skip?: string;
       metadata?: Record<string, any>;
     }>,
+    queueLinkScan = false,
   ) {
     await this.transaction(async (m) => {
       await this.fencedRun(run, token, m);
@@ -299,6 +313,13 @@ export class EmailIntakeStore implements OnModuleInit {
             known[0]?.imported_document_id || null,
             JSON.stringify(part.metadata || {}),
           ],
+          m,
+        );
+      }
+      if (queueLinkScan) {
+        await this.query(
+          "INSERT IGNORE INTO email_import_items (id,run_id,message_id,part_path) VALUES (?,?,?,'@link-scan')",
+          [randomUUID(), run.id, message.message_id],
           m,
         );
       }
@@ -582,7 +603,7 @@ export class EmailIntakeStore implements OnModuleInit {
     return result;
   }
   async archiveSources(owner:string){
-    return this.query("SELECT i.*,r.integration_id FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND i.part_path<>'@message' AND i.state='BLOCKED' AND i.imported_document_id IS NULL AND r.scan_state='DONE' AND r.pull_state IN ('COMPLETE','PARTIAL') AND (r.processing_finished_at IS NOT NULL OR r.processing_state IN ('COMPLETE','ATTENTION') OR (NOT EXISTS (SELECT 1 FROM imported_documents pending WHERE pending.firebase_id=r.firebase_id AND pending.email_run_id=r.id AND pending.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED')) AND NOT EXISTS (SELECT 1 FROM email_import_items waiting WHERE waiting.run_id=r.id AND waiting.state IN ('DISCOVERED','RETRY')))) ORDER BY i.created_at,i.id",[owner]);
+    return this.query("SELECT i.*,r.integration_id FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE r.firebase_id=? AND i.part_path<>'@message' AND i.part_path<>'@link-scan' AND i.state='BLOCKED' AND i.imported_document_id IS NULL AND r.scan_state='DONE' AND r.pull_state IN ('COMPLETE','PARTIAL') AND (r.processing_finished_at IS NOT NULL OR r.processing_state IN ('COMPLETE','ATTENTION') OR (NOT EXISTS (SELECT 1 FROM imported_documents pending WHERE pending.firebase_id=r.firebase_id AND pending.email_run_id=r.id AND pending.email_work_state NOT IN ('AWAITING_APPROVAL','PASSWORD_REQUIRED','DELETED','DELETE_BLOCKED','DELETE_UNCONFIRMED','BLOCKED_INVALID','BLOCKED_LIMIT','WORK_BLOCKED','LEGACY','REPLACED')) AND NOT EXISTS (SELECT 1 FROM email_import_items waiting WHERE waiting.run_id=r.id AND waiting.state IN ('DISCOVERED','RETRY')))) ORDER BY i.created_at,i.id",[owner]);
   }
   async completedArchive(owner:string,business:string,items:any[]) {
     // Publication barrier belongs to the source run, not to an individual file.
@@ -599,9 +620,11 @@ export class EmailIntakeStore implements OnModuleInit {
   }
   async summary(run: EmailRun) {
     const parts = await this.query(
-      "SELECT state,error_code,CASE WHEN part_path LIKE 'link:%' THEN 'link' ELSE 'attachment' END AS scope,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path<>'@message' GROUP BY state,error_code,scope",
+      "SELECT state,error_code,CASE WHEN part_path='@link-scan' THEN 'link-scan' WHEN part_path LIKE 'link:%' THEN 'link' ELSE 'attachment' END AS scope,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path<>'@message' GROUP BY state,error_code,scope",
       [run.id],
     );
+    const sources = parts.filter(row => row.scope !== 'link-scan');
+    const linkScans = parts.filter(row => row.scope === 'link-scan');
     const messages = await this.query(
       "SELECT state,error_code,COUNT(*) AS count FROM email_import_items WHERE run_id=? AND part_path='@message' GROUP BY state,error_code",
       [run.id],
@@ -614,7 +637,7 @@ export class EmailIntakeStore implements OnModuleInit {
       out[row.state] = (out[row.state] || 0) + Number(row.count); return out;
     }, {});
     return {
-      issues: [...parts, ...messages.map(row => ({...row, scope:'message'}))]
+      issues: [...sources, ...[...messages, ...linkScans].map(row => ({...row, scope:'message'}))]
         .filter(row => ['BLOCKED','RETRY'].includes(row.state))
         .map(row => ({scope:row.scope, state:row.state, code:row.error_code || null, count:Number(row.count)})),
       sourceCounts: { links: parts.filter(row=>row.scope==='link').reduce((sum,row)=>sum+Number(row.count),0),
@@ -622,7 +645,8 @@ export class EmailIntakeStore implements OnModuleInit {
       pendingSources: { links: parts.filter(row => row.scope === 'link' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0),
         attachments: parts.filter(row => row.scope === 'attachment' && ['DISCOVERED','RETRY'].includes(row.state)).reduce((sum,row)=>sum+Number(row.count),0) },
       messages: totals(messages),
-      attachments: totals(parts),
+      attachments: totals(sources),
+      linkScans: totals(linkScans),
       documents: Object.fromEntries(
         work.map((r) => [r.state, Number(r.count)]),
       ),
@@ -633,10 +657,12 @@ export class EmailIntakeStore implements OnModuleInit {
     const pending =
       (summary.messages.DISCOVERED || 0) +
       (summary.messages.RETRY || 0) +
+      (summary.linkScans?.DISCOVERED || 0) +
+      (summary.linkScans?.RETRY || 0) +
       (summary.attachments.DISCOVERED || 0) +
       (summary.attachments.RETRY || 0);
     const blocked =
-      (summary.messages.BLOCKED || 0);
+      (summary.messages.BLOCKED || 0) + (summary.linkScans?.BLOCKED || 0);
     const processing = Object.entries(summary.documents).some(
       ([state, count]) =>
         count > 0 &&
