@@ -1174,6 +1174,14 @@ export class SetupComponent implements OnDestroy {
   readonly businessForm = new FormGroup({
     number: new FormControl("", { nonNullable: true }),
   });
+  readonly mailBusinessForm = new FormGroup({
+    number: new FormControl('', { nonNullable: true }),
+  });
+  mailBusiness() {
+    const state = this.state();
+    if (!state || state.businesses.length < 2) return state?.businessNumber;
+    return state.businesses.find(b => b.number === this.mailBusinessForm.controls.number.value)?.number;
+  }
   readonly introductionNotice = signal('');
   readonly choosingSourceBusiness = signal<number | null>(null);
   readonly sourceBusinessForm = new FormGroup({
@@ -1240,7 +1248,7 @@ export class SetupComponent implements OnDestroy {
         this.bankReturn.set(flow);
         this.bankServerReady = false;
         this.checkingBank.set(false);
-        if (this.visible() && this.state()?.businessNumber === flow.business) {
+        if (this.visible() && this.state()?.businessNumber === flow.business && !this.pendingIntroduction()) {
           this.step.set(1);
           this.startPolling();
         } else if (this.busy() && !this.state() && this.bankWaiting()) {
@@ -1320,6 +1328,7 @@ export class SetupComponent implements OnDestroy {
     this.accountForm.reset({ name: "", usageType: "mixed" });
     this.dirty = false;
     this.businessForm.reset({ number: "" });
+    this.mailBusinessForm.reset();
     this.introductionNotice.set('');
     this.choosingSourceBusiness.set(null);
     this.sourceBusinessForm.reset({ number: '' });
@@ -1384,15 +1393,8 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.load(marker?.business ?? bankReturn?.business ?? homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
-      const pending = this.status()?.businesses?.find((b) => b.missing.length);
-      if (
-        !marker && !this.bankReturn() && !homeBusiness &&
-        !this.state()!.missing.length &&
-        pending &&
-        pending.number !== this.state()!.businessNumber
-      )
-        await this.load(pending.number, owner, generation);
-      if (!this.valid(owner, generation)) return;
+      this.mailBusinessForm.reset();
+      this.introductionNotice.set('');
       // The provider callback can be captured while an earlier setup load is in flight.
       const callbackBusiness = this.bankReturn()?.business;
       if (callbackBusiness && this.state()?.businessNumber !== callbackBusiness) {
@@ -1408,11 +1410,12 @@ export class SetupComponent implements OnDestroy {
           : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : this.state()!.unassigned.length
+          : this.needsSourceAssignment() || (this.state()!.businesses.length > 1 && !this.status()?.connected)
           ? 1
           : 3
       );
-      if (this.step() !== 0 && this.pendingIntroduction()) {
+      const pending = this.pendingIntroduction();
+      if (pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
@@ -1536,6 +1539,9 @@ export class SetupComponent implements OnDestroy {
     )
       this.clearUnderstanding();
     if (this.state()?.businessNumber !== state.businessNumber) {
+      this.introductionSection.set(0);
+      this.introductionErrors.set(false);
+      this.introductionNotice.set('');
       this.results.set(null);
       this.resultLimits.set({});
       this.requestedAnalysis.set(null);
@@ -1571,10 +1577,10 @@ export class SetupComponent implements OnDestroy {
       );
     return true;
   }
-  businessName() {
+  businessName(number = this.state()?.businessNumber) {
     return (
       this.state()?.businesses.find(
-        (b) => b.number === this.state()?.businessNumber
+        (b) => b.number === number
       )?.name || ""
     );
   }
@@ -1608,13 +1614,24 @@ export class SetupComponent implements OnDestroy {
         sessionStorage.setItem("keepintax.setup.scope:" + this.owner, value);
       } catch {}
   }
+  private needsSourceAssignment() {
+    const state = this.state();
+    if (!state || state.unassigned.length) return true;
+    if (state.businesses.length < 2) return false;
+    return state.sources.some(source => {
+      if (!source.active) return false;
+      const purpose = this.sourcePurpose(source);
+      if (!purpose) return true;
+      return purpose !== 'home' && !state.businesses.some(b => b.number === this.sourceBusinessNumber(source));
+    });
+  }
   incomplete() {
     return (
       !!this.pendingIntroduction() ||
       this.state()?.businessUnderstood === false ||
       !!this.state()?.missing.length ||
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
-      !!this.state()?.unassigned.length ||
+      this.needsSourceAssignment() ||
       !this.status()?.connected ||
       !this.status()?.enabled
     );
@@ -1626,7 +1643,7 @@ export class SetupComponent implements OnDestroy {
       !!this.status()?.connected &&
       !!this.state() &&
       !this.state()!.missing.length &&
-      !this.state()!.unassigned.length &&
+      !this.needsSourceAssignment() &&
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
   }
@@ -1769,7 +1786,8 @@ export class SetupComponent implements OnDestroy {
     if (!current || current.businesses.length < 2) return undefined;
     return current.businesses.find(business => business.number === current.businessNumber
       ? !current.businessUnderstood || current.missing.length > 0
-      : business.introductionReady !== true);
+      : business.introductionReady !== true ||
+        !!this.status()?.businesses?.some(b => b.number === business.number && b.missing.length));
   }
   private async redirectToPendingIntroduction(owner: string, generation: number) {
     const next = this.pendingIntroduction();
@@ -1777,14 +1795,14 @@ export class SetupComponent implements OnDestroy {
     const current = this.state()!;
     this.step.set(0);
     if (next.number === current.businessNumber) {
-      this.introductionNotice.set('כדי להמשיך לחיבור הבנק, צריך להשלים ולאשר את ההיכרות עם כל העסקים.');
+      this.error.set('כדי להמשיך לחיבור הבנק, צריך להשלים ולאשר את ההיכרות עם כל העסקים.');
       return true;
     }
     const previousName = this.businessName();
     if (await this.load(next.number, owner, generation) && this.valid(owner, generation)) {
-      this.introductionNotice.set(current.businessUnderstood
-        ? `ההיכרות עם ״${previousName}״ נשמרה. עכשיו נכיר את ״${next.name}״ לפני שנחבר את הבנק.`
-        : `לפני חיבור הבנק נשלים את ההיכרות עם ״${next.name}״.`);
+      this.introductionNotice.set(current.businessUnderstood && !current.missing.length
+        ? `מעולה, סיימנו את ההיכרות עם ״${previousName}״. עכשיו נכיר את ״${next.name}״.`
+        : '');
       this.setupHost.nativeElement.querySelector('.owner-setup-dialog .body')?.scrollTo({ top: 0 });
     }
     return true;
@@ -1806,6 +1824,7 @@ export class SetupComponent implements OnDestroy {
           this.introductionNotice.set('');
           this.choosingSourceBusiness.set(null);
           if (this.pendingIntroduction()) this.step.set(0);
+          else if (this.step() === 3) await this.readResults();
         }
       }
     } catch {
@@ -1878,6 +1897,7 @@ export class SetupComponent implements OnDestroy {
         if (next > 0 && this.pendingIntroduction() &&
             await this.redirectToPendingIntroduction(owner, generation)) return;
         if (!this.valid(owner, generation)) return;
+        if (next === 2) this.mailBusinessForm.reset();
         this.step.set(next);
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
@@ -2074,12 +2094,12 @@ export class SetupComponent implements OnDestroy {
       }
     }
   }
-  rememberReturn(bankAttempt?: string) {
+  rememberReturn(bankAttempt?: string, returnBusiness = this.state()?.businessNumber) {
     if (!this.owner || !this.state()) return;
     try {
       const origin = {
         owner: this.owner,
-        business: this.state()!.businessNumber,
+        business: returnBusiness,
         path: this.router.url,
         step: this.step(),
       };
@@ -2197,7 +2217,8 @@ export class SetupComponent implements OnDestroy {
     if (this.busy() || !this.owner || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
-      business = this.state()!.businessNumber;
+      business = this.mailBusiness();
+    if (!business || this.pendingIntroduction()) return;
     this.busy.set(true);
     this.mailConnecting.set(provider);
     this.error.set("");
@@ -2205,7 +2226,7 @@ export class SetupComponent implements OnDestroy {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       if (this.state()?.syntheticConnections) {
-        this.rememberReturn();
+        this.rememberReturn(undefined, business);
         if (this.error()) return;
         const attempt = await this.demo.begin(
           provider === "GOOGLE" ? "gmail" : "outlook",
@@ -2225,7 +2246,7 @@ export class SetupComponent implements OnDestroy {
           : this.integrations.getOutlookConnectUrl(undefined, business)
       );
       if (!this.valid(owner, generation)) return;
-      this.rememberReturn();
+      this.rememberReturn(undefined, business);
       if (!this.error()) window.location.assign(result.url);
     } catch {
       if (this.valid(owner, generation))

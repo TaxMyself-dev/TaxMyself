@@ -102,6 +102,25 @@ describe("owner setup actual modal composition", () => {
       .withContext("actual shared dialog must be visible")
       .toBeTruthy();
     expect(modal.querySelector(".business-picker")).toBeNull();
+    const original = fixture.componentInstance.state()!;
+    const multi = { ...original, businesses: [...original.businesses, {number:'b',name:'צילום',type:'EXEMPT',introductionReady:false}] };
+    fixture.componentInstance.state.set(multi);
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('יש לך שני עסקים');
+    expect(modal.textContent).toContain('נתחיל בעסק הראשי, ״עסק בדיקה״');
+    fixture.componentInstance.step.set(2);
+    fixture.detectChanges();
+    expect(modal.textContent).toContain('לאיזה עסק לשייך את תיבת המייל?');
+    expect(modal.querySelector<HTMLButtonElement>('.gmail-action button')!.disabled).toBeTrue();
+    expect(modal.querySelector<HTMLButtonElement>('button.channel')!.disabled).toBeTrue();
+    fixture.componentInstance.mailBusinessForm.controls.number.setValue('b');
+    fixture.detectChanges();
+    expect(modal.querySelector<HTMLButtonElement>('.outlook-action button')!.disabled).toBeFalse();
+    expect(modal.querySelector<HTMLButtonElement>('button.channel')!.disabled).toBeFalse();
+    expect(modal.querySelector('.mail-step')!.scrollWidth).toBeLessThanOrEqual(modal.querySelector('.mail-step')!.clientWidth + 1);
+    fixture.componentInstance.step.set(0);
+    fixture.componentInstance.state.set(original);
+    fixture.detectChanges();
     expect(modal.textContent).not.toContain("דיווח ופרטים נוספים");
     expect(modal.querySelectorAll(".introduction-section").length).toBe(3);
     fixture.componentInstance.introductionSection.set(2); fixture.detectChanges();

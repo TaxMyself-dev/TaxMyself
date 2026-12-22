@@ -716,6 +716,88 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(accounts).toHaveBeenCalledTimes(1);
   });
+  it('resumes a pending introduction with a clean form and keeps both names visible', fakeAsync(() => {
+    const businesses = [
+      { number: 'biz', name: 'נגרות', type: 'EXEMPT', introductionReady: true },
+      { number: 'second', name: 'צילום', type: 'EXEMPT', introductionReady: false },
+    ];
+    http.expectOne(base).flush({ ...data(), businesses, businessUnderstood: true, missing: [],
+      answers: { ...data().answers, activity: 'נגרות' } });
+    flushMicrotasks();
+    component.introductionSection.set(2);
+    component.introductionErrors.set(true);
+    http.expectOne(req => req.url === base && req.params.get('businessNumber') === 'second')
+      .flush({ ...data(), businesses, businessNumber: 'second', businessUnderstood: false });
+    flushMicrotasks();
+    expect(component.step()).toBe(0);
+    expect(component.introductionSection()).toBe(0);
+    expect(component.introductionErrors()).toBeFalse();
+    expect(component.form.controls.activity.value).toBe('');
+    expect(component.introductionNotice()).toContain('נגרות');
+    expect(component.introductionNotice()).toContain('צילום');
+    fixture.destroy();
+  }));
+  it('requires an owned mailbox target for both providers and binds the return to it', async () => {
+    await load();
+    const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
+    component.state.set({ ...data(), businesses, businessUnderstood:true, missing:[] });
+    component.step.set(2);
+    const integrations = TestBed.inject(IntegrationsService);
+    const google = integrations.getGoogleConnectUrl = jasmine.createSpy().and.returnValue(noConnectionUpdates);
+    const outlook = integrations.getOutlookConnectUrl = jasmine.createSpy().and.returnValue(noConnectionUpdates);
+    await component.connectMail('GOOGLE');
+    component.mailBusinessForm.controls.number.setValue('foreign');
+    await component.connectMail('MICROSOFT');
+    expect(google).not.toHaveBeenCalled();
+    expect(outlook).not.toHaveBeenCalled();
+    component.mailBusinessForm.controls.number.setValue('second');
+    await component.connectMail('GOOGLE');
+    await component.connectMail('MICROSOFT');
+    expect(google).toHaveBeenCalledOnceWith(undefined, 'second');
+    expect(outlook).toHaveBeenCalledOnceWith(undefined, 'second');
+    component.state.update(s => ({ ...s!, syntheticConnections:true }));
+    spyOn(TestBed.inject(OnboardingDemoConnector), 'begin').and.resolveTo({ id:'mail', returnTarget:'onboarding-connections' });
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+    await component.connectMail('GOOGLE');
+    expect(JSON.parse(sessionStorage.getItem('keepintax.setup.return')!)).toEqual(
+      jasmine.objectContaining({business:'second', step:2, owner:'owner'}));
+    expect(component.state()?.businessNumber).toBe('biz');
+  });
+  it('blocks ambiguous legacy sources and permits an owned mixed assignment', async () => {
+    await load();
+    const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
+    const state = { ...data(), businesses, businessUnderstood:true, missing:[], unassigned:[],
+      sources:[{ ...data().sources[0], billId:2 }] };
+    for (const [usageType, businessNumber, ready] of [
+      ['unknown','biz',false], ['business','foreign',false], ['mixed','second',true], ['home','biz',true],
+    ] as const) {
+      component.state.set({ ...state, bills:[{ ...state.bills[0], businessNumber, usageType }] });
+      expect(component.canEnable()).withContext(usageType).toBe(ready);
+    }
+  });
+  it('clears previous results and reads only the selected business on the same step', fakeAsync(() => {
+    http.expectOne(base).flush(data());
+    flushMicrotasks();
+    const businesses = [{...data().businesses[0], introductionReady:true},
+      { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
+    const state = { ...data(), businesses, businessUnderstood:true, missing:[] };
+    component.state.set(state);
+    component.step.set(3);
+    component.results.set({ rows:[{id:1}] });
+    component.businessForm.controls.number.setValue('second');
+    void component.changeBusiness();
+    flushMicrotasks();
+    http.expectOne(r => r.url === base && r.params.get('businessNumber') === 'second')
+      .flush({...state, businessNumber:'second'});
+    flushMicrotasks();
+    expect(component.results()).toBeNull();
+    http.expectOne(r => r.url.endsWith('/onboarding/result') && r.params.get('businessNumber') === 'second')
+      .flush({ rows:[{id:2}] });
+    flushMicrotasks();
+    expect(component.results().rows).toEqual([{id:2}]);
+    expect(component.step()).toBe(3);
+    fixture.destroy();
+  }));
   it('uses the selected business bill without switching the setup context', async () => {
     await load();
     const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];

@@ -16,7 +16,7 @@ import {
   PreviewRequest,
 } from './understanding-preview.service';
 import { BusinessService } from '../business/business.service';
-import { isExemptBusinessType, VATReportingType } from '../enum';
+import { BusinessProprietorRole, isExemptBusinessType, VATReportingType } from '../enum';
 import {
   APPROVED_BUSINESS_PREFIX,
   approvedBusinessFact,
@@ -219,9 +219,10 @@ export class SetupController {
     const user = identity(req);
     assertSelf(user);
     const owned = await this.domain.ownerBusinesses(user);
+    const primary = owned.find(b => b.proprietorRole === BusinessProprietorRole.PRIMARY) ?? owned[0];
     const scope = await this.profiles.scope(
       user,
-      requested ?? owned[0]?.businessNumber,
+      requested ?? primary?.businessNumber,
     );
     const snapshot = await this.profiles.readMemory(user, scope.business);
     const introductions = scope.directory.length > 1
@@ -258,7 +259,9 @@ export class SetupController {
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
-      businesses: scope.directory.map((b) => ({
+      businesses: [...scope.directory].sort((a, b) =>
+        Number(b.businessNumber === primary?.businessNumber) - Number(a.businessNumber === primary?.businessNumber),
+      ).map((b) => ({
         number: b.businessNumber,
         name: b.businessName || b.businessNumber,
         type: b.businessType,
