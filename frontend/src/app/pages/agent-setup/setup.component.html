@@ -5,7 +5,7 @@
   <ng-template #header><span class="visually-hidden">האונבורדינג שלך</span></ng-template><ng-template #closeicon><img src="assets/owner-onboarding/close.svg" alt="" /></ng-template>
   <div class="setup-layout">
   <nav class="steps" aria-label="שלבי ההגדרה">
-    <div class="step-map-copy"><p>האונבורדינג שלך</p><small>נכיר את העסק, נחבר את מקורות המידע ונראה מה מצאנו עבורך.</small></div>
+    <div class="step-map-copy"><p>האונבורדינג שלך</p><small>{{(state()?.businesses?.length || 0) > 1 ? 'נכיר את העסקים שלך' : 'נכיר את העסק'}}, נחבר את מקורות המידע ונראה מה מצאנו עבורך.</small></div>
     @for (item of stepOrder; track item) {
       <div class="step" [class.active]="step()===item" [class.completed]="$index < stepIndex()" [attr.aria-current]="step()===item?'step':null">
         <span class="number">@if ($index < stepIndex()) {<img src="assets/owner-onboarding/step-done.svg" alt="" />} @else { {{$index+1}} }</span>
@@ -37,10 +37,21 @@
     @switch (step()) {
       @case (0) {
         @if (understandingDialog()) {
+          @if (data.businesses.length > 1) {<p class="lead">סיכום ההיכרות עם ״{{businessName()}}״</p>}
           <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
         } @else {
-        <h1>שנכיר קצת את העסק שלך?</h1><p class="lead">כמה פרטים קצרים יעזרו לנו להבין מה קשור לעסק שלך.</p>
-        @if (introductionNotice()) {<p class="notice" role="status">{{introductionNotice()}}</p>}
+        @if (data.businesses.length > 1) {
+          @if (introductionNotice()) {
+            <h1 role="status">{{introductionNotice()}}</h1>
+          } @else if (data.businesses[0].number === data.businessNumber) {
+            <h1>{{data.businesses.length === 2 ? 'המערכת זיהתה שיש לך שני עסקים' : 'המערכת זיהתה שיש לך כמה עסקים'}}</h1>
+            <p class="lead">{{data.businesses.length === 2 ? 'נעבור על שניהם.' : 'נעבור על כולם.'}} בוא נתחיל עם העסק ״{{businessName()}}״.</p>
+          } @else {
+            <h1>נכיר את ״{{businessName()}}״</h1>
+          }
+        } @else {
+          <h1>שנכיר קצת את העסק שלך?</h1><p class="lead">כמה פרטים קצרים יעזרו לנו להבין מה קשור לעסק שלך.</p>
+        }
         <section class="introduction-section">
           <button type="button" class="introduction-heading" [disabled]="voice.active" [class.expanded]="introductionSection() === 0" [attr.aria-expanded]="introductionSection() === 0" aria-controls="setup-intro-0" (click)="toggleIntroduction(0)">
   <span class="section-number">1</span><span class="section-copy"><strong>היכרות עם העסק</strong><small>תחום הפעילות, מקום העבודה ורכב</small></span>
@@ -104,7 +115,7 @@
         @switch (bank) {
           @case ('invite') {
             <h1>נחבר את הבנקאות הפתוחה</h1>
-            <p class="lead">חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.</p>
+            <p class="lead">{{data.businesses.length > 1 ? 'חברו כאן את כל חשבונות הבנק וכרטיסי האשראי של העסקים. אחר כך נשייך כל אחד מהם לעסק המתאים.' : 'חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.'}}</p>
             <h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>
             <div class="bank-connection"><img src="assets/owner-onboarding/bank.svg" alt="" /><div><h2>הרשמה לבנקאות פתוחה</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback.</p></div><app-p-button buttonText="התחבר עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div>
             <p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>
@@ -184,17 +195,27 @@
       @case (2) {
         <div class="mail-step-content">
           <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
-          <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}<div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
+          <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
+            @if (data.businesses.length > 1) {
+              <div class="setup-business-choice">
+                <strong>לאיזה עסק לשייך את תיבת המייל?</strong>
+                <app-input-select [parentForm]="mailBusinessForm" controlName="number" ariaLabel="לאיזה עסק לשייך את תיבת המייל?"
+                  placeholder="בחירת עסק" [items]="businessOptions()" [filter]="false" [showClear]="false" [disabled]="busy()" />
+                <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
+              </div>
+            }
+            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
           <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>
         @if (state(); as setup) {
-          <app-setup-document-channels [businessNumber]="setup.businessNumber" [businessName]="businessName()" />
+          <app-setup-document-channels [businessNumber]="mailBusiness() || ''" [businessName]="businessName(mailBusiness())" />
         }
       }
       @case (3) {
         @let active = classificationActive();
         @let summary = resultSummary();
-        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? 'מצאנו את ההוצאות של העסק' : 'תוצאות הסיווג')}}</h1>
+        @let multiple = data.businesses.length > 1;
+        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
@@ -208,19 +229,21 @@
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
           @if (results() && (!active || summary.classified.length)) {
+          @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
-              <p>הוצאות שזיהינו כקשורות לעסק</p>
-              <strong><bdi>{{summary.total}}</bdi></strong>
-              <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
+              <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
-            @let deduction = taxDeductionEstimate();
+            @let deduction = business.deduction;
             <div class="classification-total savings-total">
-              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</p>
+              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
               <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
+          }
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
@@ -247,17 +270,20 @@
           @if (summary.groups.length || summary.additionalGroups.length) {
             <details class="classification-details">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
-              @let chart = categoryChart();
-              @if (chart.groups.length) {
-                <h2>הוצאות עסקיות לפי קטגוריה</h2>
+              @for (business of businessResults(); track business.number) {
+              @let chart = business.chart;
+              @if (multiple || chart.groups.length) {
+                <h2>הוצאות עסקיות לפי קטגוריה@if (multiple) { עבור ״{{business.name}}״}</h2>
+                @if (!chart.groups.length) {<p>עדיין לא זוהו הוצאות עסקיות לעסק הזה.</p>}
                 <div class="expense-breakdown">
                   @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
                   <div class="category-list">
                     @for (group of chart.groups; track group.key) {
-                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true}" />
+                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true, showShare: !!chart.background}" />
                     }
                   </div>
                 </div>
+              }
               }
               @let additional = summary.additionalGroups;
               @if (additional.length) {
@@ -266,12 +292,12 @@
                   <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group}" />
                 }
               }
-              <ng-template #resultGroup let-group="group" let-category="category">
+              <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.additional-group]="!category">
                   <summary>
                     <strong>{{group.name}}</strong>
                     @if (category) {
-                      @if (chart.background) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
+                      @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length}} תנועות</span>
                       @if (group.total) {<bdi>{{group.total}}</bdi>}
                     } @else {

@@ -18,6 +18,7 @@ export class SetupDocumentChannelsComponent implements OnDestroy {
   private uploadDialog?: DynamicDialogRef;
 
   openDrive(): void {
+    if (!this.businessNumber()) return;
     this.uploadDialog = this.dialogs.open(QuickUploadDriveDialogComponent, {
       header: "העלאה מהירה ל־Drive",
       width: "480px",

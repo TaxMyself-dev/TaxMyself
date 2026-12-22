@@ -378,3 +378,29 @@ required.
 When eligible debits in the same analysis window match on account, merchant, exact nonempty description, exact amount across two calendar months, onboarding sends one representative with the observed months when available. A selected business category lets matching rows share that decision. If the second month first appears on a later page, the run can reuse the earlier selected decision once the second month confirms the pattern. Other model outcomes leave the remaining rows eligible for individual analysis. Unmatched charges keep their individual classification path.
 
 The guarded save creates a constrained SYSTEM rule with the representative transaction, then attaches validated matches to the rule. If rule creation fails, sibling rows remain pending. Rules continue to apply through the ordinary transaction matcher. Onboarding generates debit rules using the existing description and amount constraints.
+
+## Two businesses in one setup
+
+For owners with multiple numbered businesses, setup orders the designated PRIMARY
+first, falling back to registration order. Explicit provider returns retain their
+business. An automatic resume opens the first unfinished profile before later steps.
+Starting the introduction from home or going back from banking starts at the
+primary business. Continuing from the first profile always opens the second,
+including when it was already approved. Unchanged approved answers are reused. Each confirmation loads the next business's own answers,
+resets the section and validation state, and names both businesses. Banking
+requires all introductions. A single business retains the existing flow.
+
+Banking is shared. Active business and mixed sources require one owned business.
+Private sources keep the existing home mapping. In multi-business setup, an
+unknown usage or an invalid business mapping requires reassignment before
+classification. The results step requests all owned business results together and
+keeps the last complete snapshot on failure. Each business gets a pair of cards
+and a category breakdown with its own pie. Exempt businesses use tax percentages,
+others use VAT percentages and the transaction year's VAT rate. The transaction
+feed, progress, private and clarification groups combine the businesses. The explicit analysis targets the current business.
+Existing owner-wide background scans cover the other approved profiles.
+
+Before connecting Gmail or Outlook the user chooses an owned business. That
+selection also targets direct Drive uploads. It is cleared on re-entry, including
+after provider return, and does not change the introduction form. Mail remains
+optional. No database, permission, provider API or classification rule changes.

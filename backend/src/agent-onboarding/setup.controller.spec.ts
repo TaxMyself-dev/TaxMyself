@@ -91,6 +91,16 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('starts with the designated primary even when registered last and respects explicit returns', async () => {
+    const f = fixture();
+    f.scope.directory.push({ businessNumber: 'main', businessName: 'ראשי', businessType: 'EXEMPT' });
+    Object.assign(f.scope.directory[1], { proprietorRole: 'PRIMARY' });
+    const state = await f.service.read(req);
+    expect(f.profiles.scope).toHaveBeenCalledWith(expect.anything(), 'main');
+    expect(state.businesses.map(b => b.number)).toEqual(['main', 'biz']);
+    await f.service.read(req, 'biz');
+    expect(f.profiles.scope).toHaveBeenLastCalledWith(expect.anything(), 'biz');
+  });
   it('exposes only an authenticated self-owned connection revision', async () => {
     const f = fixture();
     const result = await f.service.connectionUpdates(req);
@@ -129,6 +139,8 @@ describe('owner setup API', () => {
         id: 7,
         sourceName: '1234',
         sourceType: 'CREDIT_CARD',
+        aspspCode: null,
+        isDirect: false,
         connectionRole: 'primary',
         bill: null,
       },
@@ -136,6 +148,8 @@ describe('owner setup API', () => {
         id: 8,
         sourceName: '1234',
         sourceType: 'CREDIT_CARD',
+        aspspCode: null,
+        isDirect: false,
         connectionRole: 'spouse',
         bill: null,
       },
@@ -148,6 +162,8 @@ describe('owner setup API', () => {
         id: 7,
         name: '1234',
         type: 'CREDIT_CARD',
+        aspspCode: null,
+        isDirect: false,
         connectionRole: 'primary',
         billId: null,
         active: true,
@@ -156,6 +172,8 @@ describe('owner setup API', () => {
         id: 8,
         name: '1234',
         type: 'CREDIT_CARD',
+        aspspCode: null,
+        isDirect: false,
         connectionRole: 'spouse',
         billId: null,
         active: false,

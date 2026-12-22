@@ -216,6 +216,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   flex-direction: column;
   min-block-size: 0;
 }
+.result-totals + .result-totals { margin-block-start: 0.75rem; }
 .result-totals {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -555,3 +556,11 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .answer-input textarea { width: 100%; height: 100%; color: #363636; overflow: hidden; resize: none; }
 .dictation-input textarea, .dictation-input::after { padding-inline-end: 54px; }
 .dictation-input.with-status textarea, .dictation-input.with-status::after { padding-block-end: 39px; }
+
+.setup-business-choice {
+  display: grid;
+  gap: 6px;
+  margin-block: 12px;
+  inline-size: min(100%, 360px);
+  grid-template-columns: minmax(0, 1fr);
+}
