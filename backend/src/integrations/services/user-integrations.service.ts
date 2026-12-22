@@ -132,8 +132,8 @@ export class UserIntegrationsService {
    * - Existing row owned by the SAME user → replace the managed connection and
    *   set ACTIVE; sync state (cursor, initial-import) is PRESERVED, because it
    *   belongs to this same mailbox.
-   * - Existing row owned by ANOTHER user → reject: a Gmail account belongs to
-   *   exactly one KeepInTax user globally.
+   * - Existing row owned by ANOTHER user → create a fresh row only after
+   *   completed disconnection, preserving the previous owner's historical row.
    *
    * Connection updates are conditional and do not overwrite sync state.
    */
@@ -144,16 +144,12 @@ export class UserIntegrationsService {
       );
     }
 
-    const existing = await this.findByProviderAndAccountId(input.provider, input.accountId);
+    const claimed = await this.findByProviderAndAccountId(input.provider, input.accountId);
+    const existing = claimed?.firebaseId === input.firebaseId ? claimed : null;
     const previousConnectedAccountId = existing?.connectedAccountId ?? null;
 
-    if (existing?.remoteDisconnectPending) throw new ConflictException('Complete the pending disconnection first');
-
-    if (existing && existing.firebaseId !== input.firebaseId) {
-      this.logger.warn(
-        `Rejected ${input.provider} connect: account ${input.accountId} is already ` +
-          `linked to another KeepInTax user (integration ${existing.id})`,
-      );
+    if (claimed?.remoteDisconnectPending) throw new ConflictException('Complete the pending disconnection first');
+    if (claimed && !existing && claimed.status !== IntegrationStatus.REVOKED) {
       throw new ConflictException(
         'This account is already connected to a different KeepInTax user.',
       );
@@ -197,16 +193,34 @@ export class UserIntegrationsService {
           ...(input.businessNumber===undefined?{}:{emailRouting:()=>"JSON_SET(COALESCE(email_routing_json,JSON_OBJECT('rules',JSON_ARRAY())), '$.businessNumber', :routingBusiness)"}),
         };
         const result = await this.userIntegrationRepo.createQueryBuilder().update(UserIntegration).set(values)
-          .where('id = :id AND firebase_id = :firebaseId AND connected_account_id <=> :previousConnection AND remote_disconnect_pending = 0 AND (last_sync_status IS NULL OR last_sync_status <> :running)', {
-            id: existing.id, firebaseId: input.firebaseId, running: IntegrationSyncStatus.RUNNING, previousConnection: previousConnectedAccountId,
+          .where('id = :id AND firebase_id = :firebaseId AND account_id = :accountId AND connected_account_id <=> :previousConnection AND remote_disconnect_pending = 0 AND (last_sync_status IS NULL OR last_sync_status <> :running)', {
+            id: existing.id, firebaseId: input.firebaseId, accountId: input.accountId, running: IntegrationSyncStatus.RUNNING, previousConnection: previousConnectedAccountId,
             ...(input.businessNumber===undefined?{}:{routingBusiness:input.businessNumber}),
           }).execute();
         if (result.affected !== 1) throw new ConflictException('Connection changed or a synchronization started; retry');
         saved = integration;
+      } else if (claimed) {
+        saved = await this.userIntegrationRepo.manager.transaction(async (manager) => {
+          const repository = manager.getRepository(UserIntegration);
+          // Free the unique provider/account key and create the new claim together.
+          const released = await repository.createQueryBuilder()
+            .update(UserIntegration)
+            .set({ accountId: null })
+            .where('id = :id AND account_id = :accountId AND status = :revoked AND remote_disconnect_pending = 0', {
+              id: claimed.id, accountId: input.accountId, revoked: IntegrationStatus.REVOKED,
+            })
+            .andWhere('(last_sync_status IS NULL OR last_sync_status <> :running)', {
+              running: IntegrationSyncStatus.RUNNING,
+            })
+            .execute();
+          if (released.affected !== 1) throw new ConflictException('Previous mailbox connection changed or is still synchronizing');
+          return repository.save(integration);
+        });
       } else saved = await this.userIntegrationRepo.save(integration);
     }
     catch (error) {
-      if ((error as { code?: string }).code === 'ER_DUP_ENTRY') throw new ConflictException('Account already connected');
+      const code = (error as { code?: string }).code;
+      if (code === 'ER_DUP_ENTRY' || code === 'ER_LOCK_DEADLOCK') throw new ConflictException('Mailbox connection changed; retry');
       throw error;
     }
     this.logger.log(

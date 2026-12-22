@@ -18,9 +18,9 @@ import {
  * so a single user may connect MULTIPLE accounts of the same provider (e.g.
  * several Gmail mailboxes).
  *
- * A provider account belongs to exactly one KeepInTax user globally: this is
- * enforced by UNIQUE(provider, account_id). The (firebase_id, provider) index
- * is non-unique and only supports listing a user's accounts for a provider.
+ * A provider account can be claimed by one KeepInTax user at a time: this is
+ * enforced by UNIQUE(provider, account_id). Historical rows release account_id
+ * when a different owner reconnects after a completed disconnection.
  *
  * User identity via firebase_id (varchar) — no FK to the user table,
  * following the billing module convention.
