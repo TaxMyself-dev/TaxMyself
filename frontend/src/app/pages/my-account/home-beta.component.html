@@ -101,10 +101,6 @@
                       @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
                       {{status.message}}
                     </div>
-                    @if (status.reconnect) {
-                      <app-p-button buttonText="לחיבור מחדש של המייל" variant="text" [buttonSize]="size.AUTO"
-                        (onButtonClicked)="mailConnectionSettings()" />
-                    }
                   }
                 </div>
                 <div class="mail-banner-actions">
@@ -120,7 +116,17 @@
                   }
                 </div>
               </div>
+              @if (mailImportActive() && mailImportResults().length) {
+                <small class="mail-progress-count">נקלטו {{mailImportResults().length}} · הותאמו {{mailMatchedCount()}}</small>
+              }
+              @if (mailImportStatus()?.reconnect) {
+                <app-p-button buttonText="לחיבור מחדש של המייל" variant="text" [buttonSize]="size.AUTO"
+                  (onButtonClicked)="mailConnectionSettings()" />
+              }
               @if (mailDetailsOpen()) {
+                @if (mailImportActive()) {
+                  <small class="mail-archive-note">אפשר לצפות בקבצים שכבר נקלטו כאן. הארכיון מתעדכן לאחר סיום הטיפול בריצה.</small>
+                }
                 <div class="mail-document-list">
                   @for (result of mailImportResults(); track result.key) {
                     <div class="mail-document">
@@ -129,15 +135,26 @@
                         <b>{{result.name}}</b>
                         @switch (result.state) {
                           @case ('matched') { <small>הותאם לתנועה</small> }
-                          @case ('processing') { <small>מנתחים את המסמך</small> }
-                          @case ('attention') { <small>דורש בדיקה בארכיון</small> }
+                          @case ('processing') {
+                            <small>
+                              @switch (result.stage) {
+                                @case ('analyzing') { מנתחים את המסמך }
+                                @case ('saving') { שומרים את תוצאות הניתוח }
+                                @case ('matching') { הניתוח הסתיים · בודקים התאמה לתנועה }
+                                @default { התקבל מהמייל · ממתין לניתוח }
+                              }
+                            </small>
+                          }
+                          @case ('attention') { <small>דורש בדיקה</small> }
                           @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
                         }
                         @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
                       </div>
-                      @if (result.hasFile && result.id != null) {
+                      @if (result.hasFile) {
                         <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
-                          (onButtonClicked)="preview.set(result.id)" />
+                          (onButtonClicked)="openMailDocument(result)" />
+                      } @else {
+                        <small>קובץ המקור אינו זמין לצפייה</small>
                       }
                     </div>
                   }
@@ -347,8 +364,8 @@
     </div>
   </p-dialog>
 }
-@if(preview();as id){
-  <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="preview.set(null)">
-    <app-document-file-preview [documentId]="id" [businessNumber]="business().businessNumber" />
+@if (preview() || mailFilePreview()) {
+  <p-dialog header="מסמך מקור" [visible]="true" [modal]="true" [rtl]="true" [style]="{width:'min(820px,96vw)'}" (visibleChange)="closeDocumentPreview()">
+    <app-document-file-preview [documentId]="preview()" [mailImportId]="mailFilePreview()" [businessNumber]="business().businessNumber" />
   </p-dialog>
 }

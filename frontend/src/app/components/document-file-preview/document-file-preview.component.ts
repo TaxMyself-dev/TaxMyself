@@ -27,6 +27,7 @@ import { DriveDocsService } from '../../services/drive-docs.service';
 })
 export class DocumentFilePreviewComponent implements OnChanges, OnDestroy {
   @Input() documentId: number | null = null;
+  @Input() mailImportId: number | null = null;
   @Input() businessNumber = '';
   private readonly files = inject(DriveDocsService);
   private readonly sanitizer = inject(DomSanitizer);
@@ -42,9 +43,12 @@ export class DocumentFilePreviewComponent implements OnChanges, OnDestroy {
   load(): void {
     this.clear();
     this.error = '';
-    if (!this.documentId || !this.businessNumber) return;
+    if ((!this.documentId && !this.mailImportId) || !this.businessNumber) return;
     this.loading = true;
-    this.request = this.files.getExtractedDocumentFile(this.documentId, this.businessNumber).subscribe({
+    const source = this.mailImportId
+      ? this.files.getImportedEmailFile(this.mailImportId, this.businessNumber)
+      : this.files.getExtractedDocumentFile(this.documentId, this.businessNumber);
+    this.request = source.subscribe({
       next: blob => {
         this.loading = false;
         if (!['application/pdf', 'image/png', 'image/jpeg', 'image/webp'].includes(blob.type)) {

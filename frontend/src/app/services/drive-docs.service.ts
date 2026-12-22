@@ -165,6 +165,12 @@ export class DriveDocsService {
     });
   }
 
+  getImportedEmailFile(importId: number, businessNumber: string): Observable<Blob> {
+    return this.http.get(environment.apiUrl + 'home-beta/mail-file/' + importId, {
+      params: { business: businessNumber }, responseType: 'blob',
+    });
+  }
+
   retryProcessing(businessNumber:string,fileIds:string[]):Observable<DocumentRetrySummary> {
     return this.http.post<DocumentRetrySummary>(environment.apiUrl+'documents/me/retry-processing',{businessNumber,fileIds},
       {headers:new HttpHeaders({businessnumber:businessNumber})});

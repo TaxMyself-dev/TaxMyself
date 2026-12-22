@@ -25,8 +25,16 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
   const rows: {
     importId: number; documentId: number | null; name: string; amount: string | number | null;
     currency: string; workState: string; documentStatus: string | null; matched: string | number;
+    subIndex: number | null; hasFile: number | string; analysisState: string | null;
   }[] = await db.query(
-    `SELECT i.id AS importId, d.id AS documentId,
+    `SELECT i.id AS importId, d.id AS documentId, d.sub_index AS subIndex,
+            (i.drive_file_id IS NOT NULL) AS hasFile,
+            CASE WHEN i.email_work_state='AI_QUEUED' THEN (
+              SELECT j.state FROM document_processing_jobs j
+               WHERE j.owner=i.firebase_id AND j.business=i.business_number AND j.drive_file_id=i.drive_file_id
+                 AND j.purpose='GMAIL'
+               ORDER BY j.sequence DESC LIMIT 1
+            ) ELSE NULL END AS analysisState,
             COALESCE(NULLIF(d.supplier,''), i.filename) AS name, d.amount, COALESCE(d.currency,'ILS') AS currency,
             i.email_work_state AS workState, d.status AS documentStatus, (s.id IS NOT NULL) AS matched
        FROM imported_documents i
@@ -53,7 +61,8 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
     attention: runs.some(run => run.error === 'USER_CANCELLED' ||
       ['FAILED', 'PARTIAL', 'CANCELLED'].includes(run.pull) || run.processing === 'ATTENTION'),
     documents: rows.map(row => ({
-      key: row.importId + ':' + (row.documentId ?? 'file'),
+      key: row.importId + ':' + (row.subIndex ?? 0),
+      importId: row.importId,
       id: row.documentId,
       name: row.name,
       amount: row.amount == null ? null : Number(row.amount),
@@ -61,8 +70,13 @@ export async function readHomeMailRun(db: DataSource, owner: string, userIndex: 
       state: Number(row.matched) === 1 ? 'matched' as const
         : row.workState === 'AWAITING_APPROVAL' || row.documentStatus === 'approved' ? 'unmatched' as const
         : ['PASSWORD_REQUIRED','WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT','DELETE_BLOCKED','DELETE_UNCONFIRMED','LEGACY'].includes(row.workState)
+          || ['BLOCKED','FAILED','UNKNOWN','PASSWORD_REQUIRED'].includes(row.analysisState)
           ? 'attention' as const : 'processing' as const,
-      hasFile: row.documentId != null,
+      stage: ['MOVE_PROCESSED', 'ROUTING_PENDING'].includes(row.workState) ? 'matching' as const
+        : ['RESULT_SAVED', 'COMPLETING'].includes(row.analysisState) || row.workState === 'RESULT_SAVED' ? 'saving' as const
+        : row.workState === 'AI_IN_FLIGHT' || ['PREPARING', 'IN_FLIGHT'].includes(row.analysisState)
+          ? 'analyzing' as const : 'queued' as const,
+      hasFile: Number(row.hasFile) === 1,
     })),
   };
 }

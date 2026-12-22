@@ -166,6 +166,53 @@ describe('Home beta', () => {
     f.destroy();
   }));
 
+  it('announces a newly stored file before analysis and refreshes a later match', fakeAsync(() => {
+    const { f, http, overview, view, collection } = setup();
+    const runId = '31234567-1234-1234-1234-123456789abc';
+    const run = { ids: [runId], active: true, attention: false };
+    const document = { key: '7:0', importId: 7, id: null, hasFile: true,
+      name: 'חשבונית.pdf', amount: null, currency: 'ILS', state: 'processing' as const, stage: 'queued' as const };
+    const expectOverview = () => http.expectOne(r => r.url.endsWith('/overview') && r.params.get('mailRuns') === runId);
+    overview.flush(view);
+    collection.retainedMailRunIds.set([runId]);
+    f.detectChanges();
+    expectOverview().flush({ ...view, mailRun: { ...run, documents: [] } });
+    f.detectChanges();
+
+    tick(4000);
+    expectOverview().flush({ ...view, mailRun: { ...run, documents: [document] } });
+    f.detectChanges();
+    const root: HTMLElement = f.nativeElement;
+    expect(root.querySelector('.mail-bubble')?.textContent).toContain('התקבל מהמייל');
+    expect(root.querySelector('.mail-progress-count')?.textContent).toContain('נקלטו 1');
+    (root.querySelector('.mail-details-toggle button') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(root.querySelector('.mail-document')?.textContent).toContain('ממתין לניתוח');
+    expect(root.querySelector('.mail-archive-note')).not.toBeNull();
+    (root.querySelector('.mail-document button') as HTMLButtonElement).click();
+    expect(f.componentInstance.mailFilePreview()).toBe(7);
+    f.componentInstance.closeDocumentPreview();
+    tick(3000);
+    f.detectChanges();
+    expect(root.querySelector('.mail-bubble')).toBeNull();
+
+    tick(1000);
+    expectOverview().flush({ ...view, linked: 1, missing: 0, rows: [
+      { ...view.rows[0], evidence: 'linked', documentId: 12 }, view.rows[1],
+    ], mailRun: { ...run, documents: [{ ...document, id: 12, state: 'matched' }] } });
+    f.detectChanges();
+    expect(root.querySelector('.mail-bubble')?.textContent).toContain('הותאם לתנועה');
+    expect(root.querySelector('.mail-progress-count')?.textContent).toContain('הותאמו 1');
+    expect(root.querySelector('.blue strong')?.textContent).toContain('1 מתוך 1');
+    expect(root.querySelector('.mail-document')?.textContent).toContain('הותאם לתנועה');
+    const headline = root.querySelector('.mail-import-status')!.getBoundingClientRect();
+    const actions = root.querySelector('.mail-banner-actions')!.getBoundingClientRect();
+    expect(headline.height).toBeGreaterThan(0);
+    expect(actions.height).toBeGreaterThan(0);
+    expect(headline.top + headline.height / 2).toBeCloseTo(actions.top + actions.height / 2, 0);
+    f.destroy();
+  }));
+
   it('restores a finished run and all its documents after re-entry until dismissed', fakeAsync(() => {
     const { f, http, overview, view, collection } = setup();
     const runId = '12345678-1234-1234-1234-123456789abc';

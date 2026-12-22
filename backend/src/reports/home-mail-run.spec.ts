@@ -18,6 +18,24 @@ it('lists only documents from requested owner runs in the selected business', as
   expect(query.mock.calls[1][1]).toEqual([12, 'owner', 'biz', ownedId, ownedId]);
 });
 
+it('returns the file and actual stage before any extracted document exists', async () => {
+  const query = jest.fn().mockResolvedValueOnce([{ id: ownedId, pull: 'RUNNING', processing: 'RUNNING' }])
+    .mockResolvedValueOnce([
+      { importId: 9, documentId: null, subIndex: null, name: 'חשבונית.pdf', hasFile: 1, workState: 'AI_QUEUED', analysisState: 'READY' },
+      { importId: 8, documentId: null, subIndex: null, name: 'קבלה.pdf', hasFile: 1, workState: 'AI_QUEUED', analysisState: 'IN_FLIGHT' },
+      { importId: 7, documentId: 10, subIndex: 0, name: 'ספק', hasFile: 1, workState: 'MOVE_PROCESSED' },
+      { importId: 6, documentId: null, subIndex: null, name: 'שגיאה', hasFile: 0, workState: 'AI_QUEUED', analysisState: 'BLOCKED' },
+    ]);
+  await expect(readHomeMailRun({ query } as any, 'owner', 12, 'biz', [ownedId])).resolves.toMatchObject({
+    active: true, documents: [
+      { key: '9:0', importId: 9, id: null, hasFile: true, state: 'processing', stage: 'queued' },
+      { key: '8:0', id: null, hasFile: true, state: 'processing', stage: 'analyzing' },
+      { key: '7:0', id: 10, state: 'processing', stage: 'matching' },
+      { key: '6:0', id: null, hasFile: false, state: 'attention' },
+    ],
+  });
+});
+
 it('rejects an invalid run identifier', () => {
   expect(parseHomeMailRunIds(ownedId + ',' + ownedId)).toEqual([ownedId]);
   expect(() => parseHomeMailRunIds(ownedId + ',foreign')).toThrow();

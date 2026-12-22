@@ -4189,13 +4189,32 @@ export class DocumentsService {
       where: { id: documentId, userId: user.index, businessNumber, deletedAt: IsNull() },
     });
     if (!doc?.driveFileId) throw new NotFoundException('Document file not found');
-    const filename = (doc.driveFileName || 'document').replace(/[\r\n"]/g, '_');
+    return this.readDriveDocumentPreview(doc.driveFileId, doc.driveFileName);
+  }
+
+  async getImportedEmailFile(firebaseId: string, businessNumber: string, importId: number) {
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    const [file] = await this.dataSource.query(
+      `SELECT drive_file_id AS id, COALESCE(drive_file_name, filename) AS name
+         FROM imported_documents
+        WHERE id=? AND firebase_id=? AND business_number=? AND source='GMAIL'
+          AND drive_file_id IS NOT NULL
+          AND email_work_state NOT IN ('STAGING','REPLACED','DELETED','DELETE_PENDING','DELETE_RETRY')
+          AND COALESCE(email_decision,'') <> 'NOT_ACCOUNTING'`,
+      [importId, firebaseId, businessNumber],
+    );
+    if (!file) throw new NotFoundException('Document file not found');
+    return this.readDriveDocumentPreview(file.id, file.name);
+  }
+
+  private async readDriveDocumentPreview(fileId: string, sourceName: string | null) {
+    const filename = (sourceName || 'document').replace(/[\r\n"]/g, '_');
     const extension = filename.split('.').pop()?.toLowerCase();
     const types: Record<string, string> = {
       pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
     };
     return {
-      buffer: await this.googleDriveService.downloadFile(doc.driveFileId),
+      buffer: await this.googleDriveService.downloadFile(fileId),
       filename,
       contentType: types[extension] || 'application/octet-stream',
     };

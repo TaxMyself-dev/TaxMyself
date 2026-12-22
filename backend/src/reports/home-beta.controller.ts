@@ -133,10 +133,14 @@ export class HomeBetaController {
     return { ok: true };
   }
 
-  private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false) {
+  private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false, mailRuns?: string) {
     const range = homePeriod(period);
     const ctx = await this.scope(req, bn, overviewOnly);
     const { uid, owner, banking, expenses } = ctx;
+    // Read run progress first so a match already reported by the run is included in the overview.
+    const mailRun = mailRuns && expenses && req.user.role === 'user' && !req.isDelegatedAccess
+      ? await readHomeMailRun(this.db, uid, owner.index, bn, parseHomeMailRunIds(mailRuns))
+      : undefined;
     const payments: HomePayment[] = banking
       ? await this.db
           .getRepository(FullTransactionCache)
@@ -172,6 +176,7 @@ export class HomeBetaController {
           select: ['fullFinishedAt', 'fullProcessStatus', 'fullResultStatus'],
         })
       : null;
+    const linkedIds = payments.flatMap(payment => payment.slim?.matchedDocumentId ? [payment.slim.matchedDocumentId] : []);
     const docs: Array<ExtractedDocument & { sub?: SubCategory }> = expenses
       ? await this.db
           .getRepository(ExtractedDocument)
@@ -225,7 +230,8 @@ export class HomeBetaController {
             deletedAt: IsNull(),
             status: In([ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.REJECTED, ExtractedDocStatus.PAIRED]),
           })
-          .andWhere('d.date>=:from AND d.date<:until', range)
+          .andWhere(linkedIds.length ? '((d.date>=:from AND d.date<:until) OR d.id IN (:...linkedIds))'
+            : 'd.date>=:from AND d.date<:until', { ...range, ...(linkedIds.length ? { linkedIds } : {}) })
           .andWhere('(sub.isPrivate IS NULL OR sub.isPrivate=false)')
           .orderBy('d.date', 'DESC')
           .addOrderBy('d.id', 'DESC')
@@ -270,6 +276,7 @@ export class HomeBetaController {
       eligible,
       payments,
       docs,
+      mailRun,
       result: {
         ...summary,
         readyCount: eligible.length,
@@ -294,10 +301,7 @@ export class HomeBetaController {
     @Query('period') period: string,
     @Query('mailRuns') mailRuns?: string,
   ) {
-    const { ctx, payments, docs, result } = await this.read(req, bn, period, true);
-    const mailRun = mailRuns && ctx.expenses && req.user.role === 'user' && !req.isDelegatedAccess
-      ? await readHomeMailRun(this.db, ctx.uid, ctx.owner.index, bn, parseHomeMailRunIds(mailRuns))
-      : undefined;
+    const { ctx, payments, docs, result, mailRun } = await this.read(req, bn, period, true, mailRuns);
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, mailRun, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items] = await Promise.all([
@@ -306,7 +310,38 @@ export class HomeBetaController {
     ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
       !isExemptBusinessType(ctx.business.businessType), items, catalog);
-    return { ...result, mailRun, calculation };
+    return { ...result, mailRun, calculation, classificationOptions: this.options(catalog, calculation.showVat) };
+  }
+
+  private options(catalog: SubCategory[], showVat: boolean) {
+    return catalog.filter(s => !s.systemKey && (s.isPrivate || usableSub(s)))
+      .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate,
+        vat: showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
+        tax: !s.isPrivate ? Number(s.account.taxPercent) : null }));
+  }
+
+  @Get('classification-options')
+  @Header('Cache-Control', 'private, no-store')
+  async classificationOptions(@Req() req: AuthenticatedRequest, @Query('business') bn: string) {
+    const ctx = await this.scope(req, bn);
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) throw new ForbiddenException();
+    const context = await this.catalogContext.forUser(ctx.uid, bn);
+    const showVat = !isExemptBusinessType(ctx.business.businessType);
+    return { showVat, options: this.options(await this.catalog.getMergedExpenseCatalog(context), showVat) };
+  }
+
+  @Get('mail-file/:id')
+  async viewMailFile(@Req() req: AuthenticatedRequest, @Query('business') bn: string,
+    @Param('id', ParseIntPipe) id: number, @Res() response: Response) {
+    if (req.user.role !== 'user' || req.isDelegatedAccess) throw new ForbiddenException();
+    const { uid, expenses } = await this.scope(req, bn, true);
+    if (!expenses) throw new ForbiddenException();
+    const file = await this.files.getImportedEmailFile(uid, bn, id);
+    response.setHeader('Content-Type', file.contentType);
+    response.setHeader('Content-Disposition', "inline; filename*=UTF-8''" + encodeURIComponent(file.filename));
+    response.setHeader('Cache-Control', 'private, no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    return response.send(file.buffer);
   }
 
   @Post('classification-rule')

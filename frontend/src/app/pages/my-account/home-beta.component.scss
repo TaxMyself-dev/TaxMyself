@@ -126,13 +126,14 @@ article i + h2 {
 .mail-import-status { font-weight: 700; }
 .mail-banner-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
 }
 .mail-banner-message { min-width: 0; overflow-wrap: anywhere; }
-.mail-banner-actions { display: flex; gap: 2px; flex-shrink: 0; margin-inline-start: auto; }
+.mail-banner-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-inline-start: auto; }
+.mail-progress-count { margin-block-start: 3px; color: #52637d; }
 .mail-document-list { display: grid; gap: 8px; max-block-size: 280px; overflow-y: auto; }
 .mail-bubble {
   position: absolute;

@@ -70,6 +70,8 @@ interface Evidence {
 }
 interface HomeMailDocument {
   key: string;
+  importId?: number;
+  stage?: 'queued' | 'analyzing' | 'saving' | 'matching';
   id: number | null;
   name: string;
   amount: number | null;
@@ -205,6 +207,19 @@ export class HomeBetaComponent {
     (this.collection.awaitingMailRun() || (this.mailRun()?.active ?? this.collection.mailActive())));
   readonly mailDetailsOpen = signal(false);
   readonly mailBubble = signal<{ message: string } | null>(null);
+  readonly mailFilePreview = signal<number | null>(null);
+  readonly mailRefreshFailed = signal(false);
+  readonly mailMatchedCount = computed(() => this.mailImportResults().filter(doc => doc.state === 'matched').length);
+
+  openMailDocument(document: HomeMailDocument): void {
+    if (document.id != null) this.preview.set(document.id);
+    else if (document.importId) this.mailFilePreview.set(document.importId);
+  }
+
+  closeDocumentPreview(): void {
+    this.preview.set(null);
+    this.mailFilePreview.set(null);
+  }
   private readonly dismissedMailRun = signal('');
   private readonly mailStorageKey = computed(() =>
     'keepintax.home.mail-dismissed:' + JSON.stringify([this.owner(), this.business()?.businessNumber]));
@@ -264,6 +279,8 @@ export class HomeBetaComponent {
   readonly mailImportStatus = computed(() => {
     const jobs = this.mailJobs();
     if (this.mailImportActive()) {
+      if (this.mailRefreshFailed())
+        return { message: "לא הצלחנו לעדכן את מצב המשיכה. ננסה שוב", busy: false };
       const running = jobs.filter(job => job.state === "running");
       if (running.some(job => job.mailPhase === "searching" || !job.mailPhase))
         return { message: "מחפשים מסמכים במייל", busy: true };
@@ -471,6 +488,7 @@ export class HomeBetaComponent {
             catchError(() => {
               if (!background || !this.data())
                 this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
+              if (background) this.mailRefreshFailed.set(true);
               return EMPTY;
             }),
             finalize(() => this.loading.set(false))
@@ -478,7 +496,10 @@ export class HomeBetaComponent {
         }),
         takeUntilDestroyed()
       )
-      .subscribe((value) => this.data.set(value));
+      .subscribe((value) => {
+        this.mailRefreshFailed.set(false);
+        this.data.set(value);
+      });
     this.writes
       .pipe(
         switchMap((job) => {
@@ -553,7 +574,9 @@ export class HomeBetaComponent {
           this.docLimit.set(20);
           this.documentLink.set('all');
           this.documentStatus.set('all');
-          this.preview.set(null);
+          this.closeDocumentPreview();
+          this.mailRefreshFailed.set(false);
+          this.delivery.set(false);
           this.message.set('');
           this.query.set('');
           this.select('all');
@@ -575,22 +598,39 @@ export class HomeBetaComponent {
 
     let lastBusinessRun = '';
     let displayedStates = new Map<string, HomeMailDocument['state']>();
+    let displayedFiles = new Set<string>();
     effect(() => {
       const run = this.mailStorageKey() + this.mailIdentity();
       const documents = this.mailImportResults();
       const dismissed = this.mailDismissed();
       if (!this.data() || (this.mailRunIds().length && !this.mailRun())) return;
       const sameRun = lastBusinessRun === run;
-      const changed = sameRun && !dismissed ? documents.filter(doc =>
-        doc.state !== 'processing' && doc.state !== 'attention' && displayedStates.get(doc.key) !== doc.state) : [];
-      displayedStates = new Map(documents.map(doc => [doc.key, doc.state]));
+      const fileKey = (doc: HomeMailDocument) => String(doc.importId ?? doc.key);
+      const matchedDocs = sameRun && !dismissed
+        ? documents.filter(doc => doc.state === 'matched' && displayedStates.get(doc.key) !== 'matched') : [];
+      const matchedFiles = new Set(matchedDocs.map(fileKey));
+      const arrived = new Map<string, HomeMailDocument>();
+      if (sameRun && !dismissed) {
+        for (const doc of documents) {
+          const key = fileKey(doc);
+          if (doc.hasFile && !displayedFiles.has(key) && !matchedFiles.has(key)) arrived.set(key, doc);
+        }
+      } else {
+        displayedFiles = new Set();
+        displayedStates = new Map();
+      }
+      for (const doc of documents) {
+        if (doc.hasFile) displayedFiles.add(fileKey(doc));
+        displayedStates.set(doc.key, doc.state);
+      }
       if (!sameRun) {
         lastBusinessRun = run;
         this.mailBubble.set(null);
         this.mailDetailsOpen.set(false);
       }
+      const changed = [...matchedDocs, ...arrived.values()];
       if (!changed.length) return;
-      const matched = changed.filter(doc => doc.state === 'matched').length;
+      const matched = matchedDocs.length;
       const message = changed.length === 1
         ? `${changed[0].name} · ${matched ? 'הותאם לתנועה' : 'התקבל מהמייל'}`
         : matched && matched !== changed.length
