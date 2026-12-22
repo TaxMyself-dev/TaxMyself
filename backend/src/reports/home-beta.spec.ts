@@ -29,6 +29,22 @@ describe('home beta', () => {
     expect(aiAllowed).not.toHaveBeenCalled();
   });
 
+  it('rejects an unowned target before catalog access, writes or file moves', async () => {
+    const ctx = { uid: 'demo', banking: true, expenses: true, business: {businessType:'exempt'} };
+    const controller = Object.assign(Object.create(HomeBetaController.prototype), {
+      read: jest.fn().mockResolvedValue({ctx, result: {rows:[{id:'tx',billId:2,editable:true,kind:'business'}]}}),
+      db: {getRepository: (entity:any) => ({
+        findOne: jest.fn().mockResolvedValue(entity === User ? demo : null)
+      }), transaction: jest.fn()},
+      catalogContext:{forUser:jest.fn()}, drive:{moveFile:jest.fn()},
+    });
+    await expect(controller.classify(req,{business:'123',targetBusiness:'999',id:'tx'})).rejects.toMatchObject({status:403});
+    await expect(controller.classificationOptions(req,'999')).rejects.toMatchObject({status:403});
+    expect(controller.catalogContext.forUser).not.toHaveBeenCalled();
+    expect(controller.db.transaction).not.toHaveBeenCalled();
+    expect(controller.drive.moveFile).not.toHaveBeenCalled();
+  });
+
   it('serves the AI-only owner overview without opening bank or expense actions', async () => {
     const db = {
       getRepository: jest.fn((entity) => {
@@ -40,7 +56,7 @@ describe('home beta', () => {
     };
     const billing = { hasModuleAccess: jest.fn(async (_, module) => module === ModuleName.AI) };
     const shared = { isRepresentedByAccountant: jest.fn().mockResolvedValue(false) };
-    const controller = new HomeBetaController(db as any, shared as any, billing as any, null, null, null, null, null, null);
+    const controller = new HomeBetaController(db as any, shared as any, billing as any, null, null, null, null, null, null, null);
     await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({
       banking: false, expenses: false, rows: [], documents: [], calculation: null,
     });

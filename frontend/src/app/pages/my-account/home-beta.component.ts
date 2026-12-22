@@ -218,6 +218,8 @@ export class HomeBetaComponent {
   readonly picked = signal<Evidence[]>([]);
   readonly comparing = signal<Evidence | null>(null);
   readonly selecting = signal(false);
+  readonly privateDraft = signal(false);
+  readonly movingDraft = signal(false);
   readonly docLimit = signal(20);
   readonly documentDetail = signal<Evidence | null>(null);
   readonly tabs = computed(() => [
@@ -266,6 +268,8 @@ export class HomeBetaComponent {
     this.error.set('');
     this.documentDetail.set(null);
     this.picked.set([]);
+    this.movingDraft.set(false);
+    this.privateDraft.set(row.kind === 'private');
     this.detail.set(row);
     this.selecting.set(!!doc);
     this.comparing.set(doc??null);
@@ -299,7 +303,7 @@ export class HomeBetaComponent {
     if(!row.editable || this.busy() || this.loading())return;
     this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.name,billId:row.billId,
       expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
-      done:()=>{this.closeDetail();this.message.set(change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
+      done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
   }
   readonly evidenceLabels = {
     linked: 'יש מסמך',

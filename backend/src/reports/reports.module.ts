@@ -1,3 +1,4 @@
+import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 //General
 import { Module } from '@nestjs/common';
@@ -54,6 +55,7 @@ import { AdminGuard } from '../guards/admin.guard';
     // processing + per-row archive/reject. Imported (not re-provided) so we
     // share the same instance as DocumentsModule consumers.
     DocumentsModule,
+    GoogleDriveModule,
     BookkeepingModule,
     BillingModule,
     DepreciationModule,

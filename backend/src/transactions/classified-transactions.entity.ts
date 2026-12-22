@@ -57,6 +57,10 @@ export class ClassifiedTransactions {
   @Column()
   isRecognized: boolean;
 
+  /** Explicit private treatment, independent of the subcategory’s tax eligibility. */
+  @Column({ type: 'boolean', default: false })
+  privateOverride: boolean;
+
   @Column()
   vatPercent: number;
 

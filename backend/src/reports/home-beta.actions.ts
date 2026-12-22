@@ -12,6 +12,7 @@ import { Expense } from '../expenses/expenses.entity';
 import { Bill } from '../transactions/bill.entity';
 import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
 import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
+import { HomeFileMove } from './home-beta.move';
 import { HomeHistory, TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { ClassificationType } from '../transactions/enums/classification-type.enum';
 import { usableSub, validRuleRate } from './home-beta.calculation';
@@ -22,9 +23,11 @@ type Row = ReturnType<typeof summarizeHome>['rows'][number];
 export interface HomeClassification {
   id: string;
   business: string;
+  targetBusiness?: string;
   period: string;
   subId: number;
   applyToMerchant: boolean;
+  privateOverride?: boolean;
   tax: number | null;
   vat: number | null;
   expectedCategory: string | null;
@@ -85,6 +88,7 @@ async function pendingDocument(
   bn: string,
   id: number,
   matched: number | null,
+  paired = false,
 ) {
   const doc = await manager.findOne(Doc, {
     where: { userId: owner, businessNumber: bn, id, deletedAt: IsNull() },
@@ -92,7 +96,7 @@ async function pendingDocument(
   });
   if (
     !doc ||
-    doc.status !== Status.PENDING_REVIEW ||
+    doc.status !== (paired ? Status.PAIRED : Status.PENDING_REVIEW) ||
     doc.confirmedExpenseId ||
     doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
     (doc.matchedTransactionId ?? null) !== matched
@@ -188,6 +192,7 @@ export function protectHistory(
   owner: number,
   bn: string,
   row: Row,
+  moving = false,
 ): HomeHistory {
   return async (rows, slim) => {
     const entries = [...slim.values()];
@@ -231,10 +236,11 @@ export function protectHistory(
         c.isLocked ||
         s?.confirmed ||
         s?.isLocked ||
-        s?.privateOverride ||
+        (s?.privateOverride && s.classificationType !== ClassificationType.RULE) ||
         s?.isRejected ||
         s?.reviewDisposition ||
         [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope) ||
+        (moving && !!s?.matchedDocumentId) ||
         (s?.matchedDocumentId &&
           (!d ||
             d.matchedTransactionId !== s.id ||
@@ -263,9 +269,10 @@ export async function classifyHome(
   row: Row,
   body: HomeClassification,
   showVat: boolean,
+  transfer?: HomeFileMove,
 ) {
-  const uid = context.userId,
-    bn = body.business;
+  const uid = context.userId, source = body.business, bn = body.targetBusiness ?? source;
+  const moving = source !== bn;
   if (!uid || bn !== context.businessNumber) throw new ForbiddenException();
   if (typeof body.applyToMerchant !== 'boolean' || !Number.isSafeInteger(body.subId))
     throw new BadRequestException();
@@ -277,39 +284,61 @@ export async function classifyHome(
     row.billId !== body.billId
   )
     stale();
-  const { s, bill } = await focus(manager, uid, bn, row);
-  if (body.applyToMerchant && (!row.name?.trim() || bill.businessNumber !== bn))
+  const { s, bill } = await focus(manager, uid, source, row);
+  if (body.applyToMerchant && (!row.name?.trim() || !bill.businessNumber))
     throw new BadRequestException();
-  const d = row.documentId ? await pendingDocument(manager, uid, owner, bn, row.documentId, s.id) : null;
+  const d = row.documentId ? await pendingDocument(manager, uid, owner, source, row.documentId, s.id) : null;
+  const docs = d ? [d] : [];
+  if (moving && d?.pairedWithDocumentId) {
+    const partner = await pendingDocument(manager, uid, owner, source, d.pairedWithDocumentId, null, true);
+    if (d.documentType !== Type.INVOICE_RECEIPT_PAIR || partner.pairedWithDocumentId !== d.id ||
+        partner.documentType !== Type.INVOICE) stale();
+    docs.push(partner);
+  }
+  if (moving && d && (!transfer || (d.documentType === Type.INVOICE_RECEIPT_PAIR && docs.length !== 2))) stale();
   const sub = (await catalog.getMergedExpenseCatalog(context)).find((x) => x.id === body.subId);
   if (!sub || sub.systemKey || (!sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
+  if (body.privateOverride !== undefined && typeof body.privateOverride !== 'boolean')
+    throw new BadRequestException();
+  const privateOverride = body.privateOverride === true && !sub.isPrivate;
+  if (moving && (privateOverride || sub.isPrivate)) throw new BadRequestException();
   const custom = body.tax != null || body.vat != null;
   if (
     custom &&
-    (sub.isPrivate || !validRuleRate(body.tax) || (showVat ? !validRuleRate(body.vat) : body.vat != null))
+    (sub.isPrivate || privateOverride || !validRuleRate(body.tax) || (showVat ? !validRuleRate(body.vat) : body.vat != null))
   )
     throw new BadRequestException();
-  const fields = transactionClassification(await catalog.resolveSubCategory(sub.id, context));
+  const fields = transactionClassification(await catalog.resolveSubCategory(sub.id, context), privateOverride);
   await processing.classifyForHome(
     manager,
     uid,
-    { ...fields, businessNumber: bn, externalTransactionId: row.id },
-    body.applyToMerchant ? protectHistory(manager, uid, owner, bn, row) : undefined,
+    { ...fields, privateOverride, businessNumber: bn, externalTransactionId: row.id },
+    body.applyToMerchant ? protectHistory(manager, uid, owner, source, row, moving) : undefined,
+    source,
   );
   const saved = await manager.findOne(Slim, { where: { userId: uid, externalTransactionId: row.id }, lock });
   if (
     !saved ||
     saved.businessNumber !== bn ||
     saved.subCategoryId !== sub.id ||
+    (saved.privateOverride === true) !== privateOverride ||
     saved.confirmed ||
     saved.isLocked
   )
     stale();
-  if (d)
+  if (moving) {
+    if (docs.length) await transfer.move(manager, uid, owner, source, bn, docs);
+    for (const [kind, id] of [['transaction', saved.id], ...docs.map(doc => ['document', doc.id])]) {
+      await manager.query('DELETE FROM home_beta_item_override WHERE owner_uid=? AND business_number=? AND item_type=? AND item_id=?',
+        [uid, source, kind, id]);
+    }
+  }
+  for (const document of docs)
     await manager.update(
       Doc,
-      { userId: owner, businessNumber: bn, id: d.id },
+      { userId: owner, businessNumber: source, id: document.id },
       {
+        ...(moving ? {businessNumber: bn, vatReportingDate: saved.vatReportingDate} : {}),
         category: fields.category,
         subCategory: fields.subCategory,
         subCategoryId: sub.id,

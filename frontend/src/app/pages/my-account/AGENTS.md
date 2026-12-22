@@ -160,3 +160,8 @@ for owners without access to onboarding. Never start setup while impersonating.
 The shared ButtonSize.HERO action spans the center below both columns.
 At 640 CSS pixels and below it follows the pitch and precedes the illustration.
 See the home-beta branch entry in the setup topic.
+
+
+### Home beta classification
+
+Home classification keeps the selected expense category on a private draft. Hide upload, matching and the business picker for private drafts. Both scopes use the same Save action. With multiple businesses, switching an expense to another one reloads only that business's options, cancels obsolete requests and displays the destination VAT treatment. Preserve the category by name if available. Never reuse another business's percentages or subcategory ID.

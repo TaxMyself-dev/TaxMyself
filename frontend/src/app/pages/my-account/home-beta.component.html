@@ -280,6 +280,7 @@
             <app-p-button buttonText="חזרה לתנועה" variant="text" [buttonSize]="size.AUTO"
               (onButtonClicked)="selecting.set(false);picked.set([]);comparing.set(null)" />
           } @else {
+            @if (!privateDraft() && !movingDraft()) {
             <div class="evidence-actions">
               @if(candidates().length){
                 <app-p-button [buttonText]="attached().length?'הוספת מסמך לתנועה':'צפייה במסמכים מתאימים ('+candidates().length+')'"
@@ -291,14 +292,16 @@
                   [buttonSize]="size.AUTO" (onButtonClicked)="file.click()" />
               }
             </div>
+            }
           }
         }
         <div [hidden]="selecting()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
           } @else if(row.editable && row.amount<0 && data()?.classificationOptions?.length){
-            <app-home-classification [row]="row" [options]="data().classificationOptions" [showVat]="data().calculation?.showVat"
-              [exception]="exception()" [busy]="busy() || loading()" (save)="saveClassification(row,$event)" (cancel)="closeDetail()" />
+            <app-home-classification [row]="row" [businesses]="businesses()" [source]="business().businessNumber"
+              (moveChange)="movingDraft.set($event)" [options]="data().classificationOptions" [sourceVat]="data().calculation?.showVat"
+              [exception]="exception()" (privateChange)="privateDraft.set($event)" [busy]="busy() || loading()" (save)="saveClassification(row,$event)" (cancel)="closeDetail()" />
           } @else {<p>{{row.category}} {{row.subCategory}} · לצפייה בלבד</p>}
         </div>
         @if(error()){<p role="alert">{{error()}}</p>}

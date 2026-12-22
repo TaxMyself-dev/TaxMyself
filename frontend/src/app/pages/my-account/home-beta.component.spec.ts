@@ -1,3 +1,4 @@
+import { HomeClassificationComponent } from './home-classification.component';
 import { By } from '@angular/platform-browser';
 import { HomeCalculationComponent } from './home-calculation.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
@@ -69,8 +70,8 @@ describe('Home beta', () => {
     f.detectChanges();
     return { f, http, files, collection };
   }
-  function setup() {
-    const { f, http, files, collection } = fixture();
+  function setup(multiple = false) {
+    const { f, http, files, collection } = fixture(true, multiple);
     http.expectNone(r => r.method !== 'GET');
     const overview = http.expectOne((r) => r.url.endsWith('/overview') && r.params.get('business') === '123');
     const view = {
@@ -554,6 +555,85 @@ describe('Home beta', () => {
     expect(save.request.body).toEqual(jasmine.objectContaining({id:'a',billId:4,applyToMerchant:true,subId:6,vat:null,tax:null}));
     save.flush({ok:true});
     http.expectOne(r=>r.url.endsWith('/overview')).flush(data);http.verify();
+  });
+
+  it('keeps the expense category on a private draft and hides file actions without changing the saved row', async () => {
+    const {f, overview, view, http} = setup();
+    const data = {...view, classificationOptions: [
+      {id:6, category:'תחבורה', name:'דלק', private:false, vat:25, tax:34},
+      {id:8, category:'פנאי', name:'קפה', private:true, vat:null, tax:null}],
+      rows:[{...view.rows[0], category:'תחבורה', subCategory:'דלק', editable:true, transactionId:1, billId:4, subId:6}]};
+    overview.flush(data);
+    f.detectChanges();
+    const root: HTMLElement = f.nativeElement;
+    const click = (selector: string) => {root.querySelector<HTMLButtonElement>(selector)!.click(); f.detectChanges()};
+    click('.payment button');
+    await f.whenStable();
+    f.detectChanges();
+    const editor = root.querySelector('app-home-classification')!;
+    const types = 'app-home-classification > app-segmented-control ';
+    expect(root.querySelector('.evidence-actions')?.textContent).toContain('צילום או העלאת מסמך');
+    expect(editor.querySelector('.scope [aria-checked="true"]')?.textContent).toContain('רק התנועה הזו');
+    click(types + '.segmented-option-wrapper:last-child button');
+    expect(root.querySelector('.evidence-actions')).toBeNull();
+    expect(editor.querySelector('.rates')).toBeNull();
+    expect(editor.querySelector('.actions app-p-button:last-child')?.textContent.trim()).toBe('שמור');
+    click(types + '.segmented-option-wrapper:first-child button');
+    expect(root.querySelector('.evidence-actions')).not.toBeNull();
+    expect(editor.querySelector('.rates')).not.toBeNull();
+    click(types + '.segmented-option-wrapper:last-child button');
+    click('app-home-classification .actions app-p-button:last-child button');
+    const save = http.expectOne(r => r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({
+      privateOverride:true, subId:6, applyToMerchant:false, tax:null, vat:null
+    }));
+    save.flush({ok:true});
+    http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    http.verify();
+  });
+
+  it('refreshes the selected business catalog, ignores late responses and moves a linked payment with explicit scope', async () => {
+    const {f, overview, view, http} = setup(true);
+    const option = {id: 6, category: 'תחבורה', name: 'דלק', private: false, vat: 25, tax: 34};
+    const data = {...view, classificationOptions: [option], calculation: calculation(),
+      rows: [{...view.rows[0], category:'תחבורה', subCategory:'דלק', subId:6, editable:true,
+        transactionId:1, billId:4, evidence:'linked', documentId:14}]};
+    overview.flush(data);
+    f.detectChanges();
+    f.componentInstance.openPayment(f.componentInstance.data().rows[0]);
+    f.detectChanges();
+    await f.whenStable();
+    f.detectChanges();
+    const editor: HomeClassificationComponent = f.debugElement.query(By.directive(HomeClassificationComponent)).componentInstance;
+    const select = (bn: string) => {
+      editor.form.controls.business.setValue(bn);
+      editor.selectBusiness();
+      f.detectChanges();
+    };
+    expect(editor.form.controls.business.value).toBe('123');
+    select('456');
+    const pending = http.expectOne(r => r.url.endsWith('/classification-options'));
+    expect(editor.choice()).toBeNull();
+    editor.selectType('private');
+    f.detectChanges();
+    expect(pending.cancelled).toBeTrue();
+    expect(f.nativeElement.querySelector('app-input-select[controlName="business"]')).toBeNull();
+    editor.selectType('business');
+    select('456');
+    http.expectOne(r => r.url.endsWith('/classification-options') && r.params.get('business')==='456')
+      .flush({options:[{...option,id:16,vat:null,tax:45}],showVat:false});
+    f.detectChanges();
+    expect(editor.showVat()).toBeFalse();
+    expect(editor.choice()?.tax).toBe(45);
+    expect(f.nativeElement.textContent).toContain('המסמכים המשויכים');
+    editor.scope.set('merchant');
+    editor.submit();
+    const save = http.expectOne(r=>r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({business:'123', targetBusiness:'456',
+      subId:16, applyToMerchant:true, privateOverride:false, expectedDocument:14}));
+    save.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(data);
+    http.verify();
   });
 
   it('combines document status with payment linkage and keeps optional rejection reasons out of tasks',()=>{

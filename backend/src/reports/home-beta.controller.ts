@@ -1,3 +1,5 @@
+import { GoogleDriveService } from '../google-drive/google-drive.service';
+import { HomeFileMove } from './home-beta.move';
 import {
   BadRequestException,
   Body,
@@ -46,7 +48,7 @@ import { TransactionProcessingService } from '../transactions/transaction-proces
 import { classifyHome, HomeClassification, linkHomeDocuments } from './home-beta.actions';
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
-import { calculateHome } from './home-beta.calculation';
+import { calculateHome, usableSub } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 
 export async function betaEligible(
@@ -72,6 +74,7 @@ export class HomeBetaController {
     private catalog: CatalogService,
     private catalogContext: CatalogContextService,
     private processing: TransactionProcessingService,
+    private drive: GoogleDriveService,
   ) {}
 
   private async scope(req: AuthenticatedRequest, bn: string, overviewOnly = false) {
@@ -299,11 +302,24 @@ export class HomeBetaController {
     ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
       !isExemptBusinessType(ctx.business.businessType), items, catalog);
-    const classificationOptions = catalog.filter(s => !s.systemKey && (s.isPrivate || calculation.choices.some(c => c.id === s.id)))
+    return { ...result, calculation, classificationOptions: this.options(catalog, calculation.showVat) };
+  }
+
+  private options(catalog: SubCategory[], showVat: boolean) {
+    return catalog.filter(s => !s.systemKey && (s.isPrivate || usableSub(s)))
       .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate,
-        vat: calculation.showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
+        vat: showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
         tax: !s.isPrivate ? Number(s.account.taxPercent) : null }));
-    return { ...result, calculation, classificationOptions };
+  }
+
+  @Get('classification-options')
+  @Header('Cache-Control', 'private, no-store')
+  async classificationOptions(@Req() req: AuthenticatedRequest, @Query('business') bn: string) {
+    const ctx = await this.scope(req, bn);
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) throw new ForbiddenException();
+    const context = await this.catalogContext.forUser(ctx.uid, bn);
+    const showVat = !isExemptBusinessType(ctx.business.businessType);
+    return { showVat, options: this.options(await this.catalog.getMergedExpenseCatalog(context), showVat) };
   }
 
   @Post('classification-rule')
@@ -327,9 +343,19 @@ export class HomeBetaController {
     const row = result.rows.find(r => r.id === body.id);
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType || !row?.editable || !row.billId ||
         !['business','private','unclassified','other'].includes(row.kind)) throw new ForbiddenException();
-    const context = await this.catalogContext.forUser(ctx.uid, body.business);
-    return this.db.transaction(manager => classifyHome(manager, this.processing, this.catalog.withManager(manager),
-      context, ctx.owner.index, row, body, !isExemptBusinessType(ctx.business.businessType)));
+    const target = body.targetBusiness ?? body.business;
+    const destination = target === body.business ? ctx : await this.scope(req, target);
+    if (destination.uid !== ctx.uid || !destination.banking || !destination.expenses || !destination.business.businessType)
+      throw new ForbiddenException();
+    const context = await this.catalogContext.forUser(ctx.uid, target);
+    const transfer = new HomeFileMove(this.drive);
+    try {
+      return await this.db.transaction(manager => classifyHome(manager, this.processing, this.catalog.withManager(manager),
+        context, ctx.owner.index, row, body, !isExemptBusinessType(destination.business.businessType), transfer));
+    } catch (error) {
+      await transfer.restore();
+      throw error;
+    }
   }
 
   @Post('link')

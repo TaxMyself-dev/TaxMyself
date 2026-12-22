@@ -195,7 +195,8 @@ export class TransactionProcessingService {
           where: { userId, externalTransactionId: cacheRow.externalTransactionId },
         })
       : lockedSlim;
-    if (existing?.vatReportingDate) return existing.vatReportingDate;
+    if (existing?.vatReportingDate && (!effectiveBusinessNumber ||
+        (existing.businessNumber ?? cacheRow.businessNumber) === effectiveBusinessNumber)) return existing.vatReportingDate;
     if (explicitPeriod) return explicitPeriod;
 
     const businessNumber = effectiveBusinessNumber ?? cacheRow.businessNumber;
@@ -387,10 +388,10 @@ export class TransactionProcessingService {
 
     // Resolve once per business and label, rather than once per imported row.
     const effectiveLaws = new Map<string, ReturnType<ExpensesService['effectiveTransactionClassification']>>();
-    const effectiveLaw = (businessNumber: string | null, input: { category: string; subCategory: string }) => {
-      const key = JSON.stringify([businessNumber, input.category, input.subCategory]);
+    const effectiveLaw = (businessNumber: string | null, input: { category: string; subCategory: string; privateOverride?: boolean }) => {
+      const key = JSON.stringify([businessNumber, input.category, input.subCategory, !!input.privateOverride]);
       if (!effectiveLaws.has(key)) effectiveLaws.set(key, this.expensesService.effectiveTransactionClassification(
-        userId, businessNumber, { category: input.category, subCategory: input.subCategory }));
+        userId, businessNumber, { category: input.category, subCategory: input.subCategory, privateOverride: !!input.privateOverride }));
       return effectiveLaws.get(key)!;
     };
 
@@ -516,6 +517,7 @@ export class TransactionProcessingService {
           reductionPercent: matchedRule.reductionPercent,
           isEquipment: matchedRule.isEquipment,
           isRecognized: matchedRule.isRecognized,
+          privateOverride: !!matchedRule.privateOverride,
           reportScope: matchedRule.reportScope,
           confirmed: false,
           vatReportingDate: null,
@@ -681,11 +683,11 @@ export class TransactionProcessingService {
   // Home owns the transaction and the document/exception checks. Keep legacy
   // rule dates and approval paths unchanged for all other callers.
   async classifyForHome(manager: EntityManager, userId: string, dto: ClassifyManuallyDto,
-    history?: HomeHistory) {
+    history?: HomeHistory, sourceBusiness = dto.businessNumber) {
     const scoped = this.withManager(manager);
     if (!history) return scoped.classifyManually(userId, dto, true);
     const result = await scoped.classifyWithRule(userId, { ...dto, confirmOverride: true, isExpense: true },
-      true, dto.businessNumber, undefined, history);
+      true, sourceBusiness, undefined, history);
     if (result.status !== 'applied') throw new ConflictException(result.message);
     return result;
   }
@@ -955,7 +957,7 @@ export class TransactionProcessingService {
    */
   async classifyWithRule(
     userId: string,
-    dto: ClassifyWithRuleDto & { selectionType?: CategoryType },
+    dto: ClassifyWithRuleDto & { selectionType?: CategoryType; privateOverride?: boolean },
     classificationOnly = false,
     agentBusinessNumber?: string,
     automatic?: { existingRuleId?: number },
@@ -1033,7 +1035,7 @@ export class TransactionProcessingService {
       if (!rule || this.matchRule({ ...cacheRow, transactionDate:new Date(cacheRow.transactionDate), amount:Number(cacheRow.amount) } as NormalizedTransaction, [rule])?.id !== rule.id)
         throw new ConflictException('CLASSIFICATION_STALE: rule no longer matches');
     }
-    if (homeHistory && rule?.businessNumber && rule.businessNumber !== dto.businessNumber)
+    if (homeHistory && rule?.businessNumber && rule.businessNumber !== dto.businessNumber && rule.businessNumber !== agentBusinessNumber)
       throw new ConflictException('קיים כלל לעסק אחר בחשבון הזה. יש לבחור בסיווג חד־פעמי.');
     if (rule && !dto.confirmOverride && !automatic?.existingRuleId) {
       return {
@@ -1050,10 +1052,14 @@ export class TransactionProcessingService {
       dto = { ...dto, businessNumber: dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber,
         isExpense: dto.selectionType === CategoryType.EXPENSE };
     }
-    dto = { ...dto, ...await this.expensesService.effectiveTransactionClassification(
-      userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, dto, dto.selectionType) };
+    // Only the scoped home editor can opt in. Replaying an existing rule
+    // uses its persisted treatment, never a caller-supplied percentage.
+    const privateOverride = automatic?.existingRuleId ? !!rule?.privateOverride : !!homeHistory && dto.privateOverride === true;
+    dto = { ...dto, privateOverride, ...await this.expensesService.effectiveTransactionClassification(
+      userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, { ...dto, privateOverride }, dto.selectionType) };
 
     const classificationFields = {
+      privateOverride,
       category: dto.category,
       subCategory: dto.subCategory,
         subCategoryId: dto.subCategoryId ?? null,
@@ -1094,7 +1100,7 @@ export class TransactionProcessingService {
         userId,
         externalTransactionId: dto.externalTransactionId,
         billId: cacheRow.billId,
-        privateOverride: false,
+        privateOverride,
         classificationType: ClassificationType.RULE,
         classificationRuleId: savedRule.id,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
@@ -1131,7 +1137,7 @@ export class TransactionProcessingService {
         isEquipment: dto.isEquipment,
         isRecognized: dto.isRecognized,
         reportScope: dto.reportScope ?? ExpenseReportScope.PNL,
-        privateOverride: false,
+        privateOverride,
         classificationType: ClassificationType.RULE,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
         vatReportingDate: focusPeriodLabel,
@@ -1711,7 +1717,8 @@ export class TransactionProcessingService {
     const rowsSkippedDueToLockedPeriod: string[] = [];
     for (const row of eligible) {
       const existingSlim = slimByExternalId.get(row.externalTransactionId);
-      if (existingSlim?.vatReportingDate) {
+      if (existingSlim?.vatReportingDate && (!savedRule.businessNumber ||
+          (existingSlim.businessNumber ?? row.businessNumber) === savedRule.businessNumber)) {
         periodLabelByRow.set(row.externalTransactionId, existingSlim.vatReportingDate);
         continue;
       }
@@ -1750,7 +1757,7 @@ export class TransactionProcessingService {
       const bn = savedRule.businessNumber ?? slimByExternalId.get(row.externalTransactionId)?.businessNumber ?? row.businessNumber;
       if (!payloadByBusiness.has(bn)) payloadByBusiness.set(bn,
         await this.expensesService.effectiveTransactionClassification(userId, bn,
-          { category: dto.category, subCategory: dto.subCategory }));
+          { category: dto.category, subCategory: dto.subCategory, privateOverride: !!savedRule.privateOverride }));
       payloadById.set(row.externalTransactionId, payloadByBusiness.get(bn)!);
     }
     const slimUpserts: Partial<SlimTransaction>[] = writable.map((row) => {
@@ -1763,6 +1770,7 @@ export class TransactionProcessingService {
         classificationRuleId: savedRule.id,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
         ...payloadById.get(row.externalTransactionId)!,
+        privateOverride: !!savedRule.privateOverride,
         confirmed: existingSlim?.confirmed ?? false,
         vatReportingDate: periodLabelByRow.get(row.externalTransactionId) ?? null,
         // Rule-level businessNumber wins; otherwise preserve whatever the slim
@@ -1778,7 +1786,7 @@ export class TransactionProcessingService {
       .values(slimUpserts as SlimTransaction[]).orIgnore().updateEntity(false).execute();
     const groups = new Map<string, { ids: string[]; patch: Partial<SlimTransaction> }>();
     for (const row of slimUpserts) {
-      const patch = { ...payloadById.get(row.externalTransactionId!)!,
+      const patch = { ...payloadById.get(row.externalTransactionId!)!, privateOverride: row.privateOverride,
         classificationType: ClassificationType.RULE, classificationRuleId: savedRule.id,
         classificationSource: savedRule.updatedBySource ?? savedRule.createdBySource ?? null,
         businessNumber: row.businessNumber, vatReportingDate: row.vatReportingDate };
@@ -1874,6 +1882,7 @@ export class TransactionProcessingService {
     const matching = rules.filter((rule) => {
       if (rule.billId !== tx.billId) return false;
       if (rule.transactionName !== tx.merchantName) return false;
+      if (rule.privateOverride && !(tx.amount < 0)) return false;
       // The automatic recurring-charge rule uses exact amount and description constraints.
       const recurringDebit = rule.createdBySource === 'SYSTEM' &&
         rule.commentMatchType === 'equals' && !!rule.commentPattern &&
@@ -2017,6 +2026,7 @@ export class TransactionProcessingService {
       reductionPercent: rule.reductionPercent,
       isEquipment: rule.isEquipment,
       isRecognized: rule.isRecognized,
+      privateOverride: !!rule.privateOverride,
       reportScope: rule.reportScope,
       classificationType: ClassificationType.RULE,
       classificationSource: rule.updatedBySource ?? rule.createdBySource ?? null,
@@ -2420,7 +2430,7 @@ export class TransactionProcessingService {
       Object.assign(rule, dto, {updatedBySource:'USER'});
       Object.assign(rule, await this.expensesService.effectiveTransactionClassification(userId,
         businessNumber,
-        { category: rule.category, subCategory: rule.subCategory }));
+        { category: rule.category, subCategory: rule.subCategory, privateOverride: !!rule.privateOverride }));
       const saved = await manager.save(ClassifiedTransactions, rule);
 
       if (classificationChanged) {
@@ -2433,6 +2443,7 @@ export class TransactionProcessingService {
           reductionPercent: saved.reductionPercent,
           isEquipment: saved.isEquipment,
           isRecognized: saved.isRecognized,
+          privateOverride: !!saved.privateOverride,
           reportScope: saved.reportScope,
         });
       }
@@ -2454,6 +2465,7 @@ export class TransactionProcessingService {
       reductionPercent: number;
       isEquipment: boolean;
       isRecognized: boolean;
+      privateOverride: boolean;
       reportScope: ExpenseReportScope;
     },
   ): Promise<void> {
@@ -2466,17 +2478,17 @@ export class TransactionProcessingService {
     for (const row of slimRows) {
       if (!groups.has(row.businessNumber)) groups.set(row.businessNumber, {
         ids: [], law: await this.expensesService.effectiveTransactionClassification(userId, row.businessNumber,
-          { category: fields.category, subCategory: fields.subCategory }),
+          { category: fields.category, subCategory: fields.subCategory, privateOverride: fields.privateOverride }),
       });
       groups.get(row.businessNumber)!.ids.push(row.externalTransactionId);
     }
     for (const { ids, law } of groups.values()) {
-      await manager.getRepository(SlimTransaction).createQueryBuilder().update(SlimTransaction).set({...law,classificationSource:'USER'})
+      await manager.getRepository(SlimTransaction).createQueryBuilder().update(SlimTransaction).set({...law,privateOverride:fields.privateOverride,classificationSource:'USER'})
         .where('userId = :userId AND classificationRuleId = :ruleId AND externalTransactionId IN (:...ids)', { userId, ruleId, ids })
         .andWhere('confirmed = false AND isLocked = false')
         .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = slim_transactions.userId AND e.externalTransactionId = slim_transactions.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })
         .execute();
-      await manager.getRepository(FullTransactionCache).createQueryBuilder().update(FullTransactionCache).set({...law,classificationSource:'USER'})
+      await manager.getRepository(FullTransactionCache).createQueryBuilder().update(FullTransactionCache).set({...law,privateOverride:fields.privateOverride,classificationSource:'USER'})
         .where('userId = :userId AND externalTransactionId IN (:...ids)', { userId, ids })
         .andWhere('confirmed = false AND isLocked = false')
         .andWhere('NOT EXISTS (SELECT 1 FROM expense e WHERE e.userId = full_transactions_cache.userId AND e.externalTransactionId = full_transactions_cache.externalTransactionId AND (e.approvalStatus = :approved OR e.isReported = true))', { approved: ExpenseApprovalStatus.APPROVED })

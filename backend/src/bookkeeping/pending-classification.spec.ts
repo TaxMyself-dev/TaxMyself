@@ -29,6 +29,7 @@ describe('effective pending classification reconciliation', () => {
   it('generates MySQL updates that protect approved/locked rows in both tables and maps the FK correctly', async () => {
     const pair = { category: 'vehicle', subCategory: 'fuel' };
     const rule: any = { id: 7, userId: 'owner', ...pair, subCategoryId: 1, vatPercent: 66 };
+    const ruleUpdates: any[] = [];
     const sql: string[] = [];
     const ids: number[][] = [];
     const businesses = [{ firebaseId: 'owner', businessNumber: 'biz' }];
@@ -44,8 +45,9 @@ describe('effective pending classification reconciliation', () => {
         return repo;
       },
     };
-    jest.spyOn(SelectQueryBuilder.prototype, 'getMany').mockResolvedValue([rule]);
+    jest.spyOn(SelectQueryBuilder.prototype, 'getMany').mockResolvedValue([rule, {...rule, id: 8, privateOverride: true}]);
     jest.spyOn(UpdateQueryBuilder.prototype, 'execute').mockImplementation(async function() {
+      if (this.expressionMap.mainAlias?.metadata.target === ClassifiedTransactions) ruleUpdates.push(this.expressionMap.valuesSet);
       if (this.getParameters().ids) ids.push(this.getParameters().ids);
       sql.push(this.getQuery()); return { affected: 1, generatedMaps: [], raw: [] };
     });
@@ -53,6 +55,7 @@ describe('effective pending classification reconciliation', () => {
     await reconcilePendingClassifications(manager, catalog, { userId: 'owner', subCategoryName: 'fuel' });
     expect(catalog.resolveByName).toHaveBeenCalledWith('vehicle', 'fuel', expect.objectContaining({ userId: 'owner', businessNumber: 'biz', accountantIds: ['accountant'] }));
     const pendingSql = sql.filter(q => q.startsWith('UPDATE \u0060slim_transactions') || q.startsWith('UPDATE \u0060full_transactions_cache'));
+    expect(ruleUpdates[1]).toMatchObject({ subCategory: 'fuel', isRecognized: false, vatPercent: 0, taxPercent: 0 });
     expect(pendingSql).toHaveLength(2);
     expect(ids).toEqual([[15], [15]]);
     for (const q of pendingSql) {

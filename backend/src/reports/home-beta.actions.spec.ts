@@ -159,6 +159,7 @@ describe('home beta writes', () => {
       'owner',
       expect.objectContaining({ vatPercent: 66.67, taxPercent: 45 }),
       expect.any(Function),
+      'A',
     );
     expect(m.query).toHaveBeenCalledWith(expect.stringContaining('INSERT'), [
       'owner',
@@ -170,5 +171,60 @@ describe('home beta writes', () => {
       25.12,
       60,
     ]);
+  });
+  const fuel = {
+    id: 6, name: 'fuel', category: { name: 'vehicle' }, approvalStatus: 'APPROVED', isPrivate: false,
+    account: { isActive: true, type: 'expense', sectionId: 2, reportScope: 'pnl',
+      recognitionType: 'RECOGNIZED', taxPercent: 45, vatPercent: 66.67 },
+  };
+  const catalog: any = {
+    getMergedExpenseCatalog: async () => [fuel],
+    resolveSubCategory: async () => ({ subCategory: fuel, ...fuel.account }),
+  };
+  const body = {
+    id:'tx',business:'A',period:'2026-11',subId:6,applyToMerchant:true,tax:null,vat:null,
+    expectedCategory:'work',expectedSubCategory:'office',expectedDocument:null,billId:2,name:'Shop',
+  };
+  it.each([false,true])('preserves the category and zeros recognition with private scope, recurring=%s', async applyToMerchant => {
+    const m = fixture();
+    const service: any = { classifyForHome: jest.fn() };
+    m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce(slim).mockResolvedValueOnce({ businessNumber:'A' })
+      .mockResolvedValueOnce(null).mockResolvedValueOnce({...slim,subCategoryId:6,privateOverride:true});
+    await classifyHome(m,service,catalog,{userId:'owner',businessNumber:'A'} as any,1,row,
+      {...body,applyToMerchant,privateOverride:true},true);
+    expect(service.classifyForHome.mock.calls[0][2]).toMatchObject({
+      privateOverride:true, vatPercent:0,taxPercent:0,isRecognized:false,subCategory:'fuel',subCategoryId:6,
+    });
+    expect(!!service.classifyForHome.mock.calls[0][3]).toBe(applyToMerchant);
+  });
+  it('moves the focus pair and scopes backfill to the source business without other linked rows', async () => {
+    const m = fixture(), transfer:any={move:jest.fn()}, service:any={classifyForHome:jest.fn()};
+    const linked = {...row,documentId:11};
+    const primary = {...receipt,documentType:'invoice_receipt_pair',matchedTransactionId:1,pairedWithDocumentId:10};
+    const other = {...doc,status:'paired',pairedWithDocumentId:11};
+    m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce({...slim,matchedDocumentId:11})
+      .mockResolvedValueOnce({businessNumber:'A'}).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(primary).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(other).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({...slim,businessNumber:'B',subCategoryId:6,vatReportingDate:'11/2026'});
+    await classifyHome(m,service,catalog,{userId:'owner',businessNumber:'B'} as any,1,linked,
+      {...body,targetBusiness:'B',expectedDocument:11},true,transfer);
+    expect(transfer.move).toHaveBeenCalledWith(m,'owner',1,'A','B',[primary,other]);
+    expect(service.classifyForHome).toHaveBeenCalledWith(m,'owner',expect.objectContaining({businessNumber:'B'}),expect.any(Function),'A');
+    for (const id of [10,11]) expect(m.update).toHaveBeenCalledWith(ExtractedDocument,
+      {userId:1,businessNumber:'A',id},expect.objectContaining({businessNumber:'B',subCategoryId:6}));
+    const rows = [{...cache,externalTransactionId:'open'},{...cache,externalTransactionId:'linked'}];
+    const q:any={where:()=>q,setLock:()=>q,getMany:async()=>[primary]};
+    m.getRepository=()=>({createQueryBuilder:()=>q});
+    expect(await service.classifyForHome.mock.calls[0][3](rows,new Map([['linked',{...slim,matchedDocumentId:11}]])))
+      .toEqual(new Set(['linked']));
+  });
+  it('does not move a private row across businesses or use another catalog', async () => {
+    const m = fixture(), service:any={classifyForHome:jest.fn()};
+    for (const businessNumber of ['A','B']) {
+      await expect(classifyHome(m,service,catalog,{userId:'owner',businessNumber} as any,1,row,
+        {...body,targetBusiness:'B',privateOverride:true},true)).rejects.toThrow();
+    }
+    expect(service.classifyForHome).not.toHaveBeenCalled();
   });
 });
