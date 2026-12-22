@@ -35,6 +35,9 @@ import { ClassifyWithRuleDto } from './dtos/classify-with-rule.dto';
 import { UpdateClassificationRuleDto } from './dtos/update-classification-rule.dto';
 import { ClassifyWithRuleResult } from './interfaces/classify-with-rule-result.interface';
 import { FlowAnalysisResponse, MonthlyFlowPoint } from './interfaces/flow-analysis-response.interface';
+export type HomeHistory = (rows: FullTransactionCache[], slim: Map<string, SlimTransaction>) =>
+  Promise<Set<string>>;
+
 import { ClassificationType } from './enums/classification-type.enum';
 import { UserSyncStateService } from './user-sync-state.service';
 import { UserSyncState } from './user-sync-state.entity';
@@ -675,6 +678,18 @@ export class TransactionProcessingService {
     }));
   }
 
+  // Home owns the transaction and the document/exception checks. Keep legacy
+  // rule dates and approval paths unchanged for all other callers.
+  async classifyForHome(manager: EntityManager, userId: string, dto: ClassifyManuallyDto,
+    history?: HomeHistory) {
+    const scoped = this.withManager(manager);
+    if (!history) return scoped.classifyManually(userId, dto, true);
+    const result = await scoped.classifyWithRule(userId, { ...dto, confirmOverride: true, isExpense: true },
+      true, dto.businessNumber, undefined, history);
+    if (result.status !== 'applied') throw new ConflictException(result.message);
+    return result;
+  }
+
   private withManager(manager: EntityManager) {
     return new TransactionProcessingService(
       manager.getRepository(SlimTransaction), manager.getRepository(FullTransactionCache),
@@ -944,6 +959,7 @@ export class TransactionProcessingService {
     classificationOnly = false,
     agentBusinessNumber?: string,
     automatic?: { existingRuleId?: number },
+    homeHistory?: HomeHistory,
   ): Promise<ClassifyWithRuleResult> {
     // 1. Locate in cache.
     const cacheRow = await this.cacheRepo.findOne({
@@ -1017,6 +1033,8 @@ export class TransactionProcessingService {
       if (!rule || this.matchRule({ ...cacheRow, transactionDate:new Date(cacheRow.transactionDate), amount:Number(cacheRow.amount) } as NormalizedTransaction, [rule])?.id !== rule.id)
         throw new ConflictException('CLASSIFICATION_STALE: rule no longer matches');
     }
+    if (homeHistory && rule?.businessNumber && rule.businessNumber !== dto.businessNumber)
+      throw new ConflictException('קיים כלל לעסק אחר בחשבון הזה. יש לבחור בסיווג חד־פעמי.');
     if (rule && !dto.confirmOverride && !automatic?.existingRuleId) {
       return {
         status: 'confirm_rule_override' as const,
@@ -1149,6 +1167,7 @@ export class TransactionProcessingService {
       dto,
       classificationOnly,
       agentBusinessNumber,
+      homeHistory,
     );
 
     return {
@@ -1593,6 +1612,7 @@ export class TransactionProcessingService {
     dto: ClassifyWithRuleDto,
     classificationOnly = false,
     agentBusinessNumber?: string,
+    homeHistory?: HomeHistory,
   ): Promise<number> {
     // טווח תאריכים ל־SQL: transactionDate >= effectiveStart (וגם <= endDate אם הוגדר).
     const effectiveStart = this.getEffectiveBackfillStartDate(dto, cacheRow);
@@ -1608,10 +1628,11 @@ export class TransactionProcessingService {
       .andWhere('c.billId = :billId', { billId: cacheRow.billId })
       .andWhere('c.externalTransactionId != :currentId', {
         currentId: dto.externalTransactionId,
-      })
-      .andWhere('c.transactionDate >= :startDate', {
-        startDate: effectiveStart,
       });
+    if (homeHistory) {
+      qb.andWhere('c.amount < 0').andWhere('NOT (' + cashflowExcludedSql('c') + ')')
+        .setLock('pessimistic_write');
+    } else qb.andWhere('c.transactionDate >= :startDate', { startDate: effectiveStart });
 
     if (dto.endDate) {
       qb.andWhere('c.transactionDate <= :endDate', {
@@ -1647,7 +1668,9 @@ export class TransactionProcessingService {
 
     // 3. Load slim rows in one query.
     const externalIds = filtered.map((r) => r.externalTransactionId);
-    const slimRows = await this.slimRepo.find({
+    const slimRows = homeHistory ? await this.slimRepo.createQueryBuilder('s')
+      .where('s.userId = :userId AND s.externalTransactionId IN (:...externalIds)', { userId, externalIds })
+      .setLock('pessimistic_write').getMany() : await this.slimRepo.find({
       where: { userId, externalTransactionId: In(externalIds) },
     });
     const slimByExternalId = new Map(
@@ -1655,7 +1678,9 @@ export class TransactionProcessingService {
     );
 
     // 4. Exclude protected rows (ONE_TIME or report already submitted).
+    const protectedRows = homeHistory && await homeHistory(filtered, slimByExternalId);
     const eligible = filtered.filter((row) => {
+      if (protectedRows?.has(row.externalTransactionId)) return false;
       const slim = slimByExternalId.get(row.externalTransactionId);
       if (!slim) return !row.confirmed && !row.isLocked;
       if (slim.classificationType === ClassificationType.ONE_TIME) return false;

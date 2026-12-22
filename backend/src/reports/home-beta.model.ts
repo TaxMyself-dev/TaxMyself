@@ -2,7 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
-import { ExtractedDocument } from '../documents/extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
 import { ExpenseReportScope } from '../enum';
 
 export function homePeriod(key: string) {
@@ -32,6 +32,10 @@ export function safeHomeFiles<T extends Pick<ExtractedDocument, 'driveFileId' | 
 
 export function summarizeHome(payments: HomePayment[], documents: ExtractedDocument[]) {
   const byId = new Map(documents.map((d) => [d.id, d]));
+  const partner = (d?: ExtractedDocument) => {
+    const p = byId.get(d?.pairedWithDocumentId);
+    return p && p.pairedWithDocumentId === d.id ? p : null;
+  };
   const rows = payments.map((c) => {
     const s = c.slim;
     const scope = s?.reportScope ?? c.reportScope;
@@ -52,13 +56,12 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
         : s?.isRecognized || c.sub?.isPrivate === false
         ? 'business'
         : 'other';
-    const doc = byId.get(s?.matchedDocumentId);
+    const doc = s ? byId.get(s.matchedDocumentId) : undefined;
     const documentId = doc && doc.matchedTransactionId === s.id ? doc.id : null;
-    const evidence = documentId
+    const rejected = documentId && doc.status === ExtractedDocStatus.REJECTED;
+    const evidence = rejected ? 'rejected' : documentId
       ? 'linked'
-      : s?.hasPhysicalDocument
-      ? 'paper'
-      : kind === 'business' && s?.isRecognized && !s.matchedDocumentId
+      : kind === 'business' && !s?.matchedDocumentId && !s?.confirmed && !c.confirmed
       ? 'missing'
       : 'unknown';
     const editable = !(blocked || c.isLocked || c.confirmed || s?.isLocked || s?.confirmed);
@@ -67,8 +70,8 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       transactionId: s?.id ?? null,
       date: c.transactionDate,
       name: c.merchantName,
-      category: c.category,
-      subCategory: c.subCategory,
+      category: s?.category ?? c.category,
+      subCategory: s?.subCategory ?? c.subCategory,
       amount: Number(c.amount),
       currency: c.currency || 'ILS',
       billName: c.billName,
@@ -80,7 +83,9 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       kind,
       evidence,
       documentId,
-      editable,
+      editable: editable && (!doc || (doc.status === ExtractedDocStatus.PENDING_REVIEW && !doc.confirmedExpenseId)),
+      documentIds: documentId ? [documentId, partner(doc)?.id].filter(Boolean) : [],
+      subId: s?.subCategoryId ?? c.subCategoryId ?? null,
       ils:
         !c.currency || c.currency === 'ILS'
           ? Number(c.amount)
@@ -99,14 +104,24 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
     businessCount: business.length,
     linked: business.filter((t) => t.evidence === 'linked').length,
     missing: business.filter((t) => t.evidence === 'missing').length,
-    paper: business.filter((t) => t.evidence === 'paper').length,
+    rejected: business.filter((t) => t.evidence === 'rejected').length,
     documents: documents.map((d) => ({
       id: d.id,
       date: d.date,
       name: d.supplier || d.driveFileName || 'מסמך',
       amount: d.amount == null ? null : Number(d.amount),
       currency: d.currency || 'ILS',
-      status: d.status,
+      status: d.status === ExtractedDocStatus.PAIRED ? partner(d)?.status ?? d.status : d.status,
+      rejectionReason: d.rejectionReason || partner(d)?.rejectionReason || null,
+      type: d.documentType,
+      category: d.category,
+      subCategory: d.subCategory,
+      pairedId: partner(d)?.id ?? null,
+      transactionId: d.matchedTransactionId ?? partner(d)?.matchedTransactionId ?? null,
+      linkable: d.status === ExtractedDocStatus.PENDING_REVIEW && !d.confirmedExpenseId &&
+        !d.matchedTransactionId && !!d.driveFileId && d.documentKind === 'EXPENSE_INVOICE' &&
+        [ExtractedDocumentType.RECEIPT, ExtractedDocumentType.INVOICE, ExtractedDocumentType.TAX_INVOICE_RECEIPT,
+         ExtractedDocumentType.INVOICE_RECEIPT_PAIR].includes(d.documentType),
       source: d.source,
       createdAt: d.createdAt,
       hasFile: !!d.driveFileId,

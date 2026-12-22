@@ -1,0 +1,347 @@
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
+import { EntityManager, In, IsNull } from 'typeorm';
+import { CatalogContext, CatalogService } from '../bookkeeping/catalog.service';
+import { transactionClassification } from '../bookkeeping/pending-classification';
+import {
+  ExtractedDocument as Doc,
+  ExtractedDocStatus as Status,
+  ExtractedDocumentType as Type,
+} from '../documents/extracted-document.entity';
+import { DocumentKind, ExpenseApprovalStatus, ExpenseReportScope } from '../enum';
+import { Expense } from '../expenses/expenses.entity';
+import { Bill } from '../transactions/bill.entity';
+import { SlimTransaction as Slim } from '../transactions/slim-transaction.entity';
+import { FullTransactionCache as Cache } from '../transactions/full-transaction-cache.entity';
+import { HomeHistory, TransactionProcessingService } from '../transactions/transaction-processing.service';
+import { ClassificationType } from '../transactions/enums/classification-type.enum';
+import { usableSub, validRuleRate } from './home-beta.calculation';
+import { summarizeHome } from './home-beta.model';
+import { loadItemOverrides } from './home-beta.overrides';
+
+type Row = ReturnType<typeof summarizeHome>['rows'][number];
+export interface HomeClassification {
+  id: string;
+  business: string;
+  period: string;
+  subId: number;
+  applyToMerchant: boolean;
+  tax: number | null;
+  vat: number | null;
+  expectedCategory: string | null;
+  expectedSubCategory: string | null;
+  expectedDocument: number | null;
+  billId: number;
+  name: string;
+}
+
+const lock = { mode: 'pessimistic_write' as const };
+function stale(): never {
+  throw new ConflictException('התנועה או המסמך השתנו. יש לרענן את הנתונים ולנסות שוב.');
+}
+
+async function focus(manager: EntityManager, uid: string, bn: string, row: Row) {
+  const where = { userId: uid, externalTransactionId: row.id };
+  const c = await manager.findOne(Cache, { where, lock });
+  const s = await manager.findOne(Slim, { where, lock });
+  if (
+    !c ||
+    !c.billId ||
+    c.billId !== row.billId ||
+    c.merchantName !== row.name ||
+    !(Number(c.amount) < 0) ||
+    Number(c.amount) !== row.amount ||
+    c.confirmed ||
+    c.isLocked ||
+    (s?.id ?? null) !== row.transactionId ||
+    s?.confirmed ||
+    s?.isLocked ||
+    s?.isRejected ||
+    s?.reviewDisposition ||
+    (s?.matchedDocumentId ?? null) !== row.documentId ||
+    (s?.category ?? c.category) !== row.category ||
+    (s?.subCategory ?? c.subCategory) !== row.subCategory ||
+    [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope)
+  )
+    stale();
+  const bill = await manager.findOne(Bill, { where: { userId: uid, id: c.billId }, lock });
+  if (!bill || (s?.businessNumber ?? c.businessNumber ?? bill.businessNumber) !== bn) stale();
+  if (
+    await manager.findOne(Expense, {
+      where: [
+        { ...where, approvalStatus: ExpenseApprovalStatus.APPROVED },
+        { ...where, isReported: true },
+      ],
+      lock,
+    })
+  )
+    stale();
+  return { c, s, bill };
+}
+
+async function pendingDocument(
+  manager: EntityManager,
+  uid: string,
+  owner: number,
+  bn: string,
+  id: number,
+  matched: number | null,
+) {
+  const doc = await manager.findOne(Doc, {
+    where: { userId: owner, businessNumber: bn, id, deletedAt: IsNull() },
+    lock,
+  });
+  if (
+    !doc ||
+    doc.status !== Status.PENDING_REVIEW ||
+    doc.confirmedExpenseId ||
+    doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
+    (doc.matchedTransactionId ?? null) !== matched
+  )
+    stale();
+  const source = { userId: uid, businessNumber: bn, sourceDocumentId: id };
+  if (
+    await manager.findOne(Expense, {
+      where: [
+        { ...source, approvalStatus: ExpenseApprovalStatus.APPROVED },
+        { ...source, isReported: true },
+      ],
+      lock,
+    })
+  )
+    stale();
+  return doc;
+}
+
+export async function linkHomeDocuments(
+  manager: EntityManager,
+  uid: string,
+  owner: number,
+  bn: string,
+  row: Row,
+  ids: number[],
+) {
+  const { s } = await focus(manager, uid, bn, row);
+  if (!s || !s.isRecognized || s.privateOverride || !ids.length) stale();
+  const selected = row.documentId ? [row.documentId, ...ids] : ids;
+  if (new Set(selected).size !== selected.length || selected.length > 2) stale();
+  const docs: Doc[] = [];
+  for (const id of [...selected].sort((a, b) => a - b)) {
+    const d = await pendingDocument(manager, uid, owner, bn, id, id === row.documentId ? s.id : null);
+    if (
+      !d.driveFileId ||
+      d.currency !== row.currency ||
+      Number(d.amount) <= 0 ||
+      Math.round(Number(d.amount) * 100) !== Math.round(Math.abs(row.amount) * 100)
+    )
+      stale();
+    docs.push(d);
+  }
+  let primary = docs[0];
+  if (docs.length === 2) {
+    const invoice = docs.find((d) => d.documentType === Type.INVOICE);
+    const receipt = docs.find((d) => d.documentType === Type.RECEIPT);
+    if (
+      !invoice ||
+      !receipt ||
+      invoice.pairedWithDocumentId ||
+      receipt.pairedWithDocumentId ||
+      (invoice.supplierId && receipt.supplierId && invoice.supplierId !== receipt.supplierId)
+    )
+      throw new BadRequestException('ניתן לשייך יחד חשבונית וקבלה מאותו ספק בלבד.');
+    // Same reciprocal schema and primary as DocumentPairingService. Both files survive.
+    await manager.update(
+      Doc,
+      { id: invoice.id, userId: owner, businessNumber: bn },
+      {
+        status: Status.PAIRED,
+        pairedWithDocumentId: receipt.id,
+        matchedTransactionId: null,
+        matchStatus: null,
+      },
+    );
+    await manager.update(
+      Doc,
+      { id: receipt.id, userId: owner, businessNumber: bn },
+      {
+        documentType: Type.INVOICE_RECEIPT_PAIR,
+        pairedWithDocumentId: invoice.id,
+        vat: invoice.vat,
+        amountBeforeVat: invoice.amountBeforeVat,
+        vatTaxableBase: invoice.vatTaxableBase,
+        vatExemptAmount: invoice.vatExemptAmount,
+      },
+    );
+    primary = receipt;
+  }
+  await manager.update(
+    Doc,
+    { id: primary.id, userId: owner, businessNumber: bn },
+    { matchedTransactionId: s.id, matchStatus: 'manual_link' },
+  );
+  await manager.update(Slim, { id: s.id, userId: uid }, { matchedDocumentId: primary.id });
+  return { ok: true };
+}
+
+export function protectHistory(
+  manager: EntityManager,
+  uid: string,
+  owner: number,
+  bn: string,
+  row: Row,
+): HomeHistory {
+  return async (rows, slim) => {
+    const entries = [...slim.values()];
+    const docIds = entries.flatMap((s) => (s.matchedDocumentId ? [s.matchedDocumentId] : []));
+    const items = await loadItemOverrides(
+      manager,
+      uid,
+      bn,
+      entries.map((s) => s.id),
+      docIds,
+    );
+    const docs = docIds.length
+      ? await manager
+          .getRepository(Doc)
+          .createQueryBuilder('d')
+          .where({ userId: owner, businessNumber: bn, id: In(docIds), deletedAt: IsNull() })
+          .setLock('pessimistic_write')
+          .getMany()
+      : [];
+    const byId = new Map(docs.map((d) => [d.id, d]));
+    const frozen = await manager.find(Expense, {
+      where: [
+        { userId: uid, externalTransactionId: In(rows.map((c) => c.externalTransactionId)) },
+        ...(docIds.length ? [{ userId: uid, sourceDocumentId: In(docIds) }] : []),
+      ],
+      select: ['externalTransactionId', 'sourceDocumentId', 'approvalStatus', 'isReported', 'approvedAt'],
+    });
+    const protectedRows = new Set<string>();
+    for (const c of rows) {
+      const s = slim.get(c.externalTransactionId);
+      const d = byId.get(s?.matchedDocumentId);
+      if (
+        c.merchantName !== row.name ||
+        c.billId !== row.billId ||
+        c.businessNumber !== bn ||
+        (s?.businessNumber && s.businessNumber !== bn) ||
+        !(Number(c.amount) < 0) ||
+        c.classificationType === ClassificationType.ONE_TIME ||
+        s?.classificationType === ClassificationType.ONE_TIME ||
+        c.confirmed ||
+        c.isLocked ||
+        s?.confirmed ||
+        s?.isLocked ||
+        s?.privateOverride ||
+        s?.isRejected ||
+        s?.reviewDisposition ||
+        [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope) ||
+        (s?.matchedDocumentId &&
+          (!d ||
+            d.matchedTransactionId !== s.id ||
+            d.status !== Status.PENDING_REVIEW ||
+            d.confirmedExpenseId)) ||
+        items.has('transaction:' + s?.id) ||
+        items.has('document:' + d?.id) ||
+        frozen.some(
+          (e) =>
+            (e.externalTransactionId === c.externalTransactionId || (d && e.sourceDocumentId === d.id)) &&
+            (e.isReported || e.approvedAt || e.approvalStatus === ExpenseApprovalStatus.APPROVED),
+        )
+      )
+        protectedRows.add(c.externalTransactionId);
+    }
+    return protectedRows;
+  };
+}
+
+export async function classifyHome(
+  manager: EntityManager,
+  processing: TransactionProcessingService,
+  catalog: CatalogService,
+  context: CatalogContext,
+  owner: number,
+  row: Row,
+  body: HomeClassification,
+  showVat: boolean,
+) {
+  const uid = context.userId,
+    bn = body.business;
+  if (!uid || bn !== context.businessNumber) throw new ForbiddenException();
+  if (typeof body.applyToMerchant !== 'boolean' || !Number.isSafeInteger(body.subId))
+    throw new BadRequestException();
+  if (
+    (row.category ?? null) !== body.expectedCategory ||
+    (row.subCategory ?? null) !== body.expectedSubCategory ||
+    row.documentId !== body.expectedDocument ||
+    row.name !== body.name ||
+    row.billId !== body.billId
+  )
+    stale();
+  const { s, bill } = await focus(manager, uid, bn, row);
+  if (body.applyToMerchant && (!row.name?.trim() || bill.businessNumber !== bn))
+    throw new BadRequestException();
+  const d = row.documentId ? await pendingDocument(manager, uid, owner, bn, row.documentId, s.id) : null;
+  const sub = (await catalog.getMergedExpenseCatalog(context)).find((x) => x.id === body.subId);
+  if (!sub || sub.systemKey || (!sub.isPrivate && !usableSub(sub))) throw new BadRequestException();
+  const custom = body.tax != null || body.vat != null;
+  if (
+    custom &&
+    (sub.isPrivate || !validRuleRate(body.tax) || (showVat ? !validRuleRate(body.vat) : body.vat != null))
+  )
+    throw new BadRequestException();
+  const fields = transactionClassification(await catalog.resolveSubCategory(sub.id, context));
+  await processing.classifyForHome(
+    manager,
+    uid,
+    { ...fields, businessNumber: bn, externalTransactionId: row.id },
+    body.applyToMerchant ? protectHistory(manager, uid, owner, bn, row) : undefined,
+  );
+  const saved = await manager.findOne(Slim, { where: { userId: uid, externalTransactionId: row.id }, lock });
+  if (
+    !saved ||
+    saved.businessNumber !== bn ||
+    saved.subCategoryId !== sub.id ||
+    saved.confirmed ||
+    saved.isLocked
+  )
+    stale();
+  if (d)
+    await manager.update(
+      Doc,
+      { userId: owner, businessNumber: bn, id: d.id },
+      {
+        category: fields.category,
+        subCategory: fields.subCategory,
+        subCategoryId: sub.id,
+        vatPercent: String(fields.vatPercent),
+        taxPercent: String(fields.taxPercent),
+        isEquipment: fields.isEquipment,
+      },
+    );
+  for (const [kind, id] of [
+    ['transaction', saved.id],
+    ['document', d?.id],
+  ] as const) {
+    if (!id) continue;
+    const keys = [uid, bn, kind, id];
+    if (custom || (kind === 'document' && !body.applyToMerchant))
+      await manager.query(
+        'INSERT INTO home_beta_item_override (owner_uid,business_number,item_type,item_id,category_name,sub_name,vat_percent,tax_percent) ' +
+          'VALUES (?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE category_name=VALUES(category_name),sub_name=VALUES(sub_name),' +
+          'vat_percent=VALUES(vat_percent),tax_percent=VALUES(tax_percent)',
+        [
+          ...keys,
+          fields.category,
+          fields.subCategory,
+          showVat && custom ? body.vat : null,
+          custom ? body.tax : null,
+        ],
+      );
+    else
+      await manager.query(
+        'DELETE FROM home_beta_item_override WHERE owner_uid=? AND business_number=? AND item_type=? AND item_id=?',
+        keys,
+      );
+  }
+  return { ok: true };
+}

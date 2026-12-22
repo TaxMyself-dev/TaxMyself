@@ -36,12 +36,14 @@ import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { Bill } from '../transactions/bill.entity';
 import { cashflowExcludedSql } from '../transactions/cashflow-exclusion';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
-import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
+import { ExtractedDocument, ExtractedDocStatus, ExtractedDocumentType } from '../documents/extracted-document.entity';
 import { DocumentsService } from '../documents/documents.service';
 import { ReportReviewService } from './report-review.service';
 import { homePeriod, HomePayment, summarizeHome, safeHomeFiles } from './home-beta.model';
 import { CatalogService } from '../bookkeeping/catalog.service';
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
+import { TransactionProcessingService } from '../transactions/transaction-processing.service';
+import { classifyHome, HomeClassification, linkHomeDocuments } from './home-beta.actions';
 import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
@@ -69,6 +71,7 @@ export class HomeBetaController {
     private matching: MatchingService,
     private catalog: CatalogService,
     private catalogContext: CatalogContextService,
+    private processing: TransactionProcessingService,
   ) {}
 
   private async scope(req: AuthenticatedRequest, bn: string, overviewOnly = false) {
@@ -179,6 +182,8 @@ export class HomeBetaController {
           )
           .select([
             'd.vat',
+            'd.rejectionReason',
+            'd.pairedWithDocumentId',
             'd.confirmedExpenseId',
             'd.ilsAmount',
             'd.vatTaxableBase',
@@ -214,7 +219,7 @@ export class HomeBetaController {
             userId: owner.index,
             businessNumber: bn,
             deletedAt: IsNull(),
-            status: In([ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW]),
+            status: In([ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.REJECTED, ExtractedDocStatus.PAIRED]),
           })
           .andWhere('d.date>=:from AND d.date<:until', range)
           .andWhere('(sub.isPrivate IS NULL OR sub.isPrivate=false)')
@@ -223,17 +228,21 @@ export class HomeBetaController {
           .getMany()
       : [];
     const summary = summarizeHome(payments, docs);
-    const linked = new Set(
-      summary.rows.filter((t) => t.kind === 'business' && t.documentId).map((t) => t.documentId),
-    );
-    const candidates = docs.filter(
-      (d) =>
-        d.driveFileId &&
-        d.documentKind === DocumentKind.EXPENSE_INVOICE &&
-        (linked.has(d.id) ||
-          (!d.matchedTransactionId &&
-            (d.status === ExtractedDocStatus.APPROVED || d.sub?.isPrivate === false))),
-    );
+    const byId = new Map(docs.map(d => [d.id, d]));
+    const linked = new Set(summary.rows.filter(t => t.kind === 'business' && t.documentId).map(t => t.documentId));
+    const primary = docs.filter(d => d.driveFileId && d.documentKind === DocumentKind.EXPENSE_INVOICE &&
+      [ExtractedDocStatus.APPROVED, ExtractedDocStatus.PENDING_REVIEW].includes(d.status) &&
+      (linked.has(d.id) || !d.matchedTransactionId));
+    const candidates = primary.flatMap(d => {
+      const other = byId.get(d.pairedWithDocumentId);
+      if (!d.pairedWithDocumentId) return [d];
+      const approvedPair = d.status === ExtractedDocStatus.APPROVED && other?.status === ExtractedDocStatus.APPROVED &&
+        d.confirmedExpenseId && other.confirmedExpenseId === d.confirmedExpenseId;
+      if (d.documentType !== ExtractedDocumentType.INVOICE_RECEIPT_PAIR || !other?.driveFileId ||
+          other.pairedWithDocumentId !== d.id || (!approvedPair && other.status !== ExtractedDocStatus.PAIRED) ||
+          other.documentKind !== DocumentKind.EXPENSE_INVOICE) return [];
+      return [d, { ...other, matchedTransactionId: d.matchedTransactionId }];
+    });
     const fileIds = [...new Set(candidates.map((d) => d.driveFileId))];
     const siblings = fileIds.length
       ? await this.db.getRepository(ExtractedDocument).find({
@@ -252,10 +261,6 @@ export class HomeBetaController {
         ]),
       )
       .digest('hex');
-    const [sent] = await this.db.query(
-      'SELECT snapshot_hash,confirmed_at FROM home_beta_delivery WHERE owner_uid=? AND business_id=? AND period_key=?',
-      [...ctx.keys, period],
-    );
     return {
       ctx,
       eligible,
@@ -263,17 +268,16 @@ export class HomeBetaController {
       docs,
       result: {
         ...summary,
+        readyCount: eligible.length,
         excludedFiles,
         banking,
         expenses,
         connected: !!owner.hasOpenBanking,
-        mode: ctx.mode,
+        mode: ctx.represented ? 'represented' : 'external',
         exportCount: new Set(eligible.map((d) => d.driveFileId)).size,
         version,
         lastSync: sync?.fullFinishedAt,
         syncStatus: sync?.fullResultStatus,
-        previousDelivery: sent?.confirmed_at ?? null,
-        delivered: sent?.snapshot_hash === version,
       },
     };
   }
@@ -286,6 +290,7 @@ export class HomeBetaController {
     @Query('period') period: string,
   ) {
     const { ctx, payments, docs, result } = await this.read(req, bn, period, true);
+
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items] = await Promise.all([
@@ -294,7 +299,11 @@ export class HomeBetaController {
     ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
       !isExemptBusinessType(ctx.business.businessType), items, catalog);
-    return { ...result, calculation };
+    const classificationOptions = catalog.filter(s => !s.systemKey && (s.isPrivate || calculation.choices.some(c => c.id === s.id)))
+      .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate,
+        vat: calculation.showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
+        tax: !s.isPrivate ? Number(s.account.taxPercent) : null }));
+    return { ...result, calculation, classificationOptions };
   }
 
   @Post('classification-rule')
@@ -312,6 +321,31 @@ export class HomeBetaController {
     return { ok: true };
   }
 
+  @Post('classify')
+  async classify(@Req() req: AuthenticatedRequest, @Body() body: HomeClassification) {
+    const { ctx, result } = await this.read(req, body?.business, body?.period);
+    const row = result.rows.find(r => r.id === body.id);
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType || !row?.editable || !row.billId ||
+        !['business','private','unclassified','other'].includes(row.kind)) throw new ForbiddenException();
+    const context = await this.catalogContext.forUser(ctx.uid, body.business);
+    return this.db.transaction(manager => classifyHome(manager, this.processing, this.catalog.withManager(manager),
+      context, ctx.owner.index, row, body, !isExemptBusinessType(ctx.business.businessType)));
+  }
+
+  @Post('link')
+  async link(@Req() req: AuthenticatedRequest,
+    @Body() body: {business: string; period: string; id: string; documentIds: number[]}) {
+    const { ctx, result } = await this.read(req, body?.business, body?.period);
+    const row = result.rows.find(r => r.id === body.id);
+    if (!ctx.banking || !ctx.expenses || !row?.editable || !row.transactionId || row.kind !== 'business' ||
+        !['missing','linked'].includes(row.evidence)) throw new ForbiddenException();
+    const ids = body.documentIds;
+    if (!Array.isArray(ids) || !ids.length || ids.length > (row.documentId ? 1 : 2) ||
+        new Set(ids).size !== ids.length || !ids.every(id => result.documents.some(d => d.id === id && d.linkable)))
+      throw new BadRequestException();
+    return this.db.transaction(manager => linkHomeDocuments(manager, ctx.uid, ctx.owner.index, body.business, row, ids));
+  }
+
   @Post('match')
   async match(@Req() req: AuthenticatedRequest, @Body() body: { business: string; period: string }) {
     const { ctx, result, eligible } = await this.read(req, body.business, body.period);
@@ -319,7 +353,7 @@ export class HomeBetaController {
     const documents = eligible
       .filter(
         (d) =>
-          !d.matchedTransactionId &&
+          !d.matchedTransactionId && !d.pairedWithDocumentId &&
           d.status === ExtractedDocStatus.PENDING_REVIEW &&
           (d.currency === 'ILS' || d.ilsAmount != null),
       )
@@ -374,6 +408,7 @@ export class HomeBetaController {
     @Res() response: Response,
   ) {
     const { ctx, result, eligible } = await this.read(req, bn, period);
+    if (ctx.represented) throw new ForbiddenException();
     if (!eligible.length || version !== result.version) throw new ConflictException();
     const zip = await buildHomeZip(eligible, result.rows, (id) =>
       this.files.getExtractedDocumentFile(ctx.uid, bn, id),

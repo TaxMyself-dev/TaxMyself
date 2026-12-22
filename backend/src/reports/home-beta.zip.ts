@@ -8,25 +8,12 @@ type Payment = ReturnType<typeof summarizeHome>['rows'][number];
 
 export async function buildHomeZip(
   docs: ExtractedDocument[],
-  rows: Payment[],
+  _rows: Payment[],
   download: (id: number) => Promise<{ buffer: Buffer; filename: string }>,
 ) {
   const workbook = new Workbook();
   const sheet = workbook.addWorksheet('מסמכי הוצאות', { views: [{ rightToLeft: true }] });
-  const missing = workbook.addWorksheet('ללא קובץ', { views: [{ rightToLeft: true }] });
-  sheet.addRow(['תאריך', 'ספק', 'סכום', 'מטבע', 'סיווג', 'מצב', 'קובץ']);
-  missing.addRow(['תאריך', 'תנועה', 'סכום', 'מטבע', 'סיווג', 'מצב']);
-  for (const row of rows) {
-    if (row.kind !== 'business' || !['paper', 'missing'].includes(row.evidence)) continue;
-    missing.addRow([
-      row.date,
-      row.name,
-      Math.abs(row.amount),
-      row.currency,
-      row.subCategory,
-      row.evidence === 'paper' ? 'מסמך פיזי' : 'חסר מסמך',
-    ]);
-  }
+  sheet.addRow(['תאריך', 'ספק', 'סכום', 'מטבע', 'סיווג', 'סוג מסמך', 'קובץ']);
   const files = new Map<string, { name: string; buffer: Buffer }>();
   let size = 0;
   for (const d of docs) {
@@ -48,7 +35,7 @@ export async function buildHomeZip(
       d.amount == null ? null : Number(d.amount),
       d.currency || 'ILS',
       d.subCategory,
-      d.status === 'approved' ? 'אושר' : 'ממתין לאישור',
+      d.documentType,
       file.name,
     ]);
   }
