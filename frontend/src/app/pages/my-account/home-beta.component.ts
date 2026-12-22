@@ -20,6 +20,7 @@ import { SetupCollectionService } from '../agent-setup/setup-collection.service'
 import { ONBOARDING_PATH } from '../agent-onboarding/onboarding-navigation';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
+import { ClassificationOption, ClassificationChange, HomeClassificationComponent } from './home-classification.component';
 import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
@@ -32,10 +33,13 @@ export interface Payment {
   category: string;
   subCategory: string;
   amount: number;
+  ils?: number | null;
   currency: string;
   kind: Filter;
   annual: boolean;
-  evidence: 'linked' | 'paper' | 'missing' | 'unknown';
+  evidence: 'linked' | 'rejected' | 'missing' | 'unknown';
+  documentIds?: number[];
+  subId?: number;
   documentId: number | null;
   editable: boolean;
   billName: string;
@@ -45,6 +49,13 @@ export interface Payment {
   sourceType: string;
 }
 interface Evidence {
+  type?: string;
+  transactionId?: number | null;
+  pairedId?: number | null;
+  linkable?: boolean;
+  rejectionReason?: string | null;
+  category?: string;
+  subCategory?: string;
   id: number;
   name: string;
   date: string;
@@ -67,11 +78,11 @@ interface Overview {
   businessCount: number;
   linked: number;
   missing: number;
-  paper: number;
+  rejected: number;
+  classificationOptions?: ClassificationOption[];
   exportCount: number;
+  readyCount?: number;
   excludedFiles: number;
-  delivered: boolean;
-  previousDelivery: string | null;
   version: string;
   lastSync: string | null;
   syncStatus: string;
@@ -113,7 +124,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [CommonModule, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -128,7 +139,6 @@ export class HomeBetaComponent {
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
-  readonly classify = output<IRowDataTable>();
   readonly associate = output<IRowDataTable>();
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
@@ -202,11 +212,98 @@ export class HomeBetaComponent {
   readonly limit = signal(20);
   readonly detail = signal<Payment | null>(null);
   readonly preview = signal<number | null>(null);
-  readonly delivery = signal(false);
-  readonly downloadVersion = signal('');
+  readonly tab = signal<'tx'|'docs'>('tx');
+  readonly documentStatus = signal('all');
+  readonly documentLink = signal('all');
+  readonly picked = signal<Evidence[]>([]);
+  readonly comparing = signal<Evidence | null>(null);
+  readonly selecting = signal(false);
+  readonly docLimit = signal(20);
+  readonly documentDetail = signal<Evidence | null>(null);
+  readonly tabs = computed(() => [
+    {value:'tx',label:'תנועות '+(this.data()?.rows.length ?? 0)},
+    {value:'docs',label:'מסמכים '+(this.data()?.documents.length ?? 0)},
+  ]);
+  readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
+    invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
+  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור' };
+  readonly visibleDocs = computed(() => (this.data()?.documents ?? []).filter(d =>
+    (this.documentStatus()==='all' || this.data()?.mode!=='represented' || d.status===this.documentStatus()) &&
+    (this.documentLink()==='all' || !!d.transactionId===(this.documentLink()==='linked'))));
+  readonly statuses = computed(()=>[
+    {value:'all',label:'הכול',count:this.data()?.documents.length??0},
+    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו']].map(([value,label])=>({
+      value,label,count:this.data()?.documents.filter(d=>d.status===value).length??0,
+    })),
+  ]);
+  readonly linkFilters = computed(()=>[
+    {value:'all',label:'כל המסמכים'},
+    {value:'linked',label:'עם תנועה',count:this.data()?.documents.filter(d=>!!d.transactionId).length??0},
+    {value:'solo',label:'ללא תנועה',count:this.data()?.documents.filter(d=>!d.transactionId).length??0},
+  ]);
+  readonly attached = computed(()=>this.data()?.documents.filter(d=>this.detail()?.documentIds?.includes(d.id))??[]);
+  readonly exception = computed(()=>{
+    const line=this.data()?.calculation?.categories.flatMap(g=>g.lines).find(l=>l.id===this.detail()?.id);
+    return line?.custom?line.rates:null;
+  });
+  readonly candidates = computed(()=>{
+    const row=this.detail();
+    if(!row || row.kind!=='business' || !row.editable || !row.transactionId ||
+       !['missing','linked'].includes(row.evidence))return [];
+    const existing=[...this.attached(),...this.picked()];
+    if(existing.length>=2)return [];
+    const canAdd=(doc:Evidence)=>!existing.length || (existing[0].type==='invoice' && doc.type==='receipt') ||
+      (existing[0].type==='receipt' && doc.type==='invoice');
+    return (this.data()?.documents??[]).filter(d=>d.linkable && canAdd(d) &&
+      d.currency===row.currency && d.amount!=null && Math.round(Number(d.amount)*100)===Math.round(Math.abs(row.amount)*100))
+      .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(row.date))-Math.abs(Date.parse(b.date)-Date.parse(row.date)));
+  });
+  possiblePayments(doc: Evidence) {
+    return (this.data()?.rows??[]).filter(r=>r.editable && r.kind==='business' && r.transactionId &&
+      r.evidence==='missing' && r.currency===doc.currency && Math.round(Math.abs(r.amount)*100)===Math.round(Number(doc.amount)*100));
+  }
+  openPayment(row:Payment, doc?:Evidence) {
+    this.error.set('');
+    this.documentDetail.set(null);
+    this.picked.set([]);
+    this.detail.set(row);
+    this.selecting.set(!!doc);
+    this.comparing.set(doc??null);
+  }
+  closeDetail(){
+    this.detail.set(null);
+    this.picked.set([]);
+    this.comparing.set(null);
+    this.selecting.set(false);
+  }
+  compareNext() {
+    if (this.comparing()) this.picked.set([this.comparing()]);
+    this.comparing.set(this.candidates()[0]??null);
+  }
+  startComparison() {
+    this.selecting.set(true);
+    this.picked.set([]);
+    this.comparing.set(this.candidates()[0]??null);
+  }
+  hasComplement(doc:Evidence){
+    return !this.attached().length && !this.picked().length && this.candidates().some(other=>
+      (doc.type==='invoice' && other.type==='receipt') || (doc.type==='receipt' && other.type==='invoice'));
+  }
+  linkDocuments(row:Payment){
+    const doc=this.comparing();
+    if(!doc || !this.candidates().some(d=>d.id===doc.id) || this.busy())return;
+    this.writes.next({path:'link',body:{...this.params(),id:row.id,documentIds:[...this.picked(),doc].map(d=>d.id)},
+      done:()=>{this.closeDetail();this.message.set('השיוך נשמר.');}});
+  }
+  saveClassification(row:Payment, change:ClassificationChange){
+    if(!row.editable || this.busy() || this.loading())return;
+    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.name,billId:row.billId,
+      expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
+      done:()=>{this.closeDetail();this.message.set(change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
+  }
   readonly evidenceLabels = {
     linked: 'יש מסמך',
-    paper: 'מסמך פיזי',
+    rejected: 'המסמך נדחה',
     missing: 'חסר מסמך',
     unknown: 'טרם שויך',
   };
@@ -237,10 +334,12 @@ export class HomeBetaComponent {
       value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
+  readonly missingTotal = computed(() => {
+    const pending = filterPayments(this.data()?.rows ?? [], 'missing');
+    if (!pending.length || pending.some(row => row.ils == null)) return null;
+    return pending.reduce((sum, row) => sum + Math.round(Math.abs(row.ils) * 100), 0) / 100;
+  });
   readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
-  readonly pending = computed(
-    () => this.data()?.documents.filter((d) => d.status === 'pending_review').length ?? 0
-  );
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
     label: p.label,
@@ -295,8 +394,12 @@ export class HomeBetaComponent {
               }
               return EMPTY;
             }),
-            catchError(() => {
-              if (context === this.context) this.error.set('הפעולה לא הושלמה. אפשר לנסות שוב.');
+            catchError((e) => {
+              if (context === this.context) this.error.set(e.status === 409
+                ? 'הנתונים השתנו. יש לסגור את החלון ולפתוח את התנועה מחדש.'
+                : e.status === 423 ? 'התנועה שייכת לתקופת דיווח נעולה.' :
+                  'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.');
+              if (context === this.context && e.status === 409) this.reads.next(true);
               return EMPTY;
             }),
             finalize(() => this.busy.set(false))
@@ -316,12 +419,7 @@ export class HomeBetaComponent {
             switchMap((blob) => {
               if (context === this.context) {
                 this.files.downloadFile('KeepInTax-' + params.period + '.zip', blob);
-                this.downloadVersion.set(params.version);
-                this.message.set(
-                  this.data()?.mode === 'external'
-                    ? 'הקובץ הורד. לאחר המסירה אפשר לאשר שהחומר הועבר.'
-                    : 'הקובץ הורד.'
-                );
+                this.message.set('הקובץ הורד.');
               }
               return EMPTY;
             }),
@@ -349,11 +447,14 @@ export class HomeBetaComponent {
           this.context = next;
           this.data.set(null);
           this.error.set('');
-          this.detail.set(null);
+          this.closeDetail();
+          this.documentDetail.set(null);
+          this.tab.set('tx');
+          this.docLimit.set(20);
+          this.documentLink.set('all');
+          this.documentStatus.set('all');
           this.preview.set(null);
-          this.delivery.set(false);
           this.message.set('');
-          this.downloadVersion.set('');
           this.query.set('');
           this.select('all');
         }
@@ -398,7 +499,7 @@ export class HomeBetaComponent {
     this.router.navigate(['/settings']);
   }
   edit(row: Payment) {
-    this.detail.set(null);
+    this.closeDetail();
     const record: IRowDataTable = {
       name: row.name,
       externalTransactionId: row.id,
@@ -415,7 +516,7 @@ export class HomeBetaComponent {
       businessNumber: this.business().businessName,
     };
     if (row.billId == null) this.associate.emit(record);
-    else this.classify.emit(record);
+    else this.openPayment(row);
   }
   attach(input: HTMLInputElement, row: Payment) {
     const file = input.files?.[0];
@@ -433,7 +534,7 @@ export class HomeBetaComponent {
       path: 'evidence/' + row.transactionId,
       body: form,
       done: () => {
-        this.detail.set(null);
+        this.closeDetail();
         this.message.set('המסמך התקבל לעיבוד. השיוך יוצג לאחר סיום הבדיקה.');
       },
     });
@@ -442,27 +543,7 @@ export class HomeBetaComponent {
     if (this.busy() || this.loading()) return;
     this.writes.next({ path: 'classification-rule', body: { ...this.params(), ...rule }, done });
   }
-  match() {
-    this.writes.next({
-      path: 'match',
-      body: this.params(),
-      done: () => {
-        this.message.set('בדיקת ההתאמות הושלמה. התנועות עודכנו.');
-      },
-    });
-  }
   download() {
     if (!this.busy()) this.downloads.next();
-  }
-  confirmDelivery() {
-    if (this.busy() || this.downloadVersion() !== this.data()?.version) return;
-    this.writes.next({
-      path: 'delivered',
-      body: { ...this.params(), confirmed: true, version: this.downloadVersion() },
-      done: () => {
-        this.delivery.set(false);
-        this.message.set('העברת החומר נרשמה.');
-      },
-    });
   }
 }

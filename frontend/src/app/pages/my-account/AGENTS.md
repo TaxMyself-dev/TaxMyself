@@ -111,14 +111,14 @@ actions and transaction area only after an admin or demo owner opts in. Admin
 impersonation is limited to a demo profile. Never infer authorization from the UI.
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
-filters only affect the displayed list. A successful download enables a separate confirmation
-for an external accountant. There is no email send. Returning to the old home
+filters only affect the displayed list. External users download a ZIP with no delivery state.
+Represented users filter archive approval/rejection and linkage independently. Rejection
+reasons are optional, never an additional task. Returning to the old home
 does not reset accounting permissions for enrolled businesses.
 
 Loading the home dashboard is read-only. Do not post enter or management on
 opening, switching businesses or changing the reporting period. Leave existing
-approval permissions and report entry behavior unchanged. Only a stored external
-mode is used to offer explicit ZIP delivery confirmation. Keep the last sync
+approval permissions and report entry behavior unchanged. Keep the last sync
 time separate from the automatic dashboard reload after an action.
 
 Use tsconfig.home-beta.spec.json with ng test and include only home-beta.component.spec.ts
@@ -138,7 +138,12 @@ The editor distinguishes a business-wide subcategory default from an
 individual decision. Changing the default applies to open and future items
 in all periods. Selecting a new subcategory alone inherits its defaults.
 A percentage edit is a one-time exception, with a return-to-default action.
-A separate list inside the dialog covers pending unlinked expense invoices.
+Standalone documents participate in the appropriate estimate and appear under their own subcategory.
+Use the shared inline HomeClassificationComponent from both entry points. Scope defaults to
+the current payment. A merchant rule covers history and future payments with the same
+merchant and bill in this business. Custom percentages remain local to the current item.
+Preview equal-amount, same-currency candidates before explicitly linking a document or
+a complementary invoice/receipt pair. A paper declaration does not clear the home task.
 On success reload the overview. Keep the dialog open and clear the editor.
 Destroy dialog state on owner, period or business change. No approval action.
 

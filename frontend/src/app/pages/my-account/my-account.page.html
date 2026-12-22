@@ -455,7 +455,7 @@
     @if (showNewHome()) {
       <app-home-beta [owner]="userData.firebaseId" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"
-        (classify)="onClassifyTransaction($event)" (associate)="onAssociateAccount($event)" />
+        (associate)="onAssociateAccount($event)" />
     } @else {
      <!-- ─── Open Banking CTA Banner (Figma nodes 2520:53911 → 2520:53930) ─── -->
      @if (!isDelegatedClientView() && !hasOpenBanking()) {

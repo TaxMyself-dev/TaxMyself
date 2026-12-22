@@ -82,7 +82,7 @@ describe('Home beta', () => {
       total: 118,
       linked: 0,
       missing: 1,
-      paper: 0,
+      rejected: 0,
       businessCount: 1,
       exportCount: 1,
       version: '1',
@@ -324,8 +324,10 @@ describe('Home beta', () => {
     category.flush({}, { status: 409, statusText: 'Conflict' });
     f.detectChanges();
     expect(dialog.querySelector('[role="alert"]')).not.toBeNull();
+    const conflictRefresh = http.expectOne(r => r.url.endsWith('/overview'));
     f.componentInstance.period.set(f.componentInstance.periods[1]);
     f.detectChanges();
+    expect(conflictRefresh.cancelled).toBeTrue();
     expect(root.querySelector('.breakdown')).toBeNull();
     http.expectOne(r => r.url.endsWith('/overview')).flush(data);
     http.verify();
@@ -498,10 +500,14 @@ describe('Home beta', () => {
       expect(root.querySelector('.tools .pi-refresh, .tools .pi-cog')).toBeNull();
       expect(root.textContent).not.toMatch(/אישור הוצאות|מי מאשר|אופן הניהול|ניהול עצמי|רואה חשבון במערכת|ממתין לבדיקה/);
       expect(root.textContent).toContain('סנכרון אחרון');
-      expect(root.textContent).toContain('הורדת ZIP');
-      expect(root.textContent).toContain('חיפוש התאמות');
+      expect(root.textContent.includes('הורדת ZIP')).toBe(mode !== 'represented');
+      expect(root.textContent).toContain('להשלמת המסמכים');
+      f.componentInstance.tab.set('docs');
+      f.detectChanges();
       expect(root.textContent).toContain('מסמך לדוגמה');
-      expect(!!root.querySelector('.delivery')).toBe(mode === 'external');
+      expect(root.textContent.includes('ממתין לאישור')).toBe(mode==='represented');
+      expect(root.querySelector('.delivery')).toBeNull();
+      f.componentInstance.tab.set('tx');
     }
     http.verify();
   });
@@ -520,7 +526,74 @@ describe('Home beta', () => {
     expect(f.nativeElement.textContent).not.toContain('לבדיקה ואישור הוצאות');
     http.verify();
   });
-  it('does not mark a download as delivery; only explicit confirmation sends the version', () => {
+  it('uses the same inline editor from the calculation and submits the same-bill rule with the row identity',async()=>{
+    const {f,overview,view,http}=setup();
+    const data = {...view,classificationOptions:[
+      {id:6,category:'תחבורה',name:'דלק',private:false,vat:25,tax:34},
+      {id:8,category:'פנאי',name:'קפה',private:true,vat:null,tax:null}],
+      calculation:{...calculation(),documentOnly:true},
+      rows:[{...view.rows[0],category:'תחבורה',subCategory:'דלק',editable:true,billId:4,billName:'אשראי',subId:6}]};
+    overview.flush(data);
+    f.detectChanges();
+    const root:HTMLElement = f.nativeElement;
+    const click=(selector:string)=>{root.querySelector<HTMLButtonElement>(selector)!.click();f.detectChanges()};
+    click('.payment button');
+    await f.whenStable();f.detectChanges();
+    expect(root.querySelector('app-home-classification').textContent).toContain('מוכר למע״מ');
+    click('app-home-classification .actions button');
+    await f.whenStable();f.detectChanges();
+    click('.calculation-link button');
+    await f.whenStable();f.detectChanges();
+    click('.category .name button');
+    click('.transaction .action button');
+    await f.whenStable();f.detectChanges();
+    click('app-home-classification .scope .segmented-option-wrapper:last-child [role="radio"]');
+    expect(root.querySelector('app-home-classification').textContent).toContain('קודמות ועתידיות');
+    click('app-home-classification .actions app-p-button:last-child button');
+    const save=http.expectOne(r=>r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({id:'a',billId:4,applyToMerchant:true,subId:6,vat:null,tax:null}));
+    save.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(data);http.verify();
+  });
+
+  it('combines document status with payment linkage and keeps optional rejection reasons out of tasks',()=>{
+    const {f,overview,view,http}=setup();
+    overview.flush({...view,mode:'represented',missing:0,documents:[
+      {id:1,name:'ראשון',status:'rejected',rejectionReason:'כפילות'},
+      {id:2,name:'שני',status:'rejected',transactionId:5},
+      {id:3,name:'שלישי',status:'pending_review'}]});
+    const c=f.componentInstance;
+    c.tab.set('docs');c.documentStatus.set('rejected');c.documentLink.set('solo');f.detectChanges();
+    expect(c.visibleDocs().map(d=>d.id)).toEqual([1]);
+    c.documentDetail.set(c.visibleDocs()[0]);f.detectChanges();
+    expect(f.nativeElement.textContent).toContain('כפילות');
+    expect(f.nativeElement.textContent).not.toContain('להשלמת המסמכים');
+    http.verify();
+  });
+
+  it('offers only same-currency equal-amount candidates and sends a complementary pair after confirmation',()=>{
+    const {f,overview,view,http}=setup();
+    const invoice={id:11,name:'invoice',amount:118,currency:'ILS',type:'invoice',linkable:true};
+    const receipt={...invoice,id:12,type:'receipt'};
+    overview.flush({...view,rows:[{...view.rows[0],transactionId:5,editable:true}],
+      documents:[invoice,receipt,{...invoice,id:13,amount:120},{...invoice,id:14,currency:'EUR'}]});
+    const c=f.componentInstance,row=c.data().rows[0];
+    c.openPayment(row);
+    c.startComparison();
+    expect(c.candidates().map(d=>d.id)).toEqual([11,12]);
+    expect(c.comparing().id).toBe(11);
+    c.compareNext();
+    expect(c.candidates().map(d=>d.id)).toEqual([12]);
+    http.expectNone(r=>r.method==='POST');
+    c.linkDocuments(row);
+    const req=http.expectOne(r=>r.url.endsWith('/link'));
+    expect(req.request.body.documentIds).toEqual([11,12]);
+    req.flush({ok:true});
+    http.expectOne(r=>r.url.endsWith('/overview')).flush(view);
+    expect(c.detail()).toBeNull();http.verify();
+  });
+
+  it('keeps the ZIP download free of delivery state', () => {
     const { f, http, overview, view, files } = setup();
     overview.flush(view);
     f.detectChanges();
@@ -529,13 +602,8 @@ describe('Home beta', () => {
     http.expectOne((r) => r.url.endsWith('/zip')).flush(new Blob(['test']));
     expect(files.downloadFile).toHaveBeenCalled();
     http.expectNone((r) => r.url.endsWith('/delivered'));
-    page.confirmDelivery();
-    const confirm = http.expectOne((r) => r.url.endsWith('/delivered'));
-    expect(confirm.request.body).toEqual(
-      jasmine.objectContaining({ version: '1', confirmed: true, business: '123' })
-    );
-    confirm.flush({ ok: true });
-    http.expectOne((r) => r.url.endsWith('/overview')).flush({ ...view, delivered: true });
+    f.detectChanges();
+    expect(f.nativeElement.textContent).not.toContain('העברתי');
     http.verify();
   });
 });

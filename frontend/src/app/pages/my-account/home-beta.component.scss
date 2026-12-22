@@ -28,7 +28,6 @@ p {
 .metrics,
 .filters,
 .legend,
-.delivery,
 .notice {
   display: flex;
   gap: 12px;
@@ -178,16 +177,26 @@ article i + h2 {
   border-radius: 50%;
   margin-inline-end: 6px;
 }
-.notice,
-.delivery {
+.notice {
   border: 1px solid #dde1e9;
   border-radius: 14px;
   padding: 14px 18px;
   justify-content: space-between;
   font-size: 19px;
 }
-.delivery {
-  background: #f5f8ff;
+.completion { background:#fff6ed; border-color:#ffcf98; }
+.list-tabs { border:0; border-bottom:1px solid #dde1e9; border-radius:0; padding:0 0 10px; }
+.comparison { display:grid; gap:20px; min-width:0; }
+.comparison.split { grid-template-columns: minmax(0,1fr) minmax(0,1.2fr); }
+.details { min-width:0; display:flex; gap:10px; flex-direction:column; }
+.transaction-title { display:flex; align-items:center; justify-content:space-between;
+  flex-direction:row; padding:15px; gap:8px; }
+.transaction-title h2 { font-size:20px; }
+.transaction-title strong { font-size:26px; white-space:nowrap; }
+.evidence-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+@media (max-width:740px) {
+  .comparison.split { grid-template-columns: minmax(0,1fr); }
+  .transaction-title { flex-wrap:wrap; }
 }
 .missing,
 .notice i,
