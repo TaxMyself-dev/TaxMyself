@@ -47,7 +47,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
         ? 'other'
         : !c.category
         ? 'unclassified'
-        : c.sub?.isPrivate
+        : s?.privateOverride || c.sub?.isPrivate
         ? 'private'
         : s?.isRecognized || c.sub?.isPrivate === false
         ? 'business'
@@ -108,6 +108,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       currency: d.currency || 'ILS',
       status: d.status,
       source: d.source,
+      createdAt: d.createdAt,
       hasFile: !!d.driveFileId,
     })),
   };

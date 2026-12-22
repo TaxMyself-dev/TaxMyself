@@ -92,6 +92,10 @@ export class LinkNetwork {
           current = new URL(response.headers.location, url).href;
           continue;
         }
+        // These headers are enough for the caller to reject the link. Don't wait for the error page.
+        if ([401, 403, 404, 410].includes(response.statusCode)) {
+          return { url: url.href, status: response.statusCode, type: '', bytes: Buffer.alloc(0) };
+        }
         const chunks: Buffer[] = [];
         let size = 0;
         if (Number(response.headers['content-length']) > maximum)

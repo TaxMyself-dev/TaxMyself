@@ -1,16 +1,19 @@
 import {
   AfterViewInit,
   Component,
+  EventEmitter,
   Input,
   OnChanges,
   OnDestroy,
+  Output,
+  SimpleChanges,
   inject,
   signal,
 } from "@angular/core";
 import { HttpClient } from "@angular/common/http";
-import { DialogModule } from "primeng/dialog";
+import { Router } from "@angular/router";
 import { ButtonComponent } from "../../components/button/button.component";
-import { ButtonColor } from "../../components/button/button.enum";
+import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { Subscription } from "rxjs";
 import { ONBOARDING_PATH } from "./onboarding-navigation";
 interface InvitationBusiness {
@@ -21,21 +24,10 @@ interface InvitationBusiness {
 @Component({
   selector: "app-onboarding-invitation",
   standalone: true,
-  styles: [":host { display: contents; }"],
-  imports: [DialogModule, ButtonComponent],
-  template: `<p-dialog dir="rtl" [visible]="visible()" (visibleChange)="dismiss($event)"
-    header="היי, אני הסוכן החכם של Keepintax" [modal]="true"
-    [draggable]="false" [resizable]="false" [style]="{width: '90vw', maxWidth: '560px'}">
-    <div dir="rtl">
-      <p>אשמח להכיר אותך ואת העסק כדי להתאים לך את העזרה בהמשך.</p>
-      <p>אפשר לספר בחופשיות, או שאכווין אותך בשאלות. ההתקדמות נשמרת במהלך השיחה, ובסיום אציג את מה שהבנתי.</p>
-      <p>אפשר לעצור ולחזור דרך פאנל הניהול.</p>
-      <div style="display:flex;gap:12px;margin-top:24px">
-        <app-p-button buttonText="בואו נכיר" [buttonColor]="ButtonColor.BLACK" [link]="onboardingPath" (onButtonClicked)="close()" />
-        <app-p-button buttonText="אחר כך" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="later()" />
-      </div>
-    </div>
-  </p-dialog>`,
+  templateUrl: "./onboarding-invitation.component.html",
+  styleUrl: "./onboarding-invitation.component.scss",
+  imports: [ButtonComponent],
+  host: { "[class.reminder-visible]": "visible()" },
 })
 export class OnboardingInvitationComponent
   implements OnChanges, AfterViewInit, OnDestroy
@@ -44,10 +36,13 @@ export class OnboardingInvitationComponent
   @Input({ required: true }) ownerUid = "";
   @Input() sessionId = "";
   @Input() allowPopup = true;
+  @Input() firstName = "";
+  @Output() dismissed = new EventEmitter<void>();
   readonly visible = signal(false);
   readonly ButtonColor = ButtonColor;
-  dismiss(visible: boolean) { if (!visible && this.visible()) this.later(); }
+  readonly ButtonSize = ButtonSize;
   private readonly http = inject(HttpClient);
+  private readonly router = inject(Router);
   readonly onboardingPath = ONBOARDING_PATH;
   readonly show = signal(false);
   private generation = 0;
@@ -61,7 +56,8 @@ export class OnboardingInvitationComponent
       "keepintax.onboarding.invitation:" + this.ownerUid + ":" + this.sessionId
     );
   }
-  ngOnChanges() {
+  ngOnChanges(changes: SimpleChanges) {
+    if (Object.keys(changes).every(key => key === "firstName")) return;
     const generation = ++this.generation;
     this.request?.unsubscribe();
     this.dismissal?.unsubscribe();
@@ -137,7 +133,15 @@ export class OnboardingInvitationComponent
     this.show.set(false);
     this.visible.set(false);
   }
+  continueOnboarding() {
+    const businessNumber = this.business;
+    this.close();
+    void this.router.navigate([this.onboardingPath], {
+      queryParams: { from: "home-beta", businessNumber },
+    });
+  }
   later() {
+    this.dismissed.emit();
     this.close();
     this.dismissal?.unsubscribe();
     this.dismissal = this.http

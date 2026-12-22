@@ -1,5 +1,5 @@
-import { Injectable, effect, inject, signal, untracked } from "@angular/core";
-import { HttpClient } from "@angular/common/http";
+import { Injectable, effect, inject, signal, computed, untracked } from "@angular/core";
+import { HttpClient, HttpErrorResponse } from "@angular/common/http";
 import { firstValueFrom } from "rxjs";
 import { MyAgentService } from "../../components/my-agent/my-agent.service";
 import { IntegrationsService } from "../../services/integrations.service";
@@ -9,6 +9,17 @@ import {
 } from "../../services/sync-status.service";
 import { OnboardingDemoConnector } from "../onboarding-demo-provider/onboarding-demo-connector.service";
 import { environment } from "src/environments/environment";
+type MailStartFailure = "connection" | "access" | "request" | "conflict" | "service";
+
+function mailStartFailure(error: unknown): MailStartFailure {
+  if (!(error instanceof HttpErrorResponse)) return "service";
+  if (error.status === 0) return "connection";
+  if ([401, 403].includes(error.status)) return "access";
+  if (error.status === 400) return "request";
+  if (error.status === 409) return "conflict";
+  return "service";
+}
+
 export interface SetupCollectionJob {
   key: string;
   label: string;
@@ -20,6 +31,7 @@ export interface SetupCollectionJob {
   integrationId?: number;
   startedAt: string;
   sawRunning?: boolean;
+  mailStartFailure?: MailStartFailure;
 }
 /** Navigation-independent progress, scoped to the authenticated owner and this tab. */
 @Injectable({ providedIn: "root" })
@@ -34,7 +46,23 @@ export class SetupCollectionService {
   private owner: string | null = null;
   private synthetic = false;
   private timer?: ReturnType<typeof setInterval>;
-  private queuedMail = false;
+  private readonly queuedMail = signal(false);
+  private readonly startingMail = signal(false);
+  readonly mailActive = computed(() => this.startingMail() || this.queuedMail() ||
+    this.jobs().some((job) => job.kind === "mail" && job.state === "running"));
+  readonly mailRetryable = computed(() => !this.mailActive() &&
+    !this.jobs().some(job => job.kind === "mail" && job.state === "success"));
+  readonly mailStartFailureMessage = computed(() => {
+    const failure = this.jobs().find(job => job.kind === "mail" && job.state === "failed" && job.mailStartFailure)?.mailStartFailure;
+    if (!failure) return null;
+    return ({
+      connection: "לא הצלחנו להגיע לשרת כדי להתחיל את המשיכה.",
+      access: "בקשת המשיכה נדחתה בגלל הרשאות. בדקו את חיבור המייל.",
+      request: "פרטי המשיכה לא התקבלו. בדקו את חשבון המייל ואת הגדרות הקליטה.",
+      conflict: "המשיכה לא נפתחה בגלל מצב הייבוא הנוכחי. בדקו את הסטטוס בהגדרות המייל.",
+      service: "השרת לא הצליח להתחיל את המשיכה.",
+    } satisfies Record<MailStartFailure, string>)[failure];
+  });
   private classifyAfterBank = false;
   private checking = false;
   private ticks = 0;
@@ -48,14 +76,15 @@ export class SetupCollectionService {
     if (owner !== this.owner || owner !== this.agent.context()) return;
     if (this.timer) clearInterval(this.timer);
     this.classifyAfterBank=false;
-    this.jobs.set([]); this.starting.set(false); this.queuedMail=false; this.save();
+    this.jobs.set([]); this.starting.set(false); this.queuedMail.set(false); this.startingMail.set(false); this.save();
   }
   private bind(owner: string | null) {
     if (owner === this.owner) return;
     if (this.timer) clearInterval(this.timer);
     this.owner = owner;
     this.classifyAfterBank = false;
-    this.queuedMail = false;
+    this.queuedMail.set(false);
+    this.startingMail.set(false);
     this.jobs.set([]);
     this.starting.set(false);
     this.ticks = 0;
@@ -140,13 +169,14 @@ export class SetupCollectionService {
     this.bind(owner);
     if (!this.valid(owner)) return;
     if (this.starting() || this.jobs().some((j) => j.state === "running")) {
-      if (!bankOnly) this.queuedMail = true;
+      if (!bankOnly) this.queuedMail.set(true);
       return;
     }
     const bank = this.jobs().find((j) => j.kind === "bank");
     const reuseBank = mailOnly || (!bankOnly && bank?.state === "success");
     this.synthetic = synthetic;
     this.starting.set(true);
+    this.startingMail.set(!bankOnly);
     const startedAt = new Date().toISOString();
     if (reuseBank) this.jobs.set(bank ? [bank] : []);
     else
@@ -227,11 +257,11 @@ export class SetupCollectionService {
                       status.maxToDate
                     )
                   );
-              } catch {
-                if (this.valid(owner)) this.update(key, { state: "failed" });
+              } catch (error) {
+                if (this.valid(owner)) this.update(key, { state: "failed", mailStartFailure: mailStartFailure(error) });
               }
             }
-          } catch {
+          } catch (error) {
             if (this.valid(owner)) {
               this.jobs.update((rows) => [
                 ...rows,
@@ -240,6 +270,7 @@ export class SetupCollectionService {
                   kind: "mail",
                   label: "בדיקת תיבות המייל",
                   state: "failed",
+                  mailStartFailure: mailStartFailure(error),
                   startedAt,
                 },
               ]);
@@ -251,6 +282,7 @@ export class SetupCollectionService {
     } finally {
       if (this.valid(owner)) {
         this.starting.set(false);
+        this.startingMail.set(false);
         this.poll();
       }
     }
@@ -441,8 +473,8 @@ export class SetupCollectionService {
       /* A failed status read is not proof that the provider job failed. */
     } finally {
       this.checking = false;
-      if (this.queuedMail && !this.jobs().some((j) => j.state === "running")) {
-        this.queuedMail = false;
+      if (this.queuedMail() && !this.jobs().some((j) => j.state === "running")) {
+        this.queuedMail.set(false);
         void this.start(owner, this.synthetic, false, true);
       }
 

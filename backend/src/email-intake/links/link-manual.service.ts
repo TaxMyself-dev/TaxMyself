@@ -82,7 +82,7 @@ export class LinkManualService {
   ) {
     const scope = emailRunScope(this.store.workerScope, 'r.worker_scope');
     const rows = await runner.query(
-      "SELECT i.*,r.firebase_id,r.business_number,r.integration_id,r.lease_token AS run_lease,r.lease_expires_at AS run_lease_expires FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE i.id=? AND r.firebase_id=? AND i.part_path<>'@message'" +
+      "SELECT i.*,r.firebase_id,r.business_number,r.integration_id,r.lease_token AS run_lease,r.lease_expires_at AS run_lease_expires FROM email_import_items i JOIN email_import_runs r ON r.id=i.run_id WHERE i.id=? AND r.firebase_id=? AND i.part_path<>'@message' AND i.part_path<>'@link-scan'" +
         scope.sql,
       [id, owner, ...scope.params],
     );
@@ -245,6 +245,7 @@ export class LinkManualService {
       if (saved.affectedRows !== 1)
         throw new ConflictException('Document state changed');
       await runner.commitTransaction();
+      await this.store.processingWake?.notify(result.id, owner);
       await this.store.refreshRun(run);
       return { accepted: true, alreadyHandled: false };
     } finally {

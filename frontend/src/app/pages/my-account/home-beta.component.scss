@@ -107,6 +107,48 @@ article i + h2 {
     bdi { font-weight: 700; font-size: 1.1em; }
   }
 }
+.mail-import {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #fff;
+  border-radius: 12px;
+  background: #f5f8ff;
+  font-size: 15px;
+}
+.mail-import-status,
+.mail-document {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.mail-import-status { font-weight: 700; }
+.mail-document {
+  color: #166753;
+  app-p-button { margin-inline-start: auto; }
+  small { margin: 2px 0 0; font-size: 13px; }
+}
+.mail-document-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 38px;
+  border: 1px solid #c7ded7;
+  border-radius: 6px;
+  background: white;
+}
+.mail-spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #aebfdd;
+  border-block-start-color: #294f8a;
+  border-radius: 50%;
+  animation: mail-spin 1s linear infinite;
+}
+@keyframes mail-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .mail-spinner { animation: none; } }
+
 .progress {
   display: flex;
   width: 100%;

@@ -4,6 +4,7 @@ export type AnalysisPurpose =
   | 'TRANSACTION_LINK'
   | 'FORM_FILL';
 export type AnalysisState =
+  | 'PAUSED'
   | 'UPLOADING'
   | 'READY'
   | 'PREPARING'
@@ -29,8 +30,10 @@ export interface ProviderCapacitySnapshot {
   blockedUntil?: number;
 }
 export class ProviderUnknownError extends Error {
-  constructor(readonly requestId?: string) {
+  readonly cause?: unknown;
+  constructor(readonly requestId?: string, cause?: unknown) {
     super('AI_UNKNOWN_OUTCOME');
+    this.cause = cause;
   }
 }
 export interface AnalysisOutcome {
@@ -64,6 +67,7 @@ export interface AnalysisJob {
   interactive: number;
   context_json: any;
   result_json: any;
+  timings_json?: any;
   completion_json: any;
   lease_token: string | null;
   lease_expires_at: Date | null;
@@ -113,3 +117,11 @@ export class ProviderRejectedError extends Error {
 }
 export const analysisContext = (value: any): Record<string, any> =>
   typeof value === 'string' ? JSON.parse(value) : value || {};
+
+/** A changed lease/attempt must never be overwritten by a save retry. */
+export class AnalysisResultFenceError extends Error {
+  constructor() {
+    super('Analysis result fence changed');
+    this.name = 'AnalysisResultFenceError';
+  }
+}

@@ -189,6 +189,7 @@ export class GmailSyncService {
     if(this.durableRuns?.enabled()) {
       const runId=await this.durableRuns.start(integration,{type:'INITIAL',query:this.buildDateRangeQuery(fromDate,toDate),from:fromDate,to:toDate});
       await this.userIntegrationsService.markSyncRunning(integration.id);
+      this.durableRuns.requestWake();
       return {started:true,runId};
     }
     await this.userIntegrationsService.markSyncRunning(integration.id);

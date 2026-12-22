@@ -3516,3 +3516,8 @@ CREATE TABLE IF NOT EXISTS home_beta_delivery (
   PRIMARY KEY (owner_uid, business_id, period_key)
 ) ENGINE=InnoDB;
 -- HOME BETA END
+
+-- 2026-12-10: Optional staged email diagnostics: three additive tables.
+-- Reviewed DEV-only precheck/addition/postcheck: docs/features/email-staged-pipeline.schema.sql.
+-- Prepared only; do not apply to production through this historical cutover.
+-- A separately reviewed target-specific production addition is required before enabling EMAIL_PIPELINE_ENABLED there.

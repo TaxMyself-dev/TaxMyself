@@ -1,5 +1,6 @@
 import {
   chooseDeterministically,
+  classifyDiscoveredLink,
   extractDocumentLinks,
   publicLink,
 } from './link-policy';
@@ -9,6 +10,7 @@ import { LinkSelector } from './link-selector';
 import { LinkDownloader, staticCandidates } from './link-downloader.service';
 import { LinkNetwork } from './link-network';
 import * as dns from 'dns/promises';
+import * as https from 'https';
 
 describe('destination DNS validation', () => {
   afterEach(() => jest.restoreAllMocks());
@@ -27,6 +29,22 @@ describe('destination DNS validation', () => {
       new LinkNetwork().address('https://docs.example.org/file'),
     ).rejects.toThrow();
   });
+  it.each([[401,'LINK_ACCESS_REQUIRED'],[403,'LINK_ACCESS_REQUIRED'],[404,'LINK_EXPIRED'],[410,'LINK_EXPIRED']])(
+    'rejects HTTP %s from headers without reading the body or starting Chrome', async (status, code) => {
+      jest.spyOn(dns, 'lookup').mockResolvedValue([{address:'8.8.8.8', family:4}] as any);
+      const body = jest.fn(() => { throw Error('Error page must not be read'); });
+      const response = { statusCode:status, headers:{'content-length':'999999999'}, destroy:jest.fn(), [Symbol.asyncIterator]:body };
+      jest.spyOn(https, 'request').mockImplementation(((_url: URL, _options: object, callback: Function) =>
+        ({on:jest.fn(),end:() => callback(response)})) as any);
+      const net = new LinkNetwork(), openBrowser = jest.fn(async () => {});
+      const link = new LinkDownloader(net, {} as any, {} as any);
+      await expect(link.download('https://docs.example.org/file', {
+        assertAllowed:async () => {}, reserveModel:async () => {}, onBrowserFallback:openBrowser,
+      })).rejects.toMatchObject({code, diagnostic:{httpStatus:status}});
+      expect(body).not.toHaveBeenCalled();
+      expect(openBrowser).not.toHaveBeenCalled();
+      expect(response.destroy).toHaveBeenCalled();
+    });
   it('pins an explicitly validated public answer and prefers IPv4', async () => {
     jest.spyOn(dns, 'lookup').mockResolvedValue([
       { address: '2606:4700:4700::1111', family: 6 },
@@ -381,4 +399,22 @@ describe('mail link relevance',()=>{
 
 it('retains a generic view control within an already-discovered document page',()=>{
  expect(chooseDeterministically([{id:'view',text:'לצפייה',tag:'BUTTON'}])).toBe('view');
+});
+
+describe('discovered link priority', () => {
+  it('keeps opaque actions eligible and gives document paths precedence', () => {
+    expect(classifyDiscoveredLink('https://mail.example.org/go/a', 'לחצו כאן')).toEqual({ deferred: 'LINK_AMBIGUOUS_ACTION' });
+    expect(classifyDiscoveredLink('https://mail.example.org/documents/view/a', 'לחצו כאן')).toEqual({});
+    expect(classifyDiscoveredLink('https://mail.example.org/go/a', 'לחצו כאן', 'לצפייה בחשבונית')).toEqual({});
+  });
+  it('records a generic login root and preserves a deep document redirect', () => {
+    expect(classifyDiscoveredLink('https://auth.example.org/', 'חשבוניות בע״מ')).toEqual({ skip: 'LINK_GENERIC_NAVIGATION' });
+    expect(classifyDiscoveredLink('https://auth.example.org/?next=%2Fdocument', 'חשבוניות בע״מ')).toEqual({});
+  });
+  it('gives a download button precedence over a home link that mentions an invoice', () => {
+    expect(chooseDeterministically([
+      { id: 'home', text: 'קישור לדף הבית של חשבונית ירוקה', url: 'https://example.org/', tag: 'A' },
+      { id: 'download', text: 'להורדה', tag: 'BUTTON' },
+    ])).toBe('download');
+  });
 });

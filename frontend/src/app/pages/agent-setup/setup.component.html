@@ -110,7 +110,6 @@
         }
       }
       @case (1) {
-        @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
         @let bank = bankView();
         @switch (bank) {
           @case ('invite') {
@@ -165,6 +164,7 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
+                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -195,6 +195,9 @@
       @case (2) {
         <div class="mail-step-content">
           <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
+          @if (mailConnectionFeedback(); as feedback) {
+            <p class="notice" role="status">{{ feedback }}</p>
+          }
           <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
             @if (data.businesses.length > 1) {
               <div class="setup-business-choice">
@@ -376,7 +379,9 @@
 <app-setup-bank-consent
   [visible]="bankConsentVisible()"
   [checked]="bankConsentChecked()"
+  [loading]="bankConnecting()"
+  [error]="bankConsentError()"
   (checkedChange)="bankConsentChecked.set($event)"
   (accepted)="confirmBank()"
-  (closed)="bankConsentVisible.set(false)"
+  (closed)="!bankConnecting() && bankConsentVisible.set(false)"
 />

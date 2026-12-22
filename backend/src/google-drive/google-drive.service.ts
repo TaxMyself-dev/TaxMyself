@@ -79,7 +79,7 @@ export class GoogleDriveService {
       requestBody: { name, parents: [folderId], mimeType, appProperties: { keepintaxProtectedOperation: operationId } },
       media: { mimeType, body: Readable.from(bytes) }, fields: 'id', supportsAllDrives: true,
     }, { timeout: 30000, retry: false, ...documentTransportOptions() });
-    if (!result.data.id) throw new Error('Protected upload returned no identity');
+    if (!result.data.id) throw new Error('DRIVE_UPLOAD_MISSING_FILE_ID');
     return result.data.id;
   }
   async ensureIntakeStaging(businessFolderId: string): Promise<string> {
@@ -88,6 +88,9 @@ export class GoogleDriveService {
   async getIntakeFileMetadata(fileId: string) {
     const result = await this.getSystemDrive().files.get({fileId,supportsAllDrives:true,fields:'id,name,mimeType,size,md5Checksum,createdTime,parents,trashed,appProperties'},{timeout:30000,retry:false,...documentTransportOptions()});
     return result.data;
+  }
+  async setIntakeFileTrashed(fileId: string, trashed: boolean): Promise<void> {
+    await this.getSystemDrive().files.update({fileId,supportsAllDrives:true,requestBody:{trashed},fields:'id,trashed'},{timeout:30000,retry:false,...documentTransportOptions()});
   }
   /** Unlike the legacy delete wrapper, a 404 is NOT confirmed deletion. */
   async deleteIntakeFile(fileId: string): Promise<'DELETED'|'UNCONFIRMED'> {

@@ -12,7 +12,12 @@ grant access to private Drive files or supplier accounts and adds no OAuth scope
   This increases mailbox metadata reads; Composio/provider costs have not been measured.
 - Parse MIME text/HTML without executing email HTML. Recognize document/download
   links (or generic view links with an accounting-document subject), normalize
-  fragments/entities, and bound discovery to ten candidate links and 256 KiB of body.
+  fragments/entities, and bound discovery to ten eligible candidate links and 256 KiB of body.
+  Exact app-listing URLs and unambiguous social-profile URLs are recorded as FILTERED
+  (LINK_APP_LISTING / LINK_SOCIAL_PROFILE), not download failures. At most ten additional
+  filtered records are retained per message; these do not consume the ten-document limit.
+  Unknown destinations, tracker/redirect URLs and uncertain social URLs stay eligible
+  under the existing document-discovery rules. Existing historical rows are not reset.
   This is deliberately conservative discovery, not a claim to find every possible link.
 - Source identity is owner + mailbox + message + `link:SHA256(normalized URL)`.
   Later runs reuse the original source record rather than replay blocked/paid work.
@@ -34,6 +39,24 @@ grant access to private Drive files or supplier accounts and adds no OAuth scope
   PDFs are capped at 10 MiB, parsed by the existing isolated inspector, and validated
   as readable, password-required, or over the analysis page limit before storage. Password-required downloads enter
   the existing protected-PDF lifecycle.
+
+## Container memory backpressure
+
+New email source steps and processing items pause while container-available memory
+is below a reserve of 25% of the constraint (at most 512 MiB). Existing operations
+drain normally; a later cron wake can resume admission. Unknown/unconstrained
+metrics preserve prior behavior. This does not reserve memory across app modules
+or guarantee OOM prevention; ongoing AI/browser activity can still consume memory.
+
+## Permanent attachment validation failures
+
+Returned attachment content that is empty, larger than 10 MiB, or of an unsupported
+MIME type is marked BLOCKED with ATTACHMENT_EMPTY / ATTACHMENT_TOO_LARGE /
+ATTACHMENT_UNSUPPORTED_TYPE, without repeating the same intake validation five times.
+Run issue details explain the reason. Transient source, storage and linkage failures
+retain bounded retries. Logs include the internal source item ID and whether the
+failure occurred during provider download, storage/validation or final linkage.
+This does not reset historical blocked rows or identify their past failure cause.
 
 ## Manual handling and recovery
 
@@ -144,3 +167,74 @@ selected run one step per round. Every step reacquires its run lease and selects
 only due source items. No-progress/lease contention/future retries stop the burst.
 Per-step bounds remain one metadata message and two file downloads; browser and
 AI limits are unchanged. No separate download queue was introduced.
+
+## Browser startup failures and cleanup (2026-12-04)
+
+Failures retain a bounded diagnostic under source_metadata_json.linkDownloadMetrics.failure:
+stage, fixed runtime reason, recognized network/system code, recognized browser
+error type, HTTP status when known, and cleanupFailed when applicable. Do not
+persist signed URLs, query tokens, page text, raw exceptions, browser stderr or
+credentials in diagnostics. Existing source URL storage/access controls are unchanged.
+
+A missing executable or browser startup failure becomes LINK_BROWSER_UNAVAILABLE.
+When startup explicitly reports an unsupported sandbox/namespace, this process
+stops launching further browsers until restart. Waiting attempts recheck that state
+after acquiring the slot. Direct HTTPS PDF downloads continue. Unexplained or
+transient startup failures do not permanently disable the browser. No source is
+automatically replayed and no paid selector is called after a startup failure.
+
+Browser close is bounded by a 1.5-second kill fallback. A rejected close also
+attempts termination. Kill failures cannot escape timers. Proxy and temporary
+directory cleanup are attempted independently and the browser slot is always
+released; cleanup failure does not replace the primary classified error.
+Chromium sandbox and public-only DNS-pinned network protections remain enabled.
+
+### Deployment limitation
+
+This change diagnoses and contains browser runtime failures; it does not claim
+to make unsupported Linux namespaces available or repair historical blocked links.
+Historical Adobe/Bezeq/tracking-link sample failures coincide with child-process
+signals. A local Alpine Chromium about:blank startup under an unprivileged user,
+default container isolation and disabled networking failed with Operation not
+permitted while creating namespaces. This reproduces a runtime restriction; it
+does not prove the exact kernel cause of every historical Cloud Run failure.
+
+Before rollout, verify the same sandboxed browser launch in a suitable runtime.
+Google documents full namespace/system-call support in the second-generation
+environment, which is a candidate to validate rather than a proven deployment fix:
+[execution environments](https://docs.cloud.google.com/run/docs/configuring/execution-environments).
+Unspecified Cloud Run configuration can select either generation. No execution
+environment, production service, user document or historical result was changed.
+Never use --no-sandbox as a workaround. If the hosting environment still cannot
+support the browser, use a sandbox-capable runtime as described above.
+
+## Alpine Chromium software renderer (2026-12-05)
+
+Development and production images install Chromium and chromium-swiftshader from
+one matching package version, selected by the Docker build argument
+CHROMIUM_VERSION (default 158.0.8127.107-r0). The final image build checks that
+libvk_swiftshader.so and vk_swiftshader_icd.json exist. A changed package version
+requires a fresh image build and isolated browser verification; unavailable pinned
+packages fail the build rather than silently selecting a different version.
+
+The isolated Alpine experiment passed all 12 synthetic cases with the existing
+downloader and sandbox enabled. Hiding only the SwiftShader files on the same
+new browser version reproduced the GPU-process SIGABRT. Thus switching the entire
+backend to Debian is not required to address that reproduced failure. The separate
+empty-response robustness candidate was not injected into these successful runs.
+
+Runtime user separation, fresh profiles, public-only proxy and sandbox flags stay
+unchanged. No GPU device or additional container capability is needed by this
+configuration. Compatibility experiments do not establish production capacity or
+real-supplier success; keep bounded resource measurements and exact-image smoke
+results in the [task evidence](../tasks/active/email-link-download-failures.md).
+
+The full branch image was rebuilt and validated in an isolated Google job using
+1CPU/2Gi. Fifteen functional cases (including three generated Hebrew supplier
+fixtures) and twelve sequential browser-only downloads passed with actual sandbox
+reports and exact generated-PDF checks. Native Sharp and embedded-font PDFKit
+smokes passed as well. Cgroup100ms samples showed peaks of680.3MiB/677.7MiB and
+average0.611/0.546vCPU respectively. These are bounded fixture measurements, not
+capacity estimates for real suppliers or concurrent Nest/AI traffic. Real supplier
+URLs were unavailable; generated fixtures must not be reported as real integrations.
+No existing service configuration, traffic, production data or historical jobs changed.

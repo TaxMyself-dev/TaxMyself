@@ -74,3 +74,32 @@
 @media (max-width: 360px) {
     .mobile-top-nav { padding-inline: 8px; }
 }
+
+.ai-chat-entry {
+    position: relative;
+    display: flex;
+}
+
+.mobile-top-nav {
+    position: relative;
+}
+
+.mobile-top-nav .ai-chat-entry {
+    position: static;
+    justify-content: center;
+}
+
+.mobile-top-nav .ai-chat-entry:has(app-onboarding-invitation.reminder-visible)::after {
+    content: '';
+    position: absolute;
+    z-index: 11;
+    top: 100%;
+    width: 13px;
+    height: 13px;
+    background: white;
+    border-top: 1px solid #91d58c;
+    border-left: 1px solid #91d58c;
+    border-radius: 2px 0 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+}

@@ -1,0 +1,1 @@
+module.exports=config=>{require('./karma.conf.js')(config);config.set({hostname:'127.0.0.1',listenAddress:'127.0.0.1',port:9987,client:{clearContext:false,pipelineVisual:true},reporters:['dots'],customLaunchers:{PipelineChrome:{base:'ChromeHeadless',flags:['--remote-debugging-port=9339']}},browsers:['PipelineChrome'],browserNoActivityTimeout:90000});};

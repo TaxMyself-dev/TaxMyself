@@ -61,16 +61,16 @@ it('keeps the host HTTP server alive after a real uncaught parser-process except
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
-it('checks every page and rejects damage on a later page', async () => {
+it('accepts an opened PDF without loading later pages during light inspection', async () => {
   overrideProgram((source) =>
     source.replace(
       'const pdfjs = require(process.argv[1]);',
-      "const pdfjs = {PDFJS:{}, NativeImageDecoding:{NONE:'none'}, getDocument:()=>({promise:Promise.resolve({numPages:2,getPage:async i=>{if(i===2)throw Error('broken later page');return {getOperatorList:async()=>({})}})})};",
+      "const pdfjs = {PDFJS:{}, NativeImageDecoding:{NONE:'none'}, getDocument:()=>({promise:Promise.resolve({numPages:2,getPage:async()=>{throw Error('Light inspection must not load pages')}})})};",
     ),
   );
   expect(
     await runIsolatedPdfParser(Buffer.from('%PDF-test'), 'inspect'),
-  ).toEqual({ kind: 'invalid' });
+  ).toEqual({ kind: 'readable', pages: 2 });
 });
 it('enforces the page limit without scanning 101 pages', async () => {
   const bytes = await new Promise<Buffer>((resolve) => {
@@ -98,4 +98,38 @@ it('reads JPEG image PDFs in Node without a browser Image or native decoder', as
   expect(inspection).toEqual({kind:'readable',pages:1});
   const extracted = await runIsolatedPdfParser(bytes,'text');
   expect(extracted).toEqual(expect.objectContaining({kind:'text',pages:1,text:expect.stringContaining('Synthetic JPEG scan')}));
+});
+
+it('reports child CPU and stage timings without changing the public inspection result', async () => {
+  const diagnostics: any[] = [];
+  const closed = jest.fn();
+  const bytes = readFileSync(
+    join(__dirname, '../../test/fixtures/protected-pdf/open.pdf'),
+  );
+  expect(
+    await runIsolatedPdfParser(
+      bytes,
+      'inspect',
+      15000,
+      (d) => diagnostics.push(d),
+      closed,
+    ),
+  ).toEqual({ kind: 'readable', pages: 1 });
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(diagnostics).toHaveLength(1);
+  const d = diagnostics[0];
+  expect(d.termination).toBe('closed');
+  expect(d.elapsedMs).toBeGreaterThan(0);
+  expect(d.child.processCpuMs).toBeGreaterThan(0);
+  expect(d.child.timings.metadataCheckedMs).toBeGreaterThanOrEqual(
+    d.child.timings.documentOpenedMs,
+  );
+});
+
+it('does not decode page content in light inspection, even if a later content stream is damaged', async () => {
+  overrideProgram(source => source.replace(
+    'const pdfjs = require(process.argv[1]);',
+    "const pdfjs = {PDFJS:{}, NativeImageDecoding:{NONE:'none'}, getDocument:()=>({promise:Promise.resolve({numPages:2,getPage:async i=>({getOperatorList:async()=>{if(i===2)throw Error('broken content stream on later page');return {}},cleanup:()=>{}})})})};",
+  ));
+  expect(await runIsolatedPdfParser(Buffer.from('%PDF-test'), 'inspect')).toEqual({kind:'readable',pages:2});
 });

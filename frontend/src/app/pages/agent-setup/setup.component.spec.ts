@@ -104,6 +104,29 @@ describe("owner setup state and tenant boundaries", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  it("renders the mailbox conflict on the email step", async () => {
+    await load();
+    sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
+      owner: "owner", business: "biz", path: "/", step: 2,
+    }));
+    component["captureReturnFeedback"]("/agent/setup?googleIntegration=error&reason=account_conflict");
+    component.step.set(2);
+    component.visible.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const previousDisplay = document.body.style.display;
+    document.body.style.display = "block";
+    try {
+      const notice = document.querySelector<HTMLElement>(".mail-step-content [role=status]");
+      expect(notice?.textContent).toContain("מחוברת למשתמש אחר");
+      expect(notice?.getBoundingClientRect().height).toBeGreaterThan(0);
+    } finally {
+      document.body.style.display = previousDisplay;
+    }
+  });
+
   function captureBankCallback() {
     sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
       owner: "owner", business: "biz", path: "/", step: 1,
@@ -508,7 +531,24 @@ describe("owner setup state and tenant boundaries", () => {
     await moving;
     expect(component.value("activity")).toBe("עיצוב");
     expect(component.step()).toBe(0);
-    expect(component.error()).toBeTruthy();
+    expect(component.error()).toContain("השמירה לא הושלמה");
+    http.expectNone(base + "/accounts/defaults");
+  });
+  it("reports account group preparation failure without posting an unchanged profile", async () => {
+    await load();
+    const moving = component.move(1);
+    await Promise.resolve();
+
+    http.expectNone(base + "/profile");
+    const defaults = http.expectOne(base + "/accounts/defaults");
+    expect(defaults.request.method).toBe("POST");
+    defaults.flush({}, { status: 500, statusText: "Internal Server Error" });
+    await moving;
+
+    expect(component.step()).toBe(1);
+    expect(component.error()).toContain("לא הצלחנו להכין את קבוצות השיוך");
+    expect(component.error()).not.toContain("השמירה לא הושלמה");
+    expect(component.busy()).toBeFalse();
   });
   it("requires profile completion and source assignments before enabling", async () => {
     await load();
@@ -522,6 +562,39 @@ describe("owner setup state and tenant boundaries", () => {
     await component.finish();
     expect(component.warning()).toBeTrue();
     expect(consent).not.toHaveBeenCalled();
+  });
+  it("opens the new home for the onboarded business while mail collection runs", async () => {
+    await load();
+    component.state.set({ ...data(), missing: [], unassigned: [] });
+    spyOn<any>(component, "saveProfile").and.resolveTo();
+    spyOn(component, "authorizeAutomation").and.resolveTo();
+    const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
+    const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+
+    await component.finish();
+
+    expect(collection).toHaveBeenCalledWith("owner", false, false, true);
+    expect(navigate).toHaveBeenCalledWith(["/my-account"], {
+      queryParams: { onboarding: "documents", businessNumber: "biz" },
+    });
+  });
+  it("retries a failed mailbox start but does not start a second active import", async () => {
+    await load();
+    component.state.set({ ...data(), missing: [], unassigned: [] });
+    spyOn<any>(component, "saveProfile").and.resolveTo();
+    spyOn(component, "authorizeAutomation").and.resolveTo();
+    spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    const mailJob = { kind: "mail" as const, key: "mail:1", label: "Gmail", startedAt: "2026-12-21T22:00:00Z" };
+    component.collection.jobs.set([{ ...mailJob, state: "failed" }]);
+    const start = spyOn(component.collection, "start").and.resolveTo();
+
+    await component.finish();
+    await component.finish();
+    expect(start).toHaveBeenCalledTimes(2);
+
+    component.collection.jobs.set([{ ...mailJob, state: "running" }]);
+    await component.finish();
+    expect(start).toHaveBeenCalledTimes(2);
   });
   it("assigns by permanent source id and an owned account", async () => {
     await load();
@@ -629,6 +702,9 @@ describe("owner setup state and tenant boundaries", () => {
     expect(
       connectionReturnMessage("/settings?googleIntegration=success")
     ).toContain("לפי האימות בשרת");
+    expect(
+      connectionReturnMessage("/agent/setup?googleIntegration=error&reason=account_conflict")
+    ).toContain("מחוברת למשתמש אחר");
     expect(connectionReturnMessage("/ai")).toBe("");
     expect(component.status()?.connected).toBeTrue();
   });
@@ -716,19 +792,20 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.step()).toBe(1);
     expect(accounts).toHaveBeenCalledTimes(1);
   });
-  it('resumes a pending introduction with a clean form and keeps both names visible', fakeAsync(() => {
+  it('resumes a pending introduction with a clean form and keeps both names visible', async () => {
     const businesses = [
       { number: 'biz', name: 'נגרות', type: 'EXEMPT', introductionReady: true },
       { number: 'second', name: 'צילום', type: 'EXEMPT', introductionReady: false },
     ];
     http.expectOne(base).flush({ ...data(), businesses, businessUnderstood: true, missing: [],
       answers: { ...data().answers, activity: 'נגרות' } });
-    flushMicrotasks();
+    // The initial parallel status request starts in beforeEach, outside fakeAsync.
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
     component.introductionSection.set(2);
     component.introductionErrors.set(true);
     http.expectOne(req => req.url === base && req.params.get('businessNumber') === 'second')
       .flush({ ...data(), businesses, businessNumber: 'second', businessUnderstood: false });
-    flushMicrotasks();
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
     expect(component.step()).toBe(0);
     expect(component.introductionSection()).toBe(0);
     expect(component.introductionErrors()).toBeFalse();
@@ -736,7 +813,7 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.introductionNotice()).toContain('נגרות');
     expect(component.introductionNotice()).toContain('צילום');
     fixture.destroy();
-  }));
+  });
   it('requires an owned mailbox target for both providers and binds the return to it', async () => {
     await load();
     const businesses = [...data().businesses, { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
@@ -814,10 +891,8 @@ describe("owner setup state and tenant boundaries", () => {
     const request = http.expectOne(base+'/sources/7/assignment');
     expect(request.request.body).toEqual({ businessNumber:'second', billId:13 });
     request.flush({});
-    await Promise.resolve();
-    http.expectOne(req => req.url===base && req.params.get('businessNumber')==='biz')
-      .flush({ ...state, sources:[{ ...state.sources[0], billId:13 }], unassigned:[] });
     await selected;
+    http.expectNone(base);
     expect(component.state()?.businessNumber).toBe('biz');
     expect(component.sourceBusinessName(component.state()!.sources[0])).toBe('עסק שני');
   });
@@ -1038,47 +1113,48 @@ describe("owner setup state and tenant boundaries", () => {
     const request=http.expectOne(base+'/sources/7/assignment');
     expect(request.request.body).toEqual({businessNumber:'biz',billId:3});
     request.flush({});
-    await Promise.resolve();
-    http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});
     await selected;
+    http.expectNone(base);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
   });
-  it('keeps the old list hidden during processing and reveals the persisted list on notification', fakeAsync(() => {
-    http.expectOne(base).flush(data());flushMicrotasks();fixture.detectChanges();
-    component.step.set(1);
-    component.visible.set(true);
-    component.form.patchValue({activity:'טיוטה'});
-    component.bankReturn.set({
-      owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now(),
-      connected:true, phase:'waiting', sources:[{id:7,billId:1,active:true}],
-    });
-    const updates = new Subject<ConnectionUpdate>();
-    spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
-    (component as any).startPolling();
-    updates.next({revision:'pending',phase:'waiting'});
-    tick(18000);
-    http.expectNone(base);
-    updates.next({revision:'processing',phase:'processing'});
-    expect(component.bankWaiting()).toBeTrue();
-    expect(component.bankReturn()?.phase).toBe('processing');
-    http.expectNone(base);
-    tick(9000);
-    http.expectNone(base);
-    updates.next({revision:'ready',phase:'ready'});
-    updates.next({revision:'duplicate',phase:'ready'});
-    http.expectOne(req=>req.url===base).flush({
-      ...data(), sources:[{id:99,type:'CREDIT_CARD',name:'חדש',active:true,billId:null}],unassigned:[99],
-    });
-    flushMicrotasks();
-    expect(component.bankWaiting()).toBeFalse();
-    expect(component.state()?.sources[0].id).toBe(99);
-    expect(component.form.controls.activity.value).toBe('טיוטה');
-    expect(updates.observers.length).toBe(0);
-    tick(12000);
-    http.expectNone(base);
-    component.dismiss();
-    sessionStorage.removeItem('keepintax.setup.bank-return');
-  }));
+  it('keeps the old list hidden during processing and reveals the persisted list on notification', async () => {
+    await load();
+    fakeAsync(() => {
+      component.step.set(1);
+      component.visible.set(true);
+      component.form.patchValue({activity:'טיוטה'});
+      component.bankReturn.set({
+        owner:'owner', business:'biz', attempt:'attempt', returnedAt:Date.now(),
+        connected:true, phase:'waiting', sources:[{id:7,billId:1,active:true}],
+      });
+      const updates = new Subject<ConnectionUpdate>();
+      spyOn(TestBed.inject(SetupConnectionUpdates),'watch').and.returnValue(updates);
+      (component as any).startPolling();
+      updates.next({revision:'pending',phase:'waiting'});
+      tick(18000);
+      http.expectNone(base);
+      updates.next({revision:'processing',phase:'processing'});
+      expect(component.bankWaiting()).toBeTrue();
+      expect(component.bankReturn()?.phase).toBe('processing');
+      http.expectNone(base);
+      tick(9000);
+      http.expectNone(base);
+      updates.next({revision:'ready',phase:'ready'});
+      updates.next({revision:'duplicate',phase:'ready'});
+      http.expectOne(req=>req.url===base).flush({
+        ...data(), sources:[{id:99,type:'CREDIT_CARD',name:'חדש',active:true,billId:null}],unassigned:[99],
+      });
+      flushMicrotasks();
+      expect(component.bankWaiting()).toBeFalse();
+      expect(component.state()?.sources[0].id).toBe(99);
+      expect(component.form.controls.activity.value).toBe('טיוטה');
+      expect(updates.observers.length).toBe(0);
+      tick(12000);
+      http.expectNone(base);
+      component.dismiss();
+      sessionStorage.removeItem('keepintax.setup.bank-return');
+    })();
+  });
   it('offers a permissions-only check after the return times out', async () => {
     await load();
     component.bankReturn.set({
@@ -1112,11 +1188,13 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('business');
     http.expectNone(base+'/accounts/defaults');
     const assign=http.expectOne(base+'/sources/7/assignment');expect(assign.request.body).toEqual({businessNumber:'biz',billId:3});assign.flush({});
-    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    await saving;
+    http.expectNone(base);
     const switching=component.setSourcePurpose(7,'home');
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
     const change=http.expectOne(base+'/sources/7/assignment');expect(change.request.body.billId).toBe(2);change.flush({});
-    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:2}],unassigned:[]});await switching;
+    await switching;
+    http.expectNone(base);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
   });
   it('accepts another source while the first assignment is saving', async () => {
@@ -1133,13 +1211,12 @@ describe("owner setup state and tenant boundaries", () => {
     const firstRequest = http.expectOne(base+'/sources/7/assignment');
     http.expectNone(base+'/sources/8/assignment');
     firstRequest.flush({});
-    await Promise.resolve();
-    http.expectOne(req=>req.url===base).flush({...state,sources:[{...first,billId:3},second]});
     await firstSave;
+    http.expectNone(base);
     http.expectOne(base+'/sources/8/assignment').flush({});
-    await Promise.resolve();
-    http.expectOne(req=>req.url===base).flush({...state,sources:[{...first,billId:3},{...second,billId:2}]});
     await secondSave;
+    http.expectNone(base);
+    expect(component.state()?.sources.map(source => source.billId)).toEqual([3, 2]);
     expect(component.savingSource(8)).toBeFalse();
   });
 
@@ -1167,7 +1244,8 @@ describe("owner setup state and tenant boundaries", () => {
     const defaults=http.expectOne(base+'/accounts/defaults');expect(defaults.request.body.businessNumber).toBe('biz');
     const bills=[{id:8,name:'משותף',businessNumber:'biz',usageType:'mixed'},{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];defaults.flush({...data(),bills});await fixture.whenStable();
     await Promise.resolve();http.expectOne(base+'/sources/7/assignment').flush({});
-    await Promise.resolve();http.expectOne(req=>req.url===base).flush({...data(),bills,sources:[{...data().sources[0],billId:3}],unassigned:[]});await saving;
+    await saving;
+    http.expectNone(base);
     expect(component.state()!.bills[0].usageType).toBe('mixed');http.expectNone(base+'/accounts/8');
   });
   it('restores the previous usage after a failed save and refuses inactive sources',async()=>{
