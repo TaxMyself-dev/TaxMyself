@@ -1,5 +1,9 @@
 import { totalmem } from 'node:os';
 
+// Shared by all updated scanners on the same database.
+export const EMAIL_SCAN_RUN_LIMIT = 2;
+export const EMAIL_SCAN_SOURCE_LIMIT = 8;
+
 const EXTENDED_MEMORY = 3 * 1024 * 1024 * 1024;
 
 /** Extended parallelism requires a measured container limit of at least 3GiB. */

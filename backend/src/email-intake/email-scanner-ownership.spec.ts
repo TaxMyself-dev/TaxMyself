@@ -46,7 +46,7 @@ describe('explicit DEV scanner ownership across ticks', () => {
     const store: any = {
       enabled: () => true,
       db: { createQueryRunner: jest.fn(() => runner) },
-      runs: jest.fn(async () => []),
+      runs: jest.fn(async () => [{ id: 'run' }]),
     };
     return {
       runner,
@@ -60,8 +60,9 @@ describe('explicit DEV scanner ownership across ticks', () => {
       ),
     };
   }
-  it('acquires and releases the scanner lock independently in every idle tick', async () => {
+  it('acquires and releases capacity around each selected run', async () => {
     const t = setup();
+    jest.spyOn(t.service, 'step').mockResolvedValue(false);
     await t.service.tick();
     await t.service.tick();
     expect(t.store.db.createQueryRunner).toHaveBeenCalledTimes(2);
@@ -73,7 +74,7 @@ describe('explicit DEV scanner ownership across ticks', () => {
   it('refuses an actual database other than exact DEV before acquiring ownership', async () => {
     const t = setup('wrong-db');
     await expect(t.service.tick()).rejects.toThrow('keepintax-dev');
-    expect(t.store.runs).not.toHaveBeenCalled();
+    expect(t.runner.query.mock.calls.some(([sql]) => sql.includes('GET_LOCK'))).toBe(false);
     expect(t.runner.release).toHaveBeenCalledTimes(1);
   });
   it('refuses production settings without connecting', async () => {
@@ -82,15 +83,17 @@ describe('explicit DEV scanner ownership across ticks', () => {
     await expect(t.service.tick()).rejects.toThrow('safe DEV');
     expect(t.runner.connect).not.toHaveBeenCalled();
   });
-  it('does not scan when another worker owns the slot', async () => {
+  it('does not scan when both capacity slots are occupied', async () => {
     const t = setup();
+    const step = jest.spyOn(t.service, 'step');
     t.runner.query.mockImplementation(async (sql: string) =>
       sql.includes('DATABASE()')
         ? [{ db: 'keepintax-dev' }]
         : [{ acquired: 0 }],
     );
     await t.service.tick();
-    expect(t.store.runs).not.toHaveBeenCalled();
+    expect(step).not.toHaveBeenCalled();
+    expect(t.runner.query.mock.calls.filter(([sql]) => sql.includes('GET_LOCK'))).toHaveLength(2);
     expect(t.runner.release).toHaveBeenCalledTimes(1);
   });
   it('wakes only after the run is committed and still returns its id', async () => {

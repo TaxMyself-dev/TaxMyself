@@ -1,5 +1,5 @@
 import { emailWorkerLock } from './email-worker-scope';
-import { emailBrowserConcurrency } from './email-pull-capacity';
+import { EMAIL_SCAN_RUN_LIMIT, EMAIL_SCAN_SOURCE_LIMIT, emailBrowserConcurrency } from './email-pull-capacity';
 import { drainEmailLanes } from './email-pull-lanes';
 import { EmailPullMetrics, emailScanConcurrency, settleEmailPool } from './email-pull-metrics';
 import { AttachmentRejectedError } from './attachment-rejected.error';
@@ -166,60 +166,75 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         'Exclusive email scanner requires explicit safe DEV settings',
       );
     }
-    const lock = emailWorkerLock('gmail-durable-scan');
-    let runner: ReturnType<typeof this.store.db.createQueryRunner> | undefined;
-    let held = false;
     try {
-      runner = this.store.db.createQueryRunner();
-      await runner.connect();
+      const deadline = Date.now() + 30_000;
+      let steps = 0;
+      while (!this.stopping && steps < 100 && Date.now() < deadline) {
+        const runs = (await this.store.runs()).slice(0, Math.min(EMAIL_SCAN_RUN_LIMIT, 100 - steps));
+        if (!runs.length || Date.now() >= deadline) break;
+        steps += runs.length;
+        // Await all siblings before unlocking this tick, including on an I/O failure.
+        const results = await Promise.allSettled(runs.map(run => this.stepWithCapacity(run, deadline, exclusive)));
+        const failure = results.find(result => result.status === 'rejected');
+        if (failure?.status === 'rejected') throw failure.reason;
+        if (!results.some(result => result.status === 'fulfilled' && result.value)) break;
+      }
+    } finally {
+      this.running = false;
+      if (this.wakePending) {
+        this.wakePending = false;
+        this.requestWake();
+      }
+    }
+  }
+
+  private async stepWithCapacity(run: EmailRun, deadline: number, exclusive: boolean): Promise<boolean> {
+    const runner = this.store.db.createQueryRunner();
+    let capacityLock: string | undefined;
+    let connection: { destroy?: () => void } | undefined;
+    try {
+      connection = await runner.connect();
       if (exclusive) {
         const [identity] = await runner.query('SELECT DATABASE() AS db');
         if (identity.db !== 'keepintax-dev')
           throw new Error('Exclusive email scanner requires keepintax-dev');
       }
-      const [result] = await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lock]);
-      held = Number(result?.acquired) === 1;
-      if (!held) return;
-      // Drain ready work immediately while retaining the scanner lock. Bound
-      // each burst so other workers can acquire the slot between bursts. Every
-      // step reacquires its own run lease and re-reads due items from storage.
-      const deadline = Date.now() + 30_000;
-      let steps = 0;
-      while (steps < 100 && Date.now() < deadline) {
-        const runs = await this.store.runs();
-        let progressed = false;
-        for (const run of runs) {
-          if (steps >= 100 || Date.now() >= deadline) break;
-          steps++;
-          try {
-            progressed = (await this.step(run)) || progressed;
-          } catch {
-            this.logger.warn('Durable Gmail scan retained for retry');
-          }
+      for (let slot = 0; slot < EMAIL_SCAN_RUN_LIMIT; slot++) {
+        const lock = emailWorkerLock('gmail-durable-capacity-' + slot);
+        const [result] = await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lock]);
+        if (Number(result?.acquired) === 1) {
+          capacityLock = lock;
+          break;
         }
-        // Future retries and runs leased elsewhere must not produce a busy loop.
-        if (!progressed) break;
+      }
+      if (!capacityLock || this.stopping || Date.now() >= deadline) return false;
+      // A capacity slot limits load. The atomic, renewable run lease in step() determines ownership.
+      try {
+        return await this.step(run, EMAIL_SCAN_SOURCE_LIMIT / EMAIL_SCAN_RUN_LIMIT);
+      } catch {
+        this.logger.warn('Durable Gmail scan retained for retry');
+        return false;
       }
     } finally {
       try {
-        if (held && runner) await runner.query('SELECT RELEASE_LOCK(?)', [lock]);
-      } finally {
-        try {
-          await runner?.release();
-        } finally {
-          this.running = false;
-          if (this.wakePending) {
-            this.wakePending = false;
-            this.requestWake();
+        if (capacityLock) {
+          try {
+            await runner.query('SELECT RELEASE_LOCK(?)', [capacityLock]);
+          } catch (error) {
+            // Do not return a connection with an unconfirmed advisory unlock to the pool.
+            connection?.destroy?.();
+            throw error;
           }
         }
+      } finally {
+        await runner.release();
       }
     }
   }
   onModuleDestroy(): void {
     this.stopping = true;
   }
-  async step(run: EmailRun): Promise<boolean> {
+  async step(run: EmailRun, maxConcurrency = emailScanConcurrency()): Promise<boolean> {
     if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
     const token = await this.store.leaseRun(run.id);
     if (!token) return false;
@@ -239,7 +254,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     const metrics = new EmailPullMetrics();
     let laneStats: Awaited<ReturnType<typeof drainEmailLanes>> | undefined;
     const admissionDeadline = Date.now() + 30_000;
-    const concurrency = Date.now() < this.providerLimitedUntil ? 1 : emailScanConcurrency();
+    const concurrency = Date.now() < this.providerLimitedUntil ? 1 : Math.min(maxConcurrency, emailScanConcurrency());
     try {
       const integration = await this.integrations.findOwnedByIdOrThrow(
         run.integration_id,

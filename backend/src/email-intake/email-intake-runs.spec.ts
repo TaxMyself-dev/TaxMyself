@@ -217,13 +217,14 @@ it('releases the scanner connection and permits the next tick after unlock failu
   t.store.db = {
     createQueryRunner: () => ({ connect: async () => {}, query, release }),
   };
-  t.store.runs = async () => [];
+  t.store.runs = async () => [t.run];
   const scanner = t.create();
+  jest.spyOn(scanner,'step').mockResolvedValue(false);
   await expect(scanner.tick()).rejects.toThrow('connection lost');
   await scanner.tick();
   expect(release).toHaveBeenCalledTimes(2);
 });
-it('does not read run state or call Gmail when another scanner holds the global slot', async () => {
+it('does not claim or call Gmail when all capacity slots are occupied', async () => {
   const t = simulation();
   t.store.db = {
     createQueryRunner: () => ({
@@ -232,9 +233,9 @@ it('does not read run state or call Gmail when another scanner holds the global 
       release: async () => {},
     }),
   };
-  t.store.runs = jest.fn();
+  t.store.runs = jest.fn().mockResolvedValue([t.run]);
   await t.create().tick();
-  expect(t.store.runs).not.toHaveBeenCalled();
+  expect(t.store.leaseRun).not.toHaveBeenCalled();
   expect(t.reader.durablePage).not.toHaveBeenCalled();
 });
 
