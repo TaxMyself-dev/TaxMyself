@@ -183,6 +183,9 @@ export class GmailReaderService {
     this.assertUsableIntegration(integration);
     const message = prefetched?.id === messageId ? prefetched : await this.emailProvider.getMessage(this.accountContext(integration), messageId);
     const parts: Array<{path:string;filename:string;mimeType:string;skip?:string;metadata?:Record<string,any>}> = [];
+    const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
+    const subject = header('subject');
+    const snippet = message.snippet ?? null;
     const walk = (part: EmailPart, path: string, depth: number) => {
       if (depth > MAX_MIME_DEPTH) throw new EmailProviderError('CONTRACT');
       if (part.parts?.length) { part.parts.forEach((child,index)=>walk(child,path+'.'+index,depth+1)); return; }
@@ -191,12 +194,11 @@ export class GmailReaderService {
       const ext = this.getExtension(part.filename || '');
       const format = mime==='application/pdf'||ext==='pdf'?'pdf':mime==='image/png'||ext==='png'?'png':mime==='image/jpeg'||['jpg','jpeg'].includes(ext)?'jpg':null;
       if (!format) { if(part.filename) parts.push({path,filename:part.filename.slice(0,500),mimeType:mime,skip:'UNSUPPORTED_TYPE'}); return; }
-      // A generic image001 name or missing filename is not evidence of irrelevance.
-      const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
-      parts.push({metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
+      const metadataSignal = !!findKeywordMatchSource(part.filename ?? '', subject, snippet);
+      const verdict = this.isLikelyReceiptAttachment(part, metadataSignal, format);
+      parts.push({...(verdict.reason ? { skip: verdict.reason } : {}),metadata:{gmailThreadId:message.threadId,gmailSubject:header('subject'),gmailFrom:header('from'),gmailDate:header('date')},path,filename:(part.filename||('attachment-'+path+'.'+format)).replace(/[\\/\x00-\x1f]/g,'-').slice(0,500),mimeType:format==='pdf'?'application/pdf':format==='png'?'image/png':'image/jpeg'});
     };
     if (source !== 'links') walk(message.payload,'root',0);
-    const header=(key:string)=>message.payload.headers?.find(h=>h.name?.toLowerCase()===key)?.value;
     for(const link of source === 'attachments' ? [] : extractDocumentLinks(message))parts.push({
       path:link.path,filename:'linked-document.pdf',mimeType:'application/pdf',
       ...(link.skip ? {skip:link.skip} : {}),
@@ -513,9 +515,9 @@ export class GmailReaderService {
   private isLikelyReceiptAttachment(
     part: EmailPart,
     metadataSignal = false,
+    ext = this.getExtension(part.filename ?? ''),
   ): { ok: boolean; reason?: GmailSkipReason } {
     const filename = part.filename ?? '';
-    const ext = this.getExtension(filename);
 
     if (!DOCUMENT_EXTENSIONS.includes(ext)) {
       return { ok: false, reason: GmailSkipReason.UNSUPPORTED_EXTENSION };
@@ -544,19 +546,14 @@ export class GmailReaderService {
     return { ok: true };
   }
 
-  /**
-   * Inline email assets: embedded images referenced by the HTML body
-   * (Content-Disposition: inline) or with mailer-generated names like
-   * image001.png.
-   */
+  /** A generic image name alone is common for photographed receipts. */
   private isInlineAsset(part: EmailPart): boolean {
-    const filename = (part.filename ?? '').toLowerCase();
-    if (/^(image|inline|oleobject)\d+\.(png|jpe?g|gif|bmp)$/.test(filename)) {
-      return true;
-    }
-    const disposition =
-      part.headers?.find((h) => h.name?.toLowerCase() === 'content-disposition')?.value ?? '';
-    return disposition.toLowerCase().trim().startsWith('inline');
+    const disposition = part.headers?.find(h => h.name?.toLowerCase() === 'content-disposition')?.value ?? '';
+    const kind = disposition.split(';', 1)[0].trim().toLowerCase();
+    if (kind === 'inline') return true;
+    if (kind === 'attachment') return false;
+    const contentId = part.headers?.find(h => h.name?.toLowerCase() === 'content-id')?.value;
+    return !!contentId?.trim() && /^(image|inline|oleobject)[0-9]+[.](png|jpe?g|gif|bmp)$/i.test(part.filename ?? '');
   }
 
   private getExtension(filename: string): string {
