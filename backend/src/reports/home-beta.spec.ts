@@ -6,19 +6,46 @@ import { calculateHome } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 import { homePreparationOnly } from '../guards/home-preparation';
 import { DEMO_PROFILES } from '../demo-data/profiles';
+import { User } from '../users/user.entity';
+import { Business } from '../business/business.entity';
+import { ModuleName } from '../enum';
 
 const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
-  it('isolates real users, admin impersonation and accountant access', () => {
+  it('allows owners with AI access and keeps delegated and impersonation boundaries', async () => {
     const admin = { ...req, user: { role: 'agent' }, isAdminImpersonation: true };
-    expect(betaEligible(ordinary, req)).toBe(false);
-    expect(betaEligible(demo, req)).toBe(true);
-    expect(betaEligible({ ...ordinary, role: ['ADMIN'] }, req)).toBe(true);
-    expect(betaEligible(ordinary, admin)).toBe(false);
-    expect(betaEligible(demo, admin)).toBe(true);
-    expect(betaEligible(demo, { ...admin, isDelegatedAccess: true })).toBe(false);
+    const aiDenied = jest.fn().mockResolvedValue(false);
+    const aiAllowed = jest.fn().mockResolvedValue(true);
+    await expect(betaEligible(ordinary, req, aiDenied)).resolves.toBe(false);
+    await expect(betaEligible(ordinary, req, aiAllowed)).resolves.toBe(true);
+    aiAllowed.mockClear();
+    await expect(betaEligible(demo, req, aiDenied)).resolves.toBe(true);
+    await expect(betaEligible({ ...ordinary, role: ['ADMIN'] }, req, aiDenied)).resolves.toBe(true);
+    await expect(betaEligible(ordinary, admin, aiAllowed)).resolves.toBe(false);
+    await expect(betaEligible(demo, admin, aiDenied)).resolves.toBe(true);
+    await expect(betaEligible(demo, { ...admin, isDelegatedAccess: true }, aiAllowed)).resolves.toBe(false);
+    expect(aiAllowed).not.toHaveBeenCalled();
+  });
+
+  it('serves the AI-only owner overview without opening bank or expense actions', async () => {
+    const db = {
+      getRepository: jest.fn((entity) => {
+        if (entity === User) return { findOne: async () => ({ ...ordinary, index: 1, hasOpenBanking: true }) };
+        if (entity === Business) return { findOne: async () => ({ id: 4, businessNumber: '123' }) };
+        throw new Error('An AI-only owner must not load bank or expense rows');
+      }),
+      query: jest.fn().mockResolvedValue([]),
+    };
+    const billing = { hasModuleAccess: jest.fn(async (_, module) => module === ModuleName.AI) };
+    const shared = { isRepresentedByAccountant: jest.fn().mockResolvedValue(false) };
+    const controller = new HomeBetaController(db as any, shared as any, billing as any, null, null, null, null, null);
+    await expect(controller.overview(req, '123', '2026-11')).resolves.toMatchObject({
+      banking: false, expenses: false, rows: [], documents: [], calculation: null,
+    });
+    await expect(controller.enter(req, '123')).rejects.toMatchObject({ status: 403 });
+    expect(billing.hasModuleAccess).toHaveBeenCalledWith('demo', ModuleName.AI, false, false);
   });
   it('uses exclusive end of calendar pairs across years', () => {
     expect(homePeriod('2026-11')).toEqual({ from: '2026-11-01', until: '2027-01-01' });

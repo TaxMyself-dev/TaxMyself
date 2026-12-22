@@ -46,7 +46,7 @@ import { MessageService } from 'primeng/api';
 import { BillingStateService } from 'src/app/services/billing-state.service';
 import { AccessService, FeatureState } from 'src/app/services/access.service';
 import { AccessHandlerService } from 'src/app/services/access-handler.service';
-import { AppFeature } from 'src/app/shared/access-control';
+import { AppFeature, ModuleName } from 'src/app/shared/access-control';
 import { AdminPanelService } from 'src/app/services/admin-panel.service';
 import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
 
@@ -78,7 +78,7 @@ import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice
 export class MyAccountPage implements OnInit {
   // Root uses Angular router-outlet; Ionic entry hooks are not guaranteed.
   readonly directNoticeActive = signal(true);
-  readonly betaOwner = signal('');
+  private readonly homeOverride = signal<{ owner: string; newHome: boolean } | null>(null);
   readonly betaRefresh = signal(0);
 
   canPreviewHome(): boolean {
@@ -86,12 +86,20 @@ export class MyAccountPage implements OnInit {
     if (this.isDelegatedClientView() || this.authService.isViewingAsClient()) {
       return this.authService.canAdminOperateViewingDemoUser() && this.userData.isDemo === true;
     }
-    return this.userData.isDemo === true || !!this.userData.role?.includes('ADMIN');
+    return this.userData.isDemo === true || !!this.userData.role?.includes('ADMIN') ||
+      this.accessService.canAccessModule(ModuleName.AI);
+  }
+
+  showNewHome(): boolean {
+    if (!this.canPreviewHome()) return false;
+    const override = this.homeOverride();
+    if (override?.owner === this.userData.firebaseId) return override.newHome;
+    return !this.isDelegatedClientView() && !this.authService.isViewingAsClient();
   }
 
   toggleHome(): void {
     if (!this.canPreviewHome()) return;
-    this.betaOwner.set(this.betaOwner() === this.userData.firebaseId ? '' : this.userData.firebaseId);
+    this.homeOverride.set({ owner: this.userData.firebaseId, newHome: !this.showNewHome() });
   }
   readonly agentConsentReturn=signal(false);
   readonly directNoticeRefresh = signal(0);
@@ -618,7 +626,7 @@ export class MyAccountPage implements OnInit {
     this.userData = this.authService.getUserDataFromLocalStorage();
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       if (params.get('onboarding') === 'documents' && this.canPreviewHome()) {
-        this.betaOwner.set(this.userData.firebaseId);
+        this.homeOverride.set({ owner: this.userData.firebaseId, newHome: true });
       }
     });
 
@@ -1700,7 +1708,7 @@ export class MyAccountPage implements OnInit {
       focusOnShow: false,
       data: business ?? (capturedFile ? { capturedFile } : undefined),
     });
-    if (this.betaOwner()) {
+    if (this.showNewHome()) {
       ref?.onClose.pipe(take(1), takeUntilDestroyed(this.destroyRef)).subscribe(result => {
         if (result?.uploaded) this.betaRefresh.update(n => n + 1);
       });

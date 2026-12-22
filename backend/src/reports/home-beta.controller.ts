@@ -47,10 +47,14 @@ import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
 
-export function betaEligible(owner: Pick<User, 'email' | 'role'>, req: AuthenticatedRequest) {
+export async function betaEligible(
+  owner: Pick<User, 'email' | 'role'> | null,
+  req: AuthenticatedRequest,
+  hasAiAccess: () => Promise<boolean>,
+) {
   if (!owner || req.isDelegatedAccess) return false;
   if (req.user.role === 'agent') return req.isAdminImpersonation === true && isDemoEmail(owner.email);
-  return !!owner.role?.includes(UserRole.ADMIN) || isDemoEmail(owner.email);
+  return !!owner.role?.includes(UserRole.ADMIN) || isDemoEmail(owner.email) || await hasAiAccess();
 }
 
 @Controller('home-beta')
@@ -67,24 +71,24 @@ export class HomeBetaController {
     private catalogContext: CatalogContextService,
   ) {}
 
-  private async scope(req: AuthenticatedRequest, bn: string) {
+  private async scope(req: AuthenticatedRequest, bn: string, overviewOnly = false) {
     const uid = req.user.firebaseId;
     if (typeof bn !== 'string' || !bn.trim()) throw new BadRequestException();
     const owner = await this.db.getRepository(User).findOne({
       where: { firebaseId: uid },
       select: ['index', 'email', 'role', 'hasOpenBanking'],
     });
-    if (!betaEligible(owner, req)) throw new ForbiddenException();
+    const allowed = (module: ModuleName) =>
+      this.billing.hasModuleAccess(uid, module, false, !!req.isAdminImpersonation);
+    if (!(await betaEligible(owner, req, () => allowed(ModuleName.AI)))) throw new ForbiddenException();
     const business = await this.db.getRepository(Business).findOne({
       where: { firebaseId: uid, businessNumber: bn },
       select: ['id', 'businessName', 'businessNumber', 'businessType'],
     });
     if (!business) throw new ForbiddenException();
-    const allowed = (module: ModuleName) =>
-      this.billing.hasModuleAccess(uid, module, false, !!req.isAdminImpersonation);
     const banking = !!owner.hasOpenBanking && (await allowed(ModuleName.OPEN_BANKING));
     const expenses = await allowed(ModuleName.EXPENSES);
-    if (!banking && !expenses) throw new ForbiddenException();
+    if (!overviewOnly && !banking && !expenses) throw new ForbiddenException();
     const represented = await this.shared.isRepresentedByAccountant(uid);
     const keys = [uid, business.id];
     const [record] = await this.db.query(
@@ -122,9 +126,9 @@ export class HomeBetaController {
     return { ok: true };
   }
 
-  private async read(req: AuthenticatedRequest, bn: string, period: string) {
+  private async read(req: AuthenticatedRequest, bn: string, period: string, overviewOnly = false) {
     const range = homePeriod(period);
-    const ctx = await this.scope(req, bn);
+    const ctx = await this.scope(req, bn, overviewOnly);
     const { uid, owner, banking, expenses } = ctx;
     const payments: HomePayment[] = banking
       ? await this.db
@@ -281,7 +285,7 @@ export class HomeBetaController {
     @Query('business') bn: string,
     @Query('period') period: string,
   ) {
-    const { ctx, payments, docs, result } = await this.read(req, bn, period);
+    const { ctx, payments, docs, result } = await this.read(req, bn, period, true);
     if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items] = await Promise.all([
