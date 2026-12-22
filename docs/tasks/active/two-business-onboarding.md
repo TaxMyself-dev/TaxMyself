@@ -1,6 +1,6 @@
 # Two-business owner onboarding
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED
 - Branch: codex/two-business-onboarding
 - Base commit: abc4bdeead15b1d5be3b63098014baf719fb894d
 
@@ -40,7 +40,12 @@ Frontend from frontend/:
 
 ## Integration
 
-Pending explicit approval. No main changes or push.
+Local integration approved on 2026-12-22. Merge 64ba7ac0 preserves main
+1fd4dda4 and feature 0f69c25e. Verified frontend 4200, backend 3000 and
+http://localhost:3000/ API with no local overrides. Both original commands
+above (two Jest suites and three Angular specs) passed on the integrated tree,
+24/24 backend and 73/73 on each Chrome viewport. No release build, live
+provider exercise, push or deployment.
 
 ## Follow-up on de69dd49
 

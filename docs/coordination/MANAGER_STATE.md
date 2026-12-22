@@ -1,5 +1,11 @@
 # Primary manager state
 
+## Two-business onboarding — 2026-12-22
+
+Local integration 64ba7ac0 combines 1fd4dda4 and 0f69c25e. Both introductions,
+shared banking, explicit mailbox targets and combined results passed focused
+checks (24 server tests and 73 Angular tests per viewport). No push or deployment.
+
 ## Mobile onboarding — 2026-12-21
 
 Local integration of d4c7e470 with 78b167fa preserves the mail upload channels and finish label.
