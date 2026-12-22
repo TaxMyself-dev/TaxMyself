@@ -2,7 +2,7 @@
 
 ## Home beta links — 2026-12-22
 
-Verified 59c126530 from eharel-branch-1 against f8946707f. Both builds and focused checks passed. Schema updated in DEV only. Live Drive and bank verification remain separate from Git delivery.
+PUSHED and verified on origin/main at 7a63ac3ed. Reviewed 59c126530 from eharel-branch-1 against f8946707f. Both builds and focused checks passed. Schema updated in DEV only. Live Drive and bank verification remain separate from Git delivery.
 
 ## Two-business onboarding — 2026-12-22
 
