@@ -1,0 +1,47 @@
+---
+const { presenting = false } = Astro.props;
+---
+
+<section
+  class="slide tips studyTip fund"
+  data-slide={presenting ? '5' : undefined}
+  hidden={presenting}
+  aria-labelledby="studyHeading"
+>
+  <p class="eyebrow">{presenting && 'טיפ 2 מתוך 3 · '}קרן השתלמות לעצמאים · 2026</p>
+  <h2 id="studyHeading">כמה כדאי לי להפריש לקרן השתלמות כעצמאי?</h2>
+  <div class="fundInputs">
+    <label
+      >הכנסה שנתית חייבת מהעסק (₪)<input
+        type="text"
+        data-money
+        id="studyIncome"
+        min="0"
+        step="0.01"
+        required
+        value="100000"
+        inputmode="decimal"
+      /></label>
+  </div>
+  <p hidden class="fundError" role="alert" id="studyError">
+    הזינו הכנסה של אפס ומעלה, עם עד שתי ספרות אחרי הנקודה.
+  </p>
+  <div class="tipPair" aria-live="polite">
+    <article>
+      <h3>תקרת הניכוי מההכנסה</h3><strong id="deductionValue"></strong><p>
+        ניתן לנכות עד 4.5% מההכנסה החייבת מהעסק, לכל היותר <bdi dir="ltr">₪&nbsp;13,203</bdi> בשנה.
+      </p>
+    </article><article>
+      <h3>תקרת ההפקדה לפטור על הרווחים</h3><strong id="gainsValue"></strong><p>
+        הרווחים על הפקדות עד התקרה עשויים להיות פטורים ממס במשיכה כדין, בדרך כלל אחרי 6 שנות ותק.
+      </p>
+    </article>
+  </div>
+  <p class="fundHint">אותה הפקדה יכולה לזכות בשתי ההטבות. אין צורך לחבר את התקרות.</p>
+  <small
+    >ההפקדה לקרן השתלמות היא רשות. הפקדות מקבילות כשכירים עשויות להקטין את תקרת הניכוי. החישוב מניח פעילות
+    כעצמאים בלבד.</small>
+</section>
+<script>
+  import './funds.js';
+</script>

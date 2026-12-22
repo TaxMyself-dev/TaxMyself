@@ -1,0 +1,13 @@
+# Webinar and calculator hub
+- Status: APPROVED
+- Task manager and worker: Codex, local isolated implementation
+- Branch: codex/webinar-calculators
+- Worktree: .test-tmp/webinar-dev
+- Base commit: f8946707f9b2972d90f2d6c3c3b11f627d69bee6
+## Business outcome and acceptance criteria
+A mobile-accessible calculators link, four interactive 2026 calculator routes and the 15-slide presenter use the same widgets and pure formulas. Preserve monthly guide behavior, annual presenter inputs, RTL and money formatting.
+## Scope and constraints
+Astro landing, pure TypeScript estimates and compatibility exports, no database, production, analytics or external data changes. Read AGENTS, coordination workflow, quality gates and admin-panel guidance. No release or main integration.
+## Handoff
+Check Astro build, annual boundary examples, shared imports and interactive routes locally.
+Local review ready. Astro build generated 7 routes. From landing run node tests/calculators.mjs (passed). Browser verified 15 navigation controls, all four presenter widgets and matching updated study-fund output on both surfaces (125000 -> 5625). Guide imports checked through esbuild. No full Angular or release verification. Review prices and financial assumptions before publishing. Presenter noindex is public by URL when deployed. Build requires frontend/src/app/shared/calculators alongside landing.

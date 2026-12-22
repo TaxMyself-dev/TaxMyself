@@ -1,0 +1,47 @@
+---
+import '../../calculators/presentation.css';
+import { catalog } from '../../calculators/catalog';
+import Insurance from '../../calculators/Insurance.astro';
+import Study from '../../calculators/Study.astro';
+import Pension from '../../calculators/Pension.astro';
+import Expense from '../../calculators/Expense.astro';
+export function getStaticPaths() {
+  return catalog.map((item) => ({ params: { slug: item.slug }, props: { item } }));
+}
+const { item } = Astro.props;
+const Widget = { expense: Expense, 'national-insurance': Insurance, 'study-fund': Study, pension: Pension }[
+  item.slug
+];
+---
+
+<html lang="he" dir="rtl">
+  <head
+    ><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><title>
+      {item.name} | מחשבונים לעצמאים 2026 | KeepInTax
+    </title><meta name="description" content={item.description} /></head
+  >
+  <body>
+    <header class="top">
+      <a href="/calculators/">→ כל המחשבונים</a><span class="top-tag">שנת המס 2026</span><a href="/"
+        ><img class="logo" src="/logo.svg" alt="KeepInTax" /></a>
+    </header>
+    <main><Widget /></main>
+    <aside>
+      אומדן לשנת 2026 בלבד. {
+        item.slug === 'national-insurance' && 'החישוב מניח 12 חודשי פעילות באותו מעמד ובשכר קבוע. '
+      }התוצאה תלויה בנסיבות האישיות ואינה תחליף לייעוץ מקצועי.
+    </aside>
+  </body>
+</html>
+<style>
+  a {
+    color: var(--navy);
+    font-weight: bold;
+    font-size: 18px;
+  }
+  aside {
+    padding: 20px 4vw;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+  }
+</style>

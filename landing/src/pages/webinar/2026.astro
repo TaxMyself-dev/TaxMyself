@@ -1,0 +1,284 @@
+---
+import '../../calculators/presentation.css';
+import Insurance from '../../calculators/Insurance.astro';
+import Study from '../../calculators/Study.astro';
+import Pension from '../../calculators/Pension.astro';
+import Expense from '../../calculators/Expense.astro';
+---
+
+<html lang="he" dir="rtl">
+  <head
+    ><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /><meta
+      name="robots"
+      content="noindex"
+    /><title>KeepInTax — סוגרים שנה, מתחילים אחרת</title></head
+  ><body>
+    <header class="top" dir="rtl">
+      <div class="top-actions"><button class="quiet" id="fullscreen">מסך מלא</button></div><span
+        class="top-tag">סוגרים את 2026 · מתחילים אחרת ב־2027</span
+      ><img class="logo" src="/logo.svg" alt="KeepInTax" />
+    </header>
+    <main>
+      <section class="slide hero" data-slide="0" aria-labelledby="webinarTitle">
+        <div class="coverCopy">
+          <p class="eyebrow">וובינר לעצמאים · KeepInTax</p><h1 id="webinarTitle">
+            עבדתם קשה השנה.<br /><span class="highlight">חבל לשלם יותר מס ממה שצריך.</span>
+          </h1><p class="lead">וובינר פרקטי לסגירת 2026 ולדרך מסודרת יותר ב־2027.</p><p
+            class="coverTime"
+            dir="ltr"
+          >
+            27.12.2026 · 20:30 · Google Meet
+          </p>
+        </div>
+      </section>
+      <section class="slide toc" data-slide="1" hidden aria-labelledby="tocTitle">
+        <div><p class="eyebrow">וובינר לעצמאים</p><h2 id="tocTitle">מה נעשה<br /><em>היום?</em></h2></div><nav
+          aria-label="תוכן הוובינר"
+        >
+          <button type="button" data-goto="2"
+            ><b>01</b><span>מהי הוצאה מוכרת ואיך היא משפיעה על המס?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="4"
+            ><b>02</b><span>ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="7"
+            ><b>03</b><span>כמה שווה הוצאה? נחשב יחד במחשבון</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="8"
+            ><b>04</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="9"
+            ><b>05</b><span>מה עלול להתפספס בדרך לרואה החשבון?</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="12"
+            ><b>06</b><span>הדגמת KeepInTax בשגרת העבודה של 2027</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="13"
+            ><b>07</b><span>חבילות, מחירים ושאלות</span><i aria-hidden="true">←</i></button>
+        </nav>
+      </section>
+      <section class="slide" data-slide="2" hidden aria-labelledby="expenseBasicsTitle">
+        <p class="eyebrow">כמה דקות של יסודות</p><h2 id="expenseBasicsTitle">
+          מה זו בעצם<br /><span class="highlight">הוצאה מוכרת?</span>
+        </h2><p class="lead">
+          הוצאה לצורך ייצור הכנסה בעסק, שמותר להפחית מההכנסות לצורך חישוב המס — בהתאם לכללים החלים עליה.
+        </p><div class="check-grid">
+          <div class="check-card">
+            <div class="index">01</div><h3>הקשר לעסק</h3><p>
+              בודקים למה ההוצאה נועדה ואיך היא קשורה לפעילות העסקית.
+            </p>
+          </div><div class="check-card">
+            <div class="index">02</div><h3>החלק שמוכר</h3><p>
+              יש הוצאות שמוכרות במלואן ויש כאלה שרק חלק מהן מותר בניכוי.
+            </p>
+          </div><div class="check-card">
+            <div class="index">03</div><h3>התיעוד והבדיקה</h3><p>
+              אוספים את המסמך ובודקים את פרטי ההוצאה ואת הטיפול המתאים לה.
+            </p>
+          </div>
+        </div><p class="check-footer">
+          ההסבר כאן מתייחס למסלול הוצאות בפועל. במסלול ״בעל עסק זעיר״ חלים כללים אחרים.
+        </p>
+      </section>
+      <section class="slide" data-slide="3" hidden aria-labelledby="expenseEffectTitle">
+        <p class="eyebrow">העיקרון במספרים פשוטים</p><h2 id="expenseEffectTitle">
+          הוצאה מוכרת מקטינה את הרווח<br />שעליו מחשבים מס.
+        </h2><p class="sub">דוגמה בדויה ומפושטת · מס הכנסה בלבד · לפני התאמות אחרות</p><div class="equation">
+          <div>
+            <span>הכנסות</span><strong class="number"><bdi dir="ltr">₪&nbsp;10,000</bdi></strong>
+          </div><span class="operator" aria-hidden="true">−</span><div>
+            <span>הוצאות מוכרות</span><strong class="number"><bdi dir="ltr">₪&nbsp;2,000</bdi></strong>
+          </div><span class="operator" aria-hidden="true">=</span><div class="profit">
+            <span>רווח בדוגמה</span><strong class="number"><bdi dir="ltr">₪&nbsp;8,000</bdi></strong>
+          </div>
+        </div><div class="extra-expense">
+          <div>
+            <span class="tag">מצאנו עוד הוצאה מוכרת של <bdi dir="ltr">₪&nbsp;1,000</bdi></span><h3>
+              הרווח בדוגמה יורד ל־<bdi dir="ltr">₪&nbsp;7,000</bdi>
+            </h3><p>אם שיעור המס השולי על כל ההפחתה הוא 20%:</p>
+          </div><div class="tax-effect">
+            <strong class="number"><bdi dir="ltr">₪&nbsp;200</bdi></strong><span>פחות מס הכנסה בדוגמה</span>
+          </div>
+        </div><p class="qualification" style="margin-top:23px">
+          הנחות: ההוצאה הנוספת מוכרת במלואה ובאותה שנה, יש די רווח חייב והמס השולי חל על כל ההפחתה. שיעור 20%
+          נבחר להמחשה. התוצאה האישית תלויה בנתוני העסק והאדם.
+        </p>
+      </section>
+      <Insurance presenting /><Study presenting /><Pension presenting /><Expense presenting />
+      <section class="slide" data-slide="8" hidden aria-labelledby="title3">
+        <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
+          class="check-grid"
+        >
+          <div class="check-card">
+            <div class="index">01</div><h3>מה עוד לא אספנו?</h3><p>
+              תשלומים בלי מסמך, מנויים חוזרים וחשבוניות שנשארו במייל.
+            </p>
+          </div><div class="check-card">
+            <div class="index">02</div><h3>מה עוד צריך בירור?</h3><p>
+              פערים בסכומים, מסמכים חלקיים ושאלות על אופן הטיפול בהוצאה.
+            </p>
+          </div><div class="check-card">
+            <div class="index">03</div><h3>מה לבדוק לפני 31.12?</h3><p>
+              מרכזים אישורי הפקדות ושואלים את רואה החשבון אילו בדיקות או השלמות רלוונטיות למצב האישי.
+            </p>
+          </div>
+        </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
+      </section>
+      <section class="slide" data-slide="9" hidden aria-labelledby="accountantTitle">
+        <p class="eyebrow">רגע, איך זה עובד אצלכם?</p><h2 id="accountantTitle">
+          איך אתם מתנהלים היום<br />מול רואה החשבון?
+        </h2><p class="lead">כתבו בצ׳אט מספר אחד: מה הכי דומה לשגרה שלכם?</p><div class="audience-grid">
+          <div class="audience-card">
+            <b>1</b><h3>שולחים תוך כדי</h3><p>מייל, WhatsApp או העלאה לאפליקציה, כשמסמך מגיע.</p>
+          </div><div class="audience-card">
+            <b>2</b><h3>מרכזים לפני הדיווח</h3><p>עוברים על התיקיות והמייל ואוספים את מה שמוצאים.</p>
+          </div><div class="audience-card">
+            <b>3</b><h3>מחכים לתזכורת</h3><p>מישהו במשרד מבקש חומר — ואז מתחילים לחפש.</p>
+          </div>
+        </div><div class="question-strip">ואחרי ששלחתם — איך אתם יודעים מה נקלט ומה עוד חסר?</div>
+      </section>
+      <section class="slide pain-scene" data-slide="10" hidden aria-labelledby="painTitle">
+        <h2 class="sr-only" id="painTitle">הסיוט של כל עצמאי — מסמכים שנופלים בדרך</h2><p class="eyebrow">
+          אוספים. שולחים. ומה נשאר בחוץ?
+        </p><img
+          class="pain-art"
+          src="/images/webinar-documents.png"
+          alt="המחשה של שלוש תחנות: באיסוף המסמכים חשבונית נשארת על הרצפה; בהעברה לרואה החשבון מסמך נשאר מחוץ לתיק; בסוף השנה עלולה להגיע הפתעה אם הרווח עלה והמקדמות לא הותאמו."
+        /><p class="pain-takeaway">גם כשיש רואה חשבון — <b>איך יודעים מה עוד חסר?</b></p>
+      </section>
+      <section class="slide mail-story" data-slide="11" hidden aria-labelledby="title2">
+        <p class="eyebrow">דוגמה בדויה · חיוב קטן, מסמך שנשכח</p><h2 id="title2">
+          שילמתם על התוכנה.<br /><span class="highlight">החשבונית נשארה במייל.</span>
+        </h2><p class="sub">נועה שלחה את המסמכים שאספה. חשבונית המנוי החודשי נשארה מאחור.</p><div
+          class="mail-scene"
+        >
+          <div class="mail-window">
+            <div class="mail-window-bar">
+              <span>תיבת הדואר של נועה</span><div class="window-dots" aria-hidden="true">
+                <i></i><i></i><i></i>
+              </div>
+            </div><div class="mail-row">
+              <span class="mail-avatar" aria-hidden="true">✉</span><div>
+                <b>לקוח: אפשר לדבר מחר?</b><p>יום עבודה רגיל, עוד הודעה לטיפול</p>
+              </div>
+            </div><div class="mail-row forgotten">
+              <span class="mail-avatar" aria-hidden="true">₪</span><div>
+                <b>ענן משרד — החשבונית שלך</b><p>מנוי חודשי · <bdi dir="ltr">₪&nbsp;129</bdi> · קובץ מצורף</p>
+              </div>
+            </div><div class="mail-row">
+              <span class="mail-avatar" aria-hidden="true">✉</span><div>
+                <b>עדכון לגבי הפגישה</b><p>בינתיים, עוד מיילים נכנסים…</p>
+              </div>
+            </div>
+          </div><div class="mail-arrow" aria-hidden="true">
+            <strong>←</strong><span>שולחים את<br />מה שאספנו</span><div class="missing-mini">
+              <b class="number"><bdi dir="ltr">₪&nbsp;129</bdi></b><small>נשאר במייל</small>
+            </div>
+          </div><div
+            class="folder-stage"
+            role="img"
+            aria-label="תיק החומר שנשלח לרואה החשבון, ללא חשבונית התוכנה"
+          >
+            <div class="file-back"></div><div class="file-back two"></div><div class="accountant-folder">
+              <strong>החומר לרואה החשבון</strong><span>העברנו. אבל האם הכול כאן?</span>
+            </div>
+          </div>
+        </div><div class="story-action">
+          <button class="primary" id="revealDocument" aria-expanded="false" aria-controls="documentDetails"
+            >בואו נמצא את המסמך ←</button
+          ><span id="storyStatus">יש תשלום בכרטיס. המסמך עדיין לא בתיק.</span><div
+            id="documentDetails"
+            hidden
+          >
+            <p>
+              <strong>מצאנו: ענן משרד · <bdi dir="ltr">₪&nbsp;129</bdi>.</strong> עכשיו משווים ספק, תאריך וסכום
+              לתשלום.
+            </p><small>המחשה בדויה של התהליך — ללא חיבור למייל או פעולה באפליקציה.</small>
+          </div>
+        </div>
+      </section>
+      <section class="slide" data-slide="12" hidden aria-labelledby="title4">
+        <p class="eyebrow">עובדים אחרת ב־2027</p><h2 id="title4">
+          מתשלום למסמך.<br />ממסמך לבדיקה מסודרת.
+        </h2><p class="lead">עכשיו נראה את התהליך ב־KeepInTax, על נתונים בדויים.</p><div class="step-list">
+          <div class="step-row">
+            <div><h3>מזהים תנועה שחסר לה מסמך</h3><p>מתחילים מהתשלום שאנחנו רוצים לבדוק.</p></div>
+          </div><div class="step-row">
+            <div><h3>פותחים ובודקים את המסמך</h3><p>משווים ספק, סכום ותאריך.</p></div>
+          </div><div class="step-row">
+            <div><h3>מקשרים ומשאירים פערים לבירור</h3><p>בודקים מה הושלם ומה דורש המשך טיפול.</p></div>
+          </div>
+        </div>
+      </section>
+      <section class="slide" data-slide="13" hidden aria-labelledby="pricingTitle">
+        <p class="eyebrow">בוחרים את רמת השירות</p><h2 id="pricingTitle">
+          החבילה שמתאימה<br />לדרך שבה אתם עובדים
+        </h2><p class="pricing-draft" id="pricingStatus">
+          טיוטת מחירון לעריכה · מבוסס על דף הנחיתה בפרויקט · לעדכון לפני הצגה לקהל
+        </p><div class="pricing-grid">
+          <article class="plan">
+            <h3>בקטנה</h3><p class="plan-sub">תוכנית בסיסית למתחילים</p><ul><li>הפקת מסמכים</li></ul><div
+              class="plan-price"
+              data-plan="lite"
+            >
+              <div><strong class="number"><bdi dir="ltr">₪&nbsp;21</bdi></strong><span>לחודש</span></div>
+            </div>
+          </article>
+          <article class="plan">
+            <h3>עסקי</h3><p class="plan-sub">תוכנית מתקדמת לניהול העסק</p><ul>
+              <li>הפקת מסמכים</li><li>ניהול הוצאות</li>
+            </ul><div class="plan-price" data-plan="basic">
+              <div><strong class="number"><bdi dir="ltr">₪&nbsp;35</bdi></strong><span>לחודש</span></div>
+            </div>
+          </article>
+          <article class="plan featured">
+            <h3>עצמאי בעצמי</h3><p class="plan-sub">תוכנית לניהול עצמי</p><ul>
+              <li>הפקת מסמכים</li><li>ניהול הוצאות</li><li>סנכרון לחשבונות הבנק</li><li>
+                צ׳אט תמיכה לשאלות מקצועיות
+              </li>
+            </ul><div class="plan-price" data-plan="pro">
+              <div>
+                <strong class="number"><bdi dir="ltr">₪&nbsp;49</bdi></strong><span>לחודש לעוסק פטור</span>
+              </div><div>
+                <strong class="number"><bdi dir="ltr">₪&nbsp;159</bdi></strong><span>לחודש לעוסק מורשה</span>
+              </div>
+            </div>
+          </article>
+          <article class="plan">
+            <h3>ליווי מלא</h3><p class="plan-sub">תוכנית לעסקים מקצועיים</p><ul>
+              <li>הפקת מסמכים</li><li>ניהול הוצאות</li><li>סנכרון לחשבונות הבנק</li><li>
+                ייצוג על ידי רואה חשבון
+              </li>
+            </ul><div class="plan-price" data-plan="full-service">
+              <div>
+                <strong class="number"><bdi dir="ltr">₪&nbsp;179</bdi></strong><span>לחודש לעוסק פטור</span>
+              </div><div>
+                <strong class="number"><bdi dir="ltr">₪&nbsp;480</bdi></strong><span>לחודש לעוסק מורשה</span>
+              </div>
+            </div>
+          </article>
+        </div><p class="qualification" id="pricingFootnote" style="margin-top:22px">
+          המחירים חודשיים ואינם כוללים מע״מ. לפי דף הנחיתה, בחבילת ״עצמאי בעצמי״ הגשת דוח שנתי דרכנו בעלות <bdi
+            dir="ltr">₪&nbsp;500</bdi
+          > לעסק ללא מורכבויות נוספות. הסכומים ותכולת החבילות בטיוטה דורשים בדיקה לפני הצגה לקהל.
+        </p>
+      </section>
+      <section class="slide closing" data-slide="14" hidden aria-labelledby="title5">
+        <p class="eyebrow">הצעד הראשון שלכם</p><h2 id="title5">
+          חודש אחד.<br />שלושה תשלומים.<br /><span class="highlight">מה עוד חסר?</span>
+        </h2><p class="lead">מתחילים בקטן: בוחרים תקופה, בודקים מסמכים ומרכזים את מה שצריך להשלים.</p><div
+          class="steps"
+        >
+          <span>בוחרים חודש</span><span>בודקים 3 תשלומים</span><span>מרכזים השלמות</span>
+        </div><p class="end">רוצים לעשות את הבדיקה ב־KeepInTax? נדבר בסיום.</p>
+      </section>
+    </main>
+    <footer class="nav">
+      <span class="nav-label" id="slideLabel">פתיחה</span><nav
+        class="progress"
+        aria-label="מעבר בין חלקי המפגש"
+      >
+      </nav><div class="nav-controls">
+        <button class="outline" id="previous">→ הקודם</button><button class="primary dark" id="next"
+          >הבא ←</button>
+      </div>
+    </footer>
+    <script>
+      import '../../calculators/deck.js';
+    </script>
+  </body>
+</html>
