@@ -30,6 +30,7 @@ export interface ComposioSdk {
   connectedAccounts: {
     link(userId: string, authConfigId: string, options: { callbackUrl: string; allowMultiple: boolean }): Promise<{ id: string; redirectUrl: string }>;
     list(options: { userIds: string[]; authConfigIds: string[]; toolkitSlugs: string[]; cursor?: string; limit: number }): Promise<{ items: ConnectedAccount[]; nextCursor?: string }>;
+    get(id: string): Promise<unknown>;
     delete(id: string): Promise<unknown>;
   };
   tools: { execute(slug: string, body: { userId: string; connectedAccountId: string; version: string; arguments: Record<string, unknown> }, options: { signal: AbortSignal }): Promise<unknown> };
@@ -214,9 +215,27 @@ export class ComposioClientService {
   }
 
   async remove(account: EmailAccountContext): Promise<void> {
-    if (!await this.assertAccount(account, false)) return;
-    try { await this.client().connectedAccounts.delete(account.connectedAccountId); }
-    catch (error) { if (this.safeError(error).category !== 'NOT_FOUND') throw this.safeError(error); }
+    const owned = await this.assertAccount(account, false);
+    const accounts = this.client().connectedAccounts;
+    if (owned) {
+      try {
+        await accounts.delete(account.connectedAccountId);
+      } catch (error) {
+        const failure = this.safeError(error);
+        if (failure.category !== 'NOT_FOUND') throw failure;
+      }
+    }
+
+    // The owner-scoped list can omit an existing connection. Verify removal by ID.
+    try {
+      await accounts.get(account.connectedAccountId);
+    } catch (error) {
+      const failure = this.safeError(error);
+      if (failure.category === 'NOT_FOUND') return;
+      throw failure;
+    }
+    // Never delete a connection without ownership proof or report it as removed.
+    throw new EmailProviderError(owned ? 'TRANSIENT' : 'ACCESS');
   }
 
   private logFailure(operation: string, toolkit: string, error: EmailProviderError, tool?: string): void {

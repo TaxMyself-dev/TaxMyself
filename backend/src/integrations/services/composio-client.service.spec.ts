@@ -13,7 +13,7 @@ describe('Composio read-only SDK boundary', () => {
     process.env.COMPOSIO_ENVIRONMENT = 'dev';
     process.env.COMPOSIO_GMAIL_AUTH_CONFIG_ID = 'ac-dev';
     process.env.COMPOSIO_GMAIL_TOOLKIT_VERSION = '20261105_00';
-    sdk = { connectedAccounts: { link: jest.fn(), list: jest.fn().mockResolvedValue({ items: [active] }), delete: jest.fn() }, tools: { execute: jest.fn().mockResolvedValue({ successful: true, data: { messages: [] } }) } };
+    sdk = { connectedAccounts: { link: jest.fn(), list: jest.fn().mockResolvedValue({ items: [active] }), get: jest.fn().mockRejectedValue({ status: 404 }), delete: jest.fn() }, tools: { execute: jest.fn().mockResolvedValue({ successful: true, data: { messages: [] } }) } };
     service = new ComposioClientService();
     (service as any).sdk = sdk;
   });
@@ -124,10 +124,31 @@ describe('Composio read-only SDK boundary', () => {
     expect(sdk.connectedAccounts.link).toHaveBeenCalledWith(service.userId('user-a'), 'ac-dev', expect.objectContaining({ allowMultiple: true }));
   });
 
-  it('treats an absent account as already removed without deleting another user account', async () => {
+  it('confirms an unlisted connection is absent by ID without issuing a deletion', async () => {
     (sdk.connectedAccounts.list as jest.Mock).mockResolvedValue({ items: [] });
     await service.remove(account);
+    expect(sdk.connectedAccounts.get).toHaveBeenCalledWith(account.connectedAccountId);
     expect(sdk.connectedAccounts.delete).not.toHaveBeenCalled();
+  });
+
+  it('keeps an existing unlisted connection unresolved and does not delete it', async () => {
+    (sdk.connectedAccounts.list as jest.Mock).mockResolvedValue({ items: [] });
+    (sdk.connectedAccounts.get as jest.Mock).mockResolvedValue(active);
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'ACCESS' });
+    expect(sdk.connectedAccounts.delete).not.toHaveBeenCalled();
+  });
+
+  it.each([undefined, 404])('requires a direct 404 after deletion returns %s', async status => {
+    if (status) (sdk.connectedAccounts.delete as jest.Mock).mockRejectedValue({ status });
+    (sdk.connectedAccounts.get as jest.Mock).mockResolvedValueOnce(active);
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'TRANSIENT' });
+    expect(sdk.connectedAccounts.delete).toHaveBeenCalledWith(account.connectedAccountId);
+    await expect(service.remove(account)).resolves.toBeUndefined();
+  });
+
+  it('keeps disconnection unresolved when the confirmation request fails', async () => {
+    (sdk.connectedAccounts.get as jest.Mock).mockRejectedValue({ status: 503 });
+    await expect(service.remove(account)).rejects.toMatchObject({ category: 'TRANSIENT', details: { httpStatus: 503 } });
   });
 
   it('bounds rate-limit retries and only retries the allowlisted read', async () => {
