@@ -129,8 +129,8 @@ export class IntegrationsService {
     integrationId: number,
     fromDate: string,
     toDate: string,
-  ): Observable<{ started: boolean }> {
-    return this.http.post<{ started: boolean }>(
+  ): Observable<{ started: boolean; runId?: string }> {
+    return this.http.post<{ started: boolean; runId?: string }>(
       `${environment.apiUrl}integrations/google/gmail/import-initial`,
       { integrationId, fromDate, toDate },
     );

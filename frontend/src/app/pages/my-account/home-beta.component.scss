@@ -107,6 +107,7 @@ article i + h2 {
   }
 }
 .mail-import {
+  position: relative;
   display: grid;
   gap: 8px;
   padding: 10px 12px;
@@ -123,8 +124,45 @@ article i + h2 {
   gap: 8px;
 }
 .mail-import-status { font-weight: 700; }
+.mail-banner-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+.mail-banner-message { min-width: 0; overflow-wrap: anywhere; }
+.mail-banner-actions { display: flex; gap: 2px; flex-shrink: 0; margin-inline-start: auto; }
+.mail-document-list { display: grid; gap: 8px; max-block-size: 280px; overflow-y: auto; }
+.mail-bubble {
+  position: absolute;
+  pointer-events: none;
+  z-index: 2;
+  inset-inline: 0;
+  inset-block-start: 0;
+  margin-inline: auto;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 8px 14px;
+  border-radius: 20px;
+  background: #204f56;
+  color: white;
+  font-weight: 700;
+  text-align: center;
+  overflow-wrap: anywhere;
+  animation: mail-rise 3s ease-out both;
+}
+@keyframes mail-rise {
+  0% { opacity: 0; transform: translateY(0); }
+  10%, 80% { opacity: 1; transform: translateY(-30px); }
+  100% { opacity: 0; transform: translateY(-52px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mail-bubble { animation: none; transform: translateY(-30px); }
+}
 .mail-document {
   color: #166753;
+  .mail-document-name { min-width: 0; overflow-wrap: anywhere; }
   app-p-button { margin-inline-start: auto; }
   small { margin: 2px 0 0; font-size: 13px; }
 }

@@ -32,6 +32,9 @@ export interface SetupCollectionJob {
   startedAt: string;
   sawRunning?: boolean;
   mailStartFailure?: MailStartFailure;
+  runId?: string;
+  mailPhase?: "queued" | "searching" | "processing" | "retrying";
+  mailError?: string;
 }
 /** Navigation-independent progress, scoped to the authenticated owner and this tab. */
 @Injectable({ providedIn: "root" })
@@ -42,14 +45,17 @@ export class SetupCollectionService {
   private readonly demo = inject(OnboardingDemoConnector);
   private readonly http = inject(HttpClient);
   readonly jobs = signal<SetupCollectionJob[]>([]);
+  readonly retainedMailRunIds = signal<string[]>([]);
   readonly starting = signal(false);
   private owner: string | null = null;
   private synthetic = false;
   private timer?: ReturnType<typeof setInterval>;
   private readonly queuedMail = signal(false);
   private readonly startingMail = signal(false);
-  readonly mailActive = computed(() => this.startingMail() || this.queuedMail() ||
-    this.jobs().some((job) => job.kind === "mail" && job.state === "running"));
+  readonly awaitingMailRun = computed(() => this.startingMail() || this.queuedMail() ||
+    this.jobs().some(job => this.mailInProgress(job) && !job.runId));
+  readonly mailActive = computed(() => this.awaitingMailRun() ||
+    this.jobs().some((job) => job.kind === "mail" && this.mailInProgress(job)));
   readonly mailRetryable = computed(() => !this.mailActive() &&
     !this.jobs().some(job => job.kind === "mail" && job.state === "success"));
   readonly mailStartFailureMessage = computed(() => {
@@ -63,6 +69,9 @@ export class SetupCollectionService {
       service: "השרת לא הצליח להתחיל את המשיכה.",
     } satisfies Record<MailStartFailure, string>)[failure];
   });
+  private mailInProgress(job: SetupCollectionJob): boolean {
+    return job.kind === "mail" && (job.state === "running" || job.state === "pending");
+  }
   private classifyAfterBank = false;
   private checking = false;
   private ticks = 0;
@@ -82,6 +91,13 @@ export class SetupCollectionService {
     if (owner === this.owner) return;
     if (this.timer) clearInterval(this.timer);
     this.owner = owner;
+    this.retainedMailRunIds.set([]);
+    if (owner) {
+      try {
+        const ids: unknown = JSON.parse(localStorage.getItem("keepintax.home.mail-runs:" + owner) ?? "[]");
+        if (Array.isArray(ids)) this.retainedMailRunIds.set(ids.filter((id): id is string => typeof id === "string"));
+      } catch {}
+    }
     this.classifyAfterBank = false;
     this.queuedMail.set(false);
     this.startingMail.set(false);
@@ -96,7 +112,7 @@ export class SetupCollectionService {
       if (saved?.owner === owner && Array.isArray(saved.jobs)) {
         this.synthetic = !!saved.synthetic;
         this.jobs.set(saved.jobs);
-        if (saved.jobs.some((j: SetupCollectionJob) => j.state === "running"))
+        if (saved.jobs.some((j: SetupCollectionJob) => j.state === "running" || this.mailInProgress(j)))
           this.poll();
       }
     } catch {}
@@ -105,6 +121,11 @@ export class SetupCollectionService {
     return this.owner === owner && this.agent.context() === owner;
   }
   private save() {
+    const runIds = [...new Set(this.jobs().flatMap(job => job.kind === "mail" && job.runId ? [job.runId] : []))];
+    if (this.owner && runIds.length) {
+      this.retainedMailRunIds.set(runIds);
+      try { localStorage.setItem("keepintax.home.mail-runs:" + this.owner, JSON.stringify(runIds)); } catch {}
+    }
     if (this.owner)
       try {
         sessionStorage.setItem(
@@ -227,6 +248,7 @@ export class SetupCollectionService {
                   kind: "mail",
                   label: account.accountEmail || "תיבת מייל",
                   state: "running",
+                  mailPhase: "queued",
                   integrationId: account.id,
                   knownRunIds: (status.runs || []).map((r) => r.id),
                   startedAt,
@@ -243,20 +265,20 @@ export class SetupCollectionService {
                     )
                   );
                   if (!this.valid(owner)) return;
-                  if (!result.started)
+                  if (result.started && result.runIds?.length === 1)
+                    this.update(key, { runId: result.runIds[0] });
+                  else if (!result.started)
                     this.update(key, {
                       state: result.perAccount?.some((a) => !!a.error)
                         ? "partial"
                         : "success",
                     });
-                } else
-                  await firstValueFrom(
-                    this.mail.startInitialGmailImport(
-                      account.id,
-                      status.minFromDate,
-                      status.maxToDate
-                    )
-                  );
+                } else {
+                  const result = await firstValueFrom(this.mail.startInitialGmailImport(
+                    account.id, status.minFromDate, status.maxToDate,
+                  ));
+                  if (this.valid(owner) && result.runId) this.update(key, { runId: result.runId });
+                }
               } catch (error) {
                 if (this.valid(owner)) this.update(key, { state: "failed", mailStartFailure: mailStartFailure(error) });
               }
@@ -363,18 +385,17 @@ export class SetupCollectionService {
   private poll() {
     if (this.timer) clearInterval(this.timer);
     this.ticks = 0;
-    if (this.synthetic || !this.jobs().some((j) => j.state === "running"))
+    if (this.synthetic || !this.jobs().some((j) => j.state === "running" || this.mailInProgress(j)))
       return;
     this.timer = setInterval(() => {
-      if (++this.ticks > 120) {
-        clearInterval(this.timer);
-        this.jobs.update((rows) =>
-          rows.map((j) =>
-            j.state === "running" ? { ...j, state: "pending" } : j
-          )
-        );
+      if (++this.ticks === 121) {
+        this.jobs.update(rows => rows.map(job => job.kind === "bank" && job.state === "running"
+          ? { ...job, state: "pending" } : job));
         this.save();
-        return;
+        if (!this.mailActive()) {
+          clearInterval(this.timer);
+          return;
+        }
       }
       void this.check();
     }, 4000);
@@ -422,63 +443,67 @@ export class SetupCollectionService {
           (j) => j.kind === "mail" && ["running", "pending"].includes(j.state)
         )
       ) {
-        const status = await firstValueFrom(this.mail.getGmailSyncStatus());
+        const status = await firstValueFrom(this.mail.getGmailSyncStatus()).catch(() => null);
         if (!this.valid(owner)) return;
+        if (!status) {
+          for (const job of this.jobs().filter(job => this.mailInProgress(job))) {
+            this.update(job.key, { state: "pending" });
+          }
+          return;
+        }
         for (const job of this.jobs().filter(
-          (j) => j.integrationId && ["running", "pending"].includes(j.state)
+          (j) => j.integrationId && this.mailInProgress(j)
         )) {
           const account = status.accounts.find(
             (a) => a.id === job.integrationId
           );
-          if (!account || !account.connected) {
-            this.update(job.key, { state: "failed" });
-            continue;
-          }
-          const freshRun = status.runs?.find(
-            (r) =>
-              r.integrationId === job.integrationId &&
-              !job.knownRunIds?.includes(r.id)
-          );
+          const freshRun = status.runs?.find(run => run.integrationId === job.integrationId &&
+            (job.runId ? run.id === job.runId : !job.knownRunIds?.includes(run.id)));
           if (freshRun) {
-            if (
-              freshRun.scan_state === "FAILED" ||
-              freshRun.pull_state === "FAILED"
-            )
-              this.update(job.key, { state: "failed" });
-            else if (
-              freshRun.processing_state === "ATTENTION" ||
-              freshRun.pull_state === "PARTIAL"
-            )
+            const { scan_state: scan, pull_state: pull, processing_state: processing, error_code: error } = freshRun;
+            const active = pull === "RUNNING" || pull === "RETRY" || processing === "RUNNING" || processing === "WAITING";
+            const failed = scan === "FAILED" || pull === "FAILED" || (pull === "PARTIAL" && scan !== "DONE" && !!error);
+            const mailPhase = pull === "RETRY" ? "retrying" : pull === "RUNNING"
+              ? (scan === "READY" ? "queued" : "searching") : "processing";
+            if (error === "USER_CANCELLED") {
+              this.update(job.key, { state: "failed", mailError: error });
+            } else if (active) {
+              this.update(job.key, { state: "running", mailPhase, runId: freshRun.id });
+            } else if (failed) {
+              this.update(job.key, { state: "failed", mailError: error || undefined });
+            } else if (pull === "PARTIAL" || processing === "ATTENTION") {
               this.update(job.key, { state: "partial" });
-            else if (
-              freshRun.pull_state === "COMPLETE" &&
-              freshRun.processing_state === "COMPLETE"
-            )
+            } else if (pull === "COMPLETE" && processing === "COMPLETE") {
               this.update(job.key, { state: "success" });
+            }
             continue;
           }
-          if (account.lastSyncStatus === "RUNNING")
-            this.update(job.key, { sawRunning: true });
-          else if (
-            account.lastSyncStatus === "SUCCESS" &&
-            ((account.lastSuccessfulSyncAt || "") >= job.startedAt ||
-              job.sawRunning)
-          )
+          if (!account || !account.connected) {
+            this.update(job.key, { state: "failed", mailError: "EMAIL_RECONNECT_REQUIRED" });
+          } else if (job.runId) {
+            this.update(job.key, { state: "pending" });
+          } else if (account.lastSyncStatus === "RUNNING") {
+            this.update(job.key, { state: "running", mailPhase: "searching", sawRunning: true });
+          } else if (account.lastSyncStatus === "SUCCESS" &&
+            ((account.lastSuccessfulSyncAt || "") >= job.startedAt || job.sawRunning)) {
             this.update(job.key, { state: "success" });
-          else if (account.lastSyncStatus === "ERROR" && job.sawRunning)
-            this.update(job.key, { state: "failed" });
+          } else if (account.lastSyncStatus === "ERROR" && job.sawRunning) {
+            this.update(job.key, { state: "failed", mailError: account.lastSyncError || undefined });
+          } else {
+            this.update(job.key, { state: "running" });
+          }
         }
       }
     } catch {
       /* A failed status read is not proof that the provider job failed. */
     } finally {
       this.checking = false;
-      if (this.queuedMail() && !this.jobs().some((j) => j.state === "running")) {
+      if (this.queuedMail() && !this.jobs().some(j => j.state === "running" || this.mailInProgress(j))) {
         this.queuedMail.set(false);
         void this.start(owner, this.synthetic, false, true);
       }
 
-      if (!this.jobs().some((j) => j.state === "running") && this.timer)
+      if (!this.jobs().some(j => j.state === "running" || this.mailInProgress(j)) && this.timer)
         clearInterval(this.timer);
     }
   }

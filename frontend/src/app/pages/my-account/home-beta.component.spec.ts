@@ -44,7 +44,7 @@ describe('Home beta', () => {
   });
   function fixture(bankConnected = true, multipleBusinesses = false) {
     const files = { downloadFile: jasmine.createSpy() };
-    const collection = { mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
+    const collection = { retainedMailRunIds: signal<string[]>([]), awaitingMailRun: signal(false), mailActive: signal(false), mailStartFailureMessage: signal<string | null>(null), jobs: signal<SetupCollectionJob[]>([]) };
     TestBed.configureTestingModule({
       imports: [HomeBetaComponent],
       providers: [
@@ -119,9 +119,26 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(root.querySelector('.mail-import-status')?.textContent).toContain('מחפשים מסמכים במייל');
 
+    collection.jobs.set([{ ...job, mailPhase: 'queued' }]);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('ממתין להתחלה');
+    collection.jobs.set([{ ...job, state: 'pending' }]);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('עדכון הסטטוס מתעכב');
+
     const document = { id: 7, name: 'חשבונית', source: 'EMAIL', createdAt: '2026-11-11T08:02:00Z', hasFile: true };
-    tick(5000);
-    http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, documents: [document] });
+    const second = { ...document, id: 8, name: 'קבלה' };
+    tick(4000);
+    http.expectOne(r => r.url.endsWith('/overview')).flush({ ...view, documents: [document, second] });
+    f.detectChanges();
+    expect(root.querySelector('.mail-bubble')?.textContent).toContain('2 מסמכים נקלטו');
+    expect(root.querySelectorAll('.mail-document').length).toBe(0);
+    (root.querySelector('.mail-details-toggle button') as HTMLButtonElement).click();
+    f.detectChanges();
+    expect(root.querySelectorAll('.mail-document').length).toBe(2);
+    tick(3000);
+    f.detectChanges();
+    expect(root.querySelector('.mail-bubble')).toBeNull();
     f.detectChanges();
     expect(root.querySelector('.mail-document')?.textContent).toContain('התקבל מהמייל');
 
@@ -133,7 +150,7 @@ describe('Home beta', () => {
       rows: [{ ...view.rows[0], evidence: 'linked', documentId: 7 }, view.rows[1]],
     });
     f.detectChanges();
-    expect(root.querySelector('.mail-import-status')).toBeNull();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('המשיכה הסתיימה');
     expect(root.querySelector('.mail-document')?.textContent).toContain('הותאם לתנועה');
     expect(root.querySelector('.blue strong')?.textContent).toContain('1 מתוך 1');
     expect(f.componentInstance.filter()).toBe('business');
@@ -147,6 +164,52 @@ describe('Home beta', () => {
     tick(10000);
     http.expectNone(r => r.url.endsWith('/overview'));
     f.destroy();
+  }));
+
+  it('restores a finished run and all its documents after re-entry until dismissed', fakeAsync(() => {
+    const { f, http, overview, view, collection } = setup();
+    const runId = '12345678-1234-1234-1234-123456789abc';
+    const storageKey = 'keepintax.home.mail-dismissed:' + JSON.stringify(['demo', '123']);
+    localStorage.removeItem(storageKey);
+    overview.flush(view);
+    collection.retainedMailRunIds.set([runId]);
+    f.detectChanges();
+    const read = http.expectOne(r => r.url.endsWith('/overview') && r.params.get('mailRuns') === runId);
+    const runView = {
+      ...view,
+      mailRun: { ids: [runId], active: false, attention: false, documents: [
+        { key: '1', id: 1, name: 'חשבונית', state: 'matched', amount: 118, currency: 'ILS', hasFile: true },
+        { key: '2', id: 2, name: 'קבלה', state: 'unmatched', amount: 20, currency: 'ILS', hasFile: true },
+      ] },
+    };
+    read.flush(runView);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.mail-import-status')?.textContent).toContain('נקלטו 2 מסמכים · הותאמו 1');
+    f.destroy();
+
+    const reopen = () => {
+      const page = TestBed.createComponent(HomeBetaComponent);
+      page.componentRef.setInput('owner', 'demo');
+      page.componentRef.setInput('bankConnected', true);
+      page.detectChanges();
+      http.expectOne(r => r.url.endsWith('/overview') && r.params.get('mailRuns') === runId).flush(runView);
+      page.detectChanges();
+      return page;
+    };
+    const returned = reopen();
+    const root: HTMLElement = returned.nativeElement;
+    expect(root.querySelector('.mail-bubble')).toBeNull();
+    (root.querySelector('.mail-details-toggle button') as HTMLButtonElement).click();
+    returned.detectChanges();
+    expect(root.querySelectorAll('.mail-document').length).toBe(2);
+    (root.querySelector('.mail-run-dismiss button') as HTMLButtonElement).click();
+    returned.detectChanges();
+    expect(root.querySelector('.mail-import')).toBeNull();
+    returned.destroy();
+    const dismissed = reopen();
+    expect(dismissed.nativeElement.querySelector('.mail-import')).toBeNull();
+    dismissed.destroy();
+    localStorage.removeItem(storageKey);
   }));
 
   it('shows the start failure on the home card after the request stops', fakeAsync(() => {
@@ -170,6 +233,20 @@ describe('Home beta', () => {
     f.detectChanges();
     expect(root.querySelector('.mail-import-status')?.textContent).toContain('לא הצלחנו להגיע לשרת');
     expect(root.querySelector('.mail-spinner')).toBeNull();
+    collection.mailStartFailureMessage.set(null);
+    collection.jobs.set([{ ...job, state: 'failed', mailError: 'ACCESS' }]);
+    f.detectChanges();
+    expect(root.querySelector('.mail-import-status')?.textContent).toContain('לא ניתן לגשת לתיבה');
+    expect(root.querySelector('.mail-import')?.textContent).toContain('לחיבור מחדש של המייל');
+    const runId = '12345678-1234-1234-1234-123456789abc';
+    collection.jobs.set([{ ...job, state: 'failed', mailError: 'ACCESS', runId }]);
+    f.detectChanges();
+    http.expectOne(r => r.params.get('mailRuns') === runId).flush({
+      ...view,
+      mailRun: { ids: [runId], active: false, attention: true, documents: [] },
+    });
+    f.detectChanges();
+    expect(root.querySelector('.mail-import')?.textContent).toContain('לחיבור מחדש של המייל');
     f.destroy();
   }));
 

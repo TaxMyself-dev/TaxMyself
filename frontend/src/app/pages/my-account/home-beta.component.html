@@ -89,30 +89,57 @@
             @if (d.total!==null) { <bdi>{{d.total | currency:'ILS':'symbol':'1.0-2'}}</bdi> }
             @else { <small>חסר שער המרה</small> }
           </div>
-          @if (d.expenses && (mailImportActive() || mailImportResult() || mailImportIncomplete())) {
+          @if (d.expenses && showMailBanner()) {
             <div class="mail-import">
-              @if (mailImportActive()) {
-                <div class="mail-import-status" role="status">
-                  <span class="mail-spinner" aria-hidden="true"></span>
-                  מחפשים מסמכים במייל
-                </div>
-              } @else if (mailImportIncomplete()) {
-                <div class="mail-import-status" role="status">{{mailImportFailureMessage() || 'משיכת המסמכים מהמייל לא הושלמה'}}</div>
+              @if (mailBubble(); as bubble) {
+                <span class="mail-bubble" role="status">{{bubble.message}}</span>
               }
-              @if (mailImportResult(); as result) {
-                <div class="mail-document">
-                  <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
-                  <div aria-live="polite">
-                    <b>{{result.document.name}}</b>
-                    @if (result.payment; as payment) {
-                      <small>הותאם לתנועה בסך <bdi>{{result.amount | currency:payment.currency}}</bdi></small>
-                    } @else {
-                      <small>התקבל מהמייל</small>
+              <div class="mail-banner-header">
+                <div class="mail-banner-message">
+                  @if (mailImportStatus(); as status) {
+                    <div class="mail-import-status" role="status">
+                      @if (status.busy) { <span class="mail-spinner" aria-hidden="true"></span> }
+                      {{status.message}}
+                    </div>
+                    @if (status.reconnect) {
+                      <app-p-button buttonText="לחיבור מחדש של המייל" variant="text" [buttonSize]="size.AUTO"
+                        (onButtonClicked)="mailConnectionSettings()" />
                     }
-                  </div>
-                  @if (result.document.hasFile) {
-                    <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
-                      (onButtonClicked)="preview.set(result.document.id)" />
+                  }
+                </div>
+                <div class="mail-banner-actions">
+                  @if (mailImportResults().length) {
+                    <app-p-button class="mail-details-toggle" [iconOnly]="true" variant="text" [buttonSize]="size.ICON"
+                      [buttonText]="mailDetailsOpen() ? 'הסתרת מסמכי הריצה' : 'הצגת מסמכי הריצה'"
+                      [icon]="mailDetailsOpen() ? 'pi pi-chevron-up' : 'pi pi-chevron-down'"
+                      (onButtonClicked)="mailDetailsOpen.set(!mailDetailsOpen())" />
+                  }
+                  @if (!mailImportActive()) {
+                    <app-p-button class="mail-run-dismiss" buttonText="סגירת סיכום המשיכה" [iconOnly]="true"
+                      icon="pi pi-times" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="dismissMailRun()" />
+                  }
+                </div>
+              </div>
+              @if (mailDetailsOpen()) {
+                <div class="mail-document-list">
+                  @for (result of mailImportResults(); track result.key) {
+                    <div class="mail-document">
+                      <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
+                      <div class="mail-document-name">
+                        <b>{{result.name}}</b>
+                        @switch (result.state) {
+                          @case ('matched') { <small>הותאם לתנועה</small> }
+                          @case ('processing') { <small>מנתחים את המסמך</small> }
+                          @case ('attention') { <small>דורש בדיקה בארכיון</small> }
+                          @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
+                        }
+                        @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
+                      </div>
+                      @if (result.hasFile && result.id != null) {
+                        <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
+                          (onButtonClicked)="preview.set(result.id)" />
+                      }
+                    </div>
                   }
                 </div>
               }

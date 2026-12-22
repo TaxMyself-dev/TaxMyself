@@ -50,6 +50,7 @@ import { HomeRule, saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides } from './home-beta.overrides';
 import { calculateHome, usableSub } from './home-beta.calculation';
 import { buildHomeZip } from './home-beta.zip';
+import { parseHomeMailRunIds, readHomeMailRun } from './home-mail-run';
 
 export async function betaEligible(
   owner: Pick<User, 'email' | 'role'> | null,
@@ -291,10 +292,13 @@ export class HomeBetaController {
     @Req() req: AuthenticatedRequest,
     @Query('business') bn: string,
     @Query('period') period: string,
+    @Query('mailRuns') mailRuns?: string,
   ) {
     const { ctx, payments, docs, result } = await this.read(req, bn, period, true);
-
-    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, calculation: null };
+    const mailRun = mailRuns && ctx.expenses && req.user.role === 'user' && !req.isDelegatedAccess
+      ? await readHomeMailRun(this.db, ctx.uid, ctx.owner.index, bn, parseHomeMailRunIds(mailRuns))
+      : undefined;
+    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) return { ...result, mailRun, calculation: null };
     const context = await this.catalogContext.forUser(ctx.uid, bn);
     const [catalog, items] = await Promise.all([
       this.catalog.getMergedExpenseCatalog(context),
@@ -302,24 +306,7 @@ export class HomeBetaController {
     ]);
     const calculation = calculateHome(payments, result.rows, docs, period,
       !isExemptBusinessType(ctx.business.businessType), items, catalog);
-    return { ...result, calculation, classificationOptions: this.options(catalog, calculation.showVat) };
-  }
-
-  private options(catalog: SubCategory[], showVat: boolean) {
-    return catalog.filter(s => !s.systemKey && (s.isPrivate || usableSub(s)))
-      .map(s => ({ id: s.id, category: s.category.name, name: s.name, private: s.isPrivate,
-        vat: showVat && !s.isPrivate ? Number(s.account.vatPercent) : null,
-        tax: !s.isPrivate ? Number(s.account.taxPercent) : null }));
-  }
-
-  @Get('classification-options')
-  @Header('Cache-Control', 'private, no-store')
-  async classificationOptions(@Req() req: AuthenticatedRequest, @Query('business') bn: string) {
-    const ctx = await this.scope(req, bn);
-    if (!ctx.banking || !ctx.expenses || !ctx.business.businessType) throw new ForbiddenException();
-    const context = await this.catalogContext.forUser(ctx.uid, bn);
-    const showVat = !isExemptBusinessType(ctx.business.businessType);
-    return { showVat, options: this.options(await this.catalog.getMergedExpenseCatalog(context), showVat) };
+    return { ...result, mailRun, calculation };
   }
 
   @Post('classification-rule')
