@@ -48,8 +48,9 @@ describe('canonical settings route',()=>{
   it(`routes onboarding ${param} ${result} directly to setup`, async () => {
    sessionStorage.setItem(returnKey, JSON.stringify({owner:'owner', business:'biz', path:'/my-account', step:2}));
    const harness = await RouterTestingHarness.create();
-   await harness.navigateByUrl(`/settings?tab=permissions&${param}=${result}`, SetupStub);
-   expect(TestBed.inject(Router).url).toBe(`/agent/setup?${param}=${result}`);
+   const reason = result === 'error' ? '&reason=account_conflict' : '';
+   await harness.navigateByUrl(`/settings?tab=permissions&${param}=${result}${reason}`, SetupStub);
+   expect(TestBed.inject(Router).url).toBe(`/agent/setup?${param}=${result}${reason}`);
   });
  }
  it('keeps callbacks with a different owner on settings', async () => {

@@ -184,6 +184,9 @@
       @case (2) {
         <div class="mail-step-content">
           <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
+          @if (mailConnectionFeedback(); as feedback) {
+            <p class="notice" role="status">{{ feedback }}</p>
+          }
           <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}<div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
           <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
         </div>

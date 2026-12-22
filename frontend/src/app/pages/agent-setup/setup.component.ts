@@ -184,6 +184,9 @@ export function connectionReturnMessage(url: string): string {
     params.get("feezbackStatus") ||
     params.get("googleIntegration") ||
     params.get("outlookIntegration");
+  if (result === "error" && !params.has("feezbackStatus") && params.get("reason") === "account_conflict") {
+    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או להמשיך בינתיים.";
+  }
   if (result === "failure" || result === "error")
     return "החיבור לא הושלם. אפשר לנסות שוב או להמשיך בינתיים.";
   return result === "success"
@@ -407,6 +410,7 @@ export class SetupComponent implements OnDestroy {
   readonly mailConnecting = signal<"GOOGLE" | "MICROSOFT" | null>(null);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
+  readonly mailConnectionFeedback = signal("");
   readonly understanding = signal<{
     output: UnderstandingPreview;
     continuation: string | null;
@@ -1313,6 +1317,7 @@ export class SetupComponent implements OnDestroy {
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
+    this.mailConnectionFeedback.set("");
     this.voice.cancel();
     this.reportingForm.reset({ period: "" }, { emitEvent: false });
     this.warning.set(false);
@@ -1455,9 +1460,12 @@ export class SetupComponent implements OnDestroy {
     }
   }
   private captureReturnFeedback(url: string) {
-    if (!this.readReturn()) return;
+    const marker = this.readReturn();
+    if (!marker) return;
     const message = connectionReturnMessage(url);
-    if (message) this.connectionFeedback.set(message);
+    if (!message) return;
+    if (marker.step === 2) this.mailConnectionFeedback.set(message);
+    else this.connectionFeedback.set(message);
   }
   private openWhenClear() {
     if (!this.owner || !this.allowed()) return;
@@ -2241,6 +2249,7 @@ export class SetupComponent implements OnDestroy {
     this.busy.set(true);
     this.mailConnecting.set(provider);
     this.error.set("");
+    this.mailConnectionFeedback.set("");
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;

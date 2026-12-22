@@ -104,6 +104,29 @@ describe("owner setup state and tenant boundaries", () => {
     await fixture.whenStable();
     fixture.detectChanges();
   }
+  it("renders the mailbox conflict on the email step", async () => {
+    await load();
+    sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
+      owner: "owner", business: "biz", path: "/", step: 2,
+    }));
+    component["captureReturnFeedback"]("/agent/setup?googleIntegration=error&reason=account_conflict");
+    component.step.set(2);
+    component.visible.set(true);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const previousDisplay = document.body.style.display;
+    document.body.style.display = "block";
+    try {
+      const notice = document.querySelector<HTMLElement>(".mail-step-content [role=status]");
+      expect(notice?.textContent).toContain("מחוברת למשתמש אחר");
+      expect(notice?.getBoundingClientRect().height).toBeGreaterThan(0);
+    } finally {
+      document.body.style.display = previousDisplay;
+    }
+  });
+
   function captureBankCallback() {
     sessionStorage.setItem("keepintax.setup.return", JSON.stringify({
       owner: "owner", business: "biz", path: "/", step: 1,
@@ -679,6 +702,9 @@ describe("owner setup state and tenant boundaries", () => {
     expect(
       connectionReturnMessage("/settings?googleIntegration=success")
     ).toContain("לפי האימות בשרת");
+    expect(
+      connectionReturnMessage("/agent/setup?googleIntegration=error&reason=account_conflict")
+    ).toContain("מחוברת למשתמש אחר");
     expect(connectionReturnMessage("/ai")).toBe("");
     expect(component.status()?.connected).toBeTrue();
   });
