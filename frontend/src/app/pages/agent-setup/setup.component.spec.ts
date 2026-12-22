@@ -775,27 +775,30 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.canEnable()).withContext(usageType).toBe(ready);
     }
   });
-  it('clears previous results and reads only the selected business on the same step', fakeAsync(() => {
+  it('reviews an already approved second business before banking without another model request', fakeAsync(() => {
     http.expectOne(base).flush(data());
     flushMicrotasks();
     const businesses = [{...data().businesses[0], introductionReady:true},
-      { number:'second', name:'עסק שני', type:'EXEMPT', introductionReady:true }];
+      { number:'second', name:'צילום', type:'EXEMPT', introductionReady:true }];
     const state = { ...data(), businesses, businessUnderstood:true, missing:[] };
     component.state.set(state);
-    component.step.set(3);
-    component.results.set({ rows:[{id:1}] });
-    component.businessForm.controls.number.setValue('second');
-    void component.changeBusiness();
+    component.step.set(0);
+    completeAnswers();
+    spyOn(component,'saveProfile').and.resolveTo();
+    (component as any).dirty = false;
+    void component.next();
     flushMicrotasks();
     http.expectOne(r => r.url === base && r.params.get('businessNumber') === 'second')
-      .flush({...state, businessNumber:'second'});
+      .flush({...state, businessNumber:'second', answers:{...data().answers,activity:'צילום'}});
     flushMicrotasks();
-    expect(component.results()).toBeNull();
-    http.expectOne(r => r.url.endsWith('/onboarding/result') && r.params.get('businessNumber') === 'second')
-      .flush({ rows:[{id:2}] });
+    expect(component.form.controls.activity.value).toBe('צילום');
+    expect(component.step()).toBe(0);
+    expect(component.introductionNotice()).toContain('צילום');
+    void component.move(1);
     flushMicrotasks();
-    expect(component.results().rows).toEqual([{id:2}]);
-    expect(component.step()).toBe(3);
+    http.expectOne(base + '/accounts/defaults').flush({...state, businessNumber:'second'});
+    flushMicrotasks();
+    expect(component.step()).toBe(1);
     fixture.destroy();
   }));
   it('uses the selected business bill without switching the setup context', async () => {

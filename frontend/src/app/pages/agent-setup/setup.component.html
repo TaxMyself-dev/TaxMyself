@@ -43,9 +43,9 @@
         @if (data.businesses.length > 1) {
           @if (introductionNotice()) {
             <h1 role="status">{{introductionNotice()}}</h1>
-          } @else if (data.businesses[0].number === data.businessNumber && !data.businesses[1].introductionReady) {
-            <h1>{{data.businesses.length === 2 ? 'יש לך שני עסקים' : 'יש לך כמה עסקים'}}</h1>
-            <p class="lead">נכיר כל עסק בנפרד לפני שנחבר את הבנק. נתחיל בעסק הראשי, ״{{businessName()}}״.</p>
+          } @else if (data.businesses[0].number === data.businessNumber) {
+            <h1>{{data.businesses.length === 2 ? 'המערכת זיהתה שיש לך שני עסקים' : 'המערכת זיהתה שיש לך כמה עסקים'}}</h1>
+            <p class="lead">{{data.businesses.length === 2 ? 'נעבור על שניהם.' : 'נעבור על כולם.'}} בוא נתחיל עם העסק ״{{businessName()}}״.</p>
           } @else {
             <h1>נכיר את ״{{businessName()}}״</h1>
           }
@@ -214,14 +214,8 @@
       @case (3) {
         @let active = classificationActive();
         @let summary = resultSummary();
-        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? 'מצאנו את ההוצאות של העסק' : 'תוצאות הסיווג')}}</h1>
-        @if (data.businesses.length > 1) {
-          <div class="setup-business-choice">
-            <app-input-select [parentForm]="businessForm" controlName="number" labelText="תוצאות לפי עסק" ariaLabel="תוצאות לפי עסק"
-              [items]="businessOptions()" [filter]="false" [showClear]="false" [disabled]="busy() || processing()"
-              (onChangeInputSelect)="changeBusiness()" />
-          </div>
-        }
+        @let multiple = data.businesses.length > 1;
+        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
@@ -235,19 +229,21 @@
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
           @if (results() && (!active || summary.classified.length)) {
+          @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
-              <p>הוצאות שזיהינו כקשורות לעסק</p>
-              <strong><bdi>{{summary.total}}</bdi></strong>
-              <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
+              <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
-            @let deduction = taxDeductionEstimate();
+            @let deduction = business.deduction;
             <div class="classification-total savings-total">
-              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</p>
+              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
               <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
+          }
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
@@ -274,17 +270,20 @@
           @if (summary.groups.length || summary.additionalGroups.length) {
             <details class="classification-details">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
-              @let chart = categoryChart();
-              @if (chart.groups.length) {
-                <h2>הוצאות עסקיות לפי קטגוריה</h2>
+              @for (business of businessResults(); track business.number) {
+              @let chart = business.chart;
+              @if (multiple || chart.groups.length) {
+                <h2>הוצאות עסקיות לפי קטגוריה@if (multiple) { עבור ״{{business.name}}״}</h2>
+                @if (!chart.groups.length) {<p>עדיין לא זוהו הוצאות עסקיות לעסק הזה.</p>}
                 <div class="expense-breakdown">
                   @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
                   <div class="category-list">
                     @for (group of chart.groups; track group.key) {
-                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true}" />
+                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true, showShare: !!chart.background}" />
                     }
                   </div>
                 </div>
+              }
               }
               @let additional = summary.additionalGroups;
               @if (additional.length) {
@@ -293,12 +292,12 @@
                   <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group}" />
                 }
               }
-              <ng-template #resultGroup let-group="group" let-category="category">
+              <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.additional-group]="!category">
                   <summary>
                     <strong>{{group.name}}</strong>
                     @if (category) {
-                      @if (chart.background) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
+                      @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length}} תנועות</span>
                       @if (group.total) {<bdi>{{group.total}}</bdi>}
                     } @else {

@@ -41,3 +41,18 @@ Frontend from frontend/:
 ## Integration
 
 Pending explicit approval. No main changes or push.
+
+## Follow-up on de69dd49
+
+The results selector has been replaced by simultaneous per-business totals,
+deduction estimates and category charts with a shared feed, progress and
+additional groups. A previous approval no longer skips the next business
+when proceeding through the introduction. The opening copy names the first
+business even when both already have saved profiles.
+
+From frontend/ run
+`npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.component.spec.ts --include=src/app/pages/agent-setup/setup.render.spec.ts`.
+Initial 140/144 exposed additional asynchronous waits on single-business paths.
+After restoring single-business timing, 144/144 passed across both viewport
+sizes, including the combined exempt/licensed fixture and repeat introduction.
+No backend changes or live data checks in this follow-up.

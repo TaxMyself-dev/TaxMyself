@@ -106,8 +106,8 @@ describe("owner setup actual modal composition", () => {
     const multi = { ...original, businesses: [...original.businesses, {number:'b',name:'צילום',type:'EXEMPT',introductionReady:false}] };
     fixture.componentInstance.state.set(multi);
     fixture.detectChanges();
-    expect(modal.textContent).toContain('יש לך שני עסקים');
-    expect(modal.textContent).toContain('נתחיל בעסק הראשי, ״עסק בדיקה״');
+    expect(modal.textContent).toContain('המערכת זיהתה שיש לך שני עסקים');
+    expect(modal.textContent).toContain('נעבור על שניהם. בוא נתחיל עם העסק ״עסק בדיקה״');
     fixture.componentInstance.step.set(2);
     fixture.detectChanges();
     expect(modal.textContent).toContain('לאיזה עסק לשייך את תיבת המייל?');
@@ -118,6 +118,36 @@ describe("owner setup actual modal composition", () => {
     expect(modal.querySelector<HTMLButtonElement>('.outlook-action button')!.disabled).toBeFalse();
     expect(modal.querySelector<HTMLButtonElement>('button.channel')!.disabled).toBeFalse();
     expect(modal.querySelector('.mail-step')!.scrollWidth).toBeLessThanOrEqual(modal.querySelector('.mail-step')!.clientWidth + 1);
+    const view = fixture.componentInstance;
+    view.step.set(3);
+    view.state.set({...multi, businesses:[original.businesses[0], {...multi.businesses[1], type:'LICENSED'}]});
+    const reading = view.readResults();
+    for (const [number, id, amount] of [['biz', 1, -100], ['b', 2, -118]] as const) {
+      http.expectOne(r => r.url.endsWith('/onboarding/result') && r.params.get('businessNumber') === number)
+        .flush({rows:[{id, amount, category:'ציוד', merchantName:number, transactionDate:'2026-12-01', taxPercent:50, vatPercent:100}],
+          decisions:[{id:id+2, label:'private', amount:-5}], vatRatesByYear:{2026:0.18},
+          importedOutgoingCount:2, classificationOutgoingCount:2, respondedOutgoingCount:2, pending:0});
+    }
+    await reading;
+    fixture.detectChanges();
+    fixture.detectChanges();
+    const cards = modal.querySelectorAll('.classification-total');
+    expect(cards.length).toBe(4);
+    expect(cards[0].textContent).toContain('עסק בדיקה');
+    expect(cards[0].textContent).toContain('100');
+    expect(cards[1].textContent).toContain('קיזוז מס');
+    expect(cards[1].textContent).toContain('50');
+    expect(cards[2].textContent).toContain('צילום');
+    expect(cards[2].textContent).toContain('118');
+    expect(cards[3].textContent).toContain('קיזוז מע״מ');
+    expect(cards[3].textContent).toContain('18');
+    expect(modal.querySelectorAll('.classified-scroll').length).toBe(1);
+    expect(modal.querySelectorAll('.classified-scroll article').length).toBe(4);
+    expect(modal.querySelectorAll('.category-pie').length).toBe(2);
+    expect(modal.querySelectorAll('.additional-group').length).toBe(1);
+    expect(modal.querySelectorAll('.additional-group article').length).toBe(2);
+    expect(view.resultProgress()).toEqual({total:4,completed:4,percent:100});
+    view.results.set(null);
     fixture.componentInstance.step.set(0);
     fixture.componentInstance.state.set(original);
     fixture.detectChanges();

@@ -216,6 +216,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   flex-direction: column;
   min-block-size: 0;
 }
+.result-totals + .result-totals { margin-block-start: 0.75rem; }
 .result-totals {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
