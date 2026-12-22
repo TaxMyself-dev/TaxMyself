@@ -16,10 +16,11 @@ import { StartupService } from "../../services/startup.service";
 import { IntegrationsService } from "../../services/integrations.service";
 import { captureSetupBankReturn } from "../../services/owner-setup-return";
 
-describe("owner setup actual modal composition", () => {
+describe("owner setup full page composition", () => {
   let bodyDisplay: string;
   let bodyPriority: string;
   beforeEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     bodyDisplay = document.body.style.getPropertyValue("display");
     bodyPriority = document.body.style.getPropertyPriority("display");
     // Component tests do not bootstrap Ionic's app shell. The shared test body's
@@ -27,6 +28,7 @@ describe("owner setup actual modal composition", () => {
     document.body.style.setProperty("display", "block", "important");
   });
   afterEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.bank-return");
     if (bodyDisplay)
@@ -60,7 +62,7 @@ describe("owner setup actual modal composition", () => {
             context: () => "owner",
             reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
-              connected: true,
+              connected: false,
               enabled: false,
               businesses: [],
             }),
@@ -97,10 +99,21 @@ describe("owner setup actual modal composition", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
-    const modal = document.querySelector(".owner-setup-dialog") as HTMLElement;
+    const modal = document.querySelector(".owner-setup-page") as HTMLElement;
     expect(modal)
-      .withContext("actual shared dialog must be visible")
+      .withContext("full setup page must be visible")
       .toBeTruthy();
+    const welcome = modal.querySelector<HTMLElement>(".welcome")!;
+    expect(welcome.querySelector("#welcome-title")?.textContent).toContain("איזה כיף שהצטרפת");
+    expect(welcome.clientWidth).toBeGreaterThan(300);
+    expect(welcome.scrollWidth).toBeLessThanOrEqual(welcome.clientWidth + 1);
+    expect(modal.querySelector("#setup-activity")).toBeNull();
+    welcome.querySelector<HTMLButtonElement>("button")!.click();
+    fixture.detectChanges();
+    expect(modal.querySelector("#setup-activity")).not.toBeNull();
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBe("started");
+    http.expectNone(r => r.method === "POST");
+    fixture.componentInstance.status.update(status => ({...status!, connected:true}));
     expect(modal.querySelector(".business-picker")).toBeNull();
     const original = fixture.componentInstance.state()!;
     const multi = { ...original, businesses: [...original.businesses, {number:'b',name:'צילום',type:'EXEMPT',introductionReady:false}] };
@@ -166,7 +179,7 @@ describe("owner setup actual modal composition", () => {
     const stepMap = modal.querySelector<HTMLElement>('nav.steps')!;
     expect(stepMap.querySelectorAll('.step').length).toBe(4);
     expect(stepMap.querySelector('[aria-current="step"]')?.textContent).toContain('העסק שלך');
-    expect(getComputedStyle(stepMap).backgroundColor).toBe('rgb(32, 79, 86)');
+    expect(getComputedStyle(stepMap.querySelector('.active')!).backgroundColor).toBe('rgb(235, 253, 113)');
     const heading = modal.querySelector<HTMLButtonElement>('.introduction-heading')!;
     expect(heading.getAttribute('aria-expanded')).toBe('false');
     heading.click();
@@ -176,10 +189,11 @@ describe("owner setup actual modal composition", () => {
     expect(workplaceIcons.length).toBe(3);
     await Promise.all(workplaceIcons.map(icon => icon.decode()));
     expect(workplaceIcons.every(icon => icon.naturalWidth > 0 && icon.getBoundingClientRect().width > 0)).toBeTrue();
-    if (window.innerWidth > 760) {
-      expect(stepMap.getBoundingClientRect().width).toBeCloseTo(278, 0);
-      expect(stepMap.getBoundingClientRect().right).toBeLessThan(heading.getBoundingClientRect().left);
-    }
+    expect(stepMap.getBoundingClientRect().bottom).toBeLessThanOrEqual(heading.getBoundingClientRect().top);
+    expect(modal.getBoundingClientRect().width).toBe(document.documentElement.clientWidth);
+    expect(modal.getBoundingClientRect().height).toBe(document.documentElement.clientHeight);
+    expect(modal.closest('.p-dialog-mask')).toBeNull();
+    expect(modal.querySelector('.setup-top button')?.textContent).toContain('אמשיך אחר כך');
     expect(modal.querySelector("app-dev-agent")).toBeNull();
     expect(modal.querySelector(".identity")).toBeNull();
     const bounds = modal.getBoundingClientRect();
@@ -301,7 +315,7 @@ describe("owner setup actual modal composition", () => {
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
     const footerButtons = Array.from(modal.querySelectorAll<HTMLButtonElement>('.footer button'));
-    expect(footerButtons.map(button => button.textContent?.trim())).toEqual(['', 'אשלים בהמשך', 'התחל סיווג']);
+    expect(footerButtons.map(button => button.textContent?.trim())).toEqual(['', 'התחל סיווג']);
     expect(footerButtons[0].getAttribute('aria-label')).toBe('חזרה');
     const centers = footerButtons.map(button => {
       const rect = button.getBoundingClientRect();

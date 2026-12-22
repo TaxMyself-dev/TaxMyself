@@ -1,11 +1,17 @@
 <aside class="setup-banner" dir="rtl" aria-live="polite">
-  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>הגדרת האוטומציה עדיין לא הושלמה. יש להשלים את התנאים כדי לאפשר סיווג אוטומטי.</span><app-p-button buttonText="להשלמת ההגדרה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
+  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>@if (state()?.unassigned?.length) {יש עוד {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. נוכל לסווג את התנועות שלהם אחרי השיוך.} @else {נשארו עוד כמה פרטים לפני שנוכל לסווג הוצאות אוטומטית.}</span><app-p-button buttonText="להמשך ההיכרות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
 </aside>
-<p-dialog [visible]="visible()" (visibleChange)="!$event && (understandingDialog() ? understandingDialog.set(false) : close())" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy() && !understandingBusy()" [closeOnEscape]="!busy() && !understandingBusy()" [dismissableMask]="false" styleClass="owner-setup-dialog" [style]="{width:'min(1080px, calc(100vw - 24px))',height:'min(844px, calc(100dvh - 24px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',flexDirection:'column'}">
-  <ng-template #header><span class="visually-hidden">האונבורדינג שלך</span></ng-template><ng-template #closeicon><img src="assets/owner-onboarding/close.svg" alt="" /></ng-template>
+@if (visible()) {
+<main class="owner-setup-page" dir="rtl" aria-label="היכרות עם KeepinTax">
+  <header class="setup-top">
+    <div class="brand"><img src="assets/logo.svg" alt="" width="34" height="34" />
+      <div><strong dir="ltr">KeepinTax</strong><small>{{businessName()}}</small></div>
+    </div>
+    <app-p-button buttonText="אמשיך אחר כך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO"
+      [disabled]="busy() || understandingBusy()" (onButtonClicked)="close()" />
+  </header>
   <div class="setup-layout">
   <nav class="steps" aria-label="שלבי ההגדרה">
-    <div class="step-map-copy"><p>האונבורדינג שלך</p><small>{{(state()?.businesses?.length || 0) > 1 ? 'נכיר את העסקים שלך' : 'נכיר את העסק'}}, נחבר את מקורות המידע ונראה מה מצאנו עבורך.</small></div>
     @for (item of stepOrder; track item) {
       <div class="step" [class.active]="step()===item" [class.completed]="$index < stepIndex()" [attr.aria-current]="step()===item?'step':null">
         <span class="number">@if ($index < stepIndex()) {<img src="assets/owner-onboarding/step-done.svg" alt="" />} @else { {{$index+1}} }</span>
@@ -30,7 +36,24 @@
       <p>{{checkingBank() ? 'בודקים את מצב החיבור…' : bankMessage()}}</p>
     </div>
   </ng-template>
-  <div class="body" [class.bank-step]="step() === 1" [class.mail-step]="step() === 2" [class.results-step]="step() === 3" dir="rtl" [attr.aria-busy]="busy()">
+  @if (welcome()) {
+    <section class="welcome setup-content" tabindex="-1" aria-labelledby="welcome-title">
+      <div class="welcome-inner">
+        <span class="spark" aria-hidden="true">✦</span>
+        <p class="hello">ברוכים הבאים ל־<bdi>KeepinTax</bdi></p>
+        <h1 id="welcome-title">איזה כיף שהצטרפת!</h1>
+        <p class="intro">נכיר את {{(state()?.businesses?.length || 0) > 1 ? 'העסקים שלך' : 'העסק שלך'}} כדי לזהות הוצאות עסקיות <br />ולמצוא <strong>חשבוניות שאולי פספסת.</strong></p>
+        <div class="benefits">
+          <article><i class="pi pi-briefcase" aria-hidden="true"></i><div><h2>נכיר את העסק</h2><p>כמה שאלות על תחום הפעילות ועל ההוצאות השוטפות.</p></div></article>
+          <article><i class="pi pi-credit-card" aria-hidden="true"></i><div><h2>נזהה הוצאות עסקיות</h2><p>אחרי חיבור הבנק נבדוק את התנועות ונציג מה מצאנו.</p></div></article>
+          <article><i class="pi pi-search" aria-hidden="true"></i><div><h2>נחפש חשבוניות</h2><p>אפשר לחבר את המייל כדי שנחפש מסמכים שמתאימים לתשלומים.</p></div></article>
+        </div>
+        <app-p-button buttonText="בואו נתחיל" icon="pi pi-arrow-left" [buttonColor]="C.BLACK" [buttonSize]="S.HERO" (onButtonClicked)="beginSetup()" />
+        <p class="privacy"><i class="pi pi-lock" aria-hidden="true"></i> החיבור לבנק הוא לצפייה בלבד ובאישורך.</p>
+      </div>
+    </section>
+  } @else {
+  <div class="body setup-content" tabindex="-1" [attr.aria-label]="steps[step()]" [class.bank-step]="step() === 1" [class.mail-step]="step() === 2" [class.results-step]="step() === 3" dir="rtl" [attr.aria-busy]="busy()">
   @if (state(); as data) {
     @if (results()?.experiment; as experiment) {<div class="notice" role="status"><strong>ניסוי DEV · {{experiment.window?.from}} עד {{experiment.window?.to}} · ללא משיכה שנתית</strong>@if (experiment.run; as run) {<p>משיכה ושמירה: {{duration(run.pullMs)}} · סיווג: {{duration(run.classificationMs)}} · זמן כולל: {{duration(run.totalMs)}}</p><p>סיווג ראשון: {{duration(run.firstClassifiedMs)}} · הוצאה עסקית ראשונה: {{duration(run.firstRecognizedMs)}}</p><p>תנועות בטווח: {{run.counts?.imported || 0}} · סווגו בריצה: {{run.counts?.classified || 0}} · ממתינות: {{run.counts?.pending || 0}} · להבהרה: {{run.counts?.waiting || 0}} · חסומות/נכשלו: {{run.counts?.unresolved || 0}}</p><p>קריאות ספק: {{duration(run.samples?.['provider.pull'] || 0)}} · שמירה: {{duration(run.samples?.['database.ingest'] || 0)}} · המתנת מכסה: {{duration(run.samples?.['quota.wait'] || 0)}}</p><p>מצב משיכה: {{run.pullStatus || 'ממתינה'}}. זמני הסיום נצפים במחזור עדכון; סיווג ראשון אינו בהכרח הוצאה מוכרת. אין זמן סיום שנתי בניסוי זה.</p>}</div>}
     @if (step() !== 1 && step() !== 3 && classificationActive()) {<div class="notice" role="status"><p-progressSpinner ariaLabel="הסיווג ממשיך ברקע" [style]="{width:'36px',height:'36px'}"/><span>הסיווג ממשיך ברקע. ההוצאות שיימצאו יופיעו אוטומטית במסך התוצאות.</span></div>}
@@ -349,21 +372,22 @@
     }
   } @else if (bankWaiting()) {
     <ng-container [ngTemplateOutlet]="bankWaitingNotice"/>
+  } @else if (error()) {
+    <h1>לא הצלחנו לטעון את פרטי העסק</h1>
+    <app-p-button buttonText="ניסיון נוסף" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="retryEntry()" />
   } @else {
     <p role="status">{{bankMessage() || 'טוענים את הגדרות העסק…'}}</p>
   }
-  @if (error()) {<p class="error" role="alert">{{error()}}</p>}
+  @if (error() && state()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
+  }
   </div>
-  <ng-template #footer>
+  @if (!welcome() && state()) {
     <div class="footer" dir="rtl">
       @if (step() || understandingDialog()) {
         <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
       }
       @if (!understandingDialog()) {
-        @if (step() < 2) {
-          <app-p-button class="setup-later" buttonText="אשלים בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />
-        }
         @if (step() !== 2) {
           <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
         } @else {
@@ -371,8 +395,9 @@
         }
       }
     </div>
-  </ng-template>
-</p-dialog>
+  }
+</main>
+}
 
 <p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
 

@@ -47,6 +47,7 @@ describe("owner setup state and tenant boundaries", () => {
     unassigned: [7],
   });
   beforeEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
     sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
@@ -92,6 +93,7 @@ describe("owner setup state and tenant boundaries", () => {
     fixture.detectChanges();
   });
   afterEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     http.verify();
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.bank-return");
@@ -150,7 +152,7 @@ describe("owner setup state and tenant boundaries", () => {
     captureBankCallback();
     expect(component.bankReturn()?.phase).toBe("waiting");
     fixture.detectChanges();
-    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    expect(document.querySelector(".owner-setup-page p-progressSpinner")).not.toBeNull();
     initialRequest.flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
@@ -170,7 +172,7 @@ describe("owner setup state and tenant boundaries", () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
     const initialRequest = http.expectOne(req => req.url === base && req.params.get("businessNumber") === "biz");
-    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    expect(document.querySelector(".owner-setup-page p-progressSpinner")).not.toBeNull();
     initialRequest.flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
@@ -384,6 +386,68 @@ describe("owner setup state and tenant boundaries", () => {
     component.bankConsentChecked.set(true);
     component.confirmBank();
     expect(bank).toHaveBeenCalled();
+  });
+  it("retries a failed direct entry and leaves for home on explicit deferral", async () => {
+    await load();
+    fixture.destroy();
+    const router = TestBed.inject(Router);
+    Object.defineProperty(router, "url", {value:"/agent/setup", configurable:true});
+    const navigate = spyOn(router, "navigateByUrl").and.resolveTo(true);
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    http.expectOne(base).flush({}, {status:503, statusText:"Unavailable"});
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("ניסיון נוסף");
+    component.retryEntry();
+    await load();
+    expect(component.error()).toBe("");
+    await component.close();
+    expect(navigate).toHaveBeenCalledWith("/my-account", {replaceUrl:true});
+  });
+  it("resumes at banking for one approved business without a connection", async () => {
+    owner.set(null); fixture.detectChanges();
+    http.expectOne(base).flush(data());
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+    owner.set("owner"); fixture.detectChanges();
+    http.expectOne(base).flush({...data(), businessUnderstood:true, missing:[], sources:[], unassigned:[]});
+    await fixture.whenStable();
+    expect(component.step()).toBe(1);
+    expect(component.welcome()).toBeFalse();
+  });
+  it("keeps answers visible and does not defer on a failed save", async () => {
+    await load();
+    component.form.controls.activity.setValue("צילום");
+    const closing = component.close();
+    http.expectOne(base + "/profile").flush({}, {status:500, statusText:"Error"});
+    await closing;
+    expect(component.visible()).toBeTrue();
+    expect(component.form.controls.activity.value).toBe("צילום");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    expect(component.error()).toContain("לא הצלחנו לשמור");
+  });
+  it("defers only after a successful save and offers a reminder on re-entry", async () => {
+    await load();
+    component.form.controls.activity.setValue("צילום");
+    const closing = component.close();
+    const save = http.expectOne(base + "/profile");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    save.flush({...data(), answers:{...data().answers,activity:"צילום"}});
+    await closing;
+    expect(component.visible()).toBeFalse();
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBe("later");
+    owner.set(null); fixture.detectChanges();
+    owner.set("owner"); fixture.detectChanges();
+    await load();
+    expect(component.visible()).toBeFalse();
+    expect(component.showReminder()).toBeTrue();
+  });
+  it("opens the first unfinished section for a partially saved business", async () => {
+    http.expectOne(base).flush({...data(), answers:{...data().answers,activity:"צילום",workplace:"home",vehicle:"no"}});
+    await fixture.whenStable();
+    expect(component.welcome()).toBeFalse();
+    expect(component.introductionSection()).toBe(1);
   });
   it("dismisses the small reminder for this tab without completing setup or saving anything", async () => {
     await load();
@@ -1280,7 +1344,7 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.classificationRequested()).toBeTrue();
       expect(component.error()).toBe('');
       expect(component.incompleteBankImportFor()).toBe(incomplete ? 'biz' : null);
-      const warning = document.querySelector('.owner-setup-dialog .notice.warning');
+      const warning = document.querySelector('.owner-setup-page .notice.warning');
       expect(warning?.textContent ?? '').not.toContain('הסיווג יכלול את התנועות הזמינות');
     });
   }

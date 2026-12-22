@@ -221,45 +221,12 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   border: 1px solid #e2ebe8;
   background: white;
 }
-@media (min-width: 761px) {
-  .setup-layout {
-    flex-direction: row-reverse;
-    gap: 20px;
-    padding-inline: 1.25rem;
-  }
-  .steps {
-    flex-direction: column;
-    justify-content: start;
-    align-self: stretch;
-    border-radius: 1rem;
-  }
-  .step {
-    flex: 0 0 auto;
-    justify-content: start;
-  }
-  .step .number { color: #214f57; }
-  .body { flex: 1 1 auto; min-inline-size: 0; }
-}
 @media (max-width: 480px) {
   .result-totals { grid-template-columns: 1fr; }
   .savings-total { grid-column: auto; }
 }
 
 /* Owner onboarding frames in Keep In Tax. */
-:host ::ng-deep .owner-setup-dialog {
-  font-family: Simpler, Arial, sans-serif;
-  border: 1px solid #dbe5e0;
-  border-radius: 24px;
-  overflow: hidden;
-}
-:host ::ng-deep .owner-setup-dialog .p-dialog-header {
-  min-height: 48px;
-  flex-direction: row-reverse;
-}
-:host ::ng-deep .owner-setup-dialog .p-dialog-footer {
-  border-top: 1px solid #dbe5e0;
-  padding: 14px 30px 17px;
-}
 .visually-hidden {
   position: absolute;
   inline-size: 1px;
@@ -267,7 +234,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   overflow: hidden;
   clip-path: inset(50%);
 }
-.setup-layout { padding: 0 20px 22px; }
 .body {
   padding: 10px 14px 0;
   color: #363636;
@@ -285,42 +251,6 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   line-height: 22px;
   color: #546a68;
 }
-.steps {
-  background: #204f56;
-  padding: 26px 28px;
-  gap: 7px;
-  color: #cee5dc;
-}
-.step-map-copy {
-  color: white;
-  margin-block-end: 10px;
-}
-.step-map-copy p {
-  margin: 0 0 18px;
-  font-size: 22px;
-  line-height: 28px;
-}
-.step-map-copy small { display: block; font-size: 15px; line-height: 19px; }
-.step {
-  border: 0;
-  font-size: 15px;
-  line-height: 19px;
-  padding: 7px 10px;
-  gap: 10px;
-  border-radius: 12px;
-}
-.step.active { color: white; font-weight: 700; background: #173f45; }
-.step .number {
-  width: 29px;
-  height: 29px;
-  flex: 0 0 29px;
-  background: #467478;
-  color: white;
-  font-size: 13px;
-  font-weight: 700;
-}
-.step.active .number { background: #ebfd71; color: #173f45; }
-.step.completed .number { background: #54b999; }
 .introduction-section {
   padding: 0;
   margin: 0 0 14px;
@@ -401,14 +331,7 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 }
 .classification-group-rows { max-block-size:50dvh; overflow:auto; overscroll-behavior:contain; }
 .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(240px, 34vw); min-block-size: 44px; font-weight: 700; }
-@media (min-width: 761px) {
-  .steps { flex-basis: 278px; }
-}
 @media (max-width: 760px) {
-  .step-map-copy { display: none; }
-  .setup-layout { padding: 0 10px 14px; }
-  .steps { padding: 8px; background: #204f56; border-radius: 12px; }
-  .step { flex-direction: column; justify-content: flex-start; text-align: center; font-size: 12px; gap: 4px; padding: 4px; }
   .body { padding: 12px 4px; }
   .body h1 { font-size: 28px; line-height: 35px; }
   .section-1 .question { grid-template-columns: 1fr; }
@@ -471,23 +394,12 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   .category-list { flex-basis: 100%; }
 }
 
-:host ::ng-deep .owner-setup-dialog .p-dialog-header {
-  position: relative;
-  padding: 0;
-}
-:host ::ng-deep .owner-setup-dialog .p-dialog-header-actions {
-  position: absolute;
-  inset-inline-start: 23px;
-  inset-block-start: 10px;
-  z-index: 1;
-}
-:is(.step-map-copy, .step-map-copy small, .body h1, .body .lead) { font-weight: 400; }
+:is(.body h1, .body .lead) { font-weight: 400; }
 .results-step h1 { font-weight: 700; }
 .footer { padding:0; inline-size:100%; display:grid; align-items:center; gap:15px 18px; grid-template-columns:1fr auto auto; }
 .footer > app-p-button:last-child:not(.setup-back) { grid-column: 3; margin: 0; }
 .setup-back { justify-self: start; grid-column: 1; }
-.setup-later { grid-column: 2; }
-.footer ::ng-deep .setup-back button, .footer ::ng-deep .setup-later button { color: #204f56; }
+.footer ::ng-deep .setup-back button { color: #204f56; }
 .bank-step .payment-purposes > h2, .mailbox-connection h2,
 .classification-card h2, .classification-details h2 {
   font-size: 20px;
@@ -503,15 +415,12 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
 .mail-account-identity > span { color: #808080; }
 
 @media (max-width: 680px) {
-  :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding: 8px 12px; }
   .footer { grid-template-columns: auto 1fr auto; gap: 4px; }
-  .setup-later { justify-self: center; }
   .footer ::ng-deep app-p-button button { padding-inline: 8px; min-block-size: 44px; }
   .footer ::ng-deep .setup-back button { inline-size: 44px; }
   .footer ::ng-deep app-p-button:last-child:not(.setup-back) button { min-inline-size: min(30vw, 160px); }
 }
 @media (max-width: 360px) {
-  :host ::ng-deep .owner-setup-dialog .p-dialog-footer { padding-inline: 6px; }
   .footer ::ng-deep app-p-button button { padding-inline: 5px; font-size: 14px; }
 }
 .classification-card .classified-heading { margin-block-start:22px; }

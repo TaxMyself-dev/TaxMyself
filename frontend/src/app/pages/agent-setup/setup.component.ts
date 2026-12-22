@@ -214,7 +214,7 @@ export function connectionReturnMessage(url: string): string {
     InputSelectComponent,
   ],
   templateUrl: "./setup.component.html",
-  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss"],
+  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss", "./setup-page.scss"],
 })
 export class SetupComponent implements OnDestroy {
   private http = inject(HttpClient);
@@ -349,6 +349,31 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.bankConnecting.set(false);
     }
   }
+  readonly welcome = signal(false);
+  private entryPreference: "started" | "later" | null = null;
+
+  private rememberEntry(value: "started" | "later") {
+    if (!this.owner) return;
+    this.entryPreference = value;
+    try {
+      localStorage.setItem("keepintax.setup.entry:" + this.owner, value);
+    } catch { /* Keep the choice in memory when storage is blocked. */ }
+  }
+
+  beginSetup() {
+    this.rememberEntry("started");
+    this.welcome.set(false);
+    this.focusStep();
+  }
+
+  private focusStep() {
+    requestAnimationFrame(() => {
+      const body = this.setupHost.nativeElement.querySelector(".setup-content") as HTMLElement | null;
+      body?.scrollTo({ top: 0 });
+      body?.focus({ preventScroll: true });
+    });
+  }
+
   readonly reminderDismissed = signal(false);
   dismissReminder() {
     if (!this.owner) return;
@@ -372,6 +397,12 @@ export class SetupComponent implements OnDestroy {
   readonly collectionFailed = (job: { state: string }) =>
     job.state === "failed" || job.state === "partial";
   showCollection() { return false; }
+  retryEntry() {
+    if (this.busy() || this.state()) return;
+    this.visible.set(false);
+    this.error.set("");
+    void this.maybeOpen();
+  }
   openSetup() {
     void this.router.navigateByUrl("/agent/setup");
   }
@@ -1285,6 +1316,7 @@ export class SetupComponent implements OnDestroy {
         this.bankServerReady = false;
         this.checkingBank.set(false);
         if (this.visible() && this.state()?.businessNumber === flow.business && !this.pendingIntroduction()) {
+          this.welcome.set(false);
           this.step.set(1);
           this.startPolling();
         } else if (this.busy() && !this.state() && this.bankWaiting()) {
@@ -1342,6 +1374,12 @@ export class SetupComponent implements OnDestroy {
     }
     ++this.generation;
     this.prompted = false;
+    this.welcome.set(false);
+    this.entryPreference = null;
+    try {
+      const entry = owner && localStorage.getItem("keepintax.setup.entry:" + owner);
+      if (entry === "later" || entry === "started") this.entryPreference = entry;
+    } catch { /* Server state still determines the first incomplete step. */ }
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
@@ -1441,14 +1479,15 @@ export class SetupComponent implements OnDestroy {
       }
       const currentBankReturn = this.bankReturn();
       this.prompted = true;
-      if (!manual && !marker && !currentBankReturn && !this.incomplete()) return;
+      if (!manual && !marker && !currentBankReturn &&
+          (!this.incomplete() || this.entryPreference === "later")) return;
       this.step.set(
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
           : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : this.needsSourceAssignment() || (this.state()!.businesses.length > 1 && !this.status()?.connected)
+          : this.needsSourceAssignment() || !this.status()?.connected
           ? 1
           : 3
       );
@@ -1459,6 +1498,17 @@ export class SetupComponent implements OnDestroy {
       } else if (pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
+      }
+      const profile = this.state()!;
+      const newOwner = !this.entryPreference && !marker && !currentBankReturn && !homeBusiness &&
+        this.step() === 0 && !this.status()?.connected && !profile.sources.length &&
+        !profile.businesses.some(b => b.introductionReady) &&
+        !Object.values(profile.answers).some(value => value?.trim());
+      this.welcome.set(newOwner);
+      if (!newOwner && !marker && !currentBankReturn && !homeBusiness) {
+        if (this.entryPreference === "later") this.rememberEntry("started");
+        if (this.step() === 0)
+          this.introductionSection.set([0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
@@ -1521,6 +1571,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.visible.set(true);
+    this.focusStep();
     if (marker) this.clearReturn();
     if (this.state()) this.startPolling();
     else this.startBankDeadline();
@@ -1866,7 +1917,7 @@ export class SetupComponent implements OnDestroy {
       this.introductionNotice.set(current.businessUnderstood && !current.missing.length
         ? `מעולה, סיימנו את ההיכרות עם ״${previousName}״. עכשיו נכיר את ״${next.name}״.`
         : '');
-      this.setupHost.nativeElement.querySelector('.owner-setup-dialog .body')?.scrollTo({ top: 0 });
+      this.setupHost.nativeElement.querySelector('.owner-setup-page .body')?.scrollTo({ top: 0 });
     }
     return true;
   }
@@ -1947,6 +1998,7 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
         if (next === 2) this.mailBusinessForm.reset();
         this.step.set(next);
+        this.focusStep();
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
           if (!this.state()?.syntheticConnections) {
@@ -1974,8 +2026,12 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      if (this.incomplete()) this.warning.set(true);
-      else this.dismiss();
+      if (this.state() && this.incomplete()) {
+        this.rememberEntry("later");
+        this.reminderDismissed.set(false);
+        try { sessionStorage.removeItem(REMINDER_DISMISSED_KEY + owner); } catch {}
+      }
+      this.dismiss();
     } catch {
       if (this.valid(owner, generation))
         this.error.set("לא הצלחנו לשמור. הפרטים נשארו בטופס.");
@@ -1988,6 +2044,7 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
+    this.welcome.set(false);
     this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
     if (completed) {
@@ -1995,7 +2052,7 @@ export class SetupComponent implements OnDestroy {
         queryParams: { onboarding: "documents", businessNumber: this.state()?.businessNumber },
       });
     } else if (this.router.url.startsWith("/agent/setup")) {
-      void this.router.navigateByUrl("/ai");
+      void this.router.navigateByUrl("/my-account", { replaceUrl: true });
     }
   }
   openClassificationPreview() {

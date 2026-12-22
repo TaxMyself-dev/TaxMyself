@@ -1172,3 +1172,9 @@ ion-content,
 body:has(.cdk-overlay-pane .home-expense-menu) p-toast[key="banking"] .p-toast {
   z-index: 999 !important;
 }
+
+/* Keep the routed workspace mounted for provider returns, outside the setup page's tab order. */
+app-root:has(.owner-setup-page) > :is(.app-workspace, app-p-topNav, app-pwa-banners),
+app-root:has(app-setup-entry) > app-p-topNav {
+  display: none;
+}
