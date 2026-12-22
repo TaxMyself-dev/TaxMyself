@@ -1,3 +1,4 @@
+import { emailAccessScope } from './email-access-audit';
 import { ComposioClientService, ComposioSdk } from './composio-client.service';
 import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailProviderError } from '../providers/email-provider.error';
@@ -160,6 +161,16 @@ describe('Composio read-only SDK boundary', () => {
     const logs=warn.mock.calls.map(x=>String(x[0])).join(' ');
     expect(logs).toContain('tool_execute'); expect(logs).toContain('403');
     expect(logs).not.toContain('secret');expect(logs).not.toContain('@');expect(logs).not.toContain('https:');
+  });
+  it('correlates a sanitized scope refusal to the run and to the tool-result layer', async () => {
+    const warn = jest.spyOn((service as any).logger, 'warn').mockImplementation(() => {});
+    (sdk.tools.execute as jest.Mock).mockResolvedValue({ successful: false, error: 'insufficient authentication scopes private-token' });
+    await expect(emailAccessScope.run({ runId: 'run-123', integrationId: 17 },
+      () => service.execute(account, 'GMAIL_FETCH_EMAILS', {}))).rejects.toMatchObject({ category: 'ACCESS' });
+    const event = JSON.parse(String(warn.mock.calls[0][0]));
+    expect(event).toMatchObject({ runId: 'run-123', integrationId: 17, tool: 'GMAIL_FETCH_EMAILS', layer: 'tool_result',
+      providerCode: 'access_token_scope_insufficient' });
+    expect(JSON.stringify(event)).not.toContain('private-token');
   });
   it.each([['invalid_grant secret-token','AUTH'],['ErrorAccessDenied secret-token','ACCESS'],['unauthorized secret-token','ACCESS']])('distinguishes explicit grant failure from access denial: %s',async(reason,category)=>{
     (sdk.tools.execute as jest.Mock).mockResolvedValue({successful:false,error:reason});

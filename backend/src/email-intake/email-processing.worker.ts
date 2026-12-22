@@ -253,7 +253,12 @@ export class EmailProcessingWorker {
     );
   }
   private runtime() {
+    const provider = process.env.DOCUMENT_AI_PROVIDER;
+    const model = provider === 'openai' ? process.env.DOCUMENT_AI_OPENAI_MODEL
+      : provider === 'anthropic' ? process.env.DOCUMENT_AI_ANTHROPIC_MODEL : undefined;
     return {
+      documentAiProvider: provider === 'openai' || provider === 'anthropic' ? provider : 'unset_or_invalid',
+      documentAiModelConfigured: !!model && model.trim() === model,
       pid: process.pid,
       workerHash: createHash('sha256')
         .update(this.tick.toString() + this.runOne.toString() + this.recordFailure.toString())

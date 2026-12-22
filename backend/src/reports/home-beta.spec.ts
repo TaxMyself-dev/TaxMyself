@@ -67,7 +67,7 @@ describe('home beta', () => {
   });
   it('requires the owner and expense access to preview an imported email file', async () => {
     const getImportedEmailFile = jest.fn().mockResolvedValue({ contentType: 'application/pdf', filename: 'test.pdf', buffer: Buffer.from('test') });
-    const controller = new HomeBetaController(null, null, null, { getImportedEmailFile } as any, null, null, null, null);
+    const controller = new HomeBetaController(null, null, null, { getImportedEmailFile } as any, null, null, null, null, null, null);
     const scope = jest.spyOn(controller as any, 'scope').mockResolvedValue({ uid: 'demo', expenses: false });
     const response = { setHeader: jest.fn(), send: jest.fn() };
     await expect(controller.viewMailFile(req, '123', 7, response as any)).rejects.toMatchObject({ status: 403 });
@@ -102,7 +102,7 @@ describe('home beta', () => {
         : entity === ExtractedDocument ? { createQueryBuilder: () => docs } : { findOne: async () => null }),
       query: jest.fn().mockResolvedValue([]),
     };
-    const controller = new HomeBetaController(db as any, null, null, null, null, null, null, null);
+    const controller = new HomeBetaController(db as any, null, null, null, null, null, null, null, null, null);
     jest.spyOn(controller as any, 'scope').mockResolvedValue({
       uid: 'demo', owner: { index: 1, hasOpenBanking: true }, business: {}, keys: ['demo', 1], banking: true, expenses: true,
     });

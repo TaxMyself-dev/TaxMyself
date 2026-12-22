@@ -576,7 +576,6 @@ export class HomeBetaComponent {
           this.documentStatus.set('all');
           this.closeDocumentPreview();
           this.mailRefreshFailed.set(false);
-          this.delivery.set(false);
           this.message.set('');
           this.query.set('');
           this.select('all');

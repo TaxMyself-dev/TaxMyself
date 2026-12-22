@@ -6,6 +6,7 @@ export class EmailWorkAuditFile {
   constructor(
     readonly directory = join(process.cwd(), 'logs'),
     readonly maxBytes = 5 * 1024 * 1024,
+    readonly filename = 'email-work-failures',
   ) {}
   write(record: Record<string, unknown>): Promise<void> {
     const next = this.pending.catch(() => {}).then(() => this.append(record));
@@ -14,7 +15,7 @@ export class EmailWorkAuditFile {
   }
   private async append(record: Record<string, unknown>) {
     await fs.mkdir(this.directory, { recursive: true });
-    const path = join(this.directory, 'email-work-failures.jsonl');
+    const path = join(this.directory, this.filename + '.jsonl');
     const line = JSON.stringify(record) + '\n';
     let size = 0;
     try {
@@ -25,7 +26,7 @@ export class EmailWorkAuditFile {
     if (size > 0 && size + Buffer.byteLength(line) > this.maxBytes)
       await fs.rename(
         path,
-        join(this.directory, 'email-work-failures.previous.jsonl'),
+        join(this.directory, this.filename + '.previous.jsonl'),
       );
     await fs.appendFile(path, line, { encoding: 'utf8', mode: 0o600 });
   }

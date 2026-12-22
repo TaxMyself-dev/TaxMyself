@@ -24,6 +24,7 @@ import {
 } from '../integrations/enums/integrations.enums';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { EmailRuleBlockedError, EmailRulesChangedError } from './email-routing.policy';
+import { emailAccessScope, recordEmailAccess } from '../integrations/services/email-access-audit';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import { LinkDownloader } from './links/link-downloader.service';
 import { LinkDownloadError } from './links/link-policy';
@@ -235,6 +236,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     this.stopping = true;
   }
   async step(run: EmailRun, maxConcurrency = emailScanConcurrency()): Promise<boolean> {
+    return emailAccessScope.run({ runId: run.id, integrationId: run.integration_id }, () => this.runStep(run, maxConcurrency));
+  }
+
+  private async runStep(run: EmailRun, maxConcurrency: number): Promise<boolean> {
     if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
     const token = await this.store.leaseRun(run.id);
     if (!token) return false;
@@ -547,6 +552,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       error instanceof EmailProviderError
         ? error
         : new EmailProviderError('TRANSIENT');
+    if (error instanceof EmailProviderError) {
+      recordEmailAccess(this.logger, { event: 'email.scan.provider_failure', stage, category: error.category,
+        httpStatus: error.details.httpStatus, providerCode: error.details.providerCode }, true);
+    }
     this.logger.warn(
       JSON.stringify({
         event: 'email.intake.failure',
