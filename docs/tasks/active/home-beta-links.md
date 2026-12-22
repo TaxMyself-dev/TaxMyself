@@ -1,6 +1,6 @@
 # Home beta — payments, evidence and classification
 
-- Status: WORKER_COMPLETE
+- Status: VERIFIED
 - Manager and implementer: Home beta chat
 - Worktree: .test-tmp/home-beta-links
 - Branch: codex/home-beta-links
@@ -32,3 +32,9 @@
 - For multiple businesses use the source by default and reload the destination catalog/rates on change. A business change moves the selected pending payment, attached invoice/receipt and its Drive file(s) and import ownership. Preserve other historical payments with documents. Only eligible open history for the same source business, name and bill moves when creating a rule. Keep one-time and posted decisions. Future matching uses the rule's destination.
 - Drive is external to the database transaction. Restore attempted moves on failure and reject shared files, duplicates or unexpected folders. A process crash or failed compensation may need manual reconciliation. Actual storage transfer and live open banking remain untested. Exercise a synthetic pair, file parents, both business archives, and a recurring import in DEV before rollout.
 - Local follow-up checks on this branch: 21/21 home-beta.component Chrome specs, 31/31 Jest in home-beta.actions, home-beta.move, effective-classification, pending-classification and rule-business-scope. Fixed controller fixture for new Drive dependency, both selected home-beta access specs passed (20 intentionally skipped). Nest and Angular builds passed for changed contracts. Nonblocking bundle/style, CommonJS, unused import and reactive form warnings. No main integration, push or deployment.
+
+
+## Integration verification — 2026-12-22
+
+- Elazar authorized delivery to main. Reviewed a21373f4a, b741a5a37 and 59c126530. Local integration advanced from origin/main f8946707f through each commit, matching the tested feature tree exactly. No code conflict. Reused recorded Angular and Nest builds and focused tests. Git whitespace checks passed.
+- Main startup scripts verified frontend 4200, backend 3000 and http://localhost:3000/. The local backend PORT is 3000. No port override in process, user or machine environment or ignored local launch settings. No deployment or production schema change.

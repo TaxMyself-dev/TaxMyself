@@ -1,5 +1,9 @@
 # Primary manager state
 
+## Home beta links — 2026-12-22
+
+Verified 59c126530 from eharel-branch-1 against f8946707f. Both builds and focused checks passed. Schema updated in DEV only. Live Drive and bank verification remain separate from Git delivery.
+
 ## Two-business onboarding — 2026-12-22
 
 Local integration 64ba7ac0 combines 1fd4dda4 and 0f69c25e. Both introductions,
