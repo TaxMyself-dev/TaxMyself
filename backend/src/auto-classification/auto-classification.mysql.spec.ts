@@ -18,7 +18,7 @@ import {
   autoIdentity,
 } from './auto-classification.service';
 import { FIELDS } from '../agent-onboarding/onboarding.domain';
-import { ADDITIONAL_SETUP_QUESTIONS, emptySetup, setupValues } from '../agent-onboarding/setup.domain';
+import { APPROVED_BUSINESS_PREFIX, ADDITIONAL_SETUP_QUESTIONS, emptySetup, setupValues } from '../agent-onboarding/setup.domain';
 import { BusinessType, VATReportingType } from '../enum';
 import { randomUUID } from 'crypto';
 
@@ -351,6 +351,70 @@ suite('automatic classifier on disposable real MySQL', () => {
   });
   afterAll(async () => {
     if (db?.isInitialized) await db.destroy();
+  });
+  it('home continuation persists private drafts, rolls back stale batches and accepts a double click once', async () => {
+    const user = autoIdentity(owner);
+    await db.query(
+      `INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id)
+       SELECT ?,id,'business',?,'approved','known','assert','unknown','synthetic',?
+       FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
+      [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), owner, business],
+    );
+    for (const id of ['a','b']) {
+      await transaction(id, { transactionDate: new Date() });
+      await db.query(
+        `INSERT INTO agent_auto_items(id,owner_uid,external_id,business_number,state,question,display_json)
+         VALUES (?,?,?,?,'waiting','מה נקנה?',JSON_OBJECT('onboardingModelLabel','clarification'))`,
+        [id, owner, id, business],
+      );
+    }
+    const initial = await service.continuation(user, business, true);
+    expect(initial.count).toBe(2);
+    const items = [];
+    for (const row of initial.items) {
+      const saved = await service.changeContinuation(user, business, 'draft', {
+        id:row.id, version:row.version, draft:'תשובה ' + row.id, cursor:'a',
+      });
+      items.push({id:row.id,version:('version' in saved && saved.version)});
+    }
+    expect((await service.continuation(user, business, true)).cursor).toBe('a');
+    expect(JSON.stringify(await service.inbox(user))).not.toContain('תשובה ');
+    await expect(service.changeContinuation(user,business,'submit',{
+      items:[items[0],{...items[1],version:'0'.repeat(64)}],
+    })).rejects.toMatchObject({status:409});
+    expect((await service.continuation(user,business,false)).drafts).toBe(2);
+    const outcomes = await Promise.allSettled([1,2].map(() =>
+      service.changeContinuation(user,business,'submit',{items})));
+    expect(outcomes.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+    expect((await service.continuation(user,business,false)).batch.pending).toBe(2);
+    expect(model.decide).not.toHaveBeenCalled();
+    const cache = await db.getRepository(FullTransactionCache).findBy({userId:owner});
+    const rows = cache.map(c=>({id:c.id,externalId:c.externalTransactionId,merchant:c.merchantName,
+      date:c.transactionDate,amount:Number(c.amount),accountId:billId,accountPurpose:'business',snapshotId:'test'}));
+    const bulk = jest.fn(async (_user, body, admission) => {
+      await admission.beforeSend();
+      return {results:body.requests.map((q,index)=>({transactionId:q.transactionId,status:200,
+        result:{modelCalled:true,decision:index===0
+          ? {purpose:'business',reason:'ציוד',classification:{status:'selected',subCategoryId:5}}
+          : {purpose:'clarify',reason:'פירוט',question:'איזה ציוד?',classification:{status:'clarify'}}}}))};
+    });
+    const worker = service as any;
+    const oldBilling = worker.billing, oldPreview = worker.preview;
+    worker.billing = {...oldBilling,hasModulesAccess:async()=>true};
+    worker.preview = {readForAutomation:jest.fn().mockResolvedValueOnce({rows}).mockResolvedValue({rows:[]}),bulkForAutomation:bulk};
+    try {
+      await service.tick(owner);
+      expect(bulk).toHaveBeenCalledTimes(1);
+      expect(bulk.mock.calls[0][1].requests.map(q=>q.answer)).toEqual(
+        rows.map(row=>expect.stringContaining('תשובה '+row.externalId)));
+      const finished=await service.continuation(user,business,true);
+      expect(finished.batch).toMatchObject({pending:0,waiting:1,business:1});
+      expect(finished.items).toMatchObject([{question:'איזה ציוד?',draft:'',rounds:1}]);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(1);
+    } finally {
+      worker.billing=oldBilling;
+      worker.preview=oldPreview;
+    }
   });
   it('creates one durable SYSTEM rule, classifies once and never approves expenses', async () => {
     const row = await transaction('first');

@@ -1,0 +1,200 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
+import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { provideRouter } from '@angular/router';
+import { MyAgentService } from '../../components/my-agent/my-agent.service';
+import { TransactionsService } from '../transactions/transactions.page.service';
+import { ContinuationComponent } from './continuation.component';
+
+describe('home clarification dialog', () => {
+  let wasHydrated: boolean;
+  beforeEach(() => {
+    wasHydrated = document.documentElement.classList.contains('hydrated');
+  });
+  afterEach(() => {
+    if (!wasHydrated) document.documentElement.classList.remove('hydrated');
+  });
+  const question = (id: string) => ({
+    id,
+    version: 'v1',
+    draft: '',
+    question: 'מה נקנה?',
+    merchant: 'חנות',
+    amount: -112,
+    currency: 'ILS',
+    account: 'ויזה',
+    date: '2026-11-15',
+    rounds: 0,
+  });
+  function setup() {
+    document.documentElement.classList.add('hydrated');
+    const changed = jasmine.createSpy();
+    const agent = { onboardingContext: () => 'owner', inbox: jasmine.createSpy().and.resolveTo({}) };
+    TestBed.configureTestingModule({
+      imports: [ContinuationComponent],
+      providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        provideNoopAnimations(),
+        provideRouter([]),
+        { provide: MyAgentService, useValue: agent },
+        { provide: TransactionsService, useValue: { notifyClassificationChanged: changed } },
+      ],
+    });
+    const f = TestBed.createComponent(ContinuationComponent);
+    f.componentRef.setInput('owner', 'owner');
+    f.componentRef.setInput('business', '123');
+    const http = TestBed.inject(HttpTestingController);
+    const request = (path = 'continuation') =>
+      http.expectOne((r) => r.url.endsWith('/' + path) && r.params.get('business') === '123');
+    const c = f.componentInstance;
+    f.detectChanges();
+    request().flush({ count: 2, batch: null, active: true });
+    flushMicrotasks();
+    f.detectChanges();
+    c.open();
+    request().flush({ count: 2, batch: null, active: true, items: [question('a'), question('b')] });
+    flushMicrotasks();
+    f.detectChanges();
+    tick(0);
+    return { f, c, request, http, changed, agent };
+  }
+  it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
+    const { f, c, request, http } = setup();
+    c.move(1, true);
+    flushMicrotasks();
+    expect(c.current.id).toBe('b');
+    const skip = request('draft');
+    expect(skip.request.body.cursor).toBe('b');
+    skip.flush({ version: 'v2' });
+    flushMicrotasks();
+    f.detectChanges();
+    const text = f.nativeElement.querySelector('textarea') as HTMLTextAreaElement;
+    text.value = 'קנייה למשרד';
+    text.dispatchEvent(new Event('input'));
+    f.detectChanges();
+    f.nativeElement.querySelector('.close-draft button').click();
+    flushMicrotasks();
+    const draft = request('draft');
+    expect(draft.request.body).toEqual({ id: 'b', draft: text.value, version: 'v1', cursor: 'b' });
+    expect(c.visible()).toBeTrue();
+    draft.flush({ version: 'v2' });
+    flushMicrotasks();
+    expect(c.visible()).toBeFalse();
+    request().flush({ count: 2, drafts: 1, batch: null });
+    flushMicrotasks();
+    c.open();
+    request().flush({
+      count: 2,
+      drafts: 1,
+      batch: null,
+      cursor: 'b',
+      items: [question('a'), { ...question('b'), draft: text.value }],
+    });
+    flushMicrotasks();
+    expect(c.current.draft).toBe('קנייה למשרד');
+    f.destroy();
+    http.verify();
+  }));
+  it('keeps a fixed list, confirms deletion and submits only answered ids including the last answer once', fakeAsync(() => {
+    const { f, c, request, http, changed } = setup();
+    c.inputText('פרטי');
+    c.move(1, true);
+    expect(c.confirmSkip).toBeTrue();
+    expect(c.index).toBe(0);
+    c.move(1, true);
+    flushMicrotasks();
+    request('draft').flush({ version: 'v2' });
+    flushMicrotasks();
+    tick(4000);
+    request().flush({ count: 3, batch: null, active: false });
+    flushMicrotasks();
+    expect(c.items.length).toBe(2);
+    expect(c.current.id).toBe('b');
+    c.inputText('ציוד');
+    c.submit();
+    c.submit();
+    flushMicrotasks();
+    request('draft').flush({ version: 'v3' });
+    flushMicrotasks();
+    const send = request('submit');
+    expect(send.request.body.items).toEqual([{ id: 'b', version: 'v3' }]);
+    send.flush({ run: 'r', queued: 1, skipped: 0 });
+    flushMicrotasks();
+    expect(c.visible()).toBeFalse();
+    request().flush({ count: 2, batch: { run: 'r', pending: 1, total: 1 } });
+    flushMicrotasks();
+    changed.calls.reset();
+    tick(4000);
+    request().flush({ count: 2, batch: { run: 'r', pending: 0, total: 1, business: 1 } });
+    flushMicrotasks();
+    expect(changed).toHaveBeenCalledOnceWith('owner');
+    expect(c.completed()?.business).toBe(1);
+    f.destroy();
+    http.verify();
+  }));
+  it('keeps text visible after failed save and retries X', fakeAsync(() => {
+    const { c, f, http, request } = setup();
+    c.inputText('חומרים');
+    c.close();
+    flushMicrotasks();
+    request('draft').flush({}, { status: 503, statusText: 'offline' });
+    flushMicrotasks();
+    expect(c.visible()).toBeTrue();
+    expect(c.current.draft).toBe('חומרים');
+    expect(c.error()).toBeTruthy();
+    c.close();
+    flushMicrotasks();
+    request('draft').flush({ version: 'ok' });
+    flushMicrotasks();
+    request().flush({ count: 2, batch: null });
+    flushMicrotasks();
+    expect(c.visible()).toBeFalse();
+    f.destroy();
+    http.verify();
+  }));
+  it('keeps navigation, long merchant names and the answer field within the dialog', fakeAsync(() => {
+    const { c, f, http } = setup();
+    c.current.merchant = 'אבג'.repeat(80);
+    f.detectChanges();
+    tick(100);
+    const dialog = f.nativeElement.querySelector('.p-dialog') as HTMLElement;
+    expect(dialog.clientWidth).toBeGreaterThan(0);
+    for (const width of [320, 390, 800]) {
+      dialog.style.width = width + 'px';
+      for (const el of Array.from(dialog.querySelectorAll<HTMLElement>('.body,.payment,.navigation,.send,.heading'))) {
+        expect(el.clientWidth).toBeGreaterThan(0);
+        expect(el.scrollWidth)
+          .withContext(el.className + ' ' + width)
+          .toBeLessThanOrEqual(el.clientWidth + 1);
+      }
+    }
+    f.destroy();
+    http.verify();
+  }));
+  it('does not overwrite a changed question or trap the user on a failed save', fakeAsync(() => {
+    const { c, f, http, request } = setup();
+    c.inputText('ציוד');
+    c.close();
+    flushMicrotasks();
+    request('draft').flush({}, { status: 409, statusText: 'Conflict' });
+    flushMicrotasks();
+    expect(c.visible()).toBeTrue();
+    expect(c.conflict()).toBeTrue();
+    c.discard();
+    request().flush({ count: 1, batch: null });
+    flushMicrotasks();
+    expect(c.visible()).toBeFalse();
+    f.destroy();
+    http.verify();
+  }));
+  it('stops queued writes after an owner switch', fakeAsync(() => {
+    const { c, f, http, agent } = setup();
+    c.inputText('עסק');
+    agent.onboardingContext = () => 'other';
+    tick(601);
+    f.destroy();
+    http.verify();
+  }));
+});

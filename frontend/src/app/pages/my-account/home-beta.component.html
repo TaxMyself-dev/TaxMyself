@@ -134,6 +134,9 @@
             [busy]="busy() || loading()" [error]="error()" (saveRule)="saveRule($event)" />
         }
       </div>
+      @for (scope of continuationScope(); track scope) {
+        <app-continuation [owner]="owner()" [business]="business().businessNumber" [name]="business().businessName" />
+      }
       <div class="filters">
         <app-segmented-control [options]="filters()" [compact]="true" [allowEmpty]="false"
           ariaLabel="סינון תנועות" [ngModel]="filter()" (valueChange)="select($event)" />

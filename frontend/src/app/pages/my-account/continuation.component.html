@@ -1,0 +1,185 @@
+@if (disconnected()) {
+<p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
+} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.retryable ||
+notice() || error()) {
+<section class="card" dir="rtl" aria-label="המשך סיווג">
+  <i class="pi pi-sparkles" aria-hidden="true"></i>
+  <div class="copy" aria-live="polite">
+    @if (s.batch && s.batch.pending) {
+    <strong>הסוכן בודק את התשובות שלך</strong>
+    <progress
+      [value]="s.batch.total - s.batch.pending"
+      [max]="s.batch.total"
+      aria-label="התקדמות הסיווג"
+    ></progress>
+    <span
+      >הושלמו {{ s.batch.total - s.batch.pending }} מתוך {{ s.batch.total }} תנועות. אפשר להמשיך לעבוד
+      כרגיל.</span
+    >
+    } @else { @if (completed(); as done) {
+    <strong>הבדיקה הסתיימה</strong>
+    <span>עסקיות {{ done.business }} · פרטיות {{ done.private }} · נדרשת הבהרה נוספת {{ done.waiting }}</span>
+    @if (done.total > done.business + done.private + done.waiting) {
+    <span>{{ done.total - done.business - done.private - done.waiting }} תנועות השתנו או לא סווגו.</span>
+    } } @if (s.count) {
+    <strong>{{ s.count === 1 ? 'נשארה תנועה אחת להבהרה' : 'נשארו ' + s.count + ' תנועות להבהרה' }}</strong>
+    <span>{{
+      s.drafts ? 'תשובות שנשמרו כטיוטה · ' + s.drafts : 'כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.'
+    }}</span>
+    } @else if (s.active) { <span>סיווג התנועות עדיין מתבצע. שאלות שיישמרו יופיעו כאן.</span> } @if
+    (s.retryable) { <span>הבדיקה לא הושלמה עבור {{ s.retryable }} תנועות.</span> } } @if (s.paused && (s.count
+    || s.batch?.pending || s.retryable)) {
+    <a routerLink="/settings" [queryParams]="{ section: 'agent' }">הסיווג מושהה. מעבר להגדרות הסוכן</a>
+    } @if (notice()) { <span>{{ notice() }}</span> } @if (!visible() && error()) {
+    <span role="alert">{{ error() }}</span> }
+  </div>
+  @if (!s.batch?.pending) { @if (s.retryable && !s.paused) {
+  <app-p-button
+    buttonText="בדיקה חוזרת"
+    variant="text"
+    [buttonSize]="size.AUTO"
+    [disabled]="busy()"
+    (onButtonClicked)="submit(true)"
+  />
+  } @if (s.count) {
+  <app-p-button
+    buttonText="המשך סיווג"
+    icon="pi pi-arrow-left"
+    [buttonColor]="color.YELLOW"
+    [buttonSize]="size.AUTO"
+    [isLoading]="busy()"
+    (onButtonClicked)="open()"
+  />
+  } }
+</section>
+} } @if (visible()) {
+<p-dialog
+  [visible]="true"
+  [modal]="true"
+  [rtl]="true"
+  [draggable]="false"
+  [resizable]="false"
+  [closable]="false"
+  [closeOnEscape]="false"
+  [dismissableMask]="false"
+  [style]="{ width: 'min(800px,96vw)', maxHeight: '94dvh' }"
+  ariaLabelledBy="continuation-title"
+  (keydown.escape)="close()"
+>
+  <ng-template pTemplate="header">
+    <div class="line heading">
+      <h2 id="continuation-title">בואו נשלים את סיווג התנועות</h2>
+      <app-p-button
+        class="close-draft"
+        buttonText="שמירת טיוטה וסגירה"
+        icon="pi pi-times"
+        [iconOnly]="true"
+        variant="text"
+        [buttonSize]="size.ICON"
+        [disabled]="busy()"
+        (onButtonClicked)="close()"
+      />
+    </div>
+  </ng-template>
+  <div class="body" dir="rtl">
+    <p>
+      לסוכן חסר מידע כדי לסווג את התנועות של <b>{{ name() || business() }}</b
+      >. אפשר לדלג ולחזור בהמשך. התשובות יישלחו רק בסיום.
+    </p>
+    @if ((status()?.count || 0) > items.length) { <small>שאלות נוספות יחכו לסבב הבא.</small> } @if (current;
+    as q) {
+    <div class="line step" aria-live="polite">
+      <b>תנועה {{ index + 1 }} מתוך {{ items.length }}</b
+      ><span>{{ saving() ? 'שומר טיוטה…' : 'ענית על ' + answered + ' שאלות' }}</span>
+    </div>
+    <progress [value]="index + 1" [max]="items.length" aria-label="התקדמות בשאלות"></progress>
+    <div class="payment line">
+      <div class="merchant">
+        <strong>{{ q.merchant || 'תשלום' }}</strong
+        ><small>{{ q.date | date : 'dd.MM.yyyy' }} · {{ q.account }}</small
+        >@if (q.note) { <small>{{ q.note }}</small> }
+      </div>
+      <bdi>{{ -q.amount | currency : q.currency }}</bdi>
+    </div>
+    <label for="clarification-answer">{{ q.question }}</label>
+    <div class="answer">
+      <textarea
+        id="clarification-answer"
+        rows="4"
+        maxlength="1500"
+        [ngModel]="q.draft"
+        (ngModelChange)="inputText($event)"
+        [readOnly]="busy() || conflict()"
+        placeholder="אפשר לענות בקצרה, במילים שלך"
+      ></textarea>
+      <app-setup-dictation
+        [voice]="voice"
+        [mine]="true"
+        [disabled]="busy() || conflict()"
+        (toggle)="dictate()"
+      />
+    </div>
+    @if (voice.error()) { <span role="alert">{{ voice.error() }}</span> } @if (q.draft.length>1500) {
+    <span role="alert">יש לקצר את התשובה ל־1,500 תווים.</span> } @if (q.rounds>=2) {
+    <a routerLink="/agent/chat" [queryParams]="{ classificationNotice: q.id }">לבדיקה ולסיווג ידני בצ׳אט</a> }
+    @if (confirmSkip) { <span role="alert">דילוג ימחק את התשובה לתנועה הזו. ללחוץ שוב כדי לדלג.</span> } }
+    @else {
+    <h3>הגעת לסוף הסבב</h3>
+    <p>ענית על {{ answered }} מתוך {{ items.length }} שאלות. התנועות שדילגת עליהן יישארו לפעם הבאה.</p>
+    }
+    <div class="line navigation">
+      <app-p-button
+        buttonText="הקודם"
+        icon="pi pi-arrow-right"
+        iconPosition="right"
+        variant="text"
+        [buttonSize]="size.AUTO"
+        [disabled]="!index || busy() || voice.active || conflict()"
+        (onButtonClicked)="move(-1)"
+      />
+      @if (current) {
+      <app-p-button
+        [buttonText]="confirmSkip ? 'מחיקה ודילוג' : 'דלג על התנועה'"
+        variant="text"
+        [buttonSize]="size.AUTO"
+        [disabled]="busy() || voice.active || conflict()"
+        (onButtonClicked)="move(1, true)"
+      />
+      @if (index+1 < items.length) {
+      <app-p-button
+        buttonText="שמור והמשך"
+        icon="pi pi-arrow-left"
+        [buttonSize]="size.AUTO"
+        [buttonColor]="color.BLACK"
+        [disabled]="
+          !current.draft.trim() || current.draft.length > 1500 || busy() || voice.active || conflict()
+        "
+        (onButtonClicked)="move(1)"
+      />
+      } }
+    </div>
+    @if (error()) {
+    <span role="alert">{{ error() }}</span>
+    <app-p-button
+      buttonText="סגירה ללא שמירת השינויים האחרונים"
+      variant="text"
+      [buttonSize]="size.AUTO"
+      [disabled]="busy()"
+      (onButtonClicked)="discard()"
+    />
+    } @if (conflict()) {
+    <app-p-button buttonText="רענון השאלות" [buttonSize]="size.AUTO" (onButtonClicked)="open()" /> }
+    <div class="line send">
+      <small>סגירה ב־X שומרת טיוטה בלי לשלוח.</small>
+      <app-p-button
+        class="submit"
+        [buttonText]="'סיום ושליחה לסוכן (' + answered + ')'"
+        [buttonColor]="color.YELLOW"
+        [buttonSize]="size.AUTO"
+        [disabled]="!answered || busy() || voice.active || conflict() || (current?.draft?.length || 0) > 1500"
+        (onButtonClicked)="submit()"
+      />
+    </div>
+  </div>
+</p-dialog>
+}
