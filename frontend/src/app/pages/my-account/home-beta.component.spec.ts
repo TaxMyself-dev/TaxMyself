@@ -132,7 +132,7 @@ describe('Home beta', () => {
       categories: [{ target: 'group', name: 'דלק', parent: 'תחבורה', subId: 6, gross: 118, amounts, lines: [line], editable: true, rule: rates }] };
   }
 
-  it('uses five stable compact filters and a single selected value, including zero counts', async () => {
+  it('uses seven stable compact filters and a single selected value, including zero counts', async () => {
     const { f, overview, view, http } = setup();
     overview.flush({ ...view, calculation: calculation() });
     f.detectChanges();
@@ -141,7 +141,7 @@ describe('Home beta', () => {
     const root = f.nativeElement as HTMLElement;
     const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'));
     expect(tabs.map(tab => tab.textContent.trim().replace(/\s+/g, ' '))).toEqual(
-      ['הכל 2', 'הוצאות עסקיות 1', 'הוצאות פרטיות 1', 'טרם סווגו 0', 'ללא מסמך 1']);
+      ['הכל 2', 'הוצאות עסקיות 1', 'הוצאות פרטיות 1', 'טרם סווגו 0', 'ללא מסמך 1', 'הכנסות 0', 'דוח שנתי 0']);
     expect(tabs[0].getAttribute('aria-checked')).toBe('true');
     tabs[4].click();
     tabs[4].click();
@@ -151,6 +151,53 @@ describe('Home beta', () => {
     expect(root.querySelector('.breakdown')).toBeNull();
     expect(root.querySelectorAll('.metric').length).toBe(2);
     checkCardLayout(root, false);
+    http.verify();
+  });
+
+  it('searches beyond the first page within the selected filter and resets on owner change', () => {
+    const { f, overview, view, http } = setup();
+    const income = { ...view.rows[0], name: 'Studio', kind: 'income', amount: 1234 };
+    const annual = { ...income, kind: 'other', annual: true, id: 'annual', subCategory: 'תרומה' };
+    const rows = Array.from({ length: 21 }, (_, i) => ({ ...income, id: String(i), name: 'לקוח' }));
+    overview.flush({ ...view, rows: [...rows, { ...income, id: 'income' }, annual] });
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const c = f.componentInstance;
+    const input = root.querySelector<HTMLInputElement>('.transaction-search input')!;
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      f.detectChanges();
+    };
+    c.select('income');
+    c.limit.set(40);
+    root.style.width = '320px';
+    expect(input.clientWidth).toBeGreaterThan(220);
+    type('x'.repeat(100));
+    const search = root.querySelector('.transaction-search')!;
+    expect(search.scrollWidth).toBeLessThanOrEqual(search.clientWidth + 1);
+    type(' STUDIO ');
+    expect(c.limit()).toBe(20);
+    expect(c.visible().map(r => r.id)).toEqual(['income']);
+    expect(c.filters().find(t => t.value === 'income').count).toBe(1);
+    c.select('annual');
+    expect(c.visible().map(r => r.id)).toEqual(['annual']);
+    type('לקוח');
+    expect(root.querySelector('.payment')).toBeNull();
+    type('1,234');
+    expect(c.visible().length).toBe(1);
+    type('תרומה');
+    expect(c.visible().length).toBe(1);
+    root.querySelector<HTMLButtonElement>('.transaction-search button')!.click();
+    f.detectChanges();
+    expect(input.value).toBe('');
+    expect(c.filter()).toBe('annual');
+    type('תרומה');
+    f.componentRef.setInput('owner', 'next');
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    expect(c.query()).toBe('');
+    expect(c.filter()).toBe('all');
     http.verify();
   });
 

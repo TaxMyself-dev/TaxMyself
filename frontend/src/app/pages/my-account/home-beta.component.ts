@@ -1,4 +1,5 @@
 import { CommonModule } from '@angular/common';
+import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
@@ -21,7 +22,7 @@ import { FilesService } from '../../services/files.service';
 import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
-type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income';
+type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income' | 'annual';
 export interface Payment {
   id: string;
   transactionId: number | null;
@@ -32,6 +33,7 @@ export interface Payment {
   amount: number;
   currency: string;
   kind: Filter;
+  annual: boolean;
   evidence: 'linked' | 'paper' | 'missing' | 'unknown';
   documentId: number | null;
   editable: boolean;
@@ -99,6 +101,7 @@ export function periodFor(date: Date, offset = 0) {
   };
 }
 export function filterPayments(rows: Payment[], filter: Filter) {
+  if (filter === 'annual') return rows.filter(r => r.annual);
   return rows.filter(
     (r) => filter === 'all' || r.kind === filter || (r.kind === 'business' && r.evidence === filter)
   );
@@ -107,7 +110,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [CommonModule, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [CommonModule, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -154,6 +157,7 @@ export class HomeBetaComponent {
   readonly error = signal('');
   readonly message = signal('');
   readonly filter = signal<Filter>('all');
+  readonly query = signal('');
   readonly limit = signal(20);
   readonly detail = signal<Payment | null>(null);
   readonly preview = signal<number | null>(null);
@@ -173,14 +177,26 @@ export class HomeBetaComponent {
     missing: 'ללא מסמך',
     linked: 'עם מסמך',
     income: 'הכנסות',
+    annual: 'דוח שנתי',
     other: 'אחר',
   };
+  private readonly searched = computed(() => {
+    const rows = this.data()?.rows ?? [];
+    const term = this.query().trim().toLowerCase().replace(/,/g, '');
+    if (!term) return rows;
+    return rows.filter(row => {
+      const date = row.date?.slice(0, 10).split('-').reverse().join('.');
+      return [row.name, row.billName, row.category, row.subCategory, date, row.amount, row.currency,
+        this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : '']
+        .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
+    });
+  });
   readonly filters = computed(() =>
-    (['all', 'business', 'private', 'unclassified', 'missing'] as const).map(value => ({
-      value, label: this.filterLabels[value], count: filterPayments(this.data()?.rows ?? [], value).length,
+    (['all', 'business', 'private', 'unclassified', 'missing', 'income', 'annual'] as const).map(value => ({
+      value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
-  readonly visible = computed(() => filterPayments(this.data()?.rows ?? [], this.filter()));
+  readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
   readonly pending = computed(
     () => this.data()?.documents.filter((d) => d.status === 'pending_review').length ?? 0
   );
@@ -296,6 +312,7 @@ export class HomeBetaComponent {
           this.delivery.set(false);
           this.message.set('');
           this.downloadVersion.set('');
+          this.query.set('');
           this.select('all');
         }
         this.reads.next();
@@ -305,6 +322,10 @@ export class HomeBetaComponent {
 
   reload() {
     this.reads.next();
+  }
+  search(value: string) {
+    this.query.set(value);
+    this.limit.set(20);
   }
   select(f: Filter) {
     this.filter.set(f);

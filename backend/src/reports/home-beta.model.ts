@@ -34,10 +34,11 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
   const byId = new Map(documents.map((d) => [d.id, d]));
   const rows = payments.map((c) => {
     const s = c.slim;
+    const scope = s?.reportScope ?? c.reportScope;
     const blocked = !!(
       s?.isRejected ||
       s?.reviewDisposition ||
-      [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(s?.reportScope ?? c.reportScope)
+      [ExpenseReportScope.ANNUAL, ExpenseReportScope.TECHNICAL].includes(scope)
     );
     const kind =
       Number(c.amount) > 0
@@ -75,6 +76,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       paymentIdentifier: c.paymentIdentifier,
       sourceRecordId: c.sourceRecordId,
       sourceType: c.source?.sourceType,
+      annual: scope === ExpenseReportScope.ANNUAL || s?.reviewDisposition === 'annual',
       kind,
       evidence,
       documentId,

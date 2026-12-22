@@ -40,6 +40,20 @@ describe('home beta', () => {
     expect(data).toMatchObject({ businessCount: 4, linked: 1, missing: 1, paper: 1, total: 40 });
     expect(data.rows[5].documentId).toBeNull();
   });
+  it('distinguishes annual classification and manual routing from other blocked rows', () => {
+    const base = { amount: -12, category: 'test', reportScope: 'annual' };
+    const result = summarizeHome([
+      base,
+      { ...base, slim: { reportScope: 'pnl', reviewDisposition: 'annual' } },
+      { ...base, slim: { reportScope: 'technical' } },
+      { ...base, slim: { reportScope: 'pnl', reviewDisposition: 'deferred' } },
+      { ...base, amount: 12, slim: { reportScope: 'annual' } },
+    ] as any, []);
+    expect(result.rows.map(r => r.annual)).toEqual([true, true, false, false, true]);
+    expect(result.rows[4].kind).toBe('income');
+    expect(result.rows.every(r => !r.editable)).toBe(true);
+    expect(result.businessCount).toBe(0);
+  });
   const payment = {
     externalTransactionId: 'one', amount: -118, category: 'transport', subCategory: 'fuel',
     slim: { id: 1, isRecognized: true, matchedDocumentId: 7 },

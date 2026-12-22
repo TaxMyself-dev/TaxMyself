@@ -176,6 +176,13 @@ article i + h2 {
   text-align: left;
   font-weight: 700;
 }
+.transaction-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  app-input-text { flex: 0 1 400px; min-width: 0; }
+  ::ng-deep input { width: 100%; min-width: 0; }
+}
 .filters {
   gap: 8px;
   justify-content: space-between;

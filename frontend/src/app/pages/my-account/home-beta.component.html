@@ -112,11 +112,18 @@
           <app-p-button buttonText="חיפוש התאמות" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" [disabled]="busy()" (onButtonClicked)="match()" />
         }
       </div>
+      <div class="transaction-search">
+        <app-input-text customStyle="rounded-border" ariaLabel="חיפוש בתנועות" placeholder="חיפוש לפי שם, חשבון, סיווג, תאריך או סכום"
+          [value]="query()" (onInputText)="search($event)" />
+        @if (query()) {
+          <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="search('')" />
+        }
+      </div>
       <div class="payment-head" aria-hidden="true"><span>פרטי התנועה</span><span>סיווג</span><span>מסמך</span><span>סכום</span></div>
       @for (row of visible().slice(0,limit());track row.id) {
         <div class="payment" (click)="detail.set(row)">
           <div><b>{{row.name}}</b><small>{{row.date | date:'dd.MM.yyyy'}} · {{row.billName}}</small></div>
-          <span>{{row.subCategory || row.category || 'טרם סווגה'}}</span>
+          <span>{{row.subCategory || row.category || (row.annual ? 'דוח שנתי' : 'טרם סווגה')}}</span>
           <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
             {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
           </span>
@@ -163,7 +170,7 @@
     <article class="blue"><h2>{{row.name}}</h2><strong><bdi>{{row.amount | currency:row.currency}}</bdi></strong>
       <span>{{row.date|date:'dd.MM.yyyy'}} · {{row.billName}}</span></article>
     <div class="notice">
-      <div><b>{{filterLabels[row.kind]}}</b><small>{{row.category}} {{row.subCategory}}</small></div>
+      <div><b>{{filterLabels[row.annual ? 'annual' : row.kind]}}</b><small>{{row.category}} {{row.subCategory}}</small></div>
       @if(row.editable){
         <app-p-button [buttonText]="row.billId==null?'שיוך חשבון':'סיווג התנועה'" [buttonColor]="color.WHITE_BORDER_LIGHT" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
       } @else { <span>לצפייה בלבד</span> }
