@@ -266,6 +266,24 @@ export class TransactionsController {
     return { status: 'started' };
   }
 
+  @Post('sync-if-cache-empty')
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  @RequireModule(ModuleName.OPEN_BANKING)
+  @HttpCode(HttpStatus.OK)
+  async syncIfCacheEmpty(@Req() request: AuthenticatedRequest): Promise<{ syncing: boolean }> {
+    const { firebaseId, actorFirebaseId } = request.user;
+    if (request.isDelegatedAccess || (actorFirebaseId && actorFirebaseId !== firebaseId)) {
+      return { syncing: false };
+    }
+    const user = await this.usersService.findByFirebaseId(firebaseId);
+    if (!user?.hasOpenBanking || usesSyntheticOpenBanking(user.email)) {
+      return { syncing: false };
+    }
+    const scheduled = await this.feezbackService.syncIfTransactionCacheEmpty(firebaseId);
+    return { syncing: scheduled ||
+      (await this.userSyncStateService.getSyncState(firebaseId))?.fullProcessStatus === 'running' };
+  }
+
   private async assertLiveSyncAllowed(firebaseId: string): Promise<void> {
     const user = await this.usersService.findByFirebaseId(firebaseId);
     if (usesSyntheticOpenBanking(user?.email)) {
