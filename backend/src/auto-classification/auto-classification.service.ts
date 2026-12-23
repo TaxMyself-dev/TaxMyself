@@ -3,7 +3,7 @@ import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
-import { recurringCharge } from './onboarding-recurring';
+import { OnboardingRuleClaims } from './onboarding-recurring';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
@@ -52,7 +52,7 @@ import {
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'crypto';
-import { DataSource, EntityManager, In } from 'typeorm';
+import { DataSource, EntityManager, In, QueryRunner } from 'typeorm';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import {
@@ -108,8 +108,8 @@ export interface OnboardingResultRow {
 
 interface OnboardingRecurringRule {
   leaderId: number;
-  charge: NonNullable<ReturnType<typeof recurringCharge>>;
-  decision: any;
+  key: string;
+  decision?: any;
   ruleId?: number;
 }
 
@@ -123,8 +123,7 @@ interface DeferredOnboardingAnalysis {
   incomplete?: boolean;
   visited: Set<number>;
   recurring?: Map<string, OnboardingRecurringRule>;
-  recurringCandidates?: Map<string, OnboardingRecurringRule>;
-  recurringById?: Map<number, OnboardingRecurringRule>;
+  ruleClaims?: OnboardingRuleClaims;
   writes: (() => Promise<unknown>)[];
 }
 
@@ -650,8 +649,8 @@ export class AutoClassificationService {
               // after the background admission deadline would have elapsed.
               const deadline = onboardingBusiness ? Infinity : Date.now() + 120_000;
               const options = onboardingBusiness && process.env.DB_DATABASE === 'keepintax-dev'
-                ? { groundedResponse: true, overlapOutcomeChecks: true }
-                : undefined;
+                ? { groundedResponse: true, overlapOutcomeChecks: true, groupRunner: runner }
+                : { groupRunner: runner };
               const analysis = onboarding?.analysis;
               const run = async () => {
                 try {
@@ -684,8 +683,8 @@ export class AutoClassificationService {
                     analysis.rows.clear();
                     analysis.visited.clear();
                     analysis.recurring?.clear();
-                    analysis.recurringCandidates?.clear();
-                    analysis.recurringById?.clear();
+                    await analysis.ruleClaims?.close();
+                    analysis.ruleClaims = undefined;
                   }
                 }
               };
@@ -961,6 +960,7 @@ export class AutoClassificationService {
       // Prepare still uses a signed snapshot for eligibility/display, but this separate
       // standing-consent boundary does NOT pretend a chat card was approved.
       const dto = JSON.parse(JSON.parse(prepared.proposal).payload).dto;
+      if (rule?.privateOverride) dto.privateOverride = true;
       await this.processing.classifyPendingForAgent(
         owner,
         cache.externalTransactionId,
@@ -1027,7 +1027,7 @@ export class AutoClassificationService {
           if (!liveItem || !['pending', 'retry'].includes(liveItem.state))
             throw new ConflictException('ITEM_CHANGED');
           await manager.query(
-            `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(display_json,'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
+            `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
             [reason, dto.category, dto.subCategory, target.isPrivate || dto.privateOverride ? 'private' : 'business', item.id, owner],
           );
           return {
@@ -1323,7 +1323,7 @@ export class AutoClassificationService {
     business: string,
     consentVersion: number,
     admissionDeadline = Date.now() + 120_000,
-    options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean },
+    options?: { groundedResponse?: boolean; overlapOutcomeChecks?: boolean; groupRunner?: QueryRunner },
     analysis?: DeferredOnboardingAnalysis,
   ) {
     if (onboardingBankingBlocksClassification(owner)) return;
@@ -1396,6 +1396,7 @@ export class AutoClassificationService {
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
+    const existingRuleWrites: (() => Promise<void>)[] = [];
     const pendingItems: any[][] = [];
     const longAnswers: string[] = [];
     const loaded = await this.db.getRepository(FullTransactionCache).find({
@@ -1419,7 +1420,7 @@ export class AutoClassificationService {
         if (analysis) {
           analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
         } else {
-          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion));
+          await timed('prepare.rule_processing', () => this.process(owner, row.id, consentVersion, true));
         }
         continue;
       }
@@ -1476,53 +1477,93 @@ export class AutoClassificationService {
     if (!requests.length) return !!analysis && snapshot.rows.length === 300;
     const catalog = await timed('prepare.catalog', () => this.catalogFor(owner, business));
     const catalogSnapshot = fingerprint(catalog);
-    const recurring = analysis && (analysis.recurring ??= new Map());
-    const candidates = analysis && (analysis.recurringCandidates ??= new Map());
-    const families = new Map<string, { ids: number[]; months: Set<string> }>();
-    const chargeById = analysis ? (analysis.recurringById ??= new Map()) : new Map<number, OnboardingRecurringRule>();
-    const followers = new Map<number, number[]>();
-    const recurringMonths = new Map<number, string[]>();
-    const skipModel = new Set<number>();
+    const recurring = analysis ? (analysis.recurring ??= new Map()) : new Map<string, OnboardingRecurringRule>();
+    const database = String(this.db.options?.database ?? process.env.DB_DATABASE ?? '');
+    const claims = analysis
+      ? (analysis.ruleClaims ??= new OnboardingRuleClaims(this.db, database, owner, options?.groupRunner))
+      : new OnboardingRuleClaims(this.db, database, owner, options?.groupRunner);
+    const chargeById = new Map<number, OnboardingRecurringRule>();
+    const members = new Map<number, typeof requests>();
+    const leaders: typeof requests = [];
     const reused: any[] = [];
-    if (recurring) {
-      for (const request of requests) {
-        const charge = recurringCharge(caches.get(request.transactionId)!, request.answer);
-        if (!charge) continue;
-        const family = families.get(charge.key) ?? { ids: [], months: new Set<string>() };
-        family.ids.push(request.transactionId);
-        family.months.add(charge.month);
-        families.set(charge.key, family);
+    const grouped = new Map<string, typeof requests>();
+    for (const request of requests) {
+      const cache = caches.get(request.transactionId)!;
+      if (hasDebitCardEvidence(cache.merchantName, cache.note)) {
+        leaders.push(request);
+        continue;
       }
-      for (const [key, { ids, months }] of families) {
-        const candidate = candidates?.get(key);
-        const confirmed = recurring.get(key) ?? (candidate && [...months].some(month => month !== candidate.charge.month) ? candidate : undefined);
-        if (confirmed) {
-          recurring.set(key, confirmed);
-          candidates?.delete(key);
-          chargeById.set(confirmed.leaderId, confirmed);
-          for (const transactionId of ids) {
-            chargeById.set(transactionId, confirmed);
-            skipModel.add(transactionId);
-            reused.push({ ...confirmed.decision, transactionId });
+      const key = windowRuleKey(cache);
+      const group = grouped.get(key) ?? [];
+      group.push(request);
+      grouped.set(key, group);
+    }
+
+    try {
+      // Stable acquisition order within the batch. Claims last through commit.
+      for (const key of [...grouped.keys()].sort()) {
+        const group = grouped.get(key)!;
+        const active = recurring.get(key);
+        if (active) {
+          for (const { transactionId } of group) {
+            if (active.decision) {
+              chargeById.set(transactionId, active);
+              reused.push({ ...active.decision, transactionId });
+            } else if (analysis) analysis.incomplete = true;
           }
           continue;
         }
-        if (months.size < 2) continue;
-        const [leader, ...rest] = ids;
-        recurringMonths.set(leader, [...months].sort());
-        followers.set(leader, rest);
-        rest.forEach(id => skipModel.add(id));
+
+        const claimed = await claims.claim(key);
+        if (claimed === 'busy') {
+          if (analysis) analysis.incomplete = true;
+          continue;
+        }
+        const freshRules = await this.rules(owner, caches.get(group[0].transactionId)!);
+        const unmatched = group.filter(({ transactionId }) => {
+          const cache = caches.get(transactionId)!;
+          if (!this.processing.automaticRule(cache, freshRules)) {
+            ruleSnapshots.set(transactionId, fingerprint(freshRules));
+            return true;
+          }
+          const apply = async () => { await this.process(owner, transactionId, consentVersion, true); };
+          if (analysis) analysis.writes.push(apply);
+          else existingRuleWrites.push(apply);
+          return false;
+        });
+        if (!unmatched.length || claimed === 'waited') {
+          if (unmatched.length && analysis) analysis.incomplete = true;
+          await claims.release(key);
+          continue;
+        }
+        const [leader, ...followers] = unmatched;
+        const groupState = { key, leaderId: leader.transactionId };
+        recurring.set(key, groupState);
+        for (const { transactionId } of unmatched) chargeById.set(transactionId, groupState);
+        leaders.push(leader);
+        members.set(leader.transactionId, followers);
       }
+      for (const apply of existingRuleWrites) await apply();
+    } catch (error) {
+      if (!analysis) await claims.close();
+      throw error;
     }
-    const isClassification = (entry: any) => {
+    const classificationTarget = (entry: any, categories = catalog) => {
       const decision = entry.result?.decision;
-      return (
-        entry.status === 200 &&
-        decision?.classification?.status === 'selected' &&
-        decision.purpose !== 'clarify' &&
-        decision.purpose !== 'mixed'
-      );
+      if (entry.status !== 200 || entry.result?.modelCalled !== true || decision?.classification?.status !== 'selected' ||
+          (decision.purpose !== 'business' && decision.purpose !== 'private')) return undefined;
+      const target = categories.find(category => category.id === decision.classification.subCategoryId);
+      if (!target) return undefined;
+      const mapped = target.account && target.approvalStatus === ApprovalStatus.APPROVED;
+      if ((!target.isPrivate && !mapped) || !categoryMatchesPurpose({
+        isPrivate: target.isPrivate,
+        mappingStatus: mapped && target.account?.isActive ? 'ready' : 'missing_mapping',
+        reportScope: target.account?.reportScope ?? null,
+        subCategoryName: target.name,
+      }, decision.purpose, true)) return undefined;
+      return target;
     };
+    const isClassification = (entry: any) => !!classificationTarget(entry);
     const resultScope = JSON.stringify([owner, business]);
     const pendingResults = new Map<number, OnboardingResultRow>();
     const clearPending = (id: number) => {
@@ -1542,7 +1583,6 @@ export class AutoClassificationService {
         if (!row || !cache) return;
         const shared = chargeById.get(entry.transactionId);
         const createRule = shared?.leaderId === entry.transactionId;
-        if (shared && !createRule && !shared.ruleId) return;
         const assertWrite = async (
           current: FullTransactionCache,
           slim: SlimTransaction | null,
@@ -1661,6 +1701,7 @@ export class AutoClassificationService {
             await saveClarification('לא נמצאה אסמכתה תקפה לסיווג אוטומטי', 'נדרשת בדיקה ידנית', 'manual');
             return;
           }
+          if (createRule && shared) await claims.assertHeld(shared.key);
           if (entry.status !== 200 || !proposal) {
             if (entry.status === 200) {
               this.logger.warn({
@@ -1695,6 +1736,13 @@ export class AutoClassificationService {
             );
             return;
           }
+          if (shared && !createRule && !shared.ruleId) {
+            if (analysis) {
+              analysis.incomplete = true;
+              analysis.rows.delete(row.id);
+            }
+            return;
+          }
           try {
             const saved = await this.processing.classifyPendingForAgent(
               owner,
@@ -1713,7 +1761,6 @@ export class AutoClassificationService {
                 }, proposal.purpose, true)) throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
                 if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;
-                if (createRule) Object.assign(dto, shared.charge.constraints);
                 await timed('write.update_status', () => manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [
@@ -1732,7 +1779,7 @@ export class AutoClassificationService {
                     event: 'outcome', transactionId: row.id, outcome: 'classified', subCategoryId: target.id,
                     decision: {
                       label: proposal.purpose === 'private' ? 'private' : 'business',
-                      source: fromModel ? 'model' : 'system', reason: proposal.reason,
+                      source: shared?.ruleId ? 'rule' : fromModel ? 'model' : 'system', reason: proposal.reason,
                       question: null, ...modelDetails, rule: appliedRule,
                     },
                   }),
@@ -1741,7 +1788,7 @@ export class AutoClassificationService {
               !shared,
               shared ? { existingRuleId: shared.ruleId } : { oneTime: true },
             );
-            if (createRule) shared.ruleId = saved.ruleId;
+            if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
             trace?.firstSave();
           } catch (error) {
@@ -1757,6 +1804,8 @@ export class AutoClassificationService {
           // External edits/revocation remain authoritative; never overwrite them with an outcome.
           trace?.count('write_errors');
           this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
+        } finally {
+          if (createRule && shared) await claims.release(shared.key);
         }
     };
     const handed = new Set<number>();
@@ -1864,27 +1913,11 @@ export class AutoClassificationService {
       }
       else await enqueueWrites(ready, validate);
     };
-    const remaining = new Set<number>();
     const expand = (entries: readonly any[]) => entries.flatMap(entry => {
-      const ids = followers.get(entry.transactionId);
-      followers.delete(entry.transactionId);
-      const cache = caches.get(entry.transactionId);
-      const request = requests.find(request => request.transactionId === entry.transactionId);
-      const charge = cache && request && recurringCharge(cache, request.answer);
-      if (!recurring || !charge || !isClassification(entry) || !entry.result.modelCalled || entry.result.decision.purpose !== 'business') {
-        ids?.forEach(id => remaining.add(id));
-        return [entry];
-      }
-      const shared = { leaderId: entry.transactionId, charge, decision: entry };
-      if (!ids) {
-        // A later page may provide the second month, while writes are still deferred.
-        if (!candidates?.has(charge.key)) candidates?.set(charge.key, shared);
-        return [entry];
-      }
-      recurring.set(charge.key, shared);
-      candidates?.delete(charge.key);
-      for (const id of [entry.transactionId, ...ids]) chargeById.set(id, shared);
-      return [entry, ...ids.map(transactionId => ({ ...entry, transactionId }))];
+      const group = chargeById.get(entry.transactionId);
+      if (group?.leaderId !== entry.transactionId) return [entry];
+      if (!entry.deferred) group.decision = entry;
+      return [entry, ...(members.get(entry.transactionId) ?? []).map(({ transactionId }) => ({ ...entry, transactionId }))];
     });
     const classify = async (selected: typeof requests) => {
       if (!selected.length) return;
@@ -1898,7 +1931,7 @@ export class AutoClassificationService {
             {
               groundedResponse: options?.groundedResponse,
               answerContexts,
-              recurringMonths,
+              groupMembers: members,
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {
                 const unique = entries.filter((entry) => {
@@ -1940,10 +1973,13 @@ export class AutoClassificationService {
     };
     try {
       await acceptGroup(reused);
-      await classify(requests.filter(request => !skipModel.has(request.transactionId)));
-      await classify(requests.filter(request => remaining.has(request.transactionId)));
+      await classify(leaders.sort((a, b) => a.transactionId - b.transactionId));
     } finally {
-      await draining;
+      try {
+        await draining;
+      } finally {
+        if (!analysis) await claims.close();
+      }
     }
     return true;
   }

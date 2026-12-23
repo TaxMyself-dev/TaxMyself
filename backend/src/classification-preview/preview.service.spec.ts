@@ -985,6 +985,18 @@ describe('provider bulk preview', () => {
     expect(result.readOnly).toBe(false);
     expect(result.results.every((r) => r.status === 200)).toBe(true);
   });
+  it('provides evidence from matching charges in one model decision', async () => {
+    const f = setup(2);
+    const snapshot = await f.service.readForAutomation(user, '999410012');
+    const { requests, businessNumber } = body(snapshot);
+    await f.service.bulkForAutomation(user, { businessNumber, requests: requests.slice(0, 1) }, {
+      groupMembers: new Map([[requests[0].transactionId, requests.slice(1)]]),
+    });
+    expect(f.model.decideMany).toHaveBeenCalledTimes(1);
+    const [entries] = f.model.decideMany.mock.calls[0];
+    expect(entries.map(entry => entry.id)).toEqual([requests[0].transactionId]);
+    expect(entries[0].input.sources.some(source => source.id.startsWith('group:' + requests[1].transactionId + ':'))).toBe(true);
+  });
   it('does not undo saved groups after a later provider failure or turn invalid rows into saved classifications', async () => {
     const f = setup(54),
       snapshot = await f.service.readForAutomation(user, '999410012');

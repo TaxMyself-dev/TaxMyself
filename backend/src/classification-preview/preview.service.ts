@@ -48,8 +48,8 @@ export interface AutomationBulkAdmission {
   canStart?: () => boolean;
   groundedResponse?: boolean;
   excludeTransactionIds?: readonly number[];
-  recurringMonths?: ReadonlyMap<number, readonly string[]>;
   answerContexts?: ReadonlyMap<number, string>;
+  groupMembers?: ReadonlyMap<number, readonly { transactionId: number; snapshotId: string; answer?: string }[]>;
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -801,7 +801,7 @@ export class ClassificationPreviewService {
             pending = undefined;
           }));
         const results: any[] = [];
-        const eligible: { row: PreviewRow; input: PurposeInput }[] = [];
+        const eligible: { row: PreviewRow; input: PurposeInput; members: PreviewRow[] }[] = [];
         for (const request of requests) {
           try {
             const prepared = this.prepareRow(snapshot, request);
@@ -812,10 +812,19 @@ export class ClassificationPreviewService {
                 result: prepared.blocked,
               });
             else {
-              const months = admission.recurringMonths?.get(prepared.row.id);
-              if (months?.length)
-                prepared.input.sources.push({ id: 'recurrence', text: 'Equivalent charges in calendar months: ' + months.join(', ') });
-              eligible.push({ row: prepared.row, input: prepared.input });
+              const members: PreviewRow[] = [];
+              for (const request of admission.groupMembers?.get(prepared.row.id) ?? []) {
+                const member = this.prepareRow(snapshot, this.request({ ...request, businessNumber: body.businessNumber }));
+                if (member.blocked) throw new ConflictException('Grouped transaction is no longer eligible');
+                members.push(member.row);
+                for (const evidence of member.input.sources.filter(source => !source.id.startsWith('profile:'))) {
+                  prepared.input.sources.push({
+                    id: 'group:' + member.row.id + ':' + evidence.id,
+                    text: evidence.text,
+                  });
+                }
+              }
+              eligible.push({ row: prepared.row, input: prepared.input, members });
             }
           } catch (error) {
             results.push(this.failure(request.transactionId, error, automation ? 'prepare_row' : undefined));
@@ -845,11 +854,9 @@ export class ClassificationPreviewService {
           await assertAdmission();
           const now = await fresh();
           if (
-            entries.some(
-              (e) =>
-                now.rows.find((r) => r.id === e.row.id)?.snapshotId !==
-                e.row.snapshotId,
-            )
+            entries.some(({ row, members }) => [row, ...members].some(
+              expected => now.rows.find(r => r.id === expected.id)?.snapshotId !== expected.snapshotId,
+            ))
           )
             throw new ConflictException('המידע השתנה בזמן בדיקת האצווה');
         };
@@ -881,8 +888,9 @@ export class ClassificationPreviewService {
           }
           if (mapReady) {
             const groups = planBulkGroups(
-              eligible.map(({ row, input }) => ({
+              eligible.map(({ row, input, members }) => ({
                 row,
+                members,
                 id: row.id,
                 input: { ...input, ...(activityMap && { activityMap }),
                   ...(automation && { allowPrivateOverride: true, answerContext: admission.answerContexts?.get(row.id) }) },

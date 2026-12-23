@@ -1076,9 +1076,9 @@ export class TransactionProcessingService {
       dto = { ...dto, businessNumber: dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber,
         isExpense: dto.selectionType === CategoryType.EXPENSE };
     }
-    // Only the scoped home editor can opt in. Replaying an existing rule
+    // Only the scoped home editor and guarded agent writer can opt in. Replaying an existing rule
     // uses its persisted treatment, never a caller-supplied percentage.
-    const privateOverride = automatic?.existingRuleId ? !!rule?.privateOverride : !!homeHistory && dto.privateOverride === true;
+    const privateOverride = automatic?.existingRuleId ? !!rule?.privateOverride : !!(homeHistory || automatic) && dto.privateOverride === true;
     dto = { ...dto, privateOverride, ...await this.expensesService.effectiveTransactionClassification(
       userId, dto.businessNumber ?? slim?.businessNumber ?? cacheRow.businessNumber, { ...dto, privateOverride }, dto.selectionType) };
 

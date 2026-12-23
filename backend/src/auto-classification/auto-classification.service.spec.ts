@@ -1,3 +1,4 @@
+import { TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
@@ -99,6 +100,30 @@ describe('standing-consent classifier', () => {
               })),
             },
       ),
+    };
+    const locks = new Map<string, { token: symbol; released: Promise<void>; release: () => void }>();
+    db.createQueryRunner = () => {
+      const token = Symbol();
+      return {
+        connect: async () => {},
+        release: async () => {},
+        query: async (sql, [key, timeout]) => {
+          if (sql.includes('IS_USED_LOCK')) return [{ acquired: Number(locks.get(key)?.token === token) }];
+          if (sql.includes('RELEASE_LOCK')) {
+            const held = locks.get(key);
+            if (held?.token === token) { locks.delete(key); held.release(); }
+            return [];
+          }
+          while (locks.has(key)) {
+            if (!timeout) return [{ acquired: 0 }];
+            await locks.get(key)!.released;
+          }
+          let release!: () => void;
+          const released = new Promise<void>(resolve => { release = resolve; });
+          locks.set(key, { token, released, release });
+          return [{ acquired: 1 }];
+        },
+      };
     };
     db.transaction = jest.fn(async work => work(db));
     const domain: any = {
@@ -638,7 +663,9 @@ describe('standing-consent classifier', () => {
       .mockResolvedValue(undefined);
     await f.service.tick('owner');
     expect(f.batch).toHaveBeenCalledTimes(3);
-    expect(f.batch.mock.calls.every((call) => call[4] === undefined)).toBe(true);
+    for (const call of f.batch.mock.calls) {
+      expect(call[4]).toEqual({ groupRunner: expect.objectContaining({ query: f.lock, release: f.release }) });
+    }
     expect(f.db.query).toHaveBeenCalledWith(
       expect.stringContaining('owner_uid=? LIMIT 1'),
       ['owner'],
@@ -681,9 +708,10 @@ describe('standing-consent classifier', () => {
         return true;
       }).mockResolvedValueOnce(undefined);
       await f.service.tick();
+      const groupRunner = expect.objectContaining({ query: f.lock, release: f.release });
       const expectedOptions = database === 'keepintax-dev'
-        ? { groundedResponse: true, overlapOutcomeChecks: true }
-        : undefined;
+        ? { groundedResponse: true, overlapOutcomeChecks: true, groupRunner }
+        : { groupRunner };
       expect(f.batch.mock.calls).toEqual([
         ['owner', 'biz', 1, Infinity, expectedOptions, expect.objectContaining({ status: 'complete' })],
         ['owner', 'biz', 1, Infinity, expectedOptions, expect.objectContaining({ status: 'complete' })],
@@ -740,6 +768,7 @@ describe('standing-consent classifier', () => {
       ...f.cache,
       id,
       externalTransactionId: 'tx-' + id,
+      merchantName: 'Merchant ' + id,
     }));
     const rows = caches.map((c) => ({
       id: c.id,
@@ -760,10 +789,18 @@ describe('standing-consent classifier', () => {
       entity === FullTransactionCache
         ? { find: async () => caches.map((c) => ({ ...c })) }
         : entity === ClassifiedTransactions
-        ? { find: async () => rules }
+        ? { find: async ({where}) => rules.filter(r => where.billId == null || (r.billId === where.billId && r.transactionName === where.transactionName)) }
         : baseRepo(entity),
     );
+    const matcher = Object.create(TransactionProcessingService.prototype) as TransactionProcessingService;
+    f.processing.automaticRule.mockImplementation((cache, rules) => matcher.automaticRule(cache, rules));
     f.db.query.mockImplementation(async (sql: string, args: any[]) => {
+      if (sql.includes('AS requestIndex')) {
+        return args.flatMap((value, index) => index % 3 === 0
+          ? rules.filter(rule => rule.userId === value && rule.billId === args[index + 1] && rule.transactionName === args[index + 2])
+              .map(rule => ({ requestIndex: index / 3, ruleId: rule.id }))
+          : []);
+      }
       if (sql.startsWith('SELECT c.id,i.id AS itemId')) {
         return args[0] === 'owner' && args[1] === 'biz'
           ? rows.flatMap((row) => {
@@ -843,10 +880,9 @@ describe('standing-consent classifier', () => {
             cache.category = out.dto.category;
             cache.privateOverride = out.dto.privateOverride;
             if (single === false && automatic && !automatic.existingRuleId) {
-              const rule = { ...out.dto, id: 501, updatedBySource: 'SYSTEM' };
+              const rule = { ...out.dto, id: 501 + rules.length, userId: cache.userId, billId: cache.billId, transactionName: cache.merchantName, updatedBySource: 'SYSTEM' };
               rules = [...rules, rule];
               Object.assign(out.result, { ruleId: rule.id });
-              f.processing.automaticRule.mockReturnValue(rule);
             }
           }
           await out.afterClassification?.(single ? undefined : {
@@ -881,6 +917,7 @@ describe('standing-consent classifier', () => {
       entry,
       profile,
       catalogFor,
+      savedRules: () => rules,
       writesPeak: () => peakWrites,
       hold: (fn) => {
         beforeWrite = fn;
@@ -890,7 +927,7 @@ describe('standing-consent classifier', () => {
         if (kind === 'source') purpose = 'home';
         if (kind === 'profile') profile.version = 'changed';
         if (kind === 'catalog') catalog = [];
-        if (kind === 'rules') rules = [{ id: 99 }];
+        if (kind === 'rules') rules = [{ id: 99, billId: caches[0].billId, transactionName: caches[0].merchantName }];
         if (kind === 'cache') caches[0].amount = -99;
         if (kind === 'lock') caches[0].isLocked = true;
         if (kind === 'item') states.set('tx-1', 'classified');
@@ -990,7 +1027,7 @@ describe('standing-consent classifier', () => {
     expect(retained.has(key)).toBe(false);
   });
 
-  it('passes a private decision with an ordinary expense label to the one-time writer', async () => {
+  it('saves a permanent private override with an ordinary expense label', async () => {
     const f = progressive();
     (f.service as any).preview = {
       readForAutomation: async () => ({ rows: f.rows }),
@@ -1008,7 +1045,7 @@ describe('standing-consent classifier', () => {
     expect(audit?.[1].slice(4, 7)).toEqual([1, 'classified', 5]);
     expect(JSON.parse(audit?.[1][8])).toEqual({
       label: 'private', source: 'model', reason: 'software', question: null,
-      modelPurpose: 'private', modelReason: 'software',
+      modelPurpose: 'private', modelReason: 'software', rule: { id: 501, action: 'created' },
     });
   });
   it('stores an evidence rejection for manual review without classifying the transaction', async () => {
@@ -1105,57 +1142,130 @@ describe('standing-consent classifier', () => {
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2']);
   });
-  it.each([false, true])('classifies monthly duplicates once and saves one rule (separate pages: %s)', async (separate) => {
+  it('keeps debit card evidence out of a merchant rule group', async () => {
+    const f = progressive();
+    f.caches.slice(0, 2).forEach(cache => Object.assign(cache, { merchantName: 'MAX', billId: 2 }));
+    Object.assign(f.caches[1], { note: 'כרטיס דיירקט' });
+    const bulkForAutomation = jest.fn(async (_user, body, admission) => {
+      expect(admission.groupMembers.get(1)).toEqual([]);
+      expect(body.requests.map(row => row.transactionId)).toEqual([1, 2]);
+      return { results: body.requests.map(row => f.entry(row.transactionId)) };
+    });
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows.slice(0, 2) }),
+      bulkForAutomation,
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1, Infinity);
+    expect(bulkForAutomation).toHaveBeenCalledTimes(1);
+    expect(f.savedRules()).toHaveLength(1);
+  });
+  it.each([[false, false], [true, false], [false, true]])('groups by merchant and bill (separate pages: %s, same month: %s)', async (separate, sameMonth) => {
     const f = progressive();
     const analysis = {
-      runId: 'synthetic-recurring', status: 'running' as const, saving: false,
+      runId: 'merchant-group', status: 'running' as const, saving: false,
       rows: new Map(), visited: new Set<number>(), writes: [] as (() => Promise<unknown>)[],
     };
     const { from, to } = onboardingWindow();
-    const secondMonth = new Date(from);
-    secondMonth.setUTCMonth(secondMonth.getUTCMonth() + 1);
-    const second = secondMonth.toISOString().slice(0, 10);
     f.caches.forEach((cache, index) => Object.assign(cache, {
-      note: index === 2 ? 'One-off purchase' : 'Monthly hosting', currency: index === 0 ? 'ILS' : 'USD',
-      transactionDate: [from, second, second, to][index],
-      amount: -49.9,
+      merchantName: index === 2 ? 'אלון חוקוק' : 'אלון צפת',
+      billId: index === 3 ? 8 : 2,
+      note: 'different-' + index,
+      transactionDate: index === 0 || (index === 1 && sameMonth) ? from : to,
+      amount: index === 0 ? -255.78 : -299,
     }));
     let page = separate ? f.rows.slice(0, 1) : f.rows.slice(0, 3);
     const bulk = jest.fn(async (_user, body, admission) => {
-      if (!separate) expect(admission.recurringMonths.get(1)).toEqual([from.slice(0, 7), second.slice(0, 7)]);
+      if (!separate && body.requests[0].transactionId === 1)
+        expect(admission.groupMembers.get(1).map(r => r.transactionId)).toEqual([2]);
       const results = body.requests.map(({ transactionId }) => f.entry(transactionId));
       await admission.onGroup(results, async () => {});
       return { results };
     });
     (f.service as any).preview = { readForAutomation: async () => ({ rows: page }), bulkForAutomation: bulk };
+
     await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
-    expect(bulk.mock.calls[0][1].requests.map(r => r.transactionId)).toEqual(separate ? [1] : [1, 3]);
     if (separate) {
       page = f.rows.slice(1, 3);
       await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
-      expect(bulk.mock.calls[1][1].requests.map(r => r.transactionId)).toEqual([3]);
     }
     page = f.rows.slice(3);
     await f.service.processApprovedBatch('owner', 'biz', 1, Infinity, undefined, analysis);
-    expect(bulk).toHaveBeenCalledTimes(separate ? 2 : 1);
+
+    expect(bulk.mock.calls.flatMap(([, body]) => body.requests.map(r => r.transactionId))).toEqual([1, 3, 4]);
     expect(f.committed).toEqual([]);
     for (const write of analysis.writes) await write();
     expect(f.committed).toEqual(['tx-1', 'tx-2', 'tx-3', 'tx-4']);
-    expect(f.processing.classifyPendingForAgent.mock.calls.map(([, tx, , single, options]) => [tx, single, options])).toEqual([
-      ['tx-1', false, { existingRuleId: undefined }],
-      ['tx-2', false, { existingRuleId: 501 }],
-      ['tx-3', true, { oneTime: true }],
-      ['tx-4', false, { existingRuleId: 501 }],
+    expect(f.savedRules().map(r => [r.transactionName, r.billId])).toEqual([
+      ['אלון צפת', 2], ['אלון חוקוק', 2], ['אלון צפת', 8],
     ]);
+    expect(f.savedRules()[0]).not.toHaveProperty('minAbsSum');
+    expect(f.savedRules()[0]).not.toHaveProperty('commentPattern');
     const outcomes = f.db.query.mock.calls.filter(([sql, params]) =>
       sql.includes('INSERT INTO agent_auto_audit_events') && params[5] === 'classified',
     );
-    expect(outcomes.map(([, params]) => [params[4], JSON.parse(params[8]).rule])).toEqual([
-      [1, { id: 501, action: 'created' }],
-      [2, { id: 501, action: 'applied' }],
-      [3, undefined],
-      [4, { id: 501, action: 'applied' }],
-    ]);
+    const applied = outcomes.find(([, params]) => params[4] === 2);
+    expect(JSON.parse(applied?.[1][8]).rule).toEqual({ id: 501, action: 'applied' });
+  });
+
+  it.each(['model', 'save', 'committed'] as const)('coordinates overlapping runs while the first group is %s', async phase => {
+    const f = progressive();
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    let release!: () => void;
+    let signalStarted!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const started = new Promise<void>(resolve => { signalStarted = resolve; });
+    const sync = phase === 'save' ? async () => { signalStarted(); await hold; } : async () => {};
+    f.hold(sync);
+    const read = jest.fn()
+      .mockResolvedValueOnce({ rows: f.rows.slice(0, 1) })
+      .mockResolvedValueOnce({ rows: f.rows.slice(1, 2) });
+    const bulk = jest.fn(async (_user, body, admission) => {
+      if (phase === 'model') { signalStarted(); await hold; }
+      const result = f.entry(body.requests[0].transactionId);
+      await admission.onGroup([result], async () => {});
+      return { results: [result] };
+    });
+    const applyExisting = jest.spyOn(f.service as any, 'process').mockImplementation(async (_owner, id) => {
+      expect(f.savedRules()).toHaveLength(1);
+      expect(f.savedRules()[0].transactionName).toBe(f.caches[Number(id) - 1].merchantName);
+      return 'rule';
+    });
+    (f.service as any).preview = { readForAutomation: read, bulkForAutomation: bulk };
+    const first = f.service.processApprovedBatch('owner', 'biz', 1);
+    if (phase === 'committed') await first;
+    else await started;
+    const second = f.service.processApprovedBatch('owner', 'biz', 1);
+    try {
+      if (phase !== 'committed') {
+        await new Promise(setImmediate);
+        expect(bulk).toHaveBeenCalledTimes(1);
+        expect(applyExisting).not.toHaveBeenCalled();
+      }
+    } finally {
+      release();
+      await Promise.all([first, second]);
+    }
+    expect(bulk).toHaveBeenCalledTimes(1);
+    expect(f.savedRules()).toHaveLength(1);
+    expect(applyExisting).toHaveBeenCalledWith('owner', 2, 1, true);
+  });
+
+  it('leaves matched followers pending when saving the leader fails', async () => {
+    const f = progressive();
+    f.caches[1].merchantName = f.caches[0].merchantName;
+    f.hold(async tx => { if (tx === 'tx-1') throw new ConflictException('locked after model'); });
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows.slice(0, 2) }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const result = f.entry(1);
+        await admission.onGroup([result], async () => {});
+        return { results: [result] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.savedRules()).toEqual([]);
+    expect([...f.states.values()]).toEqual(['pending', 'pending', 'pending', 'pending']);
   });
 
   it('writes a clarification when the model cannot find a category', async () => {
@@ -1435,10 +1545,10 @@ describe('standing-consent classifier', () => {
       expect(ruleReads).toHaveLength(1);
       expect(ruleReads[0][1]).toEqual(['owner', 2, 'same', 'owner', 8, 'same']);
       expect(ruleReads[0][0].match(/LIMIT 1001/g)).toHaveLength(2);
-      expect(rules).not.toHaveBeenCalled();
+      expect(rules).toHaveBeenCalledTimes(2);
       expect(bulk.mock.calls[0][1].requests).toEqual(
         selected
-          .filter((row) => !longAnswer || row.id !== 2)
+          .filter((row) => row.id === 1 || row.id === 3)
           .map((row) => ({
             transactionId: row.id,
             snapshotId: row.snapshotId,

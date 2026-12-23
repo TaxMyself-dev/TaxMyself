@@ -82,6 +82,26 @@ describe('Direct-card cashflow exclusion', () => {
 });
 
 describe('Unchanged classification rule scope', () => {
+  it('keeps existing amount, description and dates ahead of an unconstrained rule', () => {
+    const service = Object.create(TransactionProcessingService.prototype) as TransactionProcessingService;
+    const tx: any = { billId: 2, merchantName: 'אלון צפת', amount: -255.78, note: 'specific', transactionDate: '2026-10-10' };
+    const fallback: any = {
+      billId: 2, transactionName: tx.merchantName, updatedAt: new Date('2026-12-01'),
+      minAbsSum: null, maxAbsSum: null, startDate: null, endDate: null, commentPattern: null,
+      privateOverride: true,
+    };
+    const specific = { ...fallback, minAbsSum: 255, maxAbsSum: 256, commentPattern: 'specific',
+      commentMatchType: 'equals', startDate: '2026-10-01', endDate: '2026-10-31', updatedAt: new Date('2026-09-01') };
+    const rules = [fallback, specific];
+    expect(service.automaticRule(tx, rules)).toBe(specific);
+    expect(service.automaticRule({ ...tx, amount: -299 }, rules)).toBe(fallback);
+    expect(service.automaticRule({ ...tx, note: 'other' }, rules)).toBe(fallback);
+    expect(service.automaticRule({ ...tx, transactionDate: '2026-11-10' }, rules)).toBe(fallback);
+    expect(service.automaticRule({ ...tx, merchantName: 'אלון חוקוק' }, rules)).toBeNull();
+    expect(service.automaticRule({ ...tx, billId: 8 }, rules)).toBeNull();
+    expect((service as any).buildCacheRowWithRule('owner', tx, fallback).privateOverride).toBe(true);
+  });
+
   it('looks up an existing rule using bill, merchant and conditions, without source identity', async () => {
     const service: any = Object.create(TransactionProcessingService.prototype);
     const findRule = jest.fn().mockResolvedValue({ id: 9 });
