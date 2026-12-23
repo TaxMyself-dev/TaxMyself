@@ -1,5 +1,10 @@
 # Primary manager state
 
+## Shared home accounts — 2026-12-23
+
+Local integration of 2bd463f4 on 3afdfc72. Reused passing focused checks on unchanged code
+(24 controller, 2 source association and 79 Angular tests). No push or live data updates.
+
 ## Home beta links — 2026-12-22
 
 PUSHED and verified on origin/main at 7a63ac3ed. Reviewed 59c126530 from eharel-branch-1 against f8946707f. Both builds and focused checks passed. Schema updated in DEV only. Live Drive and bank verification remain separate from Git delivery.

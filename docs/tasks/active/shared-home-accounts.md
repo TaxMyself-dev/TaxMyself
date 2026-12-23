@@ -1,6 +1,6 @@
 # Shared home and per-business mixed accounts
 
-- Status: WORKER_COMPLETE
+- Status: INTEGRATED
 - Branch: codex/shared-home-accounts
 - Base: origin/main 3afdfc723ced8a4928bb72bdc2b62415ea740a85
 
@@ -36,4 +36,7 @@ The setup response adds accountsNeedSetup. No bulk updates or real provider call
 
 ## Integration
 
-Awaiting separate local main approval. No push.
+Local main integration approved on 2026-12-23. Exact fast-forward from
+f8946707 through origin/main 3afdfc72 to 2bd463f4. Reused the focused
+test evidence above for the identical application tree. Verified main defaults
+4200 and 3000 with API http://localhost:3000/. No push or live data changes.
