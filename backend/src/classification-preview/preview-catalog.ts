@@ -28,6 +28,7 @@ export class PreviewCatalog {
           ? ('ready' as const)
           : ('missing_mapping' as const),
         reportScope: r.account?.reportScope ?? null,
+        ...(r.systemKey === 'ANNUAL_UNSPECIFIED_DEPOSIT' && { unspecifiedAnnualDeposit: true }),
       }))
       .sort((a, b) => a.subCategoryId - b.subCategoryId);
   }

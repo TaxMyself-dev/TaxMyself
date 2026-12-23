@@ -1027,6 +1027,31 @@ describe('standing-consent classifier', () => {
     expect(retained.has(key)).toBe(false);
   });
 
+  it('persists a donation under the annual label without a private override', async () => {
+    const f = progressive();
+    const category = { id: 5, name: 'תרומות מוכרות', category: { name: 'החזרי מס ודוח שנתי' },
+      isPrivate: false, approvalStatus: 'APPROVED', account: { reportScope: 'annual', isActive: true } };
+    f.catalogFor.mockResolvedValue([category]);
+    const repo = f.db.getRepository.getMockImplementation();
+    f.db.getRepository.mockImplementation(entity => entity.name === 'AnnualReport'
+      ? { findOne: jest.fn().mockResolvedValue(null) }
+      : repo(entity));
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const entry = f.entry(1);
+        entry.result.decision.purpose = 'annual';
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.caches[0].privateOverride).toBeUndefined();
+    expect(f.effects[0].args).toContain('תרומות מוכרות');
+    expect(f.effects[0].args).toContain('annual');
+  });
+
   it('saves a permanent private override with an ordinary expense label', async () => {
     const f = progressive();
     (f.service as any).preview = {

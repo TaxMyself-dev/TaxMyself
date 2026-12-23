@@ -26,6 +26,12 @@ describe('effective pending classification reconciliation', () => {
     expect(transactionClassification({ ...resolved, subCategory: { ...resolved.subCategory, isPrivate: true }, recognitionType: null, vatPercent: null }))
       .toMatchObject({ vatPercent: 0, isRecognized: false });
   });
+  it('uses zero ordinary recognition for an annual category', () => {
+    expect(transactionClassification({ ...resolved, reportScope: ExpenseReportScope.ANNUAL })).toMatchObject({
+      subCategoryId: 91, reportScope: ExpenseReportScope.ANNUAL, vatPercent: 0, taxPercent: 0,
+      reductionPercent: 0, isEquipment: false, isRecognized: false,
+    });
+  });
   it('generates MySQL updates that protect approved/locked rows in both tables and maps the FK correctly', async () => {
     const pair = { category: 'vehicle', subCategory: 'fuel' };
     const rule: any = { id: 7, userId: 'owner', ...pair, subCategoryId: 1, vatPercent: 66 };

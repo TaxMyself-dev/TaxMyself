@@ -80,6 +80,7 @@ export function bulkInput(entries: readonly BulkEntry[], references = false) {
             label: option.categoryName + '/' + option.subCategoryName,
             isPrivate: option.isPrivate,
             reportScope: option.reportScope,
+            ...(shared.annualRouting && option.unspecifiedAnnualDeposit && { unspecifiedAnnualDeposit: true }),
             ...(shared.allowPrivateOverride && option.reportScope === 'pnl' &&
               option.mappingStatus === 'missing_mapping' && { missingMapping: true }),
           })),
@@ -89,6 +90,7 @@ export function bulkInput(entries: readonly BulkEntry[], references = false) {
       const sources = input.sources.filter(source => !source.id.startsWith('profile:'));
       return {
         id, amount: input.amount, currency: input.currency,
+        ...(input.annualRouting && { businessCreditCard: input.annualRouting.businessCreditCard }),
         sources: references ? citedSources(sources, String(id)) : sources,
         ...(references && input.answerContext && { answerContext: input.answerContext }),
       };
@@ -137,6 +139,7 @@ export function assertBulkEntries(entries: BulkEntry[]) {
       map: input.activityMap,
       catalog: input.catalog,
       allowPrivateOverride: input.allowPrivateOverride,
+      annualRouting: !!input.annualRouting,
     });
   if (entries.some((e) => common(e.input) !== common(entries[0].input)))
     throw Error('BULK_CONTEXT_MISMATCH');
@@ -157,7 +160,7 @@ export function bulkSchema(input: PurposeInput, ids: number[], references = fals
     : base;
   // Encode existing purpose/question invariants in the transport contract,
   // rather than accepting a question on a decided purpose and discarding it later.
-  const variants = ['business', 'private', 'mixed', 'clarify'].map(
+  const variants = bulkPurposes(input).map(
     (purpose) => ({
       ...decision,
       properties: {
@@ -204,6 +207,10 @@ function bulkResultSchema<T extends object>(ids: number[], decision: T) {
     },
   };
 }
+function bulkPurposes(input: PurposeInput) {
+  return ['business', 'private', 'mixed', 'clarify', ...(input.annualRouting ? ['annual'] : [])];
+}
+
 export function compactBulkSchema(input: PurposeInput, ids: number[]) {
   if (!input.catalog) throw Error('COMPACT_CATALOG_REQUIRED');
   return bulkResultSchema(ids, {
@@ -211,7 +218,7 @@ export function compactBulkSchema(input: PurposeInput, ids: number[]) {
     additionalProperties: false,
     required: ['purpose', 'subCategoryId', 'reason', 'evidence', 'question'],
     properties: {
-      purpose: PURPOSE_SCHEMA.properties.purpose,
+      purpose: { type: 'string', enum: bulkPurposes(input) },
       subCategoryId: categorySchema(input.catalog).properties.subCategoryId,
       reason: PURPOSE_SCHEMA.properties.reason,
       evidence: PURPOSE_SCHEMA.properties.evidence,
@@ -231,7 +238,7 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[], reference
   const purchase = citation(['transaction', 'answer']);
   const nil = { type: 'null' };
   const status = { type: 'string', enum: ['selected', 'clarify', 'unavailable'] };
-  const variants = ['business', 'private', 'mixed', 'clarify']
+  const variants = bulkPurposes(input)
     .filter(purpose => purpose !== 'business' || profileIds.length)
     .map(purpose => ({
       type: 'object', additionalProperties: false,
@@ -239,8 +246,8 @@ export function groundedBulkSchema(input: PurposeInput, ids: number[], reference
       properties: {
         purpose: { type: 'string', enum: [purpose] },
         status: purpose === 'clarify' ? { type: 'string', enum: ['clarify'] } : status,
-        subCategoryId: ['business', 'private'].includes(purpose)
-          ? categorySchema(input.catalog!.filter(option => categoryMatchesPurpose(option, purpose, input.allowPrivateOverride))).properties.subCategoryId
+        subCategoryId: ['business', 'private', 'annual'].includes(purpose)
+          ? categorySchema(input.catalog!.filter(option => categoryMatchesPurpose(option, purpose, input.allowPrivateOverride, !!input.annualRouting))).properties.subCategoryId
           : nil,
         reason: PURPOSE_SCHEMA.properties.reason,
         profileEvidence: purpose === 'business' ? profile : nil,
@@ -378,6 +385,9 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
       : '') +
     (references
       ? '\nReturn citations only as provided excerpt ref strings. Pick the relevant original excerpt from this row or the shared profile. In grounded responses, profileEvidence and purchaseEvidence each hold a ref or null. Prior dialogue in answerContext is context only; cite the saved answer from the answer source. Ask a focused question if available excerpts cannot support a classification.'
+      : '') +
+    (input.annualRouting
+      ? '\nAnnual-report routing takes precedence over business/private purpose when the transaction evidence supports an annual catalog item. Return purpose:annual with the matching mapped annual subCategoryId and an exact transaction or answer quote. For grounded output set profileEvidence:null. Assess donations before asking what was purchased or treating a payment as an unidentified transfer. Separate evidence about the payment purpose from payment mechanics: card processor metadata such as REGULAR or ONGOING, a reference, presenting a card, installment fields, or a standing order says how the payment was processed and is neither evidence of a purchase nor evidence against a donation. A recipient name that reasonably indicates charitable giving, a charitable nonprofit, a religious study institution supported by donations, or community fundraising can establish a likely donation even if the rest of the transaction is only processor metadata. When donation is the most plausible purpose and the row provides no concrete competing purpose, select the mapped annual donation category, set question to null, and cite the exact recipient name or payment-purpose text from this transaction or answer. Do not ask solely because the text lacks the word donation, because the payment is one-off, or because a purchase, service or membership fee is theoretically possible. Use this same threshold independently for every row and every batch. The same supplied recipient and purpose evidence should lead to the same decision. Do not change the threshold based on neighboring rows, date, amount, frequency, processor metadata, how well you recognize a recipient, or whether a legal name is abbreviated. Treat a meaningful charitable, nonprofit, or religious support signal in the recipient name as positive evidence. Recognize recipients by their ordinary public role when the supplied name reasonably identifies them: charitable foundations, disability inclusion and social welfare nonprofits, religious study institutions, community congregations, and public-interest advocacy nonprofits commonly accept financial support. Recognize such nonprofit identity from a distinctive recipient name plus truncated program or mission words when they are enough to identify the recipient. Generic words for a mission, medical care, or services alone do not identify a nonprofit or show a donation. For such a recipient, a payment without a concrete description of goods, fees, membership, or services is reasonably a donation. The possibility that the organization also sells services is not enough to ask. Use the exact supplied recipient name as evidence and do not invent organization details. Treat a registered-nonprofit marker in the recipient name, including the Hebrew registered-association suffix ע״ר in any common quote style, as positive evidence about the recipient. If that marker is attached to a distinctive recipient name and the payment has no substantive description of a purchase, service, dues, or fee, a donation is the default reasonable inference. Do not turn a hypothetical service into competing evidence. A name recognizable as a memorial or fundraising initiative can support the same inference; a first name, a slogan, or a generic campaign-like label without a recognizable charitable context cannot establish the identity or purpose by itself. Ask only when the supplied recipient and description provide no reasonable donation signal, or provide positive evidence of a different purpose. A personal name, a payment app, or a generic reference to an organization alone is insufficient. A government body, religious authority, or merchant that commonly charges for services does not indicate a donation by name alone. Use the donation category only for donations, never as a fallback for pensions or other annual items when their own category is unavailable. An explicitly identified pension or training-fund contribution goes to its specific annual category, regardless of payment source. A generic provident-fund deposit establishes a deposit, but never proves pension or training-fund subtype. If businessCreditCard is true, select the annual category marked unspecifiedAnnualDeposit for this generic deposit unless the evidence strongly indicates it is outside annual reporting. Otherwise ask the focused subtype question. The card flag alone cannot turn an unidentified charge into a deposit. Annual routing is for review, never certify eligibility, invent a subtype, or claim a deduction or VAT.'
       : '') +
     '\nClassify each transaction independently using the shared profile, catalog and map. Sources belong ONLY to their own transaction; never borrow quotations, accounts, answers or details from a neighboring row. Return exactly one result per supplied id. Keep every reason/explanation concise. Preserve necessary clarification questions and exact evidence; do not remove a required question to save space. Different rows may have different purposes/categories. No automatic retries or writes.'
   );

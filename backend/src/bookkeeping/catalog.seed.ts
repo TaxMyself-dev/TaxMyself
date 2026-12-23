@@ -142,6 +142,7 @@ export const SYSTEM_SUB_CATEGORIES: SystemSubCategorySeed[] = [
   { category: 'עסק', name: 'ייעוץ מקצועי', accountCode: '60620' },
   { category: 'החזרי מס ודוח שנתי', name: 'הפקדה לקרן השתלמות', accountCode: '61380' },
   { category: 'החזרי מס ודוח שנתי', name: 'הפקדה לפנסיה', accountCode: '61370' },
+  { category: 'החזרי מס ודוח שנתי', name: 'הפקדה לגמל – סוג לבדיקה', accountCode: '61385', systemKey: 'ANNUAL_UNSPECIFIED_DEPOSIT' },
   // Closes the "category 'רכוש קבוע (פחת)' has zero rows in prod" gap
   // flagged in chart.seed.ts — the 4 cards (61310/61320/61330/61390)
   // already existed but had no client-facing sub_category pointing at them.

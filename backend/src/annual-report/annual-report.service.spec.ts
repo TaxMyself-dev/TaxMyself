@@ -109,6 +109,19 @@ function buildService(opts: {
   return { service, businessRepo, slimRepo, cacheRepo };
 }
 
+describe('AnnualReportService – annual transaction candidates', () => {
+  it('reads annual-only, nonrejected outflows for the authorized owner, business and year', async () => {
+    const { service, slimRepo } = buildService();
+    Object.assign(slimRepo.qb, { addSelect: jest.fn().mockReturnThis(), orderBy: jest.fn().mockReturnThis(), addOrderBy: jest.fn().mockReturnThis() });
+    slimRepo.qb.getRawMany.mockResolvedValue([{ id: 4, subCategory: 'תרומות מוכרות', amount: '550.00' }]);
+    const rows = await (service as any).findAnnualCandidates(makeReport());
+    expect(rows).toEqual([{ id: 4, subCategory: 'תרומות מוכרות', amount: 550 }]);
+    expect(slimRepo.qb.where).toHaveBeenCalledWith(expect.stringContaining('slim.userId'), { owner: 'client-uid', business: '999' });
+    expect(slimRepo.qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('slim.reportScope'), { scope: 'annual' });
+    expect(slimRepo.qb.andWhere).toHaveBeenCalledWith(expect.stringContaining('cache.transactionDate < :end'), { start: '2024-01-01', end: '2025-01-01' });
+  });
+});
+
 describe('AnnualReportService – transaction lock trigger', () => {
   describe('lockAnnualTransactions', () => {
     it('locks only vatPercent=0 rows when business is LICENSED', async () => {

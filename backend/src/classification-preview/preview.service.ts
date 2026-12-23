@@ -73,6 +73,7 @@ export interface PreviewRow {
   accountId: number | null;
   accountName: string | null;
   accountPurpose: string;
+  sourceType?: string;
   accountBusiness: string | null;
   currentCategory: string | null;
   currentSubCategory: string | null;
@@ -236,6 +237,7 @@ export class ClassificationPreviewService {
         accountId: r.accountId == null ? null : Number(r.accountId),
         accountName: r.accountName,
         accountPurpose: r.accountPurpose || 'unknown',
+        sourceType: r.sourceType,
         accountBusiness: r.accountBusiness,
         currentCategory: r.currentCategory,
         currentSubCategory: r.currentSubCategory,
@@ -892,8 +894,15 @@ export class ClassificationPreviewService {
                 row,
                 members,
                 id: row.id,
-                input: { ...input, ...(activityMap && { activityMap }),
-                  ...(automation && { allowPrivateOverride: true, answerContext: admission.answerContexts?.get(row.id) }) },
+                input: {
+                  ...input,
+                  ...(activityMap ? { activityMap } : {}),
+                  ...(automation && {
+                    allowPrivateOverride: true,
+                    answerContext: admission.answerContexts?.get(row.id),
+                    annualRouting: { businessCreditCard: row.accountPurpose === 'business' && row.sourceType === 'CREDIT_CARD' },
+                  }),
+                },
               })),
               automation,
             );

@@ -87,7 +87,7 @@ interface Answers {
 type ClassificationTimingMilestone = 'clicked' | 'saved_counter_rendered' | 'first_expense_row_rendered' | 'first_model_label_rendered' | 'completed_rendered';
 interface SetupClassificationResult {
   id: number;
-  label?: 'business' | 'private' | 'clarification';
+  label?: 'business' | 'private' | 'annual' | 'clarification';
   merchantName: string;
   amount: number | string;
   currency: string | null;
@@ -526,7 +526,7 @@ export class SetupComponent implements OnDestroy {
     });
     return { exempt, total: total || formatAmount(0, 'ILS') };
   }
-  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
+  readonly classificationLabels = { business: 'עסקית', private: 'פרטית', annual: 'לדוח השנתי בלבד', clarification: 'נדרשת הבהרה' };
   readonly resultSummary = computed(() => this.summarize(this.results(), !!this.analysis()));
   readonly businessResults = computed(() => {
     const data = this.results();
@@ -570,7 +570,7 @@ export class SetupComponent implements OnDestroy {
       key: 'category:' + name, name, rows, total: formatTotals(rows),
     }));
     const additionalGroups: typeof groups = [];
-    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['clarification', 'נבדוק בהמשך']] as const) {
+    for (const [label, name] of [['private', 'הוצאות פרטיות'], ['annual', 'לדוח השנתי בלבד'], ['clarification', 'נבדוק בהמשך']] as const) {
       const rows = [...decisions.values()].filter(row => row.label === label && !row.saving && !recognized.has(row.id));
       if (rows.length) additionalGroups.push({
         key: label, name, rows, total: label === 'private' ? formatTotals(rows) : '',

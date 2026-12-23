@@ -22,11 +22,21 @@ import {
 import { UploadFileDto } from './dtos/upload-file.dto';
 import { SlimTransaction } from 'src/transactions/slim-transaction.entity';
 import { FullTransactionCache } from 'src/transactions/full-transaction-cache.entity';
-import { BusinessType, isExemptBusinessType } from 'src/enum';
+import { BusinessType, ExpenseReportScope, isExemptBusinessType } from 'src/enum';
 
-/** API response shape: report + its files (files are loaded separately, no ORM relation). */
+interface AnnualTransactionCandidate {
+  id: number;
+  date: string;
+  merchant: string;
+  subCategory: string;
+  amount: number;
+  currency: string;
+}
+
+/** The report keeps its files and bank review candidates separate. */
 export interface AnnualReportWithFiles extends AnnualReport {
   files: AnnualReportFile[];
+  transactionCandidates: AnnualTransactionCandidate[];
 }
 
 @Injectable()
@@ -79,7 +89,7 @@ export class AnnualReportService {
       requiredCategories: [],
     });
     const saved = await this.reportRepo.save(created);
-    return { ...saved, files: [] };
+    return { ...saved, files: [], transactionCandidates: await this.findAnnualCandidates(saved) };
   }
 
   async saveAnswers(
@@ -161,7 +171,7 @@ export class AnnualReportService {
     report.status = AnnualReportStatus.READY_TO_PREPARE;
     report.finishedAt = new Date();
     const saved = await this.reportRepo.save(report);
-    return { ...saved, files };
+    return { ...saved, files, transactionCandidates: await this.findAnnualCandidates(saved) };
   }
 
   async setReported(
@@ -228,7 +238,30 @@ export class AnnualReportService {
       where: { annualReportId: report.id },
       order: { uploadedAt: 'ASC' },
     });
-    return { ...report, files };
+    return { ...report, files, transactionCandidates: await this.findAnnualCandidates(report) };
+  }
+
+  private async findAnnualCandidates(report: AnnualReport): Promise<AnnualTransactionCandidate[]> {
+    const rows = await this.slimRepo.createQueryBuilder('slim')
+      .innerJoin(FullTransactionCache, 'cache',
+        'cache.userId = slim.userId AND cache.externalTransactionId = slim.externalTransactionId')
+      .select('slim.id', 'id')
+      .addSelect("DATE_FORMAT(cache.transactionDate, '%Y-%m-%d')", 'date')
+      .addSelect('cache.merchantName', 'merchant')
+      .addSelect('slim.subCategory', 'subCategory')
+      .addSelect('ABS(cache.amount)', 'amount')
+      .addSelect("COALESCE(cache.currency, 'ILS')", 'currency')
+      .where('slim.userId = :owner AND slim.businessNumber = :business', {
+        owner: report.clientFirebaseId, business: report.businessNumber,
+      })
+      .andWhere('slim.reportScope = :scope AND slim.isRejected = false AND cache.amount < 0', { scope: ExpenseReportScope.ANNUAL })
+      .andWhere('cache.transactionDate >= :start AND cache.transactionDate < :end', {
+        start: `${report.taxYear}-01-01`, end: `${report.taxYear + 1}-01-01`,
+      })
+      .orderBy('cache.transactionDate', 'DESC')
+      .addOrderBy('slim.id', 'DESC')
+      .getRawMany<AnnualTransactionCandidate>();
+    return rows.map(row => ({ ...row, amount: Number(row.amount) }));
   }
 
   private async assertAccess(
