@@ -125,12 +125,17 @@ describe('home clarification dialog', () => {
     expect(c.visible()).toBeFalse();
     request().flush({ count: 2, batch: { run: 'r', pending: 1, total: 1 } });
     flushMicrotasks();
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.checking .pi-spin.pi-spinner')).toBeTruthy();
+    expect(f.nativeElement.querySelector('.checking').textContent).toContain('הסוכן בודק');
     changed.calls.reset();
     tick(4000);
     request().flush({ count: 2, batch: { run: 'r', pending: 0, total: 1, business: 1 } });
     flushMicrotasks();
     expect(changed).toHaveBeenCalledOnceWith('owner');
     expect(c.completed()?.business).toBe(1);
+    f.detectChanges();
+    expect(f.nativeElement.querySelector('.checking')).toBeNull();
     f.destroy();
     http.verify();
   }));

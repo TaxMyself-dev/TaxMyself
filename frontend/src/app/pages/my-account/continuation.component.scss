@@ -27,6 +27,15 @@
 .copy strong {
   font-size: 19px;
 }
+.checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checking i {
+  flex-shrink: 0;
+  font-size: 1em;
+}
 .heading {
   width: 100%;
   direction: rtl;

@@ -37,6 +37,19 @@ describe('onboarding classification telemetry', () => {
     expect(summary.firstSavedMs).toBeGreaterThanOrEqual(0);
   });
 
+  it('correlates the original quota timeout with its group and never logs thrown data', async () => {
+    const trace = new ClassificationTelemetry('background', runId);
+    const error = Object.assign(Error('secret merchant'), { code: 'ETIMEDOUT', sql: 'private SQL' });
+    await expect(trace.run(() => trace.group(9, trace.clock(), () =>
+      timed('quota.store', () => timed('quota.connection', async () => { throw error; })),
+    ))).rejects.toBe(error);
+    expect(records()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ runId, group: 1, phase: 'quota.connection', failure: 'ETIMEDOUT', ok: false }),
+      expect.objectContaining({ runId, group: 1, phase: 'group.end', rows: 9, ok: false }),
+    ]));
+    expect(JSON.stringify(records())).not.toMatch(/secret merchant|private SQL/);
+  });
+
   it('records a failed run without printing error content and skips idle background work', async () => {
     const idle = new ClassificationTelemetry('background');
     await idle.run(async () => false);

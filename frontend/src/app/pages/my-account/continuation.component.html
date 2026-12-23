@@ -6,14 +6,17 @@ notice() || error()) {
   <i class="pi pi-sparkles" aria-hidden="true"></i>
   <div class="copy" aria-live="polite">
     @if (s.batch && s.batch.pending) {
-    <strong>הסוכן בודק את התשובות שלך</strong>
+    <strong class="checking">
+      <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+      הסוכן בודק את התשובות שלך
+    </strong>
     <progress
       [value]="s.batch.total - s.batch.pending"
       [max]="s.batch.total"
       aria-label="התקדמות הסיווג"
     ></progress>
     <span
-      >הושלמו {{ s.batch.total - s.batch.pending }} מתוך {{ s.batch.total }} תנועות. אפשר להמשיך לעבוד
+      >נבדקו {{ s.batch.total - s.batch.pending }} מתוך {{ s.batch.total }} תנועות. אפשר להמשיך לעבוד
       כרגיל.</span
     >
     } @else { @if (completed(); as done) {

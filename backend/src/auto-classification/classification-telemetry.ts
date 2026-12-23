@@ -4,7 +4,7 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
-import { withPerformanceProbe } from '../shared/performance-probe';
+import { diagnosticCode, withPerformanceProbe } from '../shared/performance-probe';
 
 export const CLASSIFICATION_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 export const CLASSIFICATION_MILESTONES = [
@@ -13,6 +13,7 @@ export const CLASSIFICATION_MILESTONES = [
 
 const limit = 600;
 const rounded = (ms: number) => Math.round(ms * 10) / 10;
+const groupScope = new AsyncLocalStorage<number>();
 const scopes = new AsyncLocalStorage<ClassificationTelemetry>();
 let localWrites = Promise.resolve();
 let pendingLocalWrites = 0;
@@ -81,6 +82,16 @@ export class ClassificationTelemetry {
     this.runId = id && CLASSIFICATION_RUN_ID.test(id) ? id : randomUUID();
   }
 
+  stage(phase: string, fields: Record<string, number | string | boolean> = {}) {
+    emitClassification({
+      event: 'classification_stage', runId: this.runId, origin: this.origin,
+      pid: process.pid, group: groupScope.getStore(), atMs: rounded(this.clock() - this.created),
+      phase, ...fields,
+    });
+  }
+  failed(phase: string, error: unknown) {
+    this.stage(phase, { ok: false, failure: diagnosticCode(error) });
+  }
   clock() { return performance.now(); }
   hasWork() { return !!(this.counts.eligible || this.counts.classified || this.counts.failed); }
   count(kind: string, count = 1) {
@@ -136,12 +147,17 @@ export class ClassificationTelemetry {
     this.peakModel = Math.max(this.peakModel, ++this.activeModel);
     let ok = false;
     try {
-      const result = await withPerformanceProbe(({ phase, ms }) => {
+      this.stage('group.start', { group: ordinal, rows });
+      const result = await groupScope.run(ordinal, () => withPerformanceProbe(({ phase, ms }) => {
         phases[phase] = (phases[phase] ?? 0) + ms;
-      }, work);
+      }, work));
       ok = true;
       return result;
+    } catch (error) {
+      this.stage('group.failed', { group: ordinal, failure: diagnosticCode(error), ok: false });
+      throw error;
     } finally {
+      this.stage('group.end', { group: ordinal, rows, ok, elapsedMs: rounded(this.clock() - started) });
       this.activeModel--;
       if (!ok) this.count('model_group_errors');
       this.sample('model.slot_wait', started - plannedAt);
@@ -169,9 +185,18 @@ export class ClassificationTelemetry {
     let ok = false;
     try {
       const result = await scopes.run(this, () =>
-        withPerformanceProbe(({ phase, ms }) => this.sample(phase, ms), work));
+        withPerformanceProbe(({ phase, ms, failure }) => {
+          this.sample(phase, ms);
+          if (failure || phase === 'provider.headers' || phase === 'provider.body' ||
+              phase === 'activity_map.prepare' || phase === 'model.fresh_after_response' ||
+              phase === 'quota.observe' || (phase === 'quota.connection' && ms >= 500))
+            this.stage(phase, { elapsedMs: rounded(ms), ok: !failure, failure });
+        }, work));
       ok = true;
       return result;
+    } catch (error) {
+      this.failed('worker.aborted', error);
+      throw error;
     } finally {
       loop.disable();
       const elapsedMs = rounded(this.clock() - this.created);
