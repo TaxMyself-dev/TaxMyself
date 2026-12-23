@@ -33,6 +33,7 @@ const raw = () => ({
 describe('bulk per-row contract', () => {
   it.each([
     ['צדקה לכולם', false, 40, false],
+    ['כולל אברכים', false, 40, false],
     ['תרומה לצדקה לכולם', false, 40, false],
     ['הפקדה לפנסיה', false, 41, false],
     ['הפקדות קופ״ג', true, 42, false],
