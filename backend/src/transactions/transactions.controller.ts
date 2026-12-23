@@ -266,6 +266,20 @@ export class TransactionsController {
     return { status: 'started' };
   }
 
+  @Post('recover-cache')
+  @UseInterceptors(FeezbackUserActivityInterceptor)
+  @UseGuards(FirebaseAuthGuard, SubscriptionGuard)
+  @RequireModule(ModuleName.OPEN_BANKING)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async recoverCache(@Req() request: AuthenticatedRequest): Promise<void> {
+    const { firebaseId, actorFirebaseId, role } = request.user;
+    if (role === 'agent' || request.isDelegatedAccess || request.isAdminImpersonation ||
+        (actorFirebaseId && actorFirebaseId !== firebaseId)) return;
+    const owner = await this.usersService.findByFirebaseId(firebaseId);
+    if (!owner?.hasOpenBanking || usesSyntheticOpenBanking(owner.email)) return;
+    await this.feezbackService.recoverEmptyCache(firebaseId);
+  }
+
   private async assertLiveSyncAllowed(firebaseId: string): Promise<void> {
     const user = await this.usersService.findByFirebaseId(firebaseId);
     if (usesSyntheticOpenBanking(user?.email)) {

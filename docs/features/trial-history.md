@@ -18,6 +18,14 @@ Creating a checkout does not revoke the agreement. Only confirmed activation sta
 
 After first purchase activation, an in-process notification requests a fresh bank sync for eligible connected owners and manual history imports for active initialized mailboxes. Existing bank sync locking and document deduplication apply. Historical email jobs preserve incremental cursors. The initial notification is best effort. A restart before dispatch or an existing job on another worker can require a manual refresh. A failed import never reverses or repeats a payment. This uses the existing provider APIs.
 
+## Empty bank cache on entry
+
+Fresh login checks for actual transaction cache rows. Restored sessions check once after authentication and MFA on protected entry, and again when the app returns to the foreground. The owner-only POST to `transactions/recover-cache` waits for the sync claim and runs the provider work in the background. It ignores represented clients, synthetic profiles and disconnected owners. Existing access, onboarding and owner locks apply. Status polling and report filters remain read-only.
+
+An empty cache triggers a full pull of linked bank and card sources in the owner's current import window. A successful full pull with zero writes and zero transactions across the same linked source results suppresses further automatic pulls for that exact window. A new Jerusalem day, wider entitlement or newly linked source permits another attempt. Failed or partial runs back off for 15 minutes before another entry can retry. No timer schedules pulls. Manual and webhook requests remain independent.
+
+In QA, delete only a test owner's cached rows after a nonempty sync, keeping the completed state. Reopen the authenticated app in two tabs and verify one pull using the owner's dates. Repeat with a provider fixture returning zero transactions, refresh and switch tabs, and check that no additional provider request occurs until the window changes.
+
 ## Verification
 
 Use mocked billing and provider tests. In QA, verify a trial owner with a READY enrollment can dismiss the preview, then confirm payment. Check the new renewal date, preservation of sources, and absence of collection at the former trial boundary. Repeat with a decline and confirm the agreement remains scheduled. Check a January date range, an admin pull and an annual report using existing records.

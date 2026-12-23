@@ -56,6 +56,7 @@ export class AuthGuard implements CanActivate, CanActivateChild {
 
     const userData = this.authService.getUserDataFromLocalStorage();
     if (userData) {
+      if (userData.hasOpenBanking) await this.authService.recoverBankingOnEntry(userData);
       return true;
     }
 
@@ -65,6 +66,7 @@ export class AuthGuard implements CanActivate, CanActivateChild {
     try {
       const restored = await firstValueFrom(this.authService.restoreUserData());
       if (restored) {
+        if (restored.hasOpenBanking) await this.authService.recoverBankingOnEntry(restored);
         console.log('✅ userData restored successfully');
         return true;
       }

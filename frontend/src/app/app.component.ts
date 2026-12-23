@@ -1,7 +1,7 @@
 import { AiChatService } from './components/ai-chat/ai-chat.service';
 import { DocumentRetryMonitor } from './services/document-retry-monitor.service';
 import { environment } from '../environments/environment';
-import { Component, computed, effect, inject, OnInit, signal, untracked } from '@angular/core';
+import { Component, computed, effect, HostListener, inject, OnInit, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, NavigationEnd, NavigationError } from '@angular/router';
 import { IColumnDataTable, IRowDataTable, IUserData } from './shared/interface';
 import { Location } from '@angular/common';
@@ -444,6 +444,11 @@ export class AppComponent implements OnInit {
       key: 'br',
       life
     });
+  }
+
+  @HostListener('document:visibilitychange')
+  onAppVisible(): void {
+    if (document.visibilityState === 'visible') this.authService.resumeBankingSession();
   }
 
   async restoreSessionAfterRefresh() {

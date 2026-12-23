@@ -87,6 +87,7 @@ export class AuthService {
       this.afAuth.authState.subscribe({
         next: (user) => {
           if (this.authUser()?.uid !== user?.uid) {
+            this.bankingEntryOwner = undefined;
             this.ownerProfileRequestVersion++;
             this.ownerProfileUpdates.next(null);
           }
@@ -420,6 +421,27 @@ export class AuthService {
   }
 
 
+  private bankingEntryOwner?: string;
+
+  resumeBankingSession(): void {
+    const profile = this.getUserDataFromLocalStorage();
+    if (!profile?.hasOpenBanking || this.bankingEntryOwner !== profile.firebaseId) return;
+    void this.recoverBankingOnEntry(profile, true);
+  }
+
+  /** Once per app load, after Firebase and MFA. Do not delay navigation for the provider pull. */
+  async recoverBankingOnEntry(profile: IUserData, resume = false): Promise<void> {
+    const uid = this.getCurrentAuthUser()?.uid;
+    if (!uid || uid !== profile.firebaseId || (!resume && this.bankingEntryOwner === uid) ||
+        this.isViewingAsClient() || sessionStorage.getItem('tm.selectedClientId')) return;
+    this.bankingEntryOwner = uid;
+    try {
+      await firstValueFrom(this.http.post(environment.apiUrl + 'transactions/recover-cache', {}).pipe(timeout(3000)));
+    } catch {
+      // Offline or temporarily unavailable. Keep the session and allow the next app entry to retry.
+    }
+  }
+
   /**
    * @param freshLogin pass `true` ONLY from the actual login screen. The
    * backend triggers the post-login Feezback sync (and prints the LOGIN
@@ -428,6 +450,7 @@ export class AuthService {
    */
   signIn(freshLogin = false): any {
     if (freshLogin) {
+      this.bankingEntryOwner = this.getCurrentAuthUser()?.uid; // /signin already schedules the login sync.
       // Fresh login: drop any leftover delegated-client id before the
       // request fires, otherwise the AuthInterceptor will attach
       // x-client-user-id from a previous session and the new user

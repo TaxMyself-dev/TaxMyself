@@ -61,6 +61,21 @@ describe('AuthGuard MFA enforcement', () => {
     expect(createdUrl).toBe('/login');
   });
 
+  it('checks a connected cached or restored profile only after MFA', async () => {
+    const profile = { firebaseId: 'owner', hasOpenBanking: true };
+    authService.recoverBankingOnEntry = jasmine.createSpy().and.resolveTo();
+    authService.getUserDataFromLocalStorage = () => profile;
+    mfa.sessionState = async () => 'PENDING';
+    await guard.canActivate({} as any, {} as any);
+    expect(authService.recoverBankingOnEntry).not.toHaveBeenCalled();
+    mfa.sessionState = async () => 'VERIFIED';
+    await guard.canActivate({} as any, {} as any);
+    authService.getUserDataFromLocalStorage = () => null;
+    authService.restoreUserData = () => of(profile);
+    await guard.canActivate({} as any, {} as any);
+    expect(authService.recoverBankingOnEntry).toHaveBeenCalledTimes(2);
+  });
+
   it('allows a verified MFA session with a cached profile', async () => {
     const result = await guard.canActivate({} as any, {} as any);
 

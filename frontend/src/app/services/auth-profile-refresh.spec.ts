@@ -19,6 +19,24 @@ describe('fresh signed-in owner profile', () => {
       setUserData: jasmine.createSpy().and.callFake(profile => { cached = profile; return true; }) };
     auth = new AuthService({} as any, {} as any, { authState: firebase } as any, {} as any, http, {} as any, {} as any, identity);
   });
+  it('checks banking once across protected routes and on foreground return only for the owner', async () => {
+    http.post = jasmine.createSpy().and.returnValue(of(null));
+    await auth.recoverBankingOnEntry({ ...cached, firebaseId: 'client' });
+    expect(http.post).not.toHaveBeenCalled();
+    await Promise.all([auth.recoverBankingOnEntry(cached), auth.recoverBankingOnEntry(cached)]);
+    expect(http.post).toHaveBeenCalledTimes(1);
+    expect(http.post.calls.first().args[0]).toMatch(/transactions\/recover-cache$/);
+    auth.resumeBankingSession();
+    expect(http.post).toHaveBeenCalledTimes(2);
+    firebase.next(null);
+    auth.resumeBankingSession();
+    expect(http.post).toHaveBeenCalledTimes(2);
+  });
+  it('keeps the authenticated session usable on a recovery transport error', async () => {
+    http.post = jasmine.createSpy().and.returnValue(throwError(() => new Error('offline')));
+    await auth.recoverBankingOnEntry(cached);
+    expect(auth.getCurrentAuthUser()?.uid).toBe('owner');
+  });
   it('revalidates an already cached owner once per browser bootstrap before readiness', async () => {
     const response = new Subject<any>(); http.get.and.returnValue(response);
     TestBed.configureTestingModule({ providers: [ { provide: AuthService, useValue: auth },
