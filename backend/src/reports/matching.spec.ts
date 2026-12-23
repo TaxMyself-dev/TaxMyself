@@ -5,13 +5,13 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { MatchingService } from './matching.service';
 
 describe('automatic matching of analyzed email', () => {
-  function setup(amounts: number[]) {
+  function setup(amounts: number[], original?: number) {
     const doc = {
-      id: 11, date: '2026-11-10', amount: 118, currency: 'ILS', status: ExtractedDocStatus.PENDING_REVIEW,
+      id: 11, date: '2026-11-10', amount: original ?? 118, currency: original == null ? 'ILS' : 'USD', status: ExtractedDocStatus.PENDING_REVIEW,
       documentKind: DocumentKind.EXPENSE_INVOICE, matchedTransactionId: null,
     };
     const slim = { id: 41, isRecognized: true, reportScope: ExpenseReportScope.PNL, matchedDocumentId: null };
-    const freshCache = { amount: -118, currency: 'ILS', transactionDate: '2026-11-11' };
+    const freshCache = { amount: -118, currency: 'ILS', transactionDate: '2026-11-11', originalAmount: original, originalCurrency: 'USD' };
     const makeQuery = () => {
       const query = { select: jest.fn(), where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(),
         addOrderBy: jest.fn(), innerJoin: jest.fn(), getMany: jest.fn(), getRawMany: jest.fn() };
@@ -22,7 +22,8 @@ describe('automatic matching of analyzed email', () => {
     const docsQuery = makeQuery(), transactionsQuery = makeQuery();
     docsQuery.getMany.mockResolvedValue([doc]);
     transactionsQuery.getRawMany.mockResolvedValue(amounts.map((amount, index) => ({
-      slimId: 41 + index, amount, date: new Date('2026-11-11'),
+      slimId: 41 + index, amount, date: new Date('2026-11-11'), currency: 'ILS',
+      originalAmount: original, originalCurrency: 'USD',
     })));
     const docs = { createQueryBuilder: () => docsQuery, findOne: jest.fn().mockResolvedValue(doc), update: jest.fn() };
     const transactions = { createQueryBuilder: () => transactionsQuery,
@@ -49,6 +50,23 @@ describe('automatic matching of analyzed email', () => {
     const { match, db } = setup([118, 118.5]);
     await expect(match()).resolves.toMatchObject({ paired: 0 });
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('links a dollar invoice to a shekel charge by its original amount without an FX quote', async () => {
+    const { match } = setup([118], 32.01);
+    await expect(match()).resolves.toMatchObject({ paired: 1 });
+  });
+
+  it('keeps two identical dollar charges available for manual linking', async () => {
+    const { match, db } = setup([118, 118], 32.01);
+    await expect(match()).resolves.toMatchObject({ paired: 0 });
+    expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a changed original amount during the write recheck', async () => {
+    const { match, freshCache } = setup([118], 32.01);
+    freshCache.originalAmount = 32.02;
+    await expect(match()).resolves.toMatchObject({ paired: 0 });
   });
 
   it('rechecks the cached amount before writing the link', async () => {

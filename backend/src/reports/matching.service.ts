@@ -21,8 +21,28 @@ const AMOUNT_TOLERANCE_ILS = 1;
  */
 interface TxForMatching {
   slimId: number;
-  amount: number;          // positive ILS value
+  amount: number | string;
+  currency?: string | null;
+  originalAmount?: number | string | null;
+  originalCurrency?: string | null;
+  ilsAmount?: number | string | null;
   date: Date;
+}
+
+function matchStrength(doc: ExtractedDocument, tx: TxForMatching): number {
+  const currency = doc.currency || 'ILS';
+  const matchesOriginal = (amount: number | string) =>
+    Math.round(Math.abs(Number(amount)) * 100) === Math.round(Number(doc.amount) * 100);
+  if (currency !== 'ILS') {
+    if (tx.originalCurrency === currency && tx.originalAmount != null) {
+      return matchesOriginal(tx.originalAmount) ? 2 : 0;
+    }
+    if (tx.currency === currency) return matchesOriginal(tx.amount) ? 2 : 0;
+  }
+  const docIls = currency === 'ILS' ? doc.amount : doc.ilsAmount;
+  const txIls = !tx.currency || tx.currency === 'ILS' ? tx.amount : tx.ilsAmount;
+  return docIls != null && txIls != null &&
+    Math.abs(Math.abs(Number(txIls)) - Number(docIls)) <= AMOUNT_TOLERANCE_ILS ? 1 : 0;
 }
 
 @Injectable()
@@ -103,7 +123,6 @@ export class MatchingService {
       documentQuery
         .andWhere('d.documentKind = :kind', { kind: DocumentKind.EXPENSE_INVOICE })
         .andWhere('d.confirmedExpenseId IS NULL')
-        .andWhere('(d.currency = :ils OR d.ilsAmount IS NOT NULL)', { ils: 'ILS' })
         .orderBy('d.date', 'ASC')
         .addOrderBy('d.id', 'ASC');
     }
@@ -140,10 +159,6 @@ export class MatchingService {
     //    an Expense, not already linked to a document, owned by this
     //    business. Join the cache for amount + date.
     //
-    //    `COALESCE(cache.ilsAmount, ABS(cache.amount))` matches the FX
-    //    handling everywhere else: ilsAmount is the pre-converted absolute
-    //    ILS value for non-ILS rows; for ILS rows it's NULL and we fall
-    //    back to ABS(amount) since expense amounts are stored negative.
     const transactionQuery = this.slimRepo
       .createQueryBuilder('slim')
       .innerJoin(
@@ -153,11 +168,11 @@ export class MatchingService {
       )
       .select([
         'slim.id AS slimId',
-        // ABS on BOTH branches: cache.amount is signed (negative for
-        // expenses) and so is cache.ilsAmount for non-ILS rows. The doc
-        // side is always positive (invoice totals), so we compare
-        // magnitudes only.
-        'COALESCE(ABS(cache.ilsAmount), ABS(cache.amount)) AS amount',
+        'cache.amount AS amount',
+        'cache.currency AS currency',
+        'cache.originalAmount AS originalAmount',
+        'cache.originalCurrency AS originalCurrency',
+        'cache.ilsAmount AS ilsAmount',
         'cache.transactionDate AS date',
       ])
       .where('slim.userId = :uid', { uid: firebaseId })
@@ -176,11 +191,10 @@ export class MatchingService {
         .andWhere('cache.confirmed = false AND cache.isLocked = false')
         .andWhere('cache.transactionDate >= :from', { from: range.from })
         .andWhere('cache.amount < 0')
-        .andWhere('(cache.currency = :ils OR cache.ilsAmount IS NOT NULL)', { ils: 'ILS' })
         .andWhere('slim.privateOverride = false AND slim.hasPhysicalDocument = false AND slim.isLocked = false')
         .andWhere('slim.reportScope = :pnl', { pnl: ExpenseReportScope.PNL });
     }
-    const txRows = await transactionQuery.getRawMany<{ slimId: number; amount: string | number; date: Date | string }>();
+    const txRows = await transactionQuery.getRawMany<Omit<TxForMatching, 'date'> & { date: Date | string }>();
 
     if (txRows.length === 0) {
       if(scope) return {paired:0,docsConsidered:docs.length,txsConsidered:0};
@@ -228,8 +242,8 @@ export class MatchingService {
     }
 
     const candidates: TxForMatching[] = txRows.map(r => ({
+      ...r,
       slimId: Number(r.slimId),
-      amount: Number(r.amount),
       // getRawMany loses runtime type info — MySQL DATE columns come back
       // as ISO strings via the driver, not Date instances. Always wrap.
       date: new Date(r.date as any),
@@ -237,53 +251,41 @@ export class MatchingService {
 
     const txLines = [`[matcher] ${candidates.length} candidate tx(s):`];
     for (const c of candidates) {
-      txLines.push(`  slimId=${c.slimId} ${c.date.toISOString().slice(0, 10)} ₪${c.amount}`);
+      txLines.push(`  slimId=${c.slimId} ${c.date.toISOString().slice(0, 10)} ${c.amount} ${c.currency ?? 'ILS'}`);
     }
     console.log(txLines.join('\n'));
 
-    // 3) Pair greedily — first match wins. Track consumed slimIds so a tx
-    //    can pair with at most one doc per run. We deliberately don't try
-    //    a Hungarian/optimal-assignment match: it's a much heavier
-    //    algorithm and the user-visible benefit (a few percent fewer
-    //    misalignments) doesn't justify the complexity. If our first-fit
-    //    produces too many wrong pairs in practice, we can revisit.
+    // Exact foreign-currency matches outrank conversions. Ambiguous foreign
+    // matches require a human choice, including when Home invokes a batch match.
     const consumed = new Set<number>();
-    const links: Array<{ docId: number; txId: number }> = [];
-    const fits = (doc: ExtractedDocument, candidate: TxForMatching) => {
-      const amount = Number(doc.ilsAmount ?? doc.amount);
-      return Math.abs(this.daysBetween(new Date(doc.date as any), candidate.date)) <= DATE_TOLERANCE_DAYS &&
-        Math.abs(candidate.amount - amount) <= AMOUNT_TOLERANCE_ILS;
-    };
+    const links: Array<{ docId: number; txId: number; strength: number }> = [];
+    const score = (doc: ExtractedDocument, candidate: TxForMatching) =>
+      Math.abs(this.daysBetween(new Date(doc.date), candidate.date)) <= DATE_TOLERANCE_DAYS
+        ? matchStrength(doc, candidate) : 0;
+    const ranked = docs.map(doc => {
+      const scores = candidates.map(candidate => ({ candidate, strength: score(doc, candidate) }));
+      const best = scores.reduce((value, { strength }) => Math.max(value, strength), 0);
+      return { doc, best, possible: scores.filter(item => best > 0 && item.strength === best) };
+    });
 
-    for (const doc of docs) {
-      // doc.date is typed `string | null` on the entity but TypeORM may
-      // hand back a Date for MySQL DATE columns depending on driver
-      // version. Wrap unconditionally — new Date(Date) clones safely.
-      const docDate = new Date(doc.date as any);
-      // Prefer the ILS-normalized amount (populated at OCR time for
-      // non-ILS docs via FxRateService) so the comparison against the
-      // tx side — which is also ILS via cache.ilsAmount — is apples to
-      // apples. Falls back to doc.amount for ILS docs and pre-migration
-      // legacy rows that lack ils_amount.
-      const docAmount = doc.ilsAmount != null ? Number(doc.ilsAmount) : Number(doc.amount);
-
-      const available = (candidate: TxForMatching) => !consumed.has(candidate.slimId) && fits(doc, candidate);
-      let match: TxForMatching | undefined;
-      if (scope?.automaticEmail) {
-        const possible = candidates.filter(available);
-        if (possible.length === 1 && !docs.some(other => other.id !== doc.id && fits(other, possible[0]))) {
-          match = possible[0];
-        }
-      } else {
-        match = candidates.find(available);
-      }
+    for (const { doc, best, possible } of ranked.sort((a, b) => b.best - a.best)) {
+      const docDate = new Date(doc.date);
+      const docAmount = Number(doc.amount);
+      const strict = scope?.automaticEmail || (doc.currency && doc.currency !== 'ILS');
+      const candidate = possible.find(({ candidate }) => !consumed.has(candidate.slimId));
+      const competing = strict && candidate && ranked.some(other =>
+        other.doc.id !== doc.id &&
+        other.best >= best &&
+        other.possible.some(item => item.candidate.slimId === candidate.candidate.slimId));
+      const match = candidate && (!strict || (possible.length === 1 && !competing))
+        ? candidate.candidate : undefined;
 
       if (match) {
         consumed.add(match.slimId);
-        links.push({ docId: doc.id, txId: match.slimId });
+        links.push({ docId: doc.id, txId: match.slimId, strength: best });
         console.log(
           `[matcher] PAIRED docId=${doc.id} (${docDate.toISOString().slice(0, 10)}, ${docAmount}) ` +
-          `↔ slimId=${match.slimId} (${match.date.toISOString().slice(0, 10)}, ₪${match.amount}) | ${tag}`,
+          `↔ slimId=${match.slimId} (${match.date.toISOString().slice(0, 10)}, ${match.amount} ${match.currency ?? 'ILS'}) | ${tag}`,
         );
       } else {
         console.log(
@@ -308,7 +310,7 @@ export class MatchingService {
     await this.dataSource.transaction(async manager => {
       const docTx = manager.getRepository(ExtractedDocument);
       const slimTx = manager.getRepository(SlimTransaction);
-      for (const { docId, txId } of links) {
+      for (const { docId, txId, strength } of links) {
         const slim = await slimTx.findOne({ where: { id: txId, userId: firebaseId, businessNumber }, lock: { mode: 'pessimistic_write' } });
         if (!slim || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
         const doc = await docTx.findOne({ where: { id: docId, userId: userIndex, businessNumber }, lock: { mode: 'pessimistic_write' } });
@@ -316,14 +318,13 @@ export class MatchingService {
         if (scope?.automaticEmail && (!slim.isRecognized || slim.privateOverride || slim.hasPhysicalDocument ||
             slim.reportScope !== ExpenseReportScope.PNL || doc.confirmedExpenseId ||
             doc.documentKind !== DocumentKind.EXPENSE_INVOICE)) continue;
-        if (scope?.automaticEmail) {
+        if (scope?.automaticEmail || (doc.currency && doc.currency !== 'ILS')) {
           const cached = await manager.getRepository(FullTransactionCache).findOne({
             where: { userId: firebaseId, externalTransactionId: slim.externalTransactionId },
             lock: { mode: 'pessimistic_write' },
           });
-          const amount = cached?.ilsAmount ?? (cached?.currency === 'ILS' ? cached.amount : null);
-          if (!cached || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 || amount == null ||
-              !fits(doc, { slimId: slim.id, amount: Math.abs(Number(amount)), date: new Date(cached.transactionDate) })) continue;
+          if (!cached || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 ||
+              score(doc, { ...cached, slimId: slim.id, date: new Date(cached.transactionDate) }) !== strength) continue;
         }
         await docTx.update(
           { id: docId },

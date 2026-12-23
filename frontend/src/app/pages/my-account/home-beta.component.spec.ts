@@ -820,6 +820,38 @@ describe('Home beta', () => {
     expect(c.detail()).toBeNull();http.verify();
   });
 
+  it('shows the original and billed amounts in Home and offers exact foreign document candidates both ways', () => {
+    const { f, overview, view, http } = setup();
+    const payment = { ...view.rows[0], name: 'Anthropic', transactionId: 5, editable: true,
+      amount: -32.22, ils: -32.22, originalAmount: 10.16, originalCurrency: 'USD' };
+    const invoice = { id: 11, name: 'Anthropic invoice', amount: 10.16, currency: 'USD',
+      date: '2026-11-10', type: 'invoice', linkable: true };
+    overview.flush({ ...view, rows: [payment], documents: [invoice, { ...invoice, id: 12, amount: 10.15, ilsAmount: 32.22 }] });
+    f.detectChanges();
+    const component = f.componentInstance;
+    const root: HTMLElement = f.nativeElement;
+    for (const width of [320, 390, 1440]) {
+      root.style.width = width + 'px';
+      const amount = root.querySelector<HTMLElement>('.payment bdi');
+      expect(amount?.textContent).toContain('10.16');
+      expect(amount?.textContent).toContain('32.22');
+      expect(amount!.getBoundingClientRect().width).toBeGreaterThan(0);
+      expect(amount!.getBoundingClientRect().right).toBeLessThanOrEqual(root.getBoundingClientRect().right + 1);
+    }
+    const doc = component.data().documents[0];
+    const row = component.data().rows[0];
+    expect(component.possiblePayments(doc).map(result => result.id)).toEqual([row.id]);
+    component.openPayment(row);
+    component.startComparison();
+    f.detectChanges();
+    expect(component.candidates().map(result => result.id)).toEqual([11]);
+    const title = document.querySelector('.transaction-title strong');
+    expect(title?.textContent).toContain('10.16');
+    expect(title?.textContent).toContain('32.22');
+    http.expectOne(request => request.url.endsWith('/extracted/11/file')).flush(new Blob(['invoice']));
+    http.verify();
+  });
+
   it('keeps the ZIP download free of delivery state', () => {
     const { f, http, overview, view, files } = setup();
     overview.flush(view);

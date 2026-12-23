@@ -36,6 +36,8 @@ export interface Payment {
   subCategory: string;
   amount: number;
   ils?: number | null;
+  originalAmount?: number | null;
+  originalCurrency?: string | null;
   currency: string;
   kind: Filter;
   annual: boolean;
@@ -51,6 +53,7 @@ export interface Payment {
   sourceType: string;
 }
 interface Evidence {
+  ilsAmount?: number | null;
   type?: string;
   transactionId?: number | null;
   pairedId?: number | null;
@@ -368,12 +371,34 @@ export class HomeBetaComponent {
     const canAdd=(doc:Evidence)=>!existing.length || (existing[0].type==='invoice' && doc.type==='receipt') ||
       (existing[0].type==='receipt' && doc.type==='invoice');
     return (this.data()?.documents??[]).filter(d=>d.linkable && canAdd(d) &&
-      d.currency===row.currency && d.amount!=null && Math.round(Number(d.amount)*100)===Math.round(Math.abs(row.amount)*100))
+      this.documentFitsPayment(d, row))
       .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(row.date))-Math.abs(Date.parse(b.date)-Date.parse(row.date)));
   });
   possiblePayments(doc: Evidence) {
     return (this.data()?.rows??[]).filter(r=>r.editable && r.kind==='business' && r.transactionId &&
-      r.evidence==='missing' && r.currency===doc.currency && Math.round(Math.abs(r.amount)*100)===Math.round(Number(doc.amount)*100));
+      r.evidence==='missing' && this.documentFitsPayment(doc, r));
+  }
+  private documentFitsPayment(doc: Evidence, row: Payment): boolean {
+    if (doc.amount == null) return false;
+    const cents = (amount: number) => Math.round(Math.abs(amount) * 100);
+    if (row.originalCurrency === doc.currency && row.originalAmount != null) {
+      return cents(doc.amount) === cents(row.originalAmount);
+    }
+    if (row.currency === doc.currency) return cents(doc.amount) === cents(row.amount);
+    const docIls = doc.currency === 'ILS' ? doc.amount : doc.ilsAmount;
+    return docIls != null && row.ils != null && Math.abs(cents(docIls) - cents(row.ils)) <= 100;
+  }
+  paymentCurrency(row: Payment): string {
+    return row.originalAmount != null && row.originalCurrency && row.originalCurrency !== 'ILS'
+      ? row.originalCurrency : row.currency;
+  }
+  paymentAmount(row: Payment): number {
+    return this.paymentCurrency(row) === row.originalCurrency && row.originalAmount != null && row.originalCurrency !== 'ILS'
+      ? Math.sign(row.amount) * Math.abs(row.originalAmount) : row.amount;
+  }
+  paymentIls(row: Payment): number | null {
+    return this.paymentCurrency(row) !== 'ILS' && row.ils != null
+      ? Math.sign(row.amount) * Math.abs(row.ils) : null;
   }
   openPayment(row:Payment, doc?:Evidence) {
     this.error.set('');

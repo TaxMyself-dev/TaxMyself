@@ -2234,6 +2234,7 @@ export class FeezbackService {
         merchantName: this.resolveBankMerchantName(tx),
         amount,
         currency: tx?.transactionAmount?.currency ?? 'ILS',
+        ...this.providerOriginalAmount(tx),
         transactionDate,
         paymentDate: this.parseDateCandidate(tx?.valueDate),
         providerDedupDate: this.parseDateCandidate(tx?.valueDate) ?? transactionDate,
@@ -2303,6 +2304,7 @@ export class FeezbackService {
         merchantName: this.resolveCardMerchantName(tx),
         amount,
         currency,
+        ...this.providerOriginalAmount(tx),
         transactionDate,
         paymentDate: null,
         providerDedupDate: this.parseDateCandidate(tx?.valueDate),
@@ -2433,20 +2435,26 @@ export class FeezbackService {
 
   private resolveCardAmount(tx: any): { amount: number | null; currency: string | null } {
     const txAmount = this.parseNumericAmount(tx?.transactionAmount?.amount);
-    const originalAmount = this.parseNumericAmount(tx?.originalAmount?.amount);
+    const original = this.providerOriginalAmount(tx);
+    if ((txAmount === null || txAmount === 0) && original.originalAmount != null) {
+      return {
+        amount: this.parseNumericAmount(tx.originalAmount.amount),
+        currency: original.originalCurrency ?? null,
+      };
+    }
+    return { amount: txAmount, currency: tx?.transactionAmount?.currency || null };
+  }
 
-    const chosenAmount = (txAmount === null || txAmount === 0) && originalAmount && originalAmount !== 0
-      ? originalAmount
-      : txAmount;
-
-    const currency = tx?.transactionAmount?.currency
-      || tx?.originalAmount?.currency
-      || null;
-
-    return {
-      amount: chosenAmount,
-      currency,
-    };
+  private providerOriginalAmount(tx: any): Pick<NormalizedTransaction, 'originalAmount' | 'originalCurrency'> {
+    const raw = tx?.originalAmount?.amount;
+    const currency = tx?.originalAmount?.currency;
+    const amount = typeof raw === 'string' || typeof raw === 'number'
+      ? Number(String(raw).replace(/,/g, '')) : NaN;
+    if (!(Math.abs(amount) > 0 && Math.abs(amount) < 10_000_000_000) ||
+        typeof currency !== 'string' || !/^[a-z]{3}$/i.test(currency) || currency.toUpperCase() === 'XXX') {
+      return {};
+    }
+    return { originalAmount: Math.abs(amount), originalCurrency: currency.toUpperCase() };
   }
 
   private parseNumericAmount(value: any): number | null {

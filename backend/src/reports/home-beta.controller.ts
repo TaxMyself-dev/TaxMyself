@@ -402,12 +402,11 @@ export class HomeBetaController {
       .filter(
         (d) =>
           !d.matchedTransactionId && !d.pairedWithDocumentId &&
-          d.status === ExtractedDocStatus.PENDING_REVIEW &&
-          (d.currency === 'ILS' || d.ilsAmount != null),
+          d.status === ExtractedDocStatus.PENDING_REVIEW,
       )
       .map((d) => d.id);
     const transactions = result.rows
-      .filter((t) => t.editable && t.evidence === 'missing' && t.ils != null)
+      .filter((t) => t.editable && t.evidence === 'missing')
       .map((t) => t.transactionId);
     if (!documents.length || !transactions.length) return { paired: 0 };
     const { from, until } = homePeriod(body.period);

@@ -39,11 +39,20 @@ describe('disconnected open banking keeps durable classifications', () => {
       rules, sourceRepo, {} as any, {} as any, expenseRepo, {} as any, {} as any, {} as any, {} as any, { refreshPendingTransactionClassifications: jest.fn() } as any);
     const matchRule = jest.spyOn(processor as any, 'matchRule');
     const result = await processor.process(uid, [{ externalTransactionId: 'stable-provider-tx', paymentIdentifier: '1234', sourceRecordId: 7,
-      merchantName: 'Merchant', amount: -100, currency: 'ILS', transactionDate: new Date('2026-10-01'),
+      merchantName: 'Merchant', amount: -100, currency: 'ILS',
+      ...(confirmed ? { originalAmount: 25, originalCurrency: 'USD' } : {}),
+      transactionDate: new Date('2026-10-01'),
       paymentDate: new Date('2026-10-01'), billId: null, billName: null, businessNumber: null } as any]);
     const cacheRows = query.values.mock.calls[0][0];
     expect(query.orUpdate.mock.calls[0][0]).toContain('sub_category_id');
     expect(query.orUpdate.mock.calls[0][0]).not.toContain('subCategoryId');
+    if (confirmed) {
+      expect(query.orUpdate.mock.calls[0][0]).toEqual(expect.arrayContaining(['originalAmount', 'originalCurrency']));
+      expect(cacheRows[0]).toMatchObject({ originalAmount: 25, originalCurrency: 'USD', amount: -100, currency: 'ILS' });
+    } else {
+      expect(query.orUpdate.mock.calls[0][0]).not.toContain('originalAmount');
+      expect(query.orUpdate.mock.calls[0][0]).not.toContain('originalCurrency');
+    }
     expect(cacheRows).toEqual([expect.objectContaining({ sourceRecordId: 7, billId: 10, billName: 'Preserved account',
       category: slim.category, subCategory: slim.subCategory, vatPercent: 66, taxPercent: 45, confirmed,
       vatReportingDate: slim.vatReportingDate, businessNumber: 'business-override', classificationType: ClassificationType.ONE_TIME })]);

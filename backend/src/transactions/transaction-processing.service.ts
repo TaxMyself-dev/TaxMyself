@@ -601,17 +601,23 @@ export class TransactionProcessingService {
       // SELECT them back after the MySQL INSERT — but needs entity.id to do so,
       // which is absent in a Partial<> upsert payload.  Using the query builder
       // with .updateEntity(false) skips that re-select entirely.
-      const upsertUpdateColumns = Object.keys(cacheUpserts[0])
-        .filter((k) => k !== 'userId' && k !== 'externalTransactionId')
-        .map((k) => this.cacheRepo.metadata.findColumnWithPropertyName(k)?.databaseName ?? k);
-      await this.cacheRepo
-        .createQueryBuilder()
-        .insert()
-        .into(FullTransactionCache)
-        .values(cacheUpserts as FullTransactionCache[])
-        .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
-        .updateEntity(false)
-        .execute();
+      const withOriginal = cacheUpserts.filter(row => row.originalCurrency != null);
+      const withoutOriginal = cacheUpserts.filter(row => row.originalCurrency == null);
+      // A refresh that omits provider FX data must preserve an earlier pair.
+      for (const rows of [withoutOriginal, withOriginal]) {
+        if (!rows.length) continue;
+        const upsertUpdateColumns = Object.keys(rows[0])
+          .filter((key) => key !== 'userId' && key !== 'externalTransactionId')
+          .map((key) => this.cacheRepo.metadata.findColumnWithPropertyName(key)?.databaseName ?? key);
+        await this.cacheRepo
+          .createQueryBuilder()
+          .insert()
+          .into(FullTransactionCache)
+          .values(rows as FullTransactionCache[])
+          .orUpdate(upsertUpdateColumns, ['userId', 'externalTransactionId'])
+          .updateEntity(false)
+          .execute();
+      }
     }
 
     await this.updateCacheState(userId);
@@ -1957,6 +1963,9 @@ export class TransactionProcessingService {
       merchantName: tx.merchantName,
       amount: tx.amount,
       currency: tx.currency ?? 'ILS',
+      ...(tx.originalAmount != null && tx.originalCurrency
+        ? { originalAmount: tx.originalAmount, originalCurrency: tx.originalCurrency }
+        : {}),
       ilsAmount: fxStamp?.ilsAmount ?? null,
       fxRateToIls: fxStamp?.fxRateToIls ?? null,
       transactionDate: tx.transactionDate,

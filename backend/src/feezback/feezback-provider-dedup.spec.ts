@@ -19,6 +19,18 @@ describe('Feezback charge-date deduplication', () => {
     __cardMeta: { cardResourceId: 'card', maskedPan: '1234' },
   });
 
+  it('keeps the billed shekel amount and the original foreign amount separately', () => {
+    const [billed, fallback, missing] = service.normalizeCardTransactions([
+      { ...card('billed'), originalAmount: { amount: '50.01', currency: 'usd' } },
+      { ...card('fallback'), transactionAmount: { amount: '0', currency: 'ILS' },
+        originalAmount: { amount: '40.25', currency: 'EUR' } },
+      card('missing'),
+    ], {}, new Set(['card']));
+    expect(billed).toMatchObject({ amount: -161.5, currency: 'ILS', originalAmount: 50.01, originalCurrency: 'USD' });
+    expect(fallback).toMatchObject({ amount: -40.25, currency: 'EUR', originalAmount: 40.25, originalCurrency: 'EUR' });
+    expect(missing).not.toHaveProperty('originalAmount');
+  });
+
   it('displays each explicit installment on its charge date, keeping ordinary purchases on purchase date', () => {
     const rows = Array.from({ length: 10 }, (_, index) => ({
       ...card(`installment-${index}`, `2026-${String(index + 2).padStart(2, '0')}-02`),

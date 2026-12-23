@@ -71,6 +71,13 @@ export class FullTransactionCache {
   @Column({ type: 'varchar', length: 3, nullable: true, default: 'ILS' })
   currency: string | null;
 
+  /** Purchase amount and currency supplied separately by the payment provider. */
+  @Column('decimal', { precision: 12, scale: 2, nullable: true })
+  originalAmount?: number | null;
+
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  originalCurrency?: string | null;
+
   /**
    * `|amount| * fxRateToIls`, stamped at sync time for non-ILS rows. Used by
    * the תזרים column renderer (shown in parentheses below the original) and

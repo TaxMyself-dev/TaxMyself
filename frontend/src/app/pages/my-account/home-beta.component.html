@@ -214,7 +214,7 @@
           <span [class.missing]="row.evidence==='missing'" [class.linked]="row.evidence==='linked'">
             {{row.kind==='business' && d.expenses ? evidenceLabels[row.evidence] : row.kind==='income' ? 'הכנסה' : '—'}}
           </span>
-          <bdi>{{row.amount | currency:row.currency}}</bdi>
+          <ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" />
           <app-p-button [buttonText]="'פרטי התנועה '+row.name" [iconOnly]="true" icon="pi pi-chevron-left" variant="text" [buttonSize]="size.ICON" (onButtonClicked)="openPayment(row)" />
         </div>
       } @empty { <p>לא נמצאו תנועות בתצוגה הזו.</p> }
@@ -290,19 +290,24 @@
     @if(doc.linkable && possiblePayments(doc).length){
       <b>שיוך לתנועה קיימת</b>
       @for(row of possiblePayments(doc);track row.id){
-        <app-p-button [buttonText]="row.name+' · '+(row.date|date:'dd.MM.yyyy')" variant="text" [buttonSize]="size.AUTO"
+        <app-p-button [buttonText]="row.name+' · '+(row.date|date:'dd.MM.yyyy')+' · '+(paymentAmount(row)|currency:paymentCurrency(row))+(paymentIls(row)===null?'':' ('+(paymentIls(row)|currency:'ILS')+')')" variant="text" [buttonSize]="size.AUTO"
           (onButtonClicked)="openPayment(row,doc)" />
       }
     }
   </p-dialog>
 }
+<ng-template #paymentSum let-row>
+  <bdi dir="ltr">{{paymentAmount(row) | currency:paymentCurrency(row)}}
+    @if(paymentIls(row) !== null){ <small class="payment-ils">({{paymentIls(row) | currency:'ILS'}})</small> }
+  </bdi>
+</ng-template>
 @if(detail();as row){
   <p-dialog [header]="selecting()?'התאמת מסמך לתנועה':'פרטי התנועה'" [modal]="true" [visible]="true" [rtl]="true"
     [style]="{width:selecting()?'min(940px,96vw)':'min(570px,94vw)',maxHeight:'92dvh'}" (visibleChange)="closeDetail()">
     <div class="comparison" [class.split]="selecting()" dir="rtl">
       <div class="details">
         <article class="blue transaction-title"><div><h2>{{row.name}}</h2><span>{{row.date|date:'dd.MM.yyyy'}} · {{row.billName}}</span></div>
-          <strong><bdi>{{row.amount | currency:row.currency}}</bdi></strong>
+          <strong><ng-container *ngTemplateOutlet="paymentSum;context:{$implicit:row}" /></strong>
         </article>
         @if(data()?.expenses){
           @for(doc of attached();track doc.id){

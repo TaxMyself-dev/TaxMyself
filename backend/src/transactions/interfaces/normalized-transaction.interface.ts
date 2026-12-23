@@ -20,6 +20,8 @@ export interface NormalizedTransaction {
   merchantName: string;
   amount: number;
   currency: string | null;
+  originalAmount?: number;
+  originalCurrency?: string;
   transactionDate: Date;
   paymentDate: Date | null;
   paymentIdentifier: string | null;
