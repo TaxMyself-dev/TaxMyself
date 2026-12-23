@@ -57,10 +57,14 @@ describe('shared profile store', () => {
   });
   it('reads deferral from the person row, independent of the selected business and reset state', async () => {
     const store = new OnboardingService(db,domain);
-    const personal = {id:'p',invitation:'setup_deferred',field_states:{}};
-    jest.spyOn(store as any,'profileState').mockResolvedValue({scope:{business:'111'},person:personal,
+    const cursor = {businessNumber:'222',step:0,section:2};
+    const personal = {id:'p',invitation:'setup_deferred',field_states:{_setupResume:cursor}};
+    jest.spyOn(store as any,'profileState').mockResolvedValue({scope:{business:'111',directory:[{businessNumber:'222'}]},person:personal,
       business:{id:'biz',field_states:{},invitation:'completed'}});
     expect((await store.readMemory(user,'111')).setupDeferred).toBe(true);
+    expect((await store.readMemory(user,'111')).setupResume).toEqual(cursor);
+    cursor.businessNumber='unowned';
+    expect((await store.readMemory(user,'111')).setupResume).toBeUndefined();
     personal.invitation='deferred';
     expect((await store.readMemory(user,'111')).setupDeferred).toBeFalsy();
   });

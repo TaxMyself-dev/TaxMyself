@@ -210,8 +210,14 @@ export class OnboardingService {
     );
     for (const fact of facts)
       if (fact.field_key === 'current_need') fact.field_key = null;
+    const cursor = person.field_states._setupResume;
+    const setupResume = person.invitation === 'setup_deferred' && cursor &&
+      [0, 1, 2, 3].includes(cursor.step) && [-1, 0, 1, 2].includes(cursor.section) &&
+      scope.directory.some(b => b.businessNumber === cursor.businessNumber)
+      ? { businessNumber: cursor.businessNumber, step: cursor.step, section: cursor.section }
+      : undefined;
     return {
-      ...(person.invitation === 'setup_deferred' ? { setupDeferred: true } : {}),
+      ...(person.invitation === 'setup_deferred' ? { setupDeferred: true, setupResume } : {}),
       businessNumber: scope.business,
       version: { person: person.version, business: business.version },
       story: { person: person.story, business: business.story },

@@ -80,6 +80,8 @@ class VersionDto {
 class EntryDto {
   @IsString() @MaxLength(32) businessNumber: string;
   @IsIn(['later', 'resume']) action: 'later' | 'resume';
+  @IsOptional() @IsIn([0, 1, 2, 3]) step?: number;
+  @IsOptional() @IsIn([-1, 0, 1, 2]) section?: number;
 }
 class FormDto {
   @IsOptional()
@@ -131,10 +133,17 @@ export class SetupController {
     const scope = await this.profiles.scope(user, body.businessNumber);
     await this.domain.assertAiAccess(user);
     const later = body.action === 'later';
+    // Keep the cursor separate from answer keys and update it atomically with deferral.
+    const savePosition = later && body.step != null;
+    const position = savePosition
+      ? "JSON_SET(field_states, '$._setupResume', JSON_OBJECT('businessNumber', ?, 'step', ?, 'section', ?))"
+      : "JSON_REMOVE(field_states, '$._setupResume')";
     const result = await this.db.query(
-      `UPDATE agent_onboarding_profiles SET invitation=?
+      `UPDATE agent_onboarding_profiles SET invitation=?, field_states=${position}
        WHERE owner_uid=? AND scope_key='' AND (? OR invitation='setup_deferred')`,
-      [later ? 'setup_deferred' : 'started', scope.owner, later],
+      [later ? 'setup_deferred' : 'started',
+        ...(savePosition ? [scope.business, body.step, body.section ?? 0] : []),
+        scope.owner, later],
     );
     if (later && !result.affectedRows) throw new ConflictException('יש לטעון מחדש את ההיכרות');
     return { setupDeferred: later };
@@ -280,6 +289,7 @@ export class SetupController {
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
       setupDeferred: snapshot.setupDeferred === true,
+      setupResume: snapshot.setupResume,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
       businesses: [...scope.directory].sort((a, b) =>
         Number(b.businessNumber === primary?.businessNumber) - Number(a.businessNumber === primary?.businessNumber),

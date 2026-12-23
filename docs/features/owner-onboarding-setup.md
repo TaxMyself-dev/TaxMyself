@@ -60,10 +60,8 @@ transaction insertion. A separately owner/fixture/generation-gated collection
 endpoint performs the existing idempotent import at the final action. Settings
 origin demo behavior retains its original import contract.
 
-An incomplete-setup reminder with a reopen action remains visible outside the
-modal on eligible owner pages; metadata/status refreshes continue after closing.
-The agent settings section always exposes the setup entry point, including after
-setup completion. Incomplete owners still receive the modal on a fresh login.
+The AI assistant on the dashboard is the sole reminder for deferred onboarding.
+Agent settings retain manual setup access, including after completion.
 
 ## Source activity display — 2026-12-03
 
@@ -120,10 +118,11 @@ The existing canonical text fields store the exact trimmed custom text with an O
 
 The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.
 
-## Dismissible incomplete-setup reminder — 2026-12-05
+## Dashboard reminder and saved position
 
-The small completion reminder has an accessible shared icon-only X button. Dismissal is owner-scoped in sessionStorage for the current browser tab, with in-memory fallback if storage is unavailable. It survives normal navigation/status refresh/reload in that tab and does not carry to another owner. It does not complete onboarding, alter readiness/consent, hide collection progress or remove manual setup access. Closing the main dialog and initial-login prompting retain their existing behavior.
+The owner setup host publishes eligibility only for a deferred, incomplete setup while the setup screen is closed. Top navigation verifies the signed-in owner and displays the existing AI invitation on the dashboard at most once per owner login in the tab. Dismissing the invitation preserves the saved position. “שנמשיך?” opens /agent/setup directly. The separate home-beta business shortcut still requests an introduction.
 
+“אמשיך אחר כך” sends the step and questionnaire section to the entry endpoint. The owner profile stores the verified business number, step and section under the reserved field_states key _setupResume in the same update as setup_deferred. No migration is required. A resume clears both markers. Removed businesses and older deferrals without a position fall back to the first unmet requirement. Active provider callbacks keep their original destination. A stored step cannot bypass missing prerequisites or authorize a connection.
 
 ## Confirmed understanding to persisted classification — 2026-12-08
 The four steps are now: business introduction, banking/accounts/payment assignments, mailboxes, and recognized expense results. Development navigation remains unrestricted as explicitly requested; incomplete navigation does not satisfy write/consent/readiness gates.

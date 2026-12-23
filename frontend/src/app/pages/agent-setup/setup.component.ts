@@ -1,3 +1,4 @@
+import { SetupReminderService } from './setup-reminder.service';
 import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
 import { SetupBankConsentComponent } from "./setup-bank-consent.component";
@@ -125,6 +126,7 @@ function formatTotals(
 }
 interface SetupState {
   setupDeferred?: boolean;
+  setupResume?: { businessNumber: string; step: number; section: number };
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
   devExperiment?: boolean;
@@ -178,7 +180,7 @@ const empty = (): Answers => ({
 });
 const RESULTS_REFRESH_ERROR = "לא הצלחנו לעדכן את התוצאות כרגע";
 const RETURN_KEY = "keepintax.setup.return";
-const REMINDER_DISMISSED_KEY = "keepintax.setup.reminder.dismissed:";
+
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
 export function connectionReturnMessage(url: string): string {
   const params = new URLSearchParams((url.split("?")[1] || "").split("#")[0]);
@@ -360,7 +362,10 @@ export class SetupComponent implements OnDestroy {
     const businessNumber = this.state()?.businessNumber;
     if (!businessNumber || !this.valid(owner, generation)) return;
     const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
-      this.base + "/entry", { businessNumber, action }
+      this.base + "/entry", {
+        businessNumber, action,
+        ...(action === "later" ? {step: this.step(), section: this.introductionSection()} : {}),
+      }
     ));
     if (result.setupDeferred !== (action === "later")) throw new Error("Entry preference not saved");
     if (this.valid(owner, generation))
@@ -384,27 +389,6 @@ export class SetupComponent implements OnDestroy {
     });
   }
 
-  readonly reminderDismissed = signal(false);
-  dismissReminder() {
-    if (!this.owner) return;
-    this.reminderDismissed.set(true);
-    try {
-      sessionStorage.setItem(REMINDER_DISMISSED_KEY + this.owner, "1");
-    } catch {
-      /* Keep dismissal in memory if storage is unavailable. */
-    }
-  }
-  showReminder() {
-    return (
-      !this.resolvingEntry() &&
-      !this.reminderDismissed() &&
-      !!this.owner &&
-      this.allowed() &&
-      !!this.state() &&
-      !this.visible() &&
-      this.incomplete()
-    );
-  }
   readonly collectionFailed = (job: { state: string }) =>
     job.state === "failed" || job.state === "partial";
   showCollection() { return false; }
@@ -413,9 +397,6 @@ export class SetupComponent implements OnDestroy {
     this.visible.set(false);
     this.error.set("");
     void this.maybeOpen();
-  }
-  openSetup() {
-    void this.router.navigateByUrl("/agent/setup");
   }
   retryCollection() {
     if (this.owner && this.canEnable())
@@ -1287,6 +1268,7 @@ export class SetupComponent implements OnDestroy {
   private poll?: ReturnType<typeof setInterval>;
   private resultPoll?: ReturnType<typeof setInterval>;
   private pollGeneration = 0;
+  private readonly reminder = inject(SetupReminderService);
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
   private dirty = false;
@@ -1297,12 +1279,18 @@ export class SetupComponent implements OnDestroy {
         this.dirty = true;
       })
     );
+    effect(() => {
+      const owner = this.agent.context();
+      const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
+        !this.resolvingEntry() && !this.visible() && this.incomplete();
+      this.reminder.owner.set(eligible ? owner : null);
+    });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
       setInterval(() => {
         if (
           this.owner &&
           this.allowed() &&
-          this.state() &&
+          this.state()?.setupDeferred &&
           !this.visible() &&
           !this.busy() &&
           !this.dirty
@@ -1383,14 +1371,6 @@ export class SetupComponent implements OnDestroy {
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
     this.mailCollectionStarted = false;
-    try {
-      this.reminderDismissed.set(
-        !!owner &&
-          sessionStorage.getItem(REMINDER_DISMISSED_KEY + owner) === "1"
-      );
-    } catch {
-      this.reminderDismissed.set(false);
-    }
     ++this.generation;
     this.prompted = false;
     this.welcome.set(false);
@@ -1473,7 +1453,9 @@ export class SetupComponent implements OnDestroy {
         !(manual && marker?.step === 2))
     )
       return;
-    const bankReturn = readSetupBankReturn(owner);
+    const storedBankReturn = readSetupBankReturn(owner);
+    // A completed return can remain in the tab after the owner moves on to mail.
+    const bankReturn = storedBankReturn?.phase === "ready" ? null : storedBankReturn;
     if (this.prompted && !manual && !marker) return;
     this.bankReturn.set(bankReturn);
     // A provider return must always resume its original owner-bound step.
@@ -1502,6 +1484,13 @@ export class SetupComponent implements OnDestroy {
       if (!manual && !marker && !currentBankReturn &&
           (!this.incomplete() || this.state()?.setupDeferred)) return;
       const deferred = this.state()?.setupDeferred;
+      // Only a normal entry resumes a saved position. Provider returns and explicit
+      // business links already have a destination of their own.
+      const resume = deferred && !marker && !currentBankReturn && !homeBusiness
+        ? this.state()?.setupResume : undefined;
+      if (resume && resume.businessNumber !== this.state()?.businessNumber) {
+        if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
+      }
       if (deferred) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
@@ -1509,11 +1498,13 @@ export class SetupComponent implements OnDestroy {
       this.step.set(
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
+          : resume?.step === 0 ? 0
           : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : this.needsSourceAssignment() || !this.status()?.connected
+          : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
           ? 1
+          : resume ? resume.step
           : !currentBankReturn && this.status()?.enabled && !this.hasConnectedMail()
           ? 2
           : 3
@@ -1522,7 +1513,7 @@ export class SetupComponent implements OnDestroy {
       if (homeBusiness && !currentBankReturn) {
         await this.startIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
-      } else if (pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
+      } else if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
@@ -1534,7 +1525,8 @@ export class SetupComponent implements OnDestroy {
       this.welcome.set(newOwner);
       if (!newOwner && !marker && !currentBankReturn && !homeBusiness) {
         if (this.step() === 0)
-          this.introductionSection.set([0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
+          this.introductionSection.set(resume?.step === 0 ? resume.section :
+            [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
@@ -2050,8 +2042,6 @@ export class SetupComponent implements OnDestroy {
       if (this.state() && this.incomplete()) {
         await this.saveEntry("later", owner, generation);
         if (!this.valid(owner, generation)) return;
-        this.reminderDismissed.set(false);
-        try { sessionStorage.removeItem(REMINDER_DISMISSED_KEY + owner); } catch {}
       }
       this.dismiss();
     } catch {
@@ -2553,6 +2543,7 @@ export class SetupComponent implements OnDestroy {
     clearTimeout(this.nextResultTimer);
     this.clearUnderstanding();
     this.voice.cancel();
+    this.reminder.owner.set(null);
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();

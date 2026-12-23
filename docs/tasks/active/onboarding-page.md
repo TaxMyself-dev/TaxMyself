@@ -50,3 +50,25 @@ The focused setup.render.spec.ts command above passed in both Chrome launchers (
 Base 90af721e. Centered the existing mail headings, copy, business picker and provider actions in a responsive column capped at 680px. Preserved account row alignment, secondary document channels, navigation and all connection logic. Presentation only.
 
 From frontend, ran `npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts`. The first compilation found a duplicate test variable. Renamed it and verified the final code in Chrome Headless at 1280×900 and 390×844 (2/2 passed). The render test measures the content, picker and combined button bounds against the screen center and checks text alignment and horizontal fit.
+
+## One AI reminder and saved setup position
+
+Base `1151d2f0`. Removed the independent setup banner and its dismissal key. The dashboard AI invitation uses owner-scoped setup eligibility and opens the standard setup route. The existing entry API atomically stores the current owned business, step and questionnaire section with deferral in the person profile JSON. The setup host restores this position after checking prerequisites and gives active provider callbacks priority. Previous deferrals without a saved location use the existing prerequisite logic. No schema migration, accounting or external provider changes. Owner-only access checks remain in place.
+
+Focused verification on the final implementation before the local commit, Node 20.20.2:
+
+Backend
+```sh
+npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/agent-onboarding/onboarding.service.spec.ts
+npm run build
+```
+
+Frontend
+```sh
+npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts --include=src/app/pages/agent-setup/setup.component.spec.ts --include=src/app/pages/agent-onboarding/onboarding-invitation.component.spec.ts --include=src/app/components/topNav/topNav.component.spec.ts
+NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=false
+```
+
+Backend Jest passed 42/42 and Nest build passed. The initial TypeScript diagnostic led to typing the reserved metadata key separately from answer fields. The first frontend run had 12 failures across both launchers, including an initialization race and a timed-out render test overlapping the next suite. Fixed the reactive dependency and added regression coverage for completed setup and a stale completed bank callback. The final focused run passed 109/109 in each Chrome Headless viewport (1280×900 and 390×844). No timeout or test thresholds changed. Tests use mocked provider and database responses. No live accounts, live database, or release suite exercised.
+
+Angular production build passed with CommonJS and size warnings (3.94 MB initial bundle against the 2 MB warning threshold).

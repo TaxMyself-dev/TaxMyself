@@ -1,6 +1,3 @@
-<aside class="setup-banner" dir="rtl" aria-live="polite">
-  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>@if (state()?.unassigned?.length) {יש עוד {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. נוכל לסווג את התנועות שלהם אחרי השיוך.} @else if (canEnable() && !hasConnectedMail()) {נשאר לחבר תיבת מייל כדי להשלים את ההיכרות.} @else {נשארו עוד כמה פרטים להשלמת ההיכרות.}</span><app-p-button buttonText="להמשך ההיכרות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
-</aside>
 @if (resolvingEntry() && !visible()) {
   <app-screen-loader class="setup-resolving fullscreen" label="טעינת פרטי החשבון" />
 }

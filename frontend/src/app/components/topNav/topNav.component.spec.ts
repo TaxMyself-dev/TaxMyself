@@ -1,3 +1,4 @@
+import { SetupReminderService } from '../../pages/agent-setup/setup-reminder.service';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { AiChatWarmupService } from '../ai-chat/ai-chat-warmup.service';
@@ -62,8 +63,12 @@ describe('settings navigation entry', () => {
     sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);
-    http.expectOne(req => req.url.endsWith('/api/agent-profile/businesses'))
-      .flush([{ number: '222', onboardingStatus: 'in_progress' }]);
+    expect(fixture.nativeElement.querySelector('.reminder')).toBeNull();
+    const reminderState = TestBed.inject(SetupReminderService);
+    reminderState.owner.set('different-owner');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.reminder')).toBeNull();
+    reminderState.owner.set('test-owner');
     fixture.detectChanges();
     const entry: HTMLElement = fixture.nativeElement.querySelector('.ai-chat-entry');
     const reminder = entry.querySelector<HTMLElement>('.reminder')!;
@@ -105,7 +110,6 @@ describe('settings navigation entry', () => {
     fixture.detectChanges();
     expect(entry.querySelector('.reminder')).toBeNull();
     expect(document.activeElement).toBe(trigger);
-    http.expectOne(req => req.url.endsWith('/api/agent-profile/defer')).flush({});
     http.verify();
     sessionStorage.removeItem('keepintax.onboarding.invitation:test-owner:test-reminder-login');
   });

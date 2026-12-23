@@ -98,7 +98,10 @@ describe('owner setup API', () => {
     f.db.query.mockResolvedValue({ affectedRows: 1 });
     await f.service.entry(req, { businessNumber:'biz', action:'later' });
     expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("scope_key=''"), ['setup_deferred','owner',true]);
+    await f.service.entry(req, { businessNumber:'biz', action:'later', step:0, section:2 });
+    expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining('JSON_SET'), ['setup_deferred','biz',0,2,'owner',true]);
     await f.service.entry(req, { businessNumber:'biz', action:'resume' });
+    expect(f.db.query.mock.calls.at(-1)[0]).toContain('JSON_REMOVE');
     expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("OR invitation='setup_deferred'"), ['started','owner',false]);
   });
   it('forbids delegated deferral and does not report success for a missing profile', async () => {

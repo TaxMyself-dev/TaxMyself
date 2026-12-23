@@ -1,3 +1,4 @@
+import { SetupReminderService } from './setup-reminder.service';
 import { ConnectionUpdate, SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
@@ -49,8 +50,6 @@ describe("owner setup state and tenant boundaries", () => {
   beforeEach(() => {
     localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
     owner = signal<string | null>("owner");
     consent = jasmine.createSpy().and.resolveTo({});
     TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
@@ -98,8 +97,6 @@ describe("owner setup state and tenant boundaries", () => {
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.bank-return");
     localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
   });
   async function load() {
     http.expectOne(base).flush(data());
@@ -439,7 +436,7 @@ describe("owner setup state and tenant boundaries", () => {
     save.flush({...data(), answers:{...data().answers,activity:"צילום"}});
     await Promise.resolve(); await Promise.resolve();
     const entry = http.expectOne(base + "/entry");
-    expect(entry.request.body).toEqual({action:"later",businessNumber:"biz"});
+    expect(entry.request.body).toEqual({action:"later",businessNumber:"biz",step:0,section:component.introductionSection()});
     entry.flush({setupDeferred:true});
     await closing;
     expect(component.visible()).toBeFalse();
@@ -449,7 +446,7 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base).flush({...data(),setupDeferred:true});
     await fixture.whenStable(); fixture.detectChanges();
     expect(component.visible()).toBeFalse();
-    expect(component.showReminder()).toBeTrue();
+    expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
   });
   it("keeps setup open on a failed preference write", async () => {
     await load();
@@ -523,41 +520,64 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.welcome()).toBeFalse();
     expect(component.introductionSection()).toBe(1);
   });
-  it("dismisses the small reminder for this tab without completing setup or saving anything", async () => {
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
-    component.dismissReminder();
-    expect(component.showReminder()).toBeFalse();
-    expect(component.state()!.missing.length).toBeGreaterThan(0);
-    expect(component.canEnable()).toBeFalse();
-    expect(consent).not.toHaveBeenCalled();
-    http.expectNone((r) => r.method === "POST");
-    const refresh = (component as any).load();
-    http.expectOne(base).flush(data());
-    await refresh;
-    expect(component.showReminder()).toBeFalse();
-  });
-  it("scopes reminder dismissal to its owner and restores it on returning to that owner", async () => {
-    await load();
-    component.dismiss();
-    component.dismissReminder();
-    owner.set("other");
+  it("keeps the AI reminder hidden when all requirements have been met since deferral", async () => {
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
+    component.state.update(state=>({...state!,businessUnderstood:true,missing:[],sources:[],unassigned:[]}));
+    component.status.update(status=>({...status!,connected:true,enabled:true}));
+    component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
     fixture.detectChanges();
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
-    owner.set("owner");
-    fixture.detectChanges();
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeFalse();
+    expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
   });
-  it("keeps a persistent completion reminder after the modal is dismissed", async () => {
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
+  it("only offers the AI reminder for an incomplete deferred owner and clears it on sign out", async () => {
+    const reminder = TestBed.inject(SetupReminderService);
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(reminder.owner()).toBe("owner");
+    owner.set(null); fixture.detectChanges();
+    expect(reminder.owner()).toBeNull();
   });
+  it("resumes the saved section of the second business after a fresh load", async () => {
+    const saved = {...data(),setupDeferred:true,setupResume:{businessNumber:"second",step:0,section:2},
+      businesses:[{...data().businesses[0],introductionReady:true},{number:"second",name:"צילום",type:"LICENSED"}]};
+    http.expectOne(base).flush(saved);
+    await fixture.whenStable();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush(saved);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    http.expectOne(r=>r.url===base && r.params.get("businessNumber")==="second").flush({...saved,businessNumber:"second"});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const resume=http.expectOne(base+"/entry");
+    expect(resume.request.body).toEqual({action:"resume",businessNumber:"second"});
+    resume.flush({setupDeferred:false});
+    await opening; fixture.detectChanges();
+    expect(component.step()).toBe(0);
+    expect(component.introductionSection()).toBe(2);
+    expect(component.state()?.businessNumber).toBe("second");
+    expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
+  });
+  for (const step of [1,2,3]) {
+    it("restores saved step "+step+" when earlier requirements are met", async () => {
+      const saved = {...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[],
+        setupDeferred:true,setupResume:{businessNumber:"biz",step,section:0}};
+      http.expectOne(base).flush(saved);
+      await fixture.whenStable(); fixture.detectChanges();
+      if (step === 2) sessionStorage.setItem("keepintax.setup.bank-return", JSON.stringify({
+        owner:"owner", business:"biz", attempt:"previous", phase:"ready", sources:[], returnedAt:Date.now()
+      }));
+      expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
+      Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+      spyOn(component as any,"readResults").and.resolveTo();
+      const opening = component.maybeOpen();
+      http.expectOne(base).flush(saved);
+      await new Promise(resolve=>setTimeout(resolve,0));
+      http.expectOne(base+"/entry").flush({setupDeferred:false});
+      await opening;
+      expect(component.step()).toBe(step);
+      expect(component.visible()).toBeTrue();
+    });
+  }
   it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
     await load();
     component.state.update((state) => ({
