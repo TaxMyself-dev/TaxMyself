@@ -196,24 +196,60 @@ describe("owner setup state and tenant boundaries", () => {
     issues: [],
     question: null,
   });
-  it("starts at the introduction for the selected home business, preserving saved answers", async () => {
+  it("keeps the selected home business and proceeds to banking after approval without a stored step", async () => {
     await load();
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
     component.visible.set(false);
     Object.defineProperty(TestBed.inject(Router), "url", {
       value: "/agent/setup?from=home-beta&businessNumber=second", configurable: true,
     });
     const opening = component.maybeOpen();
     http.expectOne(r => r.url === base && r.params.get("businessNumber") === "second").flush({
-      ...data(), businessNumber: "second", businessUnderstood: true, missing: [], unassigned: [],
+      ...data(), businessNumber: "second", businessUnderstood: true, missing: [], unassigned: [], sources: [],
       businesses: [{ number: "second", name: "עסק נוסף", type: "LICENSED" }],
       answers: { ...data().answers, activity: "צילום" },
     });
     await opening;
-    expect(component.step()).toBe(0);
+    expect(component.step()).toBe(1);
+    expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
     expect(component.form.get("activity")?.value).toBe("צילום");
     expect(component.state()?.businessNumber).toBe("second");
     expect(consent).not.toHaveBeenCalled();
   });
+  for (const path of ["/agent/setup?from=home-beta&businessNumber=biz", "/agent/setup"]) {
+    it("keeps the bank step after deferring without connecting and continuing from " + path, async () => {
+      owner.set(null); fixture.detectChanges();
+      http.expectOne(base).flush(data());
+      spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+      owner.set("owner"); fixture.detectChanges();
+      const approved = {...data(), businessUnderstood:true, missing:[], unassigned:[], sources:[],
+        answers:{...data().answers,activity:"צילום"}};
+      http.expectOne(base).flush(approved);
+      await fixture.whenStable();
+      await component.beginSetup();
+      expect(component.step()).toBe(1);
+      const closing = component.close();
+      await Promise.resolve();
+      const later = http.expectOne(base+"/entry");
+      expect(later.request.body.step).toBe(1);
+      later.flush({setupDeferred:true});
+      await closing;
+      expect(component.visible()).toBeFalse();
+      Object.defineProperty(TestBed.inject(Router),"url",{value:path,configurable:true});
+      const opening = component.maybeOpen();
+      http.expectOne(req => req.url===base).flush({...approved,setupDeferred:true,
+        setupResume:{businessNumber:"biz",step:later.request.body.step,section:0}});
+      await opening; fixture.detectChanges();
+      expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
+      expect(component.stepIndex()).toBe(1);
+      fixture.nativeElement.querySelector(".welcome button").click();
+      http.expectOne(base+"/entry").flush({setupDeferred:false});
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".bank-step")).toBeTruthy();
+      expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
+      expect(consent).not.toHaveBeenCalled();
+    });
+  }
   it("does not auto-open over the classification experiment and routes only saved demo state to it", async () => {
     await load();
     const router = TestBed.inject(Router),

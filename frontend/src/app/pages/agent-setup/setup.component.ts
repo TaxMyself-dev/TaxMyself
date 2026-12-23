@@ -1501,14 +1501,14 @@ export class SetupComponent implements OnDestroy {
       if (!manual && !marker && !currentBankReturn &&
           (!this.incomplete() || this.state()?.setupDeferred)) return;
       const deferred = this.state()?.setupDeferred;
-      // Only a normal entry resumes a saved position. Provider returns and explicit
-      // business links already have a destination of their own.
-      const resume = deferred && !marker && !currentBankReturn && !homeBusiness
+      // Home selects the initial business, not the step. A saved position belongs
+      // to the owner and can point to another owned business.
+      const resume = deferred && !marker && !currentBankReturn
         ? this.state()?.setupResume : undefined;
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
-      const showWelcome = !marker && !currentBankReturn && !homeBusiness && this.incomplete();
+      const showWelcome = !marker && !currentBankReturn && this.incomplete();
       if (deferred && !showWelcome) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
@@ -1517,7 +1517,7 @@ export class SetupComponent implements OnDestroy {
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
           : resume?.step === 0 ? 0
-          : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
+          : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
           : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
@@ -1528,10 +1528,7 @@ export class SetupComponent implements OnDestroy {
           : 3
       );
       const pending = this.pendingIntroduction();
-      if (homeBusiness && !currentBankReturn) {
-        await this.startIntroduction(owner, generation);
-        if (!this.valid(owner, generation)) return;
-      } else if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
+      if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }

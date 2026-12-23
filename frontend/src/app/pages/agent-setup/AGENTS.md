@@ -49,7 +49,7 @@ saved-only UI results.1s is scheduled cadence, not a network-latency guarantee.
 ## Home beta entry
 
 The owner route /agent/setup with from=home-beta and a businessNumber requests
-that business through the existing owner-scoped loader and starts at step 0,
-retaining answers. A pending provider return overrides the home invitation.
+that business through the existing owner-scoped loader and uses the same
+return screen and saved position as the AI invitation. A pending provider return overrides the home invitation.
 This presentation choice grants no access, connection, consent or automation.
 Other entry points retain their existing step selection.

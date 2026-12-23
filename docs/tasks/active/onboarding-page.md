@@ -86,3 +86,15 @@ npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,Chro
 Initial run 206 passed, two failed because the new banking transition test left its expected identity request outstanding. Added the response and verified the request is absent before Continue. Final run 104/104 in each Chrome Headless viewport (1280×900 and 390×844), 208 successful executions. Tests cover blank deferral, failed resume and retry, CTA destinations, multiple businesses, saved sections, required mail and provider callbacks. No full production build or live provider calls for this local presentation change.
 
 Isolated visual check with a temporary Karma fixture and synthetic business data: `npm test -- --watch=false --progress=false --browsers=Capture --karma-config=karma.return-preview.local.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/return-preview.local.spec.ts`. The initial CLI port option was moved into Karma configuration. Captured all four return states at 1440×900 and 390×844. Fixed square CTA corners found during inspection, repeated the visual check successfully, and removed the temporary harness.
+
+### Dashboard resume after deferring at banking
+
+Base 9c07bb8b. The dashboard business hint previously forced the introduction and bypassed the saved position. It now selects the initial business and follows normal resume rules. A scoped read-only development check confirmed approval and no missing introduction fields. The previous click route and consumed position could not be verified. No account data, backend, schema, authorization or banking consent changes.
+
+From frontend on Node 20.20.2 with CHROME_BIN=/usr/bin/google-chrome:
+
+```sh
+npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts --include=src/app/pages/agent-setup/setup.component.spec.ts --include=src/app/pages/agent-setup/setup-return.spec.ts
+```
+
+First run 206 passed, six failed because the fixture had already requested connected status before the spy was installed. Corrected the fixture to request disconnected status before testing deferral. Final desktop 106/106 and mobile 106/106 passed, including both entry routes and fallback without a saved step. No manual session on a real account or full production build. Scope was limited to Angular entry handling.
