@@ -2,6 +2,8 @@
 
 Standard trials use the current Jerusalem month and the previous two calendar months through today. Bank and card syncs, per-source retries and direct account requests use the owner’s entitlement. The same trial dates apply to Gmail and Outlook across January. Mailbox searches use epoch boundaries in Jerusalem, reject custom queries and bound the nightly overlap. Explicit administrator history tools keep their existing privileges. Complimentary accounts are exempt. Reports can still read older stored rows.
 
+The trial history notice appears on both the transactions ledger ("התזרים שלי") and flow analysis when the submitted report starts before the trial window. It stays visible above empty results, links to billing plans and is suppressed for represented clients.
+
 ## First connection
 
 Apply the FEEZBACK FIRST CONNECTION section in docs/redesign/cutover.sql before starting this backend. It records the earliest available evidence from processed valid/available events, verified enrollment or retained verified sources. Older connections with incomplete evidence may have a later date than the original connection. No signup date is substituted. Dates are Israel calendar dates.

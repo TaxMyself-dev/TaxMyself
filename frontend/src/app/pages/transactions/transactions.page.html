@@ -6,6 +6,9 @@
     <app-open-banking-error [issue]="bankingError()" [fullSyncRetry]="bankingFullSyncRetry"></app-open-banking-error>
 
     <p class="block-title">התזרים שלי</p>
+    @if (!isDelegatedClientView() && hasOpenBanking() !== false) {
+      <app-trial-history-notice kind="flow" [start]="reportStart()" />
+    }
     @if (hasOpenBanking() === false) {
       <section class="banking-banner" dir="rtl">
         <div class="banking-banner__text">

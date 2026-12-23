@@ -34,6 +34,7 @@ import { AppFeature } from 'src/app/shared/access-control';
 })
 
 export class TransactionsPage implements OnInit {
+  readonly reportStart = signal<Date | null>(null);
   readonly bankingError = signal<BankingSupportError | null>(null);
   private readonly fullSyncRetryStarting=signal(false);
   readonly bankingFullSyncRetry={
@@ -693,6 +694,7 @@ export class TransactionsPage implements OnInit {
     categoriesName = categoriesName?.length ? categoriesName : null;
     sourcesName = sourcesName?.length ? sourcesName : null;
 
+    this.reportStart.set(startDate ? new Date(startDate) : null);
     const queryKey = JSON.stringify([this.authService.getCurrentAuthUser()?.uid,
       this.clientPanel.getSelectedClientId(), this.authService.getActiveBusinessNumber(),
       startDate, endDate, accountsNames, categoriesName, sourcesName]);

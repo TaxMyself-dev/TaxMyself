@@ -1,8 +1,10 @@
+import { TrialHistoryNoticeComponent } from '../../components/trial-history-notice.component';
+import { BillingStateService } from '../../services/billing-state.service';
 import { CommonModule } from '@angular/common';
 import { NO_ERRORS_SCHEMA, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormBuilder } from '@angular/forms';
-import { Router } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import { ModalController } from '@ionic/angular';
 import { MessageService } from 'primeng/api';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
@@ -27,8 +29,10 @@ describe('transactions disconnected banking state', () => {
     sync = { getSyncStageStream: jasmine.createSpy().and.returnValue(of({ stageState: { processStatus: 'running' } })), triggerSync: jasmine.createSpy() };
     transactions = { classificationsChanged$: new Subject<string>(), cashflowPreferencesChanged$: new Subject<void>(), filterData: signal<any>({ oldFilter: true }), getAllBills: jasmine.createSpy(), accountsList: signal([]),
       getIncomeTransactionsData: jasmine.createSpy().and.returnValue(of([])), getExpenseTransactionsData: jasmine.createSpy().and.returnValue(of([])) };
-    await TestBed.configureTestingModule({ declarations: [TransactionsPage], imports: [CommonModule], schemas: [NO_ERRORS_SCHEMA], providers: [FormBuilder,
-      { provide: Router, useValue: router }, { provide: ModalController, useValue: {} },
+    await TestBed.configureTestingModule({ declarations: [TransactionsPage], imports: [CommonModule, TrialHistoryNoticeComponent], schemas: [NO_ERRORS_SCHEMA], providers: [FormBuilder, provideRouter([]),
+      { provide: BillingStateService, useValue: {effectiveStatus: () => 'TRIAL',
+        hasBillingOverride: () => false, billingState: () => ({})} },
+      { provide: ModalController, useValue: {} },
       { provide: DateService, useValue: { getStartAndEndDates: () => ({ startDate: '2026-10-01', endDate: '2026-10-23' }) } },
       { provide: TransactionsService, useValue: transactions },
       { provide: AuthService, useValue: { ownerProfileUpdates$: ownerUpdates, getUserDataFromLocalStorage: () => profile,
@@ -38,8 +42,25 @@ describe('transactions disconnected banking state', () => {
       { provide: AccessHandlerService, useValue: gate }, { provide: ExpenseDataService, useValue: {} },
       { provide: SyncStatusService, useValue: sync }, { provide: MessageService, useValue: { add: jasmine.createSpy() } },
     ] }).compileComponents();
+    router = TestBed.inject(Router); spyOn(router, 'navigate').and.resolveTo(true);
     fixture = TestBed.createComponent(TransactionsPage); page = fixture.componentInstance;
     spyOn(page, 'getCategory').and.stub(); fixture.detectChanges();
+  });
+  it('shows the history limit above empty tables for an older trial period and hides it for recent dates or a represented client', () => {
+    profile = { firebaseId: 'owner', hasOpenBanking: true };
+    ownerUpdates.next(profile);
+    page.reportStart.set(new Date(2020, 0, 1));
+    fixture.detectChanges();
+    const notice = () => fixture.nativeElement.querySelector('app-trial-history-notice aside');
+    expect(notice()?.textContent).toContain('שני החודשים הקודמים');
+    expect(notice()?.querySelector('a')?.getAttribute('href')).toBe('/billing/plans');
+    page.reportStart.set(new Date());
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
+    page.reportStart.set(new Date(2020, 0, 1));
+    selected.next('client');
+    fixture.detectChanges();
+    expect(notice()).toBeNull();
   });
   it('renders the yellow banner and supplies the exact empty copy to both tables without starting sync', () => {
     expect(fixture.nativeElement.querySelector('.banking-banner')).not.toBeNull();

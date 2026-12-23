@@ -1,3 +1,4 @@
+import { TrialHistoryNoticeComponent } from '../../components/trial-history-notice.component';
 import { QuickClassificationComponent } from 'src/app/components/quick-classification/quick-classification.component';
 import { NgModule } from '@angular/core';
 import { DirectCardNoticeComponent } from 'src/app/components/direct-card-notice/direct-card-notice.component';
@@ -24,6 +25,7 @@ import { ButtonComponent } from "../../components/button/button.component";
 
 @NgModule({
   imports: [
+    TrialHistoryNoticeComponent,
     DirectCardNoticeComponent,
     OpenBankingErrorComponent,
     CommonModule,
