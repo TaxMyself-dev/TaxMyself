@@ -5,6 +5,9 @@ const sub:any={status:'ACTIVE',planId:5,currentPeriodStart:capturedAt};
 describe('customer payment progress mapping',()=>{
   it.each([
     [{},'RECEIPT_PREPARING'],
+    [{pdfReady:'0',emailSent:'0'},'RECEIPT_PREPARING'],
+    [{pdfReady:'1',emailSent:'0'},'RECEIPT_DELIVERY_PENDING'],
+    [{pdfReady:'1',emailSent:'1'},'FINALIZING'],
     [{pdfReady:1},'RECEIPT_DELIVERY_PENDING'],
     [{pdfReady:1,emailSkipped:'NO_RECIPIENT'},'RECEIPT_CONTACT_REQUIRED'],
     [{pdfReady:1,emailSent:1},'FINALIZING'],
@@ -17,6 +20,9 @@ describe('customer payment progress mapping',()=>{
   });
   it('uses an activation marker for an upgraded plan within an existing billing period',()=>{
     expect(paymentProgress(attempt,{...sub,currentPeriodStart:new Date('2026-12-01')},{activated:1}).subscriptionActive).toBe(true);
+  });
+  it('does not treat a zero MySQL activation expression as a confirmed purchased period',()=>{
+    expect(paymentProgress(attempt,{...sub,currentPeriodStart:new Date('2026-12-01')},{activated:'0'}).subscriptionActive).toBe(false);
   });
   it('does not call a later canceled subscription an activation in progress',()=>{
     expect(paymentProgress({...attempt,status:'COMPLETED'},{...sub,status:'CANCELED'},{emailSent:1}).stage).toBe('COMPLETED');

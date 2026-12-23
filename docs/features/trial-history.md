@@ -76,3 +76,10 @@ The checkout status and payment history separate verified capture, activation of
 | Complete | Payment handling complete | Enter the app when billing access allows |
 
 An active, verified purchased subscription with only receipt/finalization pending no longer triggers the global payment-status navigation gate. Unactivated, unverified or ambiguous captured attempts retain the gate. The explicit status screen stops its fast polling once a verified payment's stage is known and offers manual checks. Entry clears the stale checkout-return context. Receipt completion, retries, charges and ledger rules remain unchanged.
+
+
+## Live QA regressions
+
+A durable mailbox scan stopped by provider authorization/configuration errors or explicit cancellation must stay terminal when its status is refreshed. Summary recomputation preserves a PARTIAL pull with a recorded error, including an atomic SQL guard against a concurrent worker failure. Otherwise a status read can revive work and repeatedly retry the same failed grant.
+
+MySQL logical expressions may arrive as the strings `0` and `1` in TypeORM raw results. Payment progress interprets only true/1/`1` as evidence. A `0` string must neither certify activation nor report a missing receipt PDF as ready.

@@ -29,3 +29,14 @@ it('finishes a scan with expected manual download cases and records its terminal
  expect((await store.refreshRun({id:'r'} as any)).pull).toBe('COMPLETE');
  const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;expect(update[1][2]).toBe('ATTENTION');expect(update[0]).toContain("processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION')");
 });
+
+
+it.each(['ACCESS','AUTH','CONFIG','USER_CANCELLED','TRANSIENT'])('does not revive a stopped scan on status refresh (%s)',async(error_code)=>{
+ const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'PAGING',pull_state:'PARTIAL',error_code}]:{affectedRows:1});
+ const store=new EmailIntakeStore({query} as any);
+ jest.spyOn(store,'summary').mockResolvedValue({messages:{DISCOVERED:2},attachments:{},documents:{}} as any);
+ expect((await store.refreshRun({id:'stopped'} as any)).pull).toBe('PARTIAL');
+ const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+ expect(update[1][1]).toBe('PARTIAL');
+ expect(update[0]).toContain("pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?)");
+});

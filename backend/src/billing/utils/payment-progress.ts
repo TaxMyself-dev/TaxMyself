@@ -9,6 +9,7 @@ export interface PaymentProgress {
   stage: 'ACTIVATION_PENDING' | 'RECEIPT_PREPARING' | 'RECEIPT_DELIVERY_PENDING' |
     'RECEIPT_CONTACT_REQUIRED' | 'FINALIZING' | 'DETAILS_UNAVAILABLE' | 'COMPLETED' | 'REVIEW';
 }
+const evidenceFlag = (value: unknown) => value === true || value === 1 || value === '1';
 export function paymentProgress(attempt: BillingAttempt, sub: Subscription, evidence: any = {}): PaymentProgress {
   const paymentConfirmed = !!attempt.capturedAt && !!attempt.cardcomTransactionId;
   const sameStart = sub.currentPeriodStart && attempt.capturedAt &&
@@ -17,13 +18,13 @@ export function paymentProgress(attempt: BillingAttempt, sub: Subscription, evid
     billingDate(sub.currentPeriodStart) === String(attempt.obligation.periodStart) &&
     billingDate(sub.currentPeriodEnd) === String(attempt.obligation.periodEnd);
   const subscriptionActive = paymentConfirmed && sub.status === 'ACTIVE' && sub.planId === attempt.planId &&
-    !!(sameStart || samePeriod || evidence.activated);
+    !!(sameStart || samePeriod || evidenceFlag(evidence.activated));
   const stage: PaymentProgress['stage'] = attempt.status === 'MANUAL_REVIEW' ? 'REVIEW'
     : attempt.status === 'COMPLETED' ? (subscriptionActive && evidence.emailSkipped === 'NO_RECIPIENT' ? 'RECEIPT_CONTACT_REQUIRED' : 'COMPLETED')
     : !subscriptionActive ? 'ACTIVATION_PENDING'
     : evidence.emailSkipped === 'NO_RECIPIENT' ? 'RECEIPT_CONTACT_REQUIRED'
-    : evidence.emailSent ? 'FINALIZING'
-    : evidence.pdfReady ? 'RECEIPT_DELIVERY_PENDING' : 'RECEIPT_PREPARING';
+    : evidenceFlag(evidence.emailSent) ? 'FINALIZING'
+    : evidenceFlag(evidence.pdfReady) ? 'RECEIPT_DELIVERY_PENDING' : 'RECEIPT_PREPARING';
   return { paymentConfirmed, subscriptionActive, stage };
 }
 export async function readPaymentProgress(manager: EntityManager, sub: Subscription, attempt: BillingAttempt): Promise<PaymentProgress | undefined> {

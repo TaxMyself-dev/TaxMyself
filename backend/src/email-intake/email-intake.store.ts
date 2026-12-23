@@ -647,18 +647,20 @@ export class EmailIntakeStore implements OnModuleInit {
         'WORK_BLOCKED',
       ].some((state) => summary.documents[state] > 0);
     const current = (
-      await this.query('SELECT scan_state FROM email_import_runs WHERE id=?', [
+      await this.query('SELECT scan_state,pull_state,error_code FROM email_import_runs WHERE id=?', [
         run.id,
       ])
     )[0];
-    const pull =
+    // Status reads must not restart a terminal provider failure or an owner cancellation.
+    const stopped = current.pull_state === 'PARTIAL' && !!current.error_code;
+    const pull = stopped ? 'PARTIAL' :
       current.scan_state === 'DONE' && !pending
         ? blocked
           ? 'PARTIAL'
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=?,pull_state=?,processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=?",
+      "UPDATE email_import_runs SET summary_json=?,pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?),processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=?",
       [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id],
     );
     return { pull, summary };
