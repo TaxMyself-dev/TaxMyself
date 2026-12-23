@@ -1,8 +1,8 @@
 <main class="enrollment" dir="rtl">
   @if (!error() && (!options() || options()?.complimentary || options()?.status === 'ACTIVE')) {
     @if (!identityDialog()) {
-      <div class="connection-loading" role="status" aria-label="טוען">
-        <span class="connection-spinner" aria-hidden="true"></span>
+      <div class="connection-loading">
+        <app-screen-loader label="טוען את החיבור לבנקאות פתוחה" />
       </div>
     }
   } @else {

@@ -1,4 +1,5 @@
 import { ComposioClientService, ComposioSdk } from './composio-client.service';
+import { pipelineTrace } from '../../email-intake/email-pipeline.telemetry';
 import { EmailProviderError } from '../providers/email-provider.error';
 
 describe('Composio read-only SDK boundary', () => {
@@ -21,6 +22,65 @@ describe('Composio read-only SDK boundary', () => {
     await service.execute(account, 'GMAIL_FETCH_EMAILS', { ids_only: true, user_id: 'other' });
     expect(sdk.connectedAccounts.list).toHaveBeenCalledWith(expect.objectContaining({ userIds: [service.userId('user-a')], authConfigIds: ['ac-dev'] }));
     expect(sdk.tools.execute).toHaveBeenCalledWith('GMAIL_FETCH_EMAILS', expect.objectContaining({ connectedAccountId: 'ca-a', version: '20261105_00', arguments: { ids_only: true, user_id: 'me' } }), expect.anything());
+  });
+  it('shares one pending ownership check for four message reads but rechecks later reads', async () => {
+    let resolve!: (value: {items: typeof active[]}) => void;
+    const pending = new Promise<{items: typeof active[]}>(done => { resolve = done; });
+    const list = sdk.connectedAccounts.list as jest.Mock;
+    list.mockReturnValueOnce(pending);
+    const reads = ['1', '2', '3', '4'].map(message_id =>
+      service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', { message_id }),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+    resolve({items:[active]});
+    await Promise.all(reads);
+    expect(sdk.tools.execute).toHaveBeenCalledTimes(4);
+    expect(list).toHaveBeenCalledTimes(1);
+    await service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', { message_id:'5' });
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps ownership checks separate across owners and connection IDs', async () => {
+    const list = sdk.connectedAccounts.list as jest.Mock;
+    list.mockImplementation(async ({userIds}) => ({
+      items: userIds[0] === service.userId(account.firebaseId) ? [active] : [],
+    }));
+    const results = await Promise.allSettled([
+      service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', {}),
+      service.execute({...account, firebaseId:'user-b'}, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', {}),
+      service.execute({...account, connectedAccountId:'ca-b'}, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', {}),
+    ]);
+    expect(list).toHaveBeenCalledTimes(3);
+    expect(results.map(result => result.status)).toEqual(['fulfilled','rejected','rejected']);
+    expect(sdk.tools.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails all shared reads closed and performs a fresh check after a denial', async () => {
+    const list = sdk.connectedAccounts.list as jest.Mock;
+    list.mockRejectedValueOnce({ status:403 });
+    const read = () => service.execute(account, 'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID', {});
+    const results = await Promise.allSettled([read(), read()]);
+    expect(results).toEqual([
+      expect.objectContaining({status:'rejected',reason:expect.objectContaining({category:'ACCESS'})}),
+      expect.objectContaining({status:'rejected',reason:expect.objectContaining({category:'ACCESS'})}),
+    ]);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+    await read();
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(sdk.tools.execute).toHaveBeenCalledTimes(1);
+  });
+
+  it('records separate account and fetch timings for staged Gmail reads', async () => {
+    const record = jest.fn().mockResolvedValue(undefined);
+    await pipelineTrace.run({runId:'run',stage:'READ',record}, () =>
+      service.execute(account,'GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',{message_id:'m'}),
+    );
+    const succeeded = record.mock.calls.filter(([outcome])=>outcome==='DEPENDENCY_SUCCEEDED');
+    expect(succeeded.map(([,input])=> input.reason)).toEqual([
+      'GMAIL_ACCOUNT_CHECK', 'GMAIL_MESSAGE_FETCH', 'MAIL_PROVIDER_GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID',
+    ]);
   });
   it('rejects a write tool even if passed outside TypeScript', async () => {
     await expect(service.execute(account, 'GMAIL_SEND_EMAIL' as any, {})).rejects.toMatchObject({ category: 'ACCESS' });

@@ -1,4 +1,4 @@
-import { TestBed } from '@angular/core/testing';
+import { fakeAsync, flushMicrotasks, TestBed, tick } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
 import { OnboardingDemoProviderComponent } from './onboarding-demo-provider.component';
@@ -40,7 +40,7 @@ describe('OnboardingDemoProviderComponent',()=>{
     oldStatus.flush({authorization:'verified',selection:['private-first-owner']});oldChoices.flush({sources:[{sourceName:'private-first-owner'}]});
     await old;await Promise.resolve();expect(component.state).toBeNull();expect(component.selection).toEqual([]);
     });
-  it('connects both synthetic providers in one attempt and returns to onboarding', async () => {
+  it('connects both synthetic providers in one attempt and returns to onboarding', fakeAsync(() => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
     const demo = fixture.componentInstance;
     fixture.componentRef.setInput('ownerUid', 'demo-owner');
@@ -54,84 +54,186 @@ describe('OnboardingDemoProviderComponent',()=>{
       expect(button).withContext(label).toBeDefined();
       button!.click();
     };
-    // Set up the required input before loading the local attempt state.
-    demo.attemptId = '';
     fixture.detectChanges();
     demo.attemptId = 'bank';
-    demo.state = { provider: 'bank', authorization: 'started' };
-    demo.choices = { sources: [
+    void demo.refresh();
+    http.expectOne(status('bank')).flush({ provider: 'bank', authorization: 'started' });
+    http.expectOne(status('bank') + '/choices').flush({ sources: [
       { sourceName: '99000001', sourceType: 'BANK_ACCOUNT' },
       { sourceName: '99000002', sourceType: 'BANK_ACCOUNT' },
       { sourceName: '3401', sourceType: 'CREDIT_CARD' },
-    ] };
-    click('בחירת מקור מידע');
-    click('בנק הפועלים');
-    click('אישור ומעבר אל בנק הפועלים');
+    ] });
+    flushMicrotasks();
+    const root: HTMLElement = fixture.nativeElement;
+    fixture.detectChanges();
+    expect(root.querySelector('[role=status]')?.textContent).toContain('מעבירים אותך לפיזבק');
+    expect(root.textContent).not.toContain('הדגם תקלה');
+    expect(root.textContent).not.toContain('בדוק מצב מהשרת');
+    tick(850);
+    fixture.detectChanges();
+    // Ionic hides the document until hydration, which this component fixture skips.
+    click('מקור מידע');
+    fixture.detectChanges();
+    const html = document.documentElement;
+    const wasHydrated = html.classList.contains('hydrated');
+    html.classList.add('hydrated');
+    try {
+      root.style.display = 'block';
+      const panel = root.querySelector<HTMLElement>('.finance-demo')!;
+      expect(panel.offsetHeight)
+        .withContext('fixture must be connected and visible in the browser')
+        .toBeGreaterThan(250);
+      for (const width of [940, 360]) {
+        root.style.width = width + 'px';
+        const choices = Array.from(root.querySelectorAll<HTMLElement>('.finance-providers article'));
+        expect(choices.length).toBe(2);
+        for (const choice of choices) {
+          expect(choice.offsetHeight).withContext('container width ' + width).toBeGreaterThan(0);
+          expect(choice.scrollWidth).withContext('container width ' + width).toBeLessThanOrEqual(choice.clientWidth + 1);
+        }
+      }
+    } finally {
+      root.style.width = '';
+      if (!wasHydrated) html.classList.remove('hydrated');
+    }
+
+    const verifyProvider = (provider: string, destination: string) => {
+      click('בחירת ' + provider);
+      fixture.detectChanges();
+      flushMicrotasks();
+      fixture.detectChanges();
+      const kinds = root.querySelectorAll<HTMLInputElement>('.finance-account-kind input[type="radio"]');
+      expect(kinds.length).toBe(destination === 'bank' ? 3 : 2);
+      expect(kinds[0].checked).toBeTrue();
+      kinds[1].click();
+      fixture.detectChanges();
+      expect(kinds[1].checked).toBeTrue();
+      click('המשך להרשאות');
+      fixture.detectChanges();
+      const durationGrid = root.querySelector<HTMLElement>('.finance-durations')!;
+      const htmlWasHydrated = html.classList.contains('hydrated');
+      html.classList.add('hydrated');
+      try {
+        for (const width of [940, 360]) {
+          root.style.width = width + 'px';
+          expect(durationGrid.clientWidth).toBeGreaterThan(0);
+          expect(durationGrid.scrollWidth).toBeLessThanOrEqual(durationGrid.clientWidth + 1);
+        }
+      } finally {
+        root.style.width = '';
+        if (!htmlWasHydrated) html.classList.remove('hydrated');
+      }
+      const consent = root.querySelector<HTMLInputElement>('#finance-sharing-consent')!;
+      expect(consent.checked).toBeFalse();
+      consent.click();
+      click('אישור ומעבר אל ' + provider);
+      fixture.detectChanges();
+      expect(root.querySelector('[role=status]')?.textContent).toContain('מעבירים אותך אל ' + provider);
+      tick(850);
+      fixture.detectChanges();
+      expect(root.querySelector('.finance-demo')?.getAttribute('data-destination')).toBe(destination);
+      const input = root.querySelector<HTMLInputElement>('[aria-label="תעודת זהות לדוגמה"]')!;
+      const confirm = Array.from(root.querySelectorAll('button')).find(button => button.textContent?.trim() === 'אישור זהות והמשך')!;
+      expect(confirm.disabled).toBeTrue();
+      input.value = '123456789';
+      input.dispatchEvent(new Event('input'));
+      fixture.detectChanges();
+      expect(confirm.disabled).toBeTrue();
+      input.value = demo.demoIdentity;
+      input.dispatchEvent(new Event('input'));
+      click('אישור זהות והמשך');
+    };
+
+    verifyProvider('בנק הפועלים', 'bank');
     click('חשבון לדוגמה · •••• 0001');
     click('סקירת ההרשאה');
     click('חזרה');
     expect(demo.providerSelection).toEqual(['99000001']);
     click('סקירת ההרשאה');
     click('אישור וחזרה לפיזבק');
+    fixture.detectChanges();
+    expect(root.querySelector('[role=status]')?.textContent).toContain('מעבירים את האישור לפיזבק');
+    tick(850);
     click('שיתוף מידע ממקור נוסף');
-    click('מקס');
-    click('אישור ומעבר אל מקס');
-    click('אימות מדומה והמשך');
+    verifyProvider('מקס', 'card');
     click('כרטיס לדוגמה · •••• 3401');
     click('סקירת ההרשאה');
     click('אישור וחזרה לפיזבק');
-    click('סיום ושמירת החיבורים');
+    tick(850);
+    click('סיום וחזרה ל־Keepintax');
     const request = http.expectOne(status('bank') + '/outcome');
-    expect(request.request.body.selection).toEqual(['99000001', '3401']);
+    expect(request.request.body).toEqual({ outcome: 'success', selection: ['99000001', '3401'], mailboxKey: '' });
     expect(returnSpy).not.toHaveBeenCalled();
     request.flush({ authorization: 'verified', returnTarget: 'onboarding-connections' });
-    await fixture.whenStable();
+    flushMicrotasks();
     expect(returnSpy).toHaveBeenCalledOnceWith('onboarding-connections');
-  });
+  }));
 
-  it('connects a Gmail fixture after both confirmation steps and returns to onboarding', async () => {
-    const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
-    fixture.componentRef.setInput('ownerUid', 'demo-owner');
-    fixture.detectChanges();
-    fixture.componentInstance.state = { provider: 'gmail', authorization: 'started' };
-    fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
-    fixture.detectChanges();
-    const demo = fixture.componentInstance;
-    demo.attemptId = 'gmail';
-    demo.apiRoot = component.apiRoot;
-    const returned = jasmine.createSpy('return');
-    demo.returned.subscribe(returned);
+  for (const [provider, providerName] of [['gmail', 'Gmail'], ['outlook', 'Outlook']]) {
+    it('connects a ' + providerName + ' fixture after both confirmation steps and returns to onboarding', async () => {
+      const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
+      fixture.componentRef.setInput('ownerUid', 'demo-owner');
+      fixture.detectChanges();
+      fixture.componentInstance.state = { provider, authorization: 'started' };
+      fixture.componentInstance.choices = { mailboxes: [{ key: 'primary', email: 'demo@example.invalid' }] };
+      fixture.detectChanges();
+      const demo = fixture.componentInstance;
+      demo.attemptId = provider;
+      demo.apiRoot = component.apiRoot;
+      const returned = jasmine.createSpy('return');
+      demo.returned.subscribe(returned);
 
-    const click = (label: string) => {
+      const click = (label: string) => {
+        fixture.detectChanges();
+        const root: HTMLElement = fixture.nativeElement;
+        const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
+        expect(button).withContext(label).toBeDefined();
+        button!.click();
+      };
+      click('המשך לבחירת תיבה');
+      click('demo@example.invalid');
+      http.expectNone(status(provider) + '/outcome');
+      click('המשך להרשאות');
       fixture.detectChanges();
       const root: HTMLElement = fixture.nativeElement;
-      const button = Array.from(root.querySelectorAll('button')).find(el => el.textContent?.trim() === label);
-      expect(button).withContext(label).toBeDefined();
-      button!.click();
-    };
-    click('המשך לבחירת תיבה');
-    click('demo@example.invalid');
-    http.expectNone(status('gmail') + '/outcome');
-    click('המשך להרשאות');
-    http.expectNone(status('gmail') + '/outcome');
-    click('אישור וחיבור Gmail');
-    const request = http.expectOne(status('gmail') + '/outcome');
-    expect(request.request.body).toEqual({ outcome: 'success', selection: [], mailboxKey: 'primary' });
-    request.flush({ provider: 'gmail', authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' });
-    await fixture.whenStable();
-    fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Gmail התחבר בהצלחה');
-    expect(returned).not.toHaveBeenCalled();
-    click('חזרה ל־Keepintax');
-    expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
-  });
+      const html = document.documentElement;
+      const wasHydrated = html.classList.contains('hydrated');
+      html.classList.add('hydrated');
+      try {
+        const panel = root.querySelector<HTMLElement>('.mail-demo')!;
+        for (const width of [940, 360]) {
+          root.style.width = width + 'px';
+          expect(panel.clientWidth).toBeGreaterThan(0);
+          expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+        }
+      } finally {
+        root.style.width = '';
+        if (!wasHydrated) html.classList.remove('hydrated');
+      }
+      click('חזרה');
+      click('בחירת תיבה אחרת');
+      click('demo@example.invalid');
+      click('המשך להרשאות');
+      http.expectNone(status(provider) + '/outcome');
+      click('אישור וחיבור ' + providerName);
+      const request = http.expectOne(status(provider) + '/outcome');
+      expect(request.request.body).toEqual({ outcome: 'success', selection: [], mailboxKey: 'primary' });
+      request.flush({ provider, authorization: 'verified', origin: 'onboarding', returnTarget: 'onboarding-connections' });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain(providerName + ' התחבר בהצלחה');
+      expect(returned).not.toHaveBeenCalled();
+      click('חזרה ל־Keepintax');
+      expect(returned).toHaveBeenCalledOnceWith('onboarding-connections');
+    });
+  }
   it('keeps explicit document collection available after Gmail connects from settings', () => {
     const fixture = TestBed.createComponent(OnboardingDemoProviderComponent);
     fixture.componentRef.setInput('ownerUid', 'demo-owner');
     fixture.detectChanges();
     const demo = fixture.componentInstance;
     demo.state = { provider: 'gmail', authorization: 'verified', origin: 'settings' };
-    demo.gmailStep = 'success';
+    demo.mailStep = 'success';
     fixture.detectChanges();
     expect(fixture.nativeElement.textContent).toContain('Gmail התחבר בהצלחה');
     expect(fixture.nativeElement.textContent).toContain('התחל איסוף ממתין');

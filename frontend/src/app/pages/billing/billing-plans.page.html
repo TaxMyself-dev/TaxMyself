@@ -93,7 +93,7 @@
     @if (!trialQuote()) {
     @if (isLoading()) {
       <div class="plans-loading">
-        <p-progressSpinner strokeWidth="3" styleClass="plans-spinner" />
+        <app-screen-loader label="טוען את התוכניות" />
       </div>
     } @else if (plans().length === 0) {
       <div class="plans-empty">

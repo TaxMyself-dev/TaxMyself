@@ -7,7 +7,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { GenericService } from '../../services/generic.service';
-import { ProgressSpinner } from 'primeng/progressspinner';
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { Router, RouterLink } from '@angular/router';
 import { BillingStateService } from '../../services/billing-state.service';
 
@@ -71,7 +71,7 @@ export interface PlanVM {
 @Component({
   standalone: true,
   selector: 'app-billing-plans',
-  imports: [SubscriptionHistoryNoticeComponent, OwnerPaymentAttemptsComponent, ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
+  imports: [SubscriptionHistoryNoticeComponent, OwnerPaymentAttemptsComponent, ButtonComponent, ScreenLoaderComponent, RouterLink, PlanCardComponent],
   templateUrl: './billing-plans.page.html',
   styleUrl: './billing-plans.page.scss',
 })

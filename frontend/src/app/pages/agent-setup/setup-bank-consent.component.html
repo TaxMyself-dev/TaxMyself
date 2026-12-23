@@ -2,7 +2,8 @@
   header="חיבור לבנקאות פתוחה"
   ariaLabelledBy="setup-bank-consent-title"
   [visible]="visible()"
-  (visibleChange)="!$event && closed.emit()"
+  (visibleChange)="!$event && !loading() && closed.emit()"
+  [closeOnEscape]="!loading()"
   [showHeader]="false"
   [modal]="true"
   [draggable]="false"
@@ -11,7 +12,7 @@
   [contentStyle]="{padding: '22px', borderRadius: '16px'}"
 >
   <div class="bank-consent">
-    <button type="button" class="bank-consent-close" aria-label="סגירה" (click)="closed.emit()">
+    <button type="button" class="bank-consent-close" aria-label="סגירה" [disabled]="loading()" (click)="closed.emit()">
       <i class="pi pi-times" aria-hidden="true"></i>
     </button>
     <span class="bank-consent-icon" aria-hidden="true">🏦</span>
@@ -32,12 +33,13 @@
       </li>
     </ul>
     <label class="bank-consent-choice">
-      <input type="checkbox" id="setup-bank-consent" [checked]="checked()" (change)="checkedChange.emit(consentCheckbox.checked)" #consentCheckbox />
+      <input type="checkbox" id="setup-bank-consent" [checked]="checked()" [disabled]="loading()" (change)="checkedChange.emit(consentCheckbox.checked)" #consentCheckbox />
       <span>הבנתי ואני מאשר/ת את החיבור לבנקאות הפתוחה ואת הסיווג האוטומטי</span>
     </label>
-    <div class="bank-consent-actions">
-      <app-p-button buttonText="המשך לחיבור" [buttonColor]="C.BLACK" [buttonSize]="S.SMALL" [disabled]="!checked()" (onButtonClicked)="accepted.emit()" />
-      <app-p-button buttonText="ביטול" [buttonColor]="C.WHITE" [buttonSize]="S.SMALL" (onButtonClicked)="closed.emit()" />
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <div class="bank-consent-actions" [attr.aria-busy]="loading()">
+      <app-p-button [buttonText]="loading() ? 'מעבירים אותך לפיזבק…' : 'המשך לחיבור'" [buttonColor]="C.BLACK" [buttonSize]="S.SMALL" [isLoading]="loading()" [disabled]="!checked() || loading()" (onButtonClicked)="accepted.emit()" />
+      <app-p-button buttonText="ביטול" [buttonColor]="C.WHITE" [buttonSize]="S.SMALL" [disabled]="loading()" (onButtonClicked)="closed.emit()" />
     </div>
   </div>
 </p-dialog>

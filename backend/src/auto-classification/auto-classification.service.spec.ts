@@ -883,7 +883,10 @@ describe('standing-consent classifier', () => {
       if (sql.includes('respondedOutgoingCount')) {
         expect(args).toEqual([1, 2, 6, 7, 8, 'owner', 'biz']);
         expect(sql).toContain('c.sourceRecordId IS NOT NULL');
-        return [{ count: '73', outgoingCount: '65', respondedOutgoingCount: '4' }];
+        expect(sql).toContain('manual.userId=c.userId');
+        expect(sql).toContain('manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber');
+        expect(sql.match(/NOT \(manual.classificationSource <=> 'USER'\)/g)).toHaveLength(2);
+        return [{ count: '73', outgoingCount: '65', classificationOutgoingCount: '57', respondedOutgoingCount: '4' }];
       }
       expect(args).toEqual(['owner', 'biz']);
       if (sql.startsWith('SELECT c.id,i.id AS itemId')) {
@@ -913,6 +916,7 @@ describe('standing-consent classifier', () => {
     expect(result.importedRows).toEqual([{ id: 4, amount: '-50.00' }]);
     expect(result.importedCount).toBe(73);
     expect(result.importedOutgoingCount).toBe(65);
+    expect(result.classificationOutgoingCount).toBe(57);
     expect(result.respondedOutgoingCount).toBe(4);
     expect(result.decisions.map(({ id, label, recognized }) => ({ id, label, recognized }))).toEqual(
       [8, 7, 6].map(id => ({ id, label: 'private', recognized: false })),

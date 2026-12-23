@@ -63,7 +63,10 @@ export function createQuotaFetch(
   lane: QuotaLane,
   options: {
     fetch?: typeof fetch;
+    /** Starts only after quota admission and source checks; includes response body reads. */
+    requestTimeoutMs?: number;
     beforeSend?: () => Promise<void>;
+    onStage?: (phase: 'quota.admitted' | 'provider.send') => void;
     mediaEstimate?: (
       body: Record<string, any>,
     ) => Promise<OpenAiAdmissionEstimate>;
@@ -71,6 +74,12 @@ export function createQuotaFetch(
     estimate?: OpenAiAdmissionEstimate;
   } = {},
 ): typeof fetch {
+  if (
+    options.requestTimeoutMs !== undefined &&
+    (!Number.isSafeInteger(options.requestTimeoutMs) ||
+      options.requestTimeoutMs < 1)
+  )
+    throw new Error('AI_QUOTA_REQUEST_TIMEOUT_INVALID');
   return async (url, init) => {
     let body: Record<string, any>,
       profile: OpenAiQuotaProfile,
@@ -113,6 +122,7 @@ export function createQuotaFetch(
         lane,
         signal,
       );
+      try { options.onStage?.('quota.admitted'); } catch { /* diagnostic only */ }
       await options.beforeSend?.();
       signal?.throwIfAborted();
     } catch (error) {
@@ -125,10 +135,23 @@ export function createQuotaFetch(
       );
     }
     // From this point a failure may be paid. Do not wrap it as an unpaid admission failure.
+    try { options.onStage?.('provider.send'); } catch { /* diagnostic only */ }
     const response = await timed('provider.headers', () =>
       (options.fetch ?? globalThis.fetch)(url, {
         ...init,
         body: JSON.stringify(body),
+        ...(options.requestTimeoutMs === undefined
+          ? {}
+          : {
+              signal: (
+                AbortSignal as typeof AbortSignal & {
+                  any(signals: AbortSignal[]): AbortSignal;
+                }
+              ).any([
+                AbortSignal.timeout(options.requestTimeoutMs),
+                ...(init?.signal ? [init.signal] : []),
+              ]),
+            }),
       }),
     );
     try {

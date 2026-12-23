@@ -1,8 +1,16 @@
 <ng-template #assistantTrigger>
-  @if (aiChat.owner()) {
-    <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
-      iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
-      [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+  @if (aiChat.owner(); as owner) {
+    <div class="ai-chat-entry" #assistantEntry>
+      <app-p-button class="ai-chat-trigger" buttonText="עוזר ה-AI" icon="ai-chat-spark"
+        iconPosition="right" [buttonColor]="ButtonColor.WHITE_BORDER_LIGHT" [buttonSize]="ButtonSize.SMALL"
+        [attr.aria-expanded]="aiChat.isOpen()" aria-controls="ai-chat-panel" (onButtonClicked)="aiChat.open()" />
+      @if (profile()?.firebaseId === owner && setupReminder.owner() === owner) {
+        <app-onboarding-invitation [ownerUid]="owner"
+          [sessionId]="profile()?.lastLoginAt || ''" [firstName]="profile()?.fName || ''"
+          [allowPopup]="showOnboardingReminder()"
+          (dismissed)="assistantEntry.querySelector('button')?.focus()" />
+      }
+    </div>
   }
 </ng-template>
 

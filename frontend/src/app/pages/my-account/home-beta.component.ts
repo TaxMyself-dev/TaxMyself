@@ -1,13 +1,15 @@
+import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
+import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { FormsModule } from '@angular/forms';
 import { SegmentedControlComponent } from '../../components/segmented-control/segmented-control.component';
 import { Calculation, HomeCalculationComponent, RuleChange } from './home-calculation.component';
 import { HttpClient } from '@angular/common/http';
 import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { Router } from '@angular/router';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router } from '@angular/router';
 import { DialogModule } from 'primeng/dialog';
-import { catchError, EMPTY, finalize, Subject, switchMap } from 'rxjs';
+import { catchError, EMPTY, finalize, map, Subject, switchMap } from 'rxjs';
 import { environment } from 'src/environments/environment';
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor, ButtonSize } from '../../components/button/button.enum';
@@ -15,13 +17,15 @@ import { MenuButtonComponent } from '../../components/menu-button/menu-button.co
 import { MenuButtonItem } from '../../components/menu-button/menu-button.model';
 import { DocumentFilePreviewComponent } from '../../components/document-file-preview/document-file-preview.component';
 import { MyAgentService } from '../../components/my-agent/my-agent.service';
+import { SetupCollectionService } from '../agent-setup/setup-collection.service';
 import { ONBOARDING_PATH } from '../agent-onboarding/onboarding-navigation';
 import { GenericService } from '../../services/generic.service';
 import { FilesService } from '../../services/files.service';
+import { ClassificationOption, ClassificationChange, HomeClassificationComponent } from './home-classification.component';
 import { IRowDataTable } from '../../shared/interface';
 
 type Management = 'self' | 'external' | 'undecided' | 'represented';
-type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income';
+type Filter = 'all' | 'business' | 'private' | 'unclassified' | 'missing' | 'linked' | 'other' | 'income' | 'annual';
 export interface Payment {
   id: string;
   transactionId: number | null;
@@ -30,9 +34,13 @@ export interface Payment {
   category: string;
   subCategory: string;
   amount: number;
+  ils?: number | null;
   currency: string;
   kind: Filter;
-  evidence: 'linked' | 'paper' | 'missing' | 'unknown';
+  annual: boolean;
+  evidence: 'linked' | 'rejected' | 'missing' | 'unknown';
+  documentIds?: number[];
+  subId?: number;
   documentId: number | null;
   editable: boolean;
   billName: string;
@@ -42,6 +50,13 @@ export interface Payment {
   sourceType: string;
 }
 interface Evidence {
+  type?: string;
+  transactionId?: number | null;
+  pairedId?: number | null;
+  linkable?: boolean;
+  rejectionReason?: string | null;
+  category?: string;
+  subCategory?: string;
   id: number;
   name: string;
   date: string;
@@ -49,6 +64,8 @@ interface Evidence {
   currency: string;
   status: string;
   hasFile: boolean;
+  source?: string;
+  createdAt?: string;
 }
 interface Overview {
   calculation: Calculation | null;
@@ -62,11 +79,11 @@ interface Overview {
   businessCount: number;
   linked: number;
   missing: number;
-  paper: number;
+  rejected: number;
+  classificationOptions?: ClassificationOption[];
   exportCount: number;
+  readyCount?: number;
   excludedFiles: number;
-  delivered: boolean;
-  previousDelivery: string | null;
   version: string;
   lastSync: string | null;
   syncStatus: string;
@@ -99,6 +116,7 @@ export function periodFor(date: Date, offset = 0) {
   };
 }
 export function filterPayments(rows: Payment[], filter: Filter) {
+  if (filter === 'annual') return rows.filter(r => r.annual);
   return rows.filter(
     (r) => filter === 'all' || r.kind === filter || (r.kind === 'business' && r.evidence === filter)
   );
@@ -107,7 +125,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [CommonModule, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -116,11 +134,12 @@ export class HomeBetaComponent {
   private files = inject(FilesService);
   private generic = inject(GenericService);
   private router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private agent = inject(MyAgentService);
+  private readonly collection = inject(SetupCollectionService);
   private base = environment.apiUrl + 'home-beta/';
   readonly connect = output<void>();
   readonly upload = output<{ businessNumber: string; businessName?: string }>();
-  readonly classify = output<IRowDataTable>();
   readonly associate = output<IRowDataTable>();
   readonly refreshKey = input(0);
   readonly owner = input.required<string>();
@@ -131,13 +150,18 @@ export class HomeBetaComponent {
   readonly businesses = this.generic.businesses;
   readonly selected = signal('');
   readonly business = computed(
-    () => this.businesses().find((b) => b.businessNumber === this.selected()) || this.businesses()[0]
+    () => this.businesses().find((b) => b.businessNumber ===
+      (this.selected() || this.onboardingBusiness())) || this.businesses()[0]
   );
   readonly periods = Array.from({ length: 12 }, (_, i) => periodFor(new Date(), -i));
   readonly period = signal(this.periods[0]);
   readonly data = signal<Overview | null>(null);
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
     (!this.bankConnected() || this.data()?.connected === false));
+  readonly continuationScope = computed(() => this.canConnect() && this.bankConnected() &&
+    this.agent.onboardingContext() === this.owner() && this.business()?.businessNumber
+    ? [JSON.stringify([this.owner(),this.business().businessNumber])] : []);
+
   canStartSetup(): boolean {
     return this.canConnect() && this.showInvitation() && this.agent.onboardingContext() === this.owner();
   }
@@ -149,19 +173,146 @@ export class HomeBetaComponent {
     });
   }
 
+  readonly mailImportActive = computed(() =>
+    this.agent.onboardingContext() === this.owner() && this.collection.mailActive()
+  );
+  private readonly showMailResult = signal(false);
+  private readonly onboardingBusiness = toSignal(this.route.queryParamMap.pipe(
+    map(params => params.get('onboarding') === 'documents' ? params.get('businessNumber') : null)
+  ), { initialValue: null });
+  private readonly onboardingMailArrival = toSignal(this.route.queryParamMap.pipe(
+    map(params => params.get('onboarding') === 'documents')
+  ), { initialValue: false });
+  private readonly showMailOutcome = computed(() => this.agent.onboardingContext() === this.owner() &&
+    (this.onboardingMailArrival() || this.showMailResult()));
+  readonly mailImportResult = computed(() => {
+    if (!this.showMailOutcome()) return null;
+    const jobs = this.collection.jobs().filter(job => job.kind === 'mail');
+    const startedAt = Math.max(...jobs.map(job => Date.parse(job.startedAt)));
+    const overview = this.data();
+    if (!Number.isFinite(startedAt) || !overview) return null;
+
+    const document = overview.documents.reduce<Evidence | null>((latest, item) => {
+      const createdAt = Date.parse(item.createdAt ?? '');
+      if (item.source !== 'EMAIL' || !(createdAt >= startedAt)) return latest;
+      return !latest || createdAt > Date.parse(latest.createdAt!) ||
+        (createdAt === Date.parse(latest.createdAt!) && item.id > latest.id) ? item : latest;
+    }, null);
+    if (!document) return null;
+    const payment = overview.rows.find(row => row.kind === 'business' &&
+      row.evidence === 'linked' && row.documentId === document.id);
+    return { document, payment, amount: payment ? Math.abs(payment.amount) : null };
+  });
+  readonly mailImportFailureMessage = this.collection.mailStartFailureMessage;
+  readonly mailImportIncomplete = computed(() => this.showMailOutcome() &&
+    this.collection.jobs().some(job =>
+      job.kind === 'mail' && (job.state === 'failed' || job.state === 'partial' || job.state === 'pending')
+    ));
   readonly loading = signal(false);
   readonly busy = signal(false);
   readonly error = signal('');
   readonly message = signal('');
   readonly filter = signal<Filter>('all');
+  readonly query = signal('');
   readonly limit = signal(20);
   readonly detail = signal<Payment | null>(null);
   readonly preview = signal<number | null>(null);
-  readonly delivery = signal(false);
-  readonly downloadVersion = signal('');
+  readonly tab = signal<'tx'|'docs'>('tx');
+  readonly documentStatus = signal('all');
+  readonly documentLink = signal('all');
+  readonly picked = signal<Evidence[]>([]);
+  readonly comparing = signal<Evidence | null>(null);
+  readonly selecting = signal(false);
+  readonly privateDraft = signal(false);
+  readonly movingDraft = signal(false);
+  readonly docLimit = signal(20);
+  readonly documentDetail = signal<Evidence | null>(null);
+  readonly tabs = computed(() => [
+    {value:'tx',label:'תנועות '+(this.data()?.rows.length ?? 0)},
+    {value:'docs',label:'מסמכים '+(this.data()?.documents.length ?? 0)},
+  ]);
+  readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
+    invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
+  readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור' };
+  readonly visibleDocs = computed(() => (this.data()?.documents ?? []).filter(d =>
+    (this.documentStatus()==='all' || this.data()?.mode!=='represented' || d.status===this.documentStatus()) &&
+    (this.documentLink()==='all' || !!d.transactionId===(this.documentLink()==='linked'))));
+  readonly statuses = computed(()=>[
+    {value:'all',label:'הכול',count:this.data()?.documents.length??0},
+    ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו']].map(([value,label])=>({
+      value,label,count:this.data()?.documents.filter(d=>d.status===value).length??0,
+    })),
+  ]);
+  readonly linkFilters = computed(()=>[
+    {value:'all',label:'כל המסמכים'},
+    {value:'linked',label:'עם תנועה',count:this.data()?.documents.filter(d=>!!d.transactionId).length??0},
+    {value:'solo',label:'ללא תנועה',count:this.data()?.documents.filter(d=>!d.transactionId).length??0},
+  ]);
+  readonly attached = computed(()=>this.data()?.documents.filter(d=>this.detail()?.documentIds?.includes(d.id))??[]);
+  readonly exception = computed(()=>{
+    const line=this.data()?.calculation?.categories.flatMap(g=>g.lines).find(l=>l.id===this.detail()?.id);
+    return line?.custom?line.rates:null;
+  });
+  readonly candidates = computed(()=>{
+    const row=this.detail();
+    if(!row || row.kind!=='business' || !row.editable || !row.transactionId ||
+       !['missing','linked'].includes(row.evidence))return [];
+    const existing=[...this.attached(),...this.picked()];
+    if(existing.length>=2)return [];
+    const canAdd=(doc:Evidence)=>!existing.length || (existing[0].type==='invoice' && doc.type==='receipt') ||
+      (existing[0].type==='receipt' && doc.type==='invoice');
+    return (this.data()?.documents??[]).filter(d=>d.linkable && canAdd(d) &&
+      d.currency===row.currency && d.amount!=null && Math.round(Number(d.amount)*100)===Math.round(Math.abs(row.amount)*100))
+      .sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(row.date))-Math.abs(Date.parse(b.date)-Date.parse(row.date)));
+  });
+  possiblePayments(doc: Evidence) {
+    return (this.data()?.rows??[]).filter(r=>r.editable && r.kind==='business' && r.transactionId &&
+      r.evidence==='missing' && r.currency===doc.currency && Math.round(Math.abs(r.amount)*100)===Math.round(Number(doc.amount)*100));
+  }
+  openPayment(row:Payment, doc?:Evidence) {
+    this.error.set('');
+    this.documentDetail.set(null);
+    this.picked.set([]);
+    this.movingDraft.set(false);
+    this.privateDraft.set(row.kind === 'private');
+    this.detail.set(row);
+    this.selecting.set(!!doc);
+    this.comparing.set(doc??null);
+  }
+  closeDetail(){
+    this.detail.set(null);
+    this.picked.set([]);
+    this.comparing.set(null);
+    this.selecting.set(false);
+  }
+  compareNext() {
+    if (this.comparing()) this.picked.set([this.comparing()]);
+    this.comparing.set(this.candidates()[0]??null);
+  }
+  startComparison() {
+    this.selecting.set(true);
+    this.picked.set([]);
+    this.comparing.set(this.candidates()[0]??null);
+  }
+  hasComplement(doc:Evidence){
+    return !this.attached().length && !this.picked().length && this.candidates().some(other=>
+      (doc.type==='invoice' && other.type==='receipt') || (doc.type==='receipt' && other.type==='invoice'));
+  }
+  linkDocuments(row:Payment){
+    const doc=this.comparing();
+    if(!doc || !this.candidates().some(d=>d.id===doc.id) || this.busy())return;
+    this.writes.next({path:'link',body:{...this.params(),id:row.id,documentIds:[...this.picked(),doc].map(d=>d.id)},
+      done:()=>{this.closeDetail();this.message.set('השיוך נשמר.');}});
+  }
+  saveClassification(row:Payment, change:ClassificationChange){
+    if(!row.editable || this.busy() || this.loading())return;
+    this.writes.next({path:'classify',body:{...this.params(),...change,id:row.id,name:row.name,billId:row.billId,
+      expectedCategory:row.category??null,expectedSubCategory:row.subCategory??null,expectedDocument:row.documentId??null},
+      done:()=>{this.closeDetail();this.message.set(change.targetBusiness ? 'הסיווג נשמר בעסק שנבחר.' : change.applyToMerchant?'כלל הסיווג נשמר.':'הסיווג נשמר לתנועה הזו בלבד.');}});
+  }
   readonly evidenceLabels = {
     linked: 'יש מסמך',
-    paper: 'מסמך פיזי',
+    rejected: 'המסמך נדחה',
     missing: 'חסר מסמך',
     unknown: 'טרם שויך',
   };
@@ -173,17 +324,31 @@ export class HomeBetaComponent {
     missing: 'ללא מסמך',
     linked: 'עם מסמך',
     income: 'הכנסות',
+    annual: 'דוח שנתי',
     other: 'אחר',
   };
+  private readonly searched = computed(() => {
+    const rows = this.data()?.rows ?? [];
+    const term = this.query().trim().toLowerCase().replace(/,/g, '');
+    if (!term) return rows;
+    return rows.filter(row => {
+      const date = row.date?.slice(0, 10).split('-').reverse().join('.');
+      return [row.name, row.billName, row.category, row.subCategory, date, row.amount, row.currency,
+        this.filterLabels[row.kind], row.annual ? this.filterLabels.annual : '']
+        .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
+    });
+  });
   readonly filters = computed(() =>
-    (['all', 'business', 'private', 'unclassified', 'missing'] as const).map(value => ({
-      value, label: this.filterLabels[value], count: filterPayments(this.data()?.rows ?? [], value).length,
+    (['all', 'business', 'private', 'unclassified', 'missing', 'income', 'annual'] as const).map(value => ({
+      value, label: this.filterLabels[value], count: filterPayments(this.searched(), value).length,
     }))
   );
-  readonly visible = computed(() => filterPayments(this.data()?.rows ?? [], this.filter()));
-  readonly pending = computed(
-    () => this.data()?.documents.filter((d) => d.status === 'pending_review').length ?? 0
-  );
+  readonly missingTotal = computed(() => {
+    const pending = filterPayments(this.data()?.rows ?? [], 'missing');
+    if (!pending.length || pending.some(row => row.ils == null)) return null;
+    return pending.reduce((sum, row) => sum + Math.round(Math.abs(row.ils) * 100), 0) / 100;
+  });
+  readonly visible = computed(() => filterPayments(this.searched(), this.filter()));
   readonly periodItems: MenuButtonItem[] = this.periods.map((p) => ({
     type: 'action',
     label: p.label,
@@ -196,7 +361,7 @@ export class HomeBetaComponent {
       action: () => this.selected.set(b.businessNumber),
     }))
   );
-  private reads = new Subject<void>();
+  private reads = new Subject<boolean>();
   private writes = new Subject<{ path: string; body: object; done: () => void }>();
   private downloads = new Subject<void>();
   private context = '';
@@ -207,14 +372,15 @@ export class HomeBetaComponent {
   constructor() {
     this.reads
       .pipe(
-        switchMap(() => {
+        switchMap((background) => {
           if (!this.business()?.businessNumber || !this.bankConnected()) return EMPTY;
           this.loading.set(true);
-          this.error.set('');
+          if (!background) this.error.set('');
           const params = this.params();
           return this.http.get<Overview>(this.base + 'overview', { params }).pipe(
             catchError(() => {
-              this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
+              if (!background || !this.data())
+                this.error.set('לא ניתן לטעון את נתוני התקופה. אפשר לנסות שוב.');
               return EMPTY;
             }),
             finalize(() => this.loading.set(false))
@@ -237,8 +403,12 @@ export class HomeBetaComponent {
               }
               return EMPTY;
             }),
-            catchError(() => {
-              if (context === this.context) this.error.set('הפעולה לא הושלמה. אפשר לנסות שוב.');
+            catchError((e) => {
+              if (context === this.context) this.error.set(e.status === 409
+                ? 'הנתונים השתנו. יש לסגור את החלון ולפתוח את התנועה מחדש.'
+                : e.status === 423 ? 'התנועה שייכת לתקופת דיווח נעולה.' :
+                  'הפעולה לא הושלמה. יש לבדוק את פרטי התנועה והמסמך ולנסות שוב.');
+              if (context === this.context && e.status === 409) this.reads.next(true);
               return EMPTY;
             }),
             finalize(() => this.busy.set(false))
@@ -258,12 +428,7 @@ export class HomeBetaComponent {
             switchMap((blob) => {
               if (context === this.context) {
                 this.files.downloadFile('KeepInTax-' + params.period + '.zip', blob);
-                this.downloadVersion.set(params.version);
-                this.message.set(
-                  this.data()?.mode === 'external'
-                    ? 'הקובץ הורד. לאחר המסירה אפשר לאשר שהחומר הועבר.'
-                    : 'הקובץ הורד.'
-                );
+                this.message.set('הקובץ הורד.');
               }
               return EMPTY;
             }),
@@ -291,20 +456,44 @@ export class HomeBetaComponent {
           this.context = next;
           this.data.set(null);
           this.error.set('');
-          this.detail.set(null);
+          this.closeDetail();
+          this.documentDetail.set(null);
+          this.tab.set('tx');
+          this.docLimit.set(20);
+          this.documentLink.set('all');
+          this.documentStatus.set('all');
           this.preview.set(null);
-          this.delivery.set(false);
           this.message.set('');
-          this.downloadVersion.set('');
+          this.query.set('');
           this.select('all');
         }
-        this.reads.next();
+        this.reload();
       });
+    });
+    effect((onCleanup) => {
+      if (!this.mailImportActive()) {
+        if (untracked(this.showMailResult)) untracked(() => this.refreshMailOverview(true));
+        return;
+      }
+      this.showMailResult.set(true);
+      const timer = setInterval(() => this.refreshMailOverview(), 5000);
+      onCleanup(() => clearInterval(timer));
     });
   }
 
+  private refreshMailOverview(settled = false) {
+    if (this.agent.onboardingContext() === this.owner() && !this.busy() &&
+        (!this.loading() || (settled && this.data()))) {
+      this.reads.next(true);
+    }
+  }
+
   reload() {
-    this.reads.next();
+    this.reads.next(false);
+  }
+  search(value: string) {
+    this.query.set(value);
+    this.limit.set(20);
   }
   select(f: Filter) {
     this.filter.set(f);
@@ -319,7 +508,7 @@ export class HomeBetaComponent {
     this.router.navigate(['/settings']);
   }
   edit(row: Payment) {
-    this.detail.set(null);
+    this.closeDetail();
     const record: IRowDataTable = {
       name: row.name,
       externalTransactionId: row.id,
@@ -336,7 +525,7 @@ export class HomeBetaComponent {
       businessNumber: this.business().businessName,
     };
     if (row.billId == null) this.associate.emit(record);
-    else this.classify.emit(record);
+    else this.openPayment(row);
   }
   attach(input: HTMLInputElement, row: Payment) {
     const file = input.files?.[0];
@@ -354,7 +543,7 @@ export class HomeBetaComponent {
       path: 'evidence/' + row.transactionId,
       body: form,
       done: () => {
-        this.detail.set(null);
+        this.closeDetail();
         this.message.set('המסמך התקבל לעיבוד. השיוך יוצג לאחר סיום הבדיקה.');
       },
     });
@@ -363,27 +552,7 @@ export class HomeBetaComponent {
     if (this.busy() || this.loading()) return;
     this.writes.next({ path: 'classification-rule', body: { ...this.params(), ...rule }, done });
   }
-  match() {
-    this.writes.next({
-      path: 'match',
-      body: this.params(),
-      done: () => {
-        this.message.set('בדיקת ההתאמות הושלמה. התנועות עודכנו.');
-      },
-    });
-  }
   download() {
     if (!this.busy()) this.downloads.next();
-  }
-  confirmDelivery() {
-    if (this.busy() || this.downloadVersion() !== this.data()?.version) return;
-    this.writes.next({
-      path: 'delivered',
-      body: { ...this.params(), confirmed: true, version: this.downloadVersion() },
-      done: () => {
-        this.delivery.set(false);
-        this.message.set('העברת החומר נרשמה.');
-      },
-    });
   }
 }

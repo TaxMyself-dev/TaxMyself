@@ -1,0 +1,22 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="587" height="185" viewBox="0 0 587 185" fill="none" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="Union" filter="url(#filter0_f_0_35)">
+<use xlink:href="#stroke0_0_35" fill="#F1F1F1"/>
+<mask id="stroke1_0_35" maskUnits="userSpaceOnUse" x="24" y="23.0002" width="539" height="138" fill="black">
+<rect fill="white" x="24" y="23.0002" width="539" height="138"/>
+<use xlink:href="#stroke0_0_35"/>
+</mask>
+<path d="M500.036 29.9999L491.953 44.0003C491.238 45.2378 489.918 46.0002 488.488 46.0002H32C29.7909 46.0002 28 47.7911 28 50.0002V153C28 155.209 29.7909 157 32 157H555C557.209 157 559 155.209 559 153V50.0002C559 47.7911 557.209 46.0002 555 46.0002H518.512C517.082 46.0002 515.762 45.2378 515.047 44.0003L506.964 29.9999C505.424 27.3334 501.576 27.3334 500.036 29.9999Z" stroke-width="8" stroke="url(#paint0_linear_0_35)" mask="url(#stroke1_0_35)"/>
+</g>
+<defs>
+<filter id="filter0_f_0_35" x="0" y="-2.5332e-07" width="587" height="185" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feBlend mode="normal" in="SourceGraphic" in2="BackgroundImageFix" result="shape"/>
+<feGaussianBlur stdDeviation="12" result="effect1_foregroundBlur_0_35"/>
+</filter>
+<linearGradient id="paint0_linear_0_35" x1="28" y1="157" x2="559" y2="157" gradientUnits="userSpaceOnUse">
+<stop offset="0.822115" stop-color="#EBFD71"/>
+<stop offset="1" stop-color="#57BC97"/>
+</linearGradient>
+<path id="stroke0_0_35" d="M515.047 44.0003C515.762 45.2378 517.082 46.0002 518.512 46.0002H555C557.209 46.0002 559 47.7911 559 50.0002V153C559 155.209 557.209 157 555 157H32C29.7909 157 28 155.209 28 153V50.0002C28 47.7911 29.7909 46.0002 32 46.0002H488.488C489.918 46.0002 491.238 45.2378 491.953 44.0003L500.036 29.9999C501.576 27.3334 505.424 27.3334 506.964 29.9999L515.047 44.0003Z"/>
+</defs>
+</svg>

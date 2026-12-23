@@ -120,6 +120,7 @@ describe('GmailReaderService — attachment filtering', () => {
     const provider = {
       listMessages: jest.fn().mockResolvedValue({ ids: ['msg-1'] }),
       getMessage: jest.fn().mockResolvedValue(buildMessage(parts, options.subject ?? 'Hello', options.snippet ?? 'no signal')),
+      getMessageBatch: jest.fn(),
       downloadAttachment: attachmentsGet,
     } as EmailProvider;
     service = new GmailReaderService({} as any, provider);
@@ -372,6 +373,29 @@ describe('GmailReaderService — attachment filtering', () => {
     expect(extractPdfTextMock).not.toHaveBeenCalled();
     expect(skipReasons()).toContain(GmailSkipReason.ASSET_FILENAME);
     expect(skipReasons()).toContain(GmailSkipReason.INLINE_ASSET);
+  });
+
+  it('filters embedded assets during durable discovery without dropping a generic image attachment', async () => {
+    const message = { ...buildMessage([
+      { filename: 'image001.png', content: IMAGE_BYTES, inline: true },
+      { filename: 'image002.png', content: IMAGE_BYTES },
+      { filename: 'logo.png', content: IMAGE_BYTES },
+      { filename: 'tiny.png', content: Buffer.alloc(120) },
+      { filename: '', mimeType: 'application/pdf', content: Buffer.alloc(512) },
+    ], 'Hello', null), id: 'msg-1' };
+    const downloadAttachment = jest.fn();
+    const reader = new GmailReaderService({} as any, { downloadAttachment } as unknown as EmailProvider);
+
+    const parts = await reader.durableParts(INTEGRATION, message.id, message as any, 'attachments');
+
+    expect(parts.map(({ filename, skip }) => [filename, skip])).toEqual([
+      ['image001.png', GmailSkipReason.INLINE_ASSET],
+      ['image002.png', undefined],
+      ['logo.png', GmailSkipReason.ASSET_FILENAME],
+      ['tiny.png', GmailSkipReason.IMAGE_TOO_SMALL],
+      ['attachment-root.4.pdf', undefined],
+    ]);
+    expect(downloadAttachment).not.toHaveBeenCalled();
   });
 
   it('never extracts text from a PDF below the minimum size', async () => {

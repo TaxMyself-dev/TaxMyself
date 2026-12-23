@@ -10,14 +10,14 @@ import { Component, effect, input, signal } from '@angular/core';
       <span class="progress-status">
         @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
         @if (value) {
-          @if (finished()) { <span>הצגת התוצאות הושלמה ·</span> }
+          @if (finished() && value.completed === value.total) { <span>הצגת התוצאות הושלמה ·</span> }
           {{value.completed}} מתוך {{value.total}} תנועות קיבלו תוצאה
         } @else {
           {{finished() ? 'הצגת התוצאות הושלמה' : loading() ? 'טוענים את תוצאות הסיווג…' : 'בודקים את התנועות שלך…'}}
         }
       </span>
       <span class="progress-end">
-        @if (finished()) { <bdi>100%</bdi> } @else if (value) { <bdi>{{visiblePercent(value.percent)}}%</bdi> }
+        @if (value) { <bdi>{{value.percent}}%</bdi> }
         @if (finished()) {
           <button type="button" aria-label="סגירת פס ההתקדמות" (click)="dismissed.set(true)">
             <i class="pi pi-times" aria-hidden="true"></i>
@@ -25,11 +25,9 @@ import { Component, effect, input, signal } from '@angular/core';
         }
       </span>
     </div>
-    @if (finished()) {
-      <progress aria-label="הצגת התוצאות הושלמה" value="100" max="100"></progress>
-    } @else if (value) {
-      <progress aria-label="התקדמות הסיווג" [value]="visibleCompleted(value.completed, value.total)" [max]="value.total"></progress>
-    } @else {
+    @if (value) {
+      <progress aria-label="התקדמות הסיווג" [value]="value.completed" [max]="value.total"></progress>
+    } @else if (!finished()) {
       <progress [attr.aria-label]="loading() ? 'טעינת תוצאות הסיווג' : 'בדיקת התנועות'"></progress>
     }
   `,
@@ -56,11 +54,6 @@ export class SetupResultProgressComponent {
     effect(() => {
       if (!this.finished()) this.dismissed.set(false);
     });
-  }
-
-  visiblePercent(percent: number) { return Math.min(99.9, percent); }
-  visibleCompleted(completed: number, total: number) {
-    return completed === total ? total * .999 : completed;
   }
 
   readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);

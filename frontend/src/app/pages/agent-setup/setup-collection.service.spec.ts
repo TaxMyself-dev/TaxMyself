@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of, throwError } from 'rxjs';
 import { SetupCollectionService } from './setup-collection.service';
@@ -27,6 +27,19 @@ describe('onboarding collection boundary',()=>{
     sync.triggerFreshFullSync.and.returnValue(throwError(()=>Error('bank failed')));
     mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,accountEmail:'test@example.invalid',connected:true,initialImportCompleted:false,lastSyncStatus:'RUNNING'}],minFromDate:'2026-11-01',maxToDate:'2026-11-30'}));
     await service.start('owner',false);expect(service.jobs()[0].state).toBe('failed');expect(mail.startRecentMailboxImport).toHaveBeenCalledWith(7);
+  });
+  it('keeps a rejected import request retryable and clears its error on the next attempt',async()=>{
+    mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,connected:true,initialImportCompleted:false,lastSyncStatus:'RUNNING'}],minFromDate:'2026-11-01',maxToDate:'2026-11-30'}));
+    mail.startRecentMailboxImport.and.returnValue(throwError(()=>new HttpErrorResponse({status:503})));
+    await service.start('owner',false,false,true);
+    expect(service.mailRetryable()).toBeTrue();
+    expect(service.mailStartFailureMessage()).toContain('השרת');
+    mail.startRecentMailboxImport.and.returnValue(of({started:true}));
+    await service.start('owner',false,false,true);
+    expect(mail.startRecentMailboxImport).toHaveBeenCalledTimes(2);
+    expect(service.mailActive()).toBeTrue();
+    expect(service.mailRetryable()).toBeFalse();
+    expect(service.mailStartFailureMessage()).toBeNull();
   });
   it('clears progress on owner change and never accepts another owner start',async()=>{await service.start('other',false);expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();owner.set(null);TestBed.flushEffects();expect(service.jobs()).toEqual([]);});
 

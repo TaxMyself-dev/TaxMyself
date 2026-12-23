@@ -1,3 +1,7 @@
+import { returnScreens, welcomeBenefits } from './setup-welcome';
+import { SetupReminderService } from './setup-reminder.service';
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
+import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
 import { SetupBankConsentComponent } from "./setup-bank-consent.component";
 import { SetupResultProgressComponent } from './setup-result-progress.component';
 import { SetupDictationComponent } from './setup-dictation.component';
@@ -40,7 +44,6 @@ import { SetupCollectionService } from "./setup-collection.service";
 import { DialogModule } from "primeng/dialog";
 import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
-import { InputTextComponent } from "../../components/input-text/input-text.component";
 import { InputSelectComponent } from "../../components/input-select/input-select.component";
 import {
   IntegrationsService,
@@ -123,6 +126,8 @@ function formatTotals(
   return [...cents].map(([currency, amount]) => formatAmount(amount / 100, currency)).join(' + ');
 }
 interface SetupState {
+  setupDeferred?: boolean;
+  setupResume?: { businessNumber: string; step: number; section: number };
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
   devExperiment?: boolean;
@@ -140,6 +145,7 @@ interface SetupState {
   version: { person: number; business: number };
   answers: Answers;
   missing: { key: string; label: string }[];
+  accountsNeedSetup?: boolean;
   bills: {
     id: number;
     name: string;
@@ -176,7 +182,7 @@ const empty = (): Answers => ({
 });
 const RESULTS_REFRESH_ERROR = "לא הצלחנו לעדכן את התוצאות כרגע";
 const RETURN_KEY = "keepintax.setup.return";
-const REMINDER_DISMISSED_KEY = "keepintax.setup.reminder.dismissed:";
+
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
 export function connectionReturnMessage(url: string): string {
   const params = new URLSearchParams((url.split("?")[1] || "").split("#")[0]);
@@ -184,8 +190,11 @@ export function connectionReturnMessage(url: string): string {
     params.get("feezbackStatus") ||
     params.get("googleIntegration") ||
     params.get("outlookIntegration");
+  if (result === "error" && !params.has("feezbackStatus") && params.get("reason") === "account_conflict") {
+    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או לבחור ספק אחר.";
+  }
   if (result === "failure" || result === "error")
-    return "החיבור לא הושלם. אפשר לנסות שוב או להמשיך בינתיים.";
+    return "החיבור לא הושלם. אפשר לנסות שוב או לבחור ספק אחר.";
   return result === "success"
     ? "חזרת מהחיבור. מצב המקורות מתעדכן לפי האימות בשרת."
     : "";
@@ -194,6 +203,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    ScreenLoaderComponent,
     NgTemplateOutlet,
     SetupDictationComponent,
     SetupResultProgressComponent,
@@ -207,11 +217,11 @@ export function connectionReturnMessage(url: string): string {
     ReactiveFormsModule,
     ButtonComponent,
     SetupBankConsentComponent,
-    InputTextComponent,
+    SetupDocumentChannelsComponent,
     InputSelectComponent,
   ],
   templateUrl: "./setup.component.html",
-  styleUrls: ["./setup.component.scss"],
+  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss", "./setup-page.scss"],
 })
 export class SetupComponent implements OnDestroy {
   private http = inject(HttpClient);
@@ -279,6 +289,8 @@ export class SetupComponent implements OnDestroy {
   readonly collection = inject(SetupCollectionService);
   readonly bankConsentVisible = signal(false);
   readonly bankConsentChecked = signal(false);
+  readonly bankConnecting = signal(false);
+  readonly bankConsentError = signal('');
   private reconnectCheck = false;
 
   async reconnectSource(id: number) {
@@ -310,6 +322,8 @@ export class SetupComponent implements OnDestroy {
   }
 
   requestBank() {
+    if (this.bankConnecting()) return;
+    this.bankConsentError.set('');
     if (this.pendingIntroduction()) {
       void this.move(1);
       return;
@@ -318,47 +332,95 @@ export class SetupComponent implements OnDestroy {
     this.bankConsentVisible.set(true);
   }
   async confirmBank() {
-    if (!this.bankConsentChecked()) return;
+    if (!this.bankConsentChecked() || this.bankConnecting() || this.busy()) return;
     if (this.pendingIntroduction()) {
       this.bankConsentVisible.set(false);
       await this.move(1);
       return;
     }
+    const owner = this.owner;
+    const generation = this.generation;
+    this.bankConnecting.set(true);
+    this.bankConsentError.set('');
     try {
       if (this.state()?.businessUnderstood) await this.authorizeAutomation();
-      this.bankConsentVisible.set(false);
+      if (!this.valid(owner, generation)) return;
       await this.bank();
+      if (this.valid(owner, generation)) {
+        if (this.error()) this.bankConsentError.set(this.error());
+        else this.bankConsentVisible.set(false);
+      }
     } catch {
-      this.error.set(
-        "יש לאשר תחילה את הבנת העסק לפני הפעלת הסיווג. אפשר להמשיך לנווט בין השלבים."
-      );
+      if (this.valid(owner, generation)) this.bankConsentError.set('המעבר לבנקאות פתוחה לא הושלם. אפשר לנסות שוב.');
+    } finally {
+      if (this.valid(owner, generation)) this.bankConnecting.set(false);
     }
   }
-  readonly reminderDismissed = signal(false);
-  dismissReminder() {
-    if (!this.owner) return;
-    this.reminderDismissed.set(true);
-    try {
-      sessionStorage.setItem(REMINDER_DISMISSED_KEY + this.owner, "1");
-    } catch {
-      /* Keep dismissal in memory if storage is unavailable. */
+  readonly welcome = signal(false);
+  readonly resolvingEntry = signal(false);
+  readonly welcomeBenefits = welcomeBenefits;
+  readonly benefitIcons = ['pi-briefcase', 'pi-credit-card', 'pi-search'];
+  readonly returnScreen = computed(() => {
+    const profile = this.state();
+    if (!this.welcome() || !profile) return null;
+    const started = this.step() !== 0 || profile.businessUnderstood ||
+      profile.businesses.some(b => b.introductionReady) ||
+      Object.values(profile.answers).some(value => value?.trim());
+    return started ? returnScreens[this.stepIndex()] : null;
+  });
+
+  private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
+    const businessNumber = this.state()?.businessNumber;
+    if (!businessNumber || !this.valid(owner, generation)) return;
+    const position = action === "later"
+      ? {businessNumber, step: this.step(), section: this.introductionSection()}
+      : undefined;
+    const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
+      this.base + "/entry", {
+        businessNumber, action, ...position,
+      }
+    ));
+    if (result.setupDeferred !== (action === "later")) throw new Error("Entry preference not saved");
+    if (this.valid(owner, generation))
+      this.state.update(state => state && {...state, setupDeferred:result.setupDeferred, setupResume:position});
+  }
+
+  async beginSetup() {
+    const owner = this.owner, generation = this.generation;
+    if (!owner || !this.welcome() || this.busy()) return;
+    this.error.set("");
+    if (this.state()?.setupDeferred) {
+      this.busy.set(true);
+      try {
+        await this.saveEntry("resume", owner, generation);
+      } catch {
+        if (this.valid(owner, generation)) this.error.set("לא הצלחנו להמשיך כרגע. נסו שוב.");
+        return;
+      } finally {
+        if (this.valid(owner, generation)) this.busy.set(false);
+      }
+      if (!this.valid(owner, generation)) return;
     }
+    this.welcome.set(false);
+    this.focusStep();
   }
-  showReminder() {
-    return (
-      !this.reminderDismissed() &&
-      !!this.owner &&
-      this.allowed() &&
-      !!this.state() &&
-      !this.visible() &&
-      this.incomplete()
-    );
+
+  private focusStep() {
+    requestAnimationFrame(() => {
+      const body = this.setupHost.nativeElement.querySelector(".setup-content") as HTMLElement | null;
+      body?.scrollTo({ top: 0 });
+      body?.focus({ preventScroll: true });
+    });
   }
+
   readonly collectionFailed = (job: { state: string }) =>
     job.state === "failed" || job.state === "partial";
   showCollection() { return false; }
-  openSetup() {
-    void this.router.navigateByUrl("/agent/setup");
+  retryEntry() {
+    if (this.busy() || this.state()) return;
+    this.visible.set(false);
+    this.error.set("");
+    void this.maybeOpen();
   }
   retryCollection() {
     if (this.owner && this.canEnable())
@@ -382,8 +444,16 @@ export class SetupComponent implements OnDestroy {
   }
   hasMailbox(provider: "GOOGLE" | "MICROSOFT") {
     return this.connectedMailboxes().some(
-      (m: any) => m.provider === provider && m.connected
+      (m: any) => (m.provider ?? "GOOGLE") === provider && m.connected === true && !m.remoteDisconnectPending
     );
+  }
+  hasConnectedMail() {
+    return this.hasMailbox("GOOGLE") || this.hasMailbox("MICROSOFT");
+  }
+  private async readMail(synthetic: boolean) {
+    if (synthetic) return { demo: await this.demo.current().catch(() => null), mail: null };
+    const mail = await firstValueFrom(this.integrations.getGmailSyncStatus().pipe(timeout(15000))).catch(() => null);
+    return { demo: null, mail };
   }
   readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
@@ -395,6 +465,7 @@ export class SetupComponent implements OnDestroy {
   readonly mailConnecting = signal<"GOOGLE" | "MICROSOFT" | null>(null);
   readonly error = signal("");
   readonly connectionFeedback = signal("");
+  readonly mailConnectionFeedback = signal("");
   readonly understanding = signal<{
     output: UnderstandingPreview;
     continuation: string | null;
@@ -406,9 +477,11 @@ export class SetupComponent implements OnDestroy {
   private resultSignature: string | null = null;
   readonly resetConfirm = signal(false);
   classificationActive() {
+    if (this.results()?.otherActive) return true;
     const analysis = this.analysis();
     if (analysis) return analysis.status === 'running' || analysis.saving ||
-      (analysis.status === 'complete' && this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
+      (analysis.status === 'complete' && this.requestedAnalysis() === analysis.runId &&
+        this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
     if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
     return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') ||
       (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) ||
@@ -417,7 +490,7 @@ export class SetupComponent implements OnDestroy {
   readonly results = signal<any>(null);
   readonly resultProgress = computed(() => {
     const data = this.results();
-    const total = Number(data?.importedOutgoingCount ?? 0);
+    const total = Number(data?.classificationOutgoingCount ?? data?.importedOutgoingCount ?? 0);
     const received = data?.respondedOutgoingCount;
     if (total <= 0 || received == null) return null;
     const completed = Math.min(total, Math.max(0, Number(received)));
@@ -425,9 +498,10 @@ export class SetupComponent implements OnDestroy {
   });
   readonly resultProgressFinished = computed(() => {
     const result = this.results();
-    if (!result || result.experiment?.run?.pullStatus === 'failed') return false;
+    if (!result || result.otherActive || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
-    if (analysis) return analysis.status === 'complete' && this.renderedAnalysis() === analysis.runId;
+    if (analysis) return analysis.status === 'complete' &&
+      (this.requestedAnalysis() !== analysis.runId || this.renderedAnalysis() === analysis.runId);
     if (this.classificationActive()) return false;
     return this.resultProgress()?.percent === 100 ||
       (this.classificationRequested() && !this.error() && Number(result.pending ?? 0) === 0);
@@ -440,12 +514,9 @@ export class SetupComponent implements OnDestroy {
     return analysis;
   });
   readonly resultLimits = signal<Record<string, number>>({});
-  readonly taxDeductionEstimate = computed(() => {
-    const state = this.state();
-    const type = state?.businesses.find(business => business.number === state.businessNumber)?.type;
+  private deduction(type: string, result: any, rows: SetupClassificationResult[]) {
     const exempt = type === 'EXEMPT' || type === 'EXEMPT_PARTNERSHIP';
-    const result = this.results();
-    const total = formatTotals(this.resultSummary().recognizedRows, (row, gross) => {
+    const total = formatTotals(rows, (row, gross) => {
       const share = Number(exempt ? row.taxPercent : row.vatPercent) / 100;
       if (!(share > 0 && share <= 1)) return 0;
       if (exempt) return gross * share;
@@ -454,13 +525,24 @@ export class SetupComponent implements OnDestroy {
       return rate > 0 ? gross * rate / (1 + rate) * share : 0;
     });
     return { exempt, total: total || formatAmount(0, 'ILS') };
-  });
+  }
   readonly classificationLabels = { business: 'עסקית', private: 'פרטית', clarification: 'נדרשת הבהרה' };
-  readonly resultSummary = computed(() => {
-    const result = this.results();
+  readonly resultSummary = computed(() => this.summarize(this.results(), !!this.analysis()));
+  readonly businessResults = computed(() => {
+    const data = this.results();
+    const businesses = this.state()?.businesses ?? [];
+    return businesses.map(business => {
+      const result = businesses.length > 1 ? data?.byBusiness?.get(business.number) : data;
+      const summary = businesses.length > 1
+        ? this.summarize(result, !!result?.analysis)
+        : this.resultSummary();
+      return { ...business, summary, chart: this.chart(summary.groups),
+        deduction: this.deduction(business.type, result, summary.recognizedRows) };
+    });
+  });
+  private summarize(result: any, analysis: boolean) {
     const recognized = new Map<number, SetupClassificationResult>();
     const decisions = new Map<number, SetupClassificationResult>();
-    const analysis = this.analysis();
     for (const row of result?.decisions ?? [])
       if (row.label) decisions.set(row.id, row);
 
@@ -501,7 +583,7 @@ export class SetupComponent implements OnDestroy {
     const recognizedRows = [...recognized.values()];
     return { recognizedRows, classified: byId.filter(row => row.label && !row.saving)
       .sort((a, b) => (b.activityAt ?? '').localeCompare(a.activityAt ?? '') || b.id - a.id), groups, additionalGroups, count: recognizedRows.length, total: formatTotals(recognizedRows) || formatAmount(0, 'ILS') };
-  });
+  }
 
   private readonly shownResultIds = signal<number[]>([]);
   readonly typingResultId = signal<number | null>(null);
@@ -554,9 +636,8 @@ export class SetupComponent implements OnDestroy {
     this.nextResultTimer = setTimeout(() => this.revealNextResult(), 220);
   }
 
-  readonly categoryChart = computed(() => {
+  private chart(categories: ReturnType<SetupComponent['summarize']>['groups']) {
     const colors = ['#204f56', '#54b999', '#ebfd71', '#467478', '#b3d8c9'];
-    const categories = this.resultSummary().groups.filter(group => group.key.startsWith('category:'));
     const values = categories.map(group => group.rows.reduce((sum, row) => {
       if (row.ilsAmount == null && row.currency && row.currency !== 'ILS') return sum;
       const amount = Number(row.ilsAmount ?? row.amount);
@@ -573,7 +654,7 @@ export class SetupComponent implements OnDestroy {
     const stops = groups.filter(group => group.percentage > 0)
       .map(group => `${group.color} ${group.start}% ${group.end}%`);
     return { groups, background: stops.length ? `conic-gradient(${stops.join(', ')})` : '' };
-  });
+  }
 
   bankVisibleSources(sources: SetupState['sources'], view: string) {
     return view === 'connected' || view === 'partial' ? sources : sources.filter(source => !source.active);
@@ -755,6 +836,10 @@ export class SetupComponent implements OnDestroy {
   }
 
   async backFromSetup() {
+    if (this.understandingDialog()) {
+      this.understandingDialog.set(false);
+      return;
+    }
     const index = this.stepIndex();
     if (index > 0) await this.move(this.stepOrder[index - 1]);
 
@@ -770,8 +855,27 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     if (this.step() === 1) {
-      if (!this.canEnable()) return;
-      if (!this.classificationRequested() && !this.processing()) void this.collectAndClassify(true);
+      if (this.busy() || !this.canEnable()) return;
+      const state = this.state()!;
+      const owner = this.owner, generation = this.generation;
+      if (!owner) return;
+      let dispatch = !this.classificationRequested() && !this.processing();
+      if (!state.devExperiment && !state.syntheticConnections && !this.processing() &&
+          (this.status()?.enabled || this.classificationRequested())) {
+        // Step 1 does not poll results. Recheck before reusing a previous run.
+        this.busy.set(true);
+        try {
+          await this.readResults();
+        } finally {
+          if (this.valid(owner, generation)) this.busy.set(false);
+        }
+        if (!this.valid(owner, generation) || this.state()?.businessNumber !== state.businessNumber ||
+            this.step() !== 1 || !this.canEnable() || this.error() === RESULTS_REFRESH_ERROR) return;
+        const result = this.results();
+        const running = result?.analysis?.status === 'running' || result?.analysis?.saving;
+        dispatch = !running && (result?.pending !== 0 || !result?.importedOutgoingCount);
+      }
+      if (dispatch) void this.collectAndClassify(true);
       await this.move(3);
       return;
     }
@@ -828,34 +932,49 @@ export class SetupComponent implements OnDestroy {
       if (!(await this.load(state.businessNumber, owner, generation))) return;
       if (this.valid(owner, generation)) {
         this.understandingDialog.set(false);
-        if (!(await this.redirectToPendingIntroduction(owner, generation)) && this.valid(owner, generation)) {
+        if (!(await this.redirectToPendingIntroduction(owner, generation, true)) && this.valid(owner, generation)) {
           await this.ensureAccounts();
           if (this.valid(owner, generation)) this.step.set(1);
         }
       }
-    } catch {
+    } catch (error) {
       if (this.valid(owner, generation)) {
-        if (accepted) this.error.set('אישור ההיכרות נשמר. לא הצלחנו לטעון את השלב הבא. אפשר לנסות להמשיך שוב.');
+        if (accepted && !this.understandingDialog()) this.error.set(this.accountError(error));
+        else if (accepted) this.error.set('אישור ההיכרות נשמר. לא הצלחנו לטעון את השלב הבא. אפשר לנסות להמשיך שוב.');
         else this.understandingError.set("האישור לא נשמר. יש לבדוק שוב או לרענן.");
       }
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  async ensureAccounts(businessNumber = this.state()?.businessNumber, includeMixed = false) {
+  async ensureAccounts(businessNumber = this.state()?.businessNumber) {
     const state = this.state(),
       owner = this.owner,
       generation = this.generation;
     if (!state || !owner || !businessNumber) return;
     const updated = await firstValueFrom(
       this.http.post<SetupState>(this.base + "/accounts/defaults", {
-        businessNumber, ...(includeMixed ? { includeMixed } : {}),
+        businessNumber,
       })
     );
-    if (this.valid(owner, generation))
-      this.state.update(current => current?.businessNumber === businessNumber
-        ? updated
-        : current ? { ...current, bills: updated.bills } : current);
+    if (this.valid(owner, generation)) {
+      const byId = new Map(updated.sources.map(source => [source.id, source.billId]));
+      const flow = this.bankReturn();
+      if (flow && flow.phase !== 'ready') {
+        const restored = { ...flow, sources: flow.sources.map(source =>
+          byId.has(source.id) ? { ...source, billId: byId.get(source.id)! } : source) };
+        this.bankReturn.set(restored);
+        saveSetupBankReturn(restored);
+      }
+      this.state.update(current => {
+        if (!current) return current;
+        // Keep the active introduction and the bank callback's visibility fence.
+        const sources = current.sources.map(source => byId.has(source.id)
+          ? { ...source, billId: byId.get(source.id)! } : source);
+        return { ...current, bills: updated.bills, accountsNeedSetup: updated.accountsNeedSetup, sources,
+          unassigned: sources.filter(source => source.active && source.billId == null).map(source => source.id) };
+      });
+    }
   }
   async authorizeAutomation() {
     const s = this.state();
@@ -1053,31 +1172,46 @@ export class SetupComponent implements OnDestroy {
       owner = this.owner,
       generation = this.generation;
     if (!s || !owner) return;
-    const key = JSON.stringify([owner, generation, s.businessNumber]);
+    const numbers = s.businesses.map(b => b.number);
+    const scopeKey = (state: SetupState | null) => JSON.stringify([owner, generation, state?.businessNumber, state?.businesses.map(b => b.number)]);
+    const key = scopeKey(s);
     if (this.resultRead?.key === key) return this.resultRead.promise;
     const timing = this.classificationTiming?.dispatched ? this.classificationTiming : undefined;
     const promise = (async () => {
     try {
-      const result = await firstValueFrom(
-        this.http.get<any>(
-          environment.apiUrl + "api/agent-automation/onboarding/result",
-          { params: { businessNumber: s.businessNumber } }
-        )
-      );
-      if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber) {
-        const signature = JSON.stringify([s.businessNumber,result.counts,result.rows]);
+      const requests = numbers.map(businessNumber => firstValueFrom(
+        this.http.get<any>(environment.apiUrl + "api/agent-automation/onboarding/result", { params: { businessNumber } })
+      ));
+      const parts = requests.length === 1 ? [await requests[0]] : await Promise.all(requests);
+      if (this.valid(owner, generation) && key === scopeKey(this.state())) {
+        const byBusiness = new Map(numbers.map((number, i) => [number, parts[i]]));
+        const selected = byBusiness.get(s.businessNumber);
+        const sum = (field: string) => parts.reduce((n, part) => n + Number(part[field] ?? 0), 0);
+        const result = parts.length === 1 ? selected : {
+          ...selected, byBusiness,
+          rows: parts.flatMap(part => part.rows ?? []),
+          decisions: parts.flatMap(part => part.decisions ?? []),
+          counts: parts.flatMap(part => part.counts ?? []),
+          importedOutgoingCount: sum('importedOutgoingCount'),
+          classificationOutgoingCount: sum('classificationOutgoingCount'),
+          respondedOutgoingCount: sum('respondedOutgoingCount'),
+          pending: sum('pending'),
+          otherActive: parts.some(part => part !== selected && (part.analysis?.status === 'running' ||
+            part.analysis?.saving || (part.pending > 0 && (this.status()?.enabled || this.classificationRequested())))),
+        };
+        const signature = JSON.stringify(parts.map((part, i) => [numbers[i], part.counts, part.rows]));
         if (timing && this.classificationTiming === timing && timing.business === s.businessNumber)
           timing.resultAfterDispatch = true;
         this.results.set(result);
         if (this.error() === RESULTS_REFRESH_ERROR) this.error.set("");
         if (signature !== this.resultSignature) {
           this.resultSignature = signature;
-          this.transactionCache.invalidate(JSON.stringify([owner,null,s.businessNumber]));
+          for (const number of numbers) this.transactionCache.invalidate(JSON.stringify([owner,null,number]));
           this.transactions.notifyClassificationChanged(owner);
         }
       }
     } catch {
-      if (this.valid(owner, generation) && s.businessNumber === this.state()?.businessNumber)
+      if (this.valid(owner, generation) && key === scopeKey(this.state()))
         this.error.set(RESULTS_REFRESH_ERROR);
     }
     })();
@@ -1146,9 +1280,14 @@ export class SetupComponent implements OnDestroy {
   readonly assignmentForm = new FormGroup<Record<string, FormControl<string>>>(
     {}
   );
-  readonly businessForm = new FormGroup({
-    number: new FormControl("", { nonNullable: true }),
+  readonly mailBusinessForm = new FormGroup({
+    number: new FormControl('', { nonNullable: true }),
   });
+  mailBusiness() {
+    const state = this.state();
+    if (!state || state.businesses.length < 2) return state?.businessNumber;
+    return state.businesses.find(b => b.number === this.mailBusinessForm.controls.number.value)?.number;
+  }
   readonly introductionNotice = signal('');
   readonly choosingSourceBusiness = signal<number | null>(null);
   readonly sourceBusinessForm = new FormGroup({
@@ -1168,6 +1307,7 @@ export class SetupComponent implements OnDestroy {
   private poll?: ReturnType<typeof setInterval>;
   private resultPoll?: ReturnType<typeof setInterval>;
   private pollGeneration = 0;
+  private readonly reminder = inject(SetupReminderService);
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
   private dirty = false;
@@ -1178,12 +1318,18 @@ export class SetupComponent implements OnDestroy {
         this.dirty = true;
       })
     );
+    effect(() => {
+      const owner = this.agent.context();
+      const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
+        !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
+      this.reminder.owner.set(eligible ? owner : null);
+    });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
       setInterval(() => {
         if (
           this.owner &&
           this.allowed() &&
-          this.state() &&
+          this.state()?.setupDeferred &&
           !this.visible() &&
           !this.busy() &&
           !this.dirty
@@ -1215,7 +1361,8 @@ export class SetupComponent implements OnDestroy {
         this.bankReturn.set(flow);
         this.bankServerReady = false;
         this.checkingBank.set(false);
-        if (this.visible() && this.state()?.businessNumber === flow.business) {
+        if (this.visible() && this.state()?.businessNumber === flow.business && !this.pendingIntroduction()) {
+          this.welcome.set(false);
           this.step.set(1);
           this.startPolling();
         } else if (this.busy() && !this.state() && this.bankWaiting()) {
@@ -1263,24 +1410,21 @@ export class SetupComponent implements OnDestroy {
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
     this.mailCollectionStarted = false;
-    try {
-      this.reminderDismissed.set(
-        !!owner &&
-          sessionStorage.getItem(REMINDER_DISMISSED_KEY + owner) === "1"
-      );
-    } catch {
-      this.reminderDismissed.set(false);
-    }
     ++this.generation;
     this.prompted = false;
+    this.welcome.set(false);
+    this.resolvingEntry.set(false);
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
+    this.mailConnectionFeedback.set("");
     this.voice.cancel();
     this.reportingForm.reset({ period: "" }, { emitEvent: false });
     this.warning.set(false);
     this.bankConsentVisible.set(false);
     this.bankConsentChecked.set(false);
+    this.bankConnecting.set(false);
+    this.bankConsentError.set('');
     this.accountDialog.set(false);
     this.sourceAssignmentQueue = undefined;
     this.savingSourcePurpose.set(new Map());
@@ -1294,7 +1438,7 @@ export class SetupComponent implements OnDestroy {
     this.form.reset(empty(), { emitEvent: false });
     this.accountForm.reset({ name: "", usageType: "mixed" });
     this.dirty = false;
-    this.businessForm.reset({ number: "" });
+    this.mailBusinessForm.reset();
     this.introductionNotice.set('');
     this.choosingSourceBusiness.set(null);
     this.sourceBusinessForm.reset({ number: '' });
@@ -1344,7 +1488,9 @@ export class SetupComponent implements OnDestroy {
         !(manual && marker?.step === 2))
     )
       return;
-    const bankReturn = readSetupBankReturn(owner);
+    const storedBankReturn = readSetupBankReturn(owner);
+    // A completed return can remain in the tab after the owner moves on to mail.
+    const bankReturn = storedBankReturn?.phase === "ready" ? null : storedBankReturn;
     if (this.prompted && !manual && !marker) return;
     this.bankReturn.set(bankReturn);
     // A provider return must always resume its original owner-bound step.
@@ -1352,6 +1498,7 @@ export class SetupComponent implements OnDestroy {
     const homeBusiness = entry?.get("from") === "home-beta" ? entry.get("businessNumber")?.trim() : undefined;
     const generation = this.generation;
     this.busy.set(true);
+    this.resolvingEntry.set(true);
     if (!this.state() && this.bankWaiting()) {
       this.step.set(1);
       this.openWhenClear();
@@ -1359,15 +1506,8 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.load(marker?.business ?? bankReturn?.business ?? homeBusiness, owner, generation);
       if (!this.valid(owner, generation)) return;
-      const pending = this.status()?.businesses?.find((b) => b.missing.length);
-      if (
-        !marker && !this.bankReturn() && !homeBusiness &&
-        !this.state()!.missing.length &&
-        pending &&
-        pending.number !== this.state()!.businessNumber
-      )
-        await this.load(pending.number, owner, generation);
-      if (!this.valid(owner, generation)) return;
+      this.mailBusinessForm.reset();
+      this.introductionNotice.set('');
       // The provider callback can be captured while an earlier setup load is in flight.
       const callbackBusiness = this.bankReturn()?.business;
       if (callbackBusiness && this.state()?.businessNumber !== callbackBusiness) {
@@ -1376,20 +1516,58 @@ export class SetupComponent implements OnDestroy {
       }
       const currentBankReturn = this.bankReturn();
       this.prompted = true;
-      if (!manual && !marker && !currentBankReturn && !this.incomplete()) return;
-      this.step.set(
+      if (!manual && !marker && !currentBankReturn &&
+          (!this.incomplete() || this.state()?.setupDeferred)) return;
+      const deferred = this.state()?.setupDeferred;
+      // Home selects the initial business, not the step. A saved position belongs
+      // to the owner and can point to another owned business.
+      const resume = deferred && !marker && !currentBankReturn
+        ? this.state()?.setupResume : undefined;
+      if (resume && resume.businessNumber !== this.state()?.businessNumber) {
+        if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
+      }
+      const showWelcome = !marker && !currentBankReturn && (!!resume || this.incomplete());
+      if (deferred && !showWelcome) {
+        await this.saveEntry("resume", owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
+      const resolveStep = () =>
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
-          : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
+          : resume?.step === 0 ? 0
+          : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : this.state()!.unassigned.length
+          : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
           ? 1
-          : 3
-      );
-      if (this.step() !== 0 && this.pendingIntroduction()) {
+          : resume ? resume.step
+          : !currentBankReturn && this.status()?.enabled && !this.hasConnectedMail()
+          ? 2
+          : 3;
+      this.step.set(resolveStep());
+      const pending = this.pendingIntroduction();
+      if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
+      }
+      if (this.step() > 0 && this.state()?.accountsNeedSetup) {
+        try {
+          await this.ensureAccounts();
+          if (!this.valid(owner, generation)) return;
+          // Consolidation may have replaced stale bill IDs used to choose the entry step.
+          this.step.set(resolveStep());
+        } catch (error) {
+          if (!this.valid(owner, generation)) return;
+          this.step.set(1);
+          this.error.set(this.accountError(error));
+        }
+        if (!this.valid(owner, generation)) return;
+      }
+      this.welcome.set(showWelcome);
+      if (showWelcome && this.step() === 0) {
+        const savedSection = resume?.step === 0 ? resume.section : undefined;
+        this.introductionSection.set(savedSection ??
+          [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
@@ -1412,13 +1590,19 @@ export class SetupComponent implements OnDestroy {
         this.visible.set(true);
       }
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.resolvingEntry.set(false);
+        this.busy.set(false);
+      }
     }
   }
   private captureReturnFeedback(url: string) {
-    if (!this.readReturn()) return;
+    const marker = this.readReturn();
+    if (!marker) return;
     const message = connectionReturnMessage(url);
-    if (message) this.connectionFeedback.set(message);
+    if (!message) return;
+    if (marker.step === 2) this.mailConnectionFeedback.set(message);
+    else this.connectionFeedback.set(message);
   }
   private openWhenClear() {
     if (!this.owner || !this.allowed()) return;
@@ -1449,6 +1633,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.visible.set(true);
+    this.focusStep();
     if (marker) this.clearReturn();
     if (this.state()) this.startPolling();
     else this.startBankDeadline();
@@ -1463,24 +1648,28 @@ export class SetupComponent implements OnDestroy {
     if (!owner) return false;
     const serial = ++this.readSerial;
     const revealAttempt = revealBankSources ? this.bankReturn()?.attempt : undefined;
-    let state = await firstValueFrom(
-      this.http.get<SetupState>(this.base, {
-        params: business ? { businessNumber: business } : {},
-      })
-    );
-    if (!this.valid(owner, generation)) return false;
-    const [status, mail, demoState] = await Promise.all([
-      this.agent.status(),
-      state.syntheticConnections
-        ? Promise.resolve(null)
-        : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(
-            () => null
-          ),
-      state.syntheticConnections ? this.demo.current() : Promise.resolve(null),
-    ]);
+    // A provider callback uses the original ordering so the just-persisted sources
+    // and its connection status are read at the same point in the return flow.
+    let state: SetupState;
+    let status: Awaited<ReturnType<MyAgentService['status']>>;
+    let mail: Awaited<ReturnType<SetupComponent["readMail"]>>;
+    const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
+      params: business ? { businessNumber: business } : {},
+    }));
+    const requestMail = (current: SetupState) => this.readMail(!!current.syntheticConnections);
+    if (revealBankSources) {
+      // Use the live status after the source read for this callback.
+      state = await requestState();
+      if (!this.valid(owner, generation)) return false;
+      [status, mail] = await Promise.all([this.agent.status(), requestMail(state)]);
+    } else {
+      const setup = requestState();
+      [state, status, mail] = await Promise.all([setup, this.agent.status(), setup.then(requestMail)]);
+    }
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
         (!this.visible() || this.step() !== 1 || this.bankReturn()?.attempt !== revealAttempt))) return false;
+    this.demoConnections.set(mail.demo);
     const banking = this.bankReturn();
     const preserveSources = !revealBankSources && banking?.business === state.businessNumber && banking.phase !== 'ready';
     if (preserveSources) {
@@ -1490,13 +1679,12 @@ export class SetupComponent implements OnDestroy {
       }));
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
-    this.demoConnections.set(demoState);
     this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
-    this.mailStatus.set(mail);
+    this.mailStatus.set(mail.mail);
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
       this.state.update(current => current?.businessNumber === state.businessNumber
-        ? { ...current, businesses: state.businesses, bills: state.bills, sources: state.sources, unassigned: state.unassigned }
+        ? { ...current, businesses: state.businesses, bills: state.bills, sources: state.sources, unassigned: state.unassigned, accountsNeedSetup: state.accountsNeedSetup }
         : current);
       for (const src of state.sources) {
         if (!this.assignmentForm.controls[String(src.id)])
@@ -1510,7 +1698,12 @@ export class SetupComponent implements OnDestroy {
       JSON.stringify(this.state()?.version) !== JSON.stringify(state.version)
     )
       this.clearUnderstanding();
-    if (this.state()?.businessNumber !== state.businessNumber) {
+    const prior = this.state();
+    if (prior?.businessNumber !== state.businessNumber ||
+        JSON.stringify(prior.businesses.map(b => b.number)) !== JSON.stringify(state.businesses.map(b => b.number))) {
+      this.introductionSection.set(0);
+      this.introductionErrors.set(false);
+      this.introductionNotice.set('');
       this.results.set(null);
       this.resultLimits.set({});
       this.requestedAnalysis.set(null);
@@ -1531,10 +1724,6 @@ export class SetupComponent implements OnDestroy {
       { emitEvent: false }
     );
     this.form.reset({ ...empty(), ...state.answers }, { emitEvent: false });
-    this.businessForm.setValue(
-      { number: state.businessNumber },
-      { emitEvent: false }
-    );
     for (const key of Object.keys(this.assignmentForm.controls))
       this.assignmentForm.removeControl(key);
     for (const src of state.sources)
@@ -1546,10 +1735,10 @@ export class SetupComponent implements OnDestroy {
       );
     return true;
   }
-  businessName() {
+  businessName(number = this.state()?.businessNumber) {
     return (
       this.state()?.businesses.find(
-        (b) => b.number === this.state()?.businessNumber
+        (b) => b.number === number
       )?.name || ""
     );
   }
@@ -1583,25 +1772,41 @@ export class SetupComponent implements OnDestroy {
         sessionStorage.setItem("keepintax.setup.scope:" + this.owner, value);
       } catch {}
   }
+  private accountError(error: any) {
+    return error?.status === 409 && typeof error.error?.message === 'string'
+      ? error.error.message
+      : 'לא הצלחנו להכין את קבוצות השיוך לחשבונות ולכרטיסים. אפשר לחזור לשלב הקודם ולהיכנס שוב.';
+  }
+  private needsSourceAssignment() {
+    const state = this.state();
+    if (!state || state.unassigned.length) return true;
+    return state.sources.some(source => {
+      if (!source.active || source.billId == null) return false;
+      const purpose = this.sourcePurpose(source);
+      if (!purpose) return true;
+      return purpose !== 'home' && !state.businesses.some(b => b.number === this.sourceBusinessNumber(source));
+    });
+  }
   incomplete() {
     return (
       !!this.pendingIntroduction() ||
       this.state()?.businessUnderstood === false ||
       !!this.state()?.missing.length ||
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
-      !!this.state()?.unassigned.length ||
+      this.needsSourceAssignment() ||
       !this.status()?.connected ||
-      !this.status()?.enabled
+      !this.status()?.enabled ||
+      !this.hasConnectedMail()
     );
   }
   canEnable() {
-    if (this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
+    if (this.state()?.accountsNeedSetup || this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
     return (
       this.state()?.businessUnderstood !== false &&
       !!this.status()?.connected &&
       !!this.state() &&
       !this.state()!.missing.length &&
-      !this.state()!.unassigned.length &&
+      !this.needsSourceAssignment() &&
       !this.status()?.businesses?.some((b) => b.missing.length)
     );
   }
@@ -1645,7 +1850,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.sourceBusinessForm.reset({
-      number: this.sourceBusinessNumber(source) ?? '',
+      number: this.sourcePurpose(source) === 'home' ? '' : this.sourceBusinessNumber(source) ?? '',
     }, { emitEvent: false });
     this.sourceBusinessPurpose.set(purpose);
     this.choosingSourceBusiness.set(source.id);
@@ -1663,7 +1868,7 @@ export class SetupComponent implements OnDestroy {
         (purpose !== 'home' && state.businesses.length > 1 && !selectedBusiness)) return;
     const priorPurpose = this.sourcePurpose(source);
     const priorBusiness = this.sourceBusinessNumber(source);
-    if (priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
+    if (!state.accountsNeedSetup && priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
       if (this.choosingSourceBusiness() === id) this.choosingSourceBusiness.set(null);
       return;
     }
@@ -1674,14 +1879,16 @@ export class SetupComponent implements OnDestroy {
     const persist = async () => {
       if (!this.valid(owner,generation)) return;
       try {
-        let bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
-        if (!bill) {
-          await this.ensureAccounts(business, purpose === 'mixed');
+        const target = () => this.state()?.bills.find(item => item.usageType === purpose &&
+          (purpose === 'home' ? state.businesses.some(b => b.number === item.businessNumber) : item.businessNumber === business));
+        let bill = target();
+        if (!bill || this.state()?.accountsNeedSetup) {
+          await this.ensureAccounts(business);
           if (!this.valid(owner,generation)) return;
-          bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
+          bill = target();
         }
         if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
-        await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:business,billId:bill.id}));
+        await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:bill.businessNumber,billId:bill.id}));
         if (this.valid(owner,generation)) {
           const flow = this.bankReturn();
           if (flow?.business === state.businessNumber && flow.phase !== 'ready') {
@@ -1690,11 +1897,16 @@ export class SetupComponent implements OnDestroy {
             this.bankReturn.set(updated);
             saveSetupBankReturn(updated);
           }
-          await this.load(state.businessNumber,owner,generation,true);
+          this.state.update(current => current && {
+            ...current,
+            sources: current.sources.map(item => item.id === id ? { ...item, billId: bill.id } : item),
+            unassigned: current.unassigned.filter(sourceId => sourceId !== id),
+          });
+          this.assignmentForm.controls[String(id)]?.setValue(String(bill.id), { emitEvent: false });
         }
-      } catch {
+      } catch (error) {
         if (this.valid(owner,generation)) {
-          this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
+          this.error.set(this.state()?.accountsNeedSetup ? this.accountError(error) : 'לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
         }
       } finally {
         if (this.valid(owner,generation)) {
@@ -1744,53 +1956,40 @@ export class SetupComponent implements OnDestroy {
     if (!current || current.businesses.length < 2) return undefined;
     return current.businesses.find(business => business.number === current.businessNumber
       ? !current.businessUnderstood || current.missing.length > 0
-      : business.introductionReady !== true);
+      : business.introductionReady !== true ||
+        !!this.status()?.businesses?.some(b => b.number === business.number && b.missing.length));
   }
-  private async redirectToPendingIntroduction(owner: string, generation: number) {
-    const next = this.pendingIntroduction();
+  private async redirectToPendingIntroduction(owner: string, generation: number, advance = false) {
+    const current = this.state();
+    if (!current || current.businesses.length < 2) return false;
+    // A previous approval permits reuse of the answers, not skipping the next review.
+    const index = current.businesses.findIndex(b => b.number === current.businessNumber);
+    const next = (advance && index >= 0 && current.businessUnderstood && !current.missing.length
+      ? current.businesses[index + 1] : undefined) ?? this.pendingIntroduction();
     if (!next) return false;
-    const current = this.state()!;
     this.step.set(0);
     if (next.number === current.businessNumber) {
-      this.introductionNotice.set('כדי להמשיך לחיבור הבנק, צריך להשלים ולאשר את ההיכרות עם כל העסקים.');
+      this.error.set('כדי להמשיך לחיבור הבנק, צריך להשלים ולאשר את ההיכרות עם כל העסקים.');
       return true;
     }
     const previousName = this.businessName();
     if (await this.load(next.number, owner, generation) && this.valid(owner, generation)) {
-      this.introductionNotice.set(current.businessUnderstood
-        ? `ההיכרות עם ״${previousName}״ נשמרה. עכשיו נכיר את ״${next.name}״ לפני שנחבר את הבנק.`
-        : `לפני חיבור הבנק נשלים את ההיכרות עם ״${next.name}״.`);
-      this.setupHost.nativeElement.querySelector('.owner-setup-dialog .body')?.scrollTo({ top: 0 });
+      this.introductionNotice.set(current.businessUnderstood && !current.missing.length
+        ? `מעולה, סיימנו את ההיכרות עם ״${previousName}״. עכשיו נכיר את ״${next.name}״.`
+        : '');
+      this.setupHost.nativeElement.querySelector('.owner-setup-page .body')?.scrollTo({ top: 0 });
     }
     return true;
   }
-  async changeBusiness() {
-    this.clearUnderstanding();
-    const requested = this.businessForm.controls.number.value,
-      old = this.state()?.businessNumber,
-      owner = this.owner,
-      generation = this.generation;
-    if (!owner || !requested || this.busy()) return;
-    this.busy.set(true);
-    this.error.set("");
-    try {
-      await this.saveProfile();
-      if (this.valid(owner, generation)) {
-        await this.load(requested, owner, generation);
-        if (this.valid(owner, generation)) {
-          this.introductionNotice.set('');
-          this.choosingSourceBusiness.set(null);
-          if (this.pendingIntroduction()) this.step.set(0);
-        }
-      }
-    } catch {
-      if (this.valid(owner, generation)) {
-        this.error.set("לא ניתן לעבור לעסק. הפרטים נשארו בטופס.");
-        this.businessForm.setValue({ number: old || "" });
-      }
-    } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
-    }
+  private async startIntroduction(owner: string, generation: number) {
+    const state = this.state();
+    if (!state || state.businesses.length < 2) return;
+    const first = state.businesses[0];
+    if (state.businessNumber !== first.number && !await this.load(first.number, owner, generation))
+      throw Error('INTRODUCTION_LOAD_FAILED');
+    this.introductionNotice.set('');
+    this.introductionSection.set(0);
+    this.introductionErrors.set(false);
   }
   purpose(type: string) {
     return (
@@ -1847,26 +2046,33 @@ export class SetupComponent implements OnDestroy {
       generation = this.generation;
     this.busy.set(true);
     this.error.set("");
+    let failureMessage = "השמירה לא הושלמה. הפרטים נשארו בטופס. אם הפרופיל עודכן בחלון אחר, יש לרענן.";
+    const stepFailure = "לא הצלחנו לפתוח את השלב הבא. אפשר לנסות שוב.";
     try {
       await this.saveProfile();
+      failureMessage = stepFailure;
       if (this.valid(owner, generation)) {
-        if (next > 0 && this.pendingIntroduction() &&
-            await this.redirectToPendingIntroduction(owner, generation)) return;
+        if (next === 0) await this.startIntroduction(owner, generation);
+        if (next > 0 && (this.state()?.businesses.length ?? 0) > 1 &&
+            await this.redirectToPendingIntroduction(owner, generation, this.step() === 0)) return;
         if (!this.valid(owner, generation)) return;
+        if (next === 2) this.mailBusinessForm.reset();
         this.step.set(next);
+        this.focusStep();
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
-          await this.ensureAccounts();
+          if (!this.state()?.syntheticConnections || this.state()?.accountsNeedSetup) {
+            try { await this.ensureAccounts(); }
+            catch (error) { failureMessage = this.accountError(error); throw error; }
+            failureMessage = stepFailure;
+          }
           this.startPolling();
         }
         if (next === 3 && this.state()?.businessUnderstood === true)
           void this.readResults();
       }
     } catch {
-      if (this.valid(owner, generation))
-        this.error.set(
-          "השמירה לא הושלמה. הפרטים נשארו בטופס. אם הפרופיל עודכן בחלון אחר, יש לרענן."
-        );
+      if (this.valid(owner, generation)) this.error.set(failureMessage);
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
@@ -1880,8 +2086,12 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      if (this.incomplete()) this.warning.set(true);
-      else this.dismiss();
+      // A verified mailbox can satisfy the last prerequisite before the user presses Finish.
+      if (this.state()) {
+        await this.saveEntry("later", owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
+      this.dismiss();
     } catch {
       if (this.valid(owner, generation))
         this.error.set("לא הצלחנו לשמור. הפרטים נשארו בטופס.");
@@ -1889,15 +2099,21 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  dismiss() {
+  dismiss(completed = false) {
     this.clearUnderstanding();
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
+    this.welcome.set(false);
     this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
-    if (this.router.url.startsWith("/agent/setup"))
-      void this.router.navigateByUrl("/ai");
+    if (completed) {
+      void this.router.navigate(["/my-account"], {
+        queryParams: { onboarding: "documents", businessNumber: this.state()?.businessNumber },
+      });
+    } else if (this.router.url.startsWith("/agent/setup")) {
+      void this.router.navigateByUrl("/my-account", { replaceUrl: true });
+    }
   }
   openClassificationPreview() {
     const state = this.state();
@@ -1921,11 +2137,7 @@ export class SetupComponent implements OnDestroy {
   async finish() {
     const owner = this.owner,
       generation = this.generation;
-    if (!owner) return;
-    if (this.mailCollectionStarted) {
-      this.dismiss();
-      return;
-    }
+    if (!owner || this.busy()) return;
     this.error.set("");
     if (!this.canEnable()) {
       this.warning.set(true);
@@ -1933,6 +2145,19 @@ export class SetupComponent implements OnDestroy {
     }
     this.busy.set(true);
     try {
+      const verified = await this.readMail(!!this.state()?.syntheticConnections);
+      if (!this.valid(owner, generation)) return;
+      this.demoConnections.set(verified.demo);
+      this.mailStatus.set(verified.mail);
+      if (!this.hasConnectedMail()) {
+        this.step.set(2);
+        this.error.set("כדי לסיים את ההיכרות צריך לחבר תיבת Gmail או Outlook פעילה.");
+        return;
+      }
+      if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
+        this.dismiss(true);
+        return;
+      }
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       await this.authorizeAutomation();
@@ -1945,7 +2170,7 @@ export class SetupComponent implements OnDestroy {
         const mailOnly = !synthetic && !this.state()?.devExperiment;
         void this.collection.start(owner, synthetic, false, mailOnly);
         this.busy.set(false);
-        this.dismiss();
+        this.dismiss(true);
       }
     } catch {
       if (this.valid(owner, generation))
@@ -2049,12 +2274,12 @@ export class SetupComponent implements OnDestroy {
       }
     }
   }
-  rememberReturn(bankAttempt?: string) {
+  rememberReturn(bankAttempt?: string, returnBusiness = this.state()?.businessNumber) {
     if (!this.owner || !this.state()) return;
     try {
       const origin = {
         owner: this.owner,
-        business: this.state()!.businessNumber,
+        business: returnBusiness,
         path: this.router.url,
         step: this.step(),
       };
@@ -2172,15 +2397,17 @@ export class SetupComponent implements OnDestroy {
     if (this.busy() || !this.owner || !this.state()) return;
     const owner = this.owner,
       generation = this.generation,
-      business = this.state()!.businessNumber;
+      business = this.mailBusiness();
+    if (!business || this.pendingIntroduction()) return;
     this.busy.set(true);
     this.mailConnecting.set(provider);
     this.error.set("");
+    this.mailConnectionFeedback.set("");
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       if (this.state()?.syntheticConnections) {
-        this.rememberReturn();
+        this.rememberReturn(undefined, business);
         if (this.error()) return;
         const attempt = await this.demo.begin(
           provider === "GOOGLE" ? "gmail" : "outlook",
@@ -2200,12 +2427,12 @@ export class SetupComponent implements OnDestroy {
           : this.integrations.getOutlookConnectUrl(undefined, business)
       );
       if (!this.valid(owner, generation)) return;
-      this.rememberReturn();
+      this.rememberReturn(undefined, business);
       if (!this.error()) window.location.assign(result.url);
     } catch {
       if (this.valid(owner, generation))
         this.error.set(
-          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או להמשיך בינתיים."
+          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או לבחור ספק אחר."
         );
     } finally {
       if (this.valid(owner, generation)) {
@@ -2364,6 +2591,7 @@ export class SetupComponent implements OnDestroy {
     clearTimeout(this.nextResultTimer);
     this.clearUnderstanding();
     this.voice.cancel();
+    this.reminder.owner.set(null);
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();

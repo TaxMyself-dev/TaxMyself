@@ -1,7 +1,7 @@
 import { emailSyncErrorMessage, emailRunNeedsHandling } from './email-sync-messages';
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { MessageService } from 'primeng/api';
-import { Subscription, interval } from 'rxjs';
+import { Subscription, interval, exhaustMap, catchError, EMPTY, timeout } from 'rxjs';
 import {
   GmailAccountSyncStatus,
   GmailSyncStatus,
@@ -28,6 +28,29 @@ export class GmailSyncStateService {
 
   readonly status = signal<GmailSyncStatus | null>(null);
   readonly loading = signal(false);
+  readonly unavailable = signal(false);
+  private observations = new Map<number, { signature: string; since: number }>();
+  readonly delayed = signal<ReadonlySet<number>>(new Set());
+
+  // Only describe what this client observed. A long step is not proof of a dead worker.
+  private observe(status: GmailSyncStatus): void {
+    const next = new Map<number, { signature: string; since: number }>();
+    const delayed = new Set<number>();
+    const now = Date.now();
+    for (const account of status.accounts) {
+      const active = (status.runs ?? []).filter(r => r.integrationId === account.id &&
+        (r.pull_state === 'RUNNING' || r.processing_state === 'RUNNING' || r.pull_state === 'RETRY'));
+      if (!active.length && account.lastSyncStatus !== 'RUNNING') continue;
+      const signature = JSON.stringify([account.accountEmail, account.lastSyncStatus, active.map(r =>
+        [r.id, r.scan_state, r.pull_state, r.processing_state, r.messages, r.attachments, r.documents])]);
+      const previous = this.observations.get(account.id);
+      const since = previous?.signature === signature ? previous.since : now;
+      next.set(account.id, { signature, since });
+      if (now - since >= 5 * 60_000) delayed.add(account.id);
+    }
+    this.observations = next;
+    this.delayed.set(delayed);
+  }
 
   /** מזהי אינטגרציה שהייבוא הראשוני שלהם מתחיל כרגע (spinner per-account). */
   readonly starting = signal<ReadonlySet<number>>(new Set());
@@ -54,20 +77,14 @@ export class GmailSyncStateService {
    */
   refresh(): void {
     if (this.status() === null) this.loading.set(true);
-    this.integrationsService.getGmailSyncStatus().subscribe({
+    this.integrationsService.getGmailSyncStatus().pipe(timeout(30000)).subscribe({
       next: (status) => {
         this.applyStatus(status);
         this.loading.set(false);
       },
       error: () => {
         this.loading.set(false);
-        this.messageService.add({
-          severity: 'error',
-          summary: 'שגיאה',
-          detail: 'לא ניתן לטעון את מצב חיבור המייל',
-          life: 4000,
-          key: 'br',
-        });
+        this.unavailable.set(true);
       },
     });
   }
@@ -103,7 +120,7 @@ export class GmailSyncStateService {
         const detail =
           err?.status === 409
             ? 'ייבוא כבר בוצע או רץ כרגע עבור חשבון זה'
-            : err?.error?.message ?? 'לא ניתן להתחיל את הייבוא. נסה שוב.';
+            : 'לא ניתן להתחיל את הייבוא. נסה שוב.';
         this.messageService.add({ severity: 'error', summary: 'שגיאה', detail, life: 5000, key: 'br' });
         this.refresh();
       },
@@ -119,6 +136,8 @@ export class GmailSyncStateService {
 
   /** מעדכן סטטוס, מזהה מעברי RUNNING→סופי לכל חשבון ומנהל את ה-polling. */
   private applyStatus(status: GmailSyncStatus): void {
+    this.unavailable.set(false);
+    this.observe(status);
     for (const account of status.accounts) {
       const previous = this.previousStatuses.get(account.id);
       const runs = status.runs?.filter(run => run.integrationId === account.id) ?? [];
@@ -160,7 +179,7 @@ export class GmailSyncStateService {
         severity: emailRunNeedsHandling(run) ? 'warn' : 'error',
         summary: emailRunNeedsHandling(run) ? 'הסריקה הסתיימה עם פריטים לטיפול' : 'משיכת המיילים לא הושלמה',
         detail:
-          emailSyncErrorMessage(account.lastSyncError,run),
+          (email ? email + ' — ' : '') + emailSyncErrorMessage(account.lastSyncError,run),
         life: 6000,
         key: 'br',
       });
@@ -169,13 +188,12 @@ export class GmailSyncStateService {
 
   private startPolling(): void {
     if (this.pollSubscription) return;
-    this.pollSubscription = interval(POLL_INTERVAL_MS).subscribe(() => {
-      this.integrationsService.getGmailSyncStatus().subscribe({
-        next: (status) => this.applyStatus(status),
-        // כשל נקודתי ב-polling אינו קריטי — הניסיון הבא ירוץ בעוד 5 שניות.
-        error: () => {},
-      });
-    });
+    this.pollSubscription = interval(POLL_INTERVAL_MS).pipe(
+      exhaustMap(() => this.integrationsService.getGmailSyncStatus().pipe(
+        timeout(30000),
+        catchError(() => { this.unavailable.set(true); return EMPTY; }),
+      )),
+    ).subscribe(status => this.applyStatus(status));
   }
 
   private stopPolling(): void {

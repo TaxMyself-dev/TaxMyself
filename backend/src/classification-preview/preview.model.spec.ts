@@ -4,6 +4,7 @@ import {
   CONNECTION_INSTRUCTIONS,
 } from './preview.domain';
 import { ACTIVITY_MAP_INSTRUCTIONS } from './activity-map.domain';
+import { ClassificationTelemetry } from '../auto-classification/classification-telemetry';
 import { PurposePreviewModel } from './preview.model';
 import { createQuotaFetch } from '../ai-quota/openai-fetch';
 jest.mock('../ai-quota/openai-fetch', () => ({ createQuotaFetch: jest.fn() }));
@@ -55,6 +56,27 @@ describe('purpose preview shared model transport', () => {
     if (oldKey === undefined) delete process.env.OPENAI_API_KEY;
     else process.env.OPENAI_API_KEY = oldKey;
   });
+  it.each(['insufficient_quota', 'rate_limit_exceeded', 'private data'])(
+    'keeps HTTP failure semantics and logs only approved provider codes (%s)', async code => {
+      const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+      const fetch = jest.fn(async () => ({
+        ok: false, status: 429,
+        json: async () => ({ error: { code, message: 'secret answer' } }),
+      }));
+      (createQuotaFetch as jest.Mock).mockReturnValue(fetch);
+      const trace = new ClassificationTelemetry('background');
+      try {
+        await expect(trace.run(() => new PurposePreviewModel().decide(input, async () => {})))
+          .rejects.toMatchObject({ message: 'PREVIEW_MODEL_UNAVAILABLE', providerHttpStatus: 429 });
+        expect(fetch).toHaveBeenCalledTimes(1);
+        const events = info.mock.calls.map(([line]) => JSON.parse(line));
+        expect(events).toContainEqual(expect.objectContaining({
+          phase: 'provider.error', status: 429, code: code === 'private data' ? 'unknown' : code,
+        }));
+        expect(JSON.stringify(events)).not.toMatch(/secret answer|private data|synthetic-test-key|עריכה/);
+      } finally { info.mockRestore(); }
+    },
+  );
   it('uses shared quota, guarded context checks, strict output and store:false', async () => {
     const fetch = jest.fn(async (..._args: any[]) => response());
     (createQuotaFetch as jest.Mock).mockReturnValue(fetch);

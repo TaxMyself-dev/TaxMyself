@@ -13,6 +13,8 @@ import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 export class SetupBankConsentComponent {
   readonly visible = input(false);
   readonly checked = input(false);
+  readonly loading = input(false);
+  readonly error = input('');
   readonly checkedChange = output<boolean>();
   readonly accepted = output<void>();
   readonly closed = output<void>();

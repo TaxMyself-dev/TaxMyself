@@ -109,3 +109,9 @@ describe('unified final archive outcomes', () => {
     });
   });
 });
+
+it.each(['BLOCKED','UNKNOWN','FAILED'])('exposes explicit analysis failure %s as a retained error with manual handling',async state=>{
+ const {service}=fixture();service.analysisQueue={pendingForBusiness:async()=>[{sequence:3,state,error_code:'PROVIDER_REJECTED_400',drive_file_id:'retained-pdf',filename:'test.pdf'}]};
+ const rows=await service.getArchivedForUser('owner','business');
+ expect(rows).toHaveLength(1);expect(rows[0]).toMatchObject({status:'ERROR',driveFileId:'retained-pdf',processingIssue:'ANALYSIS_FAILED',processingBlocked:true,analysisActive:false,manualReviewRequired:true,canResolve:true,canRetryProcessing:true});
+});

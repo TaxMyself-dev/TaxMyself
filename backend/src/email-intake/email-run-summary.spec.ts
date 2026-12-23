@@ -40,3 +40,15 @@ it.each(['ACCESS','AUTH','CONFIG','USER_CANCELLED','TRANSIENT'])('does not reviv
  expect(update[1][1]).toBe('PARTIAL');
  expect(update[0]).toContain("pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?)");
 });
+it('does not report completion when a status poll is fenced by a live scanner lease',async()=>{
+ const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:sql.startsWith('SELECT pull_state')?[{pull_state:'RUNNING'}]:{affectedRows:0});
+ const store=new EmailIntakeStore({query} as any);jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:1},attachments:{BLOCKED:1},documents:{}} as any);
+ expect((await store.refreshRun({id:'r'} as any)).pull).toBe('RUNNING');const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+ expect(update[0]).toContain('lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?');expect(update[0]).toContain("pending.state IN ('DISCOVERED','RETRY')");expect(update[1].slice(-2)).toEqual([null,'r']);
+});
+it('lets the drained scanner finalize using its own lease without removing the pending-source fence',async()=>{
+ const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:sql.startsWith('SELECT pull_state')?[{pull_state:'COMPLETE'}]:{affectedRows:1});
+ const store=new EmailIntakeStore({query} as any);jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:1},attachments:{IMPORTED:1},documents:{}} as any);
+ expect((await store.refreshRun({id:'r'} as any,'owned-token')).pull).toBe('COMPLETE');const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+ expect(update[1].slice(-2)).toEqual(['owned-token','r']);expect(update[0]).toContain('NOT EXISTS (SELECT 1 FROM email_import_items pending');
+});

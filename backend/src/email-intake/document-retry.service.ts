@@ -84,6 +84,40 @@ export class DocumentRetryService {
       [...new Set(fileIds)].map((fileId) => ({ fileId, business })),
     );
   }
+  // Read-only preview. The mutation still rechecks routing, leases, claims and Drive under lock.
+  async canRetryMailbox(owner: string, integrationId: number): Promise<boolean> {
+    try { this.configuration(); } catch { return false; }
+    const scope = emailWorkerScope();
+    const rows = await this.db.query(
+      `SELECT d.id,d.business_number,d.drive_file_id,d.content_hash,d.email_work_state,d.email_decision,
+        d.email_deleted_at,d.email_ai_state,d.email_result_json,
+        (d.email_lease_token IS NOT NULL AND d.email_lease_expires_at>UTC_TIMESTAMP(3)) live_lease
+       FROM imported_documents d JOIN email_import_runs r ON r.id=d.email_run_id AND r.firebase_id=d.firebase_id
+       WHERE d.firebase_id=? AND r.integration_id=? AND d.email_work_state='WORK_BLOCKED'
+       ${scope ? 'AND r.worker_scope=?' : ''} ORDER BY d.id LIMIT 100`,
+      scope ? [owner,integrationId,scope] : [owner,integrationId],
+    );
+    if (!rows.length) return false;
+    const ids = rows.map(row => row.id);
+    const jobs = await this.db.query(
+      `SELECT d.id source_id,j.drive_file_id,j.state,j.attempt_id,j.result_json,
+        (j.lease_token IS NOT NULL AND j.lease_expires_at>UTC_TIMESTAMP(3)) live_lease
+       FROM imported_documents d JOIN document_processing_jobs j ON j.owner=d.firebase_id
+       AND j.business=d.business_number AND (j.drive_file_id=d.drive_file_id OR j.content_hash=d.content_hash)
+       WHERE d.firebase_id=? AND d.id IN (?) AND j.purpose<>'FORM_FILL'`, [owner,ids]);
+    const claims = await this.db.query(
+      `SELECT d.id source_id,e.status,e.deleted_at,e.confirmed_expense_id,e.matched_transaction_id
+       FROM imported_documents d JOIN user u ON u.firebaseId=d.firebase_id
+       JOIN extracted_document e ON e.user_id=u.\`index\` AND e.business_number=d.business_number
+       AND e.drive_file_id=d.drive_file_id WHERE d.firebase_id=? AND d.id IN (?)`, [owner,ids]);
+    return rows.some(row => {
+      const linked = jobs.filter(job => job.source_id === row.id);
+      return linked.every(job => job.drive_file_id === row.drive_file_id) &&
+        ['READY','SAVED_RESULT','EXISTING_RESULT'].includes(documentRetryPlan(
+          row, linked, claims.filter(claim => claim.source_id === row.id)));
+    });
+  }
+
   async retryMailbox(
     owner: string,
     integrationId: number,

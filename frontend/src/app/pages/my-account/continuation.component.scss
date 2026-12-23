@@ -1,0 +1,174 @@
+:host {
+  display: contents;
+}
+.card,
+.line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.card {
+  background: #eaf7f4;
+  border: 1px solid #c7e5df;
+  padding: 20px 24px;
+  border-radius: 20px;
+  color: #193f40;
+  flex-wrap: wrap;
+}
+.card > i {
+  font-size: 24px;
+}
+.copy {
+  display: grid;
+  flex: 1 1 260px;
+  gap: 5px;
+}
+.copy strong {
+  font-size: 19px;
+}
+.checking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.checking i {
+  flex-shrink: 0;
+  font-size: 1em;
+}
+.heading {
+  width: 100%;
+  direction: rtl;
+}
+h2,
+h3,
+p {
+  margin: 0;
+}
+h2 {
+  font-size: clamp(20px, 3vw, 26px);
+}
+.body {
+  display: grid;
+  gap: 16px;
+  color: #262f32;
+  font-size: 17px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+p,
+small,
+.step span {
+  color: #526167;
+}
+.step {
+  margin-top: 6px;
+  font-size: 15px;
+}
+progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  accent-color: #217970;
+}
+progress::-webkit-progress-bar {
+  background: #e1ebea;
+}
+progress::-webkit-progress-value {
+  background: #217970;
+  border-radius: 10px;
+}
+.body progress {
+  margin-top: -10px;
+}
+.payment {
+  background: #f1f6f7;
+  padding: 22px;
+  border-radius: 16px;
+  font-size: 21px;
+}
+.payment bdi {
+  font-weight: bold;
+  white-space: nowrap;
+}
+small {
+  display: block;
+  font-size: 14px;
+}
+label {
+  font-size: 20px;
+  font-weight: 600;
+}
+.answer {
+  position: relative;
+}
+textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid #96acac;
+  font: inherit;
+  padding: 14px 14px 28px 52px;
+  resize: vertical;
+  display: block;
+}
+textarea:focus {
+  outline: 2px solid #217970;
+}
+.send {
+  padding-top: 18px;
+  border-top: 1px solid #dee7e7;
+}
+[role='alert'] {
+  color: #982d25;
+}
+a {
+  color: #135f60;
+}
+@media (max-width: 560px) {
+  .line {
+    gap: 8px;
+  }
+  .navigation,
+  .send,
+  .payment {
+    flex-wrap: wrap;
+  }
+  .send {
+    justify-content: center;
+  }
+  .body {
+    gap: 13px;
+    font-size: 16px;
+  }
+  .payment {
+    padding: 14px;
+    font-size: 18px;
+  }
+  .card {
+    padding: 16px;
+    gap: 12px;
+  }
+  label {
+    font-size: 18px;
+  }
+}
+
+.merchant,
+.copy,
+.body,
+.heading h2 {
+  min-width: 0;
+}
+.merchant {
+  overflow-wrap: anywhere;
+}
+.body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.card progress {
+  max-width: 360px;
+}

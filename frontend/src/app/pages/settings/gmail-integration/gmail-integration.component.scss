@@ -22,37 +22,61 @@
     color: #6b7280;
   }
 
-  .gmail-running,
-  .gmail-success,
-  .gmail-error {
+  .mail-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+  .mail-row, .provider, .mail-badge {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
+    flex-wrap: wrap;
     gap: 8px;
-    padding: 10px 12px;
-    border-radius: 8px;
-    font-size: 0.9rem;
-    line-height: 1.5;
-
-    i {
-      margin-top: 2px;
-    }
   }
-
-  .gmail-running {
-    background: #eff6ff;
-    color: #1d4ed8;
+  .mail-row { justify-content: space-between; }
+  .mail-badge {
+    border-radius: 30px;
+    padding: 4px 10px;
+    font-size: 14px;
+    color: #26765b;
+    background: #57bc971a;
+    &::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+    &.problem { color: #a44920; background: #fff0e9; }
   }
-
-  .gmail-success {
-    background: #ecfdf5;
-    color: #047857;
+  .mail-identity strong { font-size: 18px; }
+  .mail-identity .gmail-muted { margin-top: 4px; }
+  .mail-result, .controls {
+    border-top: 1px solid var(--new-stroke, #ebebeb);
+    padding-top: 14px;
   }
-
-  .gmail-error {
-    background: #fef2f2;
-    color: #b91c1c;
+  .mail-result {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    p { margin: 0; }
+    a { color: #226960; font-size: 14px; }
   }
-
+  .controls {
+    color: #606060; font-size: 14px;
+    details[open] { width: 100%; }
+    summary { cursor: pointer; padding: 5px 0; }
+    .gmail-actions { margin-top: 10px; }
+  }
+  .gmail-error, .gmail-running { display: flex; gap: 8px; line-height: 1.5; }
+  .gmail-running i { margin-top: 4px; }
+  .gmail-error { color: #954218; }
+  .gmail-card {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--new-text, #363636);
+    &:has(.gmail-run-diagnostics) { grid-column: 1 / -1; }
+  }
+  .gmail-actions app-p-button { max-width: 100%; }
+  .gmail-run-diagnostics { min-width: 0; }
+  .gmail-run-diagnostics summary { cursor: pointer; }
+  .gmail-run-diagnostics pre { max-height: 320px; overflow: auto; background: #fafafa; padding: 12px; }
+  .gmail-date-range .gmail-date-field { flex: 1 1 135px; }
   .gmail-date-range {
     display: flex;
     gap: 16px;
@@ -72,11 +96,11 @@
   .gmail-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 16px;
-    border: 1px solid #e5e7eb;
-    border-radius: 10px;
-    background: #fff;
+    gap: 14px;
+    padding: 20px;
+    border: 1px solid var(--new-stroke, #ebebeb);
+    border-radius: 8px;
+    background: linear-gradient(180deg, #9eb8f91a, transparent);
   }
 
   .gmail-global-actions {
@@ -251,15 +275,13 @@
   :host ::ng-deep .email-routing-dialog { .p-dialog-header { padding: 20px 16px 12px; } .p-dialog-content { padding: 4px 16px 20px; } .p-dialog-footer { padding: 12px 16px 16px; } }
 }
 
-.gmail-last-run {
-  border-top: 1px solid #f1f5f9;
-  padding-top: 10px;
-  font-size: .85rem;
-  color: #64748b;
-  summary { cursor: pointer; width: fit-content; padding: 4px 0; }
-  summary:focus-visible { outline: 2px solid #64748b; outline-offset: 3px; border-radius: 3px; }
+.gmail-run-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 10px; font-size: .85rem; }
+.mail-counts {
+  margin: 12px 0 0;
+  div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--new-stroke, #ebebeb); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .imported { font-weight: 700; color: var(--new-text, #363636); }
 }
-.gmail-run-summary, .gmail-run-stages { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 10px; font-size: .85rem; }
 .gmail-run-diagnostics { margin-top: 12px; overflow-wrap: anywhere; }
 
 .gmail-run-diagnostics pre { white-space: pre-wrap; direction: ltr; text-align: left; }

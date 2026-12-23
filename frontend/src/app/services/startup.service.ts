@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { AuthService } from './auth.service';
-import { GenericService } from './generic.service';
 import { isFirebaseAuthPersistenceReady } from '../shared/auth/firebase-auth-persistence';
 import { firstValueFrom } from 'rxjs';
 
@@ -21,28 +20,20 @@ import { firstValueFrom } from 'rxjs';
  * the session — this is what removes the login-page flash and the races between
  * Firebase's first emission, the guards, and the login redirect.
  *
- * The existing global loader (GenericService.isLoading) is turned on here at the
- * earliest point of a cold start and cleared by AppComponent once the first
- * navigation settles — no new loader is introduced, and nothing is gated on a
- * timer.
+ * Startup owns its screen until the first navigation settles. In-page actions
+ * independently use GenericService, even if they start during navigation.
  */
 @Injectable({ providedIn: 'root' })
 export class StartupService {
   private readonly auth = inject(AuthService);
-  private readonly generic = inject(GenericService);
+  private readonly starting = signal(true);
+  readonly showScreenLoader = this.starting.asReadonly();
 
   private readonly _ready = signal<boolean>(false);
   /** True once Firebase has resolved the initial auth state. */
   readonly ready = this._ready.asReadonly();
 
   private readyPromise: Promise<void> | null = null;
-
-  /**
-   * True while this service is responsible for the global loader. Cleared once
-   * by {@link releaseStartupLoader} so a later API-driven loader is never
-   * dismissed as a side-effect of startup finishing.
-   */
-  private holdingStartupLoader = false;
 
   constructor() {
     if (!isFirebaseAuthPersistenceReady()) {
@@ -52,10 +43,6 @@ export class StartupService {
       console.error('[StartupService] Firebase Auth persistence was not initialized before bootstrap.');
     }
 
-    // Show the existing loader from the very start of a cold launch, so the
-    // shell never briefly renders the login page while auth is still resolving.
-    this.generic.isLoading.set(true);
-    this.holdingStartupLoader = true;
     void this.whenReady();
   }
 
@@ -72,16 +59,7 @@ export class StartupService {
     return this.readyPromise;
   }
 
-  /**
-   * Drop the cold-start loader exactly once, after the first navigation has
-   * settled. No-op if something else already took over the loader, or if this
-   * was already released.
-   */
   releaseStartupLoader(): void {
-    if (!this.holdingStartupLoader) {
-      return;
-    }
-    this.holdingStartupLoader = false;
-    this.generic.dismissLoader();
+    this.starting.set(false);
   }
 }

@@ -12,6 +12,8 @@ type Amounts = { vat: number | null; tax: number | null };
 type Target = { target: string; gross: number | null; amounts: Amounts; editable: boolean };
 type Line = Target & {
   id: string;
+  documentName?: string;
+  date?: string;
   source: 'document' | 'estimate' | 'unavailable';
   rates: Amounts | null;
   custom: boolean;
@@ -20,6 +22,8 @@ type Choice = Amounts & { id: number; label: string };
 type Standalone = { target: string; name: string; subId: number | null; custom: boolean; label: string; date: string; rates: Amounts };
 type Category = Target & { subId: number; parent: string; name: string; lines: Line[]; rule: Amounts | null };
 export interface Calculation {
+  documentOnly?: boolean;
+  gross?: number | null;
   categories: Category[];
   choices: Choice[];
   standalone: Standalone[];
@@ -55,6 +59,7 @@ export class HomeCalculationComponent {
   readonly subtitle = input.required<string>();
   readonly busy = input(false);
   readonly error = input('');
+  readonly editPayment = output<Payment>();
   readonly saveRule = output<RuleChange>();
   readonly color = ButtonColor;
   readonly size = ButtonSize;
@@ -71,9 +76,6 @@ export class HomeCalculationComponent {
       key: k,
       title: k === 'vat' ? 'פוטנציאל קיזוז מע״מ' : 'פוטנציאל הוצאות מוכרות',
       value: c.amounts[k],
-      documented: c.documented[k],
-      estimated: c.estimated[k],
-      share: c.amounts[k] > 0 ? Math.min(100, Math.max(0, 100 * (c.documented[k] ?? 0) / c.amounts[k])) : 0,
     }));
   });
 
@@ -92,6 +94,16 @@ export class HomeCalculationComponent {
   toggle(category: Category) {
     this.editing.set(null);
     this.expanded.update(id => id === category.target ? '' : category.target);
+  }
+
+  editLine(category: Category, line: Line) {
+    const doc=this.calculation().standalone.find(d=>d.target===line.target);
+    if (doc) return this.editDocument(doc);
+    const row=this.payments().get(line.id);
+    if(row && this.calculation().documentOnly) {
+      this.editing.set(null);
+      this.editPayment.emit(row);
+    } else this.edit(category,line);
   }
 
   edit(category: Category, line?: Line) {

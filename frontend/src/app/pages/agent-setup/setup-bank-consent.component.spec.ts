@@ -39,5 +39,13 @@ describe("SetupBankConsentComponent", () => {
     cancelButton.click();
     consent.querySelector<HTMLButtonElement>(".bank-consent-close")!.click();
     expect(closed).toHaveBeenCalledTimes(2);
+
+    fixture.componentRef.setInput("loading", true);
+    fixture.detectChanges();
+    expect(continueButton.disabled).toBeTrue();
+    expect(continueButton.textContent).toContain("מעבירים אותך לפיזבק");
+    expect(cancelButton.disabled).toBeTrue();
+    continueButton.click();
+    expect(accepted).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { forwardRef, Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { BusinessService } from 'src/business/business.service';
 import { ReceiptIssuer } from './billing-receipt.service';
 
@@ -18,7 +18,10 @@ export class BillingIssuerConfigService implements OnModuleInit {
   private systemUserId: string;
   private issuerBusinessNumber: string;
 
-  constructor(private readonly businessService: BusinessService) {}
+  constructor(
+    @Inject(forwardRef(() => BusinessService))
+    private readonly businessService: BusinessService,
+  ) {}
 
   onModuleInit(): void {
     const systemUserId = process.env.COMPANY_BILLING_FIREBASE_ID;

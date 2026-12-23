@@ -18,7 +18,7 @@ const PRIVATE_TREATMENT = {
 } as const;
 
 /** Resolve current category identity and accounting defaults. A private
- * decision is scoped to one transaction and takes precedence over the law. */
+ * decision on a transaction or merchant rule takes precedence over the law. */
 export function transactionClassification(resolved: ResolvedSubCategory, privateOverride = false) {
   return {
     category: resolved.subCategory.category.name,
@@ -94,8 +94,9 @@ export async function reconcilePendingClassifications(
         // A rule's optional business wins; otherwise its bill supplies scope.
         // Never collapse rules belonging to different businesses into one law.
         for (const rule of rules.filter(r => r.category === pair.category && r.subCategory === pair.subCategory)) {
-          if (Object.entries(patch).some(([k,v]) => String(rule[k]) !== String(v)))
-            await manager.getRepository(ClassifiedTransactions).update({ id: rule.id, userId }, patch);
+          const rulePatch = rule.privateOverride ? { ...patch, ...PRIVATE_TREATMENT } : patch;
+          if (Object.entries(rulePatch).some(([k,v]) => String(rule[k]) !== String(v)))
+            await manager.getRepository(ClassifiedTransactions).update({ id: rule.id, userId }, rulePatch);
         }
         const lawParams = Object.fromEntries(Object.entries(patch).map(([k,v]) => ['law_' + k,v]));
         for (const entity of [FullTransactionCache, SlimTransaction]) {

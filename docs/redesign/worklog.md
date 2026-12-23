@@ -2866,3 +2866,14 @@ Integrated the home beta through 0104c718c on 8d0e4d66f. A business-specific
 subcategory default applies across open periods. Preserve item exceptions
 and frozen approvals. Dev-only additive schema already verified. No production
 DDL. [Scope and verification](../tasks/active/home-dashboard-beta.md).
+
+
+## 2026-12-22 — Home beta links and merchant rules
+
+Integrated a21373f4a, b741a5a37 and 59c126530. Keep document matching separate from approval. Merchant rules retain private treatment on catalog refresh. Explicit payment transfers include linked documents. Historical moves skip linked, approved and one-time rows. Verified the additive classified_transactions.privateOverride column in DEV only. Apply it under separate release approval before deployment.
+
+## 2026-12-23 — Continue classification on the home dashboard
+
+Integrated 403e1a9b with 940a1d21 locally. Retained transaction editing and
+document tabs alongside the owner-scoped continuation flow. No schema change.
+[Integration checks and remaining DEV issue](../tasks/active/continue-classification.md).

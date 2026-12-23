@@ -1,3 +1,4 @@
+import type { Change, Submission } from './continuation';
 import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
 import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
 import {
@@ -40,6 +41,26 @@ export class AutoClassificationController {
   constructor(private readonly service: AutoClassificationService) {}
   @Get() status(@Req() r: AuthenticatedRequest) {
     return this.service.status(identity(r));
+  }
+  @UseGuards(OnboardingAiGuard)
+  @Get('continuation')
+  continuation(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Query('details') details: string) {
+    return this.service.continuation(identity(r), business, details === '1');
+  }
+  @UseGuards(OnboardingAiGuard)
+  @Post('continuation/draft')
+  draft(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Change) {
+    return this.service.changeContinuation(identity(r), business, 'draft', body);
+  }
+  @UseGuards(OnboardingAiGuard)
+  @Post('continuation/submit')
+  submit(@Req() r: AuthenticatedRequest, @Query('business') business: string, @Body() body: Submission) {
+    return this.service.changeContinuation(identity(r), business, 'submit', body);
+  }
+  @UseGuards(OnboardingAiGuard)
+  @Post('continuation/retry')
+  retry(@Req() r: AuthenticatedRequest, @Query('business') business: string) {
+    return this.service.changeContinuation(identity(r), business, 'retry');
   }
   @UseGuards(OnboardingAiGuard)
   @Post('onboarding/authorize') authorizeOnboarding(

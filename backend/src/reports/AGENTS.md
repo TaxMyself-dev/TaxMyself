@@ -89,11 +89,11 @@ triggering inbox processing or posting. A separate opt-in registers the business
 Manual matching passes an allowlist to MatchingService. Legacy report matching
 keeps its original open lower bound. Evidence upload reuses review linking.
 The home projection is independent of approval and reports. calculateHome
-groups business payments by parent and subcategory. It uses posted expense snapshots or
-validated matched invoice amounts with card defaults. Unmatched, editable
-payments use the period's VAT_RATES gross-inclusive estimate and the existing
-expense formula. Missing FX, stale links and unsupported data stay unpriced.
-Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
+groups business payments by parent and subcategory. It uses posted expense snapshots and document evidence, including standalone
+documents. Pending invoices contribute VAT, receipts contribute income-tax
+recognition, and combined or paired documents contribute both once. Bank-only
+and rejected items contribute neither. Missing FX and incomplete links stay
+unpriced. Exempt profiles get income tax recognition only. Aggregates sum rounded lines.
 
 POST home-beta/classification-rule verifies business scope, eligibility and the
 target in the displayed period. This period selects the source, not the scope
@@ -112,8 +112,17 @@ Do not silently turn historical estimates into accounting instructions.
 
 The archive includes eligible pending and approved invoices, deduplicated by
 Drive file, plus an XLSX summary. Shared originals with ineligible sibling rows
-are withheld. Only explicit confirmation by an external-accountant user records
-delivery of a current snapshot. The marker is per owner, business and period.
+are withheld. Dashboard ZIP downloads exclude documentless payments and do not track delivery.
+Both eligible files of a reciprocal invoice/receipt pair may be downloaded.
+POST home-beta/link locks owned evidence and payment records, keeping the receipt
+as the primary. POST home-beta/classify validates the pending row, catalog and
+business, and applies one-time or merchant/bill classification and item rates
+atomically. Home writes do not approve expenses, mutate reports or create journals.
 See the HOME BETA block in docs/redesign/cutover.sql. The development helper
 backend/scripts/home-beta-dev-schema.cjs checks the development target, applies
 only these four additive tables with --apply and checks column names with --check.
+
+
+### Home beta classification
+
+The home editor distinguishes source business from targetBusiness. Validate both via scope before reading the target catalog or writing. An explicit linked payment moves the pending document and reciprocal partner together, including the imported file ledger and Drive parents. A shared multi-document file, duplicate import, unexpected parent, frozen expense or incomplete pair must not partially cross businesses. HomeFileMove is per-request and restores attempted Drive moves on a failed save. Historical transfers only include open rows without a document, retaining one-time decisions. No change to report approval permissions.

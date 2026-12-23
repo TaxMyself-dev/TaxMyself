@@ -93,7 +93,16 @@ export class OpenAiDocumentProvider implements DocumentAiProvider {
           retryAfterSeconds(error?.responseHeaders),
         );
       }
-      throw new ProviderUnknownError();
+      const headers = error?.responseHeaders;
+      const requestId =
+        headers?.['x-request-id'] ?? headers?.get?.('x-request-id');
+      throw new ProviderUnknownError(
+        typeof requestId === 'string' &&
+        /^[A-Za-z0-9_-]{1,160}$/.test(requestId)
+          ? requestId
+          : undefined,
+        error,
+      );
     }
   }
 }

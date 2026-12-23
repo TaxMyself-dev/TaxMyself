@@ -1,0 +1,67 @@
+<app-segmented-control [options]="types" [allowEmpty]="false" ariaLabel="סוג ההוצאה"
+  [ngModel]="type()" (valueChange)="selectType($event)" />
+@if(type()==='business' && businessItems().length > 1) {
+  <app-input-select [items]="businessItems()" [parentForm]="form" controlName="business" [showClear]="false"
+    labelText="שיוך לעסק" ariaLabel="שיוך לעסק" [disabled]="busy()"
+    (onChangeInputSelect)="selectBusiness()" />
+  @if(catalogLoading()) {
+    <small role="status">טוענים את הקטגוריות של העסק…</small>
+  } @else if(catalogError()) {
+    <small role="alert">לא הצלחנו לטעון את הקטגוריות של העסק.</small>
+    <app-p-button buttonText="ניסיון נוסף" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="selectBusiness()" />
+  } @else if(moving()) {
+    <small>לאחר השמירה {{row().documentId ? 'התנועה והמסמכים המשויכים אליה יעברו' : 'התנועה תעבור'}} לעסק שבחרת. אחוזי ההכרה נקבעים לפי הכללים שלו.</small>
+  }
+}
+<div class="fields">
+  <app-input-select [items]="groups()" [parentForm]="form" controlName="parent" [showClear]="false"
+    ariaLabel="קטגוריה" labelText="קטגוריה" placeholder="בחירת קטגוריה" (onChangeInputSelect)="selectCategory()" />
+  <app-input-select [items]="children()" [parentForm]="form" controlName="sub" [showClear]="false"
+    ariaLabel="תת־קטגוריה" labelText="תת־קטגוריה" placeholder="בחירת תת־קטגוריה" (onChangeInputSelect)="selectSub()" />
+</div>
+@if(type()==='private') {
+  <small>הוצאה פרטית אינה נכללת באומדני העסק.</small>
+}
+@if(type()==='business' && choice(); as pick) {
+  @if(custom()){
+    <b>אחוזי הכרה לתנועה הזו בלבד</b>
+    <div class="fields">
+      @if(showVat()){
+        <app-input-text type="number" [parentForm]="form" controlName="vat" [min]="0" [max]="100" [step]="0.01"
+          labelText="מוכר למע״מ (%)" errorText="יש להזין 0 עד 100 עם עד שתי ספרות אחרי הנקודה" />
+      }
+      <app-input-text type="number" [parentForm]="form" controlName="tax" [min]="0" [max]="100" [step]="0.01"
+        labelText="מוכר למס הכנסה (%)" errorText="יש להזין 0 עד 100 עם עד שתי ספרות אחרי הנקודה" />
+    </div>
+    <app-p-button variant="text" buttonText="חזרה לאחוזי תת־הקטגוריה" [buttonSize]="size.AUTO" (onButtonClicked)="selectSub()" />
+  } @else {
+    <div class="rates">
+      @if(showVat()){<span><bdi dir="ltr">{{pick.vat | number:'1.0-2'}}%</bdi>מוכר למע״מ</span>}
+      <span><bdi dir="ltr">{{pick.tax | number:'1.0-2'}}%</bdi>מוכר למס הכנסה</span>
+      <app-p-button buttonText="עריכה חד־פעמית" icon="pi pi-pencil" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="custom.set(true)" />
+    </div>
+  }
+}
+@if(row().name?.trim()){
+  <div class="scope">
+    <b>על אילו תנועות יחול השינוי?</b>
+    <app-segmented-control [options]="scopes" [allowEmpty]="false" ariaLabel="תחולת הסיווג"
+      [ngModel]="scope()" (valueChange)="scope.set($event)" />
+    <small aria-live="polite">
+      @if(scope()==='merchant'){
+        השינוי יחול גם על תנועות קודמות ועתידיות בשם ״{{row().name}}״
+        {{row().billName ? 'באמצעי התשלום ״' + row().billName + '״' : 'באותו חשבון או כרטיס'}} בלבד.
+        @if(moving()){ מבין התנועות הקודמות יועברו רק תנועות פתוחות ללא מסמך. }
+        תנועות שאושרו או סווגו באופן חד־פעמי לא ישתנו.
+        @if(type()==='business' && custom()){ האחוזים שערכת יישמרו לתנועה הנוכחית בלבד. }
+      } @else {
+        רק התנועה הנוכחית תשתנה. תנועות קודמות ועתידיות יישארו כפי שהן.
+      }
+    </small>
+  </div>
+}
+<div class="actions">
+  <app-p-button buttonText="ביטול" [buttonSize]="size.AUTO" [disabled]="busy()" [buttonColor]="color.WHITE_BORDER_LIGHT" (onButtonClicked)="cancel.emit()" />
+  <app-p-button buttonText="שמור" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK"
+    [disabled]="!choice() || (type()==='business' && custom() && form.invalid) || busy()" (onButtonClicked)="submit()" />
+</div>

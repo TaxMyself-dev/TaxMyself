@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ApprovalStatus, DocumentKind, ExpenseApprovalStatus, RecognitionType, VAT_RATES } from '../enum';
+import { ApprovalStatus, DocumentKind, ExpenseApprovalStatus, RecognitionType } from '../enum';
 import { ItemOverride, matchingItem } from './home-beta.overrides';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
 import { ExpenseReportScope } from '../enum';
@@ -20,6 +20,9 @@ export const usableSub = (s: SubCategory) => !!s?.account && !s.isPrivate && !s.
 const pair = (category: string, sub: string) => JSON.stringify([category, sub]);
 type Line = {
   id: string;
+  documentId?: number;
+  documentName?: string;
+  date?: string;
   target: string;
   custom: boolean;
   editable: boolean;
@@ -44,8 +47,9 @@ function totals(lines: Line[]): Amounts {
 }
 
 function documentedBase(doc: Document, needsVat: boolean) {
-  if (doc.currency !== 'ILS' || doc.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR ||
-      !valid(doc.amount) || Number(doc.amount) <= 0 || (needsVat && !valid(doc.vat))) return null;
+  if (doc.currency !== 'ILS' ||
+      !valid(doc.amount) || Number(doc.amount) <= 0 || (needsVat && doc.documentType !== ExtractedDocumentType.RECEIPT && !valid(doc.vat))) return null;
+  if (doc.documentType === ExtractedDocumentType.RECEIPT) return { amount: Number(doc.amount), vat: 0 };
   try {
     validateVatBreakdown(Number(doc.amount), {
       documentVatAmount: doc.vat == null ? null : Number(doc.vat),
@@ -85,27 +89,34 @@ export function calculateHome(
   });
   const posted = new Set<number>();
   const groups = new Map<string, { name: string; parent: string; subId: number; lines: Line[] }>();
-  const rate = VAT_RATES[Number(period.slice(0, 4))];
-  for (const [index, row] of rows.entries()) {
-    if (row.kind !== 'business') continue;
-    const payment = payments[index];
-    const doc = byId.get(row.documentId);
-    const parent = row.category;
-    const name = row.subCategory || payment.sub?.name || '';
+  // The bank list measures coverage. Only document evidence contributes to recognition.
+  const byDocument = new Map(rows.filter(row => row.documentId != null).map(row => [row.documentId, row]));
+  const paymentById = new Map(payments.map(p => [p.externalTransactionId, p]));
+  const draftDocs = new Map(standalone.map(s => [s.documentId, s]));
+  for (const doc of docs) {
+    if (doc.documentKind !== DocumentKind.EXPENSE_INVOICE ||
+        ![ExtractedDocStatus.PENDING_REVIEW, ExtractedDocStatus.APPROVED].includes(doc.status)) continue;
+    if (doc.pairedWithDocumentId && doc.documentType !== ExtractedDocumentType.INVOICE_RECEIPT_PAIR) continue;
+    const row = byDocument.get(doc.id);
+    if (row ? row.kind !== 'business' : !!doc.matchedTransactionId) continue;
+    const payment = row && paymentById.get(row.id);
+    const current = row
+      ? byName.get(pair(row.category, row.subCategory)) ?? (!catalog.length ? payment?.sub : undefined)
+      : byName.get(pair(doc.category, doc.subCategory)) ?? catalog.find(s => s.id === doc.subCategoryId);
+    const parent = current?.category.name || row?.category || doc.category || '';
+    const name = current?.name || row?.subCategory || doc.subCategory || 'טרם סווג';
     const groupTarget = key('subcategory', parent, name);
-    const target = key('transaction', parent, name, row.id);
-    const current = byName.get(pair(parent, name)) ?? (!catalog.length ? payment.sub : undefined);
-    const gross = valid(row.ils) ? Math.abs(row.ils) : null;
+    const target = row ? key('transaction', parent, name, row.id)
+      : draftDocs.get(doc.id)?.target ?? key('document', String(doc.id), parent, name);
+    const gross = doc.currency === 'ILS' && valid(doc.amount) ? Number(doc.amount) : null;
     const line: Line = {
-      id: row.id, target, gross, editable: false, custom: false,
+      id: row?.id ?? 'doc-' + doc.id, documentId: doc.id, documentName: doc.supplier || doc.driveFileName || 'מסמך',
+      date: doc.date, target, gross, editable: false, custom: false,
       rates: null, source: 'unavailable', amounts: { vat: null, tax: null },
     };
-    if (!groups.has(groupTarget)) groups.set(groupTarget, {
-      name: name || parent, parent, subId: current?.id ?? null, lines: [],
-    });
+    if (!groups.has(groupTarget)) groups.set(groupTarget, { name, parent, subId: current?.id ?? null, lines: [] });
     groups.get(groupTarget).lines.push(line);
-    if (doc && doc.documentKind !== DocumentKind.EXPENSE_INVOICE) continue;
-    if (doc?.status === ExtractedDocStatus.APPROVED) {
+    if (doc.status === ExtractedDocStatus.APPROVED) {
       const e = doc.expense;
       if (!e || e.approvalStatus !== ExpenseApprovalStatus.APPROVED || posted.has(e.id)) continue;
       posted.add(e.id);
@@ -113,34 +124,35 @@ export function calculateHome(
         vat: showVat && valid(e.documentVatAmount) && valid(e.totalVatPayable) ? Number(e.totalVatPayable) : null,
         tax: valid(e.totalTaxPayable) ? Number(e.totalTaxPayable) : null,
       };
-      if (percent(e.taxPercentSnapshot) && (!showVat || percent(e.vatPercentSnapshot))) {
+      if (percent(e.taxPercentSnapshot) && (!showVat || percent(e.vatPercentSnapshot)))
         line.rates = { vat: showVat ? Number(e.vatPercentSnapshot) : null, tax: Number(e.taxPercentSnapshot) };
-      }
       if (line.amounts.vat != null || line.amounts.tax != null) line.source = 'document';
       continue;
     }
-    if (doc?.confirmedExpenseId || !row.editable) continue;
-    const sub = current;
-    const card = sub?.account;
-    if (!card || sub.isPrivate || sub.approvalStatus !== ApprovalStatus.APPROVED ||
-        card.recognitionType !== RecognitionType.RECOGNIZED || !percent(card.taxPercent) ||
-        (showVat && !percent(card.vatPercent))) continue;
-    // A broken/out-of-period link is never counted as a missing invoice.
-    if (!doc && payment.slim?.matchedDocumentId) continue;
-    line.editable = !!row.transactionId && choices.some(c => c.id === current.id);
-    const rule = matchingItem(items, 'transaction', row.transactionId, parent, name)
-      ?? (doc ? matchingItem(items, 'document', doc.id, parent, name) : null);
+    if (doc.confirmedExpenseId || (row && !row.editable)) continue;
+    line.editable = row ? !!row.transactionId : !!draftDocs.get(doc.id);
+    if (!usableSub(current)) continue;
+    const rule = (row && matchingItem(items, 'transaction', row.transactionId, parent, name))
+      || matchingItem(items, 'document', doc.id, parent, name);
     line.custom = rule?.tax != null;
-    const vat = showVat ? rule?.vat ?? Number(card.vatPercent) : null;
-    const tax = rule?.tax ?? Number(card.taxPercent);
-    line.rates = { vat, tax };
-    if (!doc && (gross == null || gross <= 0)) continue;
-    const base = doc ? documentedBase(doc, showVat)
-      : !showVat || rate != null ? { amount: gross, vat: vat ? roundMoney(gross * rate / (1 + rate)) : 0 } : null;
+    const vat = showVat ? rule?.vat ?? Number(current.account.vatPercent) : 0;
+    const tax = rule?.tax ?? Number(current.account.taxPercent);
+    line.rates = { vat: showVat ? vat : null, tax };
+    const receipt = doc.documentType === ExtractedDocumentType.RECEIPT;
+    const invoice = doc.documentType === ExtractedDocumentType.INVOICE;
+    const combined = doc.documentType === ExtractedDocumentType.TAX_INVOICE_RECEIPT ||
+      doc.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR;
+    if (!receipt && !invoice && !combined) continue;
+    if (doc.documentType === ExtractedDocumentType.INVOICE_RECEIPT_PAIR) {
+      const partner = byId.get(doc.pairedWithDocumentId);
+      if (!partner || partner.status !== ExtractedDocStatus.PAIRED || partner.pairedWithDocumentId !== doc.id ||
+          partner.currency !== doc.currency || Number(partner.amount) !== Number(doc.amount)) continue;
+    }
+    const base = documentedBase(doc, showVat);
     if (!base) continue;
-    const deductible = vat ? roundMoney(base.vat * vat / 100) : 0;
-    line.amounts = { vat: showVat ? deductible : null, tax: roundMoney((base.amount - deductible) * tax / 100) };
-    line.source = doc ? 'document' : 'estimate';
+    const deductible = vat && !receipt ? roundMoney(base.vat * vat / 100) : 0;
+    line.amounts = { vat: showVat ? deductible : null, tax: invoice ? 0 : roundMoney((base.amount - deductible) * tax / 100) };
+    line.source = 'document';
   }
 
   const categories = Array.from(groups, ([target, { name, parent, subId, lines }]) => {
@@ -156,7 +168,7 @@ export function calculateHome(
   const all = categories.flatMap(c => c.lines);
   const estimated = all.filter(l => l.source === 'estimate');
   return {
-    showVat, categories, choices, standalone, amounts: totals(all), documented: totals(all.filter(l => l.source === 'document')),
+    showVat, categories, choices, standalone, documentOnly: true, gross: all.every(l => l.gross != null) ? roundMoney(all.reduce((v,l)=>v+l.gross,0)) : null, amounts: totals(all), documented: totals(all.filter(l => l.source === 'document')),
     estimated: totals(estimated), estimateCount: estimated.length,
     excluded: all.filter(l => l.amounts.tax == null || (showVat && l.amounts.vat == null)).length,
   };

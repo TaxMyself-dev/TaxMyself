@@ -138,6 +138,22 @@ describe('scoped and serialized retry requests', () => {
   afterEach(() => {
     process.env = original;
   });
+  it.each([
+    ['NOT_SENT', [], [], true],
+    ['UNKNOWN', [], [], false],
+    ['NOT_SENT', [{source_id:1,drive_file_id:'file',live_lease:'1'}], [], false],
+    ['NOT_SENT', [], [{source_id:1,status:'approved'}], false],
+  ])('checks mailbox eligibility without starting work (%s, %j, %j)', async (state, jobs, claims, expected) => {
+    const f=fixture();
+    const query=jest.fn().mockResolvedValueOnce([{...f.work,email_ai_state:state}])
+      .mockResolvedValueOnce(jobs).mockResolvedValueOnce(claims);
+    f.db.query=query;
+    expect(await f.service.canRetryMailbox('owner',17)).toBe(expected);
+    expect(query.mock.calls[0][1]).toEqual(['owner',17]);
+    expect(query.mock.calls[0][0]).toContain("email_work_state='WORK_BLOCKED'");
+    expect(query.mock.calls.every(([sql])=>sql.startsWith('SELECT'))).toBe(true);
+    expect(f.drive.getIntakeFileMetadata).not.toHaveBeenCalled();
+  });
   it('preserves publication for terminal legacy runs in the successful retry transaction',async()=>{
     const f=fixture();await f.service.retryFiles('owner','business',['file']);
     const writes=f.execute.mock.calls.filter(([sql])=>sql.startsWith('UPDATE email_import_runs'));

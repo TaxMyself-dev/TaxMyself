@@ -1,11 +1,17 @@
-<aside class="setup-banner" dir="rtl" aria-live="polite">
-  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>הגדרת האוטומציה עדיין לא הושלמה. יש להשלים את התנאים כדי לאפשר סיווג אוטומטי.</span><app-p-button buttonText="להשלמת ההגדרה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
-</aside>
-<p-dialog [visible]="visible()" (visibleChange)="!$event && (understandingDialog() ? understandingDialog.set(false) : close())" [modal]="true" [draggable]="false" [resizable]="false" [closable]="!busy() && !understandingBusy()" [closeOnEscape]="!busy() && !understandingBusy()" [dismissableMask]="false" styleClass="owner-setup-dialog" [style]="{width:'min(1080px, calc(100vw - 24px))',height:'min(844px, calc(100dvh - 24px))',maxHeight:'calc(100dvh - 24px)',direction:'rtl'}" [contentStyle]="{padding:'0',overflow:'hidden',display:'flex',flexDirection:'column'}">
-  <ng-template #header><span class="visually-hidden">האונבורדינג שלך</span></ng-template><ng-template #closeicon><img src="assets/owner-onboarding/close.svg" alt="" /></ng-template>
+@if (resolvingEntry() && !visible()) {
+  <app-screen-loader class="setup-resolving fullscreen" label="טעינת פרטי החשבון" />
+}
+@if (visible()) {
+<main class="owner-setup-page" dir="rtl" aria-label="היכרות עם KeepinTax">
+  <header class="setup-top">
+    <div class="brand"><img src="assets/logo.svg" alt="" width="34" height="34" />
+      <div><strong dir="ltr">KeepinTax</strong><small>{{businessName()}}</small></div>
+    </div>
+    <app-p-button buttonText="אמשיך אחר כך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO"
+      [disabled]="busy() || understandingBusy()" (onButtonClicked)="close()" />
+  </header>
   <div class="setup-layout">
-  <nav class="steps" aria-label="שלבי ההגדרה">
-    <div class="step-map-copy"><p>האונבורדינג שלך</p><small>נכיר את העסק, נחבר את מקורות המידע ונראה מה מצאנו עבורך.</small></div>
+  <nav class="steps" [class.return-steps]="!!returnScreen()" aria-label="שלבי ההגדרה">
     @for (item of stepOrder; track item) {
       <div class="step" [class.active]="step()===item" [class.completed]="$index < stepIndex()" [attr.aria-current]="step()===item?'step':null">
         <span class="number">@if ($index < stepIndex()) {<img src="assets/owner-onboarding/step-done.svg" alt="" />} @else { {{$index+1}} }</span>
@@ -13,6 +19,13 @@
       </div>
     }
   </nav>
+  <ng-template #detailAnswer let-field let-label="label">
+    <label [for]="'setup-' + field">{{label}}</label>
+    <div class="answer-input" [attr.data-answer]="value(field)" [formGroup]="form">
+      <textarea rows="1" [id]="'setup-' + field" [formControlName]="field"
+        [readonly]="busy()" placeholder="פרט במילים שלך"></textarea>
+    </div>
+  </ng-template>
   <ng-template #dictation let-field>
     <app-setup-dictation [voice]="voice" [mine]="voiceField() === field" [disabled]="busy()"
       (toggle)="voiceField() === field && voice.active ? (voice.state() === 'recording' ? voice.finish() : voice.cancel()) : startVoice(field)" />
@@ -23,17 +36,62 @@
       <p>{{checkingBank() ? 'בודקים את מצב החיבור…' : bankMessage()}}</p>
     </div>
   </ng-template>
-  <div class="body" [class.bank-step]="step() === 1" [class.results-step]="step() === 3" dir="rtl" [attr.aria-busy]="busy()">
+  @if (welcome()) {
+    <section class="welcome setup-content" tabindex="-1" aria-labelledby="welcome-title">
+      <div class="welcome-inner">
+        <span class="spark" aria-hidden="true">✦</span>
+        @let returning = returnScreen();
+        @if (returning) {
+          <p class="hello">שלב {{stepIndex() + 1}} מתוך {{stepOrder.length}}</p>
+          <h1 id="welcome-title">איזה כיף שחזרת!</h1>
+          <p class="intro">{{returning.completed}} <br />{{returning.next}} <strong>{{returning.highlight}}</strong></p>
+        } @else {
+          <p class="hello">ברוכים הבאים ל־<bdi>KeepinTax</bdi></p>
+          <h1 id="welcome-title">איזה כיף שהצטרפת!</h1>
+          <p class="intro">נכיר את {{(state()?.businesses?.length || 0) > 1 ? 'העסקים שלך' : 'העסק שלך'}} כדי לזהות הוצאות עסקיות <br />ולמצוא <strong>חשבוניות שאולי פספסת.</strong></p>
+        }
+        <div class="benefits">
+          @for (card of returning?.benefits ?? welcomeBenefits; track $index) {
+            <article [class.current-benefit]="returning?.active === $index">
+              <i class="pi {{benefitIcons[$index]}}" aria-hidden="true"></i>
+              <div><h2>{{card.title}}</h2><p>{{card.text}}</p></div>
+            </article>
+          }
+        </div>
+        <app-p-button [class.resume-action]="!!returning" [buttonText]="returning?.action ?? 'בואו נתחיל'"
+          icon="pi pi-arrow-left" [buttonColor]="C.BLACK" [buttonSize]="S.HERO"
+          [disabled]="busy()" (onButtonClicked)="beginSetup()" />
+        @if (returning) {
+          <p class="privacy"><i class="pi pi-check" aria-hidden="true"></i> כל מה שמילאת נשמר</p>
+        } @else {
+          <p class="privacy"><i class="pi pi-lock" aria-hidden="true"></i> החיבור לבנק הוא לצפייה בלבד ובאישורך.</p>
+        }
+        @if (error()) {<p class="error" role="alert">{{error()}}</p>}
+      </div>
+    </section>
+  } @else {
+  <div class="body setup-content" tabindex="-1" [attr.aria-label]="steps[step()]" [class.bank-step]="step() === 1" [class.mail-step]="step() === 2" [class.results-step]="step() === 3" dir="rtl" [attr.aria-busy]="busy()">
   @if (state(); as data) {
     @if (results()?.experiment; as experiment) {<div class="notice" role="status"><strong>ניסוי DEV · {{experiment.window?.from}} עד {{experiment.window?.to}} · ללא משיכה שנתית</strong>@if (experiment.run; as run) {<p>משיכה ושמירה: {{duration(run.pullMs)}} · סיווג: {{duration(run.classificationMs)}} · זמן כולל: {{duration(run.totalMs)}}</p><p>סיווג ראשון: {{duration(run.firstClassifiedMs)}} · הוצאה עסקית ראשונה: {{duration(run.firstRecognizedMs)}}</p><p>תנועות בטווח: {{run.counts?.imported || 0}} · סווגו בריצה: {{run.counts?.classified || 0}} · ממתינות: {{run.counts?.pending || 0}} · להבהרה: {{run.counts?.waiting || 0}} · חסומות/נכשלו: {{run.counts?.unresolved || 0}}</p><p>קריאות ספק: {{duration(run.samples?.['provider.pull'] || 0)}} · שמירה: {{duration(run.samples?.['database.ingest'] || 0)}} · המתנת מכסה: {{duration(run.samples?.['quota.wait'] || 0)}}</p><p>מצב משיכה: {{run.pullStatus || 'ממתינה'}}. זמני הסיום נצפים במחזור עדכון; סיווג ראשון אינו בהכרח הוצאה מוכרת. אין זמן סיום שנתי בניסוי זה.</p>}</div>}
     @if (step() !== 1 && step() !== 3 && classificationActive()) {<div class="notice" role="status"><p-progressSpinner ariaLabel="הסיווג ממשיך ברקע" [style]="{width:'36px',height:'36px'}"/><span>הסיווג ממשיך ברקע. ההוצאות שיימצאו יופיעו אוטומטית במסך התוצאות.</span></div>}
     @switch (step()) {
       @case (0) {
         @if (understandingDialog()) {
+          @if (data.businesses.length > 1) {<p class="lead">סיכום ההיכרות עם ״{{businessName()}}״</p>}
           <app-understanding-preview [ownerName]="state()?.ownerName || ''" [profile]="understanding()?.output || null" [reviewMode]="true" [busy]="understandingBusy() || busy()" [error]="understandingError()" (answer)="understand($event)" (confirm)="acceptUnderstanding()" (defer)="understandingDialog.set(false)"/>
         } @else {
-        <h1>שנכיר קצת את העסק שלך?</h1><p class="lead">כמה פרטים קצרים יעזרו לנו להבין מה קשור לעסק שלך.</p>
-        @if (introductionNotice()) {<p class="notice" role="status">{{introductionNotice()}}</p>}
+        @if (data.businesses.length > 1) {
+          @if (introductionNotice()) {
+            <h1 role="status">{{introductionNotice()}}</h1>
+          } @else if (data.businesses[0].number === data.businessNumber) {
+            <h1>{{data.businesses.length === 2 ? 'המערכת זיהתה שיש לך שני עסקים' : 'המערכת זיהתה שיש לך כמה עסקים'}}</h1>
+            <p class="lead">{{data.businesses.length === 2 ? 'נעבור על שניהם.' : 'נעבור על כולם.'}} בוא נתחיל עם העסק ״{{businessName()}}״.</p>
+          } @else {
+            <h1>נכיר את ״{{businessName()}}״</h1>
+          }
+        } @else {
+          <h1>שנכיר קצת את העסק שלך?</h1><p class="lead">כמה פרטים קצרים יעזרו לנו להבין מה קשור לעסק שלך.</p>
+        }
         <section class="introduction-section">
           <button type="button" class="introduction-heading" [disabled]="voice.active" [class.expanded]="introductionSection() === 0" [attr.aria-expanded]="introductionSection() === 0" aria-controls="setup-intro-0" (click)="toggleIntroduction(0)">
   <span class="section-number">1</span><span class="section-copy"><strong>היכרות עם העסק</strong><small>תחום הפעילות, מקום העבודה ורכב</small></span>
@@ -43,15 +101,15 @@
             @if (introductionErrors() && missingIntroduction(0).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
         <div class="question" [class.invalid]="invalidIntroduction('activity')">
           <h2><label for="setup-activity">ספר לנו מה העסק עושה</label></h2>
-          <div class="dictation-input" [attr.data-dictation-text]="value('activity')" [class.with-status]="voiceField() === 'activity' && voice.active" [formGroup]="form">
-            <textarea id="setup-activity" formControlName="activity" rows="2" [readonly]="busy()" placeholder="שירותים, מוצרים ותחומי הפעילות שלך"></textarea>
+          <div class="answer-input dictation-input" [attr.data-answer]="value('activity')" [class.with-status]="voiceField() === 'activity' && voice.active" [formGroup]="form">
+            <textarea id="setup-activity" formControlName="activity" rows="1" [readonly]="busy()" placeholder="שירותים, מוצרים ותחומי הפעילות שלך"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'activity'}" />
           </div>
           @if (voiceField() === 'activity' && voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
         </div>
-        <div class="question" [class.invalid]="invalidIntroduction('workplace')"><h2>איפה אתה עובד?</h2><div class="choices workplace-options">@for (option of places; track option.value) {<button type="button" class="workplace-option" [attr.aria-pressed]="value('workplace')===option.value" [disabled]="busy()" (click)="choose('workplace',option.value)">@if (option.value !== 'other') {<img [src]="'assets/owner-onboarding/workplace-' + (option.value === 'home' ? 'home' : option.value === 'office' ? 'office' : 'both') + '.svg'" alt="" /> }{{option.text}}</button>}</div>@if (value('workplace')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="workplaceOther" labelText="איפה אתה עובד? — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question vehicle-question" [class.invalid]="invalidIntroduction('vehicle', 'vehicleUse')"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicle')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleOther" labelText="רכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
-        @if (value('vehicle')==='yes') {<div class="conditional"><h2>מה השימוש העיקרי ברכב?</h2><div class="choices">@for (option of uses; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicleUse')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicleUse',option.value)" />}</div>@if (value('vehicleUse')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="vehicleUseOther" labelText="השימוש ברכב — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>}</div>
+        <div class="question" [class.invalid]="invalidIntroduction('workplace')"><h2>איפה אתה עובד?</h2><div class="choices workplace-options">@for (option of places; track option.value) {<button type="button" class="workplace-option" [attr.aria-pressed]="value('workplace')===option.value" [disabled]="busy()" (click)="choose('workplace',option.value)">@if (option.value !== 'other') {<img [src]="'assets/owner-onboarding/workplace-' + (option.value === 'home' ? 'home' : option.value === 'office' ? 'office' : 'both') + '.svg'" alt="" /> }{{option.text}}</button>}</div>@if (value('workplace')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'workplaceOther', label: 'איפה אתה עובד? — פירוט אחר'}" /></div>}</div>
+        <div class="question vehicle-question" [class.invalid]="invalidIntroduction('vehicle', 'vehicleUse')"><h2>האם יש לך רכב שמשמש אותך?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicle')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicle',option.value)" />}</div>@if (value('vehicle')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'vehicleOther', label: 'רכב — פירוט אחר'}" /></div>}
+        @if (value('vehicle')==='yes') {<div class="conditional"><h2>מה השימוש העיקרי ברכב?</h2><div class="choices">@for (option of uses; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('vehicleUse')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('vehicleUse',option.value)" />}</div>@if (value('vehicleUse')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'vehicleUseOther', label: 'השימוש ברכב — פירוט אחר'}" /></div>}</div>}</div>
 
           </div>}
         </section>
@@ -62,10 +120,10 @@
 </button>
           @if (introductionSection() === 1) {<div class="introduction-content section-1" id="setup-intro-1">
             @if (introductionErrors() && missingIntroduction(1).length) {<p class="error" role="alert">יש להשלים את השדות המסומנים כדי להמשיך.</p>}
-        <div class="question" [class.invalid]="invalidIntroduction('materials', 'materialDetails')"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('materials')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialsOther" labelText="רכישת מוצרים או חומרי גלם — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}
-        @if (value('materials')==='yes') {<div class="conditional"><app-input-text [parentForm]="form" controlName="materialDetails" labelText="אילו מוצרים או חומרי גלם?" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        <div class="question" [class.invalid]="invalidIntroduction('employees')"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('employees')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><app-input-text [parentForm]="form" controlName="employeesOther" labelText="עובדים נוספים — פירוט אחר" placeholder="פרט במילים שלך" [disabled]="busy()" /></div>}</div>
-        @for (question of additionalQuestions; track question.key) {<div class="question" [class.invalid]="invalidIntroduction(question.key)"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button class="intro-option" [class.intro-selected]="value(question.key)===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)" />}</div>@if(value(question.key)==='other'){<div class="conditional"><app-input-text [parentForm]="form" [controlName]="question.key+'Other'" [labelText]="question.text+' — פירוט אחר'" placeholder="פרט במילים שלך" [disabled]="busy()"/></div>}</div>}
+        <div class="question" [class.invalid]="invalidIntroduction('materials', 'materialDetails')"><h2>האם במסגרת העסק אתה רוכש מוצרים או חומרי גלם?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('materials')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('materials',option.value)" />}</div>@if (value('materials')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'materialsOther', label: 'רכישת מוצרים או חומרי גלם — פירוט אחר'}" /></div>}
+        @if (value('materials')==='yes') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'materialDetails', label: 'אילו מוצרים או חומרי גלם?'}" /></div>}</div>
+        <div class="question" [class.invalid]="invalidIntroduction('employees')"><h2>אתה מעסיק עובדים?</h2><div class="choices">@for (option of yesNo; track option.value) {<app-p-button class="intro-option" [class.intro-selected]="value('employees')===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose('employees',option.value)" />}</div>@if (value('employees')==='other') {<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: 'employeesOther', label: 'עובדים נוספים — פירוט אחר'}" /></div>}</div>
+        @for (question of additionalQuestions; track question.key) {<div class="question" [class.invalid]="invalidIntroduction(question.key)"><h2>{{question.text}}</h2>@if(question.key==='deductedExpenses'){<p class="muted">למשל עמלות סליקה או עמלות של פלטפורמות מכירה.</p>}<div class="choices">@for(option of yesNo;track option.value){<app-p-button class="intro-option" [class.intro-selected]="value(question.key)===option.value" [buttonText]="option.text" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="choose(question.key,option.value)" />}</div>@if(value(question.key)==='other'){<div class="conditional"><ng-container [ngTemplateOutlet]="detailAnswer" [ngTemplateOutletContext]="{$implicit: question.key + 'Other', label: question.text + ' — פירוט אחר'}" /></div>}</div>}
 
           </div>}
         </section>
@@ -79,8 +137,8 @@
         @if (needsReporting()) {<div class="question" [class.invalid]="invalidIntroduction('period')"><app-input-select [parentForm]="reportingForm" controlName="period" labelText="מהי תקופת דיווח המע״מ של העסק? (חובה)" placeholder="חודשי או דו־חודשי" [items]="reportingOptions" [showClear]="false" [disabled]="busy() || voice.active" /><p class="muted">לפי תקופת הדיווח שנקבעה לעסק. יש לבחור חודשי או דו־חודשי כדי להפעיל את האוטומציה.</p></div>}
         <div class="question"><h2><label for="setup-business-story">מה עוד חשוב שנדע על העסק שלך?</label></h2>
           <p class="muted">אפשר לספר במילים שלך על העבודה, הלקוחות, הספקים או ההוצאות. השאלה אינה חובה.</p>
-          <div class="dictation-input story-input" [attr.data-dictation-text]="value('businessStory')" [class.with-status]="voiceField() === 'businessStory' && voice.active" [formGroup]="form">
-            <textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="5" maxlength="2000" [readonly]="busy()" placeholder="ספר לנו קצת על העסק…"></textarea>
+          <div class="answer-input dictation-input" [attr.data-answer]="value('businessStory')" [class.with-status]="voiceField() === 'businessStory' && voice.active" [formGroup]="form">
+            <textarea pTextarea id="setup-business-story" formControlName="businessStory" rows="1" maxlength="2000" [readonly]="busy()" placeholder="ספר לנו קצת על העסק…"></textarea>
             <ng-container [ngTemplateOutlet]="dictation" [ngTemplateOutletContext]="{$implicit: 'businessStory'}" />
           </div>
           @if (voiceField() === 'businessStory' && voice.error()) {<p class="error" role="alert">{{voice.error()}}</p>}
@@ -92,12 +150,11 @@
         }
       }
       @case (1) {
-        @if (data.syntheticConnections) {<div class="notice"><strong>בדיקת דמו — חיבורים מדומים בלבד</strong><p>אין גישה לבנק או למייל אמיתי. החיבורים והנתונים סינתטיים; הסיווג נשמר בפועל במשתמש הדמו.</p></div>}
         @let bank = bankView();
         @switch (bank) {
           @case ('invite') {
             <h1>נחבר את הבנקאות הפתוחה</h1>
-            <p class="lead">חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.</p>
+            <p class="lead">{{data.businesses.length > 1 ? 'חברו כאן את כל חשבונות הבנק וכרטיסי האשראי של העסקים. אחר כך נשייך כל אחד מהם לעסק המתאים.' : 'חברו חשבונות בנק וכרטיסי אשראי כדי שנוכל לזהות הוצאות שעשויות להיות קשורות לעסק.'}}</p>
             <h2 class="bank-invitation">אנחנו מזמינים אתכם להירשם לבנקאות פתוחה ולהקל על התהליך</h2>
             <div class="bank-connection"><img src="assets/owner-onboarding/bank.svg" alt="" /><div><h2>הרשמה לבנקאות פתוחה</h2><p>נבחר אילו חשבונות וכרטיסים לחבר דרך Feezback.</p></div><app-p-button buttonText="התחבר עכשיו" [buttonColor]="C.BLACK" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="requestBank()" /></div>
             <p class="bank-reassurance"><img src="assets/owner-onboarding/bank-notice.svg" alt="" /><strong>היי היי, אל תדאג</strong> החיבור דורש את האישור שלך אצל הגוף הפיננסי. לא יבוצעו פעולות בחשבון.</p>
@@ -147,6 +204,7 @@
                             (click)="option.value === 'home' ? setSourcePurpose(source.id, 'home') : chooseSourceBusiness(source, option.value)">{{option.label}}</button>
                         }
                       </div>
+                      @if (savingSource(source.id)) { <small role="status"><i class="pi pi-spin pi-spinner" aria-hidden="true"></i> שומרים שיוך…</small> }
                     } @else {
                       <app-p-button buttonText="נסה לחבר מחדש" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="reconnectSource(source.id)" />
                     }
@@ -175,17 +233,38 @@
         </section>
       }
       @case (2) {
-        <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
-        <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}<div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
-        <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
+        <div class="mail-step-content">
+          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
+          @if (mailConnectionFeedback(); as feedback) {
+            <p class="notice" role="status">{{ feedback }}</p>
+          }
+          <div class="connection mailbox-connection"><div><h2>תיבות אימייל</h2><p>נחבר את התיבה שאליה מגיעים המסמכים של העסק. לפני אישור ההרשאות תוכל לעיין בהן אצל הספק.</p>@for (account of connectedMailboxes(); track account.id) {<div class="mail-account"><img [src]="account.provider === 'GOOGLE' ? 'assets/owner-onboarding/gmail.svg' : 'assets/owner-onboarding/outlook.svg'" alt="" /><span class="mail-account-identity"><strong>{{account.provider === 'GOOGLE' ? 'Gmail' : 'Outlook'}}</strong><span>{{account.accountEmail}}</span></span><span class="badge">{{account.connected?'מחובר':'נדרש חיבור מחדש'}}</span></div>}
+            @if (data.businesses.length > 1) {
+              <div class="setup-business-choice">
+                <strong>לאיזה עסק לשייך את תיבת המייל?</strong>
+                <app-input-select [parentForm]="mailBusinessForm" controlName="number" ariaLabel="לאיזה עסק לשייך את תיבת המייל?"
+                  placeholder="בחירת עסק" [items]="businessOptions()" [filter]="false" [showClear]="false" [disabled]="busy()" />
+                <small>הבחירה תחול גם על העלאה ישירה ל־Drive.</small>
+              </div>
+            }
+            <div class="choices"><app-p-button class="gmail-action" [buttonText]="hasMailbox('GOOGLE')?'חיבור Gmail נוסף':'חיבור Gmail'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'GOOGLE'" (onButtonClicked)="connectMail('GOOGLE')" /><app-p-button class="outlook-action" [buttonText]="hasMailbox('MICROSOFT')?'חיבור Outlook נוסף':'חיבור Outlook'" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" [disabled]="busy() || !mailBusiness()" [isLoading]="mailConnecting() === 'MICROSOFT'" (onButtonClicked)="connectMail('MICROSOFT')" /></div></div></div>
+          <p class="muted">כאן מחברים ומאמתים את התיבות; איסוף המסמכים יתחיל בסיום ההגדרה.</p>
+        </div>
+        @if (state(); as setup) {
+          <app-setup-document-channels [businessNumber]="mailBusiness() || ''" [businessName]="businessName(mailBusiness())" />
+        }
       }
       @case (3) {
         @let active = classificationActive();
         @let summary = resultSummary();
-        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? 'מצאנו את ההוצאות של העסק' : 'תוצאות הסיווג')}}</h1>
+        @let multiple = data.businesses.length > 1;
+        <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
         @let outgoingCount = results()?.importedOutgoingCount;
         @if (outgoingCount != null && (!active || summary.classified.length)) {
           <p class="lead">נקלטו {{outgoingCount}} תנועות יוצאות מהבנק ומהאשראי.
+            @if (results()?.classificationOutgoingCount != null && results().classificationOutgoingCount < outgoingCount) {
+              מתוכן {{outgoingCount - results().classificationOutgoingCount}} כבר סווגו ידנית.
+            }
             @if (results()?.window; as window) {
               <bdi dir="ltr">{{window.from | date:'dd.MM.yyyy'}}–{{window.to | date:'dd.MM.yyyy'}}</bdi>
             }
@@ -193,19 +272,21 @@
         }
         <section class="classification-card" aria-label="תוצאות הסיווג">
           @if (results() && (!active || summary.classified.length)) {
+          @for (business of businessResults(); track business.number) {
           <div class="result-totals">
             <div class="classification-total">
-              <p>הוצאות שזיהינו כקשורות לעסק</p>
-              <strong><bdi>{{summary.total}}</bdi></strong>
-              <p>{{summary.count}} הוצאות · סיווג ראשוני</p>
+              <p>הוצאות שזיהינו כקשורות לעסק@if (multiple) { ״{{business.name}}״}</p>
+              <strong><bdi>{{business.summary.total}}</bdi></strong>
+              <p>{{business.summary.count}} הוצאות · סיווג ראשוני</p>
             </div>
-            @let deduction = taxDeductionEstimate();
+            @let deduction = business.deduction;
             <div class="classification-total savings-total">
-              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}</p>
+              <p>{{deduction.exempt ? 'פוטנציאל קיזוז מס' : 'פוטנציאל קיזוז מע״מ'}}@if (multiple) { לעסק ״{{business.name}}״}</p>
               <strong><bdi>{{deduction.total}}</bdi></strong>
               @if (!deduction.exempt) { <p>אומדן לפני בדיקת מסמכים</p> }
             </div>
           </div>
+          }
           }
           @let progress = resultProgress();
           @let finishedProgress = resultProgressFinished();
@@ -232,17 +313,20 @@
           @if (summary.groups.length || summary.additionalGroups.length) {
             <details class="classification-details">
               <summary><span class="show-details">הצג פירוט לפי קטגוריות</span><span class="hide-details">הסתר פירוט</span></summary>
-              @let chart = categoryChart();
-              @if (chart.groups.length) {
-                <h2>הוצאות עסקיות לפי קטגוריה</h2>
+              @for (business of businessResults(); track business.number) {
+              @let chart = business.chart;
+              @if (multiple || chart.groups.length) {
+                <h2>הוצאות עסקיות לפי קטגוריה@if (multiple) { עבור ״{{business.name}}״}</h2>
+                @if (!chart.groups.length) {<p>עדיין לא זוהו הוצאות עסקיות לעסק הזה.</p>}
                 <div class="expense-breakdown">
                   @if (chart.background) {<div class="category-pie" [style.background]="chart.background" role="img" aria-label="תרשים הוצאות עסקיות לפי קטגוריה בשקלים"></div>}
                   <div class="category-list">
                     @for (group of chart.groups; track group.key) {
-                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true}" />
+                      <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group, category: true, showShare: !!chart.background}" />
                     }
                   </div>
                 </div>
+              }
               }
               @let additional = summary.additionalGroups;
               @if (additional.length) {
@@ -251,12 +335,12 @@
                   <ng-container [ngTemplateOutlet]="resultGroup" [ngTemplateOutletContext]="{group}" />
                 }
               }
-              <ng-template #resultGroup let-group="group" let-category="category">
+              <ng-template #resultGroup let-group="group" let-category="category" let-showShare="showShare">
                 <details class="classification-group" [class.additional-group]="!category">
                   <summary>
                     <strong>{{group.name}}</strong>
                     @if (category) {
-                      @if (chart.background) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
+                      @if (showShare) {<span class="category-percentage"><i [style.background]="group.color"></i>{{group.percentage.toFixed(1)}}%</span>}
                       <span>{{group.rows.length}} תנועות</span>
                       @if (group.total) {<bdi>{{group.total}}</bdi>}
                     } @else {
@@ -305,20 +389,41 @@
     }
   } @else if (bankWaiting()) {
     <ng-container [ngTemplateOutlet]="bankWaitingNotice"/>
+  } @else if (error()) {
+    <h1>לא הצלחנו לטעון את פרטי העסק</h1>
+    <app-p-button buttonText="ניסיון נוסף" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="retryEntry()" />
   } @else {
     <p role="status">{{bankMessage() || 'טוענים את הגדרות העסק…'}}</p>
   }
-  @if (error()) {<p class="error" role="alert">{{error()}}</p>}
+  @if (error() && state()) {<p class="error" role="alert">{{error()}}</p>}
   </div>
-  </div><ng-template #footer>@if (!understandingDialog()) {<div class="footer" dir="rtl">@if (step()) {<app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [buttonColor]="C.TRANSPARET" [buttonSize]="S.AUTO" [disabled]="busy()" (onButtonClicked)="backFromSetup()" />}@if (step() < 2) {<app-p-button class="setup-later" buttonText="אשלים את השאלון בהמשך" [buttonColor]="C.TRANSPARET" variant="text" [buttonSize]="S.AUTO" (onButtonClicked)="close()" />}@if (step()!==2) {<app-p-button [buttonText]="step()===1?'התחל סיווג והמשך':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />} @else {<app-p-button [buttonText]="canEnable()?'סיים':'שמירה וסיום בינתיים'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />}</div>}</ng-template>
-</p-dialog>
+  }
+  </div>
+  @if (!welcome() && state()) {
+    <div class="footer" dir="rtl">
+      @if (step() || understandingDialog()) {
+        <app-p-button class="setup-back" buttonText="חזרה" icon="pi pi-arrow-right" [iconOnly]="true" variant="text" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" [disabled]="busy() || understandingBusy()" (onButtonClicked)="backFromSetup()" />
+      }
+      @if (!understandingDialog()) {
+        @if (step() !== 2) {
+          <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
+        } @else {
+          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
+        }
+      }
+    </div>
+  }
+</main>
+}
 
-<p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
+<p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>אפשר להמשיך אחר כך דרך התזכורת בדף הבית.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);close()" /></div></p-dialog>
 
 <app-setup-bank-consent
   [visible]="bankConsentVisible()"
   [checked]="bankConsentChecked()"
+  [loading]="bankConnecting()"
+  [error]="bankConsentError()"
   (checkedChange)="bankConsentChecked.set($event)"
   (accepted)="confirmBank()"
-  (closed)="bankConsentVisible.set(false)"
+  (closed)="!bankConnecting() && bankConsentVisible.set(false)"
 />

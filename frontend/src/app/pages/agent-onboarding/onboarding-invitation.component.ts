@@ -1,59 +1,41 @@
 import {
   AfterViewInit,
   Component,
+  EventEmitter,
   Input,
   OnChanges,
   OnDestroy,
+  Output,
+  SimpleChanges,
   inject,
   signal,
 } from "@angular/core";
-import { HttpClient } from "@angular/common/http";
-import { DialogModule } from "primeng/dialog";
+import { Router } from "@angular/router";
 import { ButtonComponent } from "../../components/button/button.component";
-import { ButtonColor } from "../../components/button/button.enum";
-import { Subscription } from "rxjs";
+import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
 import { ONBOARDING_PATH } from "./onboarding-navigation";
-interface InvitationBusiness {
-  number: string;
-  invitation: string;
-  onboardingStatus?: "not_started" | "in_progress" | "completed";
-}
 @Component({
   selector: "app-onboarding-invitation",
   standalone: true,
-  styles: [":host { display: contents; }"],
-  imports: [DialogModule, ButtonComponent],
-  template: `<p-dialog dir="rtl" [visible]="visible()" (visibleChange)="dismiss($event)"
-    header="היי, אני הסוכן החכם של Keepintax" [modal]="true"
-    [draggable]="false" [resizable]="false" [style]="{width: '90vw', maxWidth: '560px'}">
-    <div dir="rtl">
-      <p>אשמח להכיר אותך ואת העסק כדי להתאים לך את העזרה בהמשך.</p>
-      <p>אפשר לספר בחופשיות, או שאכווין אותך בשאלות. ההתקדמות נשמרת במהלך השיחה, ובסיום אציג את מה שהבנתי.</p>
-      <p>אפשר לעצור ולחזור דרך פאנל הניהול.</p>
-      <div style="display:flex;gap:12px;margin-top:24px">
-        <app-p-button buttonText="בואו נכיר" [buttonColor]="ButtonColor.BLACK" [link]="onboardingPath" (onButtonClicked)="close()" />
-        <app-p-button buttonText="אחר כך" [buttonColor]="ButtonColor.WHITE_BORDER" (onButtonClicked)="later()" />
-      </div>
-    </div>
-  </p-dialog>`,
+  templateUrl: "./onboarding-invitation.component.html",
+  styleUrl: "./onboarding-invitation.component.scss",
+  imports: [ButtonComponent],
+  host: { "[class.reminder-visible]": "visible()" },
 })
 export class OnboardingInvitationComponent
   implements OnChanges, AfterViewInit, OnDestroy
 {
-  @Input({ required: true }) apiUrl = "";
   @Input({ required: true }) ownerUid = "";
   @Input() sessionId = "";
   @Input() allowPopup = true;
+  @Input() firstName = "";
+  @Output() dismissed = new EventEmitter<void>();
   readonly visible = signal(false);
   readonly ButtonColor = ButtonColor;
-  dismiss(visible: boolean) { if (!visible && this.visible()) this.later(); }
-  private readonly http = inject(HttpClient);
+  readonly ButtonSize = ButtonSize;
+  private readonly router = inject(Router);
   readonly onboardingPath = ONBOARDING_PATH;
   readonly show = signal(false);
-  private generation = 0;
-  private request?: Subscription;
-  private dismissal?: Subscription;
-  private business = "";
   private overlayObserver?: MutationObserver;
   private seen = new Set<string>();
   private get key() {
@@ -61,30 +43,12 @@ export class OnboardingInvitationComponent
       "keepintax.onboarding.invitation:" + this.ownerUid + ":" + this.sessionId
     );
   }
-  ngOnChanges() {
-    const generation = ++this.generation;
-    this.request?.unsubscribe();
-    this.dismissal?.unsubscribe();
+  ngOnChanges(changes: SimpleChanges) {
+    if (Object.keys(changes).every(key => key === "firstName")) return;
     this.close();
     if (!this.ownerUid || !this.allowPopup || this.wasSeen()) return;
-    this.request = this.http
-      .get<InvitationBusiness[]>(this.apiUrl + "api/agent-profile/businesses")
-      .subscribe({
-        next: (businesses) => {
-          if (generation !== this.generation || !this.allowPopup) return;
-          const incomplete = businesses.find((b) =>
-            b.onboardingStatus
-              ? b.onboardingStatus !== "completed"
-              : b.invitation !== "completed"
-          );
-          if (!incomplete) return;
-          this.business = incomplete.number;
-          this.show.set(true);
-          this.openIfReady();
-        },
-        // Optional onboarding never blocks ordinary application use when disabled/offline.
-        error: () => {},
-      });
+    this.show.set(true);
+    this.openIfReady();
   }
   ngAfterViewInit() {
     this.openIfReady();
@@ -137,19 +101,17 @@ export class OnboardingInvitationComponent
     this.show.set(false);
     this.visible.set(false);
   }
-  later() {
+  continueOnboarding() {
     this.close();
-    this.dismissal?.unsubscribe();
-    this.dismissal = this.http
-      .post(this.apiUrl + "api/agent-profile/defer", {
-        businessNumber: this.business,
-      })
-      .subscribe({ error: () => {} });
+    void this.router.navigate([this.onboardingPath]);
+  }
+  later() {
+    // The setup host has already persisted the deferral. Closing the bubble
+    // only suppresses this login's invitation.
+    this.dismissed.emit();
+    this.close();
   }
   ngOnDestroy() {
-    ++this.generation;
-    this.request?.unsubscribe();
-    this.dismissal?.unsubscribe();
     this.close();
   }
 }

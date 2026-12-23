@@ -1,4 +1,10 @@
 import { BillingModule } from '../billing/billing.module';
+import { EmailPipelineResetService } from '../email-intake/email-pipeline-reset.service';
+import { GoogleDriveModule } from '../google-drive/google-drive.module';
+import { EmailPipelineStore } from '../email-intake/email-pipeline.store';
+import { EmailPipelineService } from '../email-intake/email-pipeline.service';
+import { EmailPipelineController } from '../email-intake/email-pipeline.controller';
+import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
 import { UsersModule } from '../users/users.module';
@@ -46,6 +52,8 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
   imports: [
     BillingModule,
     UsersModule,
+    DocumentAiModule,
+    GoogleDriveModule,
     ProtectedPdfModule,
     EmailIntakeModule,
     TypeOrmModule.forFeature([
@@ -58,9 +66,8 @@ import { LinkManualController } from '../email-intake/links/link-manual.controll
     // The shared intake pipeline every import source funnels through
     DocumentImportModule,
   ],
-  controllers: [IntegrationsController, LinkManualController],
-  providers: [
-    LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
-  exports: [ UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
+  controllers: [IntegrationsController, LinkManualController, EmailPipelineController],
+  providers: [EmailPipelineResetService, EmailPipelineStore, EmailPipelineService, LinkNetwork, LinkSelector, LinkDownloader, LinkManualService, EmailIntakeRunsService, FirebaseAuthGuard, UserIntegrationsService, OauthStateService, EmailConnectionsService, ComposioClientService, EmailAttachmentDownloadService, ComposioGmailProvider, ComposioOutlookProvider, { provide: EmailProvider, useClass: ConnectedEmailProvider }, GmailReaderService, GmailDriveImportService, GmailSyncService, GmailSyncCronService],
+  exports: [UserIntegrationsService, GmailReaderService, GmailDriveImportService, GmailSyncService],
 })
 export class IntegrationsModule {}

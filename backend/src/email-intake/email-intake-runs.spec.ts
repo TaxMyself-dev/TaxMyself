@@ -60,17 +60,16 @@ function simulation() {
       run.page_token = next;
       run.scan_state = next ? 'PAGING' : 'DONE';
     },
-    items: async (_id: string, kind: string, limit: number) =>
-      rows
-        .filter(
-          (r) =>
-            (kind === 'message'
-              ? r.part_path === '@message'
-              : r.part_path !== '@message') &&
-            ['DISCOVERED', 'RETRY'].includes(r.state),
-        )
-        .slice(0, limit),
-    recordParts: async (_r: any, _t: string, item: any, parts: any[]) => {
+    canScanLinks: async () => run.scan_state === 'DONE' && !rows.some(r =>
+      r.part_path !== '@link-scan' && !r.part_path.startsWith('link:') && ['DISCOVERED','RETRY'].includes(r.state)),
+    items: async (_id: string, kind: string, limit = 2, lane?: string) => rows.filter(r => {
+      if (!['DISCOVERED','RETRY'].includes(r.state)) return false;
+      if (kind === 'message') return r.part_path === '@message';
+      if (kind === 'link-scan') return r.part_path === '@link-scan';
+      if (lane === 'link') return r.part_path.startsWith('link:');
+      return r.part_path.startsWith('root');
+    }).slice(0, limit),
+    recordParts: async (_r: any, _t: string, item: any, parts: any[], enqueueLinks: boolean) => {
       for (const p of parts)
         if (
           !rows.some(
@@ -85,6 +84,9 @@ function simulation() {
             filename: p.filename,
             mime_type: p.mimeType,
           });
+      if (enqueueLinks && !rows.some(row => row.part_path === '@link-scan' && row.message_id === item.message_id)) {
+        rows.push({ ...item, id: item.message_id + '@link-scan', part_path: '@link-scan', state: 'DISCOVERED' });
+      }
       item.state = 'SCANNED';
     },
     finishItem: async (
@@ -122,8 +124,8 @@ function simulation() {
         nextPageToken: start + 50 < 150 ? String(start + 50) : undefined,
       };
     }),
-    durableParts: async () =>
-      [0, 1].map((i) => ({
+    durableParts: async (_integration: unknown, _id: string, _prefetched: unknown, source: string) =>
+      (source === 'links' ? [] : [0, 1]).map((i) => ({
         path: 'root.' + i,
         filename: 'part.pdf',
         mimeType: 'application/pdf',
@@ -172,14 +174,14 @@ describe('durable Gmail scan continuation (no providers/DB)', () => {
     let steps = 0;
     while (t.run.pull_state !== 'COMPLETE' && steps < 400) {
       await worker.step(t.run);
-      if (++steps === 60) worker = t.create();
+      if (++steps === 6) worker = t.create();
     }
     expect(t.run.pull_state).toBe('COMPLETE');
-    expect(t.rows.filter((r) => r.part_path !== '@message')).toHaveLength(300);
+    expect(t.rows.filter((r) => r.part_path.startsWith('root'))).toHaveLength(300);
     expect(t.hashes.size).toBe(250);
     expect(t.rows.filter((r) => r.state === 'DUPLICATE')).toHaveLength(50);
     expect(t.reader.durablePage).toHaveBeenCalledTimes(3);
-    expect(t.max()).toBeLessThanOrEqual(2);
+    expect(t.max()).toBeLessThanOrEqual(4);
     expect(t.integrations.markSyncSuccess).toHaveBeenCalledTimes(1);
   });
   it('retries a failed file from a persisted item instead of silently losing it', async () => {
@@ -215,13 +217,14 @@ it('releases the scanner connection and permits the next tick after unlock failu
   t.store.db = {
     createQueryRunner: () => ({ connect: async () => {}, query, release }),
   };
-  t.store.runs = async () => [];
+  t.store.runs = async () => [t.run];
   const scanner = t.create();
+  jest.spyOn(scanner,'step').mockResolvedValue(false);
   await expect(scanner.tick()).rejects.toThrow('connection lost');
   await scanner.tick();
   expect(release).toHaveBeenCalledTimes(2);
 });
-it('does not read run state or call Gmail when another scanner holds the global slot', async () => {
+it('does not claim or call Gmail when all capacity slots are occupied', async () => {
   const t = simulation();
   t.store.db = {
     createQueryRunner: () => ({
@@ -230,9 +233,9 @@ it('does not read run state or call Gmail when another scanner holds the global 
       release: async () => {},
     }),
   };
-  t.store.runs = jest.fn();
+  t.store.runs = jest.fn().mockResolvedValue([t.run]);
   await t.create().tick();
-  expect(t.store.runs).not.toHaveBeenCalled();
+  expect(t.store.leaseRun).not.toHaveBeenCalled();
   expect(t.reader.durablePage).not.toHaveBeenCalled();
 });
 
@@ -284,7 +287,7 @@ it('drains 35 messages and their attachments in one scanner wake-up without time
   expect(t.run.pull_state).toBe('COMPLETE');
   expect(t.rows.filter(r=>r.part_path==='@message'&&r.state==='SCANNED')).toHaveLength(35);
   expect(t.storage.accept).toHaveBeenCalledTimes(70);expect(t.hashes.size).toBe(70);
-  expect(t.max()).toBeLessThanOrEqual(2);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
+  expect(t.max()).toBeLessThanOrEqual(4);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
   expect(t.integrations.markSyncSuccess).toHaveBeenCalledTimes(1);
  }finally{if(saved===undefined)delete process.env.EMAIL_DEV_EXCLUSIVE_SCANNER;else process.env.EMAIL_DEV_EXCLUSIVE_SCANNER=saved;}
 });
@@ -301,4 +304,14 @@ it('reports no immediate progress when only future item retries remain',async()=
 it('reports no progress without a run lease and performs no source reads',async()=>{
  const t=simulation();t.store.leaseRun=async()=>null;
  expect(await t.create().step(t.run)).toBe(false);expect(t.reader.durablePage).not.toHaveBeenCalled();expect(t.storage.accept).not.toHaveBeenCalled();
+});
+
+it('serializes pagination with two metadata slots and retains each source once at cap eight',async()=>{
+ const previous=process.env.EMAIL_SCAN_CONCURRENCY;process.env.EMAIL_SCAN_CONCURRENCY='8';
+ try{const t=simulation(),original=t.reader.durablePage.getMockImplementation();let listing=0,maxListing=0,metadata=0,maxMetadata=0;
+ t.reader.durablePage.mockImplementation(async(...args)=>{listing++;maxListing=Math.max(maxListing,listing);await new Promise(resolve=>setImmediate(resolve));try{return await original(...args);}finally{listing--;}});
+ const parts=t.reader.durableParts;t.reader.durableParts=async(...args)=>{metadata++;maxMetadata=Math.max(maxMetadata,metadata);await new Promise(resolve=>setImmediate(resolve));try{return await parts(...args);}finally{metadata--;}};
+ const worker=t.create();for(let i=0;i<100&&t.run.pull_state!=='COMPLETE';i++)await worker.step(t.run);
+ expect(t.run.pull_state).toBe('COMPLETE');expect(t.reader.durablePage).toHaveBeenCalledTimes(3);expect(maxListing).toBe(1);expect(maxMetadata).toBe(2);expect(t.rows.filter(r=>r.part_path.startsWith('root'))).toHaveLength(300);expect(t.hashes.size).toBe(250);
+ }finally{if(previous===undefined)delete process.env.EMAIL_SCAN_CONCURRENCY;else process.env.EMAIL_SCAN_CONCURRENCY=previous;}
 });

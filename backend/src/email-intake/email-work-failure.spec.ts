@@ -98,3 +98,14 @@ it('retains both Drive account failures when fallback also fails', () => {
   );
   expect(JSON.stringify(d)).not.toContain('private');
 });
+
+it.each([
+  'Routing duplicate is not safely completed',
+  'Routing duplicate file is unavailable or changed',
+  'Routing duplicate changed during verification',
+])('retains the safe routing-duplicate failure reason: %s', (reason) => {
+  expect(
+    emailWorkFailure(work, 'complete_routing', new Error(reason)).causes[0]
+      .reason,
+  ).toBe(reason);
+});

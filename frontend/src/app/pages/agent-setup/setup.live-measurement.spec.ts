@@ -56,7 +56,7 @@ if(session) describe('explicit real-model DEV persistence/live component measure
       const deadline=Date.now()+1100000;
       while(Date.now()<deadline){
         fixture.detectChanges();await new Promise<void>(resolve=>requestAnimationFrame(()=>resolve()));
-        const elapsed=Date.now()-started.startedAt,modal=document.querySelector('.owner-setup-dialog');
+        const elapsed=Date.now()-started.startedAt,modal=document.querySelector('.owner-setup-page');
         const counter=modal?.querySelector('.classification-progress')?.getBoundingClientRect();
         if(component.resultCount(['classified'])>baseline&&counter&&counter.width>0&&counter.height>0&&counter.top<window.innerHeight&&counter.bottom>0)observations.firstCounterDisplayedMs??=elapsed;
         const rows=component.results()?.rows||[],index=rows.findIndex((row:any)=>selected.has(Number(row.measurementRowId)));

@@ -2,14 +2,14 @@ import { CommonModule } from '@angular/common';
 import { Component, OnDestroy, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { IonicModule } from '@ionic/angular';
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { RecaptchaVerifier } from 'firebase/auth';
 import { MfaService } from '../../services/mfa.service';
 
 @Component({
   selector: 'app-mfa-setup',
   standalone: true,
-  imports: [CommonModule, FormsModule, IonicModule],
+  imports: [CommonModule, FormsModule, ScreenLoaderComponent],
   templateUrl: './mfa-setup.page.html',
   styleUrls: ['./mfa-setup.page.scss'],
 })

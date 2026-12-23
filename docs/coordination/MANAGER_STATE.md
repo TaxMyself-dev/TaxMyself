@@ -1,5 +1,29 @@
 # Primary manager state
 
+## Shared home accounts — 2026-12-23
+
+Local integration of 2bd463f4 on 3afdfc72. Reused passing focused checks on unchanged code
+(24 controller, 2 source association and 79 Angular tests). No push or live data updates.
+
+## Home beta links — 2026-12-22
+
+PUSHED and verified on origin/main at 7a63ac3ed. Reviewed 59c126530 from eharel-branch-1 against f8946707f. Both builds and focused checks passed. Schema updated in DEV only. Live Drive and bank verification remain separate from Git delivery.
+
+## Two-business onboarding — 2026-12-22
+
+Local integration 64ba7ac0 combines 1fd4dda4 and 0f69c25e. Both introductions,
+shared banking, explicit mailbox targets and combined results passed focused
+checks (24 server tests and 73 Angular tests per viewport). No push or deployment.
+
+## Mobile onboarding — 2026-12-21
+
+Local integration of d4c7e470 with 78b167fa preserves the mail upload channels and finish label.
+The integrated tree passed 60 classification tests, 81 onboarding tests per Chrome viewport
+and two additional render checks at 390px. Nest and Angular production builds passed after
+separating payment styles within the setup component. No budget changes, schema changes,
+external service changes, accounting writes, authorization changes, push or deployment.
+The internal results API adds classificationOutgoingCount for automatic progress.
+
 ## Simplify quick classification — 2026-12-20
 
 Local main advanced from a0740c01 to e3c7517d. [Verification](../tasks/active/remove-quick-undo.md) covers 53 focused checks. No push.

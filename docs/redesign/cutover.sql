@@ -3551,3 +3551,19 @@ GROUP BY u.firebaseId
 ON DUPLICATE KEY UPDATE connected_on = feezback_first_connection.connected_on;
 SET SESSION time_zone = @fb_saved_zone;
 -- FEEZBACK FIRST CONNECTION END
+
+-- 2026-12-10: Optional staged email diagnostics: three additive tables.
+-- Reviewed DEV-only precheck/addition/postcheck: docs/features/email-staged-pipeline.schema.sql.
+-- Prepared only; do not apply to production through this historical cutover.
+-- A separately reviewed target-specific production addition is required before enabling EMAIL_PIPELINE_ENABLED there.
+
+-- Home beta: preserve explicit private treatment on merchant rules. Existing rules stay unchanged.
+SET @private_rule_sql = IF(
+  EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'classified_transactions' AND COLUMN_NAME = 'privateOverride'),
+  'SELECT ''classified_transactions.privateOverride already present''',
+  'ALTER TABLE classified_transactions ADD COLUMN privateOverride BOOLEAN NOT NULL DEFAULT FALSE'
+);
+PREPARE private_rule_statement FROM @private_rule_sql;
+EXECUTE private_rule_statement;
+DEALLOCATE PREPARE private_rule_statement;

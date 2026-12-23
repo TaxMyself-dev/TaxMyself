@@ -205,3 +205,10 @@ through AuthService.refreshOwnerProfile before completing the settings success
 flow. This updates the identity-scoped cached businessStatus without another
 login. Preserve the existing represented-client guard, null/offline fallback and
 authentication generation checks; a failed mutation does not refresh the profile.
+
+## Mailbox cards and diagnostics
+Use the owner profile for settings. Diagnostics are lazy, real ADMIN only, and
+the pipeline controller also requires AdminGuard plus its existing owner checks.
+Unchanged counts for five minutes are a client observation, never authority to
+restart, cancel, or replay a run. Mailbox processing retry requires the server
+eligibility flag and still goes through the existing locked retry policy.
