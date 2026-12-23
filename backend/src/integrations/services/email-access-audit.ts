@@ -10,6 +10,7 @@ interface EmailAccessScope {
   runId?: string;
   integrationId?: number;
   tool?: string;
+  page?: 'first' | 'next';
 }
 
 export const emailAccessScope = new AsyncLocalStorage<EmailAccessScope>();

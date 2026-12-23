@@ -112,6 +112,8 @@ export class ComposioClientService {
       // get(id) does not return user ownership. A user-scoped list proves membership.
       let cursor: string | undefined;
       const seen = new Set<string>();
+      const tracePage = emailAccessScope.getStore()?.page;
+      if (tracePage) recordEmailAccess(this.logger, { event: 'email.provider.account_check', outcome: 'started', toolkit });
       do {
         const page = await this.client().connectedAccounts.list({ userIds: [this.userId(account.firebaseId)], authConfigIds: [this.authConfigId(toolkit)], toolkitSlugs: [toolkit], cursor, limit: 100 });
         const match = page.items.find(item => item.id === account.connectedAccountId);
@@ -124,6 +126,7 @@ export class ComposioClientService {
             const expired = ['EXPIRED', 'REVOKED'].includes(match.status);
             throw new EmailProviderError(expired ? 'AUTH' : 'ACCESS', { providerCode: expired ? 'ACCOUNT_' + match.status : 'ACCOUNT_NOT_ACTIVE' });
           }
+          if (tracePage) recordEmailAccess(this.logger, { event: 'email.provider.account_check', outcome: 'verified', toolkit });
           return true;
         }
         cursor = page.nextCursor || undefined;
@@ -173,6 +176,12 @@ export class ComposioClientService {
       throw error;
     }
     const fetch = () => this.fetchTool(account, toolkit, tool, version, args);
+    if (emailAccessScope.getStore()?.page) {
+      recordEmailAccess(this.logger, { event: 'email.provider.page_request', outcome: 'started', toolkit });
+      const result = await fetch();
+      recordEmailAccess(this.logger, { event: 'email.provider.page_request', outcome: 'completed', toolkit });
+      return result;
+    }
     return measureRead ? pipelineTimed('GMAIL_MESSAGE_FETCH', fetch) : fetch();
   }
 
@@ -188,7 +197,8 @@ export class ComposioClientService {
           layer = 'tool_result';
           const reason = typeof result.error === 'string' ? result.error.toLowerCase() : '';
           const providerCode = this.providerReason(reason);
-          const category = providerCode === 'invalid_grant' || providerCode === 'invalidauthenticationtoken' ? 'AUTH'
+          const category = providerCode === 'invalid_api_key' ? 'CONFIG'
+            : providerCode === 'invalid_grant' || providerCode === 'invalidauthenticationtoken' ? 'AUTH'
             : providerCode || /unauthorized|access denied|permission/.test(reason) ? 'ACCESS' : 'TRANSIENT';
           throw new EmailProviderError(category, { providerCode: providerCode || 'UNCLASSIFIED' });
         }
@@ -242,6 +252,7 @@ export class ComposioClientService {
   private providerReason(input: unknown): string | undefined {
     if (typeof input !== 'string') return;
     const reason = input.slice(0, 4096).toLowerCase();
+    if (reason.includes('invalid api key')) return 'invalid_api_key';
     if (reason.includes('insufficient authentication scopes')) return 'access_token_scope_insufficient';
     return ['invalid_grant', 'invalidauthenticationtoken', 'access_token_scope_insufficient',
       'insufficientpermissions', 'erroraccessdenied',
@@ -253,7 +264,9 @@ export class ComposioClientService {
     const value = error as { status?: number; message?: string; error?: { message?: string } } | undefined;
     const status = Number(value?.status);
     const providerCode = this.providerReason(value?.error?.message) ?? this.providerReason(value?.message);
-    return new EmailProviderError(status === 401 || status === 403 ? 'ACCESS' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMIT' : 'TRANSIENT', {
+    const category = providerCode === 'invalid_api_key' ? 'CONFIG'
+      : status === 401 || status === 403 ? 'ACCESS' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMIT' : 'TRANSIENT';
+    return new EmailProviderError(category, {
       ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {}),
       ...(providerCode ? { providerCode } : {}),
     });

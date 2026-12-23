@@ -115,6 +115,16 @@ describe('Composio read-only SDK boundary', () => {
     process.env.NODE_ENV = 'test';
     await expect(service.assertAccount(account)).rejects.toMatchObject({ category: 'CONFIG' });
   });
+  it('classifies a rejected Composio project key separately from mailbox access', async () => {
+    (sdk.connectedAccounts.list as jest.Mock).mockRejectedValue({
+      status: 401, error: { message: 'Invalid API Key' },
+    });
+    await expect(service.execute(account, 'GMAIL_FETCH_EMAILS', {})).rejects.toMatchObject({
+      category: 'CONFIG', details: { httpStatus: 401, providerCode: 'invalid_api_key' },
+    });
+    expect(sdk.tools.execute).not.toHaveBeenCalled();
+  });
+
   it('does not leak SDK error text or request credentials', async () => {
     (sdk.connectedAccounts.list as jest.Mock).mockRejectedValue({ status: 403, message: 'secret-token', config: { headers: { Authorization: 'secret-token' } } });
     await expect(service.assertAccount(account)).rejects.toEqual(new EmailProviderError('ACCESS', { httpStatus: 403 }));

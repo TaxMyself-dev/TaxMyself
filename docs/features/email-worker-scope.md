@@ -11,12 +11,14 @@ The backend alone chooses the scope; HTTP input cannot choose or override it.
 | --- | --- | --- |
 | EMAIL_WORKER_SCOPE=local | worker_scope=local | exact local scope only |
 | EMAIL_WORKER_SCOPE=test | worker_scope=test | exact test scope only |
+| Unset on a local development server using keepintax-dev | worker_scope=local | exact local scope only |
+| Unset on a shared DEV server | column omitted, default NULL | unscoped source scans only |
 | Unset (production compatibility) | column omitted, default NULL | existing unfiltered behavior |
 
 Only local/test values are accepted. Enabling routing requires non-production
 NODE_ENV, COMPOSIO_ENVIRONMENT=dev, live DATABASE()=keepintax-dev, and the reviewed
 worker_scope column. An accidental routing flag in production refuses startup
-instead of silently ignoring work. When unset, no new column is referenced by
+instead of silently ignoring work. In production, when unset, no new column is referenced by
 worker SQL or TypeORM metadata; the production schema/code can be rolled out in
 stages without enabling DEV routing. This preserves behavior; it is not a promise
 of zero deployment risk. Production was neither accessed nor modified.
@@ -75,8 +77,7 @@ compatible MySQL/InnoDB version; unsupported algorithm/shape must fail visibly.
 
 1. Apply the standalone schema to DEV (completed 2026-11-24).
 2. Update every backend/worker sharing this DEV queue, including other local
-   feature servers. Old binaries and new binaries without the scope setting
-   still select all runs; a column alone cannot constrain them.
+   feature servers. Older binaries still select all runs. Updated unscoped DEV scanners select and acquire leases for NULL scope only.
 3. Configure the test server EMAIL_WORKER_SCOPE=test and the local server
    EMAIL_WORKER_SCOPE=local. Ensure only one nightly creator is configured.
    Multiple servers with the same scope intentionally share that scope's work.

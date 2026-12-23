@@ -24,7 +24,7 @@ import {
 } from '../integrations/enums/integrations.enums';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { EmailRuleBlockedError, EmailRulesChangedError } from './email-routing.policy';
-import { emailAccessScope, recordEmailAccess } from '../integrations/services/email-access-audit';
+import { emailAccessErrorFields, emailAccessScope, recordEmailAccess } from '../integrations/services/email-access-audit';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import { LinkDownloader } from './links/link-downloader.service';
 import { LinkDownloadError } from './links/link-policy';
@@ -277,6 +277,19 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       const messageKind = linkPass ? 'link-scan' : 'message';
       source = linkPass ? 'links' : 'attachments';
       let metadataFailureStage = 'load_message';
+      const readPage = async (cursor?: string) => emailAccessScope.run(
+        { ...emailAccessScope.getStore(), page: cursor ? 'next' : 'first' }, async () => {
+          recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'started' });
+          try {
+            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration, run.query_text, cursor));
+            recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'completed', messageCount: page.ids.length, hasNextPage: !!page.nextPageToken });
+            return page;
+          } catch (error) {
+            recordEmailAccess(this.logger, { event: 'email.scan.page', outcome: 'failed', ...emailAccessErrorFields(error) }, true);
+            throw error;
+          }
+        },
+      );
       const processMessage = async (item: EmailItem) => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
@@ -392,7 +405,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             if (!current) throw new Error('Run lease changed');
             if (current.scan_state === 'DONE') return;
             metadataFailureStage = 'list_messages';
-            const page = await metrics.measure('list_messages', () => this.reader.durablePage(integration,run.query_text,current.page_token || undefined));
+            const page = await readPage(current.page_token || undefined);
             if (page.nextPageToken && page.nextPageToken === current.page_token) throw new EmailProviderError('CONTRACT');
             await this.store.savePage(run,token,page.ids,page.nextPageToken);progressed = true;
             })(); pageInFlight = pendingPage;
@@ -433,11 +446,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       if (!current) throw new Error('Run lease changed');
       if (!linkPass && concurrency < 3 && canAdmit() && !(summary.messages.DISCOVERED || 0) && current.scan_state !== 'DONE') {
         stage = 'list_messages';
-        const page = await metrics.measure('list_messages', () => this.reader.durablePage(
-          integration,
-          run.query_text,
-          current.page_token || undefined,
-        ));
+        const page = await readPage(current.page_token || undefined);
         if (page.nextPageToken && page.nextPageToken === current.page_token)
           throw new EmailProviderError('CONTRACT');
         await this.store.savePage(run, token, page.ids, page.nextPageToken);

@@ -4,6 +4,7 @@ import { EmailProcessingWake } from './email-processing-wake';
 import { EmailWorkFailure } from './email-work-failure';
 import {
   emailWorkerScope,
+  emailRunClaimScope,
   emailRunScope,
   emailWorkScope,
 } from './email-worker-scope';
@@ -175,7 +176,7 @@ export class EmailIntakeStore implements OnModuleInit {
   }
   async runs(owner?: string): Promise<EmailRun[]> {
     if (!this.enabled()) return [];
-    const scope = emailRunScope(this.workerScope);
+    const scope = owner ? emailRunScope(this.workerScope) : emailRunClaimScope(this.workerScope);
     return this.query(
       owner
         ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
@@ -189,7 +190,7 @@ export class EmailIntakeStore implements OnModuleInit {
     );
   }
   async leaseRun(id: string) {
-    const scope = emailRunScope(this.workerScope);
+    const scope = emailRunClaimScope(this.workerScope);
     const token = randomUUID();
     const result = await this.query(
       "UPDATE email_import_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
