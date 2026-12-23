@@ -102,6 +102,8 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
+    if (component.welcome()) await component.beginSetup();
+    fixture.detectChanges();
   }
   it("renders the mailbox conflict on the email step", async () => {
     await load();
@@ -414,7 +416,8 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base).flush({...data(), businessUnderstood:true, missing:[], sources:[], unassigned:[]});
     await fixture.whenStable();
     expect(component.step()).toBe(1);
-    expect(component.welcome()).toBeFalse();
+    expect(component.welcome()).toBeTrue();
+    expect(component.returnScreen()).toBeTruthy();
   });
   it("keeps answers visible and does not defer on a failed save", async () => {
     await load();
@@ -457,6 +460,57 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.visible()).toBeTrue();
     expect(component.error()).toContain("לא הצלחנו לשמור");
   });
+  it("keeps the original welcome after starting and deferring without any answers", async () => {
+    localStorage.setItem("keepintax.setup.entry:owner", "started");
+    const blank = {...data(), sources:[], unassigned:[], setupDeferred:true,
+      answers:{...data().answers,activity:"   "},setupResume:{businessNumber:"biz",step:0,section:2}};
+    http.expectOne(base).flush(blank);
+    await fixture.whenStable();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush(blank);
+    await opening; fixture.detectChanges();
+    expect(component.returnScreen()).toBeNull();
+    expect(fixture.nativeElement.querySelector('#welcome-title').textContent).toContain('איזה כיף שהצטרפת');
+    expect(component.introductionSection()).toBe(0);
+    const failed = component.beginSetup();
+    http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
+    await failed; fixture.detectChanges();
+    expect(component.welcome()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.welcome [role="alert"]')).toBeTruthy();
+    const retry = component.beginSetup();
+    http.expectOne(base+"/entry").flush({setupDeferred:false});
+    await retry; fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#setup-activity')).toBeTruthy();
+  });
+  it("shows the four return screens in navigation order and continues without changing steps", async () => {
+    http.expectOne(base).flush({...data(),answers:{...data().answers,activity:"צילום"}});
+    await fixture.whenStable();
+    const actions = ["ממשיכים להיכרות","ממשיכים לחיבור הבנק","ממשיכים לתוצאות","ממשיכים לחיבור המייל"];
+    for (const [i,step] of [0,1,3,2].entries()) {
+      component.step.set(step);
+      component.welcome.set(true);
+      fixture.detectChanges();
+      const page: HTMLElement = fixture.nativeElement;
+      const welcome = page.querySelector<HTMLElement>(".welcome")!;
+      expect(welcome.querySelector("h1")!.textContent).toContain("איזה כיף שחזרת!");
+      expect(welcome.querySelector(".hello")!.textContent).toContain("שלב "+(i+1)+" מתוך 4");
+      expect(page.querySelectorAll(".step.completed").length).toBe(i);
+      expect(welcome.querySelectorAll(".current-benefit").length).toBe(1);
+      expect(welcome.querySelectorAll("article")[[0,1,1,2][i]].classList.contains("current-benefit")).toBeTrue();
+      expect(welcome.querySelector(".privacy")!.textContent).toContain("כל מה שמילאת נשמר");
+      const button = welcome.querySelector("button")!;
+      expect(button.textContent).toContain(actions[i]);
+      expect(parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(29);
+      http.expectNone(r => r.url.endsWith('/feezback/source-identities'));
+      button.click(); fixture.detectChanges();
+      if (step === 1) http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+      expect(page.querySelector(".welcome")).toBeNull();
+      expect(component.step()).toBe(step);
+    }
+    expect(component.value("activity")).toBe("צילום");
+    expect(consent).not.toHaveBeenCalled();
+  });
   it("resumes deferred setup explicitly and clears the account preference", async () => {
     http.expectOne(base).flush({...data(),setupDeferred:true});
     await fixture.whenStable();
@@ -465,10 +519,14 @@ describe("owner setup state and tenant boundaries", () => {
     const opening = component.maybeOpen();
     http.expectOne(base).flush({...data(),setupDeferred:true});
     await new Promise(resolve=>setTimeout(resolve,0));
+    await opening; fixture.detectChanges();
+    expect(component.state()?.setupDeferred).toBeTrue();
+    http.expectNone(base+"/entry");
+    const continuing = component.beginSetup();
     const entry=http.expectOne(base+"/entry");
     expect(entry.request.body.action).toBe("resume");
     entry.flush({setupDeferred:false});
-    await opening;
+    await continuing;
     expect(component.visible()).toBeTrue();
     expect(component.state()?.setupDeferred).toBeFalse();
   });
@@ -488,6 +546,8 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.visible()).toBe(expected);
       if (expected) {
         expect(component.step()).toBe(2);
+        expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור המייל");
+        await component.beginSetup(); fixture.detectChanges();
         expect(fixture.nativeElement.querySelector(".footer app-p-button:last-child button").disabled).toBeTrue();
       }
     });
@@ -517,7 +577,8 @@ describe("owner setup state and tenant boundaries", () => {
   it("opens the first unfinished section for a partially saved business", async () => {
     http.expectOne(base).flush({...data(), answers:{...data().answers,activity:"צילום",workplace:"home",vehicle:"no"}});
     await fixture.whenStable();
-    expect(component.welcome()).toBeFalse();
+    expect(component.welcome()).toBeTrue();
+    expect(component.returnScreen()).toBeTruthy();
     expect(component.introductionSection()).toBe(1);
   });
   it("keeps the AI reminder hidden when all requirements have been met since deferral", async () => {
@@ -548,10 +609,13 @@ describe("owner setup state and tenant boundaries", () => {
     await new Promise(resolve=>setTimeout(resolve,0));
     http.expectOne(r=>r.url===base && r.params.get("businessNumber")==="second").flush({...saved,businessNumber:"second"});
     await new Promise(resolve=>setTimeout(resolve,0));
+    await opening; fixture.detectChanges();
+    expect(component.returnScreen()?.action).toBe("ממשיכים להיכרות");
+    const continuing = component.beginSetup();
     const resume=http.expectOne(base+"/entry");
     expect(resume.request.body).toEqual({action:"resume",businessNumber:"second"});
     resume.flush({setupDeferred:false});
-    await opening; fixture.detectChanges();
+    await continuing; fixture.detectChanges();
     expect(component.step()).toBe(0);
     expect(component.introductionSection()).toBe(2);
     expect(component.state()?.businessNumber).toBe("second");
@@ -572,8 +636,14 @@ describe("owner setup state and tenant boundaries", () => {
       const opening = component.maybeOpen();
       http.expectOne(base).flush(saved);
       await new Promise(resolve=>setTimeout(resolve,0));
+      await opening; fixture.detectChanges();
+      expect(component.welcome()).toBeTrue();
+      http.expectNone(base+"/entry");
+      const button = fixture.nativeElement.querySelector('.welcome button');
+      button.click();
       http.expectOne(base+"/entry").flush({setupDeferred:false});
-      await opening;
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(component.welcome()).toBeFalse();
       expect(component.step()).toBe(step);
       expect(component.visible()).toBeTrue();
     });

@@ -1,3 +1,4 @@
+import { returnScreens, welcomeBenefits } from './setup-welcome';
 import { SetupReminderService } from './setup-reminder.service';
 import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
@@ -356,7 +357,16 @@ export class SetupComponent implements OnDestroy {
   }
   readonly welcome = signal(false);
   readonly resolvingEntry = signal(false);
-  private startedHere = false;
+  readonly welcomeBenefits = welcomeBenefits;
+  readonly benefitIcons = ['pi-briefcase', 'pi-credit-card', 'pi-search'];
+  readonly returnScreen = computed(() => {
+    const profile = this.state();
+    if (!this.welcome() || !profile) return null;
+    const started = this.step() !== 0 || profile.businessUnderstood ||
+      profile.businesses.some(b => b.introductionReady) ||
+      Object.values(profile.answers).some(value => value?.trim());
+    return started ? returnScreens[this.stepIndex()] : null;
+  });
 
   private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
     const businessNumber = this.state()?.businessNumber;
@@ -372,11 +382,22 @@ export class SetupComponent implements OnDestroy {
       this.state.update(state => state && {...state, setupDeferred:result.setupDeferred});
   }
 
-  beginSetup() {
-    this.startedHere = true;
-    try {
-      localStorage.setItem("keepintax.setup.entry:" + this.owner, "started");
-    } catch { /* Only the welcome screen uses a browser hint. */ }
+  async beginSetup() {
+    const owner = this.owner, generation = this.generation;
+    if (!owner || !this.welcome() || this.busy()) return;
+    this.error.set("");
+    if (this.state()?.setupDeferred) {
+      this.busy.set(true);
+      try {
+        await this.saveEntry("resume", owner, generation);
+      } catch {
+        if (this.valid(owner, generation)) this.error.set("לא הצלחנו להמשיך כרגע. נסו שוב.");
+        return;
+      } finally {
+        if (this.valid(owner, generation)) this.busy.set(false);
+      }
+      if (!this.valid(owner, generation)) return;
+    }
     this.welcome.set(false);
     this.focusStep();
   }
@@ -1375,10 +1396,6 @@ export class SetupComponent implements OnDestroy {
     this.prompted = false;
     this.welcome.set(false);
     this.resolvingEntry.set(false);
-    this.startedHere = false;
-    try {
-      this.startedHere = !!owner && localStorage.getItem("keepintax.setup.entry:" + owner) === "started";
-    } catch { /* The owner preference comes from the setup API. */ }
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
@@ -1491,7 +1508,8 @@ export class SetupComponent implements OnDestroy {
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
-      if (deferred) {
+      const showWelcome = !marker && !currentBankReturn && !homeBusiness && this.incomplete();
+      if (deferred && !showWelcome) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
       }
@@ -1517,16 +1535,11 @@ export class SetupComponent implements OnDestroy {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
-      const profile = this.state()!;
-      const newOwner = !this.startedHere && !deferred && !marker && !currentBankReturn && !homeBusiness &&
-        this.step() === 0 && !this.status()?.connected && !profile.sources.length &&
-        !profile.businesses.some(b => b.introductionReady) &&
-        !Object.values(profile.answers).some(value => value?.trim());
-      this.welcome.set(newOwner);
-      if (!newOwner && !marker && !currentBankReturn && !homeBusiness) {
-        if (this.step() === 0)
-          this.introductionSection.set(resume?.step === 0 ? resume.section :
-            [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
+      this.welcome.set(showWelcome);
+      if (showWelcome && this.step() === 0) {
+        const savedSection = resume?.step === 0 && this.returnScreen() ? resume.section : undefined;
+        this.introductionSection.set(savedSection ??
+          [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();

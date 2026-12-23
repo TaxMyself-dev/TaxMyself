@@ -126,7 +126,7 @@ describe("owner setup full page composition", () => {
     welcome.querySelector<HTMLButtonElement>("button")!.click();
     fixture.detectChanges();
     expect(modal.querySelector("#setup-activity")).not.toBeNull();
-    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBe("started");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
     http.expectNone(r => r.method === "POST");
     fixture.componentInstance.status.update(status => ({...status!, connected:true}));
     expect(modal.querySelector(".business-picker")).toBeNull();

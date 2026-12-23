@@ -72,3 +72,17 @@ NG_BUILD_MAX_WORKERS=2 npm run build -- --configuration production --progress=fa
 Backend Jest passed 42/42 and Nest build passed. The initial TypeScript diagnostic led to typing the reserved metadata key separately from answer fields. The first frontend run had 12 failures across both launchers, including an initialization race and a timed-out render test overlapping the next suite. Fixed the reactive dependency and added regression coverage for completed setup and a stale completed bank callback. The final focused run passed 109/109 in each Chrome Headless viewport (1280×900 and 390×844). No timeout or test thresholds changed. Tests use mocked provider and database responses. No live accounts, live database, or release suite exercised.
 
 Angular production build passed with CommonJS and size warnings (3.94 MB initial bundle against the 2 MB warning threshold).
+
+## Welcome and return screens
+
+Base `5db22432`. Preserve the original welcome for a blank introduction even if the browser previously marked it started. Use saved answers, completed introductions and the resolved step for the four return variants. Keep the saved position until the owner presses Continue. Reuse the existing provider return rules, explicit business links and owner checks. No backend, schema, accounting, security, external API or deployment changes.
+
+Focused Angular component, template and callback checks from frontend:
+
+```sh
+npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts --include=src/app/pages/agent-setup/setup.component.spec.ts --include=src/app/pages/agent-setup/setup-return.spec.ts
+```
+
+Initial run 206 passed, two failed because the new banking transition test left its expected identity request outstanding. Added the response and verified the request is absent before Continue. Final run 104/104 in each Chrome Headless viewport (1280×900 and 390×844), 208 successful executions. Tests cover blank deferral, failed resume and retry, CTA destinations, multiple businesses, saved sections, required mail and provider callbacks. No full production build or live provider calls for this local presentation change.
+
+Isolated visual check with a temporary Karma fixture and synthetic business data: `npm test -- --watch=false --progress=false --browsers=Capture --karma-config=karma.return-preview.local.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/return-preview.local.spec.ts`. The initial CLI port option was moved into Karma configuration. Captured all four return states at 1440×900 and 390×844. Fixed square CTA corners found during inspection, repeated the visual check successfully, and removed the temporary harness.

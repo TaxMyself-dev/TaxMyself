@@ -11,7 +11,7 @@
       [disabled]="busy() || understandingBusy()" (onButtonClicked)="close()" />
   </header>
   <div class="setup-layout">
-  <nav class="steps" aria-label="שלבי ההגדרה">
+  <nav class="steps" [class.return-steps]="!!returnScreen()" aria-label="שלבי ההגדרה">
     @for (item of stepOrder; track item) {
       <div class="step" [class.active]="step()===item" [class.completed]="$index < stepIndex()" [attr.aria-current]="step()===item?'step':null">
         <span class="number">@if ($index < stepIndex()) {<img src="assets/owner-onboarding/step-done.svg" alt="" />} @else { {{$index+1}} }</span>
@@ -40,16 +40,33 @@
     <section class="welcome setup-content" tabindex="-1" aria-labelledby="welcome-title">
       <div class="welcome-inner">
         <span class="spark" aria-hidden="true">✦</span>
-        <p class="hello">ברוכים הבאים ל־<bdi>KeepinTax</bdi></p>
-        <h1 id="welcome-title">איזה כיף שהצטרפת!</h1>
-        <p class="intro">נכיר את {{(state()?.businesses?.length || 0) > 1 ? 'העסקים שלך' : 'העסק שלך'}} כדי לזהות הוצאות עסקיות <br />ולמצוא <strong>חשבוניות שאולי פספסת.</strong></p>
+        @let returning = returnScreen();
+        @if (returning) {
+          <p class="hello">שלב {{stepIndex() + 1}} מתוך {{stepOrder.length}}</p>
+          <h1 id="welcome-title">איזה כיף שחזרת!</h1>
+          <p class="intro">{{returning.completed}} <br />{{returning.next}} <strong>{{returning.highlight}}</strong></p>
+        } @else {
+          <p class="hello">ברוכים הבאים ל־<bdi>KeepinTax</bdi></p>
+          <h1 id="welcome-title">איזה כיף שהצטרפת!</h1>
+          <p class="intro">נכיר את {{(state()?.businesses?.length || 0) > 1 ? 'העסקים שלך' : 'העסק שלך'}} כדי לזהות הוצאות עסקיות <br />ולמצוא <strong>חשבוניות שאולי פספסת.</strong></p>
+        }
         <div class="benefits">
-          <article><i class="pi pi-briefcase" aria-hidden="true"></i><div><h2>נכיר את העסק</h2><p>כמה שאלות על תחום הפעילות ועל ההוצאות השוטפות.</p></div></article>
-          <article><i class="pi pi-credit-card" aria-hidden="true"></i><div><h2>נזהה הוצאות עסקיות</h2><p>אחרי חיבור הבנק נבדוק את התנועות ונציג מה מצאנו.</p></div></article>
-          <article><i class="pi pi-search" aria-hidden="true"></i><div><h2>נחפש חשבוניות</h2><p>נחבר תיבת מייל כדי לחפש מסמכים שמתאימים לתשלומים.</p></div></article>
+          @for (card of returning?.benefits ?? welcomeBenefits; track $index) {
+            <article [class.current-benefit]="returning?.active === $index">
+              <i class="pi {{benefitIcons[$index]}}" aria-hidden="true"></i>
+              <div><h2>{{card.title}}</h2><p>{{card.text}}</p></div>
+            </article>
+          }
         </div>
-        <app-p-button buttonText="בואו נתחיל" icon="pi pi-arrow-left" [buttonColor]="C.BLACK" [buttonSize]="S.HERO" (onButtonClicked)="beginSetup()" />
-        <p class="privacy"><i class="pi pi-lock" aria-hidden="true"></i> החיבור לבנק הוא לצפייה בלבד ובאישורך.</p>
+        <app-p-button [class.resume-action]="!!returning" [buttonText]="returning?.action ?? 'בואו נתחיל'"
+          icon="pi pi-arrow-left" [buttonColor]="C.BLACK" [buttonSize]="S.HERO"
+          [disabled]="busy()" (onButtonClicked)="beginSetup()" />
+        @if (returning) {
+          <p class="privacy"><i class="pi pi-check" aria-hidden="true"></i> כל מה שמילאת נשמר</p>
+        } @else {
+          <p class="privacy"><i class="pi pi-lock" aria-hidden="true"></i> החיבור לבנק הוא לצפייה בלבד ובאישורך.</p>
+        }
+        @if (error()) {<p class="error" role="alert">{{error()}}</p>}
       </div>
     </section>
   } @else {
