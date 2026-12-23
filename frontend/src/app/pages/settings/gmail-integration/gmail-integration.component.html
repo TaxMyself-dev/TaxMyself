@@ -36,6 +36,7 @@
     @for (account of syncState.accounts(); track account.id) {
       @let run = latestRunFor(account.id);
       @let active = activeRunsFor(account.id)[0];
+      @let displayed = active?.activity ? active : run;
       @let microsoft = account.provider === 'MICROSOFT';
       @let connected = account.connected && !account.remoteDisconnectPending;
       @let company = business(account);
@@ -67,6 +68,13 @@
           <app-p-button buttonText="חבר מחדש" [buttonColor]="buttonColor.BLACK"
             [disabled]="connecting() || connectionLoading()" [isLoading]="isConnectingProvider(account.provider || 'GOOGLE')"
             (onButtonClicked)="connectGmail(account.id, account.provider)" />
+        } @else if (displayed?.activity && displayed!.activity!.phase !== 'COMPLETE') {
+          <div class="gmail-text" role="status">
+            @if (displayed!.activity!.phase === 'ACTIVE') { <i class="pi pi-spin pi-spinner" aria-hidden="true"></i> }
+            {{runActivityMessage(displayed!)}}
+            <p class="gmail-muted">התקדמות אחרונה · {{displayed!.activity!.lastProgressAt | date:'dd/MM/yyyy HH:mm'}}</p>
+          </div>
+          <strong>{{resultLabel(displayed!)}}</strong>
         } @else if (busy(account)) {
           @if (!syncState.unavailable()) {
             <div class="gmail-running" role="status">
@@ -119,6 +127,38 @@
           </div>
           }
         }
+        @let controlled = active?.activity ? active : run;
+        @if (controlled?.activity) {
+          <div class="gmail-actions">
+            @if (controlled!.activity!.canRetry) {
+              <app-p-button buttonText="נסה שוב" [disabled]="controllingRun() !== null" [isLoading]="controllingRun() === controlled!.id" (onButtonClicked)="controlRun(controlled!, 'retry')" />
+            }
+            @if (controlled!.activity!.canCancel) {
+              <app-p-button buttonText="ביטול יתרת הטיפול" variant="outlined" [disabled]="controllingRun() !== null" (onButtonClicked)="controlRun(controlled!, 'cancel')" />
+            }
+          </div>
+        }
+        @if (stoppedRunsFor(account.id, displayed?.id).length) {
+          <details class="gmail-stopped-runs">
+            <summary>משיכות קודמות שנעצרו ({{stoppedRunsFor(account.id, displayed?.id).length}})</summary>
+            @for (stopped of stoppedRunsFor(account.id, displayed?.id); track stopped.id) {
+              <div class="gmail-text">
+                <strong>משיכה מ־{{stopped.startedAt | date:'dd/MM/yyyy HH:mm'}}</strong>
+                <p>{{runActivityMessage(stopped)}}</p>
+                <p>{{resultLabel(stopped)}}</p>
+                <div class="gmail-actions">
+                  @if (stopped.activity?.canRetry) {
+                    <app-p-button buttonText="נסה שוב" [disabled]="controllingRun() !== null" (onButtonClicked)="controlRun(stopped,'retry')" />
+                  }
+                  @if (stopped.activity?.canCancel) {
+                    <app-p-button buttonText="ביטול יתרת הטיפול" variant="outlined" [disabled]="controllingRun() !== null" (onButtonClicked)="controlRun(stopped,'cancel')" />
+                  }
+                </div>
+              </div>
+            }
+          </details>
+        }
+        @if (runFeedback()[account.id]) { <p role="status">{{runFeedback()[account.id]}}</p> }
         @if (retryFeedback()[account.id]) { <p role="status">{{retryFeedback()[account.id]}}</p> }
         @if (account.passwordRequiredCount) {
           <p class="gmail-muted">בתיבה יש {{account.passwordRequiredCount}} מסמכים מוגנים בסיסמה. יש להעלות עותק פתוח במסמכי העסק.</p>

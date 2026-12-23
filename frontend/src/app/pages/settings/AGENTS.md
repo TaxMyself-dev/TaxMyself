@@ -212,3 +212,8 @@ the pipeline controller also requires AdminGuard plus its existing owner checks.
 Unchanged counts for five minutes are a client observation, never authority to
 restart, cancel, or replay a run. Mailbox processing retry requires the server
 eligibility flag and still goes through the existing locked retry policy.
+
+
+## Mail inactivity
+
+Mailbox wait/delay/stop states and retry/cancel actions come from server activity. Do not show an analysis spinner for queued/stopped work or reset its clock on polling. Keep inline action results and confirmation for cancellation. See docs/features/email-run-inactivity.md.

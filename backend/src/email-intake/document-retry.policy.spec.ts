@@ -124,3 +124,7 @@ describe('actual MySQL lease value representations',()=>{
   expect(plan(blocked(),[{state:'BLOCKED',live_lease}],[])).toBe('ALREADY_ACTIVE');
  });
 });
+
+it.each(['WAIT_TIMEOUT:MOVE_PENDING','USER_STOPPED:READY'])('does not replace a paused stage with generic analysis (%s)',email_error_code=>{
+ expect(plan({...blocked(),email_error_code},[],[])).toBe('NOT_RETRYABLE');
+});

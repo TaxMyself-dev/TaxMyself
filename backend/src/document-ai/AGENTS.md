@@ -51,3 +51,8 @@ checks; never re-call the provider. A same-attempt committed RESULT_SAVED may be
 adopted after an acknowledgement loss only with matching lease and exact outcome,
 without charging quota twice. Keep sanitized failure stages and historical UNKNOWN
 work untouched; there is no guarantee against process death before persistence.
+
+
+## Mail inactivity
+
+Ordinary GMAIL run inactivity stops fence new admission through emailAnalysisAdmission. Keep expired-lease recovery and unknown-outcome reporting on emailAnalysisScope so stopping cannot hide uncertain paid outcomes. Manual resumption rotates taskEpoch and dispatches after commit. See docs/features/email-run-inactivity.md.

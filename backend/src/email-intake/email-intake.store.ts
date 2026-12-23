@@ -6,6 +6,7 @@ import {
   emailWorkerScope,
   emailRunScope,
   emailWorkScope,
+  emailWorkAdmission,
 } from './email-worker-scope';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import {
@@ -153,6 +154,11 @@ export class EmailIntakeStore implements OnModuleInit {
         }
         return active[0].id;
       }
+      if (['INITIAL','NIGHTLY'].includes(input.type)) {
+        const previous = await this.query('SELECT error_code FROM email_import_runs WHERE integration_id=? AND firebase_id=? ORDER BY started_at DESC,id DESC LIMIT 1',[input.integrationId,input.owner],m);
+        if (['WAIT_TIMEOUT','USER_STOPPED'].includes(previous?.[0]?.error_code))
+          throw new ConflictException('הטיפול הקודם נעצר. אפשר לחדש אותו ידנית בהגדרות המייל.');
+      }
       const id = randomUUID();
       await this.query(
         'INSERT INTO email_import_runs (id,firebase_id,business_number,integration_id,sync_type,query_text,from_date,to_date' +
@@ -182,12 +188,12 @@ export class EmailIntakeStore implements OnModuleInit {
     return this.query(
       owner
         ? `SELECT r.* FROM email_import_runs r WHERE r.pull_state NOT LIKE 'DIAGNOSTIC%' AND r.firebase_id=?${emailRunScope(this.workerScope,'r.worker_scope').sql} AND (
-          r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR
+          r.pull_state IN ('RUNNING','RETRY') OR r.processing_state='RUNNING' OR r.error_code='WAIT_TIMEOUT' OR
           r.id=(SELECT latest.id FROM email_import_runs latest
             WHERE latest.firebase_id=r.firebase_id AND latest.integration_id=r.integration_id${emailRunScope(this.workerScope,'latest.worker_scope').sql}
             ORDER BY latest.started_at DESC,latest.id DESC LIMIT 1)
         ) ORDER BY r.started_at DESC,r.id DESC`
-        : "SELECT * FROM email_import_runs WHERE (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" + scope.sql + ' ORDER BY started_at,id LIMIT ' + EMAIL_SCAN_RUN_LIMIT,
+        : "SELECT * FROM email_import_runs WHERE (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (next_attempt_at IS NULL OR next_attempt_at<=UTC_TIMESTAMP(3)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" + scope.sql + ' ORDER BY started_at,id LIMIT ' + EMAIL_SCAN_RUN_LIMIT,
       owner ? [owner,...scope.params,...scope.params] : scope.params,
     );
   }
@@ -195,7 +201,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const scope = emailRunScope(this.workerScope);
     const token = randomUUID();
     const result = await this.query(
-      "UPDATE email_import_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
+      "UPDATE email_import_runs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 2 MINUTE) WHERE id=? AND (pull_state IN ('RUNNING','RETRY') OR (pull_state='COMPLETE' AND sync_type<>'MANUAL' AND integration_finalized_at IS NULL)) AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED')) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
         scope.sql,
       [token, id, ...scope.params],
     );
@@ -212,7 +218,7 @@ export class EmailIntakeStore implements OnModuleInit {
         m,
       )
     )[0];
-    if (!row || row.lease_token !== token)
+    if (!row || row.lease_token !== token || ['WAIT_TIMEOUT','USER_STOPPED'].includes(row.error_code))
       throw new ServiceUnavailableException('Gmail run lease changed');
     return row;
   }
@@ -421,7 +427,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const scope = emailWorkScope(this.workerScope);
     return this.query(
       "SELECT * FROM imported_documents WHERE source='GMAIL' AND email_work_state IN ('MOVE_PENDING','READY','AI_PREPARED','AI_IN_FLIGHT','RESULT_SAVED','ROUTING_PENDING','MOVE_PROCESSED','DELETE_PENDING','DELETE_RETRY') AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3)) " +
-        scope.sql +
+        scope.sql + emailWorkAdmission() +
         (id === undefined ? '' : ' AND id=? AND firebase_id=?') +
         ' ORDER BY id LIMIT 20',
       [...scope.params, ...(id === undefined ? [] : [id, owner])],
@@ -432,7 +438,7 @@ export class EmailIntakeStore implements OnModuleInit {
     const token = randomUUID();
     const r = await this.query(
       'UPDATE imported_documents SET email_lease_token=?,email_lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND firebase_id=? AND business_number=? AND email_work_state=? AND (email_next_at IS NULL OR email_next_at<=UTC_TIMESTAMP(3)) AND (email_lease_token IS NULL OR email_lease_expires_at<UTC_TIMESTAMP(3))' +
-        scope.sql,
+        scope.sql + emailWorkAdmission(),
       [
         token,
         work.id,
@@ -705,7 +711,7 @@ export class EmailIntakeStore implements OnModuleInit {
           : 'COMPLETE'
         : 'RUNNING';
     await this.query(
-      "UPDATE email_import_runs SET summary_json=?,pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?),processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY'))))",
+      "UPDATE email_import_runs SET summary_json=JSON_MERGE_PATCH(CAST(? AS JSON),JSON_OBJECT('lifecycle',JSON_EXTRACT(summary_json,'$.lifecycle'))),pull_state=IF(pull_state='PARTIAL' AND error_code IS NOT NULL,pull_state,?),processing_state=?,pull_finished_at=IF(?='COMPLETE',COALESCE(pull_finished_at,UTC_TIMESTAMP(3)),pull_finished_at),processing_finished_at=IF(? IN ('COMPLETE','PARTIAL') AND ? IN ('COMPLETE','ATTENTION'),COALESCE(processing_finished_at,UTC_TIMESTAMP(3)),processing_finished_at) WHERE id=? AND (pull_state<>'PARTIAL' OR ?='PARTIAL') AND (? IN ('COMPLETE','PARTIAL') OR pull_state<>'COMPLETE') AND (? NOT IN ('COMPLETE','PARTIAL') OR (scan_state='DONE' AND (lease_token IS NULL OR lease_expires_at<=UTC_TIMESTAMP(3) OR lease_token=?) AND NOT EXISTS (SELECT 1 FROM email_import_items pending WHERE pending.run_id=? AND pending.state IN ('DISCOVERED','RETRY'))))",
       [JSON.stringify(summary),pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',pull,pull,processing?'RUNNING':attention?'ATTENTION':pending?'WAITING':'COMPLETE',run.id,pull,pull,pull,scannerToken || null,run.id],
     );
     // Polling/downstream refreshes cannot finalize a live scanner lease. Return

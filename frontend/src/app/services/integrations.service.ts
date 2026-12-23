@@ -34,7 +34,9 @@ export interface GmailAccountSyncStatus {
 }
 
 /** Response of GET integrations/google/gmail/sync-status. */
+export interface MailActivity {phase:'WAITING'|'ACTIVE'|'DELAYED'|'STOPPING'|'STOPPED'|'CANCELLED'|'COMPLETE';lastProgressAt:string;idleSeconds:number;canRetry:boolean;canCancel:boolean;}
 export interface GmailDurableRun {
+ activity?:MailActivity;
  startedAt?: string; finishedAt?: string | null;
  id:string;integrationId:number;businessNumber:string;scan_state:string;pull_state:string;processing_state:string;error_code:string|null;
  issues?:{scope:'link'|'attachment'|'message';state:string;code:string|null;count:number}[];
@@ -83,6 +85,9 @@ export interface GmailImportAllResult {
   providedIn: 'root',
 })
 export class IntegrationsService {
+  controlEmailRun(id:string,action:'retry'|'cancel'):Observable<{activity:MailActivity}> {
+    return this.http.post<{activity:MailActivity}>(`${environment.apiUrl}integrations/email/runs/${encodeURIComponent(id)}/${action}`,{});
+  }
   retryMailboxProcessing(integrationId:number):Observable<DocumentRetrySummary> {
     const page=(cursor=0)=>this.http.post<DocumentRetrySummary>(environment.apiUrl+'integrations/email/'+integrationId+'/retry-processing',{cursor});
     return page().pipe(

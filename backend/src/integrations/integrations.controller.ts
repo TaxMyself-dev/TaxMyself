@@ -1,3 +1,4 @@
+import { EmailRunLifecycleService } from '../email-intake/email-run-lifecycle.service';
 import { DocumentRetryService } from '../email-intake/document-retry.service';
 import { Optional } from '@nestjs/common';
 import { EmailIntakeRunsService } from '../email-intake/email-intake-runs.service';
@@ -48,6 +49,7 @@ export class IntegrationsController {
     @Optional() private readonly durableRuns?: EmailIntakeRunsService,
     @Optional() private readonly emailRouting?: EmailRoutingService,
     @Optional() private readonly documentRetry?: DocumentRetryService,
+    @Optional() private readonly lifecycle?: EmailRunLifecycleService,
   ) {}
 
   @Get('admin/users/:firebaseId/email-accounts')
@@ -74,6 +76,33 @@ export class IntegrationsController {
     const owner=this.ownerId(request);
     if (!this.documentRetry) throw new BadRequestException('Document retry unavailable');
     return this.documentRetry.retryMailbox(owner,id,body?.cursor ?? 0);
+  }
+
+  @Post('email/runs/:runId/cancel')
+  @UseGuards(FirebaseAuthGuard)
+  async cancelEmailRun(@Req() request:AuthenticatedRequest,@Param('runId') id:string) {
+    if(!this.lifecycle)throw new BadRequestException('Email control unavailable');
+    return {activity:await this.lifecycle.inspect(this.ownerId(request),id,'cancel')};
+  }
+  @Post('email/runs/:runId/retry')
+  @UseGuards(FirebaseAuthGuard)
+  async retryEmailRun(@Req() request:AuthenticatedRequest,@Param('runId') id:string) {
+    const owner=this.ownerId(request);
+    if(!this.lifecycle)throw new BadRequestException('Email control unavailable');
+    const run=await this.lifecycle.owned(owner,id);
+    // Revalidate the frozen window against today's entitlement before resuming a scan.
+    if(run.scan_state!=='DONE' || run.has_pending_sources===true || run.has_pending_sources===1 || run.has_pending_sources==='1') {
+      const zone=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jerusalem',year:'numeric',month:'2-digit',day:'2-digit'});
+      const date=(value:string)=>/^\d+$/.test(value)?zone.format(new Date(Number(value)*1000)):value.replace(/\//g,'-');
+      const after=[...String(run.query_text).matchAll(/(?:^|\s)after:([\d/:-]+)/g)].map(m=>date(m[1])).sort().pop();
+      const before=[...String(run.query_text).matchAll(/(?:^|\s)before:([\d/:-]+)/g)].map(m=>date(m[1])).sort()[0];
+      if(!after||!before)throw new BadRequestException('יש לבחור טווח תאריכים חדש למשיכה זו.');
+      const end=new Date(before+'T12:00:00Z');end.setUTCDate(end.getUTCDate()-1);
+      await this.gmailSyncService.ownerQuery(owner,after,end.toISOString().slice(0,10));
+    }
+    const activity=await this.lifecycle.inspect(owner,id,'retry');
+    this.durableRuns?.requestWake();
+    return {activity};
   }
 
   private ownerId(request: AuthenticatedRequest): string {

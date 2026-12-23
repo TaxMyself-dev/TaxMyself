@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   emailWorkerScope,
   emailAnalysisScope,
+  emailAnalysisAdmission,
 } from '../email-intake/email-worker-scope';
 import {
   Injectable,
@@ -66,7 +67,7 @@ export class DocumentAiStore {
   ): Promise<boolean> {
     if (!this.tasks?.enabled()) return true;
     try {
-      const scope = emailAnalysisScope(this.emailWorker);
+      const scope = emailAnalysisAdmission(this.emailWorker);
       const rows = await this.query(
         'SELECT * FROM document_processing_jobs WHERE id=?' + scope.sql,
         [id, ...scope.params],
@@ -88,7 +89,7 @@ export class DocumentAiStore {
     }
   }
   async taskJob(id: string): Promise<AnalysisJob | null> {
-    const scope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker);
     const rows = await this.query(
       'SELECT * FROM document_processing_jobs WHERE id=?' + scope.sql,
       [id, ...scope.params],
@@ -96,7 +97,7 @@ export class DocumentAiStore {
     return rows[0] || null;
   }
   async repairTasks(): Promise<{ enqueued: number; failed: number }> {
-    const scope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker);
     // The database is the durable queue. Repair publishes one coalesced wake,
     // never another delivery for each waiting document or a timestamp cursor.
     const jobs = await this.query(
@@ -271,7 +272,7 @@ export class DocumentAiStore {
     return current;
   }
   async claimUpload(job: AnalysisJob): Promise<AnalysisJob | null> {
-    const scope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker);
     const token = randomUUID();
     const result = await this.query(
       "UPDATE document_processing_jobs SET lease_token=?,lease_expires_at=DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 3 MINUTE) WHERE id=? AND owner=? AND business=? AND state='UPLOADING' AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
@@ -281,7 +282,7 @@ export class DocumentAiStore {
     return result.affectedRows === 1 ? { ...job, lease_token: token } : null;
   }
   async unfinishedUploads(): Promise<AnalysisJob[]> {
-    const scope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker);
     return this.query(
       "SELECT * FROM document_processing_jobs WHERE state='UPLOADING' AND updated_at<DATE_SUB(UTC_TIMESTAMP(3),INTERVAL 5 MINUTE) AND (lease_token IS NULL OR lease_expires_at<UTC_TIMESTAMP(3))" +
         scope.sql +
@@ -346,8 +347,8 @@ export class DocumentAiStore {
     target?: { id: string; generation: string },
     purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
-    const scope = emailAnalysisScope(this.emailWorker, 'q');
-    const claimScope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker, 'q');
+    const claimScope = emailAnalysisAdmission(this.emailWorker);
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(
@@ -680,7 +681,7 @@ export class DocumentAiStore {
     target?: { id: string; generation: string },
     purpose?: AnalysisPurpose,
   ): Promise<AnalysisJob | null> {
-    const scope = emailAnalysisScope(this.emailWorker);
+    const scope = emailAnalysisAdmission(this.emailWorker);
     return this.db.transaction(async (m) => {
       // Serialize admission across provider groups as well, so compatible content cannot be paid twice.
       await this.query(

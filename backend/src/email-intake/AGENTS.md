@@ -64,3 +64,8 @@ EmailPipelineController requires FirebaseAuthGuard and AdminGuard in addition to
 the mailbox owner boundary. Keep the ordinary sync-status response free of raw
 provider queries. Retry visibility is a read-only policy preview; always recheck
 ownership, routing, leases, AI outcomes and file metadata on execution.
+
+
+## Mail inactivity
+
+The ordinary mail lifecycle now persists one-minute delay/five-minute inactivity stops and owner retry/cancel without deleting retained files. See docs/features/email-run-inactivity.md. Polls/leases are not progress; diagnostics are excluded. Preserve queue admission fences and post-commit notifications.

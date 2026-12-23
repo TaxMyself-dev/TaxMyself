@@ -126,3 +126,27 @@ describe('Explicit admin mailbox operations', () => {
     expect(sync.startAdminImport).toHaveBeenCalledWith('client',7,'1999-01-01','2026-11-28');
   });
 });
+
+describe('Owner controls for stopped email work',()=>{
+ function fixture(run:any={scan_state:'DONE'}) {
+  const lifecycle:any={owned:jest.fn().mockResolvedValue({...run,query_text:'after:1789419600 before:1789506000'}),inspect:jest.fn().mockResolvedValue({phase:'WAITING'})};
+  const sync:any={ownerQuery:jest.fn().mockResolvedValue('validated')};const runs:any={requestWake:jest.fn()};
+  const controller=new IntegrationsController({} as any,{} as any,{} as any,{} as any,sync,runs,undefined,undefined,lifecycle);
+  return {controller,lifecycle,sync,runs};
+ }
+ const request:any={user:{firebaseId:'owner'}};
+ it.each([{...request,isDelegatedAccess:true},{...request,isAdminImpersonation:true},{user:{firebaseId:'owner',actorFirebaseId:'other'}}])('rejects represented actors before retry or cancellation',async req=>{
+  const t=fixture();await expect(t.controller.cancelEmailRun(req,'id')).rejects.toThrow();await expect(t.controller.retryEmailRun(req,'id')).rejects.toThrow();expect(t.lifecycle.inspect).not.toHaveBeenCalled();expect(t.lifecycle.owned).not.toHaveBeenCalled();
+ });
+ it('rechecks current date eligibility before restarting an unfinished scan',async()=>{
+  const t=fixture({scan_state:'PAGING'});await t.controller.retryEmailRun(request,'id');
+  expect(t.sync.ownerQuery).toHaveBeenCalledWith('owner','2026-09-15','2026-09-15');expect(t.lifecycle.inspect).toHaveBeenCalledWith('owner','id','retry');
+ });
+ it('also validates a drained listing with paused unread source items',async()=>{
+  const t=fixture({scan_state:'DONE',has_pending_sources:'1'});t.sync.ownerQuery.mockRejectedValue(new Error('not entitled'));
+  await expect(t.controller.retryEmailRun(request,'id')).rejects.toThrow('not entitled');expect(t.lifecycle.inspect).not.toHaveBeenCalled();expect(t.runs.requestWake).not.toHaveBeenCalled();
+ });
+ it('resumes retained document processing without pulling historical mail again',async()=>{
+  const t=fixture();await t.controller.retryEmailRun(request,'id');expect(t.sync.ownerQuery).not.toHaveBeenCalled();expect(t.runs.requestWake).toHaveBeenCalled();
+ });
+});

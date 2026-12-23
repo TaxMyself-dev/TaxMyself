@@ -29,6 +29,8 @@ export function documentRetryPlan(
   jobs: any[],
   claims: any[],
 ): RetryPlan {
+  // A stopped run must resume its saved stage through the run controls, never generic re-analysis.
+  if (/^(WAIT_TIMEOUT|USER_STOPPED):/.test(work?.email_error_code || '')) return 'NOT_RETRYABLE';
   if (
     work &&
     (work.email_decision === 'NOT_ACCOUNTING' ||

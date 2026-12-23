@@ -36,6 +36,13 @@ export function emailWorkScope(
       }
     : { sql: '', params: [] };
 }
+/** Admission fence shared by scanner, file preparation and AI workers. */
+export function emailWorkAdmission(alias = 'imported_documents'): string {
+  return ` AND NOT EXISTS (SELECT 1 FROM email_import_runs lifecycle_run WHERE lifecycle_run.id=${alias}.email_run_id AND lifecycle_run.firebase_id=${alias}.firebase_id AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED'))`;
+}
+export function emailJobAdmission(alias = 'document_processing_jobs'): string {
+  return ` AND (${alias}.purpose<>'GMAIL' OR NOT EXISTS (SELECT 1 FROM imported_documents lifecycle_doc JOIN email_import_runs lifecycle_run ON lifecycle_run.id=lifecycle_doc.email_run_id AND lifecycle_run.firebase_id=lifecycle_doc.firebase_id WHERE lifecycle_doc.id=CAST(JSON_UNQUOTE(JSON_EXTRACT(${alias}.context_json,'$.importId')) AS UNSIGNED) AND lifecycle_doc.firebase_id=${alias}.owner AND lifecycle_doc.business_number=${alias}.business AND lifecycle_run.error_code IN ('WAIT_TIMEOUT','USER_STOPPED')))`;
+}
 export function emailAnalysisScope(
   scope: EmailWorkerScope | null,
   alias = 'document_processing_jobs',
@@ -46,6 +53,11 @@ export function emailAnalysisScope(
         params: [scope],
       }
     : { sql: '', params: [] };
+}
+/** Admission only: expired leases and unknown outcomes still require recovery/reporting. */
+export function emailAnalysisAdmission(scope:EmailWorkerScope|null,alias='document_processing_jobs'):EmailScopeSql {
+  const scoped=emailAnalysisScope(scope,alias);
+  return {sql:emailJobAdmission(alias)+scoped.sql,params:scoped.params};
 }
 export function emailProtectedRootScope(
   scope: EmailWorkerScope | null,

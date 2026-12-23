@@ -67,6 +67,34 @@ export class GmailIntegrationComponent implements OnInit {
     });
   }
 
+  readonly controllingRun=signal<string|null>(null);
+  readonly runFeedback=signal<Record<number,string>>({});
+  runActivityMessage(run:GmailDurableRun):string {
+    switch(run.activity?.phase) {
+      case 'ACTIVE':return run.pull_state==='RUNNING'?'משיכת המסמכים מהמייל מתבצעת כעת.':'מתבצע טיפול במסמכים שכבר נקלטו.';
+      case 'WAITING':return 'המסמכים ממתינים לטיפול בשלב הבא. לא זוהתה פעולה פעילה כרגע.';
+      case 'DELAYED':return 'הטיפול מתעכב: לא נרשמה התקדמות בדקה האחרונה. המסמכים שכבר נקלטו נשמרו. לאחר חמש דקות ללא התקדמות הטיפול ייעצר.';
+      case 'STOPPING':return 'עוצרים את המשך הטיפול. ממתינים לסיום בטוח של פעולה שכבר התחילה.';
+      case 'STOPPED':return 'הטיפול נעצר לאחר חמש דקות ללא התקדמות. המסמכים שכבר נקלטו נשמרו. אפשר לנסות שוב או לבטל את יתרת הטיפול.';
+      case 'CANCELLED':return 'יתרת הטיפול בוטלה. המסמכים שכבר נקלטו נשמרו.';
+      case 'COMPLETE':return 'הטיפול הסתיים.';
+      default:return this.progressMessage(run);
+    }
+  }
+  controlRun(run:GmailDurableRun,action:'retry'|'cancel'):void {
+    if(this.authService.isViewingAsClient() || this.controllingRun()!==null)return;
+    if(action==='cancel') {
+      this.confirmationService.confirm({header:'ביטול יתרת הטיפול',message:'לעצור את המשך הטיפול במשיכה זו? מסמכים שכבר נקלטו יישמרו.',acceptLabel:'ביטול יתרת הטיפול',rejectLabel:'המשך טיפול',accept:()=>this.submitRunControl(run,action)});
+    } else this.submitRunControl(run,action);
+  }
+  private submitRunControl(run:GmailDurableRun,action:'retry'|'cancel'):void {
+    this.controllingRun.set(run.id);
+    this.integrationsService.controlEmailRun(run.id,action).pipe(finalize(()=>this.controllingRun.set(null))).subscribe({
+      next:result=>{run.activity=result.activity;this.runFeedback.update(v=>({...v,[run.integrationId]:action==='retry'?'הטיפול חודש. נמשיך מהשלבים שנותרו.':result.activity.phase==='STOPPING'?'בקשת הביטול התקבלה. ממתינים לסיום הפעולה הפעילה.':'יתרת הטיפול בוטלה. המסמכים שנקלטו נשמרו.'}));this.syncState.refresh();},
+      error:error=>{const detail=typeof error.error?.message==='string'&&error.status===400?error.error.message:error.status===409?'מצב הטיפול השתנה. יש לרענן ולנסות שוב.':'לא הצלחנו להשלים את הפעולה. אפשר לנסות שוב.';this.runFeedback.update(v=>({...v,[run.integrationId]:detail}));this.syncState.refresh();}
+    });
+  }
+
   readonly authService = inject(AuthService);
   readonly syncState = inject(GmailSyncStateService);
   private readonly integrationsService = inject(IntegrationsService);
@@ -88,7 +116,8 @@ export class GmailIntegrationComponent implements OnInit {
   }
 
   busy(account: GmailAccountSyncStatus): boolean {
-    return account.lastSyncStatus === 'RUNNING' || this.activeRunsFor(account.id).length > 0;
+    const latest=this.latestRunFor(account.id);
+    return this.activeRunsFor(account.id).length>0 || (account.lastSyncStatus==='RUNNING' && !latest?.activity);
   }
   needsAttention(account: GmailAccountSyncStatus): boolean {
     const run = this.latestRunFor(account.id);
@@ -137,9 +166,12 @@ export class GmailIntegrationComponent implements OnInit {
   latestRunFor(id: number): GmailDurableRun | undefined {
     return this.syncState.status()?.runs?.find(run => run.integrationId === id);
   }
+  stoppedRunsFor(id:number,exclude?:string):GmailDurableRun[] {
+    return (this.syncState.status()?.runs??[]).filter(run=>run.integrationId===id && run.id!==exclude && run.activity?.phase==='STOPPED');
+  }
   activeRunsFor(id: number): GmailDurableRun[] {
     return (this.syncState.status()?.runs ?? []).filter(run => run.integrationId === id &&
-      (['RUNNING', 'RETRY'].includes(run.pull_state) || run.processing_state === 'RUNNING'));
+      (run.activity ? ['WAITING','ACTIVE','DELAYED','STOPPING'].includes(run.activity.phase) : (['RUNNING', 'RETRY'].includes(run.pull_state) || run.processing_state === 'RUNNING')));
   }
   readonly connectingProvider = signal<'GOOGLE' | 'MICROSOFT' | null>(null);
   readonly connecting = computed(() => this.connectingProvider() !== null);

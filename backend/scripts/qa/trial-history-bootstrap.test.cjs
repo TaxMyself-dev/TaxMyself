@@ -56,3 +56,17 @@ test('verified mailbox connections share the existing Gmail sync singleton', asy
   assert.equal(app.get(EmailConnectionsService).sync, app.get(GmailSyncService));
   await app.close();
 });
+
+test('email inactivity controls retain both queue dependencies after AppModule loads', async () => {
+  const { EmailRunLifecycleService } = require('../../dist/email-intake/email-run-lifecycle.service');
+  const { EmailIntakeStore } = require('../../dist/email-intake/email-intake.store');
+  const { DocumentAiStore } = require('../../dist/document-ai/document-ai.store');
+  const types = Reflect.getMetadata('design:paramtypes', EmailRunLifecycleService);
+  assert.equal(types[0], EmailIntakeStore);
+  assert.equal(types[1], DocumentAiStore);
+  const store = {};
+  const app = await Test.createTestingModule({providers:[EmailRunLifecycleService,
+    {provide:EmailIntakeStore,useValue:store},{provide:DocumentAiStore,useValue:{}}]}).compile();
+  assert.equal(app.get(EmailRunLifecycleService).store, store);
+  await app.close();
+});

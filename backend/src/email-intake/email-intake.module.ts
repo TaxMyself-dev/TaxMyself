@@ -1,3 +1,4 @@
+import { EmailRunLifecycleService } from './email-run-lifecycle.service';
 import { EmailProcessingWake } from './email-processing-wake';
 import { DocumentAiModule } from '../document-ai/document-ai.module';
 import { DocumentRetryService } from './document-retry.service';
@@ -18,6 +19,7 @@ import { EmailRoutingService } from './email-routing.service';
     ProtectedPdfModule,
   ],
   providers: [
+    EmailRunLifecycleService,
     EmailProcessingWake,
     DocumentRetryService,
     EmailIntakeStore,
@@ -25,6 +27,7 @@ import { EmailRoutingService } from './email-routing.service';
     EmailRoutingService,
   ],
   exports: [
+    EmailRunLifecycleService,
     EmailProcessingWake,
     DocumentRetryService,
     EmailIntakeStore,

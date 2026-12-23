@@ -1,3 +1,4 @@
+import { EmailRunLifecycleService } from './email-run-lifecycle.service';
 import { emailWorkerLock } from './email-worker-scope';
 import { EMAIL_SCAN_RUN_LIMIT, EMAIL_SCAN_SOURCE_LIMIT, emailBrowserConcurrency } from './email-pull-capacity';
 import { drainEmailLanes } from './email-pull-lanes';
@@ -42,6 +43,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
     readonly storage: EmailIntakeStorage,
     @Optional() readonly routing?: EmailRoutingService,
     @Optional() readonly links?: LinkDownloader,
+    @Optional() readonly lifecycle?: EmailRunLifecycleService,
   ) {}
   enabled() {
     return this.store.enabled();
@@ -124,8 +126,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       runs.map(async (run) => {
         // Duplicate attachments can make the latest run refer to older imported work.
         // Refresh derived state so explicit retries cannot leave a stale ATTENTION banner.
+        const activity = await this.lifecycle?.inspect(owner,run.id);
         const { summary } = await this.store.refreshRun(run);
         return ({
+        activity,
         id: run.id,
         integrationId: run.integration_id,
         businessNumber: run.business_number,
@@ -476,7 +480,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       return progressed || status.pull === 'COMPLETE' || status.pull === 'PARTIAL';
     } catch (error) {
       if (error instanceof EmailRulesChangedError) {
-        await this.store.query("UPDATE email_import_runs SET query_text=?,page_token=NULL,page_history_json=NULL,scan_state='READY',error_code='RULES_CHANGED' WHERE id=? AND lease_token=?",[error.query,run.id,token]);
+        await this.store.query("UPDATE email_import_runs SET query_text=?,page_token=NULL,page_history_json=NULL,scan_state='READY',error_code='RULES_CHANGED' WHERE id=? AND lease_token=? AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED'))",[error.query,run.id,token]);
         return false;
       }
       if (error instanceof EmailProviderError && error.category === 'RATE_LIMIT') this.providerLimitedUntil = Date.now() + 60_000;
@@ -502,7 +506,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       // Expired cursor: restart the frozen query; durable item identities/hash dedup survive.
       if (category === 'CONTRACT' && run.page_token) {
         const transition = await this.store.query(
-          "UPDATE email_import_runs SET page_token=NULL,page_history_json=NULL,scan_state='READY',pull_state=IF(scan_generation>=2,'PARTIAL','RETRY'),scan_generation=scan_generation+1,error_code='CURSOR_RESTART' WHERE id=? AND lease_token=?",
+          "UPDATE email_import_runs SET page_token=NULL,page_history_json=NULL,scan_state='READY',pull_state=IF(scan_generation>=2,'PARTIAL','RETRY'),scan_generation=scan_generation+1,error_code='CURSOR_RESTART' WHERE id=? AND lease_token=? AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED'))",
           [run.id, token],
         );
         if (transition?.affectedRows === 1)
@@ -514,7 +518,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           );
       } else {
         const transition = await this.store.query(
-          "UPDATE email_import_runs SET pull_state=?,attempts=attempts+1,error_code=?,next_attempt_at=IF(?='RETRY',DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 MINUTE),NULL) WHERE id=? AND lease_token=?",
+          "UPDATE email_import_runs SET pull_state=?,attempts=attempts+1,error_code=?,next_attempt_at=IF(?='RETRY',DATE_ADD(UTC_TIMESTAMP(3),INTERVAL 1 MINUTE),NULL) WHERE id=? AND lease_token=? AND (error_code IS NULL OR error_code NOT IN ('WAIT_TIMEOUT','USER_STOPPED'))",
           [
             terminal ? 'PARTIAL' : 'RETRY',
             category,

@@ -275,7 +275,7 @@ export class GoogleDriveService {
         removeParents: fromParentId ?? undefined,
         fields: 'id, parents',
         supportsAllDrives: true,
-      }, documentTransportOptions());
+      }, {timeout:30000,retry:false,...documentTransportOptions()});
       return;
     } catch (error: any) {
       systemError = error;
@@ -293,7 +293,7 @@ export class GoogleDriveService {
         removeParents: fromParentId ?? undefined,
         fields: 'id, parents',
         supportsAllDrives: true,
-      }, documentTransportOptions());
+      }, {timeout:30000,retry:false,...documentTransportOptions()});
     } catch (error: any) {
       this.logger.error(
         `moveFile failed (fileId=${fileId}, from=${fromParentId}, to=${toParentId}): ` +

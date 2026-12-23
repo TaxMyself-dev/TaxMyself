@@ -438,3 +438,52 @@ describe('rendered retry warning',()=>{
   button.click();fixture.detectChanges();expect(send).toHaveBeenCalledOnceWith(17);expect(button.disabled).toBeTrue();fixture.destroy();
  });
 });
+
+describe('Durable mailbox wait and stop controls',()=>{
+ async function setup(phase:string,canRetry=false,canCancel=true) {
+  const run:any={id:'run',integrationId:17,pull_state:phase==='STOPPED'?'PARTIAL':'COMPLETE',processing_state:'RUNNING',documents:{MOVE_PENDING:3},messages:{SCANNED:15},attachments:{IMPORTED:4},activity:{phase,lastProgressAt:'2026-12-24T00:00:00Z',idleSeconds:phase==='STOPPED'?300:60,canRetry,canCancel}};
+  const control=jasmine.createSpy().and.returnValue(of({activity:{...run.activity,phase:'WAITING',canRetry:false}}));const confirm=jasmine.createSpy();
+  await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[activeBilling,provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
+   {provide:AuthService,useValue:{isViewingAsClient:()=>false}}, {provide:IntegrationsService,useValue:{controlEmailRun:control}},
+   {provide:GmailSyncStateService,useValue:{refresh:()=>{},isStarting:()=>false,loading:signal(false),unavailable:signal(false),delayed:signal(new Set()),accounts:signal([{id:17,connected:true,lastSyncStatus:'SUCCESS'}]),status:signal({runs:[run]})}},
+   {provide:GenericService,useValue:{isMobile:signal(false)}},{provide:MessageService,useValue:{}},{provide:ConfirmationService,useValue:{confirm}}
+  ]}).compileComponents();
+  const fixture=TestBed.createComponent(GmailIntegrationComponent);fixture.detectChanges();
+  return {fixture,run,control,confirm,host:fixture.nativeElement as HTMLElement};
+ }
+ it('shows waiting and minute-delay explanations without an analysis spinner',async()=>{
+  const t=await setup('WAITING');expect(t.host.textContent).toContain('ממתינים לטיפול');expect(t.host.querySelector('.pi-spinner')).toBeNull();
+  t.run.activity.phase='DELAYED';t.fixture.detectChanges();expect(t.host.textContent).toContain('לא נרשמה התקדמות');expect(t.host.querySelector('.pi-spinner')).toBeNull();t.fixture.destroy();
+ });
+ it('shows stopped work with retry and cancellation and reports an explicit retry outcome',async()=>{
+  const t=await setup('STOPPED',true);expect(t.host.textContent).toContain('חמש דקות');
+  const retry=Array.from(t.host.querySelectorAll('button')).find(b=>b.textContent?.trim()==='נסה שוב')!;expect(retry).toBeTruthy();retry.click();t.fixture.detectChanges();
+  expect(t.control).toHaveBeenCalledOnceWith('run','retry');expect(t.host.textContent).toContain('הטיפול חודש');t.fixture.destroy();
+ });
+ it('confirms cancellation and displays its persisted result',async()=>{
+  const t=await setup('DELAYED');t.control.and.returnValue(of({activity:{...t.run.activity,phase:'CANCELLED',canCancel:false}}));
+  const cancel=Array.from(t.host.querySelectorAll('button')).find(b=>b.textContent?.includes('ביטול יתרת הטיפול'))!;cancel.click();expect(t.control).not.toHaveBeenCalled();
+  t.confirm.calls.mostRecent().args[0].accept();t.fixture.detectChanges();expect(t.control).toHaveBeenCalledOnceWith('run','cancel');expect(t.host.textContent).toContain('יתרת הטיפול בוטלה');expect(t.host.querySelector('.pi-spinner')).toBeNull();t.fixture.destroy();
+ });
+ it('keeps a stopped earlier run actionable after a newer run starts',async()=>{
+  const t=await setup('WAITING');
+  const older={...t.run,id:'older',startedAt:'2026-12-23T21:00:00Z',activity:{...t.run.activity,phase:'STOPPED',canRetry:true,canCancel:true}};
+  t.fixture.componentInstance.syncState.status.set({runs:[t.run,older]} as any);t.fixture.detectChanges();
+  const details=t.host.querySelector('details.gmail-stopped-runs')!;
+  expect(details.textContent).toContain('משיכות קודמות שנעצרו');
+  const retry=Array.from(details.querySelectorAll('button')).find(b=>b.textContent?.trim()==='נסה שוב')!;
+  retry.click();expect(t.control).toHaveBeenCalledOnceWith('older','retry');t.fixture.destroy();
+ });
+ it('keeps cancellation feedback visible after an older run disappears from the list',async()=>{
+  const t=await setup('WAITING');
+  const older={...t.run,id:'older',activity:{...t.run.activity,phase:'STOPPED',canRetry:true,canCancel:true}};
+  t.fixture.componentInstance.syncState.status.set({runs:[t.run,older]} as any);t.fixture.detectChanges();
+  t.control.and.returnValue(of({activity:{...older.activity,phase:'CANCELLED',canRetry:false,canCancel:false}}));
+  t.fixture.componentInstance.controlRun(older,'cancel');t.confirm.calls.mostRecent().args[0].accept();
+  t.fixture.componentInstance.syncState.status.set({runs:[t.run]} as any);t.fixture.detectChanges();
+  expect(t.host.textContent).toContain('יתרת הטיפול בוטלה');t.fixture.destroy();
+ });
+ it('never offers retry while a submitted operation is still stopping',async()=>{
+  const t=await setup('STOPPING',false,false);expect(t.host.textContent).toContain('לסיום בטוח');expect(t.host.textContent).not.toContain('נסה שוב');t.fixture.destroy();
+ });
+});

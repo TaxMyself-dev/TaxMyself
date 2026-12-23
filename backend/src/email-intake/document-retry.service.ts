@@ -90,7 +90,7 @@ export class DocumentRetryService {
     const scope = emailWorkerScope();
     const rows = await this.db.query(
       `SELECT d.id,d.business_number,d.drive_file_id,d.content_hash,d.email_work_state,d.email_decision,
-        d.email_deleted_at,d.email_ai_state,d.email_result_json,
+        d.email_deleted_at,d.email_ai_state,d.email_result_json,d.email_error_code,
         (d.email_lease_token IS NOT NULL AND d.email_lease_expires_at>UTC_TIMESTAMP(3)) live_lease
        FROM imported_documents d JOIN email_import_runs r ON r.id=d.email_run_id AND r.firebase_id=d.firebase_id
        WHERE d.firebase_id=? AND r.integration_id=? AND d.email_work_state='WORK_BLOCKED'

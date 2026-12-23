@@ -52,3 +52,12 @@ it('lets the drained scanner finalize using its own lease without removing the p
  expect((await store.refreshRun({id:'r'} as any,'owned-token')).pull).toBe('COMPLETE');const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
  expect(update[1].slice(-2)).toEqual(['owned-token','r']);expect(update[0]).toContain('NOT EXISTS (SELECT 1 FROM email_import_items pending');
 });
+
+it('preserves lifecycle metadata while replacing old state totals rather than merging counters',async()=>{
+ const query=jest.fn(async(sql:string)=>sql.startsWith('SELECT scan_state')?[{scan_state:'DONE'}]:{affectedRows:1});
+ const store=new EmailIntakeStore({query} as any);jest.spyOn(store,'summary').mockResolvedValue({messages:{SCANNED:1},attachments:{},documents:{}} as any);
+ await store.refreshRun({id:'r'} as any);
+ const update=query.mock.calls.find(([sql])=>sql.startsWith('UPDATE')) as any;
+ expect(update[0]).toContain("summary_json=JSON_MERGE_PATCH(CAST(? AS JSON),JSON_OBJECT('lifecycle',JSON_EXTRACT(summary_json,'$.lifecycle')))");
+ expect(update[0]).not.toContain('JSON_MERGE_PATCH(COALESCE(summary_json');
+});
