@@ -222,7 +222,7 @@ describe('Rendered mailbox routing controls',()=>{
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{getGoogleConnectUrl:connect,getEmailRoutingOptions:()=>of({businesses:[{businessNumber:'123456789',businessName:'עסק א'},{businessNumber:'987654321',businessName:'עסק ב'}]})}},
-      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),accounts:signal([]),status:signal(null)}},
+      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),unavailable:signal(false),delayed:signal(new Set()),accounts:signal([]),status:signal(null)}},
       {provide:GenericService,useValue:{isMobile:signal(false)}},{provide:MessageService,useValue:{add:()=>{}}},{provide:ConfirmationService,useValue:{}},
     ]}).compileComponents();
     const fixture=TestBed.createComponent(GmailIntegrationComponent);fixture.detectChanges();fixture.componentInstance.connectGmail();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
@@ -243,7 +243,7 @@ describe('Rendered mailbox routing controls',()=>{
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{getEmailRouting:()=>of(config),saveEmailRouting:save}},
-      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),accounts:signal([]),status:signal(null)}},
+      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),unavailable:signal(false),delayed:signal(new Set()),accounts:signal([]),status:signal(null)}},
       {provide:GenericService,useValue:{isMobile:signal(false)}},
       {provide:MessageService,useValue:{add:()=>{}}},{provide:ConfirmationService,useValue:{}},
     ]}).compileComponents();
@@ -320,6 +320,27 @@ describe('Manual Gmail date selection', () => {
 });
 
 describe('Latest Gmail pull presentation',()=>{
+  for (const [admin, represented, visible] of [[false,false,false],[true,false,true],[true,true,false]]) {
+    it('checks the signed-in role and owner context: '+[admin,represented], async()=>{
+      await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[
+        provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
+        {provide:AuthService,useValue:{isViewingAsClient:()=>represented,getRealUserDataFromLocalStorage:()=>({role:admin?['ADMIN']:['USER']})}},
+        {provide:IntegrationsService,useValue:{}},
+        {provide:GmailSyncStateService,useValue:{refresh:()=>{},unavailable:signal(false),loading:signal(false),
+          accounts:signal([{id:17,connected:true,initialImportCompleted:true,accountEmail:'a@example.com'}]),status:signal({runs:[]})}},
+        {provide:GenericService,useValue:{isMobile:signal(false)}},{provide:MessageService,useValue:{}},{provide:ConfirmationService,useValue:{}},
+      ]}).compileComponents();
+      const fixture=TestBed.createComponent(GmailIntegrationComponent);
+      fixture.detectChanges();
+      const host:HTMLElement=fixture.nativeElement;
+      const control=Array.from(host.querySelectorAll('button')).find(b=>b.textContent?.includes('אבחון משיכה למנהל'));
+      expect(!!control).toBe(visible);
+      expect(host.querySelector('app-email-pipeline')).toBeNull();
+      control?.click();fixture.detectChanges();
+      expect(!!host.querySelector('app-email-pipeline')).toBe(visible);
+      fixture.destroy();
+    });
+  }
   it('renders one closed summary per mailbox and keeps processing active after pull completion',async()=>{
     const account={id:17,connected:true,initialImportCompleted:true,lastSyncStatus:'SUCCESS'};
     const run={id:'latest',integrationId:17,pull_state:'COMPLETE',processing_state:'RUNNING',messages:{SCANNED:7,BLOCKED:2},attachments:{IMPORTED:4,DUPLICATE:1},documents:{READY:4}};
@@ -328,29 +349,37 @@ describe('Latest Gmail pull presentation',()=>{
       provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
       {provide:AuthService,useValue:{isViewingAsClient:()=>false}},
       {provide:IntegrationsService,useValue:{}},
-      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),accounts:signal([account]),status}},
+      {provide:GmailSyncStateService,useValue:{refresh:()=>{},loading:signal(false),unavailable:signal(false),delayed:signal(new Set()),accounts:signal([account]),status}},
       {provide:GenericService,useValue:{isMobile:signal(false)}},{provide:MessageService,useValue:{add:()=>{}}},{provide:ConfirmationService,useValue:{}},
     ]}).compileComponents();
     const fixture=TestBed.createComponent(GmailIntegrationComponent);
-    Object.defineProperty(fixture.componentInstance,'showRunDiagnostics',{value:false,configurable:true});
+
     fixture.detectChanges();
     const host:HTMLElement=fixture.nativeElement;
     const details=host.querySelector('details.gmail-last-run') as HTMLDetailsElement;
     expect(host.querySelectorAll('details.gmail-last-run').length).toBe(1);expect(details.open).toBeFalse();
     expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.');
-    expect(host.querySelector('.gmail-run-stages')?.textContent).toContain('סטטוס ניתוח ועיבוד: ניתוח ועיבוד מתבצעים');
+    expect(details.textContent).toContain('עיבוד: ניתוח ועיבוד מתבצעים');
     status.set({runs:[{...run,pull_state:'RUNNING',processing_state:'WAITING'}]});fixture.detectChanges();
     expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים מהמייל מתבצעת כעת.');
     status.set({runs:[run]});fixture.detectChanges();
     expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.');
     expect(details.querySelectorAll('.gmail-run-summary span').length).toBe(4);
-    expect(details.textContent).toContain('כמות הודעות: 9');expect(details.textContent).toContain('פריטי מקור (קבצים וקישורים): 5');
+    expect(details.textContent).toContain('כמות הודעות: 9');expect(details.textContent).toContain('כפילויות: 1');
     expect(host.querySelector('.gmail-run-diagnostics')).toBeNull();
     details.open=true;fixture.detectChanges();expect(details.open).toBeTrue();
-    Object.defineProperty(fixture.componentInstance,'showRunDiagnostics',{value:true});fixture.detectChanges();
-    expect(host.querySelector('.gmail-run-diagnostics')).not.toBeNull();
+    expect(host.querySelector('app-email-pipeline')).toBeNull();
+    expect(host.textContent).not.toContain('אבחון משיכה למנהל');
+    fixture.componentInstance.syncState.delayed.set(new Set([17]));
+    fixture.detectChanges();
+    expect(host.querySelector('.pi-spinner')).toBeNull();
+    expect(host.textContent).toContain('לא נצפה שינוי');
+    fixture.componentInstance.syncState.delayed.set(new Set());
     status.set({runs:[{...run,processing_state:'COMPLETE'}]});fixture.detectChanges();
     expect(host.querySelector('.gmail-running')).toBeNull();
+    status.set({runs:[{...run,processing_state:'ATTENTION',documents:{BLOCKED_LIMIT:1,BLOCKED_INVALID:1}}]});
+    fixture.detectChanges();
+    expect(host.textContent).not.toContain('נסה שוב לעבד מסמכים');
     status.set({runs:[{...run,scan_state:'DONE',pull_state:'PARTIAL',processing_state:'ATTENTION',error_code:null,attachments:{BLOCKED:2},documents:{PASSWORD_REQUIRED:1},issues:[{scope:'link',state:'BLOCKED',code:'LINK_ACCESS_REQUIRED',count:2}]}]});
     fixture.detectChanges();
     expect(details.textContent).toContain('נדרשת התחברות או הרשאה');
@@ -378,11 +407,11 @@ describe('mailbox-wide processing retries',()=>{
 describe('rendered retry warning',()=>{
  for(const width of [375,1100])it('shows a working mailbox retry control at '+width+'px',async()=>{
   document.body.style.display='block';const send=jasmine.createSpy().and.returnValue(new Subject());
-  const account={id:17,accountEmail:'mail@example.com',connected:true,status:'ACTIVE',initialImportCompleted:true,lastSyncStatus:'SUCCESS',passwordRequiredCount:8};
+  const account={id:17,accountEmail:'mail@example.com',connected:true,status:'ACTIVE',initialImportCompleted:true,lastSyncStatus:'SUCCESS',passwordRequiredCount:8,canRetryProcessing:true};
   const status={runs:[{id:'run',integrationId:17,pull_state:'COMPLETE',processing_state:'ATTENTION',messages:{},attachments:{},documents:{WORK_BLOCKED:13}}]};
   await TestBed.configureTestingModule({imports:[GmailIntegrationComponent],providers:[provideNoopAnimations(),provideRouter([]),providePrimeNG({theme:{preset:Aura}}),
    {provide:AuthService,useValue:{isViewingAsClient:()=>false}}, {provide:IntegrationsService,useValue:{retryMailboxProcessing:send}},
-   {provide:GmailSyncStateService,useValue:{refresh:()=>{},status:signal(status),accounts:signal([account]),loading:signal(false),isStarting:()=>false}},
+   {provide:GmailSyncStateService,useValue:{refresh:()=>{},status:signal(status),accounts:signal([account]),loading:signal(false),unavailable:signal(false),delayed:signal(new Set()),isStarting:()=>false}},
    {provide:GenericService,useValue:{isMobile:signal(width<600)}},{provide:MessageService,useValue:{add:()=>{}}},{provide:ConfirmationService,useValue:{}}
   ]}).compileComponents();
   const fixture=TestBed.createComponent(GmailIntegrationComponent);fixture.nativeElement.style.display='block';fixture.nativeElement.style.width=width+'px';fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();

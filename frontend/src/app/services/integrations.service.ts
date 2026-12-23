@@ -16,6 +16,8 @@ export interface EmailRoutingConfiguration {settings:EmailRoutingSettings;busine
 /** מצב סנכרון של חשבון Gmail בודד (שורה אחת מתוך user_integrations). */
 export interface GmailAccountSyncStatus {
   provider?: 'GOOGLE' | 'MICROSOFT';
+  businessNumber?: string | null;
+  canRetryProcessing?: boolean;
   passwordRequiredCount?: number;
   id: number;
   accountEmail: string | null;
@@ -33,6 +35,7 @@ export interface GmailAccountSyncStatus {
 
 /** Response of GET integrations/google/gmail/sync-status. */
 export interface GmailDurableRun {
+ startedAt?: string; finishedAt?: string | null;
  id:string;integrationId:number;businessNumber:string;scan_state:string;pull_state:string;processing_state:string;error_code:string|null;
  issues?:{scope:'link'|'attachment'|'message';state:string;code:string|null;count:number}[];
  sourceCounts?:{links:number;attachments:number};

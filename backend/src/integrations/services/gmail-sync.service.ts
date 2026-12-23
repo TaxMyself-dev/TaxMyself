@@ -1,3 +1,4 @@
+import { DocumentRetryService } from '../../email-intake/document-retry.service';
 import { EmailIntakeRunsService } from '../../email-intake/email-intake-runs.service';
 import {
   BadRequestException,
@@ -58,6 +59,8 @@ interface GmailSyncRunContext {
 /** Per-connected-mailbox sync state, one entry per Google integration row. */
 export interface GmailAccountSyncStatus {
   provider?: IntegrationProvider;
+  businessNumber?: string | null;
+  canRetryProcessing?: boolean;
   passwordRequiredCount?: number;
   id: number;
   accountEmail: string | null;
@@ -100,6 +103,7 @@ export class GmailSyncService {
     private readonly gmailDriveImportService: GmailDriveImportService,
     @Optional() private readonly protectedPdf?: ProtectedPdfService,
     @Optional() private readonly durableRuns?: EmailIntakeRunsService,
+    @Optional() private readonly retry?: DocumentRetryService,
   ) {}
 
   // --- Date boundaries -------------------------------------------------------
@@ -138,6 +142,19 @@ export class GmailSyncService {
     const passwordCounts = this.protectedPdf?.enabled()
       ? await this.protectedPdf.passwordCounts(firebaseId, integrations.map(row => row.id)) : new Map<number, number>();
     const runs = this.durableRuns?.enabled() ? await this.durableRuns.status(firebaseId) : undefined;
+    const retryable = new Set<number>();
+    for (const account of integrations) {
+      const latest = runs?.find(run => run.integrationId === account.id);
+      if (account.status !== IntegrationStatus.ACTIVE || !latest?.documents?.WORK_BLOCKED ||
+          account.lastSyncStatus === IntegrationSyncStatus.RUNNING ||
+          runs.some(run => run.integrationId === account.id &&
+            (['RUNNING','RETRY'].includes(run.pull_state) || run.processing_state === 'RUNNING'))) continue;
+      try {
+        if (await this.retry?.canRetryMailbox(firebaseId, account.id)) retryable.add(account.id);
+      } catch {
+        this.logger.warn('Mailbox retry eligibility unavailable');
+      }
+    }
     const supersededError = (integration: UserIntegration) => {
       const latest = runs?.find(run => run.integrationId === integration.id);
       return integration.lastSyncStatus === IntegrationSyncStatus.ERROR && !!integration.lastSyncStartedAt
@@ -151,6 +168,8 @@ export class GmailSyncService {
       accounts: integrations.map((integration) => ({
         id: integration.id,
         provider: integration.provider,
+        businessNumber: integration.emailRouting?.businessNumber ?? null,
+        canRetryProcessing: retryable.has(integration.id),
         passwordRequiredCount: passwordCounts.get(integration.id) || 0,
         accountEmail: integration.accountEmail,
         status: integration.status,

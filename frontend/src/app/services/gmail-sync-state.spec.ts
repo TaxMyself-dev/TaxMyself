@@ -27,6 +27,19 @@ describe("durable Gmail progress without an extra review screen", () => {
     status.runs = [];
     service.refresh();
   });
+  it('flags unchanged observations only after five minutes and clears on progress', () => {
+    const now = spyOn(Date, 'now').and.returnValue(100000);
+    status.accounts = [{id:17, lastSyncStatus:'SUCCESS'}];
+    status.runs = [{id:'old',integrationId:17,pull_state:'COMPLETE',processing_state:'RUNNING',documents:{READY:2}}];
+    service.refresh();
+    expect(service.delayed().has(17)).toBeFalse();
+    now.and.returnValue(400000);
+    service.refresh();
+    expect(service.delayed().has(17)).toBeTrue();
+    status.runs[0].documents.READY = 1;
+    service.refresh();
+    expect(service.delayed().has(17)).toBeFalse();
+  });
   it("continues polling processing after the mailbox pull completes", () => {
     status.runs = [{ pull_state: "COMPLETE", processing_state: "RUNNING" }];
     service.refresh();
@@ -72,9 +85,10 @@ describe('partial scan notification',()=>{
   const add=jasmine.createSpy();
   TestBed.configureTestingModule({providers:[{provide:IntegrationsService,useValue:{getGmailSyncStatus:()=>of(status)}},{provide:MessageService,useValue:{add}}]});
   const service=TestBed.inject(GmailSyncStateService);service.refresh();
-  status={accounts:[{id:17,lastSyncStatus:'ERROR',lastSyncError:null}],runs:[{integrationId:17,scan_state:'DONE',pull_state:'PARTIAL',processing_state:'ATTENTION',error_code:null}]};
+  status={accounts:[{id:17,accountEmail:'inbox@example.com',lastSyncStatus:'ERROR',lastSyncError:null}],runs:[{integrationId:17,scan_state:'DONE',pull_state:'PARTIAL',processing_state:'ATTENTION',error_code:null}]};
   service.refresh();
   expect(add).toHaveBeenCalledWith(jasmine.objectContaining({severity:'warn',summary:'הסריקה הסתיימה עם פריטים לטיפול'}));
+  expect(add.calls.mostRecent().args[0].detail).toContain('inbox@example.com');
   expect(add.calls.mostRecent().args[0].detail).toContain('סריקת המיילים הסתיימה');
   service.refresh();expect(add).toHaveBeenCalledTimes(1);
  });

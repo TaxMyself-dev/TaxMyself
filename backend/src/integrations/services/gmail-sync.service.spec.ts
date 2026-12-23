@@ -149,3 +149,17 @@ it('does not hide a newer failed run behind an older successful run still proces
  const result=await new GmailSyncService({findAllVisibleByUserAndProvider:async()=>[row]} as any,{} as any,undefined,durable).getSyncStatus('owner');
  expect(result.accounts[0].lastSyncError).toBe('current failure');
 });
+
+it('uses the server retry policy only for completed mailboxes with blocked processing', async () => {
+  const account = {id:17,status:IntegrationStatus.ACTIVE,emailRouting:{businessNumber:'123'}};
+  const integrations = {findAllVisibleByUserAndProvider: jest.fn().mockResolvedValue([account])};
+  const run = {integrationId:17,pull_state:'COMPLETE',processing_state:'ATTENTION',documents:{WORK_BLOCKED:1}};
+  const durable = {enabled:()=>true,status:async()=>[run]};
+  const retry = {canRetryMailbox:jest.fn().mockResolvedValue(true)};
+  const service = new GmailSyncService(integrations as any,{} as any,undefined,durable as any,retry as any);
+  expect((await service.getSyncStatus('owner')).accounts[0]).toMatchObject({canRetryProcessing:true,businessNumber:'123'});
+  expect(retry.canRetryMailbox).toHaveBeenCalledWith('owner',17);
+  run.processing_state='RUNNING';
+  expect((await service.getSyncStatus('owner')).accounts[0].canRetryProcessing).toBe(false);
+  expect(retry.canRetryMailbox).toHaveBeenCalledTimes(1);
+});

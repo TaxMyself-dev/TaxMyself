@@ -1,9 +1,10 @@
 import { Body, Controller, Get, Post, Param, ParseIntPipe, Query, Req, UseGuards, ForbiddenException } from '@nestjs/common';
+import { AdminGuard } from '../guards/admin.guard';
 import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { EmailPipelineService } from './email-pipeline.service';
 
 @Controller('integrations')
-@UseGuards(FirebaseAuthGuard)
+@UseGuards(FirebaseAuthGuard, AdminGuard)
 export class EmailPipelineController {
   constructor(readonly pipeline: EmailPipelineService) {}
   private owner(request: any): string {

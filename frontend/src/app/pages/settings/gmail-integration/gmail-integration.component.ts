@@ -2,9 +2,10 @@ import { EmailPipelineComponent } from './email-pipeline.component';
 import { documentRetryMessage, documentRetryError } from 'src/app/services/document-retry';
 import { finalize } from 'rxjs';
 import { emailSyncErrorMessage, emailConnectionIssueMessage, emailRunPullLabel, emailRunIssueLines, emailRunProgressMessage, emailRunAnalysisLabel } from 'src/app/services/email-sync-messages';
-import { environment } from 'src/environments/environment';
+import { RouterLink } from '@angular/router';
+import type { Business } from 'src/app/shared/interface';
 import { CommonModule } from '@angular/common';
-import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, HostListener, OnInit, computed, inject, input, signal } from '@angular/core';
 import { FormBuilder, FormGroup, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { CheckboxModule } from 'primeng/checkbox';
@@ -39,7 +40,7 @@ import { inputsSize } from 'src/app/shared/enums';
   styleUrls: ['./gmail-integration.component.scss'],
   standalone: true,
   imports: [
-    CommonModule,
+    CommonModule, RouterLink,
     EmailPipelineComponent,
     ReactiveFormsModule,
     FormsModule,
@@ -59,9 +60,9 @@ export class GmailIntegrationComponent implements OnInit {
     this.retryAccountId.set(id);this.retryFeedback.update(value=>({...value,[id]:''}));
     this.integrationsService.retryMailboxProcessing(id).pipe(finalize(()=>this.retryAccountId.set(null))).subscribe({
       next:result=>{const detail=documentRetryMessage(result);this.retryFeedback.update(value=>({...value,[id]:detail}));
-        this.messageService.add({severity:result.skipped?'warn':'success',summary:'ניסיון עיבוד חוזר',detail,key:'br',life:10000});this.syncState.refresh();},
+        this.syncState.refresh();},
       error:error=>{const detail=documentRetryError(error.status);this.retryFeedback.update(value=>({...value,[id]:detail}));
-        this.messageService.add({severity:'error',summary:'העיבוד לא חודש',detail,key:'br'});this.syncState.refresh();}
+        this.syncState.refresh();}
     });
   }
 
@@ -73,21 +74,57 @@ export class GmailIntegrationComponent implements OnInit {
   private readonly genericService = inject(GenericService);
   private readonly fb = inject(FormBuilder);
 
-  readonly showRunDiagnostics = environment.enableDevTools;
+  readonly businesses = input<Business[]>([]);
+  readonly adding = signal(false);
+  readonly diagnosticsId = signal<number | null>(null);
+  readonly showRunDiagnostics = !this.authService.isViewingAsClient() &&
+    !!this.authService.getRealUserDataFromLocalStorage?.()?.role?.includes('ADMIN');
+
+  business(account: GmailAccountSyncStatus) {
+    const list = this.businesses();
+    return list.find(b => account.businessNumber && b.businessNumber === account.businessNumber)
+      ?? (list.length === 1 ? list[0] : undefined);
+  }
+
+  busy(account: GmailAccountSyncStatus): boolean {
+    return account.lastSyncStatus === 'RUNNING' || this.activeRunsFor(account.id).length > 0;
+  }
+  needsAttention(account: GmailAccountSyncStatus): boolean {
+    const run = this.latestRunFor(account.id);
+    if (account.syncErrorPredatesConnection) return false;
+    return account.lastSyncStatus === 'ERROR'
+      || run?.pull_state === 'PARTIAL' || (run?.processing_state === 'ATTENTION' &&
+        (!!account.canRetryProcessing || this.issueLines(run).length > 0));
+  }
+  resultLabel(run: GmailDurableRun): string {
+    const count = run.attachments?.['IMPORTED'] ?? 0;
+    if (count === 1) return 'נקלט מסמך חדש אחד';
+    return count ? 'נקלטו ' + count + ' מסמכים חדשים' : 'לא נקלטו מסמכים חדשים';
+  }
+  toggleDiagnostics(id: number) {
+    this.diagnosticsId.update(current => current === id ? null : id);
+  }
   readonly buttonSize = ButtonSize;
   readonly buttonColor = ButtonColor;
   readonly inputsSize = inputsSize;
   readonly isMobile = computed(() => this.genericService.isMobile());
 
-  durableState(value:string):string {return ({WAITING:'ממתין לעיבוד',READY:'ממתין',PAGING:'סורק הודעות',DONE:'הסריקה הסתיימה',RUNNING:'בתהליך',RETRY:'ממתין לניסיון נוסף',COMPLETE:'הושלם',PARTIAL:'המשיכה לא הושלמה',ATTENTION:'יש פריטים לטיפול'} as Record<string,string>)[value]||value;}
-  runCount(counts:Record<string,number>, states:string[]):number {return states.reduce((sum,state)=>sum+(counts?.[state]||0),0);}
   readonly progressMessage = emailRunProgressMessage;
   readonly analysisLabel = emailRunAnalysisLabel;
   readonly pullLabel = emailRunPullLabel;
-  readonly issueLines = emailRunIssueLines;
+  issueLines(run: GmailDurableRun) {
+    const documents = { ...run.documents };
+    for (const state of ['DELETE_BLOCKED', 'DELETE_UNCONFIRMED', 'DELETE_RETRY']) delete documents[state];
+    return emailRunIssueLines({ ...run, documents });
+  }
   hasBlockedLinks(run:GmailDurableRun):boolean {return (run.issues||[]).some(issue=>issue.scope==='link' && issue.state==='BLOCKED');}
-  hasProcessingRetry(run:GmailDurableRun):boolean {return this.runCount(run.documents,['WORK_BLOCKED','BLOCKED_INVALID','BLOCKED_LIMIT'])>0;}
-  runAttentionMessage(run:GmailDurableRun):string {return emailSyncErrorMessage(null,run);}
+
+  runAttentionMessage(run: GmailDurableRun): string {
+    if (run.pull_state === 'COMPLETE' && run.processing_state === 'ATTENTION') {
+      return 'חלק מהמסמכים דורשים טיפול. הסיבות מופיעות בפרטי המשיכה.';
+    }
+    return emailSyncErrorMessage(null, run);
+  }
   latestRunFor(id: number): GmailDurableRun | undefined {
     return this.syncState.status()?.runs?.find(run => run.integrationId === id);
   }
@@ -100,7 +137,7 @@ export class GmailIntegrationComponent implements OnInit {
   }
   readonly connectingProvider = signal<'GOOGLE' | 'MICROSOFT' | null>(null);
   readonly connecting = computed(() => this.connectingProvider() !== null);
-  private readonly connectionProvider=signal<'GOOGLE'|'MICROSOFT'>('GOOGLE');
+  readonly connectionProvider=signal<'GOOGLE'|'MICROSOFT'>('GOOGLE');
   syncErrorMessage(account: GmailAccountSyncStatus): string { return emailSyncErrorMessage(account.lastSyncError,this.latestRunFor(account.id)); }
   connectionIssueMessage(account: GmailAccountSyncStatus): string { return emailConnectionIssueMessage(account.lastSyncError); }
   isConnectingProvider(provider:'GOOGLE'|'MICROSOFT'):boolean {return this.connectingProvider()===provider || (this.connectionLoading()&&this.connectionProvider()===provider);}
@@ -146,7 +183,7 @@ export class GmailIntegrationComponent implements OnInit {
     this.routingBusy.set(true);this.routingError.set('');
     this.routingRules().forEach(form=>form.disable());
     this.integrationsService.saveEmailRouting(id,{businessNumber:this.routingForm.getRawValue().businessNumber,rules:rules.map(rule=>rule.action==='BLOCK'?{sender:rule.sender.trim(),action:'BLOCK'}:{sender:rule.sender.trim(),action:'BUSINESS',businessNumber:rule.businessNumber})}).subscribe({
-      next:()=>{this.routingBusy.set(false);this.routingAccountId.set(null);this.messageService.add({severity:'success',summary:'הגדרות המייל נשמרו',key:'br'});},
+      next:()=>{this.routingBusy.set(false);this.routingAccountId.set(null);this.syncState.refresh();this.messageService.add({severity:'success',summary:'הגדרות המייל נשמרו',key:'br'});},
       error:()=>{this.routingBusy.set(false);this.routingRules().forEach(form=>form.enable());this.routingError.set('לא ניתן לשמור. יש לבחור עסק תקף ולבדוק שכתובות השולחים מלאות ושאין כללי שיוך סותרים.');},
     });
   }
@@ -277,13 +314,13 @@ export class GmailIntegrationComponent implements OnInit {
 
   /** האם חשבון ניתן לבחירה בדיאלוג: מחובר (ACTIVE) וגם השלים משיכה ראשונית. */
   isImportSelectable(account: GmailAccountSyncStatus): boolean {
-    return account.connected && account.initialImportCompleted;
+    return account.connected && !account.remoteDisconnectPending && account.initialImportCompleted && !this.busy(account);
   }
 
   /** פותח את דיאלוג "משוך מסמכים עכשיו"; כל החשבונות הזמינים מסומנים כברירת מחדל. */
-  openImportDialog(): void {
+  openImportDialog(id?: number): void {
     if (this.importing()) return;
-    this.selectedImportIds.set(new Set(this.selectableAccounts().map((a) => a.id)));
+    this.selectedImportIds.set(new Set(this.selectableAccounts().filter(a => id === undefined || id === a.id).map(a => a.id)));
     this.manualImportForm.reset();
     this.importDialogVisible.set(true);
   }
@@ -318,6 +355,10 @@ export class GmailIntegrationComponent implements OnInit {
 
   /** ייבוא מהחשבונות שנבחרו בדיאלוג (כפתור האישור). */
   importSelected(): void {
+    if ([...this.selectedImportIds()].some(id => !this.selectableAccounts().some(a => a.id === id))) {
+      this.selectedImportIds.set(new Set());
+      return;
+    }
     if (this.importing() || !this.hasImportSelection() || !this.manualRangeValid()) {
       this.manualImportForm.markAllAsTouched();
       return;
@@ -365,7 +406,7 @@ export class GmailIntegrationComponent implements OnInit {
         this.messageService.add({
           severity: 'error',
           summary: 'שגיאה',
-          detail: err?.error?.message ?? 'לא ניתן היה לייבא מהחשבונות. נסה שוב.',
+          detail: 'לא ניתן היה לייבא מהחשבונות. נסה שוב.',
           life: 5000,
           key: 'br',
         });

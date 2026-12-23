@@ -130,12 +130,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
         id: run.id,
         integrationId: run.integration_id,
         businessNumber: run.business_number,
-        query: run.query_text,
         startedAt: run.started_at,
         ...summary,
         ...(
           await this.store.query(
-            'SELECT pull_state,processing_state,scan_state,error_code FROM email_import_runs WHERE id=? AND firebase_id=?',
+            'SELECT pull_state,processing_state,scan_state,error_code,processing_finished_at AS finishedAt FROM email_import_runs WHERE id=? AND firebase_id=?',
             [run.id, owner],
           )
         )[0],

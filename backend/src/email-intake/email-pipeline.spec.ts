@@ -1,3 +1,6 @@
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { AdminGuard } from '../guards/admin.guard';
+import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { EmailPipelineService } from './email-pipeline.service';
 import { EmailPipelineStore } from './email-pipeline.store';
 import { EmailPipelineController } from './email-pipeline.controller';
@@ -695,4 +698,11 @@ describe('Gmail diagnostics in the run report', () => {
     expect(db.query.mock.calls[0][1][7]).toBe(first);
     expect(db.query.mock.calls[0][1][15]).toBe(second);
   });
+});
+
+it('protects every diagnostic route with authentication and the real admin guard', async () => {
+  expect(Reflect.getMetadata(GUARDS_METADATA, EmailPipelineController)).toEqual([FirebaseAuthGuard, AdminGuard]);
+  const guard = new AdminGuard({isAdmin: async () => false} as any);
+  const context = {switchToHttp: () => ({getRequest: () => ({user: {firebaseId:'owner'}})})};
+  await expect(guard.canActivate(context as any)).rejects.toThrow('Admin access required');
 });

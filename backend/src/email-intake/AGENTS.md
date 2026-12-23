@@ -58,3 +58,9 @@ mandatory gap after each ready step. No-progress work ends a burst immediately.
 ## Staged diagnostics
 
 See docs/features/email-staged-pipeline.md. Staged runs are opt-in and use DIAGNOSTIC cursor rows, held imports and PAUSED analysis jobs. Preserve scope, ownership, paid-attempt reservations and exact-hash inspection reuse. Never persist telemetry through a second connection while holding the run row lock. The schema script is preparation only.
+
+## Mail settings
+EmailPipelineController requires FirebaseAuthGuard and AdminGuard in addition to
+the mailbox owner boundary. Keep the ordinary sync-status response free of raw
+provider queries. Retry visibility is a read-only policy preview; always recheck
+ownership, routing, leases, AI outcomes and file metadata on execution.

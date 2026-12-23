@@ -297,7 +297,7 @@
           <div class="actions"><button type="button" class="primary" (click)="openAddPermissionDialog()">הוסף הרשאה</button></div>
         </div>
         @if (connectionsActivated()) {
-          <div class="integration-area"><app-gmail-integration /></div>
+          <div class="integration-area"><app-gmail-integration [businesses]="businesses()" /></div>
           <!-- Dedicated forwarding email is temporarily hidden; keep its implementation for reactivation.
           <div class="integration-area"><app-inbound-email /></div>
           -->
