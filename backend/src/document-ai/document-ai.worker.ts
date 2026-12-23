@@ -1,5 +1,6 @@
 import { safePipelineError } from '../email-intake/email-pipeline.policy';
 import { documentAiFailure } from './document-ai.failure';
+import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmailStage } from '../integrations/services/email-access-audit';
 import { AnalysisResultFenceError } from './document-ai.types';
 import { openAiUnits } from '../ai-costs/ai-costs.units';
 import { AiCostsService } from '../ai-costs/ai-costs.service';
@@ -77,7 +78,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         this.active.add(task);
       }
     } catch (error) {
-      this.logger.warn(JSON.stringify({ event: 'document.ai.dispatch_failure', ...safePipelineError(error) }));
+      recordEmailAccess(this.logger, { event: 'document.ai.dispatch_failure', ...safePipelineError(error), ...emailAccessErrorFields(error) }, true);
       if (!this.configurationError)
         this.logger.warn(
           'Document AI requires reviewed schema, measured capacity and a configured provider; no dispatch performed',
@@ -149,6 +150,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     this.rounds.set(cancellation, tracked);
     try {
       return await work;
+    } catch (error) {
+      recordEmailAccess(this.logger, { event: 'document.ai.task_failure', jobId: id, ...emailAccessErrorFields(error), failure: documentAiFailure(error) }, true);
+      throw error;
     } finally {
       this.active.delete(tracked);
       this.rounds.delete(cancellation);
@@ -332,6 +336,23 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
     }
   }
   async run(job: AnalysisJob, profile: CapacityProfile) {
+    if (job.purpose !== 'GMAIL') return this.runAnalysis(job, profile);
+    const context = analysisContext(job.context_json);
+    const runId = typeof context.emailRunId === 'string' && /^[a-f0-9-]{36}$/i.test(context.emailRunId) ? context.emailRunId : undefined;
+    const importId = Number(context.importId);
+    return emailAccessScope.run({ runId, importId: Number.isSafeInteger(importId) && importId > 0 ? importId : undefined, jobId: job.id }, async () => {
+      recordEmailAccess(this.logger, { event: 'email.analysis.job', outcome: 'claimed', state: job.state, attempt: job.attempts });
+      try {
+        return await this.runAnalysis(job, profile);
+      } finally {
+        recordEmailAccess(this.logger, { event: 'email.analysis.job', outcome: 'released', state: job.state, code: job.error_code || undefined });
+      }
+    });
+  }
+
+  private async runAnalysis(job: AnalysisJob, profile: CapacityProfile) {
+    const analysisStage = <T>(name: string, action: () => Promise<T>) => job.purpose === 'GMAIL'
+      ? traceEmailStage(this.logger, 'email.analysis.stage', name, action) : action();
     if (!['PREPARING', 'COMPLETING', 'RESULT_SAVED'].includes(job.state))
       return;
     let lostLease = false;
@@ -361,7 +382,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
       if (!['COMPLETING', 'RESULT_SAVED'].includes(job.state)) {
         assertDocumentExecution();
         const preparing = performance.now();
-        const input = await this.executor.prepareQueuedAnalysis(job, profile);
+        const input = await analysisStage('prepare', () => this.executor.prepareQueuedAnalysis(job, profile));
         preparationMs = performance.now() - preparing;
         input.quotaGroup = job.capacity_key;
         assertDocumentExecution();
@@ -379,13 +400,16 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           // Leave room for the 45s provider transport plus persistence margin.
           assertDocumentExecution(55000);
           if (
-            !(await this.store.admit(
+            !(await analysisStage('admit_provider', () => this.store.admit(
               job,
               profile,
               input.estimatedInput,
               input.maxOutputTokens,
-            ))
+            )))
           ) {
+            if (job.purpose === 'GMAIL') recordEmailAccess(this.logger, {
+              event: 'email.analysis.stage', stage: 'admit_provider', outcome: 'deferred', state: job.state, code: job.error_code || undefined,
+            });
             if (job.state === 'BLOCKED')
               await this.executor.recordQueuedFailure?.(job, job.error_code);
             return;
@@ -397,7 +421,7 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
           let outcome;
           const callProvider = async () => {
             const calling = performance.now();
-            try { return await provider.analyze(input, job.model); }
+            try { return await analysisStage('provider_call', () => provider.analyze(input, job.model)); }
             finally { providerCallMs = performance.now() - calling; }
           };
           try {
@@ -559,10 +583,10 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         }) }),
       });
       const completing = Date.now();
-      const result = await this.executor.completeQueuedAnalysis(
+      const result = await analysisStage('complete', () => this.executor.completeQueuedAnalysis(
         job,
         analysisContext(job.result_json) as any,
-      );
+      ));
       await this.store.patch(job, {
         state: 'COMPLETED',
         completion_json: JSON.stringify(result),
@@ -577,6 +601,9 @@ export class DocumentAiWorker implements BeforeApplicationShutdown {
         lease_expires_at: null,
       });
     } catch (error) {
+      if (job.purpose === 'GMAIL') recordEmailAccess(this.logger, {
+        event: 'email.analysis.failure', state: job.state, lostLease, failure: documentAiFailure(error),
+      }, true);
       if (lostLease) return;
       if (job.state === 'IN_FLIGHT') {
         await this.store.patch(job, {

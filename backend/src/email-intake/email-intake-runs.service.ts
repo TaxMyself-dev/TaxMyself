@@ -24,7 +24,7 @@ import {
 } from '../integrations/enums/integrations.enums';
 import { UserIntegration } from '../integrations/entities/user-integration.entity';
 import { EmailRuleBlockedError, EmailRulesChangedError } from './email-routing.policy';
-import { emailAccessErrorFields, emailAccessScope, recordEmailAccess } from '../integrations/services/email-access-audit';
+import { emailAccessErrorFields, emailAccessScope, recordEmailAccess, traceEmailStage } from '../integrations/services/email-access-audit';
 import { EmailProviderError } from '../integrations/providers/email-provider.error';
 import { LinkDownloader } from './links/link-downloader.service';
 import { LinkDownloadError } from './links/link-policy';
@@ -90,6 +90,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       from: options.from,
       to: options.to,
     });
+    recordEmailAccess(this.logger, { event: 'email.scan.created', runId, integrationId: integration.id, syncType: options.type || 'MANUAL' });
     // Initial onboarding records the integration's running status before waking the scanner.
     if (options.type !== 'INITIAL') this.requestWake();
     return runId;
@@ -241,8 +242,12 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
 
   private async runStep(run: EmailRun, maxConcurrency: number): Promise<boolean> {
     if (!this.enabled() || !hasEmailMemoryHeadroom()) return false;
-    const token = await this.store.leaseRun(run.id);
-    if (!token) return false;
+    const token = await traceEmailStage(this.logger, 'email.scan.step', 'claim_run', () => this.store.leaseRun(run.id));
+    if (!token) {
+      recordEmailAccess(this.logger, { event: 'email.scan.step', stage: 'claim_run', outcome: 'not_claimed' });
+      return false;
+    }
+    recordEmailAccess(this.logger, { event: 'email.scan.step', outcome: 'claimed', scanState: run.scan_state, attempt: (run.attempts || 0) + 1 });
     let leaseError: unknown;
     let renewal: Promise<void> | undefined;
     const heartbeat = setInterval(() => {
@@ -290,13 +295,17 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           }
         },
       );
-      const processMessage = async (item: EmailItem) => {
+      const inItem = <T>(item: EmailItem, runItem: () => Promise<T>) =>
+        emailAccessScope.run({ ...emailAccessScope.getStore(), itemId: item.id }, runItem);
+      const scanStage = <T>(name: string, action: () => Promise<T>) =>
+        traceEmailStage(this.logger, 'email.scan.item', name, action);
+      const processMessage = (item: EmailItem) => inItem(item, async () => {
         metadataFailureStage = 'load_message';
         if (!hasEmailMemoryHeadroom()) return;
         progressed = true;
         try {
-          const parts = await metrics.measure('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, source));
-          await metrics.measure('persist_parts', () => this.store.recordParts(run, token, item, parts, !linkPass));
+          const parts = await metrics.measure('read_message', () => scanStage('read_message', () => this.reader.durableParts(integration, item.message_id, undefined, source)));
+          await metrics.measure('persist_parts', () => scanStage('persist_parts', () => this.store.recordParts(run, token, item, parts, !linkPass)));
         } catch (error) {
           if (error instanceof EmailRuleBlockedError) {
             await this.store.finishItem(run,token,item,'FILTERED');
@@ -312,8 +321,8 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           await this.store.retryItem(run, token, item, linkPass ? 'LINK_SCAN_RETRY' : 'MESSAGE_RETRY');
         }
 
-      };
-      const processPart = async (item: EmailItem) => {
+      });
+      const processPart = (item: EmailItem) => inItem(item, async () => {
           if (!hasEmailMemoryHeadroom()) return;
           if(item.part_path.startsWith('link:')){
             return this.store.withLinkLock(item.id,async()=>{
@@ -321,18 +330,18 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             progressed = true;
             try{
               if(!this.links)throw new LinkDownloadError('LINK_DOWNLOAD_UNAVAILABLE');
-              const url=await metrics.measure('read_link_source', () => this.reader.assertLinkedSource(integration,item.message_id,item.part_path));
+              const url=await metrics.measure('read_link_source', () => scanStage('read_link_source', () => this.reader.assertLinkedSource(integration,item.message_id,item.part_path)));
               const assertAllowed=async()=>{
                 if(this.routing){const metadata=typeof item.source_metadata_json==='string'?JSON.parse(item.source_metadata_json):item.source_metadata_json||{};await this.routing.assertAllowed(run.firebase_id,run.integration_id,metadata.gmailFrom);}
                 const current=await this.integrations.findOwnedByIdOrThrow(run.integration_id,run.firebase_id);
                 if(current.status!==IntegrationStatus.ACTIVE)throw new LinkDownloadError('LINK_ACCESS_REQUIRED');
               };
-              const downloaded=await metrics.measure('download_link', () => this.links.download(url,{costOwner:{owner:run.firebase_id,actor:run.firebase_id},costParentId:String(item.id),assertAllowed,reserveModel:async()=>{
+              const downloaded=await metrics.measure('download_link', () => scanStage('download_link', () => this.links.download(url,{costOwner:{owner:run.firebase_id,actor:run.firebase_id},costParentId:String(item.id),assertAllowed,reserveModel:async()=>{
                 await assertAllowed();
                 await this.store.linkTelemetry(run,token,item,{paidAttemptReserved:true});
-              }}));
+              }})));
               await this.store.linkTelemetry(run,token,item,{...downloaded.metrics,ms:downloaded.ms});
-              const result=await metrics.measure('store_link', () => this.storage.accept(run,item,downloaded.bytes));
+              const result=await metrics.measure('store_link', () => scanStage('store_link', () => this.storage.accept(run,item,downloaded.bytes)));
               await this.store.finishItem(run,token,item,result.duplicate?'DUPLICATE':'IMPORTED',result.id);
             }catch(error){
               if(error instanceof EmailRuleBlockedError){await this.store.finishItem(run,token,item,'FILTERED');return;}
@@ -350,11 +359,11 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           progressed = true;
           let itemStage = 'download_attachment';
           try {
-            const bytes = await metrics.measure('download_attachment', () => this.reader.durableDownload(
+            const bytes = await metrics.measure('download_attachment', () => scanStage('download_attachment', () => this.reader.durableDownload(
               integration, item.message_id, item.part_path,
-            ));
+            )));
             itemStage = 'store_attachment';
-            const result = await metrics.measure('store_attachment', () => this.storage.accept(run, item, bytes));
+            const result = await metrics.measure('store_attachment', () => scanStage('store_attachment', () => this.storage.accept(run, item, bytes)));
             itemStage = 'finish_attachment';
             await this.store.finishItem(
               run, token, item, result.duplicate ? 'DUPLICATE' : 'IMPORTED', result.id,
@@ -385,7 +394,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
             );
           }
 
-      };
+      });
       if (concurrency >= 3) {
         stage = 'scan_lanes';
         const initialMessages = await this.store.items(run.id, messageKind, 1);
@@ -454,6 +463,7 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       }
       stage = 'refresh_run';
       const status = await metrics.measure('refresh_run', () => this.store.refreshRun(run, token));
+      recordEmailAccess(this.logger, { event: 'email.scan.step', stage, outcome: 'completed', pull: status.pull, progressed });
       stage = 'finalize_sync';
       if (status.pull === 'COMPLETE' && run.sync_type !== 'MANUAL') {
         let cursor = new Date(run.started_at);
@@ -515,6 +525,9 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
           : terminal
           ? 'EMAIL_RETRY_EXHAUSTED'
           : 'EMAIL_RETRY_PENDING';
+      recordEmailAccess(this.logger, { event: 'email.scan.transition', stage, messageCode,
+        nextState: category === 'CONTRACT' && run.page_token ? 'CURSOR_RESTART' : terminal ? 'PARTIAL' : 'RETRY',
+        ...emailAccessErrorFields(error), category }, true);
       // Expired cursor: restart the frozen query; durable item identities/hash dedup survive.
       if (category === 'CONTRACT' && run.page_token) {
         const transition = await this.store.query(
@@ -550,10 +563,10 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       clearInterval(heartbeat);
       if (renewal) await renewal;
       this.logger.log(JSON.stringify({ event: 'email.pull.step', runId: run.id, source, concurrency, progressed, lanes: laneStats && { admitted: laneStats.admitted, counts: laneStats.counts, peakActive: laneStats.peakActive }, ...metrics.snapshot() }));
-      await this.store.query(
+      await traceEmailStage(this.logger, 'email.scan.step', 'release_run', () => this.store.query(
         'UPDATE email_import_runs SET lease_token=NULL,lease_expires_at=NULL WHERE id=? AND lease_token=?',
         [run.id, token],
-      );
+      ));
     }
   }
   private logFailure(run: EmailRun, stage: string, error: unknown, item?: EmailItem): void {

@@ -1,5 +1,8 @@
 import { writeEmailWorkAudit } from './email-work-audit';
-jest.mock('./email-work-audit',()=>({writeEmailWorkAudit:jest.fn().mockResolvedValue(undefined)}));
+jest.mock('./email-work-audit', () => ({
+  EmailWorkAuditFile: jest.fn().mockImplementation(() => ({ write: jest.fn().mockResolvedValue(undefined) })),
+  writeEmailWorkAudit: jest.fn().mockResolvedValue(undefined),
+}));
 import { createHash } from 'crypto';
 import { EmailProcessingWorker } from './email-processing.worker';
 import { EmailIntakeStore } from './email-intake.store';

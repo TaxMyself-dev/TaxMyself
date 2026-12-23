@@ -2,6 +2,7 @@ import { emailWorkerLock } from './email-worker-scope';
 import { EmailProcessingWake } from './email-processing-wake';
 import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { writeEmailWorkAudit } from './email-work-audit';
+import { emailAccessScope, emailDiagnosticRuntime, recordEmailAccess } from '../integrations/services/email-access-audit';
 import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
 import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common';
@@ -261,7 +262,7 @@ export class EmailProcessingWorker {
       documentAiModelConfigured: !!model && model.trim() === model,
       pid: process.pid,
       workerHash: createHash('sha256')
-        .update(this.tick.toString() + this.runOne.toString() + this.recordFailure.toString())
+        .update(this.tick.toString() + this.processWork.toString() + this.recordFailure.toString())
         .digest('hex')
         .slice(0, 16),
     };
@@ -295,7 +296,7 @@ export class EmailProcessingWorker {
     stage: string,
     error: unknown,
   ) {
-    const failure = emailWorkFailure(work, stage, error),
+    const failure = { ...emailWorkFailure(work, stage, error), ...emailDiagnosticRuntime() },
       event = { event: 'email.work.failure', ...failure, ...this.runtime() };
     this.logger.warn(JSON.stringify(event));
     await this.audit(event);
@@ -313,6 +314,10 @@ export class EmailProcessingWorker {
     }
   }
   async runOne(work: EmailWork) {
+    return emailAccessScope.run({ importId: work.id, runId: work.email_run_id || undefined }, () => this.processWork(work));
+  }
+
+  private async processWork(work: EmailWork) {
     if (!this.enabled()) return;
     const runner = this.store.db.createQueryRunner();
     let locked = false;
@@ -330,20 +335,32 @@ export class EmailProcessingWorker {
         .digest('hex')
         .slice(0, 48);
     let stage = 'connect_worker';
+    let stageStarted = performance.now();
+    const report = (outcome: string) => recordEmailAccess(this.logger, {
+      event: 'email.work.stage', stage, outcome, state: work.email_work_state,
+      attempt: (work.email_attempts || 0) + 1, ms: Math.round(performance.now() - stageStarted),
+    });
+    const advance = (next: string) => {
+      report('completed');
+      stage = next;
+      stageStarted = performance.now();
+      report('started');
+    };
+    report('started');
     try {
       await runner.connect();
-      stage = 'acquire_business_lock';
+      advance('acquire_business_lock');
       locked =
         Number(
           (await runner.query('SELECT GET_LOCK(?,0) AS acquired', [lock]))[0]
             ?.acquired,
         ) === 1;
       if (!locked) return;
-      stage = 'claim_work';
+      advance('claim_work');
       token = await this.store.claimWork(work);
       if (!token) return;
       work.email_lease_token = token;
-      stage = 'load_business';
+      advance('load_business');
       const business = await this.businesses.findOneBy({
         firebaseId: work.firebase_id,
         businessNumber: work.business_number,
@@ -356,7 +373,7 @@ export class EmailProcessingWorker {
       )
         throw new Error('Business scope mismatch');
       if (work.email_work_state === 'MOVE_PENDING') {
-        stage = 'read_intake_file';
+        advance('read_intake_file');
         const metadata = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -368,21 +385,21 @@ export class EmailProcessingWorker {
           )
         )
           throw new Error('File outside intake destination');
-        stage = 'move_to_inbox';
+        advance('move_to_inbox');
         if (parents[0] !== business.driveInboxFolderId)
           await this.drive.moveFile(
             work.drive_file_id,
             parents[0],
             business.driveInboxFolderId,
           );
-        stage = 'save_inbox_state';
+        advance('save_inbox_state');
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveInboxFolderId,
           email_work_state: 'READY',
         });
       }
       if (['READY', 'AI_PREPARED'].includes(work.email_work_state)) {
-        stage = 'read_analysis_file';
+        advance('read_analysis_file');
         const scopedFile = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -395,7 +412,7 @@ export class EmailProcessingWorker {
           ].includes(scopedFile.parents[0])
         )
           throw new Error('AI file outside business inbox');
-        stage = 'queue_analysis';
+        advance('queue_analysis');
         await this.documents.queueEmailWork(work, token);
       } else if (work.email_work_state === 'AI_IN_FLIGHT') {
         const outcome = {
@@ -409,7 +426,7 @@ export class EmailProcessingWorker {
           email_ai_state: 'RESULT_SAVED',
           email_result_json: JSON.stringify(outcome),
         });
-        stage = 'persist_analysis_result';
+        advance('persist_analysis_result');
         await this.documents.persistEmailWork(work, token, outcome);
       } else if (work.email_work_state === 'RESULT_SAVED') {
         let outcome: any;
@@ -430,13 +447,13 @@ export class EmailProcessingWorker {
         await this.documents.persistEmailWork(work, token, outcome);
       }
       if (work.email_work_state === 'ROUTING_PENDING') {
-        stage = 'complete_routing';
+        advance('complete_routing');
         await this.documents.completeEmailRouting(work, token);
         // A subsequent worker pass acquires the destination business lock.
         if (work.business_number !== business.businessNumber) return;
       }
       if (work.email_work_state === 'MOVE_PROCESSED') {
-        stage = 'read_processed_file';
+        advance('read_processed_file');
         const metadata = await this.drive.getIntakeFileMetadata(
           work.drive_file_id,
         );
@@ -449,19 +466,19 @@ export class EmailProcessingWorker {
           ].includes(parents[0])
         )
           throw new Error('File outside processing destination');
-        stage = 'move_to_processed';
+        advance('move_to_processed');
         if (parents[0] !== business.driveProcessedFolderId)
           await this.drive.moveFile(
             work.drive_file_id,
             parents[0],
             business.driveProcessedFolderId,
           );
-        stage = 'match_analyzed_document';
+        advance('match_analyzed_document');
         if (work.email_decision === 'ACCOUNTING' &&
             await this.billing?.hasModulesAccess(work.firebase_id, [ModuleName.OPEN_BANKING, ModuleName.EXPENSES])) {
           await this.documents.matchAnalyzedEmail(work);
         }
-        stage = 'save_review_state';
+        advance('save_review_state');
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveProcessedFolderId,
           email_work_state: 'AWAITING_APPROVAL',
@@ -470,6 +487,7 @@ export class EmailProcessingWorker {
       }
       if (['DELETE_PENDING', 'DELETE_RETRY'].includes(work.email_work_state))
         await this.deleteOne(work, token, business);
+      report('finished');
     } catch (error) {
       await this.recordFailure(work, token, stage, error);
       if (token)
@@ -483,6 +501,7 @@ export class EmailProcessingWorker {
           email_error_code: 'WORK_RETRY',
         }).catch(error=>{throw new EmailWorkStageError('save_retry_state',error)});
     } finally {
+      recordEmailAccess(this.logger, { event: 'email.work.release', stage, claimed: !!token, state: work.email_work_state });
       try {
         if (token)
           await this.store
