@@ -404,3 +404,27 @@ Before connecting Gmail or Outlook the user chooses an owned business. That
 selection also targets direct Drive uploads. It is cleared on re-entry, including
 after provider return, and does not change the introduction form. Mail remains
 optional. No database, permission, provider API or classification rule changes.
+
+## Shared home and mixed accounts (2026-12-23)
+
+Setup now prepares all owned businesses in one transaction under the same user lock
+as payment assignments. A single business gets three defaults. Two businesses get
+five. Each business has a bill named for the business and a separate
+`חשבון מעורב <business>`. One `הבית של <first name>` serves the owner. A new home
+uses the primary business as its required storage key. An existing owned home can
+keep its original key. The client submits that bill's actual business number.
+Selecting business or mixed requires choosing the business for multi-business
+owners. A private source does not preselect a business for a new mixed assignment.
+
+The read endpoint reports accountsNeedSetup without writing. Preparing defaults
+on entry or resume reuses typed bills, normalizes their names and consolidates
+duplicates by purpose and business (home by owner). A name collision adds the
+business number for disambiguation. Unknown-purpose bills are preserved separately
+and cannot be inferred from their names. Linked active sources with unknown usage
+require an explicit choice. No global data repair runs at deployment.
+
+Consolidation moves source links, cache and slim bill references before deleting
+redundant bills. Already classified, locked or confirmed transactions keep their
+business attribution. Rules scoped to a bill could otherwise apply to new sources,
+so any rules on a duplicate group stop preparation with a conflict and rollback.
+No schema change or change to classification rules.

@@ -140,6 +140,7 @@ interface SetupState {
   version: { person: number; business: number };
   answers: Answers;
   missing: { key: string; label: string }[];
+  accountsNeedSetup?: boolean;
   bills: {
     id: number;
     name: string;
@@ -882,29 +883,44 @@ export class SetupComponent implements OnDestroy {
           if (this.valid(owner, generation)) this.step.set(1);
         }
       }
-    } catch {
+    } catch (error) {
       if (this.valid(owner, generation)) {
-        if (accepted) this.error.set('אישור ההיכרות נשמר. לא הצלחנו לטעון את השלב הבא. אפשר לנסות להמשיך שוב.');
+        if (accepted && !this.understandingDialog()) this.error.set(this.accountError(error));
+        else if (accepted) this.error.set('אישור ההיכרות נשמר. לא הצלחנו לטעון את השלב הבא. אפשר לנסות להמשיך שוב.');
         else this.understandingError.set("האישור לא נשמר. יש לבדוק שוב או לרענן.");
       }
     } finally {
       if (this.valid(owner, generation)) this.busy.set(false);
     }
   }
-  async ensureAccounts(businessNumber = this.state()?.businessNumber, includeMixed = false) {
+  async ensureAccounts(businessNumber = this.state()?.businessNumber) {
     const state = this.state(),
       owner = this.owner,
       generation = this.generation;
     if (!state || !owner || !businessNumber) return;
     const updated = await firstValueFrom(
       this.http.post<SetupState>(this.base + "/accounts/defaults", {
-        businessNumber, ...(includeMixed ? { includeMixed } : {}),
+        businessNumber,
       })
     );
-    if (this.valid(owner, generation))
-      this.state.update(current => current?.businessNumber === businessNumber
-        ? updated
-        : current ? { ...current, bills: updated.bills } : current);
+    if (this.valid(owner, generation)) {
+      const byId = new Map(updated.sources.map(source => [source.id, source.billId]));
+      const flow = this.bankReturn();
+      if (flow && flow.phase !== 'ready') {
+        const restored = { ...flow, sources: flow.sources.map(source =>
+          byId.has(source.id) ? { ...source, billId: byId.get(source.id)! } : source) };
+        this.bankReturn.set(restored);
+        saveSetupBankReturn(restored);
+      }
+      this.state.update(current => {
+        if (!current) return current;
+        // Keep the active introduction and the bank callback's visibility fence.
+        const sources = current.sources.map(source => byId.has(source.id)
+          ? { ...source, billId: byId.get(source.id)! } : source);
+        return { ...current, bills: updated.bills, accountsNeedSetup: updated.accountsNeedSetup, sources,
+          unassigned: sources.filter(source => source.active && source.billId == null).map(source => source.id) };
+      });
+    }
   }
   async authorizeAutomation() {
     const s = this.state();
@@ -1460,6 +1476,16 @@ export class SetupComponent implements OnDestroy {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
+      if (this.step() > 0 && this.state()?.accountsNeedSetup) {
+        try {
+          await this.ensureAccounts();
+        } catch (error) {
+          if (!this.valid(owner, generation)) return;
+          this.step.set(1);
+          this.error.set(this.accountError(error));
+        }
+        if (!this.valid(owner, generation)) return;
+      }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
       else this.openWhenClear();
@@ -1580,7 +1606,7 @@ export class SetupComponent implements OnDestroy {
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
       this.state.update(current => current?.businessNumber === state.businessNumber
-        ? { ...current, businesses: state.businesses, bills: state.bills, sources: state.sources, unassigned: state.unassigned }
+        ? { ...current, businesses: state.businesses, bills: state.bills, sources: state.sources, unassigned: state.unassigned, accountsNeedSetup: state.accountsNeedSetup }
         : current);
       for (const src of state.sources) {
         if (!this.assignmentForm.controls[String(src.id)])
@@ -1668,12 +1694,16 @@ export class SetupComponent implements OnDestroy {
         sessionStorage.setItem("keepintax.setup.scope:" + this.owner, value);
       } catch {}
   }
+  private accountError(error: any) {
+    return error?.status === 409 && typeof error.error?.message === 'string'
+      ? error.error.message
+      : 'לא הצלחנו להכין את קבוצות השיוך לחשבונות ולכרטיסים. אפשר לחזור לשלב הקודם ולהיכנס שוב.';
+  }
   private needsSourceAssignment() {
     const state = this.state();
     if (!state || state.unassigned.length) return true;
-    if (state.businesses.length < 2) return false;
     return state.sources.some(source => {
-      if (!source.active) return false;
+      if (!source.active || source.billId == null) return false;
       const purpose = this.sourcePurpose(source);
       if (!purpose) return true;
       return purpose !== 'home' && !state.businesses.some(b => b.number === this.sourceBusinessNumber(source));
@@ -1691,7 +1721,7 @@ export class SetupComponent implements OnDestroy {
     );
   }
   canEnable() {
-    if (this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
+    if (this.state()?.accountsNeedSetup || this.bankWaiting() || this.pendingIntroduction() || this.choosingSourceBusiness() !== null || this.savingSourcePurpose().size) return false;
     return (
       this.state()?.businessUnderstood !== false &&
       !!this.status()?.connected &&
@@ -1741,7 +1771,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.sourceBusinessForm.reset({
-      number: this.sourceBusinessNumber(source) ?? '',
+      number: this.sourcePurpose(source) === 'home' ? '' : this.sourceBusinessNumber(source) ?? '',
     }, { emitEvent: false });
     this.sourceBusinessPurpose.set(purpose);
     this.choosingSourceBusiness.set(source.id);
@@ -1759,7 +1789,7 @@ export class SetupComponent implements OnDestroy {
         (purpose !== 'home' && state.businesses.length > 1 && !selectedBusiness)) return;
     const priorPurpose = this.sourcePurpose(source);
     const priorBusiness = this.sourceBusinessNumber(source);
-    if (priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
+    if (!state.accountsNeedSetup && priorPurpose === purpose && (purpose === 'home' || priorBusiness === business)) {
       if (this.choosingSourceBusiness() === id) this.choosingSourceBusiness.set(null);
       return;
     }
@@ -1770,14 +1800,16 @@ export class SetupComponent implements OnDestroy {
     const persist = async () => {
       if (!this.valid(owner,generation)) return;
       try {
-        let bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
-        if (!bill) {
-          await this.ensureAccounts(business, purpose === 'mixed');
+        const target = () => this.state()?.bills.find(item => item.usageType === purpose &&
+          (purpose === 'home' ? state.businesses.some(b => b.number === item.businessNumber) : item.businessNumber === business));
+        let bill = target();
+        if (!bill || this.state()?.accountsNeedSetup) {
+          await this.ensureAccounts(business);
           if (!this.valid(owner,generation)) return;
-          bill=this.state()?.bills.find(item=>item.businessNumber===business && item.usageType===purpose);
+          bill = target();
         }
         if (!bill) throw Error('DEFAULT_ACCOUNT_UNAVAILABLE');
-        await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:business,billId:bill.id}));
+        await firstValueFrom(this.http.post(this.base+'/sources/'+id+'/assignment', {businessNumber:bill.businessNumber,billId:bill.id}));
         if (this.valid(owner,generation)) {
           const flow = this.bankReturn();
           if (flow?.business === state.businessNumber && flow.phase !== 'ready') {
@@ -1793,9 +1825,9 @@ export class SetupComponent implements OnDestroy {
           });
           this.assignmentForm.controls[String(id)]?.setValue(String(bill.id), { emitEvent: false });
         }
-      } catch {
+      } catch (error) {
         if (this.valid(owner,generation)) {
-          this.error.set('לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
+          this.error.set(this.state()?.accountsNeedSetup ? this.accountError(error) : 'לא הצלחנו לאשר את שמירת השימוש באמצעי התשלום. אפשר לנסות שוב.');
         }
       } finally {
         if (this.valid(owner,generation)) {
@@ -1949,9 +1981,9 @@ export class SetupComponent implements OnDestroy {
         this.step.set(next);
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
-          if (!this.state()?.syntheticConnections) {
-            failureMessage = "לא הצלחנו להכין את קבוצות השיוך לחשבונות ולכרטיסים. אפשר לחזור לשלב הקודם ולהיכנס שוב.";
-            await this.ensureAccounts();
+          if (!this.state()?.syntheticConnections || this.state()?.accountsNeedSetup) {
+            try { await this.ensureAccounts(); }
+            catch (error) { failureMessage = this.accountError(error); throw error; }
             failureMessage = stepFailure;
           }
           this.startPolling();

@@ -1181,6 +1181,61 @@ describe("owner setup state and tenant boundaries", () => {
 
 
 
+  it('uses the same home from the second business and requires an explicit mixed target', async () => {
+    await load();
+    const businesses = [...data().businesses, {number:'second',name:'צילום',type:'EXEMPT',introductionReady:true}];
+    const bills = [...data().bills,
+      {id:3,name:'חשבון מעורב נגרות',usageType:'mixed',businessNumber:'biz'},
+      {id:4,name:'חשבון מעורב צילום',usageType:'mixed',businessNumber:'second'}];
+    component.state.set({...data(),businesses,bills,businessNumber:'second'});
+    const home = component.setSourcePurpose(7,'home');
+    const assign = http.expectOne(base+'/sources/7/assignment');
+    expect(assign.request.body).toEqual({businessNumber:'biz',billId:2});
+    assign.flush({});
+    await home;
+    component.chooseSourceBusiness(component.state()!.sources[0],'mixed');
+    expect(component.sourceBusinessForm.controls.number.value).toBe('');
+    await component.setSourcePurpose(7,'mixed');
+    await component.assignSelectedSourceBusiness(7,'foreign');
+    http.expectNone(base+'/sources/7/assignment');
+    const mixed = component.assignSelectedSourceBusiness(7,'second');
+    const pick = http.expectOne(base+'/sources/7/assignment');
+    expect(pick.request.body).toEqual({businessNumber:'second',billId:4});
+    pick.flush({});
+    await mixed;
+    expect(component.sourceBusinessName(component.state()!.sources[0])).toBe('צילום');
+    expect(component.state()!.businessNumber).toBe('second');
+    http.expectNone(base+'/accounts/defaults');
+  });
+
+  it('refreshes references to merged home accounts on resume before classification', async () => {
+    const prior = {...data(), businessUnderstood:true, missing:[], accountsNeedSetup:true,
+      sources:[{...data().sources[0],billId:9}],unassigned:[]};
+    http.expectOne(base).flush(prior);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    // A resumed setup uses the persisted canonical IDs returned by the server.
+    http.expectOne(base+'/accounts/defaults').flush({...prior,accountsNeedSetup:false,
+      sources:[{...prior.sources[0],billId:2}]});
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    http.match(r => r.url.endsWith('/onboarding/result')).forEach(r => r.flush({rows:[]}));
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(component.state()!.sources[0].billId).toBe(2);
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
+    expect(component.canEnable()).toBeTrue();
+    fixture.destroy();
+  });
+
+  it('assigns mixed directly for a single business', async () => {
+    await load();
+    component.state.set({...data(),bills:[...data().bills,{id:5,name:'חשבון מעורב נגרות',usageType:'mixed',businessNumber:'biz'}]});
+    const saving = component.setSourcePurpose(7,'mixed');
+    const request = http.expectOne(base+'/sources/7/assignment');
+    expect(request.request.body).toEqual({businessNumber:'biz',billId:5});
+    request.flush({});
+    await saving;
+    expect(component.sourcePurpose(component.state()!.sources[0])).toBe('mixed');
+  });
+
   it('saves business/home usage through existing account assignments and switches exclusively',async()=>{
     await load();const bills=[...data().bills,{id:3,name:'העסק',businessNumber:'biz',usageType:'business'}];
     component.state.set({...data(),bills});

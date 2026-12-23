@@ -4,6 +4,7 @@ import { FirebaseAuthGuard } from '../guards/firebase-auth.guard';
 import { OnboardingAiGuard } from './onboarding.controller';
 import { SetupController } from './setup.controller';
 import { emptySetup } from './setup.domain';
+import { accountPlan } from './setup-accounts';
 import { Bill } from '../transactions/bill.entity';
 import { Source } from '../transactions/source.entity';
 
@@ -299,6 +300,18 @@ describe('owner setup API', () => {
       }),
     ).rejects.toThrow();
   });
+  it('rejects a second home under another name on both creation and edit', async () => {
+    const f = fixture();
+    const home = {id:4,usageType:'home',businessNumber:'other'};
+    const input = {businessNumber:'biz',name:'חדש',usageType:'home' as const};
+    f.repo.findOne.mockResolvedValueOnce({}).mockResolvedValueOnce(null).mockResolvedValueOnce(home);
+    await expect(f.service.createAccount(req,input)).rejects.toThrow('כבר קיים חשבון לשימוש הזה');
+    expect(f.repo.findOne).toHaveBeenLastCalledWith({where:{userId:'owner',usageType:'home'}});
+    f.repo.findOne.mockResolvedValueOnce({}).mockResolvedValueOnce({id:5,usageType:'mixed'})
+      .mockResolvedValueOnce(null).mockResolvedValueOnce(home);
+    await expect(f.service.updateAccount(req,'5',input)).rejects.toThrow('כבר קיים חשבון לשימוש הזה');
+    expect(f.repo.save).not.toHaveBeenCalled();
+  });
   it('verifies the permanent source and target account before association', async () => {
     const f = fixture();
     f.repo.findOne.mockResolvedValue({
@@ -339,30 +352,78 @@ describe('owner setup API', () => {
     expect(result.businesses.map(b => [b.number, b.introductionReady]))
       .toEqual([['biz', true], ['second', false]]);
   });
-  it('creates owner-scoped business/home/mixed defaults idempotently under the owner lock', async () => {
-    const f = fixture(),
-      saved: any[] = [];
-    f.repo.findOne.mockImplementation(
-      async (options) =>
-        saved.find((b) =>
-          Object.entries(options.where).every(([k, v]) => b[k] === v),
-        ) || null,
-    );
-    f.repo.save.mockImplementation(async (row) => {
+  function accountsFixture() {
+    const f = fixture();
+    const saved: any[] = [];
+    f.repo.findOne.mockResolvedValue({ fName:'שמואל', firebaseId:'owner' });
+    f.repo.find.mockImplementation(async () => [...saved]);
+    f.repo.save.mockImplementation(async row => {
       const value = { ...row, id: 100 + saved.length };
       saved.push(value);
       return value;
     });
-    await f.service.defaults(req, { businessNumber: 'biz' });
-    await f.service.defaults(req, { businessNumber: 'biz' });
-    expect(saved).toHaveLength(2);
-    await f.service.defaults(req, { businessNumber: 'biz', includeMixed: true });
-    await f.service.defaults(req, { businessNumber: 'biz', includeMixed: true });
-    expect(saved).toHaveLength(3);
-    expect(saved.map((s) => s.usageType)).toEqual(['business', 'home', 'mixed']);
-    expect(
-      saved.every((s) => s.userId === 'owner' && s.businessNumber === 'biz'),
-    ).toBe(true);
+    f.repo.update = jest.fn(async (where, changes) => Object.assign(
+      saved.find(row => row.id === where.id && row.userId === where.userId), changes));
+    f.scope.directory[0].businessName = 'נגרות';
+    return { ...f, saved };
+  }
+
+  it('creates all three accounts up front, including mixed, and reuses them on retry', async () => {
+    const f = accountsFixture();
+    await f.service.defaults(req, { businessNumber:'biz' });
+    expect(f.saved.map(b => b.billName)).toEqual(['נגרות', 'חשבון מעורב נגרות', 'הבית של שמואל']);
+    expect(f.saved.every(b => b.userId === 'owner' && b.businessNumber === 'biz')).toBe(true);
+    const second = await f.service.defaults(req, { businessNumber:'biz', includeMixed:true });
+    expect(second.accountsNeedSetup).toBe(false);
+    expect(f.repo.save).toHaveBeenCalledTimes(3);
+    expect(f.repo.findOne).toHaveBeenCalledWith({where:{firebaseId:'owner'},lock:{mode:'pessimistic_write'}});
+  });
+
+  it('creates five accounts from either business with one primary home and two mixed bills', async () => {
+    const f = accountsFixture();
+    f.scope.directory.unshift({businessNumber:'second',businessName:'צילום',businessType:'EXEMPT'});
+    Object.assign(f.scope.directory[1], {proprietorRole:'PRIMARY'});
+    await f.service.defaults(req, {businessNumber:'second'});
+    await f.service.defaults(req, {businessNumber:'biz'});
+    expect(f.saved.map(b => [b.businessNumber,b.usageType,b.billName])).toEqual([
+      ['second','business','צילום'], ['second','mixed','חשבון מעורב צילום'],
+      ['biz','business','נגרות'], ['biz','mixed','חשבון מעורב נגרות'], ['biz','home','הבית של שמואל'],
+    ]);
+  });
+
+  it('renames legacy defaults in place and never treats a matching unknown name as a purpose', async () => {
+    const f = accountsFixture();
+    f.saved.push({id:4,userId:'owner',businessNumber:'biz',billName:'העסק של שמואל',usageType:'business'},
+      {id:5,userId:'owner',businessNumber:'biz',billName:'משותף · שמואל',usageType:'mixed'},
+      {id:6,userId:'owner',businessNumber:'biz',billName:'נגרות',usageType:'unknown'});
+    await f.service.defaults(req, {businessNumber:'biz'});
+    expect(f.saved[0]).toMatchObject({id:4,billName:'נגרות · biz'});
+    expect(f.saved[1]).toMatchObject({id:5,billName:'חשבון מעורב נגרות'});
+    expect(f.saved[2]).toMatchObject({id:6,billName:'נגרות',usageType:'unknown'});
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('SET billName=?'),['חשבון מעורב נגרות','owner',5]);
+    expect(accountPlan(f.scope.directory,f.saved,'שמואל').every(t => !t.needed)).toBe(true);
+  });
+
+  it('consolidates legacy home references by owner and keeps distinct businesses even with identical names', async () => {
+    const f = accountsFixture();
+    f.scope.directory.push({businessNumber:'second',businessName:'נגרות',businessType:'EXEMPT'});
+    for (const [id,businessNumber] of [[7,'second'],[8,'biz'],[9,'biz']])
+      f.saved.push({id,userId:'owner',businessNumber,usageType:'home',billName:'הבית של שמואל'});
+    await f.service.defaults(req, {businessNumber:'biz'});
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE source SET billId=? WHERE userId=?'),[8,'owner',[7,9]]);
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('UPDATE slim_transactions SET billId=? WHERE userId=?'),[8,'owner',[7,9]]);
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('ELSE c.businessNumber END'),[8,'הבית של שמואל','biz','owner',[7,9]]);
+    expect(f.db.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM bill WHERE userId=?'),['owner',[7,9]]);
+    expect(f.saved.filter(b => b.usageType === 'business').map(b => b.billName)).toEqual(['נגרות','נגרות · second']);
+  });
+
+  it('refuses to broaden existing merchant rules when combining duplicate accounts', async () => {
+    const f = accountsFixture();
+    for (const id of [1,2]) f.saved.push({id,userId:'owner',businessNumber:'biz',billName:'נגרות',usageType:'business'});
+    f.db.query.mockResolvedValue([{id:3}]);
+    await expect(f.service.defaults(req,{businessNumber:'biz'})).rejects.toThrow('כללי סיווג');
+    expect(f.db.query).toHaveBeenCalledTimes(1);
+    expect(f.repo.save).not.toHaveBeenCalled();
   });
 
   it('starts map preparation only after accepted understanding and does not wait for it', async () => {

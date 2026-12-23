@@ -71,6 +71,7 @@ import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
 import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
+import { accountPlan, prepareAccounts } from './setup-accounts';
 import { readBusinessIntroductions } from './business-introductions';
 
 class VersionDto {
@@ -178,37 +179,11 @@ export class SetupController {
     await this.domain.assertAiAccess(user);
     await this.db.transaction(async (manager) => {
       const owner = await manager.getRepository(User).findOne({
-          where: { firebaseId: scope.owner },
-          lock: { mode: 'pessimistic_write' },
-        }),
-        repo = manager.getRepository(Bill);
-      const selected = scope.directory.find((b) => b.businessNumber === scope.business);
-      const businessName = selected?.businessName || scope.business;
-      for (const [usageType, prefix] of [
-        ['business', 'העסק של '],
-        ['home', 'הבית של '],
-        ['mixed', 'משותף · '],
-      ] as const) {
-        if (usageType === 'mixed' && body.includeMixed !== true) continue;
-        const existing = await repo.findOne({
-          where: {
-            userId: scope.owner,
-            businessNumber: scope.business,
-            usageType,
-          },
-        });
-        if (!existing)
-          await repo.save(
-            repo.create({
-              userId: scope.owner,
-              businessNumber: scope.business,
-              usageType,
-              billName: scope.directory.length > 1
-                ? (usageType === 'business' ? businessName : prefix + (owner?.fName || 'שלי') + ' · ' + businessName)
-                : prefix + (owner?.fName || 'שלי'),
-            }),
-          );
-      }
+        where: { firebaseId: scope.owner },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!owner) throw new NotFoundException();
+      await prepareAccounts(manager, scope.owner, scope.directory, owner.fName);
     });
     return this.read(req, scope.business);
   }
@@ -291,6 +266,7 @@ export class SetupController {
             ?.vatReportingType,
         ),
       ],
+      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName).some(target => target.needed),
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,
@@ -465,6 +441,11 @@ export class SetupController {
           throw new ConflictException('קיים חשבון בשם הזה עם הגדרות אחרות');
         return previous;
       }
+      const samePurpose = await repo.findOne({
+        where: { userId: scope.owner, usageType: body.usageType,
+          ...(body.usageType === 'home' ? {} : { businessNumber: scope.business }) },
+      });
+      if (samePurpose) throw new ConflictException('כבר קיים חשבון לשימוש הזה');
       return repo.save(
         repo.create({
           userId: scope.owner,
@@ -536,6 +517,13 @@ export class SetupController {
       });
       if (duplicate && duplicate.id !== account.id)
         throw new ConflictException('כבר קיים חשבון בשם הזה');
+      if (account.usageType !== body.usageType) {
+        const samePurpose = await repo.findOne({
+          where: { userId: scope.owner, usageType: body.usageType,
+            ...(body.usageType === 'home' ? {} : { businessNumber: scope.business }) },
+        });
+        if (samePurpose) throw new ConflictException('כבר קיים חשבון לשימוש הזה');
+      }
       account.billName = name;
       account.usageType = body.usageType;
       return repo.save(account);
