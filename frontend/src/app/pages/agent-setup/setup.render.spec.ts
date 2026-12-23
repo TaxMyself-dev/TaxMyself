@@ -145,6 +145,21 @@ describe("owner setup full page composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector<HTMLButtonElement>('.outlook-action button')!.disabled).toBeFalse();
     expect(modal.querySelector<HTMLButtonElement>('button.channel')!.disabled).toBeFalse();
+    const mail = modal.querySelector<HTMLElement>('.mail-step-content')!;
+    const centerX = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    const screenCenter = centerX(modal);
+    expect(Math.abs(centerX(mail) - screenCenter)).toBeLessThan(10);
+    for (const selector of ['h1', '.lead', 'h2', '.mailbox-connection p', '.muted']) {
+      expect(getComputedStyle(mail.querySelector(selector)!).textAlign).withContext(selector).toBe('center');
+    }
+    expect(Math.abs(centerX(mail.querySelector('.setup-business-choice')!) - screenCenter)).toBeLessThan(10);
+    const mailButtons = Array.from(mail.querySelectorAll('.choices button'), b => b.getBoundingClientRect());
+    expect(mailButtons.length).toBe(2);
+    const groupCenter = (Math.min(...mailButtons.map(b => b.left)) + Math.max(...mailButtons.map(b => b.right))) / 2;
+    expect(Math.abs(groupCenter - screenCenter)).toBeLessThan(10);
     expect(modal.querySelector('.mail-step')!.scrollWidth).toBeLessThanOrEqual(modal.querySelector('.mail-step')!.clientWidth + 1);
     const view = fixture.componentInstance;
     view.step.set(3);

@@ -406,11 +406,18 @@ textarea[pTextarea]{width:100%;box-sizing:border-box}
   font-weight: 700;
   color: #363636;
 }
-.mailbox-connection .choices { margin-top: 8px; }
+.mailbox-connection .choices { margin-top: 8px; justify-content: center; }
+.mailbox-connection .setup-business-choice { margin-inline: auto; }
 .mail-step { display: flex; flex-direction: column; }
-.mail-step-content { flex: none; padding-block-end: 16px; }
+.mail-step-content {
+  flex: none;
+  inline-size: min(100%, 680px);
+  margin-inline: auto;
+  text-align: center;
+  padding-block-end: 16px;
+}
 .mail-step > app-setup-document-channels { flex: none; margin-block-start: auto; }
-.mail-account-identity { display: grid; gap: 3px; }
+.mail-account-identity { display: grid; gap: 3px; text-align: start; overflow-wrap: anywhere; }
 .mail-account-identity strong { font-size: 18px; color: #363636; }
 .mail-account-identity > span { color: #808080; }
 

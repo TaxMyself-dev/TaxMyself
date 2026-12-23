@@ -44,3 +44,9 @@ Final focused render check passed 2/2 (one desktop and one mobile).
 Based on cc32b724. Reused the sidebar's 29px fixed markers and original step-done.svg at natural size, with no second background behind the artwork. Active and pending colors match the sidebar from f8946707. The top navigation wraps to its own row below 1060px to leave room for the brand and exit action.
 
 The focused setup.render.spec.ts command above passed in both Chrome launchers (2/2), checking dimensions of every marker and the completed asset, colors and horizontal fit. Inspected the isolated navigation at 390, 740 and 1280px. Presentation only.
+
+## Mail step alignment
+
+Base 90af721e. Centered the existing mail headings, copy, business picker and provider actions in a responsive column capped at 680px. Preserved account row alignment, secondary document channels, navigation and all connection logic. Presentation only.
+
+From frontend, ran `npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts`. The first compilation found a duplicate test variable. Renamed it and verified the final code in Chrome Headless at 1280×900 and 390×844 (2/2 passed). The render test measures the content, picker and combined button bounds against the screen center and checks text alignment and horizontal fit.
