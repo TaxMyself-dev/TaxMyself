@@ -4,6 +4,7 @@ import { Repository, DataSource } from 'typeorm';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { DocumentKind, ExpenseReportScope } from '../enum';
+import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
 /** Matching tolerances. Tuned against Israeli card / bank statements where
@@ -23,6 +24,7 @@ interface TxForMatching {
   slimId: number;
   amount: number | string;
   currency?: string | null;
+  merchantName?: string | null;
   originalAmount?: number | string | null;
   originalCurrency?: string | null;
   ilsAmount?: number | string | null;
@@ -31,6 +33,7 @@ interface TxForMatching {
 
 function matchStrength(doc: ExtractedDocument, tx: TxForMatching): number {
   const currency = doc.currency || 'ILS';
+  if (currency !== 'ILS' && isCardFxFee(tx.merchantName)) return 0;
   const matchesOriginal = (amount: number | string) =>
     Math.round(Math.abs(Number(amount)) * 100) === Math.round(Number(doc.amount) * 100);
   if (currency !== 'ILS') {
@@ -170,6 +173,7 @@ export class MatchingService {
         'slim.id AS slimId',
         'cache.amount AS amount',
         'cache.currency AS currency',
+        'cache.merchantName AS merchantName',
         'cache.originalAmount AS originalAmount',
         'cache.originalCurrency AS originalCurrency',
         'cache.ilsAmount AS ilsAmount',

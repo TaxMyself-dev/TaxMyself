@@ -5,12 +5,12 @@ import { FullTransactionCache } from '../transactions/full-transaction-cache.ent
 import { MatchingService } from './matching.service';
 
 describe('automatic matching of analyzed email', () => {
-  function setup(amounts: number[], original?: number) {
+  function setup(amounts: number[], original?: number, feeIndex = -1) {
     const doc = {
       id: 11, date: '2026-11-10', amount: original ?? 118, currency: original == null ? 'ILS' : 'USD', status: ExtractedDocStatus.PENDING_REVIEW,
       documentKind: DocumentKind.EXPENSE_INVOICE, matchedTransactionId: null,
     };
-    const slim = { id: 41, isRecognized: true, reportScope: ExpenseReportScope.PNL, matchedDocumentId: null };
+    const slim = { id: feeIndex === 0 && amounts.length > 1 ? 42 : 41, isRecognized: true, reportScope: ExpenseReportScope.PNL, matchedDocumentId: null };
     const freshCache = { amount: -118, currency: 'ILS', transactionDate: '2026-11-11', originalAmount: original, originalCurrency: 'USD' };
     const makeQuery = () => {
       const query = { select: jest.fn(), where: jest.fn(), andWhere: jest.fn(), orderBy: jest.fn(),
@@ -24,6 +24,7 @@ describe('automatic matching of analyzed email', () => {
     transactionsQuery.getRawMany.mockResolvedValue(amounts.map((amount, index) => ({
       slimId: 41 + index, amount, date: new Date('2026-11-11'), currency: 'ILS',
       originalAmount: original, originalCurrency: 'USD',
+      merchantName: index === feeIndex ? 'עמלת עסקאות מט"ח בחו"ל' : 'Merchant',
     })));
     const docs = { createQueryBuilder: () => docsQuery, findOne: jest.fn().mockResolvedValue(doc), update: jest.fn() };
     const transactions = { createQueryBuilder: () => transactionsQuery,
@@ -61,6 +62,12 @@ describe('automatic matching of analyzed email', () => {
     const { match, db } = setup([118, 118], 32.01);
     await expect(match()).resolves.toMatchObject({ paired: 0 });
     expect(db.transaction).not.toHaveBeenCalled();
+  });
+
+  it('chooses the purchase when an old fee row carries the same original amount', async () => {
+    const { match, transactions } = setup([1.47, 118], 32.01, 0);
+    await expect(match()).resolves.toMatchObject({ paired: 1 });
+    expect(transactions.update).toHaveBeenCalledWith({ id: 42 }, { matchedDocumentId: 11 });
   });
 
   it('rejects a changed original amount during the write recheck', async () => {

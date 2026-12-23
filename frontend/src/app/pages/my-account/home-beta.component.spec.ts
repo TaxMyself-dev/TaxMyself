@@ -826,7 +826,10 @@ describe('Home beta', () => {
       amount: -32.22, ils: -32.22, originalAmount: 10.16, originalCurrency: 'USD' };
     const invoice = { id: 11, name: 'Anthropic invoice', amount: 10.16, currency: 'USD',
       date: '2026-11-10', type: 'invoice', linkable: true };
-    overview.flush({ ...view, rows: [payment], documents: [invoice, { ...invoice, id: 12, amount: 10.15, ilsAmount: 32.22 }] });
+    const fee = { ...payment, id: 'fee', name: 'עמלת עסקאות מט"ח בחו"ל', transactionId: 6,
+      amount: -1.47, ils: -1.47, originalAmount: null, originalCurrency: null, cardFxFee: true };
+    overview.flush({ ...view, rows: [payment, fee], documents: [{ ...invoice, ilsAmount: 1.47 },
+      { ...invoice, id: 12, amount: 10.15, ilsAmount: 32.22 }] });
     f.detectChanges();
     const component = f.componentInstance;
     const root: HTMLElement = f.nativeElement;
@@ -838,6 +841,10 @@ describe('Home beta', () => {
       expect(amount!.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(amount!.getBoundingClientRect().right).toBeLessThanOrEqual(root.getBoundingClientRect().right + 1);
     }
+    const feeAmount = Array.from(root.querySelectorAll('.payment')).find(item =>
+      item.textContent?.includes('עמלת עסקאות'))?.querySelector('bdi')?.textContent;
+    expect(feeAmount).toContain('1.47');
+    expect(feeAmount).not.toContain('$');
     const doc = component.data().documents[0];
     const row = component.data().rows[0];
     expect(component.possiblePayments(doc).map(result => result.id)).toEqual([row.id]);

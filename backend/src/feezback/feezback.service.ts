@@ -16,6 +16,7 @@ import { readBusinessIntroductions } from '../agent-onboarding/business-introduc
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
 import { validConnectedSources, connectedSourcesWithCurrentConsent } from './consent/open-banking-connection';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { feezbackSub, subForSource, SPOUSE_TRANSACTION_SUFFIX } from './utils/feezback-identity';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -2446,6 +2447,8 @@ export class FeezbackService {
   }
 
   private providerOriginalAmount(tx: any): Pick<NormalizedTransaction, 'originalAmount' | 'originalCurrency'> {
+    if (isCardFxFee(tx?.cardAcceptorName) || isCardFxFee(tx?.cardAcceptorId) ||
+        isCardFxFee(tx?.transactionDetails)) return {};
     const raw = tx?.originalAmount?.amount;
     const currency = tx?.originalAmount?.currency;
     const amount = typeof raw === 'string' || typeof raw === 'number'
