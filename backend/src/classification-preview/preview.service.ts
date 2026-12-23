@@ -30,7 +30,7 @@ import { AgentDomainService } from '../agent-harness/agent-domain.service';
 import { AgentHarnessUser } from '../agent-harness/agent-harness.service';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
 import { PurposePreviewModel } from './preview.model';
-import { planBulkGroups } from './bulk-preview.domain';
+import { isEvidenceFailure, planBulkGroups } from './bulk-preview.domain';
 import {
   previewHash,
   PreviewDecision,
@@ -49,6 +49,7 @@ export interface AutomationBulkAdmission {
   groundedResponse?: boolean;
   excludeTransactionIds?: readonly number[];
   recurringMonths?: ReadonlyMap<number, readonly string[]>;
+  answerContexts?: ReadonlyMap<number, string>;
 }
 const decode = (v: any) => (typeof v === 'string' ? JSON.parse(v) : v);
 const PROFILE_KEYS = [
@@ -880,8 +881,10 @@ export class ClassificationPreviewService {
               eligible.map(({ row, input }) => ({
                 row,
                 id: row.id,
-                input: { ...input, ...(activityMap ? { activityMap } : {}), ...(automation && { allowPrivateOverride: true }) },
+                input: { ...input, ...(activityMap && { activityMap }),
+                  ...(automation && { allowPrivateOverride: true, answerContext: admission.answerContexts?.get(row.id) }) },
               })),
+              automation,
             );
             trace?.stage('batch.planned', { groups: groups.length, rows: eligible.length });
             const plannedAt = trace?.clock() ?? 0;
@@ -908,8 +911,11 @@ export class ClassificationPreviewService {
                     business: body.businessNumber,
                   };
                   const decide = async () => {
-                    const response = admission.groundedResponse
-                      ? await this.model.decideMany(group, live, owner, { compact: 'grounded' })
+                    const response = automation
+                      ? await this.model.decideMany(group, live, owner, {
+                          references: true,
+                          ...(admission.groundedResponse && { compact: 'grounded' as const }),
+                        })
                       : await this.model.decideMany(group, live, owner);
                     await timed('model.fresh_after_response', live);
                     return response;
@@ -926,7 +932,10 @@ export class ClassificationPreviewService {
                     const item = decisions.find((d) => d.id === e.row.id);
                     if (item?.error) {
                       trace?.count('model_row_errors');
-                      return this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined);
+                      return {
+                        ...this.failure(e.row.id, new Error(item.error), automation ? 'validate_row' : undefined),
+                        ...(automation && isEvidenceFailure(item.error) && { manualEvidenceReview: true }),
+                      };
                     }
                     const decision = item?.decision;
                     if (!decision) throw Error('BULK_MISSING_RESULT');

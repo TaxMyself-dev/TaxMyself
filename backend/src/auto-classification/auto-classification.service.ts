@@ -418,7 +418,7 @@ export class AutoClassificationService {
     );
     if (!row) throw new NotFoundException();
     const [notice] = await this.hydrateNotices(user.firebaseId, [row]);
-    return { ...notice, answer: undefined };
+    return { ...notice, answer: notice.manualReview ? row.answer : undefined };
   }
   private async hydrateNotices(owner: string, rows: any[]) {
     const missing = rows.filter(
@@ -435,7 +435,7 @@ export class AutoClassificationService {
         )
       : [];
     return rows.map((row) => {
-      const { continuation: _privateDraft, ...display } = decode(row.display_json);
+      const { continuation: _privateDraft, clarificationKind, ...display } = decode(row.display_json);
       const source = sources.find(
         (s) => s.externalTransactionId === row.external_id,
       );
@@ -447,6 +447,7 @@ export class AutoClassificationService {
           question: row.question || 'האם התנועה עסקית או פרטית, ואיזו קטגוריה מתאימה לה?',
         } : {}),
         external_id: undefined,
+        manualReview: clarificationKind === 'manual' || undefined,
         display_json: undefined,
         display: {
           ...display,
@@ -543,7 +544,7 @@ export class AutoClassificationService {
       if (!pref?.enabled)
         throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
       const result = await manager.query(
-        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed')`,
+        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed') AND COALESCE(JSON_UNQUOTE(JSON_EXTRACT(display_json,'$.clarificationKind')),'')<>'manual'`,
         [answer.trim(), id, user.firebaseId],
       );
       if (!result.affectedRows)
@@ -1332,10 +1333,12 @@ export class AutoClassificationService {
       : this.preview.readForAutomation(user, business));
     if (analysis) analysis.more = snapshot.rows.length === 300;
     if (!snapshot.rows.length) return;
+    const answerContexts = new Map<number, string>();
+    const answeredRetries = new Set<number>();
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +
@@ -1420,9 +1423,13 @@ export class AutoClassificationService {
         }),
       ]);
       const item = seen.find((s) => Number(s.id) === row.id);
-      // Keep the latest answer intact within the preview's 1500 character limit.
-      const answer = item?.answer && item.previous?.endsWith(item.answer)
-        ? item.previous.slice(-1500) : item?.answer;
+      const answer = item?.answer;
+      if (answer && item.clarificationKind === 'technical' && item.continuationRun)
+        answeredRetries.add(row.id);
+      if (answer && item.previous?.endsWith(answer)) {
+        const context = item.previous.slice(0, -answer.length).replace(/תשובת המשתמש:\s*$/, '').trim();
+        if (context) answerContexts.set(row.id, context.slice(-1500));
+      }
       if (answer?.length > 1500) {
         longAnswers.push(row.externalId);
         continue;
@@ -1604,7 +1611,9 @@ export class AutoClassificationService {
           modelReason: proposal.reason,
           modelQuestion: proposal.question ?? choice?.question ?? undefined,
         } : {};
-        const saveClarification = async (reason: string, question: string, technical = false) => {
+        const saveClarification = async (
+          reason: string, question: string, kind: 'question' | 'technical' | 'manual' = 'question',
+        ) => {
           await this.processing.classifyPendingForAgent(
             owner,
             row.externalId,
@@ -1612,7 +1621,7 @@ export class AutoClassificationService {
               await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
               await timed('write.update_status', () => manager.query(
                 "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?,'$.clarificationKind',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-                ['waiting', reason, question, 'clarification', technical ? 'technical' : 'question', owner, row.externalId],
+                ['waiting', reason, question, 'clarification', kind, owner, row.externalId],
               ));
               await appendClassificationAudit(manager, {
                 owner, business, runId: trace?.runId ?? randomUUID(),
@@ -1631,6 +1640,11 @@ export class AutoClassificationService {
         };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
+          if (entry.manualEvidenceReview ||
+              (answeredRetries.has(row.id) && proposal?.purpose === 'clarify' && !proposal.evidence?.length)) {
+            await saveClarification('לא נמצאה אסמכתה תקפה לסיווג אוטומטי', 'נדרשת בדיקה ידנית', 'manual');
+            return;
+          }
           if (entry.status !== 200 || !proposal) {
             if (entry.status === 200) {
               this.logger.warn({
@@ -1641,14 +1655,12 @@ export class AutoClassificationService {
                 reason: 'MISSING_DECISION',
               });
             }
-            await saveClarification(
-              'בדיקת הסיווג לא הושלמה; לא הוצע סיווג',
-              defaultQuestion, true,
-            );
+            await saveClarification('בדיקת הסיווג לא הושלמה; לא הוצע סיווג', defaultQuestion, 'technical');
             return;
           }
           if (choice?.status === 'unavailable') {
-            await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion, !proposal.question && !choice.question);
+            await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion,
+              !proposal.question && !choice.question ? 'technical' : 'question');
             return;
           }
           if (!isClassification(entry)) {
@@ -1715,7 +1727,7 @@ export class AutoClassificationService {
             trace?.count('classification_write_rejected');
             await saveClarification(
               'הנתונים השתנו או שהסיווג מחייב בדיקה',
-              'אפשר לבדוק את התנועה עם הסוכן', true,
+              'אפשר לבדוק את התנועה עם הסוכן', 'technical',
             );
           }
         } catch (error) {
@@ -1863,6 +1875,7 @@ export class AutoClassificationService {
             { businessNumber: business, requests: selected },
             {
               groundedResponse: options?.groundedResponse,
+              answerContexts,
               recurringMonths,
               ...(excluded?.length ? { excludeTransactionIds: excluded } : {}),
               onGroup: (entries, validate) => {

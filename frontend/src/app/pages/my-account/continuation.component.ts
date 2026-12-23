@@ -39,6 +39,7 @@ interface Status {
   count: number;
   drafts: number;
   retryable: number;
+  manualReview?: { id: string; merchant: string; date: string }[];
   active: boolean;
   paused: boolean;
   batch: Batch | null;

@@ -27,7 +27,7 @@ describe('home clarification dialog', () => {
     date: '2026-11-15',
     rounds: 0,
   });
-  function setup() {
+  function setup(manualReview = false) {
     document.documentElement.classList.add('hydrated');
     const changed = jasmine.createSpy();
     const agent = { onboardingContext: () => 'owner', inbox: jasmine.createSpy().and.resolveTo({}) };
@@ -50,9 +50,13 @@ describe('home clarification dialog', () => {
       http.expectOne((r) => r.url.endsWith('/' + path) && r.params.get('business') === '123');
     const c = f.componentInstance;
     f.detectChanges();
-    request().flush({ count: 2, batch: null, active: true });
+    request().flush(manualReview ? {
+      count: 0, retryable: 0, batch: null,
+      manualReview: [{ id: 'manual-1', merchant: 'פיזבק טכנולו-י', date: '2026-11-30' }],
+    } : { count: 2, batch: null, active: true });
     flushMicrotasks();
     f.detectChanges();
+    if (manualReview) return { f, c, request, http, changed, agent };
     c.open();
     request().flush({ count: 2, batch: null, active: true, items: [question('a'), question('b')] });
     flushMicrotasks();
@@ -60,6 +64,26 @@ describe('home clarification dialog', () => {
     tick(0);
     return { f, c, request, http, changed, agent };
   }
+  it('opens manual review with the saved notice and offers no retry for it', fakeAsync(() => {
+    const { f, http } = setup(true);
+    const root: HTMLElement = f.nativeElement;
+    const link = root.querySelector('a')!;
+    expect(link.getAttribute('href')).toBe('/agent/chat?classificationNotice=manual-1');
+    root.style.display = 'block';
+    for (const width of [320, 1024]) {
+      root.style.width = width + 'px';
+      const banner = root.querySelector('.card')!.getBoundingClientRect();
+      const linkBounds = link.getBoundingClientRect();
+      expect(linkBounds.height).toBeGreaterThan(0);
+      expect(linkBounds.left).toBeGreaterThanOrEqual(banner.left);
+      expect(linkBounds.right).toBeLessThanOrEqual(banner.right);
+    }
+    expect(root.textContent).toContain('פיזבק טכנולו-י');
+    expect(root.textContent).not.toContain('בדיקה חוזרת');
+    expect(root.textContent).not.toContain('המשך סיווג');
+    http.verify();
+    f.destroy();
+  }));
   it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
     const { f, c, request, http } = setup();
     c.move(1, true);

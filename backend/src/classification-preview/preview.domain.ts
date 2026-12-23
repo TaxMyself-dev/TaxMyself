@@ -37,6 +37,7 @@ export interface PreviewSource {
   text: string;
 }
 export interface PurposeInput {
+  answerContext?: string;
   catalog?: CategoryOption[];
   allowPrivateOverride?: boolean;
   activityMap?: ActivityMap;

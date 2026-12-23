@@ -2,6 +2,7 @@ import {
   assertBulkEntries,
   groundedBulkSchema,
   bulkSchema,
+  bulkInput,
   validateMany,
   BulkEntry,
 } from './bulk-preview.domain';
@@ -80,6 +81,14 @@ describe('bulk per-row contract', () => {
     expect(variants[0].properties.profileEvidence.type).toBe('object');
     expect(variants[variants.length - 1].properties.status.enum).toEqual(['clarify']);
     const outcomes = validateMany({ results: responses }, fixtures, 'grounded');
+    const resolved = validateMany({ results: [
+      { id: 1, decision: { ...business, profileEvidence: 'p:0:0', purchaseEvidence: '1:0:0' } },
+      responses[1],
+    ] }, fixtures, 'grounded', true);
+    expect(resolved[0].decision?.evidence).toEqual([
+      { sourceId: 'profile:activity', quote: 'עריכה' },
+      { sourceId: 'transaction', quote: 'ספק 1' },
+    ]);
     expect(outcomes[0].decision?.classification).toMatchObject({ status: 'selected', subCategoryId: 11 });
     expect(outcomes[1].decision).toMatchObject({ purpose: 'clarify', question: question.question });
 
@@ -100,6 +109,34 @@ describe('bulk per-row contract', () => {
     expect(
       bulkSchema(entries()[0].input, [1, 2]).properties.results.maxItems,
     ).toBe(2);
+  });
+  it('resolves exact excerpts for the saved answer and rejects invented or foreign refs', () => {
+    const fixtures = entries();
+    fixtures[0].input.sources[1].text = 'פיזבק טכנולו-י\nפיזבק טכנולו-י';
+    fixtures[0].input.sources.push({ id: 'answer', text: 'נוצן שירותים צד ג לחברה' });
+    fixtures[0].input.answerContext = 'מה השירות שנרכש?';
+    expect(bulkInput(fixtures, true).transactions[0]).toMatchObject({
+      answerContext: 'מה השירות שנרכש?',
+      sources: expect.arrayContaining([
+        { id: 'answer', excerpts: [{ ref: '1:2:0', quote: 'נוצן שירותים צד ג לחברה' }] },
+      ]),
+    });
+    const original = raw().results;
+    const result = (refs: string[]) => validateMany({
+      results: [
+        { ...original[0], decision: { ...original[0].decision, evidence: refs } },
+        { ...original[1], decision: { ...original[1].decision, evidence: ['2:0:0'] } },
+      ],
+    }, fixtures, false, true);
+    expect(result(['1:0:0', '1:2:0'])[0].decision?.evidence).toEqual([
+      { sourceId: 'transaction', quote: 'פיזבק טכנולו-י' },
+      { sourceId: 'answer', quote: 'נוצן שירותים צד ג לחברה' },
+    ]);
+    expect(result(['פיזבק טכנולוגיה'])[0].error).toBe('UNGROUNDED_PREVIEW_EVIDENCE');
+    expect(result(['2:0:0'])[0].error).toBe('UNGROUNDED_PREVIEW_EVIDENCE');
+    expect(result(['1:1:0'])[0].error).toBe('PRIVATE_PURCHASE_EVIDENCE_REQUIRED');
+    expect(result([])[0].error).toBe('PREVIEW_EVIDENCE_REQUIRED');
+    expect(result(['2:0:0'])[1].decision?.purpose).toBe('private');
   });
   it('rejects an evidence quote borrowed from a neighboring transaction', () => {
     const v = raw();

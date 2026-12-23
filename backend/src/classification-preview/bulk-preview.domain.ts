@@ -1,6 +1,7 @@
 import {
   PurposeInput,
   PreviewDecision,
+  PreviewSource,
   PURPOSE_SCHEMA,
   PREVIEW_INSTRUCTIONS,
   MAP_PURPOSE_INSTRUCTIONS,
@@ -24,11 +25,54 @@ export const profileOf = (input: PurposeInput) =>
 export const MAX_BULK_ROWS = 18;
 export const MAX_PREVIEW_INPUT_CHARS = 18_000;
 
-export function bulkInput(entries: readonly BulkEntry[]) {
+// Each quote remains a literal excerpt of one original source. Include the row
+// ID in non-profile references to keep them scoped to their transaction.
+function citedSources(sources: PreviewSource[], scope: string) {
+  return sources.map((source, index) => ({
+    id: source.id,
+    excerpts: (source.text.match(/[^\n]{1,600}/gu) ?? [])
+      .filter(quote => quote.trim())
+      .map((quote, excerpt) => ({ ref: `${scope}:${index}:${excerpt}`, quote })),
+  }));
+}
+
+function resolveReferences(raw: unknown, entry: BulkEntry, grounded: boolean) {
+  if (!raw || typeof raw !== 'object') return raw;
+  const profiles = profileOf(entry.input);
+  const row = entry.input.sources.filter(source => !source.id.startsWith('profile:'));
+  const sources = [...citedSources(profiles, 'p'), ...citedSources(row, String(entry.id))];
+  const resolve = (ref: unknown) => {
+    for (const source of sources) {
+      const excerpt = source.excerpts.find(item => item.ref === ref);
+      if (excerpt) return { sourceId: source.id, quote: excerpt.quote };
+    }
+    throw Error('UNGROUNDED_PREVIEW_EVIDENCE');
+  };
+  if (grounded) {
+    const decision = raw as { profileEvidence: unknown; purchaseEvidence: unknown };
+    const profileEvidence = decision.profileEvidence === null ? null : resolve(decision.profileEvidence);
+    const purchaseEvidence = decision.purchaseEvidence === null ? null : resolve(decision.purchaseEvidence);
+    if ((profileEvidence && !profileEvidence.sourceId.startsWith('profile:')) ||
+        (purchaseEvidence && !['transaction', 'answer'].includes(purchaseEvidence.sourceId)))
+      throw Error('UNGROUNDED_PREVIEW_EVIDENCE');
+    return { ...raw, profileEvidence, purchaseEvidence };
+  }
+  const { evidence } = raw as { evidence: unknown };
+  return Array.isArray(evidence) ? { ...raw, evidence: evidence.map(resolve) } : raw;
+}
+
+export function isEvidenceFailure(code: unknown) {
+  return [
+    'UNGROUNDED_PREVIEW_EVIDENCE', 'PREVIEW_EVIDENCE_REQUIRED', 'BUSINESS_CONTEXT_REQUIRED',
+    'PRIVATE_PURCHASE_EVIDENCE_REQUIRED', 'MIXED_PURCHASE_EVIDENCE_REQUIRED',
+  ].some(reason => reason === code);
+}
+
+export function bulkInput(entries: readonly BulkEntry[], references = false) {
   const shared = entries[0].input;
   return {
     activityMap: shared.activityMap,
-    profile: profileOf(shared),
+    profile: references ? citedSources(profileOf(shared), 'p') : profileOf(shared),
     ...(shared.catalog
       ? {
           catalog: shared.catalog.map((option) => ({
@@ -41,22 +85,22 @@ export function bulkInput(entries: readonly BulkEntry[]) {
           })),
         }
       : {}),
-    transactions: entries.map(({ id, input }) => ({
-      id,
-      amount: input.amount,
-      currency: input.currency,
-      sources: input.sources.filter(
-        (source) => !source.id.startsWith('profile:'),
-      ),
-    })),
+    transactions: entries.map(({ id, input }) => {
+      const sources = input.sources.filter(source => !source.id.startsWith('profile:'));
+      return {
+        id, amount: input.amount, currency: input.currency,
+        sources: references ? citedSources(sources, String(id)) : sources,
+        ...(references && input.answerContext && { answerContext: input.answerContext }),
+      };
+    }),
   };
 }
 
 /** Keep complete inputs and isolate rows that exceed the budget even on their own. */
-export function planBulkGroups<T extends BulkEntry>(entries: readonly T[]) {
+export function planBulkGroups<T extends BulkEntry>(entries: readonly T[], references = false) {
   const groups: { entries: T[]; oversized?: true }[] = [];
   const fits = (group: T[]) =>
-    JSON.stringify(bulkInput(group)).length <= MAX_PREVIEW_INPUT_CHARS;
+    JSON.stringify(bulkInput(group, references)).length <= MAX_PREVIEW_INPUT_CHARS;
   let current: T[] = [];
   const flush = () => {
     if (current.length) groups.push({ entries: current });
@@ -97,7 +141,7 @@ export function assertBulkEntries(entries: BulkEntry[]) {
   if (entries.some((e) => common(e.input) !== common(entries[0].input)))
     throw Error('BULK_CONTEXT_MISMATCH');
 }
-export function bulkSchema(input: PurposeInput, ids: number[]) {
+export function bulkSchema(input: PurposeInput, ids: number[], references = false) {
   const base = input.activityMap
     ? structuredPurposeSchema(input.activityMap)
     : PURPOSE_SCHEMA;
@@ -118,6 +162,7 @@ export function bulkSchema(input: PurposeInput, ids: number[]) {
       ...decision,
       properties: {
         ...decision.properties,
+        ...(references && { evidence: { type: 'array', items: { type: 'string' }, maxItems: 8 } }),
         purpose: { type: 'string', enum: [purpose] },
         question:
           purpose === 'clarify'
@@ -175,9 +220,9 @@ export function compactBulkSchema(input: PurposeInput, ids: number[]) {
   });
 }
 
-export function groundedBulkSchema(input: PurposeInput, ids: number[]) {
+export function groundedBulkSchema(input: PurposeInput, ids: number[], references = false) {
   if (!input.catalog) throw Error('COMPACT_CATALOG_REQUIRED');
-  const citation = (sources: string[]) => ({
+  const citation = (sources: string[]) => references ? { type: 'string' } : ({
     type: 'object', additionalProperties: false, required: ['sourceId', 'quote'],
     properties: { sourceId: { type: 'string', enum: sources }, quote: { type: 'string' } },
   });
@@ -261,6 +306,7 @@ export function validateMany(
   raw: unknown,
   entries: BulkEntry[],
   compact: boolean | 'grounded' = false,
+  references = false,
 ): { id: number; decision?: PreviewDecision; error?: string }[] {
   const value = raw as { results: { id: number; decision: unknown }[] };
   if (
@@ -278,13 +324,14 @@ export function validateMany(
     const entry = entries.find((e) => e.id === row.id);
     if (!entry) throw Error('BULK_FOREIGN_ROW');
     try {
+      const decision = references ? resolveReferences(row.decision, entry, compact === 'grounded') : row.decision;
       return {
         id: row.id,
         decision: compact === 'grounded'
-          ? validateGroundedDecision(row.decision, entry.input)
+          ? validateGroundedDecision(decision, entry.input)
           : compact
-            ? validateCompactDecision(row.decision, entry.input)
-            : validatePurpose(row.decision, entry.input),
+            ? validateCompactDecision(decision, entry.input)
+            : validatePurpose(decision, entry.input),
       };
     } catch (error) {
       return {
@@ -294,7 +341,7 @@ export function validateMany(
     }
   });
 }
-export function bulkInstructions(input: PurposeInput, compact: boolean | 'grounded' = false) {
+export function bulkInstructions(input: PurposeInput, compact: boolean | 'grounded' = false, references = false) {
   const purpose = compact
     ? PREVIEW_INSTRUCTIONS.replace(
         'a question and missingInformation describing the materially competing interpretations',
@@ -326,6 +373,9 @@ export function bulkInstructions(input: PurposeInput, compact: boolean | 'ground
     (input.catalog ? '\n' + category : '') +
     (compact === 'grounded'
       ? '\nUse explicit status selected, clarify, or unavailable. For business, cite one exact short quote from this business profile in profileEvidence and one short exact quote from this transaction or answer in purchaseEvidence. For private or mixed, cite the transaction or answer in purchaseEvidence and set profileEvidence to null. An account purpose alone is not a purchase quote. When you cannot ground the purpose, use purpose:clarify, status:clarify, null evidence and subCategoryId, and ask one question about the missing fact. When the purpose is grounded but category is unclear, retain the grounded purpose and its evidence, use status:clarify, subCategoryId:null and ask the one category question. Transfers, card settlements, deposits, and loan repayments require a focused question if their nature or use is unknown. A generic provident-fund deposit label does not establish pension or training-fund subtype. Do not infer the item from the merchant alone when the category needs more detail; for example a restaurant charge does not establish delivery. A reference number or payment method does not identify the purchase.'
+      : '') +
+    (references
+      ? '\nReturn citations only as provided excerpt ref strings. Pick the relevant original excerpt from this row or the shared profile. In grounded responses, profileEvidence and purchaseEvidence each hold a ref or null. Prior dialogue in answerContext is context only; cite the saved answer from the answer source. Ask a focused question if available excerpts cannot support a classification.'
       : '') +
     '\nClassify each transaction independently using the shared profile, catalog and map. Sources belong ONLY to their own transaction; never borrow quotations, accounts, answers or details from a neighboring row. Return exactly one result per supplied id. Keep every reason/explanation concise. Preserve necessary clarification questions and exact evidence; do not remove a required question to save space. Different rows may have different purposes/categories. No automatic retries or writes.'
   );

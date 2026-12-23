@@ -112,17 +112,18 @@ export class PurposePreviewModel {
     entries: BulkEntry[],
     live: () => Promise<void>,
     owner?: CostOwner,
-    options?: { compact: boolean | 'grounded'; coordinator?: OpenAiQuotaCoordinator },
+    options?: { compact?: boolean | 'grounded'; coordinator?: OpenAiQuotaCoordinator; references?: boolean },
   ) {
     assertBulkEntries(entries);
     const shared = entries[0].input;
     const compact = options?.compact ?? false;
     const ids = entries.map((entry) => entry.id);
-    return this.structured(bulkInput(entries), live, owner, {
-      instructions: bulkInstructions(shared, compact),
+    const references = options?.references ?? false;
+    return this.structured(bulkInput(entries, references), live, owner, {
+      instructions: bulkInstructions(shared, compact, references),
       schema: compact === 'grounded'
-        ? groundedBulkSchema(shared, ids)
-        : compact ? compactBulkSchema(shared, ids) : bulkSchema(shared, ids),
+        ? groundedBulkSchema(shared, ids, references)
+        : compact ? compactBulkSchema(shared, ids) : bulkSchema(shared, ids, references),
       name: compact === 'grounded' ? 'transaction_bulk_grounded'
         : compact ? 'transaction_bulk_compact' : 'transaction_bulk_preview',
       operation: options?.coordinator
@@ -130,7 +131,7 @@ export class PurposePreviewModel {
         : compact === 'grounded' ? 'purpose_category_bulk_onboarding_grounded' : 'purpose_category_bulk_preview',
       coordinator: options?.coordinator,
       cap: 8192,
-      validate: (raw) => validateMany(raw, entries, compact),
+      validate: (raw) => validateMany(raw, entries, compact, references),
     });
   }
   activityMap(

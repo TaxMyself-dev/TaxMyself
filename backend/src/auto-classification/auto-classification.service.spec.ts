@@ -979,6 +979,26 @@ describe('standing-consent classifier', () => {
       modelPurpose: 'private', modelReason: 'software',
     });
   });
+  it('stores an evidence rejection for manual review without classifying the transaction', async () => {
+    const f = progressive();
+    const entry = { transactionId: 1, status: 503, manualEvidenceReview: true };
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+    expect(f.committed).toEqual([]);
+    expect(f.states.get('tx-1')).toBe('waiting');
+    const update = f.effects.find(({ sql, args }) =>
+      sql.includes("'$.clarificationKind'") && args.includes('manual'));
+    expect(update?.sql).not.toMatch(/answer\s*=/);
+    expect(update?.args.slice(0, 5)).toEqual([
+      'waiting', 'לא נמצאה אסמכתה תקפה לסיווג אוטומטי', 'נדרשת בדיקה ידנית', 'clarification', 'manual',
+    ]);
+  });
   it('journals the model reason and final clarification question for an onboarding outcome', async () => {
     const f = progressive();
     const entry = f.entry(1);
