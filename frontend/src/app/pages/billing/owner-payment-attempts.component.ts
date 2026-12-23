@@ -26,6 +26,13 @@ import { BillingStateService } from '../../services/billing-state.service';
             <div><dt>בדיקה אחרונה</dt><dd>{{ payment.lastCheckedAt ? date(payment.lastCheckedAt) : 'טרם בוצעה בדיקה' }}</dd></div>
           </dl>
           <p>{{ explanation(payment) }}</p>
+          @if (payment.providerResponseCode != null || payment.providerDescription) {
+            <div class="provider-response">
+              <strong>תשובת CardCom</strong>
+              @if (payment.providerResponseCode != null) { <p>קוד תשובה {{ payment.providerResponseCode }}</p> }
+              @if (payment.providerDescription) { <p dir="auto">{{ payment.providerDescription }}</p> }
+            </div>
+          }
           @if (results()[payment.id]; as result) {
             <div class="check-result" [class.check-result--success]="result.success" role="status"
               aria-live="polite" tabindex="-1" [id]="'payment-result-' + payment.id">
@@ -49,13 +56,19 @@ import { BillingStateService } from '../../services/billing-state.service';
               <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'COMPLETE')">השלמת הפעלת המנוי</button>
             }
             @if (payment.canCancel) {
-              <button class="secondary" type="button" [disabled]="busy() !== null" (click)="cancelId.set(payment.id)">ביטול תהליך התשלום</button>
+              <button class="secondary" type="button" [disabled]="busy() !== null" (click)="openCancellation(payment.id)">ביטול תהליך התשלום</button>
             }
           </div>
           @if (cancelId() === payment.id) {
             <div class="confirmation" role="group" aria-label="אישור ביטול תהליך">
-              <p>יש לסגור את חלון התשלום של CardCom לפני הביטול. הביטול סוגר את התהליך באפליקציה ואינו החזר כספי. תשלום שכבר בוצע עדיין ייבדק ויטופל.</p>
-              <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'CANCEL')">סגרתי את חלון התשלום, אישור ביטול</button>
+              @if (payment.isHosted) { <p>יש לסגור את חלון התשלום של CardCom לפני הביטול.</p> }
+              <p>הביטול סוגר את התהליך באפליקציה ואינו החזר כספי. תשלום שכבר בוצע עדיין ייבדק ויטופל.</p>
+              @if (payment.lastCheckOutcome === 'NOT_FOUND') {
+                <p>לא נמצאה עסקה מוצלחת במסוף שנבדק. זו אינה הוכחה שלא בוצע תשלום במסוף אחר.</p>
+                <label><input type="checkbox" [checked]="confirmNotFound()" (change)="confirmNotFound.set($any($event.target).checked)" />
+                  בדקתי שלא שילמתי בדרך אחרת ואני מאשר לסגור את הניסיון הזה.</label>
+              }
+              <button type="button" [disabled]="busy() !== null || (payment.lastCheckOutcome === 'NOT_FOUND' && !confirmNotFound())" (click)="act(payment, 'CANCEL')">{{ payment.isHosted ? 'סגרתי את חלון התשלום, אישור ביטול' : 'אישור ביטול הניסיון' }}</button>
               <button type="button" [disabled]="busy() !== null" (click)="cancelId.set(null)">חזרה</button>
             </div>
           }
@@ -90,6 +103,7 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
   readonly displayed = computed(() => this.compact() ? this.rows().filter(row => row.active || !!this.results()[row.id]) : this.rows());
   readonly loading = signal(false);
   readonly busy = signal<number | null>(null);
+  readonly confirmNotFound = signal(false);
   readonly cancelId = signal<number | null>(null);
   readonly error = signal('');
   readonly results = signal<Record<number, {title: string; detail: string; success: boolean}>>({});
@@ -113,7 +127,10 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
       CAPTURED:'התשלום התקבל, הפעלת המנוי טרם הושלמה',COMPLETED:'הושלם',
       DECLINED:'התשלום נדחה',CANCELED:'התהליך בוטל',EXPIRED:'התהליך פג'} as Record<string,string>)[status] ?? 'נדרשת בדיקה';
   }
+  openCancellation(id: number) { this.confirmNotFound.set(false); this.cancelId.set(id); }
   explanation(p: OwnerPaymentAttempt) {
+    if (p.lastCheckOutcome === 'NOT_FOUND' && p.active) return 'CardCom לא מצאה עסקה מוצלחת במסוף שנבדק. אפשר לבצע בדיקה עדכנית ולבטל את הניסיון לאחר אישור שלא שולם בדרך אחרת.';
+
     if (p.status === 'COMPLETED') return 'הטיפול בתשלום הושלם.';
     if (p.status === 'CAPTURED') return 'התשלום כבר התקבל. אפשר להשלים את הפעלת המנוי ללא חיוב נוסף.';
     if (['CANCELED','DECLINED','EXPIRED'].includes(p.status)) return 'התהליך נסגר. ניתן לחזור לבחירת מסלול.';
@@ -126,6 +143,7 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
   }
   async act(p: OwnerPaymentAttempt, action: 'CHECK' | 'COMPLETE' | 'CANCEL') {
     if (this.busy() !== null) return;
+    if (action === 'CANCEL' && p.lastCheckOutcome === 'NOT_FOUND' && !this.confirmNotFound()) return;
     this.busy.set(p.id); this.error.set('');
     try {
       const rows = await this.api.act(p, action); this.rows.set(rows); this.cancelId.set(null);
@@ -136,6 +154,8 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
         ? {title:'התשלום הושלם בהצלחה',detail:'הטיפול בתשלום הושלם. מצב המנוי עודכן.',success:true}
         : current?.status === 'DECLINED'
         ? {title:'התשלום נדחה',detail:'התקבלה תשובה שהתשלום נדחה. אפשר לחזור לבחירת מסלול ולנסות שוב.',success:false}
+        : current?.lastCheckOutcome === 'NOT_FOUND'
+        ? {title:'לא נמצאה עסקה מוצלחת ב־CardCom', detail:'לא נמצאה עסקה במסוף שנבדק עבור הניסיון הזה. לאחר בדיקה שלא שילמתם בדרך אחרת, אפשר לבטל את הניסיון באמצעות הכפתור בכרטיס התשלום ולחזור לבחירת מסלול.',success:false}
         : current?.lastCheckOutcome === 'UNAVAILABLE'
         ? {title:'בדיקת מצב התשלום נכשלה',detail:'לא הצלחנו לקבל תשובה מאומתת מ־CardCom. עדיין לא ידוע אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.',success:false}
         : current?.status === 'CAPTURED'

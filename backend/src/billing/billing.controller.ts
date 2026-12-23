@@ -57,7 +57,7 @@ export class BillingController {
   @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
   paymentAttemptAction(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number,
     @Body() dto: OwnerPaymentActionDto) {
-    return this.ownerPayments!.act(this.assertDirectOwner(request), id, dto.action, dto.expectedStateVersion);
+    return this.ownerPayments!.act(this.assertDirectOwner(request), id, dto.action, dto.expectedStateVersion, dto.confirmNotFoundCancellation);
   }
 
   @Get('payer-profile')

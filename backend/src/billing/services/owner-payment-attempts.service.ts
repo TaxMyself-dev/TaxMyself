@@ -1,3 +1,4 @@
+import { hasFreshNotFoundLookup } from '../utils/owner-payment-lookup';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { Subscription } from '../entities/subscription.entity';
@@ -40,14 +41,17 @@ export class OwnerPaymentAttemptsService {
     const canCancel = active && !busy && old && !a.capturedAt && !a.cardcomTransactionId &&
       [Status.CREATED, Status.AWAITING_CUSTOMER, Status.UNKNOWN, Status.MANUAL_REVIEW].includes(a.status) &&
       (a.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED ||
-        (a.status === Status.CREATED && !a.submittedAt && !a.cardcomLowProfileId));
+        (a.status === Status.CREATED && !a.submittedAt && !a.cardcomLowProfileId) || hasFreshNotFoundLookup(a));
     return { id: a.id, amountAgorot: a.amountAgorot, currency: a.currency, createdAt: a.createdAt,
       status: a.status, lastCheckedAt: a.lastReconciledAt, stateVersion: a.stateVersion,
       active, canCheck, canComplete, canCancel,
+      providerResponseCode: ['RECONCILIATION_ERROR', 'TRANSPORT_ERROR', 'LOOKUP_MALFORMED_RESPONSE'].includes(a.failureCategory) ? null : a.providerResponseCode,
+      providerDescription: ['RECONCILIATION_ERROR', 'TRANSPORT_ERROR', 'LOOKUP_MALFORMED_RESPONSE'].includes(a.failureCategory) ? null : a.providerDescription,
       lastCheckOutcome: a.status === Status.COMPLETED || captured ? 'PAID'
         : a.status === Status.DECLINED ? 'DECLINED'
         : !a.lastReconciledAt ? null
-        : ['RECONCILIATION_ERROR', 'TRANSPORT_ERROR'].includes(a.failureCategory) ? 'UNAVAILABLE' : 'UNCONFIRMED',
+        : a.failureCategory === 'LOOKUP_NOT_FOUND' && a.providerResponseCode === 9998 ? 'NOT_FOUND'
+        : ['RECONCILIATION_ERROR', 'TRANSPORT_ERROR', 'LOOKUP_PROVIDER_ERROR'].includes(a.failureCategory) ? 'UNAVAILABLE' : 'UNCONFIRMED',
       needsSupport: active && [Status.UNKNOWN, Status.MANUAL_REVIEW].includes(a.status) && !canCancel,
       isHosted: a.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED };
   }
@@ -58,7 +62,7 @@ export class OwnerPaymentAttemptsService {
   }
 
   async act(actor: BillingMutationActorContext, attemptId: number,
-    action: 'CHECK' | 'COMPLETE' | 'CANCEL', expectedStateVersion: number) {
+    action: 'CHECK' | 'COMPLETE' | 'CANCEL', expectedStateVersion: number, confirmNotFoundCancellation = false) {
     const { sub, rows } = await this.attempts(actor);
     const attempt = rows.find(row => row.id === attemptId);
     if (!attempt) throw new ForbiddenException('התשלום אינו זמין בחשבון');
@@ -68,7 +72,7 @@ export class OwnerPaymentAttemptsService {
       throw new ConflictException('הפעולה אינה זמינה במצב התשלום הנוכחי. יש לרענן או לפנות לתמיכה.');
     }
     if (action === 'CANCEL') {
-      await this.orchestration.cancelOwnerCheckout(actor.subjectFirebaseId, attemptId, expectedStateVersion);
+      await this.orchestration.cancelOwnerCheckout(actor.subjectFirebaseId, attemptId, expectedStateVersion, confirmNotFoundCancellation);
     } else {
       await this.resolution.resolve(sub.id, attemptId, actor.actorFirebaseId, {
         action: action === 'CHECK' ? 'CHECK_PROVIDER' : 'COMPLETE_CAPTURED', expectedStateVersion,

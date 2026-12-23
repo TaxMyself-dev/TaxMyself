@@ -155,21 +155,24 @@ export class BillingCardcomExecutorService implements BillingCardComExecutor {
     const info = await this.cardcomService.getTransactionByExternalUniqTran(
       request.externalUniqTranId,
     );
-    const unresolved = (
-      failureCategory: string,
-      responseCode: number | null = null,
-    ): CardComChargeResponse => ({
-      success: false,
-      responseCode,
-      failureCategory,
+    const credentials = this.cardcomService.getApiCredentials();
+    const code = typeof info?.ResponseCode === 'number' && Number.isSafeInteger(info.ResponseCode) ? info.ResponseCode : null;
+    const description = sanitizeCardcomDescription(info?.Description, [credentials.apiName, credentials.apiPassword]);
+    const unresolved = (failureCategory: string, responseCode: number | null = code): CardComChargeResponse => ({
+      success: false, responseCode, providerDescription: description, failureCategory,
     });
     if (!info || typeof info !== 'object') {
       return unresolved('LOOKUP_MALFORMED_RESPONSE');
     }
+    if ([401, 403, 404, 408, 429].includes(info.LookupHttpStatus) || info.LookupHttpStatus >= 500) {
+      return unresolved('LOOKUP_PROVIDER_ERROR');
+    }
     if (typeof info.ResponseCode !== 'number' || info.ResponseCode !== 0) {
       // Not found, declined, pending, unsupported: none is proof of "no charge".
       return unresolved(
-        'LOOKUP_NOT_CONFIRMED',
+        info.ResponseCode === 9998 && /^ExternalUniqTranId not found\b/i.test(description ?? '') &&
+          (info.LookupHttpStatus === undefined || [200, 400].includes(info.LookupHttpStatus))
+          ? 'LOOKUP_NOT_FOUND' : 'LOOKUP_NOT_CONFIRMED',
         typeof info.ResponseCode === 'number' &&
           Number.isFinite(info.ResponseCode)
           ? info.ResponseCode
@@ -210,6 +213,7 @@ export class BillingCardcomExecutorService implements BillingCardComExecutor {
       transactionId: String(transactionId),
       terminalRef: info.ApprovalNumber ?? null,
       failureCategory: null,
+      ...(description ? {providerDescription: description} : {}),
     };
   }
 
@@ -246,6 +250,9 @@ export class BillingCardcomExecutorService implements BillingCardComExecutor {
         : null;
     const providerDescription =
       sanitizeCardcomDescription(result?.Description, providerSecrets) ?? null;
+    if ([401, 403, 404, 408, 429].includes(result?.LookupHttpStatus) || result?.LookupHttpStatus >= 500) {
+      return unresolved('LOOKUP_PROVIDER_ERROR', responseCode, providerDescription);
+    }
     const expected = {
       lowProfileId: request.lowProfileId,
       amountAgorot: request.amountAgorot,
@@ -263,6 +270,7 @@ export class BillingCardcomExecutorService implements BillingCardComExecutor {
         transactionId: captured.transactionId,
         terminalRef: null,
         failureCategory: null,
+        ...(providerDescription ? {providerDescription} : {}),
       };
     }
     const decline = isDefinitiveHostedDecline(result, expected);

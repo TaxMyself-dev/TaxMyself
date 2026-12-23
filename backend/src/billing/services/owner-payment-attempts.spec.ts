@@ -30,6 +30,11 @@ describe('owner payment investigation',()=>{
     expect(view).not.toHaveProperty('paymentMethodId');
     expect(view).not.toHaveProperty('cardcomExternalUniqTranId');
   });
+  it('offers an explicit not-found outcome and local cancellation while retaining provider details',async()=>{
+    const {service}=fixture(row({failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,
+      providerDescription:'ExternalUniqTranId not found',lastReconciledAt:new Date()}));
+    expect((await service.list(actor))[0]).toMatchObject({canCancel:true,lastCheckOutcome:'NOT_FOUND',providerResponseCode:9998});
+  });
   it.each(['RECONCILIATION_ERROR','TRANSPORT_ERROR'])('exposes a sanitized failed-check outcome for %s',async failureCategory=>{
     const {service}=fixture(row({failureCategory,lastReconciledAt:new Date()}));
     const [view]=await service.list(actor);
@@ -105,6 +110,27 @@ describe('owner checkout cancellation',()=>{
     const {service,manager}=cancelFixture(patch);
     await expect(service.cancelOwnerCheckout('owner',5,2)).rejects.toThrow();
     expect(manager.save).not.toHaveBeenCalledWith(BillingAttempt,expect.anything());
+  });
+  it('allows local cancellation after a fresh exact not-found reply and explicit confirmation',async()=>{
+    const {service,attempt,debts}=cancelFixture({chargeMode:M.TOKEN_TRANSACTION,status:S.MANUAL_REVIEW,
+      failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,lastReconciledAt:new Date()});
+    await service.cancelOwnerCheckout('owner',5,2,true);
+    expect(attempt.status).toBe(S.CANCELED);expect(debts[0].activeAttemptId).toBeNull();
+  });
+  it.each([
+    {lastReconciledAt:new Date(Date.now()-11*60000)},
+    {failureCategory:'RECONCILIATION_ERROR'},
+    {failureCategory:'LOOKUP_PROVIDER_ERROR'},
+    {providerResponseCode:999},
+  ])('rejects stale or superseded not-found evidence %j',async patch=>{
+    const {service}=cancelFixture({chargeMode:M.TOKEN_TRANSACTION,status:S.MANUAL_REVIEW,
+      failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,lastReconciledAt:new Date(),...patch});
+    await expect(service.cancelOwnerCheckout('owner',5,2,true)).rejects.toThrow();
+  });
+  it('requires owner confirmation even when not-found evidence is fresh',async()=>{
+    const {service}=cancelFixture({chargeMode:M.TOKEN_TRANSACTION,status:S.MANUAL_REVIEW,
+      failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,lastReconciledAt:new Date()});
+    await expect(service.cancelOwnerCheckout('owner',5,2)).rejects.toThrow();
   });
   it('checks ownership again inside the lock',async()=>{
     const {service,manager}=cancelFixture();

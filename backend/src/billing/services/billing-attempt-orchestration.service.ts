@@ -1,3 +1,4 @@
+import { hasFreshNotFoundLookup } from '../utils/owner-payment-lookup';
 import { checkTrialPurchase } from '../domain/trial-purchase';
 import { allocateDeferredProration } from '../domain/deferred-plan-proration';
 import { BillingTasksService } from './billing-tasks.service';
@@ -540,7 +541,7 @@ export class BillingAttemptOrchestrationService {
   }
 
   /** Called only behind the controller's real-caller admin gate. No provider I/O. */
-  async cancelOwnerCheckout(owner: string, attemptId: number, expectedStateVersion: number) {
+  async cancelOwnerCheckout(owner: string, attemptId: number, expectedStateVersion: number, confirmNotFoundCancellation = false) {
     return this.inTransaction(async manager => {
       const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
       if (!sub || sub.firebaseId !== owner) throw new ForbiddenException('התשלום אינו שייך לחשבון');
@@ -552,7 +553,7 @@ export class BillingAttemptOrchestrationService {
           now.getTime() - attempt.createdAt.getTime() < 5 * 60_000 ||
           attempt.capturedAt || attempt.cardcomTransactionId ||
           ![BillingAttemptStatus.CREATED, BillingAttemptStatus.AWAITING_CUSTOMER, BillingAttemptStatus.UNKNOWN,
-            BillingAttemptStatus.MANUAL_REVIEW].includes(attempt.status) || (!hosted && !unsent)) {
+            BillingAttemptStatus.MANUAL_REVIEW].includes(attempt.status) || (!hosted && !unsent && !(confirmNotFoundCancellation && hasFreshNotFoundLookup(attempt, now)))) {
         throw new ConflictException('לא ניתן לבטל לפני בירור מצב הגבייה. יש לבדוק שוב או לפנות לתמיכה.');
       }
       const debts = await this.loadAttemptObligations(manager, attempt, true);
@@ -573,7 +574,8 @@ export class BillingAttemptOrchestrationService {
       }
       await manager.save(BillingEvent, manager.create(BillingEvent, { firebaseId: owner,
         subscriptionId: sub.id, billingAttemptId: attempt.id, eventType: BillingEventType.PAYMENT_VERIFIED,
-        metadata: { kind: 'OWNER_CANCELED_CHECKOUT', warning: 'Late verified payments still require processing' } }));
+        metadata: { kind: 'OWNER_CANCELED_CHECKOUT', confirmedNotFoundCancellation: confirmNotFoundCancellation, providerResponseCode: attempt.providerResponseCode,
+          lastCheckedAt: attempt.lastReconciledAt, warning: 'Late verified payments still require processing' } }));
       return attempt;
     });
   }

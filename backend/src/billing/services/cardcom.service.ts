@@ -344,6 +344,20 @@ export class CardcomService implements OnModuleInit {
     return { lowProfileId, paymentUrl, rawResponse };
   }
 
+  private lookupErrorResponse(err: any): CardcomTransactionInfo | null {
+    const data = err?.response?.data;
+    const status = err?.response?.status;
+    // Read endpoints can return valid business results inside HTTP errors.
+    // Code zero inside an HTTP error never certifies a successful payment.
+    if (status >= 400 && status < 600 && data && typeof data === 'object' &&
+        Number.isSafeInteger(data.ResponseCode) && data.ResponseCode !== 0 &&
+        typeof data.Description === 'string') {
+      return { ResponseCode: data.ResponseCode, LookupHttpStatus: status,
+        Description: sanitizeCardcomDescription(data.Description, [this.apiName, this.apiPassword]) ?? '' };
+    }
+    return null;
+  }
+
   /**
    * Calls CardCom LowProfile/GetLpResult to independently verify a payment.
    * Used by the webhook handler to confirm the charge before activating the subscription.
@@ -373,6 +387,9 @@ export class CardcomService implements OnModuleInit {
       );
       return response.data ?? {};
     } catch (err: any) {
+      const structured = this.lookupErrorResponse(err);
+      if (structured) return structured;
+
       const detail: string = err?.response?.data
         ? JSON.stringify(err.response.data).slice(0, 500)
         : (err?.message ?? 'HTTP request failed');
@@ -482,7 +499,8 @@ export class CardcomService implements OnModuleInit {
    * Never charges, refunds, voids or creates anything. The response is returned
    * raw: what any non-zero ResponseCode means (not found, declined, ...) is NOT
    * documented, so callers must never read it as proof that nothing was charged.
-   * Throws CardcomApiError on any transport/HTTP failure (including 400/401).
+   * Structured nonzero HTTP error responses retain their code and sanitized description.
+   * Transport failures, malformed responses and code zero on HTTP errors still throw.
    */
   async getTransactionByExternalUniqTran(
     externalUniqTranId: string,
@@ -509,8 +527,10 @@ export class CardcomService implements OnModuleInit {
           },
         ),
       );
-      return (response.data ?? {}) as CardcomTransactionInfo;
+      return { ...(response.data ?? {}), ResponseCode: response.data?.ResponseCode, LookupHttpStatus: response.status };
     } catch (err: any) {
+      const structured = this.lookupErrorResponse(err);
+      if (structured) return structured;
       const detail: string = err?.response?.data
         ? JSON.stringify(err.response.data).slice(0, 500)
         : (err?.message ?? 'HTTP request failed');
