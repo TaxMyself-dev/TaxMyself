@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
 import { SetupBankConsentComponent } from "./setup-bank-consent.component";
 import { SetupResultProgressComponent } from './setup-result-progress.component';
@@ -198,6 +199,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    ScreenLoaderComponent,
     NgTemplateOutlet,
     SetupDictationComponent,
     SetupResultProgressComponent,

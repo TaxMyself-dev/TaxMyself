@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { Component, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { IonicModule } from '@ionic/angular';
@@ -18,7 +19,7 @@ import { DEFAULT_AUTHENTICATED_PATH } from 'src/app/shared/auth/default-authenti
 @Component({
   selector: 'app-referral-consent',
   standalone: true,
-  imports: [CommonModule, IonicModule, ButtonComponent],
+  imports: [ScreenLoaderComponent, CommonModule, IonicModule, ButtonComponent],
   templateUrl: './referral-consent.page.html',
   styleUrls: ['./referral-consent.page.scss'],
 })

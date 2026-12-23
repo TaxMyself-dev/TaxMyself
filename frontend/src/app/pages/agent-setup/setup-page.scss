@@ -85,12 +85,5 @@
 }
 
 .setup-resolving {
-  position: fixed;
-  inset: 0;
   z-index: 999;
-  display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 22px;
-  background: white;
 }

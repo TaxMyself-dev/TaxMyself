@@ -226,6 +226,8 @@ ion-item.selected {
 
 
 /* Global loading overlay */
+.startup-loader { z-index: 9999; }
+
 .global-loader-overlay {
   position: fixed;
   inset: 0;

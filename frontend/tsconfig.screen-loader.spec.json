@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.setup-spec.json",
+  "include": [
+    "src/app/components/screen-loader/screen-loader.component.spec.ts",
+    "src/app/services/auth-profile-refresh.spec.ts",
+    "src/app/pages/agent-setup/setup.render.spec.ts",
+    "src/app/pages/billing/billing-payment-status.page.spec.ts",
+    "src/app/pages/billing/billing-plans.page.spec.ts",
+    "src/app/pages/billing/billing-recovery.page.spec.ts",
+    "src/app/pages/billing/open-banking/open-banking.page.spec.ts",
+    "src/app/pages/shaam-callback/shaam-callback.page.spec.ts",
+    "src/polyfills.ts",
+    "src/**/*.d.ts"
+  ]
+}
