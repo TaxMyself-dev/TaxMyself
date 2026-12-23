@@ -134,6 +134,19 @@ article i + h2 {
 .mail-banner-message { min-width: 0; overflow-wrap: anywhere; }
 .mail-banner-actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; margin-inline-start: auto; }
 .mail-progress-count { margin-block-start: 3px; color: #52637d; }
+.mail-details {
+  position: absolute;
+  inset-block-start: calc(100% + 4px);
+  inset-inline: -1px;
+  z-index: 3;
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #fff;
+  border-radius: 12px;
+  background: #f5f8ff;
+  box-shadow: 0 8px 24px rgb(26 37 81 / 16%);
+}
 .mail-document-list { display: grid; gap: 8px; max-block-size: 280px; overflow-y: auto; }
 .mail-bubble {
   position: absolute;

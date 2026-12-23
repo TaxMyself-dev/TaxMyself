@@ -147,6 +147,7 @@ describe('Home beta', () => {
     f.detectChanges();
     http.expectOne(r => r.url.endsWith('/overview')).flush({
       ...view, documents: [document], linked: 1, missing: 0,
+      calculation: { ...calculation(), excluded: 27 },
       rows: [{ ...view.rows[0], evidence: 'linked', documentId: 7 }, view.rows[1]],
     });
     f.detectChanges();
@@ -155,11 +156,31 @@ describe('Home beta', () => {
     expect(root.querySelector('.blue strong')?.textContent).toContain('1 מתוך 1');
     expect(f.componentInstance.filter()).toBe('business');
     expect(f.componentInstance.limit()).toBe(40);
-    for (const width of [320, 390, 820, 1440]) {
+    expect(root.querySelector('.potential')).not.toBeNull();
+    expect(root.textContent).not.toContain('אותם נתוני הוצאות משמשים לשני החישובים');
+    expect(root.textContent).not.toContain('חסרים נתונים לחישוב מלא של');
+    const toggle = root.querySelector<HTMLButtonElement>('.mail-details-toggle button')!;
+    const layout = () => ['.mail-import', '.blue', '.potential', '.hero'].map(
+      selector => root.querySelector(selector)!.getBoundingClientRect().toJSON(),
+    );
+    toggle.click();
+    f.detectChanges();
+    for (const width of [320, 390, 780, 781, 820, 1440]) {
       root.style.width = width + 'px';
       const card = root.querySelector('.mail-import') as HTMLElement;
       expect(card.getBoundingClientRect().width).toBeGreaterThan(0);
       expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth + 1);
+      const collapsed = layout();
+      toggle.click();
+      f.detectChanges();
+      const panel = root.querySelector('.mail-details')!.getBoundingClientRect();
+      expect(panel.height).toBeGreaterThan(0);
+      expect(panel.top).toBeGreaterThanOrEqual(collapsed[0].bottom);
+      expect(panel.width).toBeCloseTo(collapsed[0].width, 0);
+      expect(layout()).toEqual(collapsed);
+      toggle.click();
+      f.detectChanges();
+      expect(root.querySelector('.mail-details')).toBeNull();
     }
     tick(10000);
     http.expectNone(r => r.url.endsWith('/overview'));

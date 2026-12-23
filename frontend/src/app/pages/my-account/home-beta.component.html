@@ -124,40 +124,42 @@
                   (onButtonClicked)="mailConnectionSettings()" />
               }
               @if (mailDetailsOpen()) {
-                @if (mailImportActive()) {
-                  <small class="mail-archive-note">אפשר לצפות בקבצים שכבר נקלטו כאן. הארכיון מתעדכן לאחר סיום הטיפול בריצה.</small>
-                }
-                <div class="mail-document-list">
-                  @for (result of mailImportResults(); track result.key) {
-                    <div class="mail-document">
-                      <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
-                      <div class="mail-document-name">
-                        <b>{{result.name}}</b>
-                        @switch (result.state) {
-                          @case ('matched') { <small>הותאם לתנועה</small> }
-                          @case ('processing') {
-                            <small>
-                              @switch (result.stage) {
-                                @case ('analyzing') { מנתחים את המסמך }
-                                @case ('saving') { שומרים את תוצאות הניתוח }
-                                @case ('matching') { הניתוח הסתיים · בודקים התאמה לתנועה }
-                                @default { התקבל מהמייל · ממתין לניתוח }
-                              }
-                            </small>
-                          }
-                          @case ('attention') { <small>דורש בדיקה</small> }
-                          @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
-                        }
-                        @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
-                      </div>
-                      @if (result.hasFile) {
-                        <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
-                          (onButtonClicked)="openMailDocument(result)" />
-                      } @else {
-                        <small>קובץ המקור אינו זמין לצפייה</small>
-                      }
-                    </div>
+                <div class="mail-details">
+                  @if (mailImportActive()) {
+                    <small class="mail-archive-note">אפשר לצפות בקבצים שכבר נקלטו כאן. הארכיון מתעדכן לאחר סיום הטיפול בריצה.</small>
                   }
+                  <div class="mail-document-list">
+                    @for (result of mailImportResults(); track result.key) {
+                      <div class="mail-document">
+                        <span class="mail-document-icon pi pi-file" aria-hidden="true"></span>
+                        <div class="mail-document-name">
+                          <b>{{result.name}}</b>
+                          @switch (result.state) {
+                            @case ('matched') { <small>הותאם לתנועה</small> }
+                            @case ('processing') {
+                              <small>
+                                @switch (result.stage) {
+                                  @case ('analyzing') { מנתחים את המסמך }
+                                  @case ('saving') { שומרים את תוצאות הניתוח }
+                                  @case ('matching') { הניתוח הסתיים · בודקים התאמה לתנועה }
+                                  @default { התקבל מהמייל · ממתין לניתוח }
+                                }
+                              </small>
+                            }
+                            @case ('attention') { <small>דורש בדיקה</small> }
+                            @default { <small>התקבל מהמייל · טרם נמצאה התאמה</small> }
+                          }
+                          @if (result.amount !== null) { <small><bdi>{{result.amount | currency:result.currency}}</bdi></small> }
+                        </div>
+                        @if (result.hasFile) {
+                          <app-p-button buttonText="צפייה במסמך" variant="text" [buttonSize]="size.AUTO"
+                            (onButtonClicked)="openMailDocument(result)" />
+                        } @else {
+                          <small>קובץ המקור אינו זמין לצפייה</small>
+                        }
+                      </div>
+                    }
+                  </div>
                 </div>
               }
             </div>

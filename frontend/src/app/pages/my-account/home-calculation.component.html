@@ -17,12 +17,6 @@
       [buttonSize]="size.AUTO" icon="pi pi-arrow-left" iconPosition="right" (onButtonClicked)="opened.set(true)" />
   } @else { <small>החישוב יופיע כשנזהה הוצאות עסקיות בתקופה הזו.</small> }
 </article>
-@if (c.showVat || c.excluded) {
-  <small class="note">
-    @if(c.showVat) { אותם נתוני הוצאות משמשים לשני החישובים. אין לחבר את הסכומים. }
-    @if(c.excluded) { חסרים נתונים לחישוב מלא של {{c.excluded}} מההוצאות. }
-  </small>
-}
 
 @if (opened()) {
   <p-dialog header="חישוב ההוצאות וכללי הסיווג" [modal]="true" [visible]="true" [rtl]="true"
