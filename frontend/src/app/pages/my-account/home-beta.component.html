@@ -228,6 +228,13 @@
           <app-segmented-control [options]="linkFilters()" [compact]="true" [allowEmpty]="false"
             ariaLabel="שיוך לתנועה" [ngModel]="documentLink()" (valueChange)="documentLink.set($event);docLimit.set(20)" />
         </div>
+        <div class="transaction-search document-search">
+          <app-input-text customStyle="rounded-border" ariaLabel="חיפוש במסמכים" placeholder="חיפוש לפי שם, סוג, תאריך או סכום"
+            [value]="documentQuery()" (onInputText)="searchDocuments($event)" />
+          @if (documentQuery()) {
+            <app-p-button buttonText="ניקוי חיפוש" variant="text" [buttonSize]="size.AUTO" (onButtonClicked)="searchDocuments('')" />
+          }
+        </div>
         @if(d.mode!=='represented'){<p class="linked">אפשר להעביר לרואה החשבון גם מסמכים ללא תנועה.</p>}
         <div class="payment-head" aria-hidden="true"><span>פרטי המסמך</span><span>שיוך לתשלום</span>
           <span>{{d.mode==='represented'?'מצב אישור':'סיווג'}}</span><span>סכום</span></div>

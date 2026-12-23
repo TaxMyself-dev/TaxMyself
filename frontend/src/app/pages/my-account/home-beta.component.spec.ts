@@ -422,6 +422,61 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('filters documents before pagination and keeps document and transaction searches independent', () => {
+    const { f, overview, view, http } = setup();
+    const doc = { name: 'לקוח', type: 'receipt', date: '2026-05-04', amount: null,
+      currency: 'ILS', hasFile: true, status: 'approved', transactionId: 1 };
+    const documents = Array.from({ length: 21 }, (_, i) => ({ ...doc, id: i + 1 }));
+    overview.flush({ ...view, mode: 'represented', documents: [
+      ...documents,
+      { ...doc, id: 22, name: 'Studio', type: 'invoice', amount: 1234 },
+      { ...doc, id: 23, name: 'Studio', transactionId: null },
+      { ...doc, id: 24, name: 'Studio', status: 'rejected' },
+    ] });
+    const root = f.nativeElement as HTMLElement;
+    const c = f.componentInstance;
+    c.search('תנועה');
+    c.tab.set('docs');
+    c.documentStatus.set('approved');
+    c.documentLink.set('linked');
+    c.docLimit.set(40);
+    f.detectChanges();
+
+    const input = root.querySelector<HTMLInputElement>('input[aria-label="חיפוש במסמכים"]')!;
+    const search = root.querySelector<HTMLElement>('.document-search')!;
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      f.detectChanges();
+    };
+    for (const width of ['900px', '320px']) {
+      root.style.width = width;
+      expect(input.getBoundingClientRect().width).toBeGreaterThan(0);
+      type('x'.repeat(100));
+      expect(search.scrollWidth).toBeLessThanOrEqual(search.clientWidth + 1);
+      expect(root.querySelector('.payment')).toBeNull();
+    }
+    for (const term of [' STUDIO ', 'חשבונית מס', '04.05.2026', '1,234']) {
+      type(term);
+      expect(c.visibleDocs().some(row => row.id === 22)).toBeTrue();
+    }
+    expect(c.docLimit()).toBe(20);
+    expect(c.visibleDocs().map(row => row.id)).toEqual([22]);
+    expect(root.querySelector('.payment')?.textContent).toContain('Studio');
+
+    search.querySelector<HTMLButtonElement>('button')!.click();
+    f.detectChanges();
+    expect(input.value).toBe('');
+    expect(c.visibleDocs().length).toBe(22);
+    expect(c.query()).toBe('תנועה');
+    type('Studio');
+    f.componentRef.setInput('owner', 'next');
+    f.detectChanges();
+    http.expectOne(r => r.url.endsWith('/overview')).flush(view);
+    expect(c.documentQuery()).toBe('');
+    http.verify();
+  });
+
   it('shows category rates only in the dialog and writes the selected transaction or category', async () => {
     const { f, overview, view, http } = setup();
     const data = { ...view, calculation: calculation() };

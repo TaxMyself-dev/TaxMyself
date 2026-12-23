@@ -112,6 +112,9 @@ impersonation is limited to a demo profile. Never infer authorization from the U
 HomeBetaComponent resets detail and package state on identity, business, period
 or banking changes. The initial period is the current Jan–Feb style pair. The
 filters only affect the displayed list. External users download a ZIP with no delivery state.
+Document search filters by name, type, date or amount before pagination and
+updates the filter counts. It resets on scope changes independently of the
+transaction search.
 Represented users filter archive approval/rejection and linkage independently. Rejection
 reasons are optional, never an additional task. Returning to the old home
 does not reset accounting permissions for enrolled businesses.

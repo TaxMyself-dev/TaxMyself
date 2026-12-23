@@ -328,6 +328,7 @@ export class HomeBetaComponent {
   readonly detail = signal<Payment | null>(null);
   readonly preview = signal<number | null>(null);
   readonly tab = signal<'tx'|'docs'>('tx');
+  readonly documentQuery = signal('');
   readonly documentStatus = signal('all');
   readonly documentLink = signal('all');
   readonly picked = signal<Evidence[]>([]);
@@ -344,19 +345,29 @@ export class HomeBetaComponent {
   readonly docLabels: Record<string,string> = { invoice:'חשבונית מס', receipt:'קבלה', tax_invoice_receipt:'חשבונית מס־קבלה',
     invoice_receipt_pair:'קבלה עם חשבונית משויכת' };
   readonly statusLabels: Record<string,string> = { approved:'אושר', rejected:'נדחה', pending_review:'ממתין לאישור' };
-  readonly visibleDocs = computed(() => (this.data()?.documents ?? []).filter(d =>
+  private readonly searchedDocuments = computed(() => {
+    const documents = this.data()?.documents ?? [];
+    const term = this.documentQuery().trim().toLowerCase().replace(/,/g, '');
+    if (!term) return documents;
+    return documents.filter(doc => {
+      const date = doc.date?.slice(0, 10).split('-').reverse().join('.');
+      return [doc.name, this.docLabels[doc.type] || 'מסמך', date, doc.amount, doc.currency]
+        .some(value => String(value ?? '').toLowerCase().replace(/,/g, '').includes(term));
+    });
+  });
+  readonly visibleDocs = computed(() => this.searchedDocuments().filter(d =>
     (this.documentStatus()==='all' || this.data()?.mode!=='represented' || d.status===this.documentStatus()) &&
     (this.documentLink()==='all' || !!d.transactionId===(this.documentLink()==='linked'))));
   readonly statuses = computed(()=>[
-    {value:'all',label:'הכול',count:this.data()?.documents.length??0},
+    {value:'all',label:'הכול',count:this.searchedDocuments().length},
     ...[['pending_review','ממתינים לאישור'],['approved','אושרו'],['rejected','נדחו']].map(([value,label])=>({
-      value,label,count:this.data()?.documents.filter(d=>d.status===value).length??0,
+      value,label,count:this.searchedDocuments().filter(d=>d.status===value).length,
     })),
   ]);
   readonly linkFilters = computed(()=>[
     {value:'all',label:'כל המסמכים'},
-    {value:'linked',label:'עם תנועה',count:this.data()?.documents.filter(d=>!!d.transactionId).length??0},
-    {value:'solo',label:'ללא תנועה',count:this.data()?.documents.filter(d=>!d.transactionId).length??0},
+    {value:'linked',label:'עם תנועה',count:this.searchedDocuments().filter(d=>!!d.transactionId).length},
+    {value:'solo',label:'ללא תנועה',count:this.searchedDocuments().filter(d=>!d.transactionId).length},
   ]);
   readonly attached = computed(()=>this.data()?.documents.filter(d=>this.detail()?.documentIds?.includes(d.id))??[]);
   readonly exception = computed(()=>{
@@ -598,6 +609,7 @@ export class HomeBetaComponent {
           this.documentDetail.set(null);
           this.tab.set('tx');
           this.docLimit.set(20);
+          this.documentQuery.set('');
           this.documentLink.set('all');
           this.documentStatus.set('all');
           this.closeDocumentPreview();
@@ -683,6 +695,10 @@ export class HomeBetaComponent {
   search(value: string) {
     this.query.set(value);
     this.limit.set(20);
+  }
+  searchDocuments(value: string) {
+    this.documentQuery.set(value);
+    this.docLimit.set(20);
   }
   select(f: Filter) {
     this.filter.set(f);
