@@ -3,7 +3,7 @@ import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
 import { UserSourceSyncState } from '../transactions/user-source-sync-state.entity';
-import { OnboardingRuleClaims } from './onboarding-recurring';
+import { OnboardingRuleClaims, onboardingRuleGroupKey } from './onboarding-recurring';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
   onboardingDateSql,
@@ -1489,11 +1489,11 @@ export class AutoClassificationService {
     const grouped = new Map<string, typeof requests>();
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
-      if (hasDebitCardEvidence(cache.merchantName, cache.note)) {
+      const key = onboardingRuleGroupKey(cache);
+      if (key === null) {
         leaders.push(request);
         continue;
       }
-      const key = windowRuleKey(cache);
       const group = grouped.get(key) ?? [];
       group.push(request);
       grouped.set(key, group);

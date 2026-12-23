@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
 import { DataSource, QueryRunner } from 'typeorm';
 
+import { hasDebitCardEvidence } from '../transactions/card-charge';
+import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
+import { windowRuleKey } from './window-rules';
+
+export function onboardingRuleGroupKey(row: Pick<FullTransactionCache, 'billId' | 'merchantName' | 'note'>) {
+  return hasDebitCardEvidence(row.merchantName, row.note) ? null : windowRuleKey(row);
+}
+
 /** Hold database-scoped claims without holding an open SQL transaction during inference. */
 export class OnboardingRuleClaims {
   private runner?: QueryRunner;
