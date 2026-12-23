@@ -194,7 +194,7 @@ describe("owner setup full page composition", () => {
     const stepMap = modal.querySelector<HTMLElement>('nav.steps')!;
     expect(stepMap.querySelectorAll('.step').length).toBe(4);
     expect(stepMap.querySelector('[aria-current="step"]')?.textContent).toContain('העסק שלך');
-    expect(getComputedStyle(stepMap.querySelector('.active')!).backgroundColor).toBe('rgb(235, 253, 113)');
+    expect(getComputedStyle(stepMap.querySelector('.active .number')!).backgroundColor).toBe('rgb(235, 253, 113)');
     const heading = modal.querySelector<HTMLButtonElement>('.introduction-heading')!;
     expect(heading.getAttribute('aria-expanded')).toBe('false');
     heading.click();
@@ -265,6 +265,19 @@ describe("owner setup full page composition", () => {
     expect(component.value('workplace')).toBe('home');
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    const markers = Array.from(stepMap.querySelectorAll<HTMLElement>('.number'));
+    expect(markers.length).toBe(4);
+    const check = stepMap.querySelector<HTMLImageElement>('.completed .number img')!;
+    await check.decode();
+    expect(check.src).toContain('assets/owner-onboarding/step-done.svg');
+    expect(getComputedStyle(markers[0]).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(markers[2]).backgroundColor).toBe('rgb(70, 116, 120)');
+    for (const marker of [...markers, check]) {
+      const bounds = marker.getBoundingClientRect();
+      expect(bounds.width).toBe(29);
+      expect(bounds.height).toBe(29);
+    }
+    expect(stepMap.scrollWidth).toBeLessThanOrEqual(stepMap.clientWidth + 1);
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
     fixture.detectChanges();
     expect(modal.textContent).not.toContain('טוען את שמות הבנקים');
