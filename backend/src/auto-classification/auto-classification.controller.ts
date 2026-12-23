@@ -1,3 +1,4 @@
+import { DocumentsService } from '../documents/documents.service';
 import type { Change, Submission } from './continuation';
 import { AgentAiGuard } from '../agent-harness/agent-ai.guard';
 import { OnboardingAiGuard } from '../agent-onboarding/onboarding.controller';
@@ -6,6 +7,7 @@ import {
   Body,
   Controller,
   Get,
+  Optional,
   Param,
   Post,
   Query,
@@ -38,7 +40,10 @@ function identity(req: AuthenticatedRequest) {
 @Controller('api/agent-automation')
 @UseGuards(FirebaseAuthGuard, AgentAiGuard)
 export class AutoClassificationController {
-  constructor(private readonly service: AutoClassificationService) {}
+  constructor(
+    private readonly service: AutoClassificationService,
+    @Optional() private readonly documents?: DocumentsService,
+  ) {}
   @Get() status(@Req() r: AuthenticatedRequest) {
     return this.service.status(identity(r));
   }
@@ -63,11 +68,16 @@ export class AutoClassificationController {
     return this.service.changeContinuation(identity(r), business, 'retry');
   }
   @UseGuards(OnboardingAiGuard)
-  @Post('onboarding/authorize') authorizeOnboarding(
+  @Post('onboarding/authorize') async authorizeOnboarding(
     @Req() r: AuthenticatedRequest,
-    @Body() body: { businessNumber: string },
+    @Body() body: { businessNumber: string; findDocuments?: boolean },
   ) {
-    return this.service.authorizeOnboarding(identity(r), body.businessNumber);
+    const owner = identity(r);
+    const result = await this.service.authorizeOnboarding(owner, body.businessNumber);
+    if (body.findDocuments === true) {
+      await this.documents?.findPendingDocumentsForOnboarding(owner.firebaseId, body.businessNumber);
+    }
+    return result;
   }
   @UseGuards(OnboardingAiGuard)
   @Post('onboarding/start') startOnboarding(

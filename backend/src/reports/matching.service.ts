@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, Between, In, IsNull, LessThan, Not } from 'typeorm';
+import { User } from '../users/user.entity';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { DocumentKind, ExpenseReportScope } from '../enum';
@@ -29,7 +30,7 @@ interface TxForMatching {
   date: Date;
 }
 
-function matchStrength(doc: ExtractedDocument, tx: TxForMatching): number {
+function matchStrength(doc: ExtractedDocument, tx: Omit<TxForMatching, 'slimId' | 'date'>): number {
   const currency = doc.currency || 'ILS';
   const matchesOriginal = (amount: number | string) =>
     Math.round(Math.abs(Number(amount)) * 100) === Math.round(Number(doc.amount) * 100);
@@ -47,6 +48,125 @@ function matchStrength(doc: ExtractedDocument, tx: TxForMatching): number {
 
 @Injectable()
 export class MatchingService {
+  /**
+   * Automatic intake/sync matching. Existing report and explicit-link callers
+   * keep their own business and accounting rules.
+   */
+  async matchPendingDocuments(owner: string, scope?: { businessNumber: string; driveFileId?: string }): Promise<number> {
+    const user = await this.dataSource.getRepository(User).findOne({
+      where: { firebaseId: owner }, select: ['index', 'hasOpenBanking'],
+    });
+    if (!user?.hasOpenBanking) return 0;
+    const documents = await this.docRepo.find({
+      where: {
+        userId: user.index,
+        ...scope,
+        status: ExtractedDocStatus.PENDING_REVIEW,
+        documentKind: DocumentKind.EXPENSE_INVOICE,
+        deletedAt: IsNull(),
+        matchedTransactionId: IsNull(),
+        confirmedExpenseId: IsNull(),
+        date: Not(IsNull()),
+        amount: Not(IsNull()),
+      },
+      order: { date: 'ASC', id: 'ASC' },
+    });
+
+    let paired = 0;
+    const window = DATE_TOLERANCE_DAYS * 86_400_000;
+    for (const document of documents) {
+      const date = new Date(document.date).getTime();
+      if (!Number.isFinite(date)) continue;
+      const candidates = await this.cacheRepo.find({
+        where: {
+          userId: owner,
+          transactionDate: Between(new Date(date - window), new Date(date + window)),
+          amount: LessThan(0),
+          confirmed: false,
+          isLocked: false,
+        },
+        order: { transactionDate: 'ASC', id: 'ASC' },
+      });
+      if (!candidates.length) continue;
+      const recognized = await this.slimRepo.find({
+        where: {
+          userId: owner,
+          businessNumber: document.businessNumber,
+          isRecognized: true,
+          externalTransactionId: In(candidates.map(candidate => candidate.externalTransactionId)),
+        },
+        select: ['externalTransactionId'],
+      });
+      const preferredIds = new Set(recognized.map(slim => slim.externalTransactionId));
+      const preferred = candidates.filter(candidate => preferredIds.has(candidate.externalTransactionId));
+      const remaining = candidates.filter(candidate => !preferredIds.has(candidate.externalTransactionId));
+      for (const tier of [preferred, remaining]) {
+        const ranked = tier.map(candidate => ({ candidate, strength: this.intakeStrength(document, candidate) }))
+          .filter(({ strength }) => strength > 0)
+          .sort((left, right) => right.strength - left.strength);
+        let linked = false;
+        for (const { candidate } of ranked) {
+          linked = await this.linkIntakeCandidate(owner, document, candidate);
+          if (linked) {
+            paired++;
+            break;
+          }
+        }
+        if (linked) break;
+      }
+    }
+    return paired;
+  }
+
+  private intakeStrength(document: ExtractedDocument, cached: FullTransactionCache): number {
+    return Math.abs(this.daysBetween(new Date(document.date), new Date(cached.transactionDate))) <= DATE_TOLERANCE_DAYS
+      ? matchStrength(document, cached)
+      : 0;
+  }
+
+  private async linkIntakeCandidate(owner: string, document: ExtractedDocument, candidate: FullTransactionCache): Promise<boolean> {
+    return this.dataSource.transaction(async manager => {
+      const slims = manager.getRepository(SlimTransaction);
+      const docs = manager.getRepository(ExtractedDocument);
+      const identity = { userId: owner, externalTransactionId: candidate.externalTransactionId };
+      const slim = await slims.findOne({ where: identity, lock: { mode: 'pessimistic_write' } });
+      if (slim && (slim.matchedDocumentId || slim.confirmed || slim.isLocked || slim.isRejected ||
+          slim.reviewDisposition || slim.hasPhysicalDocument)) return false;
+      const current = await docs.findOne({
+        where: { id: document.id, userId: document.userId, businessNumber: document.businessNumber },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!current || current.deletedAt || current.matchedTransactionId || current.confirmedExpenseId ||
+          current.status !== ExtractedDocStatus.PENDING_REVIEW ||
+          current.documentKind !== DocumentKind.EXPENSE_INVOICE || !current.date || current.amount == null) return false;
+      // Let an explicit upload-to-transaction job finish linking its own file.
+      const explicit = await manager.query(
+        "SELECT 1 FROM document_processing_jobs WHERE owner=? AND business=? AND drive_file_id=? " +
+        "AND purpose='TRANSACTION_LINK' AND state IN ('RESULT_SAVED','COMPLETING') LIMIT 1",
+        [owner, current.businessNumber, current.driveFileId],
+      );
+      if (explicit.length) return false;
+      const cache = await manager.getRepository(FullTransactionCache).findOne({
+        where: identity, lock: { mode: 'pessimistic_write' },
+      });
+      if (!cache || cache.isLocked || cache.confirmed || Number(cache.amount) >= 0 ||
+          !this.intakeStrength(current, cache)) return false;
+      // Keep only the stable identity and link when classification is absent.
+      const linked = slim ?? await slims.save(slims.create({
+        ...identity,
+        billId: cache.billId,
+        sourceRecordId: cache.sourceRecordId,
+        classificationType: null,
+        classificationSource: null,
+        category: '',
+        subCategory: '',
+      }));
+      await docs.update(current.id, { matchedTransactionId: linked.id, matchStatus: 'matched' });
+      await slims.update(linked.id, { matchedDocumentId: current.id });
+      return true;
+    });
+  }
+
   /** Async uploads must recheck both sides inside the write transaction, not before the AI wait. */
   async linkQueuedDocToTx(owner:string,userIndex:number,business:string,documentId:number,transactionId:number):Promise<void>{
     await this.dataSource.transaction(async manager=>{

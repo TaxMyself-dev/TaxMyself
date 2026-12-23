@@ -106,7 +106,7 @@ export async function readItems(
     LEFT JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id
     LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=i.owner_uid
     LEFT JOIN bill b ON b.id=c.billId AND b.id=s.billId AND b.userId=i.owner_uid
-    LEFT JOIN slim_transactions t ON t.userId=i.owner_uid AND t.externalTransactionId=i.external_id
+    LEFT JOIN slim_transactions t ON t.userId=i.owner_uid AND t.externalTransactionId=i.external_id AND t.classificationType IS NOT NULL
     WHERE i.owner_uid=? AND i.business_number=? AND
     ${
       ids

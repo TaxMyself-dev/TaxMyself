@@ -1,4 +1,5 @@
 import { forwardRef, Module } from '@nestjs/common';
+import { MatchingService } from '../reports/matching.service';
 import { FeezbackModule } from '../feezback/feezback.module';
 import { TypeOrmModule } from '@nestjs/typeorm'
 import { TransactionsController } from './transactions.controller';
@@ -52,6 +53,7 @@ import { BookkeepingModule } from '../bookkeeping/bookkeeping.module';
   ],
   controllers: [TransactionsController],
   providers: [
+    MatchingService,
     TransactionsService,
     TransactionProcessingService,
     UserSyncStateService,

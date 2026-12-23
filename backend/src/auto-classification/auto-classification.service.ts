@@ -249,7 +249,7 @@ export class AutoClassificationService {
     );
     const pending = await this.db.query(
       `SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId
-      WHERE c.userId=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL`,
+      WHERE c.userId=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL`,
       [owner],
     );
     return {
@@ -710,7 +710,7 @@ export class AutoClassificationService {
         }
         const handled = await this.db.query(
           `SELECT i.id FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id
-          WHERE i.owner_uid=? AND i.state IN ('pending','retry','waiting','failed') ORDER BY i.id LIMIT 100`,
+          WHERE i.owner_uid=? AND s.classificationType IS NOT NULL AND i.state IN ('pending','retry','waiting','failed') ORDER BY i.id LIMIT 100`,
           [owner],
         );
         if (handled.length)
@@ -728,7 +728,7 @@ export class AutoClassificationService {
           LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId
           LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId
           WHERE c.userId=? AND c.id>? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL
-          AND (c.category IS NULL OR c.category='') AND s.id IS NULL
+          AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL
           AND (i.id IS NULL OR (i.state IN ('pending','retry') AND (i.retry_at IS NULL OR i.retry_at<=NOW(3))))
           ORDER BY c.id LIMIT 10`,
           [owner, pref.scan_cursor],
@@ -1204,7 +1204,7 @@ export class AutoClassificationService {
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
     const rows = await this.db.query(
-      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.id IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
+      "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
@@ -1220,7 +1220,7 @@ export class AutoClassificationService {
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
-      "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
+      "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [user.firebaseId, business],
     );
@@ -1233,7 +1233,7 @@ export class AutoClassificationService {
         LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId
         WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false
           AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='')
-          AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
+          AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.id DESC LIMIT 5',
       [user.firebaseId, business],
@@ -1353,7 +1353,7 @@ export class AutoClassificationService {
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.clarificationKind\')) AS clarificationKind,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId AND t.classificationType IS NOT NULL LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +

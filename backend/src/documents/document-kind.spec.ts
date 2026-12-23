@@ -102,7 +102,7 @@ describe('DocumentsService.fileDocumentAsAnnual (D8 "תייק")', () => {
   it('flips to NOT_AN_EXPENSE + ANNUAL_DOCUMENT, resets slim, cascades pair', async () => {
     const fakeThis = makeFakeThis({
       id: 1, userId: 7, status: ExtractedDocStatus.PENDING_REVIEW,
-      matchedTransactionId: 55, pairedWithDocumentId: 9,
+      matchedTransactionId: 55, pairedWithDocumentId: 9, businessNumber: 'biz',
     });
 
     await expect(run(fakeThis)).resolves.toEqual({ ok: true, documentId: 1 });
@@ -112,7 +112,7 @@ describe('DocumentsService.fileDocumentAsAnnual (D8 "תייק")', () => {
       { status: ExtractedDocStatus.NOT_AN_EXPENSE, documentKind: DocumentKind.ANNUAL_DOCUMENT },
     );
     expect(fakeThis.slimTransactionRepo.update).toHaveBeenCalledWith(
-      { id: 55 },
+      { id: 55, matchedDocumentId: 1, businessNumber: 'biz' },
       { matchedDocumentId: null, reviewDisposition: 'annual', reviewDispositionDocumentId: 1 },
     );
     expect(fakeThis.extractedDocRepo.update).toHaveBeenCalledWith(

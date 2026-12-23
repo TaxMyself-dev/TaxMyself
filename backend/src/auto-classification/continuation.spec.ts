@@ -30,6 +30,7 @@ describe('home continuation', () => {
         expect(values.slice(0, 2)).toEqual(['owner', 'biz']);
         expect(sql).toContain('i.owner_uid=? AND i.business_number=?');
         expect(sql).toContain('t.id IS NULL');
+        expect(sql).toContain('t.classificationType IS NOT NULL');
         return rows.filter(
           (r) => values.length === 2 || values.slice(2).includes(r.id),
         );

@@ -30,18 +30,18 @@ export class SlimTransaction {
   userId: string;
 
   /**
-   * Required. Classification is account-specific.
-   * A slim row must never exist without a billId.
-   * Enforced at service layer: transactions without billId are cache-only.
+   * Classification requires an account. A document link can exist while
+   * the provider transaction still has no mapped account.
    */
-  @Column({ type: 'int' })
-  billId: number;
+  @Column({ type: 'int', nullable: true })
+  billId: number | null;
 
   @Column({
     type: 'enum',
     enum: ClassificationType,
+    nullable: true,
   })
-  classificationType: ClassificationType;
+  classificationType: ClassificationType | null;
 
   /**
    * References the classified_transactions rule that produced this classification.

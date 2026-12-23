@@ -2960,6 +2960,26 @@ export class DocumentsService {
    * @returns counters scoped to this run (total = files seen in inbox now;
    *          NOT a cumulative count of all-time-processed files).
    */
+  async findPendingDocumentsForOnboarding(owner: string, businessNumber: string): Promise<void> {
+    const operations = await Promise.allSettled([
+      this.processInboxForUser(owner, businessNumber),
+      this.tryMatchReadyDocuments(owner, businessNumber),
+    ]);
+    for (const operation of operations) {
+      if (operation.status === 'rejected') {
+        this.logger.warn('Could not scan the onboarding Drive inbox', operation.reason);
+      }
+    }
+  }
+
+  private async tryMatchReadyDocuments(owner: string, businessNumber: string, driveFileId?: string): Promise<void> {
+    try {
+      await this.queuedMatching?.matchPendingDocuments(owner, { businessNumber, ...(driveFileId ? { driveFileId } : {}) });
+    } catch (error) {
+      this.logger.warn('Could not match ready documents', error);
+    }
+  }
+
   async processInboxForUser(
     firebaseId: string,
     businessNumber: string,
@@ -3532,6 +3552,8 @@ export class DocumentsService {
       if(claim.status===ExtractedDocStatus.NO_INVOICE_FOUND)return {ok:false,code:'NO_ACCOUNTING_DOCUMENT',documentId:claim.id};
       try{await this.queuedMatching.linkQueuedDocToTx(job.owner,user.index,job.business,claim.id,Number(context.transactionId));}
       catch{throw new AnalysisInputError('TRANSACTION_LINK_TARGET_CHANGED');}
+    } else {
+      await this.tryMatchReadyDocuments(job.owner, job.business, job.drive_file_id);
     }
     return {
       ok: true,
@@ -3713,29 +3735,9 @@ export class DocumentsService {
     });
   }
   async matchAnalyzedEmail(work: EmailWork): Promise<void> {
-    if (work.email_decision !== 'ACCOUNTING' || !this.queuedMatching) return;
-    const owner = await this.userRepo.findOne({
-      where: { firebaseId: work.firebase_id }, select: ['index', 'hasOpenBanking'],
-    });
-    if (!owner?.hasOpenBanking) return;
-    const docs = await this.extractedDocRepo.find({
-      where: {
-        userId: owner.index, businessNumber: work.business_number, driveFileId: work.drive_file_id,
-        source: RecordSource.EMAIL, status: ExtractedDocStatus.PENDING_REVIEW, documentKind: DocumentKind.EXPENSE_INVOICE,
-        matchedTransactionId: IsNull(), deletedAt: IsNull(),
-      },
-      select: ['id', 'date'],
-    });
-    const dates = docs.filter(doc => doc.date).map(doc => ({ id: doc.id, date: new Date(doc.date).getTime() }))
-      .filter(doc => Number.isFinite(doc.date));
-    if (!dates.length) return;
-    const tolerance = 3 * 24 * 60 * 60 * 1000;
-    await this.queuedMatching.matchDocumentsForBusiness(
-      work.firebase_id, owner.index, work.business_number,
-      { from: new Date(Math.min(...dates.map(doc => doc.date)) - tolerance),
-        to: new Date(Math.max(...dates.map(doc => doc.date)) + tolerance + 24 * 60 * 60 * 1000 - 1) },
-      { documents: dates.map(doc => doc.id), automaticEmail: true },
-    );
+    if (work.email_decision === 'ACCOUNTING') {
+      await this.tryMatchReadyDocuments(work.firebase_id, work.business_number, work.drive_file_id);
+    }
   }
 
   /** The source run/job remain immutable audit records; only retained document ownership moves. */
@@ -4313,8 +4315,14 @@ export class DocumentsService {
     );
     if (doc.matchedTransactionId) {
       await this.slimTransactionRepo.update(
-        { id: doc.matchedTransactionId },
+        { id: doc.matchedTransactionId, matchedDocumentId: doc.id, businessNumber: doc.businessNumber },
         { matchedDocumentId: null, ...routing },
+      );
+      // A document may be evidence for a payment owned by the same user
+      // in another business, or a payment that has no classification yet.
+      await this.slimTransactionRepo.update(
+        { id: doc.matchedTransactionId, matchedDocumentId: doc.id },
+        { matchedDocumentId: null },
       );
     }
     await this.extractedDocRepo.update(

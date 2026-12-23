@@ -161,7 +161,7 @@ export async function experimentReport(
   const dateSql = experimentDateSql(owner);
   const [counts] = await db.query(
     `SELECT COUNT(*) imported, SUM(c.amount<0) outgoing,
-    SUM(c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.id IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))) pending,
+    SUM(c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))) pending,
     SUM(i.state='classified' AND i.updated_at>=?) classified,
     SUM(i.state='waiting') waiting, SUM(i.state='failed') unresolved
     FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId

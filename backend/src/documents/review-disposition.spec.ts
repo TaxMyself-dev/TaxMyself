@@ -10,11 +10,20 @@ describe('durable document review routing', () => {
     'routes both the document and its bank payment for %s without changing recognition', async (status, disposition) => {
       const service = setup();
       await route.call(service, { id: 12, businessNumber: 'biz', matchedTransactionId: 8 }, status);
-      expect(service.slimTransactionRepo.update).toHaveBeenCalledWith({ id: 8 }, {
+      expect(service.slimTransactionRepo.update).toHaveBeenCalledWith({ id: 8, matchedDocumentId: 12, businessNumber: 'biz' }, {
         matchedDocumentId: null, reviewDisposition: disposition, reviewDispositionDocumentId: 12,
       });
       expect(service.extractedDocRepo.update).toHaveBeenCalledWith({ id: 12 }, { matchedTransactionId: null, matchStatus: null });
     });
+
+  it('clears a cross-business link without routing the other business payment', async () => {
+    const service = setup();
+    service.slimTransactionRepo.update.mockResolvedValueOnce({ affected: 0 }).mockResolvedValueOnce({ affected: 0 });
+    await route.call(service, { id: 12, businessNumber: 'biz', matchedTransactionId: 8 }, ExtractedDocStatus.REJECTED);
+    expect(service.slimTransactionRepo.update).toHaveBeenLastCalledWith(
+      { id: 8, matchedDocumentId: 12 }, { matchedDocumentId: null },
+    );
+  });
 
   it('releases the payment by origin document when explicitly returned to pending from the archive', async () => {
     const service = setup();
