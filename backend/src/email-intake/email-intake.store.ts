@@ -129,7 +129,7 @@ export class EmailIntakeStore implements OnModuleInit {
       const active = await this.query(
         'SELECT id' +
           (this.workerScope ? ',worker_scope' : '') +
-          " FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY') LIMIT 1",
+          ",query_text FROM email_import_runs WHERE integration_id=? AND firebase_id=? AND pull_state IN ('RUNNING','RETRY') LIMIT 1",
         [input.integrationId, input.owner],
         m,
       );
@@ -138,6 +138,9 @@ export class EmailIntakeStore implements OnModuleInit {
           throw new ConflictException(
             'Mailbox work belongs to another worker scope',
           );
+        if (input.type === 'MANUAL' && active[0].query_text !== input.query) {
+          throw new ConflictException('כבר מתבצעת משיכה מתיבה זו בטווח אחר. לאחר שתסתיים, אפשר לבקש שוב את הטווח שבחרתם.');
+        }
         return active[0].id;
       }
       const id = randomUUID();

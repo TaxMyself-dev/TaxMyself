@@ -117,8 +117,13 @@ describe('server-owned email worker routing', () => {
         false,
       );
     }
-    const own = subject([{ id: 'local-run', worker_scope: 'local' }]);
+    const own = subject([{ id: 'local-run', worker_scope: 'local', query_text: input.query }]);
     expect(await own.store.createRun(input)).toBe('local-run');
+  });
+  it('rejects a different manual date window instead of returning an unrelated active scan',async()=>{
+    const t=subject([{id:'local-run',worker_scope:'local',query_text:'after:1 before:2'}]);
+    await expect(t.store.createRun({...input,query:'after:3 before:4'})).rejects.toThrow('בטווח אחר');
+    expect(t.query.mock.calls.some(([sql])=>sql.startsWith('INSERT'))).toBe(false);
   });
   it('filters listing and lease acquisition, including direct ID claims', async () => {
     const t = subject();

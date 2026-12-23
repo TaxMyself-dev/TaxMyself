@@ -83,3 +83,5 @@ An active, verified purchased subscription with only receipt/finalization pendin
 A durable mailbox scan stopped by provider authorization/configuration errors or explicit cancellation must stay terminal when its status is refreshed. Summary recomputation preserves a PARTIAL pull with a recorded error, including an atomic SQL guard against a concurrent worker failure. Otherwise a status read can revive work and repeatedly retry the same failed grant.
 
 MySQL logical expressions may arrive as the strings `0` and `1` in TypeORM raw results. Payment progress interprets only true/1/`1` as evidence. A `0` string must neither certify activation nor report a missing receipt PDF as ready.
+
+A manual mailbox request with different frozen dates cannot silently reuse an active recent scan. It returns a customer-safe conflict asking the owner to wait and request the selected range again. An identical manual request can follow the existing run; worker-scope and owner fences still apply.
