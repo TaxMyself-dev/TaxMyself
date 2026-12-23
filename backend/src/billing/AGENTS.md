@@ -945,3 +945,8 @@ apply/backfill and contract phases; always select the database explicitly and
 keep the private checksummed backup outside Git. The runner never boots Nest.
 Development migration and before/after verification were completed on 2026-12-03.
 Main integration and push remain separately gated.
+
+
+## Owner payment attempt UI
+
+Owner-only GET /billing/payment-attempts returns sanitized recent attempts plus all active reservations. POST /billing/payment-attempts/:id/action accepts CHECK, COMPLETE or CANCEL with expectedStateVersion. Reads do not contact CardCom. Explicit checks reuse lookup-only reconciliation and captured completion, with OWNER_BILLING_RESOLUTION audit metadata. No owner can attest to no charge. Old hosted reservations and old never-submitted CREATED token reservations can be locally canceled under the existing subscription/attempt locks, keeping provider correlation and the late-capture path. Ambiguous submitted token charges require support. No billing, receipt, VAT, debt or refund semantics are bypassed.

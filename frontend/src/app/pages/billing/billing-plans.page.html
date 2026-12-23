@@ -8,6 +8,8 @@
       }
     </header>
 
+    @if (!billing.hasBillingOverride()) { <app-owner-payment-attempts [compact]="true" (stateChanged)="feedback.set(null)" /> }
+
     @if (feedback(); as message) {
       <section class="plans-feedback" [class.plans-feedback--error]="message.kind === 'error'"
         role="status" aria-live="polite">

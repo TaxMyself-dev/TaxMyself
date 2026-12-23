@@ -17,8 +17,8 @@ export class AdminBillingResolutionService {
     private readonly hosted: BillingHostedCompletionService,
     private readonly renewal: SubscriptionRenewalService) {}
 
-  async resolve(subscriptionId: number, attemptId: number, actorFirebaseId: string, dto: ResolveBillingAttemptDto) {
-    let attempt = await this.orchestration.prepareAdminResolution(subscriptionId, attemptId, actorFirebaseId, dto);
+  async resolve(subscriptionId: number, attemptId: number, actorFirebaseId: string, dto: ResolveBillingAttemptDto, ownerFirebaseId?: string) {
+    let attempt = await this.orchestration.prepareAdminResolution(subscriptionId, attemptId, actorFirebaseId, dto, new Date(), ownerFirebaseId);
     const debt = await this.dataSource.manager.findOneByOrFail(BillingObligation, { id: attempt.obligationId });
     if (dto.action === 'CHECK_PROVIDER') {
       const result = await this.provider.reconcileCharge({

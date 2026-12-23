@@ -1,0 +1,66 @@
+import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { OwnerPaymentAttemptsComponent } from './owner-payment-attempts.component';
+import { OwnerPaymentAttemptsService } from '../../services/owner-payment-attempts.service';
+import { BillingStateService } from '../../services/billing-state.service';
+
+describe('owner payment status UI', () => {
+  let fixture: any, page: OwnerPaymentAttemptsComponent, api: any;
+  const payment = () => ({id:5,amountAgorot:5782,currency:'ILS',createdAt:'2026-10-21T00:04:10Z',
+    status:'MANUAL_REVIEW',lastCheckedAt:null,stateVersion:2,active:true,canCheck:true,
+    canCancel:false,canComplete:false,needsSupport:true,isHosted:false});
+  beforeEach(async()=>{
+    api = { list:jasmine.createSpy().and.resolveTo([payment()]),act:jasmine.createSpy() };
+    await TestBed.configureTestingModule({imports:[OwnerPaymentAttemptsComponent],providers:[
+      provideRouter([]),{provide:OwnerPaymentAttemptsService,useValue:api},
+      {provide:BillingStateService,useValue:{refreshBillingState:jasmine.createSpy().and.resolveTo()}}
+    ]}).compileComponents();
+    fixture=TestBed.createComponent(OwnerPaymentAttemptsComponent);page=fixture.componentInstance;
+    fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
+  });
+  it('shows amount, date, Hebrew status and an explicit check, with no unsafe cancellation',()=>{
+    const text=fixture.nativeElement.textContent;
+    expect(text).toContain('57.82');expect(text).toContain('21.10.2026');
+    expect(text).toContain('נדרשת בדיקה');expect(text).toContain('בדיקת מצב תשלום');
+    expect(text).not.toContain('ביטול תהליך התשלום');expect(text).toContain('לתמיכה');
+    expect(api.act).not.toHaveBeenCalled();
+  });
+  it('shows the provider outcome without opening another payment and preserves errors',async()=>{
+    api.act.and.resolveTo([{...payment(),status:'COMPLETED',active:false,canCheck:false}]);
+    await page.act(page.rows()[0],'CHECK');fixture.detectChanges();
+    expect(api.act).toHaveBeenCalledWith(jasmine.objectContaining({id:5,stateVersion:2}),'CHECK');
+    expect(fixture.nativeElement.textContent).toContain('התשלום הושלם בהצלחה');
+    expect(fixture.nativeElement.textContent).not.toContain('בדיקת מצב תשלום');
+    api.act.and.rejectWith(new Error('private provider body'));
+    await page.act(payment(),'CHECK');fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('אין לבצע תשלום נוסף');
+    expect(fixture.nativeElement.textContent).not.toContain('private provider body');
+  });
+  it('asks for cancellation confirmation and explains late payments',()=>{
+    page.rows.set([{...payment(),canCancel:true,isHosted:true}]);fixture.detectChanges();
+    const button=[...fixture.nativeElement.querySelectorAll('button')].find((b:any)=>b.textContent.includes('ביטול תהליך')) as any;
+    button.click();fixture.detectChanges();
+    expect(api.act).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.textContent).toContain('אינו החזר כספי');
+    expect(fixture.nativeElement.textContent).toContain('סגרתי את חלון התשלום');
+  });
+  it('exposes completion only for verified funds',()=>{
+    page.rows.set([{...payment(),status:'CAPTURED',canComplete:true,canCheck:false}]);fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('השלמת הפעלת המנוי');
+    expect(fixture.nativeElement.textContent).toContain('ללא חיוב נוסף');
+  });
+  it('disables duplicate actions while a check is pending',async()=>{
+    let finish:any;api.act.and.returnValue(new Promise(resolve=>finish=resolve));
+    const p=page.act(payment(),'CHECK');
+    await page.act(payment(),'CHECK');fixture.detectChanges();
+    expect(api.act).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.querySelector('button').disabled).toBeTrue();
+    finish([payment()]);await p;
+  });
+  it('keeps closed history out of the compact plans panel',()=>{
+    fixture.componentRef.setInput('compact',true);
+    page.rows.set([{...payment(),active:false}]);fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('article')).toBeNull();
+    expect(fixture.nativeElement.querySelector('a').getAttribute('href')).toBe('/billing/payment-attempts');
+  });
+});

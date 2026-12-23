@@ -20,7 +20,7 @@ describe('Admin billing resolution boundaries', () => {
     confirmedNoChargeAndCheckoutClosed: true,
   });
   beforeEach(() => {
-    row = Object.assign(new BillingAttempt(), { id: 10, obligationId: 1, status: Status.MANUAL_REVIEW,
+    row = Object.assign(new BillingAttempt(), { id: 10, operation: 'CHARGE', obligationId: 1, status: Status.MANUAL_REVIEW,
       stateVersion: 4, chargeMode: BillingChargeMode.LOW_PROFILE_HOSTED, cardcomLowProfileId: 'lp-10',
       amountAgorot: 200, amountBeforeVatAgorot: 200, vatAmountAgorot: 0, currency: 'ILS',
       createdAt: new Date('2026-10-05'), capturedAt: null, cardcomTransactionId: null,
@@ -38,6 +38,24 @@ describe('Admin billing resolution boundaries', () => {
     orchestration = new BillingAttemptOrchestrationService({ createQueryRunner: () => runner } as unknown as DataSource);
   });
 
+  it('does not let an owner use payment resolution to mutate refunds', async () => {
+    row.operation = 'REFUND';
+    await expect(orchestration.prepareAdminResolution(7, 10, 'owner', decision('CHECK_PROVIDER'), now, 'owner')).rejects.toThrow();
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+  it('allows the real owner to request lookup with an owner audit', async () => {
+    await orchestration.prepareAdminResolution(7, 10, 'owner', decision('CHECK_PROVIDER'), now, 'owner');
+    expect(manager.save).toHaveBeenCalledWith(BillingEvent, expect.objectContaining({
+      metadata: expect.objectContaining({ kind: 'OWNER_BILLING_RESOLUTION', actorFirebaseId: 'owner' }),
+    }));
+  });
+  it.each([
+    ['other', 'other', 'CHECK_PROVIDER'], ['owner', 'other', 'CHECK_PROVIDER'],
+    ['owner', 'owner', 'CONFIRM_NO_CHARGE'],
+  ])('rejects owner resolution authority mismatch %s %s %s', async (actor, owner, action) => {
+    await expect(orchestration.prepareAdminResolution(7, 10, actor, decision(action as any), now, owner)).rejects.toThrow();
+    expect(manager.save).not.toHaveBeenCalled();
+  });
   it.each([Status.CREATED, Status.AWAITING_CUSTOMER, Status.PROCESSING, Status.UNKNOWN, Status.MANUAL_REVIEW])(
     'releases all collection debts after a documented no-charge decision from %s', async status => {
       row.status = status;

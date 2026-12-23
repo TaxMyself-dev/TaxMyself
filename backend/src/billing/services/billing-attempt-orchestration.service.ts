@@ -540,12 +540,54 @@ export class BillingAttemptOrchestrationService {
   }
 
   /** Called only behind the controller's real-caller admin gate. No provider I/O. */
+  async cancelOwnerCheckout(owner: string, attemptId: number, expectedStateVersion: number) {
+    return this.inTransaction(async manager => {
+      const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
+      if (!sub || sub.firebaseId !== owner) throw new ForbiddenException('התשלום אינו שייך לחשבון');
+      const attempt = await this.lockAttempt(manager, attemptId);
+      const now = new Date();
+      const hosted = attempt.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED;
+      const unsent = attempt.status === BillingAttemptStatus.CREATED && !attempt.submittedAt && !attempt.cardcomLowProfileId;
+      if (attempt.operation !== 'CHARGE' || attempt.stateVersion !== expectedStateVersion || this.hasLiveLease(attempt, now) ||
+          now.getTime() - attempt.createdAt.getTime() < 5 * 60_000 ||
+          attempt.capturedAt || attempt.cardcomTransactionId ||
+          ![BillingAttemptStatus.CREATED, BillingAttemptStatus.AWAITING_CUSTOMER, BillingAttemptStatus.UNKNOWN,
+            BillingAttemptStatus.MANUAL_REVIEW].includes(attempt.status) || (!hosted && !unsent)) {
+        throw new ConflictException('לא ניתן לבטל לפני בירור מצב הגבייה. יש לבדוק שוב או לפנות לתמיכה.');
+      }
+      const debts = await this.loadAttemptObligations(manager, attempt, true);
+      if (debts.some(debt => debt.activeAttemptId !== attempt.id || debt.status !== BillingObligationStatus.OPEN)) {
+        throw new ConflictException('מצב התשלום השתנה. יש לרענן.');
+      }
+      attempt.status = BillingAttemptStatus.CANCELED;
+      attempt.failureCategory = 'OWNER_CANCELED_CHECKOUT';
+      attempt.completedAt = now;
+      attempt.nextActionAt = null;
+      this.clearLease(attempt);
+      attempt.stateVersion += 1;
+      await manager.save(BillingAttempt, attempt);
+      for (const debt of debts) {
+        debt.activeAttemptId = null;
+        debt.version += 1;
+        await manager.save(BillingObligation, debt);
+      }
+      await manager.save(BillingEvent, manager.create(BillingEvent, { firebaseId: owner,
+        subscriptionId: sub.id, billingAttemptId: attempt.id, eventType: BillingEventType.PAYMENT_VERIFIED,
+        metadata: { kind: 'OWNER_CANCELED_CHECKOUT', warning: 'Late verified payments still require processing' } }));
+      return attempt;
+    });
+  }
+
   async prepareAdminResolution(subscriptionId: number, attemptId: number,
-    actorFirebaseId: string, dto: ResolveBillingAttemptDto, now = new Date()): Promise<BillingAttempt> {
+    actorFirebaseId: string, dto: ResolveBillingAttemptDto, now = new Date(), ownerFirebaseId?: string): Promise<BillingAttempt> {
     const result: BillingAttempt = await this.inTransaction<BillingAttempt>(async manager => {
       const sub = await this.lockSubscriptionOfAttempt(manager, attemptId);
       if (!sub || sub.id !== subscriptionId) throw new ForbiddenException('Attempt does not belong to subscription');
       const attempt = await this.lockAttempt(manager, attemptId);
+      if (ownerFirebaseId && (attempt.operation !== 'CHARGE' || sub.firebaseId !== ownerFirebaseId || actorFirebaseId !== ownerFirebaseId ||
+          !['CHECK_PROVIDER', 'COMPLETE_CAPTURED'].includes(dto.action))) {
+        throw new ForbiddenException('פעולה זו אינה זמינה לתשלום הזה');
+      }
       if (!actorFirebaseId || dto.evidence.trim().length < 10) throw new BadRequestException('Document the verification evidence');
       if (attempt.stateVersion !== dto.expectedStateVersion || this.hasLiveLease(attempt, now)) {
         throw new ConflictException('Attempt changed or is being processed; refresh its status');
@@ -609,7 +651,7 @@ export class BillingAttemptOrchestrationService {
       await manager.save(BillingEvent, manager.create(BillingEvent, {
         firebaseId: sub.firebaseId, subscriptionId, billingAttemptId: attempt.id,
         eventType: BillingEventType.PAYMENT_VERIFIED,
-        metadata: { kind: 'ADMIN_BILLING_RESOLUTION', actorFirebaseId, action: dto.action, evidence: dto.evidence.trim(),
+        metadata: { kind: ownerFirebaseId ? 'OWNER_BILLING_RESOLUTION' : 'ADMIN_BILLING_RESOLUTION', actorFirebaseId, action: dto.action, evidence: dto.evidence.trim(),
           confirmedNoChargeAndCheckoutClosed: dto.confirmedNoChargeAndCheckoutClosed === true,
           fromStatus, toStatus: attempt.status },
       }));

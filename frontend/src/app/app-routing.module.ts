@@ -163,6 +163,10 @@ const appRoutes: Routes = [
         loadComponent: () => import('./pages/billing/billing-recovery.page').then(m => m.BillingRecoveryPage),
       },
       {
+        path: 'payment-attempts',
+        loadComponent: () => import('./pages/billing/owner-payment-attempts.component').then(m => m.OwnerPaymentAttemptsComponent),
+      },
+      {
         path: 'payment-status',
         loadComponent: () => import('./pages/billing/billing-payment-status.page').then(m => m.BillingPaymentStatusPage),
       },

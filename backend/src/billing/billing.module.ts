@@ -1,3 +1,4 @@
+import { OwnerPaymentAttemptsService } from './services/owner-payment-attempts.service';
 import { TrialActivation } from './services/trial-activation';
 import { BillingTaskController, BillingTaskGuard, BillingChargeTaskGuard } from './billing-task.controller';
 import { BillingTasksService } from './services/billing-tasks.service';
@@ -100,6 +101,7 @@ import { BusinessModule } from 'src/business/business.module';
     AdminBillingController,
   ],
   providers: [
+    OwnerPaymentAttemptsService,
     TrialActivation,
     BillingTasksService,
     BillingTaskGuard,

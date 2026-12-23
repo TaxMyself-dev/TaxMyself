@@ -1,12 +1,12 @@
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { BillingStateService, CheckoutResolutionStatus } from '../../services/billing-state.service';
 
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor } from '../../components/button/button.enum';
 
 @Component({
-  imports: [ButtonComponent],
+  imports: [ButtonComponent, RouterLink],
   standalone: true,
   selector: 'app-billing-payment-status',
   templateUrl: './billing-payment-status.page.html',

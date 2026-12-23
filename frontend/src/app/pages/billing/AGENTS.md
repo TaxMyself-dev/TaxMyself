@@ -138,3 +138,6 @@ Admin custom-price support: initial zero-net checkout may return status APPLIED
 without a payment URL. The plans page refreshes billing state, clears checkout
 polling context and shows successful no-charge activation without redirecting.
 Unknown responses without a URL fail locally without navigation.
+
+
+The plans page embeds OwnerPaymentAttemptsComponent for active reservations and links to /billing/payment-attempts for recent history and all active attempts. The payment-status page also links there. Reads are side-effect-free. Actions and their availability come from the direct-owner API. Checks never open a new charge. Verified-capture completion is labeled separately from payment. Cancellation requires an explicit confirmation that the provider page was closed and explains that it is not a refund. Uncertain token charges show support guidance and no cancellation. A successful action refreshes billing state and clears the stale plans feedback.

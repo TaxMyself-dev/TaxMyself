@@ -1,3 +1,4 @@
+import { OwnerPaymentAttemptsComponent } from './owner-payment-attempts.component';
 import { ButtonComponent } from '../../components/button/button.component';
 import { PlanCardComponent } from './plan-card.component';
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
@@ -69,7 +70,7 @@ export interface PlanVM {
 @Component({
   standalone: true,
   selector: 'app-billing-plans',
-  imports: [ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
+  imports: [OwnerPaymentAttemptsComponent, ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
   templateUrl: './billing-plans.page.html',
   styleUrl: './billing-plans.page.scss',
 })

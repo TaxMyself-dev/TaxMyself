@@ -31,3 +31,14 @@ In QA, delete only a test owner's cached rows after a nonempty sync, keeping the
 ## Verification
 
 Use mocked billing and provider tests. In QA, verify a trial owner with a READY enrollment can dismiss the preview, then confirm payment. Check the new renewal date, preservation of sources, and absence of collection at the former trial boundary. Repeat with a decline and confirm the agreement remains scheduled. Check a January date range, an admin pull and an annual report using existing records.
+
+
+## Owner payment investigation
+
+The plans screen shows active payment attempts with amount including VAT, Israel-local creation time, status and last check time. The authenticated owner can open /billing/payment-attempts to view recent attempts and all active reservations. Opening the page only reads local state. It never calls CardCom or cancels a payment.
+
+An explicit check uses lookup-only reconciliation and existing verified-capture completion. The owner can retry completion for an already verified capture without another charge. Provider identifiers, card references and internal failure details are excluded from the API. Delegated and admin-impersonated callers cannot use this owner API. Actions require the current state version and revalidate ownership and the existing lease under the subscription lock.
+
+Cancellation closes an old hosted reservation, or a CREATED token attempt that was never submitted. It clears its active reservation across all linked debts and records an audit, preserving provider correlation for a late verified payment. It is neither a refund nor proof that no money moved. The customer must close the provider page first. An uncertain submitted token payment cannot be canceled by the customer. It offers status checks and explains that support must investigate if the result remains unknown.
+
+The historical MANUAL_REVIEW token attempt for the development test owner is retained for manual UI verification. Automated tests use mocks and do not reconcile or cancel that live test record.

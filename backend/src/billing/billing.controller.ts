@@ -1,3 +1,5 @@
+import { OwnerPaymentAttemptsService } from './services/owner-payment-attempts.service';
+import { OwnerPaymentActionDto } from './dtos/owner-payment-action.dto';
 import {
   BadRequestException,
   Body,
@@ -40,7 +42,23 @@ export class BillingController {
   constructor(private readonly billingService: BillingService,
     @Optional() private readonly enrollment?: OpenBankingEnrollmentService,
     @Optional() private readonly payerProfiles?: BillingPayerProfileService,
-    @Optional() private readonly overdueRecovery?: BillingOverdueRecoveryService) {}
+    @Optional() private readonly overdueRecovery?: BillingOverdueRecoveryService,
+    @Optional() private readonly ownerPayments?: OwnerPaymentAttemptsService) {}
+
+  /** Owner reads are local only. Provider checks require the explicit action endpoint. */
+  @Get('payment-attempts')
+  @UseGuards(FirebaseAuthGuard)
+  paymentAttempts(@Req() request: AuthenticatedRequest) {
+    return this.ownerPayments!.list(this.assertDirectOwner(request));
+  }
+
+  @Post('payment-attempts/:id/action')
+  @UseGuards(FirebaseAuthGuard)
+  @UsePipes(new ValidationPipe({ whitelist: true, transform: true }))
+  paymentAttemptAction(@Req() request: AuthenticatedRequest, @Param('id', ParseIntPipe) id: number,
+    @Body() dto: OwnerPaymentActionDto) {
+    return this.ownerPayments!.act(this.assertDirectOwner(request), id, dto.action, dto.expectedStateVersion);
+  }
 
   @Get('payer-profile')
   @UseGuards(FirebaseAuthGuard)
