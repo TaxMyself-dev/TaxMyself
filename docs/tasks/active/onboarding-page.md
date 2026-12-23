@@ -5,8 +5,8 @@ Branch `codex/onboarding-page` based on local main `f8946707`. Local feature onl
 ## Acceptance and behavior
 
 - A new eligible owner with no saved answers, approved introduction or financial connections gets a welcome screen. Starting opens the first question. The existing global host renders one full-page main landmark, with the normal workspace removed from view and keyboard navigation while setup is active. The dedicated /agent/setup entry shows a centered loading indicator.
-- The step sequence follows the existing product flow. Introduce all businesses, connect and assign banking sources, review results, optionally connect mail. Provider return markers take priority over welcome and deferral. Completion and connections are still server-authoritative.
-- Explicit deferral saves the profile first. Failure leaves the answers open. A deferred owner sees a dismissible reminder until resuming, while an interrupted owner resumes from persisted answers and outstanding prerequisites. This is not per-keystroke autosave. Only the started/later preference is new in owner-specific browser storage. Clearing storage or using a different browser can show welcome again if no progress was saved.
+- The step sequence follows the existing product flow. Introduce all businesses, connect and assign banking sources, review results, connect a required mailbox. Provider return markers take priority over welcome and deferral. Completion and connections are still server-authoritative.
+- Explicit deferral saves the profile first. Failure leaves the answers open. A deferred owner sees a dismissible reminder until resuming, while an interrupted owner resumes from persisted answers and outstanding prerequisites. This is not per-keystroke autosave. Only the welcome hint uses owner-specific browser storage. The server stores explicit deferral. Clearing storage or using a different browser can show welcome again if no progress was saved.
 - Production eligibility, AI permissions, accounting logic, provider contracts, schema and deployment are unchanged.
 
 ## Verification
@@ -19,4 +19,22 @@ npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,Chro
 
 The development default enables the wider rollout, while existing restricted-host tests assumed it was off. The tests now set and restore the flag explicitly and check both modes. Chrome desktop and mobile use synthetic owner and provider data. No live financial connection, production build, deployment or main integration.
 
-Final executable tree passed 98/98 cases per browser (196 successes). The first runs caught a querySelector typing error, test timing for the status mock, scrollbar width differences and the rollout fixture mismatch. The final run includes failed-save recovery and manual entry retry. Angular application template compilation via `./node_modules/.bin/ngc -p tsconfig.app.json --noEmit` passed with unused-import warnings outside setup. Reviewed the rendered welcome and first form at 1440×900 and 390×844 with the app theme and synthetic data. The temporary capture harness is excluded.
+The initial full-page revision passed 98/98 cases per browser (196 successes). The first runs caught a querySelector typing error, test timing for the status mock, scrollbar width differences and the rollout fixture mismatch. The final run includes failed-save recovery and manual entry retry. Angular application template compilation via `./node_modules/.bin/ngc -p tsconfig.app.json --noEmit` passed with unused-import warnings outside setup. Reviewed the rendered welcome and first form at 1440×900 and 390×844 with the app theme and synthetic data. The temporary capture harness is excluded.
+
+
+## Account deferral and required mailbox follow-up
+
+Base fce6b656. Keep standalone setup and top navigation. Hide the workspace while loading prerequisites, resume at mail when only that step is missing and require one verified Gmail or Outlook mailbox. Explicit deferral survives switching browsers. Save failures keep the form visible. No migration, real account writes during verification, authorization change, external provider change or change to classification rules.
+
+The frontend command above passed 107 tests per desktop/mobile configuration before the final shell CSS selector adjustment. The focused render test exercises the updated selector with an app-root and workspace during loading, setup and release. The backend tests include a corrected baseline call to the existing static eraseAll method and an assertion that reset clears the new deferral state.
+
+```sh
+# backend
+npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/agent-onboarding/onboarding.service.spec.ts
+# frontend
+npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts
+```
+
+Backend passed 42/42. Local server checks returned 200 on the API root and /my-account with HTML Accept, 401 on an unauthenticated entry POST. Chrome and Jest tests use synthetic data. No sign-in with two real devices, OAuth authorization, deployment, release build or main integration was performed.
+
+Final focused render check passed 2/2 (one desktop and one mobile).

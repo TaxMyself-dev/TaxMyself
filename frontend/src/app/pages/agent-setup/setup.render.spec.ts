@@ -73,7 +73,17 @@ describe("owner setup full page composition", () => {
     });
     const fixture = TestBed.createComponent(SetupComponent),
       http = TestBed.inject(HttpTestingController);
+    // Mirror the shell so the test checks actual home visibility, not just spinner presence.
+    const root = document.createElement("app-root");
+    const workspace = document.createElement("div");
+    workspace.className = "app-workspace";
+    const originalParent = fixture.nativeElement.parentNode;
+    originalParent.appendChild(root);
+    root.append(workspace, fixture.nativeElement);
     fixture.detectChanges();
+    fixture.detectChanges();
+    expect(root.querySelector(".setup-resolving")).not.toBeNull();
+    expect(getComputedStyle(workspace).display).toBe("none");
     http
       .expectOne((r) => r.url.endsWith("/api/agent-setup"))
       .flush({
@@ -103,6 +113,11 @@ describe("owner setup full page composition", () => {
     expect(modal)
       .withContext("full setup page must be visible")
       .toBeTruthy();
+    expect(root.querySelector(".setup-resolving")).toBeNull();
+    expect(getComputedStyle(workspace).display).toBe("none");
+    originalParent.appendChild(fixture.nativeElement);
+    expect(getComputedStyle(workspace).display).not.toBe("none");
+    root.remove();
     const welcome = modal.querySelector<HTMLElement>(".welcome")!;
     expect(welcome.querySelector("#welcome-title")?.textContent).toContain("איזה כיף שהצטרפת");
     expect(welcome.clientWidth).toBeGreaterThan(300);

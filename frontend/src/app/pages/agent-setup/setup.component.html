@@ -1,6 +1,12 @@
 <aside class="setup-banner" dir="rtl" aria-live="polite">
-  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>@if (state()?.unassigned?.length) {יש עוד {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. נוכל לסווג את התנועות שלהם אחרי השיוך.} @else {נשארו עוד כמה פרטים לפני שנוכל לסווג הוצאות אוטומטית.}</span><app-p-button buttonText="להמשך ההיכרות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
+  @if (showReminder()) {<div class="setup-reminder" role="status"><span class="reminder-close"><app-p-button icon="pi pi-times" [iconOnly]="true" buttonText="סגירת תזכורת ההיכרות" [buttonColor]="C.TRANSPARET" [buttonSize]="S.ICON" variant="text" (onButtonClicked)="dismissReminder()" /></span><span>@if (state()?.unassigned?.length) {יש עוד {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. נוכל לסווג את התנועות שלהם אחרי השיוך.} @else if (canEnable() && !hasConnectedMail()) {נשאר לחבר תיבת מייל כדי להשלים את ההיכרות.} @else {נשארו עוד כמה פרטים להשלמת ההיכרות.}</span><app-p-button buttonText="להמשך ההיכרות" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="openSetup()" /></div>}
 </aside>
+@if (resolvingEntry() && !visible()) {
+  <div class="setup-resolving" role="status" dir="rtl">
+    <img src="assets/logo.svg" alt="KeepinTax" width="48" height="48" />
+    <p-progressSpinner ariaLabel="טעינת פרטי החשבון" [style]="{width:'30px',height:'30px'}" />
+  </div>
+}
 @if (visible()) {
 <main class="owner-setup-page" dir="rtl" aria-label="היכרות עם KeepinTax">
   <header class="setup-top">
@@ -46,7 +52,7 @@
         <div class="benefits">
           <article><i class="pi pi-briefcase" aria-hidden="true"></i><div><h2>נכיר את העסק</h2><p>כמה שאלות על תחום הפעילות ועל ההוצאות השוטפות.</p></div></article>
           <article><i class="pi pi-credit-card" aria-hidden="true"></i><div><h2>נזהה הוצאות עסקיות</h2><p>אחרי חיבור הבנק נבדוק את התנועות ונציג מה מצאנו.</p></div></article>
-          <article><i class="pi pi-search" aria-hidden="true"></i><div><h2>נחפש חשבוניות</h2><p>אפשר לחבר את המייל כדי שנחפש מסמכים שמתאימים לתשלומים.</p></div></article>
+          <article><i class="pi pi-search" aria-hidden="true"></i><div><h2>נחפש חשבוניות</h2><p>נחבר תיבת מייל כדי לחפש מסמכים שמתאימים לתשלומים.</p></div></article>
         </div>
         <app-p-button buttonText="בואו נתחיל" icon="pi pi-arrow-left" [buttonColor]="C.BLACK" [buttonSize]="S.HERO" (onButtonClicked)="beginSetup()" />
         <p class="privacy"><i class="pi pi-lock" aria-hidden="true"></i> החיבור לבנק הוא לצפייה בלבד ובאישורך.</p>
@@ -217,7 +223,7 @@
       }
       @case (2) {
         <div class="mail-step-content">
-          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{classificationRequested() || classificationActive() ? 'המערכת כבר התחילה לעבור על התנועות שלך. בינתיים בוא נחבר את המייל.' : 'אפשר לחבר Gmail או Outlook.'}}</p>
+          <h1>נחבר את המסמכים שמגיעים במייל</h1><p class="lead">{{hasConnectedMail() ? 'התיבה מחוברת. אפשר לסיים את ההיכרות ולהתחיל לחפש מסמכים.' : 'כדי להשלים את ההיכרות צריך לחבר לפחות תיבת Gmail או Outlook אחת.'}}</p>
           @if (mailConnectionFeedback(); as feedback) {
             <p class="notice" role="status">{{ feedback }}</p>
           }
@@ -391,7 +397,7 @@
         @if (step() !== 2) {
           <app-p-button [buttonText]="step()===1?'התחל סיווג':step()===3?'להמשך לחיבור המייל':'לשלב הבא'" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy()" [disabled]="busy() || !state() || (step()===1 && !canEnable())" (onButtonClicked)="next()" />
         } @else {
-          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state()" (onButtonClicked)="finish()" />
+          <app-p-button buttonText="תמצא לי את המסמכים" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" [isLoading]="busy() && !mailConnecting()" [disabled]="busy() || !state() || !hasConnectedMail()" (onButtonClicked)="finish()" />
         }
       }
     </div>
@@ -399,7 +405,7 @@
 </main>
 }
 
-<p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>ההגדרה תיפתח שוב בכניסה הבאה כדי להשלים את החסר.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="dismiss()" /></div></p-dialog>
+<p-dialog header="נמשיך מאותה נקודה" [visible]="warning()" (visibleChange)="warning.set($event)" [modal]="true" [draggable]="false" [resizable]="false" [style]="{width:'min(480px, calc(100vw - 24px))',direction:'rtl'}"><p>ההתקדמות נשמרה. עדיין יש תנאים שנדרשים לסיווג אוטומטי.</p>@if (state()?.unassigned?.length) {<p class="notice warning">יש {{state()?.unassigned?.length}} אמצעי תשלום ללא שיוך. לא ניתן לסווג את התנועות שלהם.</p>}<p>אפשר להמשיך אחר כך דרך התזכורת בדף הבית.</p><div class="choices"><app-p-button buttonText="חזרה להשלמה" [buttonColor]="C.YELLOW" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);move(3)" /><app-p-button buttonText="שמירה ויציאה" [buttonColor]="C.WHITE_BORDER" [buttonSize]="S.AUTO" (onButtonClicked)="warning.set(false);close()" /></div></p-dialog>
 
 <app-setup-bank-consent
   [visible]="bankConsentVisible()"

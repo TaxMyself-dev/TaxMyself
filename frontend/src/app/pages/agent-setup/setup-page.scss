@@ -74,3 +74,14 @@
   .footer { padding: 8px 12px; }
   .body { padding: 16px 12px; }
 }
+
+.setup-resolving {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 22px;
+  background: white;
+}

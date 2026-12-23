@@ -403,7 +403,10 @@ describe("owner setup state and tenant boundaries", () => {
     component.retryEntry();
     await load();
     expect(component.error()).toBe("");
-    await component.close();
+    const closing = component.close();
+    await Promise.resolve();
+    http.expectOne(base + "/entry").flush({setupDeferred:true});
+    await closing;
     expect(navigate).toHaveBeenCalledWith("/my-account", {replaceUrl:true});
   });
   it("resumes at banking for one approved business without a connection", async () => {
@@ -434,14 +437,85 @@ describe("owner setup state and tenant boundaries", () => {
     const save = http.expectOne(base + "/profile");
     expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
     save.flush({...data(), answers:{...data().answers,activity:"צילום"}});
+    await Promise.resolve(); await Promise.resolve();
+    const entry = http.expectOne(base + "/entry");
+    expect(entry.request.body).toEqual({action:"later",businessNumber:"biz"});
+    entry.flush({setupDeferred:true});
     await closing;
     expect(component.visible()).toBeFalse();
-    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBe("later");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
     owner.set(null); fixture.detectChanges();
     owner.set("owner"); fixture.detectChanges();
-    await load();
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
     expect(component.visible()).toBeFalse();
     expect(component.showReminder()).toBeTrue();
+  });
+  it("keeps setup open on a failed preference write", async () => {
+    await load();
+    const closing = component.close();
+    await Promise.resolve();
+    http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
+    await closing;
+    expect(component.visible()).toBeTrue();
+    expect(component.error()).toContain("לא הצלחנו לשמור");
+  });
+  it("resumes deferred setup explicitly and clears the account preference", async () => {
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable();
+    expect(component.visible()).toBeFalse();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    const entry=http.expectOne(base+"/entry");
+    expect(entry.request.body.action).toBe("resume");
+    entry.flush({setupDeferred:false});
+    await opening;
+    expect(component.visible()).toBeTrue();
+    expect(component.state()?.setupDeferred).toBeFalse();
+  });
+  for (const account of [null, {provider:"GOOGLE",connected:false}, {provider:"MICROSOFT",connected:true,remoteDisconnectPending:true},
+      {provider:"GOOGLE",connected:true}, {provider:"MICROSOFT",connected:true}]) {
+    it("decides home versus required mail before revealing the workspace for "+JSON.stringify(account), async () => {
+      await load(); fixture.destroy();
+      spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+      spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:account?[account]:[]} as any));
+      fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;
+      fixture.detectChanges();fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeTruthy();
+      http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+      await fixture.whenStable();fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeNull();
+      const expected = !account?.connected || !!account.remoteDisconnectPending;
+      expect(component.visible()).toBe(expected);
+      if (expected) {
+        expect(component.step()).toBe(2);
+        expect(fixture.nativeElement.querySelector(".footer app-p-button:last-child button").disabled).toBeTrue();
+      }
+    });
+  }
+  it("waits for demo verification before deciding whether setup is complete", async () => {
+    await load(); fixture.destroy();
+    spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+    spyOn(TestBed.inject(OnboardingDemoConnector),"current").and.resolveTo({mailboxes:[{provider:"gmail",authorization:"verified"}]});
+    fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;fixture.detectChanges();
+    http.expectOne(base).flush({...data(),syntheticConnections:true,businessUnderstood:true,missing:[],unassigned:[]});
+    await fixture.whenStable();
+    expect(component.hasConnectedMail()).toBeTrue();
+    expect(component.visible()).toBeFalse();
+  });
+  it("rechecks the mailbox before finishing even after an earlier success", async () => {
+    await load();
+    component.state.set({...data(),missing:[],unassigned:[]});
+    component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
+    const start=spyOn(component.collection,"start");
+    await component.finish();
+    expect(component.step()).toBe(2);
+    expect(component.visible()).toBeTrue();
+    expect(component.hasConnectedMail()).toBeFalse();
+    expect(start).not.toHaveBeenCalled();
+    expect(consent).not.toHaveBeenCalled();
   });
   it("opens the first unfinished section for a partially saved business", async () => {
     http.expectOne(base).flush({...data(), answers:{...data().answers,activity:"צילום",workplace:"home",vehicle:"no"}});
@@ -632,6 +706,7 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({ ...data(), missing: [], unassigned: [] });
     spyOn<any>(component, "saveProfile").and.resolveTo();
     spyOn(component, "authorizeAutomation").and.resolveTo();
+    spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"GOOGLE",connected:true}]} as any));
     const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
 
@@ -648,6 +723,7 @@ describe("owner setup state and tenant boundaries", () => {
     spyOn<any>(component, "saveProfile").and.resolveTo();
     spyOn(component, "authorizeAutomation").and.resolveTo();
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"MICROSOFT",connected:true}]} as any));
     const mailJob = { kind: "mail" as const, key: "mail:1", label: "Gmail", startedAt: "2026-12-21T22:00:00Z" };
     component.collection.jobs.set([{ ...mailJob, state: "failed" }]);
     const start = spyOn(component.collection, "start").and.resolveTo();

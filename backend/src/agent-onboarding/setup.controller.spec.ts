@@ -91,6 +91,24 @@ describe('owner setup API', () => {
       snapshot,
     };
   }
+  it('persists deferral on the authenticated owner only, and resumes without touching business approval', async () => {
+    const f = fixture();
+    f.snapshot.setupDeferred = true;
+    expect((await f.service.read(req)).setupDeferred).toBe(true);
+    f.db.query.mockResolvedValue({ affectedRows: 1 });
+    await f.service.entry(req, { businessNumber:'biz', action:'later' });
+    expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("scope_key=''"), ['setup_deferred','owner',true]);
+    await f.service.entry(req, { businessNumber:'biz', action:'resume' });
+    expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("OR invitation='setup_deferred'"), ['started','owner',false]);
+  });
+  it('forbids delegated deferral and does not report success for a missing profile', async () => {
+    const f = fixture();
+    const body = {businessNumber:'biz',action:'later' as const};
+    await expect(f.service.entry({...req,isDelegatedAccess:true}, body)).rejects.toThrow();
+    expect(f.db.query).not.toHaveBeenCalled();
+    f.db.query.mockResolvedValue({ affectedRows: 0 });
+    await expect(f.service.entry(req,body)).rejects.toThrow();
+  });
   it('starts with the designated primary even when registered last and respects explicit returns', async () => {
     const f = fixture();
     f.scope.directory.push({ businessNumber: 'main', businessName: 'ראשי', businessType: 'EXEMPT' });

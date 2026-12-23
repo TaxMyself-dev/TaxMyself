@@ -123,6 +123,7 @@ function formatTotals(
   return [...cents].map(([currency, amount]) => formatAmount(amount / 100, currency)).join(' + ');
 }
 interface SetupState {
+  setupDeferred?: boolean;
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
   devExperiment?: boolean;
@@ -185,10 +186,10 @@ export function connectionReturnMessage(url: string): string {
     params.get("googleIntegration") ||
     params.get("outlookIntegration");
   if (result === "error" && !params.has("feezbackStatus") && params.get("reason") === "account_conflict") {
-    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או להמשיך בינתיים.";
+    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או לבחור ספק אחר.";
   }
   if (result === "failure" || result === "error")
-    return "החיבור לא הושלם. אפשר לנסות שוב או להמשיך בינתיים.";
+    return "החיבור לא הושלם. אפשר לנסות שוב או לבחור ספק אחר.";
   return result === "success"
     ? "חזרת מהחיבור. מצב המקורות מתעדכן לפי האימות בשרת."
     : "";
@@ -350,18 +351,25 @@ export class SetupComponent implements OnDestroy {
     }
   }
   readonly welcome = signal(false);
-  private entryPreference: "started" | "later" | null = null;
+  readonly resolvingEntry = signal(false);
+  private startedHere = false;
 
-  private rememberEntry(value: "started" | "later") {
-    if (!this.owner) return;
-    this.entryPreference = value;
-    try {
-      localStorage.setItem("keepintax.setup.entry:" + this.owner, value);
-    } catch { /* Keep the choice in memory when storage is blocked. */ }
+  private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
+    const businessNumber = this.state()?.businessNumber;
+    if (!businessNumber || !this.valid(owner, generation)) return;
+    const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
+      this.base + "/entry", { businessNumber, action }
+    ));
+    if (result.setupDeferred !== (action === "later")) throw new Error("Entry preference not saved");
+    if (this.valid(owner, generation))
+      this.state.update(state => state && {...state, setupDeferred:result.setupDeferred});
   }
 
   beginSetup() {
-    this.rememberEntry("started");
+    this.startedHere = true;
+    try {
+      localStorage.setItem("keepintax.setup.entry:" + this.owner, "started");
+    } catch { /* Only the welcome screen uses a browser hint. */ }
     this.welcome.set(false);
     this.focusStep();
   }
@@ -386,6 +394,7 @@ export class SetupComponent implements OnDestroy {
   }
   showReminder() {
     return (
+      !this.resolvingEntry() &&
       !this.reminderDismissed() &&
       !!this.owner &&
       this.allowed() &&
@@ -428,8 +437,16 @@ export class SetupComponent implements OnDestroy {
   }
   hasMailbox(provider: "GOOGLE" | "MICROSOFT") {
     return this.connectedMailboxes().some(
-      (m: any) => m.provider === provider && m.connected
+      (m: any) => (m.provider ?? "GOOGLE") === provider && m.connected === true && !m.remoteDisconnectPending
     );
+  }
+  hasConnectedMail() {
+    return this.hasMailbox("GOOGLE") || this.hasMailbox("MICROSOFT");
+  }
+  private async readMail(synthetic: boolean) {
+    if (synthetic) return { demo: await this.demo.current().catch(() => null), mail: null };
+    const mail = await firstValueFrom(this.integrations.getGmailSyncStatus().pipe(timeout(15000))).catch(() => null);
+    return { demo: null, mail };
   }
   readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
@@ -1375,11 +1392,11 @@ export class SetupComponent implements OnDestroy {
     ++this.generation;
     this.prompted = false;
     this.welcome.set(false);
-    this.entryPreference = null;
+    this.resolvingEntry.set(false);
+    this.startedHere = false;
     try {
-      const entry = owner && localStorage.getItem("keepintax.setup.entry:" + owner);
-      if (entry === "later" || entry === "started") this.entryPreference = entry;
-    } catch { /* Server state still determines the first incomplete step. */ }
+      this.startedHere = !!owner && localStorage.getItem("keepintax.setup.entry:" + owner) === "started";
+    } catch { /* The owner preference comes from the setup API. */ }
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
@@ -1462,6 +1479,7 @@ export class SetupComponent implements OnDestroy {
     const homeBusiness = entry?.get("from") === "home-beta" ? entry.get("businessNumber")?.trim() : undefined;
     const generation = this.generation;
     this.busy.set(true);
+    this.resolvingEntry.set(true);
     if (!this.state() && this.bankWaiting()) {
       this.step.set(1);
       this.openWhenClear();
@@ -1480,7 +1498,12 @@ export class SetupComponent implements OnDestroy {
       const currentBankReturn = this.bankReturn();
       this.prompted = true;
       if (!manual && !marker && !currentBankReturn &&
-          (!this.incomplete() || this.entryPreference === "later")) return;
+          (!this.incomplete() || this.state()?.setupDeferred)) return;
+      const deferred = this.state()?.setupDeferred;
+      if (deferred) {
+        await this.saveEntry("resume", owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
       this.step.set(
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
@@ -1489,6 +1512,8 @@ export class SetupComponent implements OnDestroy {
           ? 0
           : this.needsSourceAssignment() || !this.status()?.connected
           ? 1
+          : !currentBankReturn && this.status()?.enabled && !this.hasConnectedMail()
+          ? 2
           : 3
       );
       const pending = this.pendingIntroduction();
@@ -1500,13 +1525,12 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
       }
       const profile = this.state()!;
-      const newOwner = !this.entryPreference && !marker && !currentBankReturn && !homeBusiness &&
+      const newOwner = !this.startedHere && !deferred && !marker && !currentBankReturn && !homeBusiness &&
         this.step() === 0 && !this.status()?.connected && !profile.sources.length &&
         !profile.businesses.some(b => b.introductionReady) &&
         !Object.values(profile.answers).some(value => value?.trim());
       this.welcome.set(newOwner);
       if (!newOwner && !marker && !currentBankReturn && !homeBusiness) {
-        if (this.entryPreference === "later") this.rememberEntry("started");
         if (this.step() === 0)
           this.introductionSection.set([0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
@@ -1531,7 +1555,10 @@ export class SetupComponent implements OnDestroy {
         this.visible.set(true);
       }
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.resolvingEntry.set(false);
+        this.busy.set(false);
+      }
     }
   }
   private captureReturnFeedback(url: string) {
@@ -1590,13 +1617,11 @@ export class SetupComponent implements OnDestroy {
     // and its connection status are read at the same point in the return flow.
     let state: SetupState;
     let status: Awaited<ReturnType<MyAgentService['status']>>;
-    let mail: ReturnType<typeof this.mailStatus>;
+    let mail: Awaited<ReturnType<SetupComponent["readMail"]>>;
     const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
-    const requestMail = (current: SetupState) => current.syntheticConnections
-      ? Promise.resolve(null)
-      : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null);
+    const requestMail = (current: SetupState) => this.readMail(!!current.syntheticConnections);
     if (revealBankSources) {
       // Use the live status after the source read for this callback.
       state = await requestState();
@@ -1609,14 +1634,7 @@ export class SetupComponent implements OnDestroy {
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
         (!this.visible() || this.step() !== 1 || this.bankReturn()?.attempt !== revealAttempt))) return false;
-    if (state.syntheticConnections) {
-      void this.demo.current().then(demoState => {
-        if (this.valid(owner, generation) && serial === this.readSerial)
-          this.demoConnections.set(demoState);
-      }).catch(() => undefined);
-    } else {
-      this.demoConnections.set(null);
-    }
+    this.demoConnections.set(mail.demo);
     const banking = this.bankReturn();
     const preserveSources = !revealBankSources && banking?.business === state.businessNumber && banking.phase !== 'ready';
     if (preserveSources) {
@@ -1627,7 +1645,7 @@ export class SetupComponent implements OnDestroy {
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
     this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
-    this.mailStatus.set(mail);
+    this.mailStatus.set(mail.mail);
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
       this.state.update(current => current?.businessNumber === state.businessNumber
@@ -1738,7 +1756,8 @@ export class SetupComponent implements OnDestroy {
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
       this.needsSourceAssignment() ||
       !this.status()?.connected ||
-      !this.status()?.enabled
+      !this.status()?.enabled ||
+      !this.hasConnectedMail()
     );
   }
   canEnable() {
@@ -2027,7 +2046,8 @@ export class SetupComponent implements OnDestroy {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       if (this.state() && this.incomplete()) {
-        this.rememberEntry("later");
+        await this.saveEntry("later", owner, generation);
+        if (!this.valid(owner, generation)) return;
         this.reminderDismissed.set(false);
         try { sessionStorage.removeItem(REMINDER_DISMISSED_KEY + owner); } catch {}
       }
@@ -2077,11 +2097,7 @@ export class SetupComponent implements OnDestroy {
   async finish() {
     const owner = this.owner,
       generation = this.generation;
-    if (!owner) return;
-    if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
-      this.dismiss(true);
-      return;
-    }
+    if (!owner || this.busy()) return;
     this.error.set("");
     if (!this.canEnable()) {
       this.warning.set(true);
@@ -2089,6 +2105,19 @@ export class SetupComponent implements OnDestroy {
     }
     this.busy.set(true);
     try {
+      const verified = await this.readMail(!!this.state()?.syntheticConnections);
+      if (!this.valid(owner, generation)) return;
+      this.demoConnections.set(verified.demo);
+      this.mailStatus.set(verified.mail);
+      if (!this.hasConnectedMail()) {
+        this.step.set(2);
+        this.error.set("כדי לסיים את ההיכרות צריך לחבר תיבת Gmail או Outlook פעילה.");
+        return;
+      }
+      if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
+        this.dismiss(true);
+        return;
+      }
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       await this.authorizeAutomation();
@@ -2363,7 +2392,7 @@ export class SetupComponent implements OnDestroy {
     } catch {
       if (this.valid(owner, generation))
         this.error.set(
-          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או להמשיך בינתיים."
+          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או לבחור ספק אחר."
         );
     } finally {
       if (this.valid(owner, generation)) {

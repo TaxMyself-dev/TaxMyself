@@ -77,6 +77,10 @@ class VersionDto {
   @IsInt() person: number;
   @IsInt() business: number;
 }
+class EntryDto {
+  @IsString() @MaxLength(32) businessNumber: string;
+  @IsIn(['later', 'resume']) action: 'later' | 'resume';
+}
 class FormDto {
   @IsOptional()
   @IsIn([VATReportingType.MONTHLY_REPORT, VATReportingType.DUAL_MONTH_REPORT])
@@ -118,6 +122,23 @@ export class SetupController {
     @Optional()
     private readonly classificationPreview?: ClassificationPreviewService,
   ) {}
+
+  // The person row is shared by all owned businesses. Never change their approvals.
+  @Post('entry')
+  async entry(@Req() req: AuthenticatedRequest, @Body() body: EntryDto) {
+    const user = identity(req);
+    assertSelf(user);
+    const scope = await this.profiles.scope(user, body.businessNumber);
+    await this.domain.assertAiAccess(user);
+    const later = body.action === 'later';
+    const result = await this.db.query(
+      `UPDATE agent_onboarding_profiles SET invitation=?
+       WHERE owner_uid=? AND scope_key='' AND (? OR invitation='setup_deferred')`,
+      [later ? 'setup_deferred' : 'started', scope.owner, later],
+    );
+    if (later && !result.affectedRows) throw new ConflictException('יש לטעון מחדש את ההיכרות');
+    return { setupDeferred: later };
+  }
 
   @Get('connection-updates')
   async connectionUpdates(
@@ -258,6 +279,7 @@ export class SetupController {
       devExperiment: devExperimentEnabled(),
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
+      setupDeferred: snapshot.setupDeferred === true,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
       businesses: [...scope.directory].sort((a, b) =>
         Number(b.businessNumber === primary?.businessNumber) - Number(a.businessNumber === primary?.businessNumber),
