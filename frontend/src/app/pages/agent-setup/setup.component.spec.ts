@@ -508,7 +508,7 @@ describe("owner setup state and tenant boundaries", () => {
     await opening; fixture.detectChanges();
     expect(component.returnScreen()).toBeNull();
     expect(fixture.nativeElement.querySelector('#welcome-title').textContent).toContain('איזה כיף שהצטרפת');
-    expect(component.introductionSection()).toBe(0);
+    expect(component.introductionSection()).toBe(2);
     const failed = component.beginSetup();
     http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
     await failed; fixture.detectChanges();
@@ -517,7 +517,7 @@ describe("owner setup state and tenant boundaries", () => {
     const retry = component.beginSetup();
     http.expectOne(base+"/entry").flush({setupDeferred:false});
     await retry; fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('#setup-activity')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('#setup-intro-2')).toBeTruthy();
   });
   it("shows the four return screens in navigation order and continues without changing steps", async () => {
     http.expectOne(base).flush({...data(),answers:{...data().answers,activity:"צילום"}});
@@ -634,6 +634,62 @@ describe("owner setup state and tenant boundaries", () => {
     owner.set(null); fixture.detectChanges();
     expect(reminder.owner()).toBeNull();
   });
+  for (const path of ["/agent/setup", "/agent/setup?from=home-beta&businessNumber=biz"]) {
+    for (const [step, section, selector] of [
+      [0, -1, ".introduction-heading"], [0, 0, "#setup-intro-0"],
+      [0, 1, "#setup-intro-1"], [0, 2, "#setup-intro-2"],
+      [1, 0, ".bank-step"], [3, 0, ".results-step"], [2, 0, ".mail-step"],
+      [2, 0, ".mail-step-content"],
+    ] as const) {
+      const verified = selector === ".mail-step-content";
+      it(`restores ${selector} after Later and a fresh setup host via ${path}`, async () => {
+        await load();
+        const profile = {
+          ...data(), answers: {...data().answers, activity:"צילום"},
+          businessUnderstood: step !== 0, missing: [], sources: [], unassigned: [],
+        };
+        component.state.set(profile);
+        component.step.set(step);
+        component.introductionSection.set(section);
+        const status = {connected: step !== 1, enabled: step === 2, businesses: []};
+        const mail = {accounts: verified ? [{provider:"GOOGLE", connected:true}] : []};
+        component.status.set(status as any);
+        component.mailStatus.set(mail as any);
+        fixture.detectChanges();
+        fixture.nativeElement.querySelector(".setup-top button").click();
+        await Promise.resolve();
+        const later = http.expectOne(base + "/entry");
+        expect(later.request.body).toEqual({businessNumber:"biz", action:"later", step, section});
+        const {action, ...setupResume} = later.request.body;
+        later.flush({setupDeferred:true});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.visible()).toBeFalse();
+        expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
+        fixture.destroy();
+
+        spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo(status as any);
+        spyOn(TestBed.inject(IntegrationsService), "getGmailSyncStatus").and.returnValue(of(mail as any));
+        Object.defineProperty(TestBed.inject(Router), "url", {value:path, configurable:true});
+        fixture = TestBed.createComponent(SetupComponent);
+        component = fixture.componentInstance;
+        spyOn(component as any, "readResults").and.resolveTo();
+        fixture.detectChanges();
+        http.expectOne(req => req.url === base).flush({...profile, setupDeferred:true, setupResume});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.stepIndex()).toBe([0,1,3,2].indexOf(step));
+        http.expectNone(base + "/entry");
+        fixture.nativeElement.querySelector(".welcome button").click();
+        const resume = http.expectOne(base + "/entry");
+        expect(resume.request.body).toEqual({businessNumber:"biz", action:"resume"});
+        resume.flush({setupDeferred:false});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.step()).toBe(step);
+        expect(fixture.nativeElement.querySelector(selector)).toBeTruthy();
+        if (step === 0) expect(component.introductionSection()).toBe(section);
+        expect(consent).not.toHaveBeenCalled();
+      });
+    }
+  }
   it("resumes the saved section of the second business after a fresh load", async () => {
     const saved = {...data(),setupDeferred:true,setupResume:{businessNumber:"second",step:0,section:2},
       businesses:[{...data().businesses[0],introductionReady:true},{number:"second",name:"צילום",type:"LICENSED"}]};

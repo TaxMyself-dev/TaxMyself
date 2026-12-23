@@ -62,7 +62,10 @@ describe('shared profile store', () => {
     jest.spyOn(store as any,'profileState').mockResolvedValue({scope:{business:'111',directory:[{businessNumber:'222'}]},person:personal,
       business:{id:'biz',field_states:{},invitation:'completed'}});
     expect((await store.readMemory(user,'111')).setupDeferred).toBe(true);
-    expect((await store.readMemory(user,'111')).setupResume).toEqual(cursor);
+    for (const [step, section] of [[0,-1], [0,0], [0,1], [0,2], [1,0], [3,0], [2,0]]) {
+      Object.assign(cursor, {step, section});
+      expect((await store.readMemory(user,'111')).setupResume).toEqual({businessNumber:'222', step, section});
+    }
     cursor.businessNumber='unowned';
     expect((await store.readMemory(user,'111')).setupResume).toBeUndefined();
     personal.invitation='deferred';

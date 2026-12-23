@@ -371,15 +371,17 @@ export class SetupComponent implements OnDestroy {
   private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
     const businessNumber = this.state()?.businessNumber;
     if (!businessNumber || !this.valid(owner, generation)) return;
+    const position = action === "later"
+      ? {businessNumber, step: this.step(), section: this.introductionSection()}
+      : undefined;
     const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
       this.base + "/entry", {
-        businessNumber, action,
-        ...(action === "later" ? {step: this.step(), section: this.introductionSection()} : {}),
+        businessNumber, action, ...position,
       }
     ));
     if (result.setupDeferred !== (action === "later")) throw new Error("Entry preference not saved");
     if (this.valid(owner, generation))
-      this.state.update(state => state && {...state, setupDeferred:result.setupDeferred});
+      this.state.update(state => state && {...state, setupDeferred:result.setupDeferred, setupResume:position});
   }
 
   async beginSetup() {
@@ -1303,7 +1305,7 @@ export class SetupComponent implements OnDestroy {
     effect(() => {
       const owner = this.agent.context();
       const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
-        !this.resolvingEntry() && !this.visible() && this.incomplete();
+        !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
       this.reminder.owner.set(eligible ? owner : null);
     });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
@@ -1508,7 +1510,7 @@ export class SetupComponent implements OnDestroy {
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
-      const showWelcome = !marker && !currentBankReturn && this.incomplete();
+      const showWelcome = !marker && !currentBankReturn && (!!resume || this.incomplete());
       if (deferred && !showWelcome) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
@@ -1534,7 +1536,7 @@ export class SetupComponent implements OnDestroy {
       }
       this.welcome.set(showWelcome);
       if (showWelcome && this.step() === 0) {
-        const savedSection = resume?.step === 0 && this.returnScreen() ? resume.section : undefined;
+        const savedSection = resume?.step === 0 ? resume.section : undefined;
         this.introductionSection.set(savedSection ??
           [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
@@ -2049,7 +2051,8 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      if (this.state() && this.incomplete()) {
+      // A verified mailbox can satisfy the last prerequisite before the user presses Finish.
+      if (this.state()) {
         await this.saveEntry("later", owner, generation);
         if (!this.valid(owner, generation)) return;
       }

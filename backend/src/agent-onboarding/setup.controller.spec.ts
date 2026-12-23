@@ -98,8 +98,11 @@ describe('owner setup API', () => {
     f.db.query.mockResolvedValue({ affectedRows: 1 });
     await f.service.entry(req, { businessNumber:'biz', action:'later' });
     expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("scope_key=''"), ['setup_deferred','owner',true]);
-    await f.service.entry(req, { businessNumber:'biz', action:'later', step:0, section:2 });
-    expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining('JSON_SET'), ['setup_deferred','biz',0,2,'owner',true]);
+    for (const [step, section] of [[0,-1], [0,0], [0,1], [0,2], [1,0], [3,0], [2,0]]) {
+      await f.service.entry(req, { businessNumber:'biz', action:'later', step, section });
+      expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining('JSON_SET'),
+        ['setup_deferred','biz',step,section,'owner',true]);
+    }
     await f.service.entry(req, { businessNumber:'biz', action:'resume' });
     expect(f.db.query.mock.calls.at(-1)[0]).toContain('JSON_REMOVE');
     expect(f.db.query).toHaveBeenLastCalledWith(expect.stringContaining("OR invitation='setup_deferred'"), ['started','owner',false]);

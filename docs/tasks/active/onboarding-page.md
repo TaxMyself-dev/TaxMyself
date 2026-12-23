@@ -98,3 +98,17 @@ npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,Chro
 ```
 
 First run 206 passed, six failed because the fixture had already requested connected status before the spy was installed. Corrected the fixture to request disconnected status before testing deferral. Final desktop 106/106 and mobile 106/106 passed, including both entry routes and fallback without a saved step. No manual session on a real account or full production build. Scope was limited to Angular entry handling.
+
+### All-step resume verification
+
+Base 3d051683. Persist an explicit Later even after mailbox verification before Finish. Keep the original welcome for a blank questionnaire while preserving the selected section. Existing prerequisite checks and provider callbacks retain priority. No schema or server runtime changes.
+
+Node 20.20.2, frontend with CHROME_BIN=/usr/bin/google-chrome and backend respectively:
+
+```sh
+npm test -- --watch=false --progress=false --browsers=ChromeHeadlessDesktop,ChromeHeadlessMobile --karma-config=karma.onboarding.conf.cjs --ts-config=tsconfig.setup-spec.json --include=src/app/pages/agent-setup/setup.render.spec.ts --include=src/app/pages/agent-setup/setup.component.spec.ts --include=src/app/pages/agent-setup/setup-return.spec.ts
+npm test -- --runInBand --runTestsByPath src/agent-onboarding/setup.controller.spec.ts src/agent-onboarding/onboarding.service.spec.ts
+git diff --check
+```
+
+Desktop 122/122 and mobile 122/122 passed. New cases click Later, recreate the Angular host with mocked saved responses and continue via either route. Covered three question groups, collapsed questions, banking, results, and mail before and after verification. Backend 42/42 passed with mocked persistence, including owner-scoped write and read of each position. The setup controller suite logged ONBOARDING_MAP_PREWARM_UNAVAILABLE. No live provider calls, real account edits, browser reload against a real backend, or release build.
