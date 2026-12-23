@@ -24,6 +24,7 @@ describe('fresh signed-in owner profile', () => {
     TestBed.configureTestingModule({ providers: [ { provide: AuthService, useValue: auth },
       { provide: GenericService, useValue: { isLoading: signal(false), dismissLoader: jasmine.createSpy() } } ] });
     const startup = TestBed.inject(StartupService);
+    expect(startup.showScreenLoader()).toBeTrue();
     const first = startup.whenReady(); const second = startup.whenReady();
     await Promise.resolve();
     expect(first).toBe(second); expect(http.get).toHaveBeenCalledTimes(1);
@@ -32,6 +33,14 @@ describe('fresh signed-in owner profile', () => {
     expect(url).toMatch(/auth\/signin$/); expect(options.context.get(OWNER_PROFILE_REQUEST)).toBeTrue();
     response.next({ firebaseId: 'owner', hasOpenBanking: false }); response.complete();
     await first; expect(startup.ready()).toBeTrue(); expect(cached.hasOpenBanking).toBeFalse();
+    expect(startup.showScreenLoader()).toBeTrue();
+    const action = TestBed.inject(GenericService);
+    expect(action.isLoading()).toBeFalse();
+    action.isLoading.set(true);
+    startup.releaseStartupLoader();
+    expect(startup.showScreenLoader()).toBeFalse();
+    expect(action.dismissLoader).not.toHaveBeenCalled();
+    expect(action.isLoading()).toBeTrue();
   });
   it('drops stale responses when a newer owner refresh has already applied', () => {
     const oldResponse = new Subject<any>(); const latestResponse = new Subject<any>();

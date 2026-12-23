@@ -1,3 +1,4 @@
+import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -9,9 +10,9 @@ import {
   onboardingIncludes,
   onboardingWindow,
 } from '../shared/onboarding-window';
-import { timed, withPerformanceProbe } from '../shared/performance-probe';
+import { diagnosticCode, timed, withPerformanceProbe } from '../shared/performance-probe';
 import { appendClassificationAudit } from './classification-audit';
-import { ClassificationTelemetry, classificationTelemetry, emitClassification } from './classification-telemetry';
+import { CLASSIFICATION_RUN_ID, ClassificationTelemetry, classificationTelemetry, emitClassification } from './classification-telemetry';
 import {
   experimentReadyOwners,
   devExperimentEnabled,
@@ -434,7 +435,7 @@ export class AutoClassificationService {
         )
       : [];
     return rows.map((row) => {
-      const display = decode(row.display_json);
+      const { continuation: _privateDraft, ...display } = decode(row.display_json);
       const source = sources.find(
         (s) => s.externalTransactionId === row.external_id,
       );
@@ -468,6 +469,64 @@ export class AutoClassificationService {
     );
     return { ok: true };
   }
+  private async continuationAccess(user: AgentHarnessUser, business: string) {
+    await this.check(user);
+    if (typeof business !== 'string' || !business.trim() || business.length > 32)
+      throw new BadRequestException('נדרש עסק');
+    await this.domain.resolveBusiness(user, business);
+    if (!(await this.connected(user.firebaseId))) throw new ForbiddenException('BANKING_REQUIRED');
+  }
+
+  async continuation(user: AgentHarnessUser, business: string, details: boolean) {
+    await this.continuationAccess(user, business);
+    const owner = user.firebaseId;
+    const analysis = this.onboardingAnalyses.get(JSON.stringify([owner, business]));
+    const [pref] = await this.db.query(
+      'SELECT enabled,last_error FROM agent_auto_preferences WHERE owner_uid=?', [owner]);
+    return {
+      ...overview(await readItems(this.db, owner, business), details),
+      active: analysis?.status === 'running' || !!analysis?.saving,
+      paused: !pref?.enabled,
+    };
+  }
+
+  async changeContinuation(user: AgentHarnessUser, business: string, action: 'draft'|'submit'|'retry', body?: Change | Submission) {
+    const change = async () => {
+      await this.continuationAccess(user, business);
+      const owner = user.firebaseId;
+      return this.db.transaction(async manager => {
+        const account = await manager.getRepository(User).findOne({
+          where: { firebaseId: owner }, lock: { mode: 'pessimistic_write' },
+        });
+        if (!account?.hasOpenBanking) throw new ForbiddenException('BANKING_REQUIRED');
+        if (action === 'draft') return saveDraft(manager, owner, business, body as Change);
+        const [pref] = await manager.query(
+          'SELECT enabled FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE', [owner]);
+        const [approved] = await manager.query(
+          "SELECT f.id FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key=? AND f.status='active' AND f.value_text IS NOT NULL AND f.statement LIKE ? LIMIT 1 FOR UPDATE",
+          [owner, business, APPROVED_BUSINESS_PREFIX + '%']);
+        if (!pref?.enabled || !approved || (await this.profile(owner, business, manager, true)).missing.length)
+          throw new ConflictException('AUTOMATION_NOT_READY');
+        if (overview(await readItems(manager, owner, business), false).batch?.pending)
+          throw new ConflictException('ALREADY_RUNNING');
+        return queueAnswers(manager, owner, business, body as Submission, action === 'retry');
+      });
+    };
+    if (action === 'draft') return change();
+    const start = Date.now();
+    try {
+      const result = await change();
+      if ('run' in result) emitClassification({
+        event: 'continuation_queued', action, batchId: result.run, queued: result.queued,
+        skipped: result.skipped, elapsedMs: Date.now() - start, pid: process.pid,
+      });
+      return result;
+    } catch (error) {
+      emitClassification({ event: 'continuation_rejected', action, failure: diagnosticCode(error), pid: process.pid });
+      throw error;
+    }
+  }
+
   async reply(user: AgentHarnessUser, id: string, answer: string) {
     await this.check(user);
     if (typeof answer !== 'string' || !answer.trim() || answer.length > 2000)
@@ -484,7 +543,7 @@ export class AutoClassificationService {
       if (!pref?.enabled)
         throw new ConflictException('יש להפעיל סיווג אוטומטי בהגדרות הסוכן');
       const result = await manager.query(
-        `UPDATE agent_auto_items SET answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed')`,
+        `UPDATE agent_auto_items SET display_json=JSON_REMOVE(display_json,'$.continuation'),answer=?,state='pending',attempts=0,retry_at=NULL,read_at=NOW(3),updated_at=NOW(3) WHERE id=? AND owner_uid=? AND state IN ('waiting','failed')`,
         [answer.trim(), id, user.firebaseId],
       );
       if (!result.affectedRows)
@@ -674,12 +733,13 @@ export class AutoClassificationService {
             'UPDATE agent_auto_preferences SET scan_cursor=0 WHERE owner_uid=? AND version=?',
             [owner, pref.version],
           );
-      } catch {
+      } catch (error) {
+        emitClassification({ event: 'worker_error', failure: diagnosticCode(error), pid: process.pid });
         await this.pause(owner, 'RETRY_REQUIRED');
         this.logger.warn('AUTO_CLASSIFICATION_RETRY_REQUIRED'); // no profile/payment text in logs
       }
-    } catch {
-      this.logger.warn('AUTO_CLASSIFICATION_WORKER_UNAVAILABLE');
+    } catch (error) {
+      this.logger.warn('AUTO_CLASSIFICATION_WORKER_UNAVAILABLE ' + diagnosticCode(error));
     } finally {
       if (claimedAnalysis?.status === 'running') claimedAnalysis.status = 'failed';
       if (locked)
@@ -950,8 +1010,8 @@ export class AutoClassificationService {
           if (!liveItem || !['pending', 'retry'].includes(liveItem.state))
             throw new ConflictException('ITEM_CHANGED');
           await manager.query(
-            `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
-            [reason, dto.category, dto.subCategory, item.id, owner],
+            `UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(display_json,'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3),retry_at=NULL WHERE id=? AND owner_uid=?`,
+            [reason, dto.category, dto.subCategory, target.isPrivate || dto.privateOverride ? 'private' : 'business', item.id, owner],
           );
           return {
             dto, result: { status: 'classified' },
@@ -1208,10 +1268,16 @@ export class AutoClassificationService {
     const responded = respondedIds.length
       ? `c.id IN (${respondedIds.map(() => '?').join(',')})`
       : 'FALSE';
+    // Keep the bank import total intact. Manual decisions are outside both progress counts.
+    const automaticOutgoing = "c.amount < 0 AND NOT (manual.classificationSource <=> 'USER')";
     const [imports] = await this.db.query(
       `SELECT COUNT(*) AS count, SUM(c.amount < 0) AS outgoingCount,
-        SUM(c.amount < 0 AND ${responded}) AS respondedOutgoingCount
-        FROM full_transactions_cache c WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
+        SUM(${automaticOutgoing}) AS classificationOutgoingCount,
+        SUM(${automaticOutgoing} AND ${responded}) AS respondedOutgoingCount
+        FROM full_transactions_cache c
+        LEFT JOIN slim_transactions manual ON manual.userId=c.userId
+          AND manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber
+        WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
         (onboardingDateSql() + experimentDateSql(user.firebaseId)),
       [...respondedIds, user.firebaseId, business],
     );
@@ -1222,6 +1288,7 @@ export class AutoClassificationService {
       importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
+      classificationOutgoingCount: Number(imports?.classificationOutgoingCount ?? 0),
       respondedOutgoingCount: Number(imports?.respondedOutgoingCount ?? 0),
       decisions: decisions.sort((a, b) => b.id - a.id),
       analysis: analysisResult,
@@ -1268,7 +1335,7 @@ export class AutoClassificationService {
     for (const row of snapshot.rows) analysis?.visited.add(row.id);
     const rowIds = snapshot.rows.map((r) => r.id);
     const seen = await this.db.query(
-      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
+      'SELECT c.id,t.id AS slimId,i.state,i.answer,i.id AS itemId,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.previous\')) AS previous,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,\'$.continuation.run\')) AS continuationRun FROM full_transactions_cache c JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN slim_transactions t ON t.userId=c.userId AND t.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.confirmed=false AND c.isLocked=false AND ' +
         ACTIVE_SETUP_SOURCE_SQL +
         ' AND c.id IN (' +
         rowIds.map(() => '?').join(',') +
@@ -1293,6 +1360,17 @@ export class AutoClassificationService {
       .slice(0, 300);
     if (!eligible.length) return !!analysis && snapshot.rows.length === 300;
     trace?.count('eligible', eligible.length);
+    if (trace) {
+      trace.stage('worker.eligible', { rows: eligible.length, scanned: snapshot.rows.length });
+      const ids = new Set(eligible.map(row => row.id));
+      const batches = new Map<string, number>();
+      for (const item of seen) {
+        const id = item.continuationRun;
+        if (ids.has(Number(item.id)) && typeof id === 'string' && CLASSIFICATION_RUN_ID.test(id))
+          batches.set(id, (batches.get(id) ?? 0) + 1);
+      }
+      for (const [batchId, rows] of batches) trace.stage('continuation.claimed', { batchId, rows });
+    }
     const experiment = experimentRun(owner);
     if (experiment && !experiment.classificationStartedAt)
       changeExperiment(owner, { classificationStartedAt: Date.now() });
@@ -1341,7 +1419,10 @@ export class AutoClassificationService {
           account: row.accountName,
         }),
       ]);
-      const answer = seen.find((s) => Number(s.id) === row.id)?.answer;
+      const item = seen.find((s) => Number(s.id) === row.id);
+      // Keep the latest answer intact within the preview's 1500 character limit.
+      const answer = item?.answer && item.previous?.endsWith(item.answer)
+        ? item.previous.slice(-1500) : item?.answer;
       if (answer?.length > 1500) {
         longAnswers.push(row.externalId);
         continue;
@@ -1523,15 +1604,15 @@ export class AutoClassificationService {
           modelReason: proposal.reason,
           modelQuestion: proposal.question ?? choice?.question ?? undefined,
         } : {};
-        const saveClarification = async (reason: string, question: string) => {
+        const saveClarification = async (reason: string, question: string, technical = false) => {
           await this.processing.classifyPendingForAgent(
             owner,
             row.externalId,
             async (current, slim, manager, lockedOwner) => {
               await assertWrite(current, slim, manager, lockedOwner, options?.overlapOutcomeChecks);
               await timed('write.update_status', () => manager.query(
-                "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
-                ['waiting', reason, question, 'clarification', owner, row.externalId],
+                "UPDATE agent_auto_items SET state=?,reason=?,question=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?,'$.clarificationKind',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
+                ['waiting', reason, question, 'clarification', technical ? 'technical' : 'question', owner, row.externalId],
               ));
               await appendClassificationAudit(manager, {
                 owner, business, runId: trace?.runId ?? randomUUID(),
@@ -1562,12 +1643,12 @@ export class AutoClassificationService {
             }
             await saveClarification(
               'בדיקת הסיווג לא הושלמה; לא הוצע סיווג',
-              defaultQuestion,
+              defaultQuestion, true,
             );
             return;
           }
           if (choice?.status === 'unavailable') {
-            await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion);
+            await saveClarification(choice.reason, proposal.question || choice.question || defaultQuestion, !proposal.question && !choice.question);
             return;
           }
           if (!isClassification(entry)) {
@@ -1630,13 +1711,15 @@ export class AutoClassificationService {
             trace?.count('classified');
             trace?.firstSave();
           } catch (error) {
+            trace?.failed('write.classification', error);
             trace?.count('classification_write_rejected');
             await saveClarification(
               'הנתונים השתנו או שהסיווג מחייב בדיקה',
-              'אפשר לבדוק את התנועה עם הסוכן',
+              'אפשר לבדוק את התנועה עם הסוכן', true,
             );
           }
-        } catch {
+        } catch (error) {
+          trace?.failed('write.outcome', error);
           // External edits/revocation remain authoritative; never overwrite them with an outcome.
           trace?.count('write_errors');
           this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
@@ -1811,6 +1894,7 @@ export class AutoClassificationService {
             },
           ),
       ).catch((error: unknown) => {
+        trace?.failed('batch.rejected', error);
         if (error instanceof ForbiddenException || error instanceof ConflictException ||
             error instanceof NotFoundException || error instanceof BadRequestException) throw error;
         trace?.count('model_batch_errors');

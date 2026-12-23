@@ -3712,6 +3712,32 @@ export class DocumentsService {
       work.email_work_state=negative?'DELETE_PENDING':'MOVE_PROCESSED';work.email_decision=negative?'NOT_ACCOUNTING':relevant?'ACCOUNTING':'UNCERTAIN';
     });
   }
+  async matchAnalyzedEmail(work: EmailWork): Promise<void> {
+    if (work.email_decision !== 'ACCOUNTING' || !this.queuedMatching) return;
+    const owner = await this.userRepo.findOne({
+      where: { firebaseId: work.firebase_id }, select: ['index', 'hasOpenBanking'],
+    });
+    if (!owner?.hasOpenBanking) return;
+    const docs = await this.extractedDocRepo.find({
+      where: {
+        userId: owner.index, businessNumber: work.business_number, driveFileId: work.drive_file_id,
+        source: RecordSource.EMAIL, status: ExtractedDocStatus.PENDING_REVIEW, documentKind: DocumentKind.EXPENSE_INVOICE,
+        matchedTransactionId: IsNull(), deletedAt: IsNull(),
+      },
+      select: ['id', 'date'],
+    });
+    const dates = docs.filter(doc => doc.date).map(doc => ({ id: doc.id, date: new Date(doc.date).getTime() }))
+      .filter(doc => Number.isFinite(doc.date));
+    if (!dates.length) return;
+    const tolerance = 3 * 24 * 60 * 60 * 1000;
+    await this.queuedMatching.matchDocumentsForBusiness(
+      work.firebase_id, owner.index, work.business_number,
+      { from: new Date(Math.min(...dates.map(doc => doc.date)) - tolerance),
+        to: new Date(Math.max(...dates.map(doc => doc.date)) + tolerance + 24 * 60 * 60 * 1000 - 1) },
+      { documents: dates.map(doc => doc.id), automaticEmail: true },
+    );
+  }
+
   /** The source run/job remain immutable audit records; only retained document ownership moves. */
   async completeEmailRouting(work: EmailWork, token: string): Promise<void> {
     const plan = analysisContext(
@@ -4011,7 +4037,7 @@ export class DocumentsService {
         manager,
       );
       const result = await this.emailStore.query(
-        "UPDATE imported_documents SET business_number=?,drive_folder_id=?,email_routing_json=?,email_work_state='AWAITING_APPROVAL',email_decision='ACCOUNTING',email_result_json=NULL,email_error_code=NULL,email_decided_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=? AND email_work_state='ROUTING_PENDING'",
+        "UPDATE imported_documents SET business_number=?,drive_folder_id=?,email_routing_json=?,email_work_state='MOVE_PROCESSED',email_decision='ACCOUNTING',email_result_json=NULL,email_error_code=NULL,email_decided_at=UTC_TIMESTAMP(3) WHERE id=? AND firebase_id=? AND business_number=? AND email_lease_token=? AND email_work_state='ROUTING_PENDING'",
         [
           plan.finalBusiness,
           target.driveProcessedFolderId,
@@ -4030,7 +4056,7 @@ export class DocumentsService {
       business_number: plan.finalBusiness,
       drive_folder_id: target.driveProcessedFolderId,
       email_routing_json: completed,
-      email_work_state: 'AWAITING_APPROVAL',
+      email_work_state: 'MOVE_PROCESSED',
       email_decision: 'ACCOUNTING',
       email_result_json: null,
     });
@@ -4163,13 +4189,32 @@ export class DocumentsService {
       where: { id: documentId, userId: user.index, businessNumber, deletedAt: IsNull() },
     });
     if (!doc?.driveFileId) throw new NotFoundException('Document file not found');
-    const filename = (doc.driveFileName || 'document').replace(/[\r\n"]/g, '_');
+    return this.readDriveDocumentPreview(doc.driveFileId, doc.driveFileName);
+  }
+
+  async getImportedEmailFile(firebaseId: string, businessNumber: string, importId: number) {
+    await this.assertBusinessOwnership(firebaseId, businessNumber);
+    const [file] = await this.dataSource.query(
+      `SELECT drive_file_id AS id, COALESCE(drive_file_name, filename) AS name
+         FROM imported_documents
+        WHERE id=? AND firebase_id=? AND business_number=? AND source='GMAIL'
+          AND drive_file_id IS NOT NULL
+          AND email_work_state NOT IN ('STAGING','REPLACED','DELETED','DELETE_PENDING','DELETE_RETRY')
+          AND COALESCE(email_decision,'') <> 'NOT_ACCOUNTING'`,
+      [importId, firebaseId, businessNumber],
+    );
+    if (!file) throw new NotFoundException('Document file not found');
+    return this.readDriveDocumentPreview(file.id, file.name);
+  }
+
+  private async readDriveDocumentPreview(fileId: string, sourceName: string | null) {
+    const filename = (sourceName || 'document').replace(/[\r\n"]/g, '_');
     const extension = filename.split('.').pop()?.toLowerCase();
     const types: Record<string, string> = {
       pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
     };
     return {
-      buffer: await this.googleDriveService.downloadFile(doc.driveFileId),
+      buffer: await this.googleDriveService.downloadFile(fileId),
       filename,
       contentType: types[extension] || 'application/octet-stream',
     };

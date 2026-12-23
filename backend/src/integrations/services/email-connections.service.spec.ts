@@ -19,6 +19,19 @@ describe('Email connection lifecycle without a live mailbox', () => {
     expect(states.bindConnection).toHaveBeenCalledWith('single-use', 'ca-a', undefined);
     expect(composio.link).toHaveBeenCalledWith('user-a', expect.stringContaining('state=single-use'));
   });
+  it('correlates connect and callback without logging the OAuth state or mailbox identity', async () => {
+    const log = jest.spyOn((service as any).logger, 'log').mockImplementation(() => {});
+    try {
+      await service.connect('user-a');
+      await service.complete('single-use', 'ca-a', 'success');
+      const records = log.mock.calls.map(([line]) => JSON.parse(String(line)));
+      const link = records.find(r => r.stage === 'request_provider_consent');
+      const callback = records.find(r => r.stage === 'consume_oauth_state');
+      expect(link.connectionTraceId).toBeTruthy();
+      expect(callback.connectionTraceId).toBe(link.connectionTraceId);
+      expect(JSON.stringify(records)).not.toMatch(/single-use|test@example.com|google-sub|ca-a/);
+    } finally { log.mockRestore(); }
+  });
   it('binds Outlook business selection to the Microsoft OAuth state',async()=>{
     process.env.COMPOSIO_OUTLOOK_CALLBACK_URL='http://localhost:3000/integrations/outlook/callback';
     const routing:any={connectionBusiness:jest.fn().mockResolvedValue('123456789')};

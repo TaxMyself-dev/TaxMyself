@@ -8,13 +8,7 @@
       <div class="metric">
         <h2>{{m.title}} <i [class]="m.key==='vat' ? 'pi pi-wallet' : 'pi pi-file-check'" aria-hidden="true"></i></h2>
         <strong><ng-container *ngTemplateOutlet="money; context: {$implicit: m.value}" /></strong>
-        <div class="meter" [class.empty]="!m.value" aria-hidden="true"><span [style.width.%]="m.share"></span></div>
-        <div class="split"><span>עם מסמך תואם</span>
-          <ng-container *ngTemplateOutlet="money; context: {$implicit: m.documented ?? (m.value == null ? null : 0)}" />
-        </div>
-        <div class="split estimate"><span>אומדן ללא מסמך תואם ({{c.estimateCount}})</span>
-          <ng-container *ngTemplateOutlet="money; context: {$implicit: m.estimated ?? (m.value == null ? null : 0)}" />
-        </div>
+        <small>{{m.key==='vat'?'אומדן לפי מסמכי המס שהתקבלו':'אומדן לפי מסמכי התשלום שהתקבלו'}}</small>
       </div>
     }
   </div>
@@ -37,7 +31,7 @@
     <div class="breakdown" dir="rtl">
       <div class="context">{{subtitle()}}</div>
       <div class="summary">
-        <b>{{c.categories.length}} תתי־קטגוריות</b> · {{c.estimateCount}} תנועות באומדן ללא מסמך תואם
+        <b>{{c.categories.length}} תתי־קטגוריות</b> · לפי המסמכים שהתקבלו בתקופה
       </div>
       @if(status() && !error()) { <small role="status">{{status()}}</small> }
       <ng-template #editor>
@@ -86,7 +80,7 @@
               <app-p-button [buttonText]="(open ? 'סגירת ' : 'פירוט ') + cat.name" [iconOnly]="true"
                 [icon]="open ? 'pi pi-chevron-up' : 'pi pi-chevron-down'" variant="text" [buttonSize]="size.ICON"
                 (onButtonClicked)="toggle(cat)" />
-              <div (click)="toggle(cat)"><b>{{cat.name}}</b><small>{{cat.parent}} · {{cat.lines.length}} תנועות</small></div>
+              <div (click)="toggle(cat)"><b>{{cat.name}}</b><small>{{cat.parent}} · {{cat.lines.length}} פריטים</small></div>
             </div>
             <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: cat.gross}" /></div>
             @for (m of metrics(); track m.key) {
@@ -109,7 +103,7 @@
             @for (line of cat.lines; track line.target) {
               @let p = payments().get(line.id);
               <div class="calc-row transaction">
-                <div><b>{{p?.name}}</b><small>{{p?.date | date:'dd.MM'}} ·
+                <div><b>{{p?.name || line.documentName}}</b><small>{{(p?.date || line.date) | date:'dd.MM'}} ·
                   {{line.source==='document' ? 'עם מסמך' : line.source==='estimate' ? 'אומדן' : 'חסרים נתונים'}}
                   @if(line.custom){ · כלל אישי }
                 </small></div>
@@ -120,8 +114,8 @@
                 }
                 <div class="action">
                   @if(line.editable) {
-                    <app-p-button buttonText="עריכת תנועה" variant="text" [buttonSize]="size.AUTO"
-                      [disabled]="busy()" (onButtonClicked)="edit(cat,line)" />
+                    <app-p-button [buttonText]="p ? 'עריכת תנועה' : 'עריכת מסמך'" variant="text" [buttonSize]="size.AUTO"
+                      [disabled]="busy()" (onButtonClicked)="editLine(cat,line)" />
                   } @else { <small>לצפייה בלבד</small> }
                 </div>
               </div>
@@ -131,14 +125,14 @@
         }
         <div class="calc-row total">
           <b>סה״כ פוטנציאל</b>
-          <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: gross()}" /></div>
+          <div><span class="mobile">סכום ההוצאה</span><ng-container *ngTemplateOutlet="money; context: {$implicit: c.documentOnly ? c.gross : gross()}" /></div>
           @for(m of metrics(); track m.key) {
             <div><span class="mobile">{{m.key==='vat' ? 'מוכר למע״מ' : 'מוכר למס הכנסה'}}</span>
               <mark><ng-container *ngTemplateOutlet="money; context: {$implicit: m.value}" /></mark></div>
           }
         </div>
       </div>
-      @if(c.standalone.length) {
+      @if(!c.documentOnly && c.standalone.length) {
         <div class="standalone">
           <b>מסמכים ללא תנועה תואמת ({{c.standalone.length}})</b>
           <small>מסמכים אלה אינם כלולים בסיכום התנועות למעלה.</small>
@@ -154,7 +148,7 @@
       }
       @if(error()) { <p role="alert">{{error()}}</p> }
       <div class="footer">
-        <small>סכום ההוצאה לפי התנועה. החישוב לפי המסמך התואם, ובהיעדרו לפי אומדן.
+        <small>האומדן מבוסס על המסמכים שהתקבלו. תנועה ללא מסמך אינה נכללת.
           @if(c.excluded){ תוצאות שמסומנות בקו לא נכללו בסכום המחושב. }
         </small>
         <app-p-button buttonText="סיום" [buttonSize]="size.AUTO" [buttonColor]="color.BLACK" (onButtonClicked)="close()" />

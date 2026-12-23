@@ -1,3 +1,4 @@
+import { GoogleDriveModule } from '../google-drive/google-drive.module';
 import { EmailIntakeModule } from '../email-intake/email-intake.module';
 //General
 import { Module } from '@nestjs/common';
@@ -16,6 +17,7 @@ import { Documents } from 'src/documents/documents.entity';
 import { DocLines } from 'src/documents/doc-lines.entity';
 import { Delegation } from 'src/delegation/delegation.entity';
 //Controllers
+import { TransactionsModule } from '../transactions/transactions.module';
 import { HomeBetaController } from './home-beta.controller';
 import { ReportsController } from './reports.controller';
 //Services
@@ -39,7 +41,7 @@ import { DepreciationModule } from '../depreciation/depreciation.module';
 import { AdminGuard } from '../guards/admin.guard';
 
 @Module({
-  imports: [EmailIntakeModule,
+  imports: [EmailIntakeModule, TransactionsModule,
     // Phase 4.6: the four legacy catalog entities are gone from this list —
     // no service provided here injects their repos anymore.
     TypeOrmModule.forFeature([Business, Expense,
@@ -53,6 +55,7 @@ import { AdminGuard } from '../guards/admin.guard';
     // processing + per-row archive/reject. Imported (not re-provided) so we
     // share the same instance as DocumentsModule consumers.
     DocumentsModule,
+    GoogleDriveModule,
     BookkeepingModule,
     BillingModule,
     DepreciationModule,

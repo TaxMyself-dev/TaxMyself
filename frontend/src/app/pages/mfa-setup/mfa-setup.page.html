@@ -4,7 +4,7 @@
     <p>כדי להגן על המידע הפיננסי, נשלח קוד חד־פעמי לטלפון בכל התחברות.</p>
 
     @if (loading()) {
-      <ion-spinner name="crescent" aria-label="טוען"></ion-spinner>
+      <app-screen-loader label="טוען את הגדרות האימות" />
     } @else {
       @if (!smsSent()) {
         <label for="mfa-phone">מספר טלפון נייד</label>

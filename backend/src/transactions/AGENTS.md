@@ -193,3 +193,16 @@ Confirmed-onboarding automation (2026-12-08) may explicitly call classifyPending
 The income, expense and report-preparation reads use HomeExpenseCapability.
 When homePreparationOnly is set, canManageExpenses returns false. See
 [guard scope](../guards/AGENTS.md#home-beta-approval-restrictions).
+
+### Home beta rule scope
+
+classifyForHome runs on the caller's transaction. Permanent mode retains the
+existing merchant + bill rule identity. Only the home path passes a protected
+history filter and removes the ordinary one-year backfill limit. The filter
+excludes other businesses, one-off decisions, rejected and routed rows, approved
+expenses and locked payments. Leave ordinary and automatic rule scopes unchanged.
+
+
+### Home beta classification
+
+ClassifiedTransactions.privateOverride stores an explicit private decision separately from isRecognized. A private rule keeps the category and zeros recognition on the current payment, eligible prior rows and future matches. Default false retains legacy semantics. Scope the history query to the source business, not the destination. Recompute the report period for a move to another business. The same merchant and bill are required for a recurring rule.

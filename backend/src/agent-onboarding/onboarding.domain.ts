@@ -107,7 +107,9 @@ export interface ProfileRow {
   scope_key: string;
   version: number;
   story: string;
-  field_states: Record<string, AnswerState>;
+  field_states: Partial<Record<FieldKey, AnswerState>> & {
+    _setupResume?: { businessNumber: string; step: number; section: number };
+  };
   invitation: string;
   [key: string]: unknown;
 }

@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { PlanCardComponent, PricingCardPlan } from '../plan-card.component';
 import { PLAN_CARD_ITEMS } from '../billing-plans.page';
 import { A11yModule } from '@angular/cdk/a11y';
@@ -16,7 +17,7 @@ import { OpenBankingEnrollmentOptions, OpenBankingEnrollmentService } from 'src/
 
 @Component({
   standalone: true,
-  imports: [A11yModule, CommonModule, FormsModule, RouterLink, ChangePaymentMethodDialogComponent, PlanCardComponent],
+  imports: [ScreenLoaderComponent, A11yModule, CommonModule, FormsModule, RouterLink, ChangePaymentMethodDialogComponent, PlanCardComponent],
   templateUrl: './open-banking.page.html',
   styleUrls: ['./open-banking.page.scss'],
 })

@@ -4,6 +4,7 @@ import { ProtectedPdfWorker } from '../protected-pdf/protected-pdf.worker';
 import { GmailSyncCronService } from '../integrations/services/gmail-sync-cron.service';
 import {
   emailWorkerScope,
+  emailRunClaimScope,
   emailRunScope,
   emailWorkScope,
   emailAnalysisScope,
@@ -12,7 +13,7 @@ import {
 } from './email-worker-scope';
 
 describe('server-owned email worker routing', () => {
-  const keys = ['EMAIL_WORKER_SCOPE', 'NODE_ENV', 'COMPOSIO_ENVIRONMENT'];
+  const keys = ['EMAIL_WORKER_SCOPE', 'NODE_ENV', 'COMPOSIO_ENVIRONMENT', 'DB_DATABASE'];
   let saved: Array<string | undefined>;
   beforeEach(() => {
     saved = keys.map((k) => process.env[k]);
@@ -40,6 +41,8 @@ describe('server-owned email worker routing', () => {
     const query = jest.fn(async (sql: string) =>
       sql.includes('FROM user_integrations')
         ? [{ id: 19, status: 'ACTIVE' }]
+        : sql.includes("pull_state='DIAGNOSTIC'")
+        ? []
         : sql.startsWith('SELECT id')
         ? active
         : sql.startsWith('INSERT')
@@ -52,6 +55,7 @@ describe('server-owned email worker routing', () => {
   it('validates exact scope values and refuses accidental production activation', () => {
     expect(emailWorkerScope({})).toBeNull();
     expect(emailWorkerScope({ NODE_ENV: 'production' })).toBeNull();
+    expect(emailWorkerScope({ NODE_ENV: 'development', COMPOSIO_ENVIRONMENT: 'dev', DB_DATABASE: 'keepintax-dev' })).toBe('local');
     expect(emailWorkerScope(process.env)).toBe('local');
     expect(() =>
       emailWorkerScope({
@@ -76,6 +80,7 @@ describe('server-owned email worker routing', () => {
   it('has no new-column/schema dependency when unset in production', async () => {
     delete process.env.EMAIL_WORKER_SCOPE;
     process.env.NODE_ENV = 'production';
+    process.env.COMPOSIO_ENVIRONMENT = 'prod';
     const t = subject();
     await t.store.onModuleInit();
     expect(t.query).not.toHaveBeenCalled();
@@ -95,6 +100,19 @@ describe('server-owned email worker routing', () => {
     ])
       expect(helper(null)).toEqual({ sql: '', params: [] });
   });
+  it('an unscoped shared DEV scanner lists and leases only unscoped runs', async () => {
+    delete process.env.EMAIL_WORKER_SCOPE;
+    process.env.NODE_ENV = 'production';
+    process.env.DB_DATABASE = 'keepintax-dev';
+    const t = subject();
+    expect(emailRunClaimScope(null)).toEqual({ sql: ' AND worker_scope IS NULL', params: [] });
+    await t.store.runs();
+    await t.store.leaseRun('local-run');
+    for (const [sql] of t.query.mock.calls) {
+      expect(sql).toContain('AND worker_scope IS NULL');
+    }
+  });
+
   it.each(['local', 'test'])(
     'tags new runs from the %s server, ignoring request-supplied tags',
     async (scope) => {

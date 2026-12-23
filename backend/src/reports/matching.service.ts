@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource } from 'typeorm';
 import { ExtractedDocument, ExtractedDocStatus } from '../documents/extracted-document.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
+import { DocumentKind, ExpenseReportScope } from '../enum';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
 /** Matching tolerances. Tuned against Israeli card / bank statements where
@@ -76,7 +77,7 @@ export class MatchingService {
     userIndex: number,
     businessNumber: string,
     range: { from: Date; to: Date },
-    scope?: { documents:number[]; transactions:number[] },
+    scope?: { documents: number[]; transactions?: number[]; automaticEmail?: boolean },
   ): Promise<{ paired: number; docsConsidered: number; txsConsidered: number }> {
     const tag = `biz=${businessNumber} [${range.from.toISOString().slice(0, 10)}..${range.to.toISOString().slice(0, 10)}]`;
     console.log(`[matcher] START ${tag}`);
@@ -87,7 +88,7 @@ export class MatchingService {
     // reviewable when the user runs a later report; only docs DATED AFTER
     // the period (i.e. belonging to a later period) are excluded. Same
     // rule on the tx-candidate query below.
-    const docs = await this.docRepo
+    const documentQuery = this.docRepo
       .createQueryBuilder('d')
       .where('d.userId = :uid', { uid: userIndex })
       .andWhere('d.businessNumber = :bn', { bn: businessNumber })
@@ -97,8 +98,16 @@ export class MatchingService {
       .andWhere('d.date <= :to', { to: range.to })
       .andWhere(scope ? 'd.id IN (:...docs) AND d.date >= :from' : '1=1', scope ? {docs:scope.documents,from:range.from} : {})
       .andWhere('d.amount IS NOT NULL')
-      .andWhere('d.date IS NOT NULL')
-      .getMany();
+      .andWhere('d.date IS NOT NULL');
+    if (scope?.automaticEmail) {
+      documentQuery
+        .andWhere('d.documentKind = :kind', { kind: DocumentKind.EXPENSE_INVOICE })
+        .andWhere('d.confirmedExpenseId IS NULL')
+        .andWhere('(d.currency = :ils OR d.ilsAmount IS NOT NULL)', { ils: 'ILS' })
+        .orderBy('d.date', 'ASC')
+        .addOrderBy('d.id', 'ASC');
+    }
+    const docs = await documentQuery.getMany();
 
     if (docs.length === 0) {
       if(scope) return {paired:0,docsConsidered:0,txsConsidered:0};
@@ -135,7 +144,7 @@ export class MatchingService {
     //    handling everywhere else: ilsAmount is the pre-converted absolute
     //    ILS value for non-ILS rows; for ILS rows it's NULL and we fall
     //    back to ABS(amount) since expense amounts are stored negative.
-    const txRows = await this.slimRepo
+    const transactionQuery = this.slimRepo
       .createQueryBuilder('slim')
       .innerJoin(
         FullTransactionCache,
@@ -160,8 +169,18 @@ export class MatchingService {
       .andWhere('slim.matchedDocumentId IS NULL')
       // Upper bound only — see docs query above for rationale.
       .andWhere('cache.transactionDate <= :to', { to: range.to })
-      .andWhere(scope ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1', scope ? {txs:scope.transactions,from:range.from} : {})
-      .getRawMany<{ slimId: number; amount: string | number; date: Date | string }>();
+      .andWhere(scope?.transactions ? 'slim.id IN (:...txs) AND cache.transactionDate >= :from' : '1=1',
+        scope?.transactions ? { txs: scope.transactions, from: range.from } : {});
+    if (scope?.automaticEmail) {
+      transactionQuery
+        .andWhere('cache.confirmed = false AND cache.isLocked = false')
+        .andWhere('cache.transactionDate >= :from', { from: range.from })
+        .andWhere('cache.amount < 0')
+        .andWhere('(cache.currency = :ils OR cache.ilsAmount IS NOT NULL)', { ils: 'ILS' })
+        .andWhere('slim.privateOverride = false AND slim.hasPhysicalDocument = false AND slim.isLocked = false')
+        .andWhere('slim.reportScope = :pnl', { pnl: ExpenseReportScope.PNL });
+    }
+    const txRows = await transactionQuery.getRawMany<{ slimId: number; amount: string | number; date: Date | string }>();
 
     if (txRows.length === 0) {
       if(scope) return {paired:0,docsConsidered:docs.length,txsConsidered:0};
@@ -230,6 +249,11 @@ export class MatchingService {
     //    produces too many wrong pairs in practice, we can revisit.
     const consumed = new Set<number>();
     const links: Array<{ docId: number; txId: number }> = [];
+    const fits = (doc: ExtractedDocument, candidate: TxForMatching) => {
+      const amount = Number(doc.ilsAmount ?? doc.amount);
+      return Math.abs(this.daysBetween(new Date(doc.date as any), candidate.date)) <= DATE_TOLERANCE_DAYS &&
+        Math.abs(candidate.amount - amount) <= AMOUNT_TOLERANCE_ILS;
+    };
 
     for (const doc of docs) {
       // doc.date is typed `string | null` on the entity but TypeORM may
@@ -243,12 +267,16 @@ export class MatchingService {
       // legacy rows that lack ils_amount.
       const docAmount = doc.ilsAmount != null ? Number(doc.ilsAmount) : Number(doc.amount);
 
-      const match = candidates.find(c => {
-        if (consumed.has(c.slimId)) return false;
-        if (Math.abs(this.daysBetween(docDate, c.date)) > DATE_TOLERANCE_DAYS) return false;
-        if (Math.abs(c.amount - docAmount) > AMOUNT_TOLERANCE_ILS) return false;
-        return true;
-      });
+      const available = (candidate: TxForMatching) => !consumed.has(candidate.slimId) && fits(doc, candidate);
+      let match: TxForMatching | undefined;
+      if (scope?.automaticEmail) {
+        const possible = candidates.filter(available);
+        if (possible.length === 1 && !docs.some(other => other.id !== doc.id && fits(other, possible[0]))) {
+          match = possible[0];
+        }
+      } else {
+        match = candidates.find(available);
+      }
 
       if (match) {
         consumed.add(match.slimId);
@@ -285,6 +313,18 @@ export class MatchingService {
         if (!slim || slim.isRejected || slim.reviewDisposition || slim.confirmed || slim.isLocked || slim.matchedDocumentId != null) continue;
         const doc = await docTx.findOne({ where: { id: docId, userId: userIndex, businessNumber }, lock: { mode: 'pessimistic_write' } });
         if (!doc || doc.deletedAt || doc.status !== ExtractedDocStatus.PENDING_REVIEW || doc.matchedTransactionId != null) continue;
+        if (scope?.automaticEmail && (!slim.isRecognized || slim.privateOverride || slim.hasPhysicalDocument ||
+            slim.reportScope !== ExpenseReportScope.PNL || doc.confirmedExpenseId ||
+            doc.documentKind !== DocumentKind.EXPENSE_INVOICE)) continue;
+        if (scope?.automaticEmail) {
+          const cached = await manager.getRepository(FullTransactionCache).findOne({
+            where: { userId: firebaseId, externalTransactionId: slim.externalTransactionId },
+            lock: { mode: 'pessimistic_write' },
+          });
+          const amount = cached?.ilsAmount ?? (cached?.currency === 'ILS' ? cached.amount : null);
+          if (!cached || cached.confirmed || cached.isLocked || Number(cached.amount) >= 0 || amount == null ||
+              !fits(doc, { slimId: slim.id, amount: Math.abs(Number(amount)), date: new Date(cached.transactionDate) })) continue;
+        }
         await docTx.update(
           { id: docId },
           { matchedTransactionId: txId, matchStatus: 'matched' },

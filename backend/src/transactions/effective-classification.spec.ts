@@ -174,11 +174,11 @@ describe('effective transaction classification and approval boundary', () => {
     const old = { id: 5, billId: 2, category: 'vehicle', subCategory: 'fuel', vatPercent: 66, businessNumber: null };
     Object.assign(service, {
       expensesService: { refreshPendingTransactionClassifications: jest.fn(),
-        effectiveTransactionClassification: jest.fn(async (_user, bn) => ({ category: 'vehicle', subCategory: 'fuel',
-          subCategoryId: bn === 'personal' ? 91 : 1, vatPercent: bn === 'personal' ? 100 : 66 })) },
+        effectiveTransactionClassification: jest.fn(async (_user, bn, input) => ({ category: 'vehicle', subCategory: 'fuel',
+          subCategoryId: bn === 'personal' ? 91 : 1, vatPercent: input.privateOverride ? 0 : bn === 'personal' ? 100 : 66 })) },
       buildBillMap: jest.fn().mockResolvedValue(new Map()), loadSlimMap: jest.fn().mockResolvedValue(new Map()),
       loadSlimByCompositeKey: jest.fn().mockResolvedValue(new Map()),
-      rulesRepo: { find: jest.fn().mockResolvedValue([old]) }, matchRule: jest.fn().mockReturnValue(old),
+      rulesRepo: { find: jest.fn().mockResolvedValue([old]) }, matchRule: jest.fn(tx => tx.externalTransactionId === 'private' ? { ...old, privateOverride: true } : old),
       slimRepo: { createQueryBuilder: () => builder },
       cacheRepo: { createQueryBuilder: () => builder, metadata: { findColumnWithPropertyName: k => ({ databaseName: k }) } },
       updateCacheState: jest.fn(),
@@ -188,10 +188,15 @@ describe('effective transaction classification and approval boundary', () => {
       { ...tx, externalTransactionId: 'a', businessNumber: 'personal' },
       { ...tx, externalTransactionId: 'b', businessNumber: 'personal' },
       { ...tx, externalTransactionId: 'c', businessNumber: 'other' },
+      { ...tx, externalTransactionId: 'private', businessNumber: 'personal' },
     ]);
     const inserted = builder.values.mock.calls[0][0];
-    expect(inserted.map(r => [r.subCategoryId, r.vatPercent])).toEqual([[91,100],[91,100],[1,66]]);
-    expect(service.expensesService.effectiveTransactionClassification).toHaveBeenCalledTimes(2);
+    expect(inserted.map(r => [r.subCategoryId, r.vatPercent])).toEqual([[91,100],[91,100],[1,66],[91,0]]);
+    for (const [rows] of builder.values.mock.calls) {
+      expect(rows[3]).toMatchObject({ privateOverride: true, subCategory: 'fuel', vatPercent: 0 });
+      expect(rows[0].privateOverride).toBe(false);
+    }
+    expect(service.expensesService.effectiveTransactionClassification).toHaveBeenCalledTimes(3);
     expect(old.vatPercent).toBe(66);
   });
 

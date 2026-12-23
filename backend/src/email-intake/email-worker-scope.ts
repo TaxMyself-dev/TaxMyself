@@ -8,7 +8,10 @@ export function emailWorkerScope(
   env: NodeJS.ProcessEnv = process.env,
 ): EmailWorkerScope | null {
   const value = env.EMAIL_WORKER_SCOPE;
-  if (value === undefined || value === '') return null;
+  if (value === undefined || value === '') {
+    return env.NODE_ENV === 'development' && env.COMPOSIO_ENVIRONMENT === 'dev' &&
+      env.DB_DATABASE === 'keepintax-dev' ? 'local' : null;
+  }
   if (value !== 'local' && value !== 'test')
     throw new Error('EMAIL_WORKER_SCOPE must be local or test');
   if (env.NODE_ENV === 'production' || env.COMPOSIO_ENVIRONMENT !== 'dev')
@@ -25,6 +28,13 @@ export function emailRunScope(
     ? { sql: ` AND ${column}=?`, params: [scope] }
     : { sql: '', params: [] };
 }
+export function emailRunClaimScope(scope: EmailWorkerScope | null): EmailScopeSql {
+  if (!scope && process.env.COMPOSIO_ENVIRONMENT === 'dev' && process.env.DB_DATABASE === 'keepintax-dev') {
+    return { sql: ' AND worker_scope IS NULL', params: [] };
+  }
+  return emailRunScope(scope);
+}
+
 export function emailWorkScope(
   scope: EmailWorkerScope | null,
   alias = 'imported_documents',

@@ -14,7 +14,7 @@ export const resumeSetupAfterMail: CanActivateFn = route => {
   const auth = inject(AuthService);
   if (auth.isViewingAsClient() || !ownerSetupMailReturn(auth.getCurrentAuthUser()?.uid)) return true;
   return inject(Router).createUrlTree(['/agent/setup'], {
-    queryParams: { googleIntegration, outlookIntegration },
+    queryParams: { googleIntegration, outlookIntegration, reason: route.queryParamMap.get('reason') },
   });
 };
 

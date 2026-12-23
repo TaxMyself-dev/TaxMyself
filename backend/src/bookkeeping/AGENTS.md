@@ -65,3 +65,8 @@ looking up an existing variant. The refresh has no transaction-date filter.
 Preserve the approved and reported expense guards and the lock checks.
 Per-item exceptions are separate from the classification read model.
 See the home beta section in ../reports/AGENTS.md.
+
+
+### Home beta classification
+
+During pending classification reconciliation, preserve a merchant rule's privateOverride just as for individual private transactions. It suppresses VAT, tax and equipment treatment without changing the category or the law for other rules using the same category.

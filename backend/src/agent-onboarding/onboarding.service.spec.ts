@@ -55,6 +55,22 @@ describe('shared profile store', () => {
       turns: [],
     } as any);
   });
+  it('reads deferral from the person row, independent of the selected business and reset state', async () => {
+    const store = new OnboardingService(db,domain);
+    const cursor = {businessNumber:'222',step:0,section:2};
+    const personal = {id:'p',invitation:'setup_deferred',field_states:{_setupResume:cursor}};
+    jest.spyOn(store as any,'profileState').mockResolvedValue({scope:{business:'111',directory:[{businessNumber:'222'}]},person:personal,
+      business:{id:'biz',field_states:{},invitation:'completed'}});
+    expect((await store.readMemory(user,'111')).setupDeferred).toBe(true);
+    for (const [step, section] of [[0,-1], [0,0], [0,1], [0,2], [1,0], [3,0], [2,0]]) {
+      Object.assign(cursor, {step, section});
+      expect((await store.readMemory(user,'111')).setupResume).toEqual({businessNumber:'222', step, section});
+    }
+    cursor.businessNumber='unowned';
+    expect((await store.readMemory(user,'111')).setupResume).toBeUndefined();
+    personal.invitation='deferred';
+    expect((await store.readMemory(user,'111')).setupDeferred).toBeFalsy();
+  });
   it('does not expose canonical context to delegates or impersonation', async () => {
     expect(
       await service.context({ ...user, isDelegatedAccess: true }, null),
@@ -169,7 +185,10 @@ describe('shared profile store', () => {
   });
   it('erases the retired need column when forgetting all personal memory', async () => {
     const manager = { query: jest.fn().mockResolvedValue([]) };
-    await (service as any).eraseAll(manager, 'owner', 'keep');
+    await OnboardingService.eraseAll(manager as any, 'owner', 'keep');
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining("invitation='deferred' WHERE owner_uid=?"), ['owner'],
+    );
     expect(manager.query).toHaveBeenCalledWith(
       expect.stringContaining('`current_need`=NULL'),
       ['owner'],

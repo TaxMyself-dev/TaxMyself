@@ -2,6 +2,40 @@ import { signal } from '@angular/core';
 import { fakeAsync, tick } from '@angular/core/testing';
 import { BehaviorSubject, ReplaySubject, Subject } from 'rxjs';
 import { MyAccountPage } from './my-account.page';
+import { ModuleName } from '../../shared/access-control';
+
+describe('new home default', () => {
+  function setup(role: string[], isDemo: boolean, aiAccess: boolean, represented = false) {
+    const page = Object.create(MyAccountPage.prototype) as MyAccountPage;
+    Object.assign(page, {
+      userData: { firebaseId: 'owner', role, isDemo },
+      homeOverride: signal(null),
+      isDelegatedClientView: () => represented,
+      authService: { isViewingAsClient: () => represented, canAdminOperateViewingDemoUser: () => false },
+      accessService: { canAccessModule: (module: ModuleName) => module === ModuleName.AI && aiAccess },
+    });
+    return page;
+  }
+
+  it('uses the new home immediately for admins, demo owners, and AI-entitled regular owners', () => {
+    expect(setup(['ADMIN'], false, false).showNewHome()).toBeTrue();
+    expect(setup(['REGULAR'], true, false).showNewHome()).toBeTrue();
+    expect(setup(['REGULAR'], false, true).showNewHome()).toBeTrue();
+  });
+
+  it('keeps the legacy default for regular owners without AI and represented real clients', () => {
+    expect(setup(['REGULAR'], false, false).showNewHome()).toBeFalse();
+    expect(setup(['REGULAR'], false, true, true).showNewHome()).toBeFalse();
+  });
+
+  it('lets an eligible owner choose the old home for the current page', () => {
+    const page = setup(['REGULAR'], false, true);
+    page.toggleHome();
+    expect(page.showNewHome()).toBeFalse();
+    page.toggleHome();
+    expect(page.showNewHome()).toBeTrue();
+  });
+});
 
 describe('cached dashboard owner-profile refresh', () => {
   function setup() {

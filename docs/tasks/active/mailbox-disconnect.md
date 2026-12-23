@@ -31,3 +31,13 @@ Disconnection scans every page for the same Composio user and configured Gmail o
 A connection whose identity cannot be verified stays untouched and keeps disconnection pending. This includes expired entries that cannot return a profile. Connections belonging to another user or a different mailbox remain outside the cleanup. The existing API response and schema are sufficient for this flow.
 
 The same four-suite Jest command above passed with 82 tests on 2026-12-23 on base 779caf241 plus the discovery change. Run started at 09:48:08 +02:00, Jest PID 19972, session 32866. Exit 0 at 09:49:28 +02:00. The DEV MySQL read-only probe confirmed the JSON merge handles both empty and populated values. The end-to-end disconnect was not run against live Composio for this revision.
+
+## Local main integration
+
+Integrated the two backend disconnect commits from codex/mailbox-disconnect
+against main 3f26ee56b while preserving connection audit stages. The four-suite
+Jest command above passed 88 tests on the resolved merge tree. The run started
+at 10:45:03 +02:00 on 2026-12-23 (Jest PID 20732, session 9965) and exited 0
+at 10:45:54. The following npm run build exited 0 at 10:46:49. The workspace
+log is mailbox-disconnect-main-integration.log. No frontend files changed
+relative to main. No live mailbox was disconnected during verification.

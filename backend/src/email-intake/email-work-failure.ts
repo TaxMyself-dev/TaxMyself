@@ -53,6 +53,7 @@ export function emailWorkFailure(work: any, stage: string, error: unknown) {
         typeof current.message === 'string' ? current.message : '';
       const capacity =
         /^Document AI capacity requires (DOCUMENT_AI_[A-Z_]+)$/.exec(message);
+      const runtimeConfig = /^AI_CONFIG_(?:REQUIRED|POSITIVE_INTEGER|MODEL): (DOCUMENT_AI_[A-Z_]+)$/.test(message);
       const typeError =
         /^Cannot read properties of (undefined|null) \(reading '([a-zA-Z_$][a-zA-Z0-9_$]*)'\)$/.test(
           message,
@@ -84,7 +85,7 @@ export function emailWorkFailure(work: any, stage: string, error: unknown) {
         httpStatus: status >= 100 && status <= 599 ? status : undefined,
         providerReason: safeCode(reason),
         reason:
-          reasons.has(message) || capacity || typeError ? message : undefined,
+          reasons.has(message) || capacity || runtimeConfig || typeError ? message : undefined,
         frames,
       });
     }

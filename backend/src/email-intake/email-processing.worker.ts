@@ -4,7 +4,7 @@ import { hasEmailMemoryHeadroom } from './email-memory-pressure';
 import { writeEmailWorkAudit } from './email-work-audit';
 import { emailWorkFailure, EmailWorkStageError } from './email-work-failure';
 import { parseEmailAiOutcome } from '../documents/email-ai-outcome';
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional, forwardRef } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryRunner, Repository } from 'typeorm';
@@ -15,6 +15,8 @@ import { DocumentsService } from '../documents/documents.service';
 import { GoogleDriveService } from '../google-drive/google-drive.service';
 import { GMAIL_POLICY_VERSION } from '../documents/gmail-document-policy';
 import { EmailIntakeStore, EmailWork } from './email-intake.store';
+import { BillingService } from '../billing/services/billing.service';
+import { ModuleName } from '../enum';
 @Injectable()
 export class EmailProcessingWorker {
   private running = false;
@@ -30,6 +32,7 @@ export class EmailProcessingWorker {
     readonly drive: GoogleDriveService,
     @InjectRepository(Business) readonly businesses: Repository<Business>,
     @Optional() readonly processingWake?: EmailProcessingWake,
+    @Optional() @Inject(forwardRef(() => BillingService)) private readonly billing?: BillingService,
   ) {}
   enabled() {
     return this.store.enabled();
@@ -250,7 +253,12 @@ export class EmailProcessingWorker {
     );
   }
   private runtime() {
+    const provider = process.env.DOCUMENT_AI_PROVIDER;
+    const model = provider === 'openai' ? process.env.DOCUMENT_AI_OPENAI_MODEL
+      : provider === 'anthropic' ? process.env.DOCUMENT_AI_ANTHROPIC_MODEL : undefined;
     return {
+      documentAiProvider: provider === 'openai' || provider === 'anthropic' ? provider : 'unset_or_invalid',
+      documentAiModelConfigured: !!model && model.trim() === model,
       pid: process.pid,
       workerHash: createHash('sha256')
         .update(this.tick.toString() + this.runOne.toString() + this.recordFailure.toString())
@@ -424,6 +432,8 @@ export class EmailProcessingWorker {
       if (work.email_work_state === 'ROUTING_PENDING') {
         stage = 'complete_routing';
         await this.documents.completeEmailRouting(work, token);
+        // A subsequent worker pass acquires the destination business lock.
+        if (work.business_number !== business.businessNumber) return;
       }
       if (work.email_work_state === 'MOVE_PROCESSED') {
         stage = 'read_processed_file';
@@ -446,6 +456,11 @@ export class EmailProcessingWorker {
             parents[0],
             business.driveProcessedFolderId,
           );
+        stage = 'match_analyzed_document';
+        if (work.email_decision === 'ACCOUNTING' &&
+            await this.billing?.hasModulesAccess(work.firebase_id, [ModuleName.OPEN_BANKING, ModuleName.EXPENSES])) {
+          await this.documents.matchAnalyzedEmail(work);
+        }
         stage = 'save_review_state';
         await this.store.updateWork(work, token, {
           drive_folder_id: business.driveProcessedFolderId,

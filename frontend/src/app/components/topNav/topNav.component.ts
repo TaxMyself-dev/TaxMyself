@@ -1,4 +1,4 @@
-import { environment } from 'src/environments/environment';
+import { SetupReminderService } from '../../pages/agent-setup/setup-reminder.service';
 import { OnboardingInvitationComponent } from '../../pages/agent-onboarding/onboarding-invitation.component';
 import { AiChatService } from '../ai-chat/ai-chat.service';
 import { WhatsappSupportComponent, whatsappSupportUrl } from '../whatsapp-support/whatsapp-support.component';
@@ -83,7 +83,7 @@ export class TopNavComponent {
         { initialValue: this.router.url },
     );
 
-    readonly onboardingApiUrl = environment.apiUrl;
+    readonly setupReminder = inject(SetupReminderService);
     readonly showOnboardingReminder = computed(() =>
         this.currentUrl().split(/[?#]/, 1)[0] === '/my-account' &&
         !this.aiChat.isOpen() && !this.mobileNavigationOpen() && !this.settingsMenu.isOpen()

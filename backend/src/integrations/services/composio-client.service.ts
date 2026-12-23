@@ -3,6 +3,7 @@ import { pipelineTimed, pipelineTrace } from '../../email-intake/email-pipeline.
 import { Injectable, Logger } from '@nestjs/common';
 import { createHash } from 'crypto';
 import { EmailAccountContext, EmailToolkit } from '../providers/email-provider';
+import { emailAccessErrorFields, emailAccessScope, recordEmailAccess } from './email-access-audit';
 import { EmailProviderError } from '../providers/email-provider.error';
 
 export const GMAIL_READ_TOOLS = [
@@ -98,25 +99,35 @@ export class ComposioClientService {
       const url = new URL(result.redirectUrl);
       if (url.protocol !== 'https:' || url.hostname !== 'connect.composio.dev' || !result.id) throw new EmailProviderError('CONTRACT');
       return result;
-    } catch (error) { throw this.safeError(error); }
+    } catch (error) { const safe = this.safeError(error); this.logFailure('account_link', toolkit, safe); throw safe; }
   }
 
   async assertAccount(account: EmailAccountContext, requireActive = true): Promise<boolean> {
     return this.measured('account_lookup', () => this.lookupAccount(account, requireActive));
   }
   private async lookupAccount(account: EmailAccountContext, requireActive: boolean): Promise<boolean> {
-    if (account.environment !== this.environment() || !account.connectedAccountId) throw new EmailProviderError('ACCESS');
+    const toolkit = account.toolkit || 'gmail';
     try {
-      const toolkit = account.toolkit || 'gmail';
+      if (account.environment !== this.environment()) throw new EmailProviderError('ACCESS', { providerCode: 'ACCOUNT_ENVIRONMENT_MISMATCH' });
+      if (!account.connectedAccountId) throw new EmailProviderError('ACCESS', { providerCode: 'ACCOUNT_ID_MISSING' });
       // get(id) does not return user ownership. A user-scoped list proves membership.
       let cursor: string | undefined;
       const seen = new Set<string>();
+      const tracePage = emailAccessScope.getStore()?.page;
+      if (tracePage) recordEmailAccess(this.logger, { event: 'email.provider.account_check', outcome: 'started', toolkit });
       do {
         const page = await this.client().connectedAccounts.list({ userIds: [this.userId(account.firebaseId)], authConfigIds: [this.authConfigId(toolkit)], toolkitSlugs: [toolkit], cursor, limit: 100 });
         const match = page.items.find(item => item.id === account.connectedAccountId);
         if (match) {
-          if (match.toolkit.slug !== toolkit || match.authConfig.id !== this.authConfigId(toolkit) || !match.authConfig.isComposioManaged || (requireActive && (match.authConfig.isDisabled || match.isDisabled))) throw new EmailProviderError('ACCESS');
-          if (requireActive && match.status !== 'ACTIVE') throw new EmailProviderError(['EXPIRED', 'REVOKED'].includes(match.status) ? 'AUTH' : 'ACCESS');
+          if (match.toolkit.slug !== toolkit || match.authConfig.id !== this.authConfigId(toolkit) || !match.authConfig.isComposioManaged)
+            throw new EmailProviderError('ACCESS', { providerCode: 'ACCOUNT_AUTH_CONFIG_MISMATCH' });
+          if (requireActive && (match.authConfig.isDisabled || match.isDisabled))
+            throw new EmailProviderError('ACCESS', { providerCode: match.authConfig.isDisabled ? 'AUTH_CONFIG_DISABLED' : 'ACCOUNT_DISABLED' });
+          if (requireActive && match.status !== 'ACTIVE') {
+            const expired = ['EXPIRED', 'REVOKED'].includes(match.status);
+            throw new EmailProviderError(expired ? 'AUTH' : 'ACCESS', { providerCode: expired ? 'ACCOUNT_' + match.status : 'ACCOUNT_NOT_ACTIVE' });
+          }
+          if (tracePage) recordEmailAccess(this.logger, { event: 'email.provider.account_check', outcome: 'verified', toolkit });
           return true;
         }
         cursor = page.nextCursor || undefined;
@@ -124,8 +135,8 @@ export class ComposioClientService {
         if (cursor) seen.add(cursor);
       } while (cursor);
       if (!requireActive) return false;
-      throw new EmailProviderError('ACCESS');
-    } catch (error) { const safe = this.safeError(error); this.logFailure('account_lookup', account.toolkit || 'gmail', safe); throw safe; }
+      throw new EmailProviderError('ACCESS', { providerCode: 'ACCOUNT_NOT_IN_SCOPED_RESULTS' });
+    } catch (error) { const safe = this.safeError(error); this.logFailure('account_lookup', toolkit, safe); throw safe; }
   }
 
   private async assertGmailMessageAccount(account: EmailAccountContext): Promise<boolean> {
@@ -147,7 +158,8 @@ export class ComposioClientService {
   }
 
   async execute(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
-    return pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args)));
+    return emailAccessScope.run({ ...emailAccessScope.getStore(), tool }, () =>
+      pipelineTimed('MAIL_PROVIDER_' + tool, () => this.measured(tool, () => this.executeRead(account, tool, args))));
   }
   private async executeRead(account: EmailAccountContext, tool: EmailReadTool, args: Record<string, unknown>): Promise<Record<string, any>> {
     const toolkit = account.toolkit || 'gmail';
@@ -159,29 +171,42 @@ export class ComposioClientService {
     if (measureRead) await pipelineTimed('GMAIL_ACCOUNT_CHECK', verify);
     else await verify();
     const version = process.env[toolkit === 'outlook' ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
-    if (!version || !/^\d{8}_\d+$/.test(version)) throw new EmailProviderError('CONFIG');
+    if (!version || !/^\d{8}_\d+$/.test(version)) {
+      const error = new EmailProviderError('CONFIG', { providerCode: 'TOOLKIT_VERSION_MISSING_OR_INVALID' });
+      this.logFailure('tool_configuration', toolkit, error, tool);
+      throw error;
+    }
     const fetch = () => this.fetchTool(account, toolkit, tool, version, args);
+    if (emailAccessScope.getStore()?.page) {
+      recordEmailAccess(this.logger, { event: 'email.provider.page_request', outcome: 'started', toolkit });
+      const result = await fetch();
+      recordEmailAccess(this.logger, { event: 'email.provider.page_request', outcome: 'completed', toolkit });
+      return result;
+    }
     return measureRead ? pipelineTimed('GMAIL_MESSAGE_FETCH', fetch) : fetch();
   }
 
   private async fetchTool(account: EmailAccountContext, toolkit: EmailToolkit, tool: EmailReadTool, version: string, args: Record<string, unknown>) {
     for (let attempt = 0; ; attempt++) {
+      let layer = 'composio_request';
       try {
         const result = objectValue(await this.client().tools.execute(tool, {
           userId: this.userId(account.firebaseId), connectedAccountId: account.connectedAccountId,
           version, arguments: { ...args, ...(tool === 'GMAIL_WHO_AM_I' ? {} : { user_id: 'me' }) },
         }, { signal: AbortSignal.timeout(30_000) }));
         if (result.successful !== true) {
+          layer = 'tool_result';
           const reason = typeof result.error === 'string' ? result.error.toLowerCase() : '';
-          const providerCode = ['invalid_grant', 'invalidauthenticationtoken', 'erroraccessdenied', 'authorization_requestdenied', 'forbidden'].find(code => reason.includes(code));
-          const category = providerCode === 'invalid_grant' || providerCode === 'invalidauthenticationtoken' ? 'AUTH'
+          const providerCode = this.providerReason(reason);
+          const category = providerCode === 'invalid_api_key' ? 'CONFIG'
+            : providerCode === 'invalid_grant' || providerCode === 'invalidauthenticationtoken' ? 'AUTH'
             : providerCode || /unauthorized|access denied|permission/.test(reason) ? 'ACCESS' : 'TRANSIENT';
           throw new EmailProviderError(category, { providerCode: providerCode || 'UNCLASSIFIED' });
         }
         return objectValue(result.data);
       } catch (error) {
         const safe = this.safeError(error);
-        this.logFailure('tool_execute', toolkit, safe, tool);
+        this.logFailure('tool_execute', toolkit, safe, tool, attempt + 1, layer);
         if (!['RATE_LIMIT', 'TRANSIENT'].includes(safe.category) || attempt >= 2) throw safe;
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt));
       }
@@ -211,7 +236,7 @@ export class ComposioClientService {
         : typeof result.binary_data?.url === 'string' ? (await pipelineTimed('GMAIL_BATCH_RESPONSE_DOWNLOAD', () => download(result.binary_data.url))).toString('utf8') : null;
       if (body === null) throw new EmailProviderError('CONTRACT');
       return parseGmailMessageBatch(ids, type, body);
-    });
+    }).catch(error => { const safe = this.safeError(error); this.logFailure('batch_proxy_execute', 'gmail', safe); throw safe; });
   }
 
   async findMailboxConnections(account: EmailAccountContext, mailboxId: string, knownIds: ReadonlySet<string>): Promise<{ ids: string[]; unresolved: boolean }> {
@@ -266,7 +291,10 @@ export class ComposioClientService {
         await accounts.delete(account.connectedAccountId);
       } catch (error) {
         const failure = this.safeError(error);
-        if (failure.category !== 'NOT_FOUND') throw failure;
+        if (failure.category !== 'NOT_FOUND') {
+          this.logFailure('account_remove', account.toolkit || 'gmail', failure);
+          throw failure;
+        }
       }
     }
 
@@ -276,19 +304,40 @@ export class ComposioClientService {
     } catch (error) {
       const failure = this.safeError(error);
       if (failure.category === 'NOT_FOUND') return;
+      this.logFailure('confirm_account_removed', account.toolkit || 'gmail', failure);
       throw failure;
     }
     // Never delete a connection without ownership proof or report it as removed.
-    throw new EmailProviderError(owned ? 'TRANSIENT' : 'ACCESS');
+    const failure = new EmailProviderError(owned ? 'TRANSIENT' : 'ACCESS');
+    this.logFailure('confirm_account_removed', account.toolkit || 'gmail', failure);
+    throw failure;
   }
 
-  private logFailure(operation: string, toolkit: string, error: EmailProviderError, tool?: string): void {
-    this.logger.warn(JSON.stringify({ event: 'email.provider.failure', operation, toolkit, tool, category: error.category, httpStatus: error.details.httpStatus, providerCode: error.details.providerCode }));
+  private logFailure(operation: string, toolkit: string, error: EmailProviderError, tool?: string, attempt?: number, layer?: string): void {
+    recordEmailAccess(this.logger, { event: 'email.provider.failure', operation, toolkit,
+      tool: tool ?? emailAccessScope.getStore()?.tool, attempt, layer, ...emailAccessErrorFields(error) }, true);
+  }
+
+  private providerReason(input: unknown): string | undefined {
+    if (typeof input !== 'string') return;
+    const reason = input.slice(0, 4096).toLowerCase();
+    if (reason.includes('invalid api key')) return 'invalid_api_key';
+    if (reason.includes('insufficient authentication scopes')) return 'access_token_scope_insufficient';
+    return ['invalid_grant', 'invalidauthenticationtoken', 'access_token_scope_insufficient',
+      'insufficientpermissions', 'erroraccessdenied',
+      'authorization_requestdenied', 'forbidden'].find(code => reason.includes(code));
   }
 
   private safeError(error: unknown): EmailProviderError {
     if (error instanceof EmailProviderError) return error;
-    const status = Number((error as { status?: number })?.status);
-    return new EmailProviderError(status === 401 || status === 403 ? 'ACCESS' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMIT' : 'TRANSIENT', Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {});
+    const value = error as { status?: number; message?: string; error?: { message?: string } } | undefined;
+    const status = Number(value?.status);
+    const providerCode = this.providerReason(value?.error?.message) ?? this.providerReason(value?.message);
+    const category = providerCode === 'invalid_api_key' ? 'CONFIG'
+      : status === 401 || status === 403 ? 'ACCESS' : status === 404 ? 'NOT_FOUND' : status === 429 ? 'RATE_LIMIT' : 'TRANSIENT';
+    return new EmailProviderError(category, {
+      ...(Number.isInteger(status) && status >= 100 && status <= 599 ? { httpStatus: status } : {}),
+      ...(providerCode ? { providerCode } : {}),
+    });
   }
 }

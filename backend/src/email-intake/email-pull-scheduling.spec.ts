@@ -8,7 +8,7 @@ describe('ordinary-first bounded email pull',()=>{
   function setup(){
     const run:any={id:'r',firebase_id:'owner',business_number:'b',integration_id:1,scan_state:'DONE',sync_type:'MANUAL'};
     const rows:any[]=[];const events:string[]=[];
-    const store:any={enabled:()=>true,leaseRun:async()=> 't',items:jest.fn(async(_id,kind,limit,lane)=>rows.filter(r=>r.state==='DISCOVERED'&&(kind==='message'?r.part_path==='@message':r.part_path!=='@message'&&(lane==='link'?r.part_path.startsWith('link:'):!r.part_path.startsWith('link:')))).slice(0,limit)),
+    const store:any={enabled:()=>true,leaseRun:async()=> 't',canScanLinks:async()=>run.scan_state==='DONE'&&!rows.some(r=>['DISCOVERED','RETRY'].includes(r.state)&&r.part_path!=='@link-scan'&&!r.part_path.startsWith('link:')),items:jest.fn(async(_id,kind,limit,lane)=>rows.filter(r=>r.state==='DISCOVERED'&&(kind==='message'?r.part_path==='@message':kind==='link-scan'?r.part_path==='@link-scan':!r.part_path.startsWith('@')&&(lane==='link'?r.part_path.startsWith('link:'):!r.part_path.startsWith('link:')))).slice(0,limit)),
       recordParts:async(_r,_t,item)=>{item.state='SCANNED';},
       finishItem:jest.fn(async(_r,_t,item,state)=>{item.state=state;}),retryItem:async(_r,_t,item)=>{item.state='RETRY';},
       summary:async()=>({messages:{DISCOVERED:rows.filter(r=>r.part_path==='@message'&&r.state==='DISCOVERED').length},attachments:{DISCOVERED:rows.filter(r=>r.part_path!=='@message'&&r.state==='DISCOVERED').length}}),
@@ -25,16 +25,27 @@ describe('ordinary-first bounded email pull',()=>{
     return {run,rows,events,store,reader,links,worker,peak:()=>peak};
   }
   function part(id:string,path:string){return {id,message_id:'m',part_path:path,state:'DISCOVERED'};}
-  it('ordinary files progress while a link is slow, and the lease waits for both',async()=>{
-    const t=setup();t.rows.push(part('l','link:abc'),part('a','root.0'));let finish:any;
-    t.links.download.mockImplementation(()=>new Promise(resolve=>finish=()=>resolve({bytes:Buffer.from('pdf'),metrics:{},ms:0})));
-    const work=t.worker.step(t.run);for(let i=0;i<100&&!t.reader.durableDownload.mock.calls.length;i++)await Promise.resolve();
-    await new Promise(resolve=>setImmediate(resolve));expect(t.rows.find(r=>r.id==='a').state).toBe('IMPORTED');expect(finish).toBeDefined();expect(t.events).not.toContain('release');
-    finish();await work;expect(t.rows.every(r=>r.state==='IMPORTED')).toBe(true);
+  it('waits for outstanding attachment retries before starting link scanning or downloading', async () => {
+    const t = setup();
+    t.rows.push(part('m','@link-scan'), part('l','link:abc'), {...part('a','root.0'), state:'RETRY'});
+    await t.worker.step(t.run);
+    expect(t.reader.durableParts).not.toHaveBeenCalled();
+    expect(t.links.download).not.toHaveBeenCalled();
+    t.rows[2].state = 'IMPORTED';
+    await t.worker.step(t.run);
+    expect(t.reader.durableParts).toHaveBeenCalledWith(expect.anything(),'m',undefined,'links');
+    expect(t.links.download).toHaveBeenCalledTimes(1);
   });
-  it('continues discovery across pages while links remain pending',async()=>{
-    const t=setup();t.run.scan_state='PAGING';t.rows.push(part('l','link:abc'));
-    await t.worker.step(t.run);expect(t.reader.durablePage).toHaveBeenCalledTimes(1);expect(t.links.download).toHaveBeenCalledTimes(1);
+  it('finishes attachment discovery before starting pending links on a new step', async () => {
+    const t = setup();
+    t.run.scan_state = 'PAGING';
+    t.rows.push(part('l','link:abc'),part('a','root.0'));
+    await t.worker.step(t.run);
+    expect(t.reader.durablePage).toHaveBeenCalledTimes(1);
+    expect(t.reader.durableDownload).toHaveBeenCalledTimes(1);
+    expect(t.links.download).not.toHaveBeenCalled();
+    await t.worker.step(t.run);
+    expect(t.links.download).toHaveBeenCalledTimes(1);
   });
   it.each([[2,20],[4,100],[8,100]])('bounds concurrent downloads to %i and preserves admission overflow',async(limit,budget)=>{
     process.env.EMAIL_SCAN_CONCURRENCY=String(limit);const t=setup();for(let i=0;i<136;i++)t.rows.push(part(String(i),'root.'+i));

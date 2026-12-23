@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { Component, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router } from '@angular/router';
 import { CommonModule } from '@angular/common';
@@ -15,7 +16,7 @@ import {
   templateUrl: './shaam-callback.page.html',
   styleUrls: ['./shaam-callback.page.scss'],
   standalone: true,
-  imports: [CommonModule, ButtonComponent, ToastModule],
+  imports: [ScreenLoaderComponent, CommonModule, ButtonComponent, ToastModule],
 })
 export class ShaamCallbackPage implements OnInit {
   private route = inject(ActivatedRoute);

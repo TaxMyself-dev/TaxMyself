@@ -1,0 +1,230 @@
+import { linkHomeDocuments, protectHistory, classifyHome } from './home-beta.actions';
+import { ExtractedDocument } from '../documents/extracted-document.entity';
+import { SlimTransaction } from '../transactions/slim-transaction.entity';
+import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
+import { Bill } from '../transactions/bill.entity';
+
+describe('home beta writes', () => {
+  const row: any = {
+    id: 'tx',
+    name: 'Shop',
+    billId: 2,
+    amount: -118,
+    currency: 'ILS',
+    transactionId: 1,
+    category: 'work',
+    subCategory: 'office',
+    documentId: null,
+  };
+  const cache: any = { ...row, merchantName: 'Shop', businessNumber: 'A', externalTransactionId: 'tx' };
+  const slim: any = { ...cache, id: 1, isRecognized: true };
+  const doc: any = {
+    id: 10,
+    status: 'pending_review',
+    documentType: 'invoice',
+    businessNumber: 'A',
+    supplierId: 'abc',
+    amount: '118',
+    vat: '18',
+    currency: 'ILS',
+    driveFileId: 'A',
+    documentKind: 'EXPENSE_INVOICE',
+  };
+  const receipt = { ...doc, id: 11, documentType: 'receipt', vat: null };
+  function fixture() {
+    const manager: any = {
+      update: jest.fn(),
+      query: jest.fn().mockResolvedValue([]),
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(async (entity, { where }) => {
+        if (entity === FullTransactionCache) return cache;
+        if (entity === SlimTransaction) return slim;
+        if (entity === Bill) return { id: 2, businessNumber: 'A' };
+        if (entity === ExtractedDocument && where.userId === 1 && where.businessNumber === 'A')
+          return where.id === 10 ? doc : receipt;
+        return null;
+      }),
+    };
+    return manager;
+  }
+  it('links the receipt as primary and keeps the original invoice and VAT', async () => {
+    const m = fixture();
+    await linkHomeDocuments(m, 'owner', 1, 'A', row, [11, 10]);
+    expect(m.update).toHaveBeenCalledWith(
+      ExtractedDocument,
+      expect.objectContaining({ id: 10 }),
+      expect.objectContaining({ status: 'paired', pairedWithDocumentId: 11 }),
+    );
+    expect(m.update).toHaveBeenCalledWith(
+      ExtractedDocument,
+      expect.objectContaining({ id: 11 }),
+      expect.objectContaining({ documentType: 'invoice_receipt_pair', vat: '18', pairedWithDocumentId: 10 }),
+    );
+    expect(m.update).toHaveBeenCalledWith(
+      SlimTransaction,
+      { id: 1, userId: 'owner' },
+      { matchedDocumentId: 11 },
+    );
+  });
+  it('rejects stale, foreign or locked targets before writes', async () => {
+    for (const changed of [
+      { ...cache, confirmed: true },
+      { ...cache, isLocked: true },
+      { ...cache, amount: -119 },
+    ]) {
+      const m = fixture();
+      m.findOne.mockResolvedValueOnce(changed);
+      await expect(linkHomeDocuments(m, 'owner', 1, 'A', row, [10])).rejects.toThrow();
+      expect(m.update).not.toHaveBeenCalled();
+    }
+    await expect(linkHomeDocuments(fixture(), 'owner', 2, 'A', row, [10])).rejects.toThrow();
+  });
+  it('excludes protected, one-time and other bill or business rows across prior dates', async () => {
+    const m = fixture();
+    m.find.mockResolvedValue([{ externalTransactionId: '4', approvalStatus: 'APPROVED' }]);
+    m.query.mockResolvedValue([{ kind: 'transaction', id: 5, vat: 1, tax: 2 }]);
+    const rows = [
+      {},
+      { billId: 3 },
+      { businessNumber: 'B' },
+      { merchantName: 'Other' },
+      {},
+      {},
+      {},
+      { isLocked: true },
+      { amount: 118 },
+    ].map((v, i) => ({ ...cache, ...v, externalTransactionId: String(i) }));
+    const entries = new Map<string, any>([
+      ['5', { id: 5 }],
+      ['6', { id: 6, classificationType: 'ONE_TIME' }],
+    ]);
+    expect(await protectHistory(m, 'owner', 1, 'A', row)(rows, entries)).toEqual(
+      new Set(['1', '2', '3', '4', '5', '6', '7', '8']),
+    );
+  });
+  it('uses scoped catalog defaults for the rule and saves custom decimals only for the focused payment', async () => {
+    const m = fixture(),
+      service: any = { classifyForHome: jest.fn() };
+    const sub = {
+      id: 6,
+      name: 'fuel',
+      category: { name: 'car' },
+      approvalStatus: 'APPROVED',
+      isPrivate: false,
+      account: {
+        isActive: true,
+        type: 'expense',
+        sectionId: 2,
+        reportScope: 'pnl',
+        recognitionType: 'RECOGNIZED',
+        taxPercent: 45,
+        vatPercent: 66.67,
+      },
+    };
+    const catalog: any = {
+      getMergedExpenseCatalog: async () => [sub],
+      resolveSubCategory: async () => ({ subCategory: sub, ...sub.account }),
+    };
+    m.findOne
+      .mockResolvedValueOnce(cache)
+      .mockResolvedValueOnce(slim)
+      .mockResolvedValueOnce({ businessNumber: 'A' })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ ...slim, subCategoryId: 6 });
+    await classifyHome(
+      m,
+      service,
+      catalog,
+      { userId: 'owner', businessNumber: 'A' } as any,
+      1,
+      row,
+      {
+        id: 'tx',
+        business: 'A',
+        period: '2026-11',
+        subId: 6,
+        applyToMerchant: true,
+        tax: 60,
+        vat: 25.12,
+        expectedCategory: 'work',
+        expectedSubCategory: 'office',
+        expectedDocument: null,
+        billId: 2,
+        name: 'Shop',
+      },
+      true,
+    );
+    expect(service.classifyForHome).toHaveBeenCalledWith(
+      m,
+      'owner',
+      expect.objectContaining({ vatPercent: 66.67, taxPercent: 45 }),
+      expect.any(Function),
+      'A',
+    );
+    expect(m.query).toHaveBeenCalledWith(expect.stringContaining('INSERT'), [
+      'owner',
+      'A',
+      'transaction',
+      1,
+      'car',
+      'fuel',
+      25.12,
+      60,
+    ]);
+  });
+  const fuel = {
+    id: 6, name: 'fuel', category: { name: 'vehicle' }, approvalStatus: 'APPROVED', isPrivate: false,
+    account: { isActive: true, type: 'expense', sectionId: 2, reportScope: 'pnl',
+      recognitionType: 'RECOGNIZED', taxPercent: 45, vatPercent: 66.67 },
+  };
+  const catalog: any = {
+    getMergedExpenseCatalog: async () => [fuel],
+    resolveSubCategory: async () => ({ subCategory: fuel, ...fuel.account }),
+  };
+  const body = {
+    id:'tx',business:'A',period:'2026-11',subId:6,applyToMerchant:true,tax:null,vat:null,
+    expectedCategory:'work',expectedSubCategory:'office',expectedDocument:null,billId:2,name:'Shop',
+  };
+  it.each([false,true])('preserves the category and zeros recognition with private scope, recurring=%s', async applyToMerchant => {
+    const m = fixture();
+    const service: any = { classifyForHome: jest.fn() };
+    m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce(slim).mockResolvedValueOnce({ businessNumber:'A' })
+      .mockResolvedValueOnce(null).mockResolvedValueOnce({...slim,subCategoryId:6,privateOverride:true});
+    await classifyHome(m,service,catalog,{userId:'owner',businessNumber:'A'} as any,1,row,
+      {...body,applyToMerchant,privateOverride:true},true);
+    expect(service.classifyForHome.mock.calls[0][2]).toMatchObject({
+      privateOverride:true, vatPercent:0,taxPercent:0,isRecognized:false,subCategory:'fuel',subCategoryId:6,
+    });
+    expect(!!service.classifyForHome.mock.calls[0][3]).toBe(applyToMerchant);
+  });
+  it('moves the focus pair and scopes backfill to the source business without other linked rows', async () => {
+    const m = fixture(), transfer:any={move:jest.fn()}, service:any={classifyForHome:jest.fn()};
+    const linked = {...row,documentId:11};
+    const primary = {...receipt,documentType:'invoice_receipt_pair',matchedTransactionId:1,pairedWithDocumentId:10};
+    const other = {...doc,status:'paired',pairedWithDocumentId:11};
+    m.findOne.mockResolvedValueOnce(cache).mockResolvedValueOnce({...slim,matchedDocumentId:11})
+      .mockResolvedValueOnce({businessNumber:'A'}).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(primary).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(other).mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({...slim,businessNumber:'B',subCategoryId:6,vatReportingDate:'11/2026'});
+    await classifyHome(m,service,catalog,{userId:'owner',businessNumber:'B'} as any,1,linked,
+      {...body,targetBusiness:'B',expectedDocument:11},true,transfer);
+    expect(transfer.move).toHaveBeenCalledWith(m,'owner',1,'A','B',[primary,other]);
+    expect(service.classifyForHome).toHaveBeenCalledWith(m,'owner',expect.objectContaining({businessNumber:'B'}),expect.any(Function),'A');
+    for (const id of [10,11]) expect(m.update).toHaveBeenCalledWith(ExtractedDocument,
+      {userId:1,businessNumber:'A',id},expect.objectContaining({businessNumber:'B',subCategoryId:6}));
+    const rows = [{...cache,externalTransactionId:'open'},{...cache,externalTransactionId:'linked'}];
+    const q:any={where:()=>q,setLock:()=>q,getMany:async()=>[primary]};
+    m.getRepository=()=>({createQueryBuilder:()=>q});
+    expect(await service.classifyForHome.mock.calls[0][3](rows,new Map([['linked',{...slim,matchedDocumentId:11}]])))
+      .toEqual(new Set(['linked']));
+  });
+  it('does not move a private row across businesses or use another catalog', async () => {
+    const m = fixture(), service:any={classifyForHome:jest.fn()};
+    for (const businessNumber of ['A','B']) {
+      await expect(classifyHome(m,service,catalog,{userId:'owner',businessNumber} as any,1,row,
+        {...body,targetBusiness:'B',privateOverride:true},true)).rejects.toThrow();
+    }
+    expect(service.classifyForHome).not.toHaveBeenCalled();
+  });
+});

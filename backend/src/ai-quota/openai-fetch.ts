@@ -66,6 +66,7 @@ export function createQuotaFetch(
     /** Starts only after quota admission and source checks; includes response body reads. */
     requestTimeoutMs?: number;
     beforeSend?: () => Promise<void>;
+    onStage?: (phase: 'quota.admitted' | 'provider.send') => void;
     mediaEstimate?: (
       body: Record<string, any>,
     ) => Promise<OpenAiAdmissionEstimate>;
@@ -121,6 +122,7 @@ export function createQuotaFetch(
         lane,
         signal,
       );
+      try { options.onStage?.('quota.admitted'); } catch { /* diagnostic only */ }
       await options.beforeSend?.();
       signal?.throwIfAborted();
     } catch (error) {
@@ -133,6 +135,7 @@ export function createQuotaFetch(
       );
     }
     // From this point a failure may be paid. Do not wrap it as an unpaid admission failure.
+    try { options.onStage?.('provider.send'); } catch { /* diagnostic only */ }
     const response = await timed('provider.headers', () =>
       (options.fetch ?? globalThis.fetch)(url, {
         ...init,

@@ -10,17 +10,10 @@ import {
   inject,
   signal,
 } from "@angular/core";
-import { HttpClient } from "@angular/common/http";
 import { Router } from "@angular/router";
 import { ButtonComponent } from "../../components/button/button.component";
 import { ButtonColor, ButtonSize } from "../../components/button/button.enum";
-import { Subscription } from "rxjs";
 import { ONBOARDING_PATH } from "./onboarding-navigation";
-interface InvitationBusiness {
-  number: string;
-  invitation: string;
-  onboardingStatus?: "not_started" | "in_progress" | "completed";
-}
 @Component({
   selector: "app-onboarding-invitation",
   standalone: true,
@@ -32,7 +25,6 @@ interface InvitationBusiness {
 export class OnboardingInvitationComponent
   implements OnChanges, AfterViewInit, OnDestroy
 {
-  @Input({ required: true }) apiUrl = "";
   @Input({ required: true }) ownerUid = "";
   @Input() sessionId = "";
   @Input() allowPopup = true;
@@ -41,14 +33,9 @@ export class OnboardingInvitationComponent
   readonly visible = signal(false);
   readonly ButtonColor = ButtonColor;
   readonly ButtonSize = ButtonSize;
-  private readonly http = inject(HttpClient);
   private readonly router = inject(Router);
   readonly onboardingPath = ONBOARDING_PATH;
   readonly show = signal(false);
-  private generation = 0;
-  private request?: Subscription;
-  private dismissal?: Subscription;
-  private business = "";
   private overlayObserver?: MutationObserver;
   private seen = new Set<string>();
   private get key() {
@@ -58,29 +45,10 @@ export class OnboardingInvitationComponent
   }
   ngOnChanges(changes: SimpleChanges) {
     if (Object.keys(changes).every(key => key === "firstName")) return;
-    const generation = ++this.generation;
-    this.request?.unsubscribe();
-    this.dismissal?.unsubscribe();
     this.close();
     if (!this.ownerUid || !this.allowPopup || this.wasSeen()) return;
-    this.request = this.http
-      .get<InvitationBusiness[]>(this.apiUrl + "api/agent-profile/businesses")
-      .subscribe({
-        next: (businesses) => {
-          if (generation !== this.generation || !this.allowPopup) return;
-          const incomplete = businesses.find((b) =>
-            b.onboardingStatus
-              ? b.onboardingStatus !== "completed"
-              : b.invitation !== "completed"
-          );
-          if (!incomplete) return;
-          this.business = incomplete.number;
-          this.show.set(true);
-          this.openIfReady();
-        },
-        // Optional onboarding never blocks ordinary application use when disabled/offline.
-        error: () => {},
-      });
+    this.show.set(true);
+    this.openIfReady();
   }
   ngAfterViewInit() {
     this.openIfReady();
@@ -134,26 +102,16 @@ export class OnboardingInvitationComponent
     this.visible.set(false);
   }
   continueOnboarding() {
-    const businessNumber = this.business;
     this.close();
-    void this.router.navigate([this.onboardingPath], {
-      queryParams: { from: "home-beta", businessNumber },
-    });
+    void this.router.navigate([this.onboardingPath]);
   }
   later() {
+    // The setup host has already persisted the deferral. Closing the bubble
+    // only suppresses this login's invitation.
     this.dismissed.emit();
     this.close();
-    this.dismissal?.unsubscribe();
-    this.dismissal = this.http
-      .post(this.apiUrl + "api/agent-profile/defer", {
-        businessNumber: this.business,
-      })
-      .subscribe({ error: () => {} });
   }
   ngOnDestroy() {
-    ++this.generation;
-    this.request?.unsubscribe();
-    this.dismissal?.unsubscribe();
     this.close();
   }
 }

@@ -9,7 +9,7 @@
         <small><bdi dir="ltr">055-308-1341</bdi></small>
       </span>
     </a>
-    <button pButton class="channel" type="button" (click)="openDrive()">
+    <button pButton class="channel" type="button" [disabled]="!businessNumber()" (click)="openDrive()">
       <span class="channel-icon drive"><img src="assets/google-drive-mark.svg" alt="" /></span>
       <span class="channel-copy">
         <strong pButtonLabel>העלאה ישירה ל־Drive</strong>

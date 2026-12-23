@@ -39,7 +39,7 @@ export async function saveHomeRule(manager: EntityManager, catalog: CatalogServi
   });
   if (!business) throw new ForbiddenException();
   const group = view.categories.find(c => c.target === body.target && c.editable);
-  const parent = view.categories.find(c => c.lines.some(l => l.target === body.target && l.editable));
+  const parent = view.categories.find(c => c.lines.some(l => l.target === body.target && l.editable && !view.standalone.some(d => d.target === l.target)));
   const line = parent?.lines.find(l => l.target === body.target);
   const standalone = view.standalone.find(d => d.target === body.target);
   if (!group && !line && !standalone) stale();

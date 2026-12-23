@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of, throwError } from 'rxjs';
 import { SetupCollectionService } from './setup-collection.service';
@@ -28,6 +28,47 @@ describe('onboarding collection boundary',()=>{
     mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,accountEmail:'test@example.invalid',connected:true,initialImportCompleted:false,lastSyncStatus:'RUNNING'}],minFromDate:'2026-11-01',maxToDate:'2026-11-30'}));
     await service.start('owner',false);expect(service.jobs()[0].state).toBe('failed');expect(mail.startInitialGmailImport).toHaveBeenCalledWith(7,'2026-11-01','2026-11-30');
   });
+  it('keeps a rejected import request retryable and clears its error on the next attempt',async()=>{
+    mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,connected:true,initialImportCompleted:false,lastSyncStatus:'RUNNING'}],minFromDate:'2026-11-01',maxToDate:'2026-11-30'}));
+    mail.startInitialGmailImport.and.returnValue(throwError(()=>new HttpErrorResponse({status:503})));
+    await service.start('owner',false,false,true);
+    expect(service.mailRetryable()).toBeTrue();
+    expect(service.mailStartFailureMessage()).toContain('השרת');
+    mail.startInitialGmailImport.and.returnValue(of({started:true}));
+    await service.start('owner',false,false,true);
+    expect(mail.startInitialGmailImport).toHaveBeenCalledTimes(2);
+    expect(service.mailActive()).toBeTrue();
+    expect(service.mailRetryable()).toBeFalse();
+    expect(service.mailStartFailureMessage()).toBeNull();
+  });
+  it('keeps polling after a status outage and waits for the whole mail run before reporting a partial result', async () => {
+    const account = { id: 7, connected: true, initialImportCompleted: false };
+    const status = { accounts: [account], minFromDate: '2026-11-01', maxToDate: '2026-11-30' };
+    const old = { id: 'old', integrationId: 7, scan_state: 'FAILED', pull_state: 'FAILED' };
+    const run = { id: 'new', integrationId: 7, scan_state: 'READY', pull_state: 'RUNNING', processing_state: 'ATTENTION' };
+    mail.getGmailSyncStatus.and.returnValue(of({ ...status, runs: [old] }));
+    mail.startInitialGmailImport.and.returnValue(of({ started: true, runId: 'new' }));
+    await service.start('owner', false, false, true);
+    const job = () => service.jobs().find(row => row.kind === 'mail');
+
+    mail.getGmailSyncStatus.and.returnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    await service.check();
+    expect(job()?.state).toBe('pending');
+    expect(service.mailActive()).toBeTrue();
+    expect(service.mailRetryable()).toBeFalse();
+
+    mail.getGmailSyncStatus.and.returnValue(of({ ...status, runs: [old, run] }));
+    await service.check();
+    expect(job()).toEqual(jasmine.objectContaining({ state: 'running', mailPhase: 'queued' }));
+    mail.getGmailSyncStatus.and.returnValue(of({ ...status, runs: [old, { ...run, scan_state: 'PAGING' }] }));
+    await service.check();
+    expect(job()).toEqual(jasmine.objectContaining({ state: 'running', mailPhase: 'searching' }));
+
+    mail.getGmailSyncStatus.and.returnValue(of({ ...status, runs: [old, { ...run, scan_state: 'DONE', pull_state: 'COMPLETE' }] }));
+    await service.check();
+    expect(job()?.state).toBe('partial');
+  });
+
   it('clears progress on owner change and never accepts another owner start',async()=>{await service.start('other',false);expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();owner.set(null);TestBed.flushEffects();expect(service.jobs()).toEqual([]);});
 
   it('never starts a classification pull for a different owner',async()=>{

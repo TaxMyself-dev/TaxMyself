@@ -25,7 +25,7 @@ describe('UserIntegrationsService — multi-account upsert', () => {
   };
 
   beforeEach(async () => {
-    query = { update: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), execute: jest.fn().mockResolvedValue({ affected: 1 }) };
+    query = { andWhere: jest.fn().mockReturnThis(), update: jest.fn().mockReturnThis(), set: jest.fn().mockReturnThis(), where: jest.fn().mockReturnThis(), execute: jest.fn().mockResolvedValue({ affected: 1 }) };
     repo = {
       createQueryBuilder: jest.fn().mockReturnValue(query),
       find: jest.fn(),
@@ -126,6 +126,64 @@ describe('UserIntegrationsService — multi-account upsert', () => {
       ConflictException,
     );
     expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  describe('claiming a disconnected mailbox for a new owner', () => {
+    const previous = {
+      id: 99,
+      firebaseId: 'other-user',
+      accountId: 'google-sub-1',
+      connectedAccountId: 'ca-previous',
+      status: IntegrationStatus.REVOKED,
+      remoteDisconnectPending: false,
+      initialImportCompletedAt: new Date('2026-01-01T00:00:00Z'),
+      lastSuccessfulSyncAt: new Date('2026-02-01T00:00:00Z'),
+    } as UserIntegration;
+    let transaction: jest.Mock;
+    let saveInTransaction: jest.Mock;
+
+    beforeEach(() => {
+      repo.findOne.mockResolvedValue(previous);
+      saveInTransaction = jest.fn(async (integration) => ({ ...integration, id: 42 }));
+      transaction = jest.fn(async (work) => work({
+        getRepository: () => ({
+          createQueryBuilder: () => query,
+          save: saveInTransaction,
+        }),
+      }));
+      Object.assign(repo, { manager: { transaction } });
+    });
+
+    it('releases only the account key and saves a clean row for the new owner', async () => {
+      const saved = await service.upsertIntegration(baseInput);
+
+      expect(transaction).toHaveBeenCalledTimes(1);
+      expect(query.set).toHaveBeenCalledWith({ accountId: null });
+      expect(query.where).toHaveBeenCalledWith(
+        expect.stringContaining('status = :revoked AND remote_disconnect_pending = 0'),
+        { id: 99, accountId: 'google-sub-1', revoked: IntegrationStatus.REVOKED },
+      );
+      expect(saved).toMatchObject({
+        id: 42, firebaseId: 'user-1', accountId: 'google-sub-1',
+        connectedAccountId: 'ca-test', status: IntegrationStatus.ACTIVE,
+      });
+      expect(saved).not.toHaveProperty('initialImportCompletedAt');
+      expect(saved).not.toHaveProperty('lastSuccessfulSyncAt');
+      expect(saved).not.toHaveProperty('retiredConnectedAccountIds');
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('blocks a new owner while the remote disconnection is pending', async () => {
+      repo.findOne.mockResolvedValue({ ...previous, remoteDisconnectPending: true });
+      await expect(service.upsertIntegration(baseInput)).rejects.toBeInstanceOf(ConflictException);
+      expect(transaction).not.toHaveBeenCalled();
+    });
+
+    it('does not insert if the previous claim changed before the release', async () => {
+      query.execute.mockResolvedValue({ affected: 0 });
+      await expect(service.upsertIntegration(baseInput)).rejects.toBeInstanceOf(ConflictException);
+      expect(saveInTransaction).not.toHaveBeenCalled();
+    });
   });
 
   it('rejects an upsert without an accountId', async () => {

@@ -16,7 +16,7 @@ import {
   PreviewRequest,
 } from './understanding-preview.service';
 import { BusinessService } from '../business/business.service';
-import { isExemptBusinessType, VATReportingType } from '../enum';
+import { BusinessProprietorRole, isExemptBusinessType, VATReportingType } from '../enum';
 import {
   APPROVED_BUSINESS_PREFIX,
   approvedBusinessFact,
@@ -71,11 +71,18 @@ import { TransactionsService } from '../transactions/transactions.service';
 import { SourceType } from '../enum';
 import { ONBOARDING_IDENTITIES } from '../demo-data/onboarding/registration.fixture';
 import { assertSelf } from '../auto-classification/auto-classification.policy';
+import { accountPlan, prepareAccounts } from './setup-accounts';
 import { readBusinessIntroductions } from './business-introductions';
 
 class VersionDto {
   @IsInt() person: number;
   @IsInt() business: number;
+}
+class EntryDto {
+  @IsString() @MaxLength(32) businessNumber: string;
+  @IsIn(['later', 'resume']) action: 'later' | 'resume';
+  @IsOptional() @IsIn([0, 1, 2, 3]) step?: number;
+  @IsOptional() @IsIn([-1, 0, 1, 2]) section?: number;
 }
 class FormDto {
   @IsOptional()
@@ -118,6 +125,30 @@ export class SetupController {
     @Optional()
     private readonly classificationPreview?: ClassificationPreviewService,
   ) {}
+
+  // The person row is shared by all owned businesses. Never change their approvals.
+  @Post('entry')
+  async entry(@Req() req: AuthenticatedRequest, @Body() body: EntryDto) {
+    const user = identity(req);
+    assertSelf(user);
+    const scope = await this.profiles.scope(user, body.businessNumber);
+    await this.domain.assertAiAccess(user);
+    const later = body.action === 'later';
+    // Keep the cursor separate from answer keys and update it atomically with deferral.
+    const savePosition = later && body.step != null;
+    const position = savePosition
+      ? "JSON_SET(field_states, '$._setupResume', JSON_OBJECT('businessNumber', ?, 'step', ?, 'section', ?))"
+      : "JSON_REMOVE(field_states, '$._setupResume')";
+    const result = await this.db.query(
+      `UPDATE agent_onboarding_profiles SET invitation=?, field_states=${position}
+       WHERE owner_uid=? AND scope_key='' AND (? OR invitation='setup_deferred')`,
+      [later ? 'setup_deferred' : 'started',
+        ...(savePosition ? [scope.business, body.step, body.section ?? 0] : []),
+        scope.owner, later],
+    );
+    if (later && !result.affectedRows) throw new ConflictException('יש לטעון מחדש את ההיכרות');
+    return { setupDeferred: later };
+  }
 
   @Get('connection-updates')
   async connectionUpdates(
@@ -178,37 +209,11 @@ export class SetupController {
     await this.domain.assertAiAccess(user);
     await this.db.transaction(async (manager) => {
       const owner = await manager.getRepository(User).findOne({
-          where: { firebaseId: scope.owner },
-          lock: { mode: 'pessimistic_write' },
-        }),
-        repo = manager.getRepository(Bill);
-      const selected = scope.directory.find((b) => b.businessNumber === scope.business);
-      const businessName = selected?.businessName || scope.business;
-      for (const [usageType, prefix] of [
-        ['business', 'העסק של '],
-        ['home', 'הבית של '],
-        ['mixed', 'משותף · '],
-      ] as const) {
-        if (usageType === 'mixed' && body.includeMixed !== true) continue;
-        const existing = await repo.findOne({
-          where: {
-            userId: scope.owner,
-            businessNumber: scope.business,
-            usageType,
-          },
-        });
-        if (!existing)
-          await repo.save(
-            repo.create({
-              userId: scope.owner,
-              businessNumber: scope.business,
-              usageType,
-              billName: scope.directory.length > 1
-                ? (usageType === 'business' ? businessName : prefix + (owner?.fName || 'שלי') + ' · ' + businessName)
-                : prefix + (owner?.fName || 'שלי'),
-            }),
-          );
-      }
+        where: { firebaseId: scope.owner },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!owner) throw new NotFoundException();
+      await prepareAccounts(manager, scope.owner, scope.directory, owner.fName);
     });
     return this.read(req, scope.business);
   }
@@ -219,9 +224,10 @@ export class SetupController {
     const user = identity(req);
     assertSelf(user);
     const owned = await this.domain.ownerBusinesses(user);
+    const primary = owned.find(b => b.proprietorRole === BusinessProprietorRole.PRIMARY) ?? owned[0];
     const scope = await this.profiles.scope(
       user,
-      requested ?? owned[0]?.businessNumber,
+      requested ?? primary?.businessNumber,
     );
     const snapshot = await this.profiles.readMemory(user, scope.business);
     const introductions = scope.directory.length > 1
@@ -257,8 +263,12 @@ export class SetupController {
       devExperiment: devExperimentEnabled(),
       experimentWindow: experimentWindow(user.firebaseId),
       businessNumber: scope.business,
+      setupDeferred: snapshot.setupDeferred === true,
+      setupResume: snapshot.setupResume,
       businessUnderstood: !!approvedBusinessFact(snapshot.facts),
-      businesses: scope.directory.map((b) => ({
+      businesses: [...scope.directory].sort((a, b) =>
+        Number(b.businessNumber === primary?.businessNumber) - Number(a.businessNumber === primary?.businessNumber),
+      ).map((b) => ({
         number: b.businessNumber,
         name: b.businessName || b.businessNumber,
         type: b.businessType,
@@ -288,6 +298,7 @@ export class SetupController {
             ?.vatReportingType,
         ),
       ],
+      accountsNeedSetup: accountPlan(scope.directory, bills, owner?.fName).some(target => target.needed),
       bills: bills.map((b) => ({
         id: b.id,
         name: b.billName,
@@ -462,6 +473,11 @@ export class SetupController {
           throw new ConflictException('קיים חשבון בשם הזה עם הגדרות אחרות');
         return previous;
       }
+      const samePurpose = await repo.findOne({
+        where: { userId: scope.owner, usageType: body.usageType,
+          ...(body.usageType === 'home' ? {} : { businessNumber: scope.business }) },
+      });
+      if (samePurpose) throw new ConflictException('כבר קיים חשבון לשימוש הזה');
       return repo.save(
         repo.create({
           userId: scope.owner,
@@ -533,6 +549,13 @@ export class SetupController {
       });
       if (duplicate && duplicate.id !== account.id)
         throw new ConflictException('כבר קיים חשבון בשם הזה');
+      if (account.usageType !== body.usageType) {
+        const samePurpose = await repo.findOne({
+          where: { userId: scope.owner, usageType: body.usageType,
+            ...(body.usageType === 'home' ? {} : { businessNumber: scope.business }) },
+        });
+        if (samePurpose) throw new ConflictException('כבר קיים חשבון לשימוש הזה');
+      }
       account.billName = name;
       account.usageType = body.usageType;
       return repo.save(account);

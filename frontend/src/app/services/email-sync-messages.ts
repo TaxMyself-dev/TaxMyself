@@ -7,6 +7,17 @@ export function countStates(counts:Record<string,number>|undefined, states:strin
 export function emailRunNeedsHandling(run?:GmailDurableRun):boolean {
   return !!run && run.scan_state==='DONE' && !run.error_code && ['COMPLETE','PARTIAL'].includes(run.pull_state) && ['COMPLETE','ATTENTION'].includes(run.processing_state) && (run.processing_state==='ATTENTION'||countStates(run.attachments,['BLOCKED'])>0);
 }
+function mailAccessCode(code: string | null | undefined): string | null | undefined {
+  if (code === 'ACCESS') return 'EMAIL_ACCESS_DENIED';
+  if (code === 'AUTH') return 'EMAIL_RECONNECT_REQUIRED';
+  return code;
+}
+
+export function canReconnectEmail(code: string | null | undefined): boolean {
+  const normalized = mailAccessCode(code);
+  return normalized === 'EMAIL_ACCESS_DENIED' || normalized === 'EMAIL_RECONNECT_REQUIRED';
+}
+
 export function emailSyncErrorMessage(code: string | null | undefined, run?:GmailDurableRun): string {
   const messages: Record<string, string> = {
     EMAIL_RECONNECT_REQUIRED: 'ספק המייל דורש לאמת מחדש את החיבור. יש לחבר מחדש את החשבון.',
@@ -15,8 +26,8 @@ export function emailSyncErrorMessage(code: string | null | undefined, run?:Gmai
     EMAIL_RETRY_PENDING: 'אירעה תקלה זמנית במשיכת המסמכים. המערכת תנסה שוב אוטומטית.',
     EMAIL_RETRY_EXHAUSTED: 'משיכת המסמכים לא הושלמה לאחר כמה ניסיונות. מסמכים שכבר נקלטו נשמרו. אפשר להתחיל משיכה נוספת.',
   };
-  if (messages[code||'']) return messages[code||''];
-  if (messages[run?.error_code||'']) return messages[run?.error_code||''];
+  const message = messages[mailAccessCode(code) || ''] || messages[mailAccessCode(run?.error_code) || ''];
+  if (message) return message;
   if ((emailRunNeedsHandling(run) && countStates(run?.attachments,['BLOCKED'])>0) || code==='Documents retained for manual handling; the mail cursor was not advanced.')
     return 'סריקת המיילים הסתיימה. חלק מהקישורים או הקבצים לא נקלטו ודורשים טיפול; המסמכים שנקלטו נשמרו. פירוט הסיבות מופיע בפרטי המשיכה.';
   if (emailRunNeedsHandling(run) && run?.pull_state==='PARTIAL')
