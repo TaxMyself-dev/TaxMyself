@@ -1,8 +1,8 @@
 ## Purpose
 
-New default/date scans include messages without attachments to discover document
-links. Gmail full MIME and Outlook full body feed `email-intake/links`; no new tools
-or OAuth scopes. Existing frozen/custom queries are preserved. See
+Ordinary Gmail and Outlook pulls currently discover and download attachments only.
+Frozen and custom queries are preserved. The staged diagnostic pipeline supports
+explicit link discovery. See
 ../../../docs/features/email-document-links.md for budgets, manual upload and runtime.
 
 Gmail business routing: owner-only GET/POST google/:integrationId/routing manages

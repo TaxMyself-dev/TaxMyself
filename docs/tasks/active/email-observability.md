@@ -49,3 +49,18 @@ passed 34 tests. The other six results remain applicable. The final npm run
 build passed on 2026-12-23 at 11:39:40 +02:00. Workspace records
 email-observability-checks.log and email-observability-final.log correspond to
 sessions 21712 and 49679, respectively. No live import was performed.
+
+## Combined attachment-only integration
+
+Applied fd3fb548a on top of c3c145d62. Kept page and attachment tracing, and
+excluded pending link rows and old link-scan markers from the normal pull's
+completion gate. Explicit manual link handling remains available.
+
+From backend, node node_modules/jest/bin/jest.js --runInBand --runTestsByPath
+ran email-access-audit.spec.ts, email-intake-runs.spec.ts,
+email-intake-failure.spec.ts, email-pull-scheduling.spec.ts, link-intake.spec.ts,
+email-run-summary.spec.ts and email-intake.store.spec.ts. 83 tests passed.
+Session 32843 started at 11:48:25 +02:00 on 2026-12-23. Jest exited 0 at
+11:49:59 and npm run build exited 0 at 11:51:12. Full command output is in
+email-observability-attachments-integration.log in the task workspace.
+No live import or service deployment was performed.
