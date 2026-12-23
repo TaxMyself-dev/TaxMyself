@@ -44,6 +44,10 @@ export class OwnerPaymentAttemptsService {
     return { id: a.id, amountAgorot: a.amountAgorot, currency: a.currency, createdAt: a.createdAt,
       status: a.status, lastCheckedAt: a.lastReconciledAt, stateVersion: a.stateVersion,
       active, canCheck, canComplete, canCancel,
+      lastCheckOutcome: a.status === Status.COMPLETED || captured ? 'PAID'
+        : a.status === Status.DECLINED ? 'DECLINED'
+        : !a.lastReconciledAt ? null
+        : ['RECONCILIATION_ERROR', 'TRANSPORT_ERROR'].includes(a.failureCategory) ? 'UNAVAILABLE' : 'UNCONFIRMED',
       needsSupport: active && [Status.UNKNOWN, Status.MANUAL_REVIEW].includes(a.status) && !canCancel,
       isHosted: a.chargeMode === BillingChargeMode.LOW_PROFILE_HOSTED };
   }

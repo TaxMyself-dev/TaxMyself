@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 
 export interface OwnerPaymentAttempt {
   id: number; amountAgorot: number; currency: string; createdAt: string; status: string;
+  lastCheckOutcome?: 'PAID' | 'DECLINED' | 'UNAVAILABLE' | 'UNCONFIRMED' | null;
   lastCheckedAt: string | null; stateVersion: number; active: boolean;
   canCheck: boolean; canComplete: boolean; canCancel: boolean; needsSupport: boolean; isHosted: boolean;
 }

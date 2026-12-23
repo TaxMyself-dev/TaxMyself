@@ -30,6 +30,16 @@ describe('owner payment investigation',()=>{
     expect(view).not.toHaveProperty('paymentMethodId');
     expect(view).not.toHaveProperty('cardcomExternalUniqTranId');
   });
+  it.each(['RECONCILIATION_ERROR','TRANSPORT_ERROR'])('exposes a sanitized failed-check outcome for %s',async failureCategory=>{
+    const {service}=fixture(row({failureCategory,lastReconciledAt:new Date()}));
+    const [view]=await service.list(actor);
+    expect(view.lastCheckOutcome).toBe('UNAVAILABLE');
+    expect(view).not.toHaveProperty('failureCategory');
+  });
+  it('keeps an inconclusive provider reply separate from lookup failure',async()=>{
+    const {service}=fixture(row({failureCategory:'UNVERIFIED_LOOKUP_RESULT',lastReconciledAt:new Date()}));
+    expect((await service.list(actor))[0].lastCheckOutcome).toBe('UNCONFIRMED');
+  });
   it.each([{subjectFirebaseId:'client'}, {isDelegatedAccess:true},{isAdminImpersonation:true}])('rejects represented access %j',async flags=>{
     const {service,db}=fixture();
     await expect(service.list({...actor,...flags})).rejects.toThrow();

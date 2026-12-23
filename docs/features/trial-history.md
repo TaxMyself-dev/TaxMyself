@@ -42,3 +42,6 @@ An explicit check uses lookup-only reconciliation and existing verified-capture 
 Cancellation closes an old hosted reservation, or a CREATED token attempt that was never submitted. It clears its active reservation across all linked debts and records an audit, preserving provider correlation for a late verified payment. It is neither a refund nor proof that no money moved. The customer must close the provider page first. An uncertain submitted token payment cannot be canceled by the customer. It offers status checks and explains that support must investigate if the result remains unknown.
 
 The historical MANUAL_REVIEW token attempt for the development test owner is retained for manual UI verification. Automated tests use mocks and do not reconcile or cancel that live test record.
+
+
+Explicit owner payment actions render their outcome inside the affected payment card and move keyboard focus to it. Lookup failures are projected as UNAVAILABLE without exposing raw provider errors and remain visible after page reload. An inconclusive lookup is labeled separately from a failed request, a decline, and a verified payment. Compact plan panels retain a canceled or completed card long enough to show the result. Refreshing the local list clears previous action messages and uses the latest persisted state.

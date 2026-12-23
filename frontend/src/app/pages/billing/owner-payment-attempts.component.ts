@@ -14,7 +14,6 @@ import { BillingStateService } from '../../services/billing-state.service';
       @if (!compact()) { <h1>מצב התשלומים שלי</h1>
         <p>כאן אפשר לראות מה קרה בכל ניסיון תשלום ולבדוק אם נדרשת פעולה נוספת.</p> }
       @if (error()) { <p role="alert">{{ error() }}</p> }
-      @if (message()) { <p role="status" aria-live="polite">{{ message() }}</p> }
       @if (loading()) { <p role="status">טוענים את מצב התשלומים…</p> }
       @for (payment of displayed(); track payment.id) {
         <article [attr.aria-busy]="busy() === payment.id">
@@ -27,6 +26,18 @@ import { BillingStateService } from '../../services/billing-state.service';
             <div><dt>בדיקה אחרונה</dt><dd>{{ payment.lastCheckedAt ? date(payment.lastCheckedAt) : 'טרם בוצעה בדיקה' }}</dd></div>
           </dl>
           <p>{{ explanation(payment) }}</p>
+          @if (results()[payment.id]; as result) {
+            <div class="check-result" [class.check-result--success]="result.success" role="status"
+              aria-live="polite" tabindex="-1" [id]="'payment-result-' + payment.id">
+              <strong>{{ result.title }}</strong>
+              <p>{{ result.detail }}</p>
+            </div>
+          } @else if (payment.lastCheckOutcome === 'UNAVAILABLE') {
+            <div class="check-result" role="status">
+              <strong>הבדיקה האחרונה מול CardCom נכשלה</strong>
+              <p>לא התקבלה תוצאה שמאפשרת לאמת אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.</p>
+            </div>
+          }
           @if (payment.needsSupport) {
             <p>אם התוצאה נשארת לא ברורה אחרי בדיקה נוספת, יש לפנות לתמיכה עם מספר הפנייה שמופיע כאן.</p>
           }
@@ -66,6 +77,8 @@ import { BillingStateService } from '../../services/billing-state.service';
     dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;} dt {font-size:13px;color:#667085;} dd {margin:5px 0;font-weight:600;}
     button {padding:10px 16px;border:1px solid #192451;border-radius:8px;background:#192451;color:white;cursor:pointer;}
     button.secondary {background:white;color:#192451;} button:disabled {opacity:.55;cursor:wait;} a {color:#192451;text-decoration:underline;}
+    .check-result {padding:16px;margin:16px 0;background:#fff4d6;border:1px solid #e9c56a;border-radius:10px;}
+    .check-result p {margin-bottom:0;} .check-result--success {background:#ecfdf3;border-color:#75c99a;}
     .confirmation {padding:14px;background:#f4f6f9;border-radius:8px;margin-top:12px;}
     @media(max-width:540px){dl{grid-template-columns:1fr;}article{padding:16px;}}
   `]
@@ -74,19 +87,19 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
   readonly compact = input(false);
   readonly stateChanged = output<void>();
   readonly rows = signal<OwnerPaymentAttempt[]>([]);
-  readonly displayed = computed(() => this.compact() ? this.rows().filter(row => row.active) : this.rows());
+  readonly displayed = computed(() => this.compact() ? this.rows().filter(row => row.active || !!this.results()[row.id]) : this.rows());
   readonly loading = signal(false);
   readonly busy = signal<number | null>(null);
   readonly cancelId = signal<number | null>(null);
   readonly error = signal('');
-  readonly message = signal('');
+  readonly results = signal<Record<number, {title: string; detail: string; success: boolean}>>({});
   private readonly api = inject(OwnerPaymentAttemptsService);
   private readonly billing = inject(BillingStateService);
   ngOnInit() { void this.load(); }
   async load() {
     if (this.loading() || this.busy() !== null) return;
     this.loading.set(true); this.error.set('');
-    try { this.rows.set(await this.api.list()); }
+    try { this.rows.set(await this.api.list()); this.results.set({}); this.cancelId.set(null); }
     catch { this.error.set('לא הצלחנו לטעון את מצב התשלומים. אפשר לנסות שוב.'); }
     finally { this.loading.set(false); }
   }
@@ -107,20 +120,32 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
     if (p.status === 'AWAITING_CUSTOMER') return 'טרם התקבל אישור תשלום. אפשר לבדוק אם התשלום הושלם.';
     return 'עדיין אין תוצאה סופית ומאומתת לתהליך הזה. יש לבדוק את מצב התשלום לפני ביצוע תשלום נוסף.';
   }
+  private setResult(id: number, result: {title: string; detail: string; success: boolean}) {
+    this.results.update(results => ({...results, [id]:result}));
+    setTimeout(() => document.getElementById('payment-result-' + id)?.focus(), 0);
+  }
   async act(p: OwnerPaymentAttempt, action: 'CHECK' | 'COMPLETE' | 'CANCEL') {
     if (this.busy() !== null) return;
-    this.busy.set(p.id); this.error.set(''); this.message.set('');
+    this.busy.set(p.id); this.error.set('');
     try {
       const rows = await this.api.act(p, action); this.rows.set(rows); this.cancelId.set(null);
       const current = rows.find(row => row.id === p.id);
-      this.message.set(action === 'CANCEL' ? 'תהליך התשלום בוטל באפליקציה.' :
-        current?.status === 'COMPLETED' ? 'התשלום הושלם בהצלחה.' :
-        current?.status === 'DECLINED' ? 'הבדיקה הסתיימה. התשלום נדחה.' :
-        'הבדיקה הסתיימה. המצב העדכני מוצג בפרטי התשלום.');
+      this.setResult(p.id, action === 'CANCEL'
+        ? {title:'תהליך התשלום בוטל באפליקציה', detail:'אפשר לחזור לבחירת מסלול. הביטול אינו החזר כספי.',success:true}
+        : current?.status === 'COMPLETED'
+        ? {title:'התשלום הושלם בהצלחה',detail:'הטיפול בתשלום הושלם. מצב המנוי עודכן.',success:true}
+        : current?.status === 'DECLINED'
+        ? {title:'התשלום נדחה',detail:'התקבלה תשובה שהתשלום נדחה. אפשר לחזור לבחירת מסלול ולנסות שוב.',success:false}
+        : current?.lastCheckOutcome === 'UNAVAILABLE'
+        ? {title:'בדיקת מצב התשלום נכשלה',detail:'לא הצלחנו לקבל תשובה מאומתת מ־CardCom. עדיין לא ידוע אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.',success:false}
+        : current?.status === 'CAPTURED'
+        ? {title:'התשלום התקבל, השלמת המנוי עדיין ממתינה',detail:'אין צורך לשלם שוב. אפשר להשלים את הטיפול בתשלום באמצעות הכפתור שמופיע כאן, או לפנות לתמיכה אם ההמתנה נמשכת.',success:false}
+        : {title:'עדיין לא ניתן לקבוע אם התשלום הושלם',detail:'הבדיקה לא סיפקה תוצאה סופית. אין לבצע תשלום נוסף. יש לפנות לתמיכה עם מספר הפנייה כדי לברר את הגבייה.',success:false});
       this.stateChanged.emit();
-      await this.billing.refreshBillingState();
+      await this.billing.refreshBillingState().catch(() => undefined);
     } catch {
-      this.error.set('לא ניתן להשלים את הפעולה כרגע. יש לרענן את התצוגה ולנסות שוב. אין לבצע תשלום נוסף כל עוד המצב אינו ברור.');
+      this.setResult(p.id, {title:'לא הצלחנו להשלים את הבקשה',
+        detail:'לא התקבלה תוצאה חדשה. יש לרענן את התצוגה ולנסות שוב. אין לבצע תשלום נוסף כל עוד המצב אינו ברור.',success:false});
     } finally { this.busy.set(null); }
   }
 }

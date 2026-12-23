@@ -36,6 +36,28 @@ describe('owner payment status UI', () => {
     expect(fixture.nativeElement.textContent).toContain('אין לבצע תשלום נוסף');
     expect(fixture.nativeElement.textContent).not.toContain('private provider body');
   });
+  it('distinguishes a failed provider lookup from an inconclusive payment result on the payment card',async()=>{
+    api.act.and.resolveTo([{...payment(),lastCheckOutcome:'UNAVAILABLE'}]);
+    await page.act(page.rows()[0],'CHECK');fixture.detectChanges();
+    let result=fixture.nativeElement.querySelector('article .check-result');
+    expect(result.textContent).toContain('בדיקת מצב התשלום נכשלה');
+    expect(result.textContent).toContain('עדיין לא ידוע אם הכסף נגבה');
+    api.act.and.resolveTo([{...payment(),lastCheckOutcome:'UNCONFIRMED'}]);
+    await page.act(page.rows()[0],'CHECK');fixture.detectChanges();
+    result=fixture.nativeElement.querySelector('article .check-result');
+    expect(result.textContent).toContain('עדיין לא ניתן לקבוע');
+    expect(result.textContent).not.toContain('נכשלה');
+  });
+  it('shows the persisted failed check after reloading the page',()=>{
+    page.rows.set([{...payment(),lastCheckOutcome:'UNAVAILABLE'}]);fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('article .check-result').textContent).toContain('הבדיקה האחרונה מול CardCom נכשלה');
+  });
+  it('keeps a successful cancellation result visible in the compact panel',async()=>{
+    fixture.componentRef.setInput('compact',true);
+    api.act.and.resolveTo([{...payment(),status:'CANCELED',active:false,canCheck:false}]);
+    await page.act({...payment(),canCancel:true},'CANCEL');fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('article .check-result').textContent).toContain('תהליך התשלום בוטל');
+  });
   it('asks for cancellation confirmation and explains late payments',()=>{
     page.rows.set([{...payment(),canCancel:true,isHosted:true}]);fixture.detectChanges();
     const button=[...fixture.nativeElement.querySelectorAll('button')].find((b:any)=>b.textContent.includes('ביטול תהליך')) as any;
