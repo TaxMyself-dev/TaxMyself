@@ -137,6 +137,7 @@ function recognizedOnboardingCategory(category?: { isPrivate?: boolean; approval
 @Injectable()
 export class AutoClassificationService {
   private busy = false;
+  private readonly continuationWakeups = new Set<string>();
   private readonly initialOnboardingDispatches = new Map<string, { business: string; telemetry: ClassificationTelemetry; analysis: DeferredOnboardingAnalysis }>();
   private readonly onboardingAnalyses = new Map<string, DeferredOnboardingAnalysis>();
   private readonly pendingOnboardingResults = new Map<string, Map<number, OnboardingResultRow>>();
@@ -517,10 +518,14 @@ export class AutoClassificationService {
     const start = Date.now();
     try {
       const result = await change();
-      if ('run' in result) emitClassification({
-        event: 'continuation_queued', action, batchId: result.run, queued: result.queued,
-        skipped: result.skipped, elapsedMs: Date.now() - start, pid: process.pid,
-      });
+      if ('run' in result) {
+        emitClassification({
+          event: 'continuation_queued', action, batchId: result.run, queued: result.queued,
+          skipped: result.skipped, elapsedMs: Date.now() - start, pid: process.pid,
+        });
+        this.continuationWakeups.add(user.firebaseId);
+        this.dispatchContinuation();
+      }
       return result;
     } catch (error) {
       emitClassification({ event: 'continuation_rejected', action, failure: diagnosticCode(error), pid: process.pid });
@@ -556,13 +561,22 @@ export class AutoClassificationService {
     });
     return { queued: true };
   }
+  private dispatchContinuation() {
+    if (this.busy) return;
+    const owner = this.continuationWakeups.values().next().value;
+    if (owner === undefined) return;
+    this.continuationWakeups.delete(owner);
+    // The committed queue remains discoverable by polling if another instance holds the lock.
+    void this.tick(owner).catch(() => this.logger.warn('AUTO_CLASSIFICATION_DISPATCH_FAILED'));
+  }
+
   // Polling is the outbox: discovers committed cache/source changes, even after missed hooks/restarts.
   // One global MySQL advisory lock bounds model concurrency across all backend instances.
   @Interval(15000)
   async tick(requestedOwner?: string) {
     if (this.busy) return;
-    this.busy = true;
     const runner = this.db.createQueryRunner();
+    this.busy = true;
     let locked = false;
     let claimedAnalysis: DeferredOnboardingAnalysis | undefined;
     try {
@@ -749,6 +763,7 @@ export class AutoClassificationService {
           .catch(() => undefined);
       await runner.release().catch(() => undefined);
       this.busy = false;
+      this.dispatchContinuation();
     }
   }
   private async pause(owner: string, code: string) {

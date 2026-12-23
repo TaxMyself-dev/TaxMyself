@@ -382,6 +382,38 @@ describe('standing-consent classifier', () => {
     await first;
     expect((f.service as any).busy).toBe(false);
   });
+  it('coalesces continuation wake-ups while busy and checks the queue after releasing the advisory lock', async () => {
+    const f = setup();
+    f.db.query.mockResolvedValue([]);
+    let connect!: () => void;
+    let released!: () => void;
+    const connectGate = new Promise<void>(resolve => { connect = resolve; });
+    const nextReleased = new Promise<void>(resolve => { released = resolve; });
+    const first = { connect: () => connectGate, query: jest.fn(async (_sql: string) => [{ acquired: 1 }]),
+      release: jest.fn(async () => undefined) };
+    const second = { connect: jest.fn(async () => undefined),
+      query: jest.fn(async () => [{ acquired: 0 }]), release: jest.fn(async () => { released(); }) };
+    f.db.createQueryRunner = jest.fn().mockReturnValueOnce(first).mockReturnValue(second);
+    const tick = jest.spyOn(f.service, 'tick');
+    const active = f.service.tick();
+    const wake = () => {
+      (f.service as any).continuationWakeups.add('owner');
+      (f.service as any).dispatchContinuation();
+    };
+    wake();
+    wake();
+    expect(f.db.createQueryRunner).toHaveBeenCalledTimes(1);
+    connect();
+    await active;
+    await nextReleased;
+    await tick.mock.results[1].value;
+    expect(first.query.mock.calls.map(([sql]) => sql)).toEqual(['SELECT GET_LOCK(?,0) AS acquired', 'SELECT RELEASE_LOCK(?)']);
+    expect(first.release).toHaveBeenCalledTimes(1);
+    expect(first.release.mock.invocationCallOrder[0]).toBeLessThan(second.connect.mock.invocationCallOrder[0]);
+    expect(tick.mock.calls).toEqual([[], ['owner']]);
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
+
   it('hydrates historical notices from only the same owner cache and source', async () => {
     const f = setup();
     f.db.query.mockResolvedValue([
