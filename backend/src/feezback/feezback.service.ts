@@ -1,3 +1,4 @@
+import { isRetryableFeezbackError } from './core/feezback-retry.utils';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingWindow, transactionWithinWindow } from '../shared/onboarding-window';
 import { onboardingBankingBlocksClassification } from './onboarding-banking-progress';
@@ -3182,14 +3183,31 @@ export class FeezbackService {
       cardErrors: type === 'card' ? failed : [], processingError };
   }
 
+  // Retry only read-only preparation under the existing claim. Once a pull starts,
+  // each failed source owns its own retries and successful sources must not replay.
+  private async prepareFullSync(firebaseId: string, recovering: boolean) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const user = await this.userRepository.findOne({ where: { firebaseId }, select: ['fName', 'lName', 'hasOpenBanking'] });
+        const hasPlanAccess = await this.billingService.hasModuleAccess(firebaseId, ModuleName.OPEN_BANKING);
+        const inputs = recovering && hasPlanAccess && user?.hasOpenBanking
+          ? { subs: await this.userSubs(firebaseId), window: await this.ownerHistoryWindow(firebaseId) }
+          : undefined;
+        return { user, hasPlanAccess, inputs };
+      } catch (error) {
+        if (!recovering || attempt >= 3 || !isRetryableFeezbackError(error)) throw error;
+        await this.sleep(5000);
+      }
+    }
+  }
+
   private async doFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual', masked: string, preSyncState?: UserSyncState | null, runId?: string): Promise<void> {
     try {
       // Gate — requires BOTH: subscription plan includes OPEN_BANKING, AND
       // the user has actually completed OB onboarding (connected a bank
       // account). Plan access alone isn't enough — there's nothing to sync
       // until hasOpenBanking is true.
-      const user = await this.userRepository.findOne({ where: { firebaseId }, select: ['fName', 'lName', 'hasOpenBanking'] });
-      const hasPlanAccess = await this.billingService.hasModuleAccess(firebaseId, ModuleName.OPEN_BANKING);
+      const { user, hasPlanAccess, inputs } = await this.prepareFullSync(firebaseId, triggeredBy === 'login' && preSyncState === null);
       if (!hasPlanAccess || !user?.hasOpenBanking) {
         console.log(`⏭️  [FullSync] Skipped — no OPEN_BANKING access | planAccess=${hasPlanAccess} | hasOpenBanking=${user?.hasOpenBanking} | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`);
         if (devExperimentEnabled()) changeExperiment(firebaseId,{pullStatus:'failed',pullFinishedAt:Date.now()});
@@ -3246,11 +3264,11 @@ export class FeezbackService {
         console.log(`🔁 [FullSync] Forcing sync — webhook override | firebaseId=${masked}`);
       }
 
-      const subs = await this.userSubs(firebaseId);
+      const subs = inputs?.subs ?? await this.userSubs(firebaseId);
       const userName = [user?.fName, user?.lName].filter(Boolean).join(' ') || masked;
       const tTotal = Date.now();
 
-      const window = await this.ownerHistoryWindow(firebaseId);
+      const window = inputs?.window ?? await this.ownerHistoryWindow(firebaseId);
 
       // Inner helper — fetch bank + cards for one date window, process, persist source results.
       const runPass = async (from: string, to: string, label: string) => {

@@ -23,7 +23,7 @@ function fixture() {
 }
 
 describe('bank cache recovery on authenticated entry', () => {
-  it.each(['2026-10-01', '2025-06-15'])('requests the entitled range from %s once across login and restore', async from => {
+  function fullPull(from = '2026-10-01') {
     const { service, source, state, claim } = fixture();
     delete service.doFullSync;
     state.fullRowsWritten = 10;
@@ -42,6 +42,50 @@ describe('bank cache recovery on authenticated entry', () => {
       Object.assign(state, { fullRunId: runId, fullProcessStatus: status, fullResultStatus: result,
         fullRowsWritten: count, fullCoverageRunId: runId, fullCoverageFrom: coverage?.from, fullCoverageTo: coverage?.to });
     };
+    service.sleep = jest.fn().mockResolvedValue(undefined);
+    service.logger = { error: jest.fn(), warn: jest.fn(), log: jest.fn() };
+    service.userSyncStateService.markSyncFailed = jest.fn();
+    return { service, source, state, claim };
+  }
+
+  it('rechecks access and recovers from transient preparation failures under one claim', async () => {
+    const { service, claim } = fullPull();
+    service.billingService.importWindow.mockRejectedValueOnce({ code: 'ECONNRESET' }).mockRejectedValueOnce({ status: 503 });
+    await service.triggerFullSync('owner', 'login');
+    expect(service.sleep.mock.calls).toEqual([[5000], [5000]]);
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(service.getAndSaveBankTransactions).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[503, 3], [403, 1]])('bounds preparation for status %s at %s attempts', async (status, count) => {
+    const { service } = fullPull();
+    service.billingService.hasModuleAccess = jest.fn().mockRejectedValue({ status });
+    await service.triggerFullSync('owner', 'login');
+    expect(service.billingService.hasModuleAccess).toHaveBeenCalledTimes(count);
+    expect(service.sleep).toHaveBeenCalledTimes(count - 1);
+    expect(service.getAndSaveBankTransactions).not.toHaveBeenCalled();
+    expect(service.userSyncStateService.markSyncFailed).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([2, 3, 4])('stops on source success or after three attempts (success on %s)', async successOn => {
+    const { service, source, state, claim } = fullPull();
+    service.getAndSaveBankTransactions.mockRejectedValue({ status: 503 });
+    let attempts = 1;
+    service.retrySource = jest.fn(async () => {
+      source.status = ++attempts === successOn ? 'success' : 'failed';
+      return source;
+    });
+    await service.triggerFullSync('owner', 'login');
+    expect(service.getAndSaveBankTransactions).toHaveBeenCalledTimes(1);
+    expect(service.retrySource).toHaveBeenCalledTimes(Math.min(successOn, 3) - 1);
+    expect(service.sleep).toHaveBeenCalledTimes(Math.min(successOn, 3) - 1);
+    expect(state.fullResultStatus).toBe(successOn > 3 ? 'failed' : 'success');
+    await service.recoverEmptyCache('owner');
+    expect(claim).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['2026-10-01', '2025-06-15'])('requests the entitled range from %s once across login and restore', async from => {
+    const { service, state, claim } = fullPull(from);
     await service.triggerFullSync('owner', 'login');
     expect(service.getAndSaveBankTransactions).toHaveBeenCalledWith('owner', 'owner_sub', 'booked', from, '2026-12-22', ['account']);
     expect(state).toMatchObject({ fullRunId: 'b', fullResultStatus: 'success', fullCoverageFrom: from, fullRowsWritten: 0 });
