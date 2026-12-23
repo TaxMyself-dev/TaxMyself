@@ -29,7 +29,7 @@ import { inputsSize } from 'src/app/shared/enums';
  * חיבור Gmail לקליטת מסמכים (טאב "ניהול הרשאות וחשבונות" בהגדרות).
  *
  * תומך בכמה חשבונות Gmail למשתמש: מציג רשימת חשבונות מחוברים, לכל אחד מצב
- * הסנכרון, טופס טווח לייבוא הראשוני וכפתור ניתוק משלו. המצב, ה-polling
+ * הסנכרון, ניסיון חוזר למשיכה האוטומטית וכפתור ניתוק משלו. המצב, ה-polling
  * והתראות הסיום חיים ב-GmailSyncStateService (root) כדי שימשיכו לפעול גם אחרי
  * ניווט למסך אחר. גבולות התאריכים (minFromDate/maxToDate) מגיעים מהשרת בלבד.
  */
@@ -173,8 +173,8 @@ export class GmailIntegrationComponent implements OnInit {
   readonly selectedImportIds = signal<ReadonlySet<number>>(new Set());
 
   /**
-   * חשבונות שאפשר למשוך מהם ידנית: ACTIVE שגם השלימו משיכה ראשונית.
-   * EXPIRED וחשבונות שטרם ביצעו משיכה ראשונית מוצגים בדיאלוג כמושבתים,
+   * חשבונות שאפשר למשוך מהם ידנית: חשבונות מחוברים.
+   * חשבונות EXPIRED מוצגים בדיאלוג כמושבתים,
    * עם הסבר (אותו כלל נאכף גם בשרת).
    */
   readonly selectableAccounts = computed(() =>
@@ -274,9 +274,9 @@ export class GmailIntegrationComponent implements OnInit {
     if (!this.authService.isViewingAsClient()) this.syncState.refresh();
   }
 
-  /** האם חשבון ניתן לבחירה בדיאלוג: מחובר (ACTIVE) וגם השלים משיכה ראשונית. */
+  /** האם חשבון ניתן לבחירה בדיאלוג: מחובר (ACTIVE). */
   isImportSelectable(account: GmailAccountSyncStatus): boolean {
-    return account.connected && account.initialImportCompleted;
+    return account.connected;
   }
 
   /** פותח את דיאלוג "משוך מסמכים עכשיו"; כל החשבונות הזמינים מסומנים כברירת מחדל. */
@@ -304,7 +304,7 @@ export class GmailIntegrationComponent implements OnInit {
     this.selectedImportIds.set(next);
   }
 
-  /** "בחר הכל" — מסמן רק חשבונות זמינים (EXPIRED וללא משיכה ראשונית לא נבחרים). */
+  /** "בחר הכל" — מסמן רק חשבונות זמינים (חשבונות EXPIRED לא נבחרים). */
   selectAllImportAccounts(): void {
     if (this.importing()) return;
     this.selectedImportIds.set(new Set(this.selectableAccounts().map((a) => a.id)));
@@ -374,27 +374,8 @@ export class GmailIntegrationComponent implements OnInit {
   }
 
   startImport(account: GmailAccountSyncStatus): void {
-    if (this.syncState.isStarting(account.id) || account.lastSyncStatus === 'RUNNING') return;
-    const form = this.importFormFor(account.id);
-    form.markAllAsTouched();
-    const { fromDate, toDate } = form.getRawValue() as { fromDate: Date | null; toDate: Date | null };
-    if (form.invalid || !fromDate || !toDate) return;
-    if (fromDate.getTime() > toDate.getTime()) {
-      this.messageService.add({
-        severity: 'warn',
-        summary: 'טווח לא תקין',
-        detail: 'תאריך ההתחלה חייב להיות לפני תאריך הסיום',
-        life: 4000,
-        key: 'br',
-      });
-      return;
-    }
-
-    this.syncState.startInitialImport(
-      account.id,
-      this.dateToApiString(fromDate),
-      this.dateToApiString(toDate),
-    );
+    if (!account.connected) return;
+    this.syncState.startRecentImport(account.id);
   }
 
   /** מבקש אישור ואז מנתק את הרשאת הגישה לחשבון Gmail ספציפי. */

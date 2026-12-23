@@ -124,7 +124,12 @@ export class IntegrationsService {
     );
   }
 
-  /** התחלת הייבוא הראשוני לחשבון ספציפי (רץ ברקע; עדכונים דרך sync-status). */
+  /** משיכה אוטומטית בטווח החודשים האחרון; משיכה מוקדמת יותר נבחרת ידנית. */
+  startRecentMailboxImport(integrationId: number): Observable<{started:boolean;alreadyRunning?:boolean;runId?:string}> {
+    return this.http.post<{started:boolean;alreadyRunning?:boolean;runId?:string}>(
+      environment.apiUrl+'integrations/email/'+integrationId+'/sync-recent',{});
+  }
+
   startInitialGmailImport(
     integrationId: number,
     fromDate: string,

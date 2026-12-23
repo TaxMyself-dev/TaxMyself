@@ -280,6 +280,7 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
       currentPeriodStart: null, currentPeriodEnd: null, nextBillingDate: null });
     expect(await f.service.completeCapturedHostedAttempt(f.params)).toBe('COMPLETED');
     expect(f.sub.currentPeriodStart).toEqual(CAPTURED_AT);
+    expect(f.activation.next).toHaveBeenCalledWith('owner');
     expect(f.sub.billingAnchorDay).toBe(10);
     const receipt = f.receipts.ensureReceiptForCapturedAttempt.mock.calls[0][0];
     expect(receipt.periods[0].periodStart).toEqual(CAPTURED_AT);
@@ -353,6 +354,8 @@ describe('BillingHostedCompletionService — local recovery of a CAPTURED hosted
     expect(f.sub.nextBillingDate).toEqual(due);
     expect(await f.service.completeCapturedHostedAttempt(f.params)).toBe('COMPLETED');
     expect(f.created.filter(event => event.eventType === BillingEventType.PLAN_CHANGED)).toHaveLength(1);
+    expect(f.activation.next).toHaveBeenCalledTimes(1);
+    expect(f.activation.next).toHaveBeenCalledWith('owner');
     const receipt = f.receipts.ensureReceiptForCapturedAttempt.mock.calls[1][0];
     expect(receipt.attempt.amountAgorot).toBe(1770);
     expect(receipt.periods[0].periodStart).toEqual(ATTEMPT_OPENED_AT);

@@ -341,7 +341,7 @@ export class BillingHostedCompletionService {
     });
 
     if (activated) {
-      if (initialPurchase && !source && !change) this.trialActivation?.next(firebaseId);
+      this.trialActivation?.next(firebaseId);
       let tokenRecoveryReason: HostedTokenRecoveryReason | null =
         'LOOKUP_UNAVAILABLE';
       if (lookup && 'card' in lookup) {

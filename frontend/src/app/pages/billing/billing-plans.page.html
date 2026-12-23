@@ -8,6 +8,7 @@
       }
     </header>
 
+    <app-subscription-history-notice />
     @if (!billing.hasBillingOverride()) { <app-owner-payment-attempts [compact]="true" (stateChanged)="feedback.set(null)" /> }
 
     @if (feedback(); as message) {
@@ -26,24 +27,28 @@
       <section class="plan-change-panel" aria-live="polite" dir="rtl">
         <h2>להתחיל היום את מנוי {{ quote.name }}?</h2>
         @if (quote.banking) {
-          <p>לאחר חיבור הבנק אפשר להשלים תנועות ומסמכים מהמייל החל משנה לפני החיבור הראשון לבנקאות הפתוחה.</p>
+          <p>לאחר התשלום נתחיל להשלים אוטומטית את היסטוריית הבנק לפי הזכאות. מסמכים מוקדמים יותר מהמייל אפשר למשוך ידנית מההגדרות.</p>
         } @else {
           <p>המנוי יאפשר להרחיב את טווח משיכת המסמכים מהמייל.</p>
         }
-        <p>עם הפעלת המנוי תקופת הניסיון תסתיים. מועד החיוב החדש יחליף את המועד המקורי.</p>
+        <p>{{ billing.effectiveStatus() === 'TRIAL' ? 'עם הפעלת המנוי תקופת הניסיון תסתיים. מועד החיוב החדש יחליף את המועד המקורי.' : 'המנוי בתשלום יתחיל לאחר אימות התשלום. מועד החיוב הבא יחושב ממועד ההפעלה.' }}</p>
         <p>לתשלום היום <strong>{{ shekels(quote.finalAmountAgorot) }} ₪ כולל מע״מ</strong></p>
         <p>בהפעלה היום, החיוב הבא יהיה ב־{{ dateLabel(quote.nextBillingDate) }}.</p>
         <div class="plan-change-actions">
           <app-p-button [buttonText]="quote.finalAmountAgorot ? 'אישור והמשך לתשלום' : 'אישור הפעלה ללא חיוב'"
             (onButtonClicked)="checkout(quote.planId, true)" />
-          <app-p-button buttonText="המשך בתקופת הניסיון" variant="outlined" (onButtonClicked)="trialQuote.set(null)" />
+          <app-p-button [buttonText]="billing.effectiveStatus() === 'TRIAL' ? 'המשך בתקופת הניסיון' : 'ביטול'" variant="outlined" (onButtonClicked)="trialQuote.set(null)" />
         </div>
       </section>
     }
     @if (!trialQuote() && billing.billingState()?.openBankingEnrollment; as enrollment) {
       <section class="plan-change-panel">
-        @if (enrollment.status === 'READY' && billing.effectiveStatus() === 'TRIAL') {
-          <p>התוכנית שבחרת תתחיל בסיום הניסיון. אפשר להקדים את תחילתה ולשמור על חיבור הבנק.</p>
+        @if (enrollment.status === 'READY' && (billing.effectiveStatus() === 'TRIAL' || billing.effectiveStatus() === 'TRIAL_EXPIRED')) {
+          @if (billing.effectiveStatus() === 'TRIAL') {
+            <p>התוכנית שבחרת תתחיל בסיום הניסיון. אפשר להקדים את תחילתה ולשמור על חיבור הבנק.</p>
+          } @else {
+            <p>תקופת הניסיון הסתיימה. אפשר להפעיל את התוכנית שבחרת ולהמשיך עם חיבור הבנק הקיים.</p>
+          }
           <app-p-button buttonText="שדרוג עכשיו" [disabled]="checkingOutPlanId() !== null"
             (onButtonClicked)="checkout(enrollment.planId)" />
         } @else { <p>אפשר לנהל את ההצטרפות לבנקאות פתוחה לפני בחירת תוכנית אחרת.</p> }

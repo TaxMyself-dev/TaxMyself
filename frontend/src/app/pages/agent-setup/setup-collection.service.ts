@@ -198,35 +198,17 @@ export class SetupCollectionService {
                   label: account.accountEmail || "תיבת מייל",
                   state: "running",
                   integrationId: account.id,
-                  knownRunIds: (status.runs || []).map((r) => r.id),
+                  knownRunIds: (status.runs || []).filter(r=>r.integrationId!==account.id ||
+                    (r.pull_state==='COMPLETE' && r.processing_state==='COMPLETE') ||
+                    r.pull_state==='FAILED' || r.scan_state==='FAILED').map(r=>r.id),
+                  sawRunning: account.lastSyncStatus==='RUNNING',
                   startedAt,
                 },
               ]);
               this.save();
               try {
-                if (account.initialImportCompleted) {
-                  const result = await firstValueFrom(
-                    this.mail.importGmail(
-                      [account.id],
-                      status.minFromDate,
-                      status.maxToDate
-                    )
-                  );
-                  if (!this.valid(owner)) return;
-                  if (!result.started)
-                    this.update(key, {
-                      state: result.perAccount?.some((a) => !!a.error)
-                        ? "partial"
-                        : "success",
-                    });
-                } else
-                  await firstValueFrom(
-                    this.mail.startInitialGmailImport(
-                      account.id,
-                      status.minFromDate,
-                      status.maxToDate
-                    )
-                  );
+                await firstValueFrom(this.mail.startRecentMailboxImport(account.id));
+
               } catch {
                 if (this.valid(owner)) this.update(key, { state: "failed" });
               }

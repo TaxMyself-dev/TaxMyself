@@ -13,12 +13,12 @@ describe('onboarding collection boundary',()=>{
   const stage=(runId:string,resultStatus='success')=>({fullSync:{runId,processStatus:'completed',resultStatus},sourceResults:[]});
   beforeEach(()=>{sessionStorage.removeItem('keepintax.setup.collection:owner');owner=signal<string|null>('owner');
     sync={triggerFreshFullSync:jasmine.createSpy().and.returnValue(of({previousRunId:'old'})),getSyncResponse:jasmine.createSpy().and.returnValue(of(stage('old')))};
-    mail={getGmailSyncStatus:jasmine.createSpy().and.returnValue(of({accounts:[],minFromDate:'2026-11-01',maxToDate:'2026-11-30'})),startInitialGmailImport:jasmine.createSpy().and.returnValue(of({started:true}))};
+    mail={getGmailSyncStatus:jasmine.createSpy().and.returnValue(of({accounts:[],minFromDate:'2026-11-01',maxToDate:'2026-11-30'})),startRecentMailboxImport:jasmine.createSpy().and.returnValue(of({started:true}))};
     TestBed.configureTestingModule({providers:[provideHttpClient(),provideHttpClientTesting(),{provide:MyAgentService,useValue:{context:()=>owner(),start:jasmine.createSpy().and.resolveTo({queued:true})}},{provide:SyncStatusService,useValue:sync},{provide:IntegrationsService,useValue:mail}]});
     service=TestBed.inject(SetupCollectionService);TestBed.flushEffects();
   });
   afterEach(()=>{owner.set(null);TestBed.flushEffects();sessionStorage.removeItem('keepintax.setup.collection:owner');});
-  it('does not pull merely by creating or loading the setup service',()=>{expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();expect(mail.startInitialGmailImport).not.toHaveBeenCalled();});
+  it('does not pull merely by creating or loading the setup service',()=>{expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();expect(mail.startRecentMailboxImport).not.toHaveBeenCalled();});
   it('ignores an old terminal bank result and reports a fresh partial result',async()=>{
     await service.start('owner',false);await service.check();expect(service.jobs()[0].state).toBe('running');
     sync.getSyncResponse.and.returnValue(of(stage('new','partial_success')));await service.check();expect(service.jobs()[0].state).toBe('partial');
@@ -26,7 +26,7 @@ describe('onboarding collection boundary',()=>{
   it('continues mailbox collection when starting the bank fails',async()=>{
     sync.triggerFreshFullSync.and.returnValue(throwError(()=>Error('bank failed')));
     mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,accountEmail:'test@example.invalid',connected:true,initialImportCompleted:false,lastSyncStatus:'RUNNING'}],minFromDate:'2026-11-01',maxToDate:'2026-11-30'}));
-    await service.start('owner',false);expect(service.jobs()[0].state).toBe('failed');expect(mail.startInitialGmailImport).toHaveBeenCalledWith(7,'2026-11-01','2026-11-30');
+    await service.start('owner',false);expect(service.jobs()[0].state).toBe('failed');expect(mail.startRecentMailboxImport).toHaveBeenCalledWith(7);
   });
   it('clears progress on owner change and never accepts another owner start',async()=>{await service.start('other',false);expect(sync.triggerFreshFullSync).not.toHaveBeenCalled();owner.set(null);TestBed.flushEffects();expect(service.jobs()).toEqual([]);});
 
@@ -47,4 +47,14 @@ describe('onboarding collection boundary',()=>{
     sync.getSyncResponse.and.returnValue(of({fullSync:{runId:'new',processStatus:'failed',resultStatus:'failed'},sourceResults:[]}));
     await service.check();expect(TestBed.inject(MyAgentService).start).not.toHaveBeenCalled();
   });
+  it('joins the connection scan that was running before onboarding collection started',async()=>{
+    const run={id:'existing',integrationId:7,scan_state:'RUNNING',pull_state:'RUNNING',processing_state:'RUNNING'};
+    mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,connected:true,lastSyncStatus:'RUNNING'}],runs:[run]}));
+    await service.start('owner',false);await service.check();
+    mail.getGmailSyncStatus.and.returnValue(of({accounts:[{id:7,connected:true,lastSyncStatus:'SUCCESS'}],
+      runs:[{...run,scan_state:'COMPLETE',pull_state:'COMPLETE',processing_state:'COMPLETE'}]}));
+    await service.check();
+    expect(service.jobs().find(job=>job.integrationId===7)?.state).toBe('success');
+  });
+
 });

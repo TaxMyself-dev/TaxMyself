@@ -58,7 +58,7 @@ export async function applyZeroPricePeriod(manager: EntityManager, input: { subs
     currentPeriodEnd: input.end, nextBillingDate: input.end, billingAnchorDay: input.anchor,
     renewalAttempts: 0, gracePeriodEndsAt: null, endedAt: null });
   await manager.save(BillingEvent, manager.create(BillingEvent, { firebaseId: sub.firebaseId, subscriptionId: sub.id,
-    eventType: BillingEventType.PLAN_CHANGED, metadata: { policy: 'ZERO_PRICE_PERIOD_V1', actorFirebaseId: input.actorFirebaseId,
+    eventType: BillingEventType.PLAN_CHANGED, metadata: { policy: 'ZERO_PRICE_PERIOD_V1', initial: input.initial, actorFirebaseId: input.actorFirebaseId,
       planId: input.planId, periodStart: input.start.toISOString(), periodEnd: input.end.toISOString(), monthlyNetAgorot: input.deferredProration?.base.amountBeforeVatAgorot ?? 0 } }));
   return true;
 }

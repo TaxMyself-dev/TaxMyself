@@ -31,17 +31,25 @@ describe('Email history date and ownership boundaries', () => {
       'after:' + Date.parse('2025-06-14T21:00:00Z')/1000 + ' before:' + Date.parse('2025-06-15T21:00:00Z')/1000);
     await expect(service.ownerQuery('client',undefined,undefined,'after:1')).rejects.toThrow();
   });
-  it('fills only the missing prefix of initialized mailboxes on activation', async () => {
-    service = new GmailSyncService(integrations, importer, undefined, durable,
-      {importWindow:async () => ({trial:false, mailFrom:'2025-06-15'})} as any);
-    durable.startManual = jest.fn();
-    integrations.findAllActiveByUserAndProvider = jest.fn().mockResolvedValueOnce([
-      {id: 1, initialImportCompletedAt: new Date(), initialImportFromDate: '2026-09-01'},
-      {id: 2, initialImportCompletedAt: null}]).mockResolvedValueOnce([]);
-    await service.completeTrialHistory('client');
-    expect(durable.startManual).toHaveBeenCalledTimes(1);
-    expect(durable.startManual).toHaveBeenCalledWith('client',[1], {query:
-      'after:' + Date.parse('2025-06-14T21:00:00Z')/1000 + ' before:' + Date.parse('2026-08-31T21:00:00Z')/1000});
+  it('keeps automatic connection scans recent even for a paid mailbox',async()=>{
+    service = new GmailSyncService(integrations,importer,undefined,durable,
+      {importWindow:async()=>({trial:false,mailFrom:'2025-06-15'})} as any);
+    await service.startRecentImport('client',7);
+    expect(durable.start).toHaveBeenCalledWith(expect.objectContaining({id:7}),
+      expect.objectContaining({type:'MANUAL',from:'2026-09-01',to:'2026-11-28'}));
+    expect(durable.start.mock.calls[0][1].query).not.toContain(String(Date.parse('2025-06-15')/1000));
+  });
+  it('starts the automatic recent scan without requiring an initial import action',async()=>{
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({id:7,provider:'GOOGLE',status:'ACTIVE',initialImportCompletedAt:null});
+    const initial=jest.spyOn(service,'startInitialImport').mockResolvedValue({started:true});
+    await service.startRecentImport('client',7);
+    expect(initial).toHaveBeenCalledWith('client',7,'2026-09-01','2026-11-28');
+  });
+  it('joins an existing automatic scan instead of scheduling a duplicate',async()=>{
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({id:7,provider:'GOOGLE',status:'ACTIVE',
+      lastSyncStatus:'RUNNING',lastSyncStartedAt:new Date()});
+    expect(await service.startRecentImport('client',7)).toMatchObject({started:false,alreadyRunning:true});
+    expect(durable.start).not.toHaveBeenCalled();
   });
   it('uses January 1 of the current Israel year including the local year rollover', () => {
     expect(service.getMinFromDate()).toBe('2026-01-01');

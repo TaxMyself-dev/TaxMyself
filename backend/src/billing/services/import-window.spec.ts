@@ -26,6 +26,10 @@ describe('owner import dates', () => {
     expect(owner.userRepo.query).toHaveBeenCalledWith(expect.stringContaining('WHERE firebase_id = ?'), ['a']);
   });
 
+  it('allows the recent window across January for a paid owner without a bank',async()=>{
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-31T22:01Z'));
+    expect((await service(SubscriptionStatus.ACTIVE).importWindow('a')).mailFrom).toBe('2026-11-01');
+  });
   it('preserves calendar-year mail access without a first bank connection', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-12-22T12:00Z'));
     expect((await service(SubscriptionStatus.ACTIVE).importWindow('a')).mailFrom).toBe('2026-01-01');

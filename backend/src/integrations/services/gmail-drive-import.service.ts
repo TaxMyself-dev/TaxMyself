@@ -137,18 +137,7 @@ export class GmailDriveImportService {
       );
     }
 
-    // Business rule enforced server-side, not only in the dialog: manual
-    // import is available only after the account's one-time initial import
-    // (same initialImportCompletedAt gate as the nightly incremental sync).
-    const readyIds = new Set(
-      activeIntegrations.filter((i) => i.initialImportCompletedAt).map((i) => i.id),
-    );
-    const notReadyIds = uniqueIds.filter((id) => !readyIds.has(id));
-    if (notReadyIds.length > 0) {
-      throw new BadRequestException(
-        `Gmail integrations have not completed their initial import: ${notReadyIds.join(', ')}`,
-      );
-    }
+
 
     const requestedIds = new Set(integrationIds);
     const integrations = activeIntegrations.filter((i) => requestedIds.has(i.id));

@@ -14,6 +14,13 @@ describe('Email connection lifecycle without a live mailbox', () => {
     integrations = { upsertIntegration: jest.fn().mockResolvedValue({ id: 1 }), findOwnedByIdOrThrow: jest.fn(), disconnect: jest.fn(), finishRemoteDisconnect: jest.fn(), clearRetiredConnections: jest.fn() };
     service = new EmailConnectionsService(composio, states, integrations);
   });
+  it('starts the recent import only after a verified connection and keeps OAuth success when scanning fails',async()=>{
+    const sync={startRecentImport:jest.fn().mockRejectedValue(new Error('scan unavailable'))};
+    integrations.upsertIntegration.mockResolvedValue({id:9});
+    service=new EmailConnectionsService(composio,states,integrations,undefined,sync as any);
+    await expect(service.complete('single-use','ca-a','success')).resolves.toBeUndefined();
+    expect(sync.startRecentImport).toHaveBeenCalledWith('user-a',9);
+  });
   it('binds a server-created request to the connection attempt', async () => {
     await service.connect('user-a');
     expect(states.bindConnection).toHaveBeenCalledWith('single-use', 'ca-a', undefined);

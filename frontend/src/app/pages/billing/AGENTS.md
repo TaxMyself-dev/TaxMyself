@@ -144,3 +144,6 @@ The plans page embeds OwnerPaymentAttemptsComponent for active reservations and 
 
 
 Post-payment copy uses the server's payment progress projection and the shared payment-progress-message helper. An active purchased plan with receipt work pending displays a successful active state, app entry and receipt-status actions. PDF preparation and email delivery are separate messages. Never infer missing activation merely from CAPTURED or a generic receipt failure. Unknown payment, missing checkout and an unavailable status read have separate guidance. The owner attempt panel uses the same mapping. Billing admission excludes receipt-only pending work after verified activation.
+
+
+Post-upgrade owner guidance appears in subscription, plans and payment-status views, keyed to the server activation/upgrade event. It explains automatic eligible bank history and manual older email from settings; connecting a mailbox already scans the current month and two previous months for both trial and paid owners. Dismissal is per owner/event. Expired trials also review the VAT-inclusive checkout preview and next billing date; a retained READY enrollment must match the approved event and plan. No automatic older-mail import is promised.

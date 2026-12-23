@@ -309,6 +309,12 @@ export class IntegrationsController {
     return this.gmailSyncService.getSyncStatus(firebaseId);
   }
 
+  @Post('email/:id/sync-recent')
+  @UseGuards(FirebaseAuthGuard)
+  recentMailboxImport(@Req() request: AuthenticatedRequest, @Param('id',ParseIntPipe) id: number) {
+    return this.gmailSyncService.startRecentImport(this.ownerId(request),id);
+  }
+
   /**
    * Starts the one-time initial Gmail import over a user-chosen date range.
    * Runs in the background — returns { started: true } immediately and the

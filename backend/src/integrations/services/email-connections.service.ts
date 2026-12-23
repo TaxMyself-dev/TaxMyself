@@ -1,6 +1,7 @@
+import { GmailSyncService } from './gmail-sync.service';
 import { EmailRoutingService } from '../../email-intake/email-routing.service';
 import { routingSettings } from '../../email-intake/email-routing.policy';
-import { BadRequestException, ConflictException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, Optional, Inject, forwardRef } from '@nestjs/common';
 import { ComposioClientService, objectValue } from './composio-client.service';
 import { OauthStateService } from './oauth-state.service';
 import { UserIntegrationsService } from './user-integrations.service';
@@ -9,7 +10,8 @@ import { EmailAccountContext } from '../providers/email-provider';
 
 @Injectable()
 export class EmailConnectionsService {
-  constructor(private readonly composio: ComposioClientService, private readonly states: OauthStateService, private readonly integrations: UserIntegrationsService, @Optional() private readonly routing?: EmailRoutingService) {}
+  private readonly logger = new Logger(EmailConnectionsService.name);
+  constructor(private readonly composio: ComposioClientService, private readonly states: OauthStateService, private readonly integrations: UserIntegrationsService, @Optional() private readonly routing?: EmailRoutingService, @Optional() @Inject(forwardRef(()=>GmailSyncService)) private readonly sync?: GmailSyncService) {}
 
   async connect(firebaseId: string, targetIntegrationId?: number, businessNumber?: string, provider = IntegrationProvider.GOOGLE): Promise<{ url: string }> {
     this.composio.assertEnabled();
@@ -50,6 +52,10 @@ export class EmailConnectionsService {
     }
     if(businessNumber)await this.routing.connectionBusiness(attempt.firebaseId,businessNumber);
     const saved = await this.integrations.upsertIntegration({ firebaseId: attempt.firebaseId, provider, accountId: identity.sub, accountEmail: identity.email, connectedAccountId,...(businessNumber?{businessNumber}:{}) });
+    if (this.sync) {
+      try { await this.sync.startRecentImport(attempt.firebaseId,saved.id); }
+      catch { this.logger.warn('Mailbox connected; automatic recent scan could not start and may be retried from settings'); }
+    }
     if (saved.retiredConnectedAccountIds?.length) {
       try {
         for (const id of saved.retiredConnectedAccountIds) await this.composio.remove({ ...account, connectedAccountId: id });

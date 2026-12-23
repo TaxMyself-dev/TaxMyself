@@ -1,4 +1,4 @@
-:host { display: block; min-height: 100%; background: #f4f6f9; }
+:host { display: block; height: 100%; overflow-y:auto; background: #f4f6f9; }
 .status-shell { min-height: calc(100vh - 72px); padding: 32px 16px; display: grid; place-items: center; }
 .status-card { width: min(100%, 620px); box-sizing: border-box; padding: 44px 36px; text-align: center;
   background: #fff; border: 1px solid #dce3ec; border-radius: 24px; box-shadow: 0 14px 40px rgba(26, 37, 81, .08); color: #182230; }

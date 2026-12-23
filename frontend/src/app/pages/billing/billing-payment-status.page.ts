@@ -1,3 +1,4 @@
+import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { paymentProgressMessage } from './payment-progress-message';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -7,7 +8,7 @@ import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor } from '../../components/button/button.enum';
 
 @Component({
-  imports: [ButtonComponent, RouterLink],
+  imports: [SubscriptionHistoryNoticeComponent, ButtonComponent, RouterLink],
   standalone: true,
   selector: 'app-billing-payment-status',
   templateUrl: './billing-payment-status.page.html',

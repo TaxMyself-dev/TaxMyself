@@ -26,6 +26,17 @@ describe('BillingPlansPage plan changes', () => {
   });
   afterEach(() => http.verify());
 
+  it('previews and confirms a READY enrollment after trial expiry',async()=>{
+    state.billingState.set({subscription:{status:'TRIAL_EXPIRED'},openBankingEnrollment:{status:'READY',eventId:44,planId:2}});
+    const preview=page.checkout(2);
+    http.expectOne(environment.apiUrl+'billing/checkout/preview').flush({finalAmountAgorot:11800,nextBillingDate:'2027-01-23'});
+    await preview;
+    expect(page.trialQuote()?.eventId).toBe(44);
+    const confirm=page.checkout(2,true);
+    const req=http.expectOne(environment.apiUrl+'billing/checkout');
+    expect(req.request.body).toEqual({planId:2,startEnrollmentNow:44,confirmedAmountAgorot:11800,confirmedNextDate:'2027-01-23'});
+    req.flush({status:'PROCESSING'});await confirm;
+  });
   it('previews the agreed plan and only submits its exact terms on confirmation', async () => {
     state.billingState.set({ subscription: { status: 'TRIAL' },
       openBankingEnrollment: { status: 'READY', eventId: 44, planId: 2 } });
@@ -131,7 +142,10 @@ describe('BillingPlansPage plan changes', () => {
 
   it('shows a visible error when initial checkout is rejected', async () => {
     state.billingState.set({ subscription: { status: 'TRIAL_EXPIRED' }, plan: null, pendingPlanChange: null });
-    const operation = page.checkout(2);
+    const preview = page.checkout(2);
+    http.expectOne(environment.apiUrl+'billing/checkout/preview').flush({finalAmountAgorot:11800,nextBillingDate:'2027-01-23'});
+    await preview;
+    const operation = page.checkout(2,true);
     http.expectOne(`${environment.apiUrl}billing/checkout`).flush(
       { message: 'לא ניתן להמשיך כרגע את עמוד התשלום הקיים.' },
       { status: 409, statusText: 'Conflict' },
@@ -144,7 +158,10 @@ describe('BillingPlansPage plan changes', () => {
 
   it('shows processing state without opening another payment page', async () => {
     state.billingState.set({ subscription: { status: 'TRIAL_EXPIRED' }, plan: null, pendingPlanChange: null });
-    const operation = page.checkout(2);
+    const preview = page.checkout(2);
+    http.expectOne(environment.apiUrl+'billing/checkout/preview').flush({finalAmountAgorot:11800,nextBillingDate:'2027-01-23'});
+    await preview;
+    const operation = page.checkout(2,true);
     http.expectOne(`${environment.apiUrl}billing/checkout`).flush({ status: 'PROCESSING' });
     await operation;
 

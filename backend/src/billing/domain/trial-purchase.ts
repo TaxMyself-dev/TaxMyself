@@ -14,7 +14,7 @@ export function checkTrialPurchase(sub: Subscription, event: BillingEvent | unde
     return;
   }
   if (!event || event.id !== confirmedEvent || data?.command !== 'READY' ||
-      sub.status !== SubscriptionStatus.TRIAL || !sub.trialEnd || sub.trialEnd <= new Date() ||
+      ![SubscriptionStatus.TRIAL, SubscriptionStatus.TRIAL_EXPIRED].includes(sub.status) || !sub.trialEnd ||
       sub.trialEnd.toISOString() !== data.trialEnd || !sub.paymentMethodId || sub.planId !== planId ||
       data.planId !== planId || sub.canceledAt || sub.endedAt) {
     throw new ConflictException('פרטי ההצטרפות השתנו. יש לרענן את העמוד ולאשר מחדש.');

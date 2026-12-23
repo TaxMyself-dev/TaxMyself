@@ -239,7 +239,6 @@ export class UserIntegrationsService {
       where: {
         provider: In([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT]),
         status: IntegrationStatus.ACTIVE,
-        initialImportCompletedAt: Not(IsNull()),
       },
       order: { id: 'ASC' },
     });

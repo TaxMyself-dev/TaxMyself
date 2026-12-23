@@ -1,6 +1,7 @@
+import { TrialActivation } from './trial-activation';
 import { paidMonthlyNet } from '../domain/paid-monthly-terms';
 import { isPlanInCatalog } from '../domain/plan-catalog';
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import { ConflictException, Optional, ForbiddenException, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
 import { BillingEvent } from '../entities/billing-event.entity';
 import { BillingObligation } from '../entities/billing-obligation.entity';
@@ -15,7 +16,7 @@ import { PricingService } from './pricing.service';
 
 @Injectable()
 export class BillingPlanChangeService {
-  constructor(private readonly dataSource: DataSource, private readonly pricing: PricingService) {}
+  constructor(private readonly dataSource: DataSource, private readonly pricing: PricingService, @Optional() private readonly activation?: TrialActivation) {}
 
   private assertEligible(sub: Subscription, now = new Date()): void {
     if (sub.canceledAt) throw new ConflictException('יש לבטל את בקשת ביטול המנוי לפני שינוי תוכנית.');
@@ -101,7 +102,7 @@ export class BillingPlanChangeService {
   async applyLocal(actor: BillingMutationActorContext, snapshot: PlanChangeSnapshot) {
     assertBillingOwnerMutation(actor);
     if (snapshot.action === 'RENEWAL') throw new ForbiddenException('This change is managed by an administrator');
-    return this.dataSource.transaction(async manager => {
+    const result = await this.dataSource.transaction(async manager => {
       const sub = await manager.findOne(Subscription, { where: { firebaseId: actor.subjectFirebaseId }, lock: { mode: 'pessimistic_write' } });
       if (!sub) throw new ForbiddenException('Subscription owner mismatch');
       this.assertEligible(sub);
@@ -124,6 +125,8 @@ export class BillingPlanChangeService {
       return { status: snapshot.action === 'DOWNGRADE' ? 'SCHEDULED' : 'APPLIED', effectiveAt: snapshot.action === 'DOWNGRADE'
         ? snapshot.sourcePeriodEnd : snapshot.quotedAt };
     });
+    if (snapshot.action === 'UPGRADE') this.activation?.next(actor.subjectFirebaseId);
+    return result;
   }
 
   async cancel(actor: BillingMutationActorContext, expectedEventId: number) {

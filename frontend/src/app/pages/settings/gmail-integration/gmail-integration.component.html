@@ -178,25 +178,12 @@
             </div>
           }
           <p class="gmail-text">
-            בחר/י את טווח התאריכים לייבוא הראשון של קבלות וחשבוניות מחשבון זה.
-            לאחר השלמת הייבוא, הודעות חדשות יסונכרנו אוטומטית מדי לילה.
+            לאחר חיבור התיבה נמשכים אוטומטית מסמכים מהחודש הנוכחי ומשני החודשים הקודמים.
+            אם המשיכה לא התחילה או נכשלה, אפשר לנסות שוב כאן.
+            למשיכת תקופה מוקדמת יותר, בחרו משיכה ידנית בהגדרות.
           </p>
-          <div class="gmail-date-range">
-            <div class="gmail-date-field">
-              <app-input-date [parentForm]="importFormFor(account.id)" [controlName]="'fromDate'"
-                [labelText]="'מתאריך'" [placeholder]="'dd/mm/yyyy'"
-                [minDate]="minFromDate()" [maxDate]="maxToDate()"
-                [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-date>
-            </div>
-            <div class="gmail-date-field">
-              <app-input-date [parentForm]="importFormFor(account.id)" [controlName]="'toDate'"
-                [labelText]="'עד תאריך'" [placeholder]="'dd/mm/yyyy'"
-                [minDate]="minToDateFor(account.id)" [maxDate]="maxToDate()"
-                [size]="isMobile() ? inputsSize.MOBILE : inputsSize.BETWEEN"></app-input-date>
-            </div>
-          </div>
           <div class="gmail-actions">
-            <app-p-button [buttonText]="'התחל ייבוא מהמייל'" [buttonColor]="buttonColor.BLACK"
+            <app-p-button [buttonText]="'נסה שוב משיכה אוטומטית'" [buttonColor]="buttonColor.BLACK"
               [buttonSize]="buttonSize.AUTO" [disabled]="syncState.isStarting(account.id)"
               [isLoading]="syncState.isStarting(account.id)"
               (onButtonClicked)="startImport(account)"></app-p-button>
@@ -354,11 +341,6 @@
               </span>
               <button type="button" class="gmail-link-button" [disabled]="connecting() || importing()"
                 (click)="connectGmail(account.id, account.provider)">חבר מחדש</button>
-            } @else if (!account.initialImportCompleted) {
-              <span class="gmail-import-account-note">
-                <i class="pi pi-info-circle"></i>
-                יש לבצע תחילה משיכה ראשונית לחשבון זה.
-              </span>
             }
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { onboardingWindow } from '../../shared/onboarding-window';
 import { billingBoundary } from '../../billing/domain/billing-debt-periods';
 import { BillingService } from '../../billing/services/billing.service';
 import { EmailIntakeRunsService } from '../../email-intake/email-intake-runs.service';
@@ -140,28 +141,22 @@ export class GmailSyncService {
       ' before:' + billingBoundary(this.dayAfter(end)).getTime() / 1000;
   }
 
-  async completeTrialHistory(owner: string) {
-    const start = (await this.billing?.importWindow(owner))?.mailFrom ?? this.getMinFromDate();
-    const end = this.getMaxToDate();
-    const accounts = await Promise.all([IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT]
-      .map(provider => this.userIntegrationsService.findAllActiveByUserAndProvider(owner, provider)));
-    for (const row of accounts.flat()) {
-      if (!row.initialImportCompletedAt || row.remoteDisconnectPending ||
-          (row.initialImportFromDate && row.initialImportFromDate <= start && row.initialImportToDate &&
-           row.initialImportToDate >= start)) continue;
-      // Manual imports preserve the incremental cursor and use existing document deduplication.
-      const until = row.initialImportFromDate && row.initialImportFromDate > start && row.initialImportFromDate <= end
-        ? new Date(Date.parse(row.initialImportFromDate + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10) : end;
-      const query = 'after:' + billingBoundary(start).getTime() / 1000 +
-        ' before:' + billingBoundary(this.dayAfter(until)).getTime() / 1000;
-      try {
-        if (this.durableRuns?.enabled()) await this.durableRuns.startManual(owner, [row.id], { query });
-        else await this.gmailDriveImportService.importAllForUser(owner, [row.id], { query });
-      } catch {
-        this.logger.warn('Could not start historical mailbox import after activation');
-      }
+  /** Connection and onboarding scans always use the recent calendar window, including paid owners. */
+  async startRecentImport(owner: string, integrationId: number) {
+    const integration = await this.getConnectedIntegration(owner, integrationId);
+    if (this.hasLiveRunningSync(integration)) return {started:false,alreadyRunning:true};
+    const {from,to} = onboardingWindow();
+    if (!integration.initialImportCompletedAt) return this.startInitialImport(owner,integrationId,from,to);
+    const query = await this.ownerQuery(owner,from,to);
+    if (this.durableRuns?.enabled()) {
+      const runId = await this.durableRuns.start(integration,{type:'MANUAL',query,from,to});
+      return {started:true,runId};
     }
+    await this.userIntegrationsService.markSyncRunning(integration.id);
+    void this.runAdminImport(integration,query);
+    return {started:true};
   }
+
 
   async getSyncStatus(firebaseId: string): Promise<GmailSyncStatusResponse> {
     // Visible accounts only: a REVOKED (user-disconnected) mailbox must not
@@ -426,7 +421,8 @@ export class GmailSyncService {
       return { outcome: 'skipped', detail: 'no sync cursor' };
     }
 
-    const minimum = (await this.billing?.importWindow(integration.firebaseId))?.mailFrom;
+    const ownerMinimum = (await this.billing?.importWindow(integration.firebaseId))?.mailFrom;
+    const minimum = [ownerMinimum, onboardingWindow().from].filter(Boolean).sort().pop();
     const after = Math.floor(Math.max(integration.lastSuccessfulSyncAt.getTime() - NIGHTLY_SYNC_OVERLAP_MS,
       minimum ? billingBoundary(minimum).getTime() : 0) / 1000);
     if(this.durableRuns?.enabled()) {

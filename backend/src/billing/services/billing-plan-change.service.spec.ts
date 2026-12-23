@@ -10,6 +10,7 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
   const owner = { actorFirebaseId: 'owner', subjectFirebaseId: 'owner' };
   let sub: any, paid: any, open: any[], events: any[], manager: any, pricing: any, service: BillingPlanChangeService;
   let failSave: boolean;
+  let activation: any;
   const snapshotOf = (preview: any): PlanChangeSnapshot => {
     const { planChangeQuote, effectiveAt, nextBillingDate, vatRate, expiresAt, ...snapshot } = preview;
     return snapshot;
@@ -54,6 +55,7 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
       try { return await callback(manager); }
       catch (err) { Object.assign(sub, oldSub); events = oldEvents; throw err; }
     }) };
+    activation={next:jest.fn()};
     service = new BillingPlanChangeService(dataSource, pricing);
   });
   afterEach(() => jest.useRealTimers());
@@ -148,7 +150,9 @@ describe.each(['public', 'referral'])('BillingPlanChangeService — %s catalog',
     const preview = await service.preview(owner, 2);
     expect(preview.action).toBe('UPGRADE');
     expect(preview.finalAmountAgorot).toBe(0);
+    (service as any).activation=activation;
     expect((await service.applyLocal(owner, snapshotOf(preview))).status).toBe('APPLIED');
+    expect(activation.next).toHaveBeenCalledWith('owner');
     expect(sub).toEqual({ ...original, planId: 2 });
     expect(events.find(e => e.eventType === BillingEventType.PLAN_CHANGED)?.metadata.withoutCharge).toBe(true);
   });

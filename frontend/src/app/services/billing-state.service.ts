@@ -192,6 +192,7 @@ export interface CheckoutResolutionStatus {
 }
 
 export interface BillingStateResponse {
+  upgradeNotice?: {id:number;bankIncluded:boolean} | null;
   pendingCheckout?: { status: 'PENDING' | 'REVIEW'; flow: 'PLANS' | 'RECOVERY' } | null;
   openBankingEnrollment?: { eventId: number; planId: number; status: 'PREPARE' | 'READY'; firstBillingAt: string } | null;
   pendingCancellation?: { eventId: number; effectiveAt: string } | null;

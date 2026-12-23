@@ -1,3 +1,4 @@
+import { SubscriptionHistoryNoticeComponent } from '../../components/subscription-history-notice.component';
 import { OwnerPaymentAttemptsComponent } from './owner-payment-attempts.component';
 import { ButtonComponent } from '../../components/button/button.component';
 import { PlanCardComponent } from './plan-card.component';
@@ -70,7 +71,7 @@ export interface PlanVM {
 @Component({
   standalone: true,
   selector: 'app-billing-plans',
-  imports: [OwnerPaymentAttemptsComponent, ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
+  imports: [SubscriptionHistoryNoticeComponent, OwnerPaymentAttemptsComponent, ButtonComponent, ProgressSpinner, RouterLink, PlanCardComponent],
   templateUrl: './billing-plans.page.html',
   styleUrl: './billing-plans.page.scss',
 })
@@ -154,14 +155,14 @@ export class BillingPlansPage implements OnInit {
 
   canStartNow(planId: number) {
     const enrollment = this.billing.billingState()?.openBankingEnrollment;
-    return !enrollment || (this.billing.effectiveStatus() === 'TRIAL' &&
+    return !enrollment || (['TRIAL','TRIAL_EXPIRED'].includes(this.billing.effectiveStatus() ?? '') &&
       enrollment.status === 'READY' && enrollment.planId === planId);
   }
 
   async checkout(planId: number, confirmTrial = false): Promise<void> {
     if (this.checkingOutPlanId() !== null || this.confirmingChange() || this.billing.billingState()?.pendingCancellation ||
       !this.canStartNow(planId)) return;
-    const trial = this.billing.effectiveStatus() === 'TRIAL';
+    const trial = ['TRIAL','TRIAL_EXPIRED'].includes(this.billing.effectiveStatus() ?? '');
     const eventId = this.billing.billingState()?.openBankingEnrollment?.eventId;
     const quote = this.trialQuote();
     if (confirmTrial && (!trial || !quote || quote.planId !== planId || quote.eventId !== eventId)) {

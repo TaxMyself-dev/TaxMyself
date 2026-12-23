@@ -452,7 +452,7 @@
             }
         </div>
      </div>
-    @if (!isDelegatedClientView()) { <app-trial-history-notice /> }
+    @if (!isDelegatedClientView()) { <app-subscription-history-notice /><app-trial-history-notice /> }
     @if (canPreviewHome() && betaOwner() === userData.firebaseId) {
       <app-home-beta [owner]="betaOwner()" [bankConnected]="hasOpenBanking()" [refreshKey]="betaRefresh()"
         [canConnect]="!isDelegatedClientView()" (connect)="connectToOpenBanking()" (upload)="openQuickUploadToDrive(undefined, $event)"

@@ -1,3 +1,4 @@
+import { AuthService } from '../../services/auth.service';
 import { TestBed } from '@angular/core/testing';
 import { ActivatedRoute, convertToParamMap, provideRouter } from '@angular/router';
 import { BillingPaymentStatusPage } from './billing-payment-status.page';
@@ -22,8 +23,10 @@ describe('payment progress customer messages',()=>{
     it('renders a calm active-subscription page for ' + stage,async()=>{
       TestBed.configureTestingModule({imports:[BillingPaymentStatusPage],providers:[
         provideRouter([]),
+        {provide:AuthService,useValue:{getCurrentAuthUser:()=>({uid:'owner'})}},
         {provide:ActivatedRoute,useValue:{snapshot:{queryParamMap:convertToParamMap({})}}},
         {provide:BillingStateService,useValue:{
+          billingState:()=>null,
           getCheckoutResolution:async()=>({status:'PENDING',flow:'PLANS',lowProfileId:'lp',progress:{
             paymentConfirmed:true,subscriptionActive:true,stage}}),
           refreshBillingState:async()=>{},setCheckoutReturnContext:()=>{},isPaymentRequired:()=>false,

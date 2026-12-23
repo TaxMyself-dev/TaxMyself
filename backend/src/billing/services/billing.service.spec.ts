@@ -104,6 +104,23 @@ describe('BillingService.getMyBillingState — professional-access overrides', (
     expect(findPlan).toHaveBeenCalledTimes(2);
   });
 
+  it('projects owner upgrade guidance and hides it for delegated or impersonated reads', async () => {
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 3, status: SubscriptionStatus.ACTIVE });
+    subscriptionRepo.manager.query = jest.fn().mockResolvedValue([{ id: 42 }]);
+    expect(await service.getMyBillingState('client-1')).toEqual(expect.objectContaining({upgradeNotice:{ id: 42, bankIncluded: false }}));
+    expect(subscriptionRepo.manager.query.mock.calls[0][1]).toEqual([1,'client-1',3,3,3]);
+    subscriptionRepo.manager.query.mockClear();
+    expect(await service.getMyBillingState('client-1', true)).toEqual(expect.objectContaining({upgradeNotice:null}));
+    expect(await service.getMyBillingState('client-1', false, true)).toEqual(expect.objectContaining({upgradeNotice:null}));
+    expect(subscriptionRepo.manager.query).not.toHaveBeenCalled();
+  });
+
+  it('keeps billing state available when upgrade guidance cannot be read', async () => {
+    subscriptionRepo.findOne.mockResolvedValue({ ...SUBSCRIPTION, planId: 3, status: SubscriptionStatus.ACTIVE });
+    subscriptionRepo.manager.query = jest.fn().mockRejectedValue(Error('temporary read failure'));
+    expect(await service.getMyBillingState('client-1')).toEqual(expect.objectContaining({upgradeNotice:null}));
+  });
+
   it('direct (non-delegated) access: resolveModulesAccess called with isDelegatedAccess=false', async () => {
     await service.getMyBillingState('client-1');
     expect(subscriptionAccessService.resolveModulesAccess).toHaveBeenCalledWith(

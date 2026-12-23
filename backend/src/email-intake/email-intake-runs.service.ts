@@ -93,7 +93,6 @@ export class EmailIntakeRunsService implements OnModuleDestroy {
       if (
         row.status !== IntegrationStatus.ACTIVE ||
         row.connectionBackend !== 'COMPOSIO' ||
-        !row.initialImportCompletedAt ||
         ![IntegrationProvider.GOOGLE, IntegrationProvider.MICROSOFT].includes(
           row.provider,
         )

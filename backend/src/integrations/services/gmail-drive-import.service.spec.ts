@@ -83,17 +83,12 @@ describe('GmailDriveImportService — importAllForUser', () => {
     expect(importFromGmail).not.toHaveBeenCalled();
   });
 
-  it('rejects ACTIVE accounts that have not completed their initial import, before importing anything', async () => {
+  it('allows manual history on a connected account without an initial completion marker',async()=>{
     userIntegrationsService.findAllActiveByUserAndProvider.mockResolvedValue([
-      integration(1, 'ready@example.com'),
-      integration(2, 'pending@example.com', { initialImportCompletedAt: null }),
-    ]);
-    const importFromGmail = jest.spyOn(service, 'importFromGmail');
-
-    await expect(service.importAllForUser('user-1', [1, 2], {})).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
-    expect(importFromGmail).not.toHaveBeenCalled();
+      integration(1,'ready@example.com'),integration(2,'pending@example.com',{initialImportCompletedAt:null})]);
+    const importFromGmail=jest.spyOn(service,'importFromGmail').mockResolvedValue(importResult());
+    await service.importAllForUser('user-1',[1,2],{});
+    expect(importFromGmail).toHaveBeenCalledTimes(2);
   });
 
   it('imports ONLY the selected accounts and aggregates totals', async () => {

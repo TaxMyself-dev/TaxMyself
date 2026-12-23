@@ -72,7 +72,10 @@ export class GmailSyncCronService {
       const batch = candidates.slice(i, i + BATCH_SIZE);
       const results = await Promise.all(
         batch.map((integration) =>
-          this.gmailSyncService.runIncrementalSync(integration),
+          integration.initialImportCompletedAt ? this.gmailSyncService.runIncrementalSync(integration)
+            : this.gmailSyncService.startRecentImport(integration.firebaseId,integration.id)
+              .then(()=>({outcome:'skipped',detail:'Automatic recent mailbox import scheduled'}))
+              .catch(()=>({outcome:'error',detail:'Automatic recent mailbox import could not start'})),
         ),
       );
       for (const result of results) {

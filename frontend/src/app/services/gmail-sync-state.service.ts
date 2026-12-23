@@ -72,7 +72,17 @@ export class GmailSyncStateService {
     });
   }
 
-  /** התחלת הייבוא הראשוני לחשבון ספציפי. רץ ברקע; ההתקדמות נמשכת דרך polling. */
+  /** משיכה אוטומטית בטווח החודשים האחרון; משיכה מוקדמת יותר נבחרת ידנית. */
+  startRecentImport(integrationId: number): void {
+    if (this.isStarting(integrationId)) return;
+    this.setStarting(integrationId,true);
+    this.integrationsService.startRecentMailboxImport(integrationId).subscribe({
+      next:()=>{this.setStarting(integrationId,false);this.startPolling();},
+      error:()=>{this.setStarting(integrationId,false);this.messageService.add({
+        severity:'error',summary:'לא הצלחנו להתחיל את המשיכה',detail:'אפשר לנסות שוב. החיבור לתיבה נשמר.'});},
+    });
+  }
+
   startInitialImport(integrationId: number, fromDate: string, toDate: string): void {
     if (this.isStarting(integrationId)) return;
     this.setStarting(integrationId, true);

@@ -54,7 +54,7 @@ was explicitly authorized/applied to keepintax-dev on 2026-11-23; not production
 
 ## Manual Gmail pull date range
 
-The manual pull dialog requires from/to dates shared by selected accounts. Server validation and inclusive-end query construction reuse GmailSyncService initial-import rules (Jan 1 current year through today in Israel). The API retains its no-date 90-day fallback for existing clients; partial date ranges or combining dates with q are rejected. Initial-import completion and nightly cursor are unchanged.
+The manual pull dialog accepts dates shared by selected connected accounts without requiring an initial import. Server dates use the owner entitlement (trial recent calendar window; paid fixed first-bank-connection minus one year, with the documented no-bank fallback). Partial dates and combining dates with q remain rejected. Verified Gmail/Outlook connection starts the current Jerusalem month and two previous months automatically for trial and paid owners. Onboarding uses the same recent endpoint; older mail is requested manually in settings after upgrade. Internal initial markers and incremental cursors remain bookkeeping, never a customer prerequisite. Nightly jobs recover uninitialized mailboxes and bound their overlap to the recent window.
 
 
 ## Outlook through Composio

@@ -955,3 +955,8 @@ Owner-only GET /billing/payment-attempts returns sanitized recent attempts plus 
 ## Verified payment progress and navigation
 
 Read-only payment progress separates verified capture, activation of the purchased plan, PDF preparation and receipt email delivery. Checkout status and owner attempt views expose sanitized phases. The global pendingCheckout navigation gate excludes a verified active purchased subscription when only receipt/finalization remains pending. Unverified, unactivated and ambiguous attempts stay gated. Receipt failures must never be described as missing activation when activation is independently confirmed. Receipt generation, delivery retries and monetary completion invariants remain unchanged.
+
+
+## Post-upgrade history guidance
+
+First paid activation (including expired trials), paid immediate plan upgrades, recovery activation and zero-cost immediate upgrades dispatch the existing bank-history signal only after activation/commit. Replays do not repeat dispatch. Mail history is manual from settings; verified connection automatically scans only the current Jerusalem month and two previous months for both paid and trial owners. Owner billing state exposes an event-keyed sanitized upgradeNotice, suppressed for delegated/impersonated reads. READY agreement checkout after trial expiry uses the same exact event/amount/next-date confirmation and subscription lock; pending charges, paid periods, stale confirmations and incompatible plans retain their existing protection. See docs/features/trial-history.md.

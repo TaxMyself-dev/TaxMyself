@@ -8,7 +8,7 @@ const { BillingService } = require('../../dist/billing/services/billing.service'
 const { PricingService } = require('../../dist/billing/services/pricing.service');
 const { OpenBankingEnrollmentService } = require('../../dist/billing/services/open-banking-enrollment.service');
 const { TrialActivation } = require('../../dist/billing/services/trial-activation');
-const { BANK_HISTORY, MAIL_HISTORY, TrialHistoryService } = require('../../dist/trial-history.service');
+const { BANK_HISTORY, TrialHistoryService } = require('../../dist/trial-history.service');
 const { FeezbackModule } = require('../../dist/feezback/feezback.module');
 const { IntegrationsModule } = require('../../dist/integrations/integrations.module');
 const { FeezbackService } = require('../../dist/feezback/feezback.service');
@@ -21,8 +21,8 @@ test('loading AppModule preserves both billing dependencies', () => {
   assert.ok(types.includes(OpenBankingEnrollmentService));
 });
 
-test('activation reaches each existing source once and stops on shutdown', async () => {
-  const sources = [[FeezbackModule, BANK_HISTORY, FeezbackService], [IntegrationsModule, MAIL_HISTORY, GmailSyncService]];
+test('activation starts bank history only and stops on shutdown', async () => {
+  const sources = [[FeezbackModule, BANK_HISTORY, FeezbackService]];
   const calls = [];
   const providers = sources.flatMap(([module, token, service]) => {
     const alias = Reflect.getMetadata('providers', module).find(p => p.provide === token);
@@ -38,5 +38,21 @@ test('activation reaches each existing source once and stops on shutdown', async
   activation.next('owner');
   await app.close();
   activation.next('after-close');
-  assert.deepEqual(calls, [[BANK_HISTORY, 'owner'], [MAIL_HISTORY, 'owner']]);
+  assert.deepEqual(calls, [[BANK_HISTORY, 'owner']]);
+});
+
+
+test('verified mailbox connections share the existing Gmail sync singleton', async () => {
+  const { EmailConnectionsService } = require('../../dist/integrations/services/email-connections.service');
+  const { ComposioClientService } = require('../../dist/integrations/services/composio-client.service');
+  const { OauthStateService } = require('../../dist/integrations/services/oauth-state.service');
+  const { UserIntegrationsService } = require('../../dist/integrations/services/user-integrations.service');
+  const { GmailDriveImportService } = require('../../dist/integrations/services/gmail-drive-import.service');
+  const app = await Test.createTestingModule({providers:[
+    GmailSyncService, EmailConnectionsService,
+    ...[ComposioClientService,OauthStateService,UserIntegrationsService,GmailDriveImportService,BillingService]
+      .map(provide=>({provide,useValue:{}})),
+  ]}).compile();
+  assert.equal(app.get(EmailConnectionsService).sync, app.get(GmailSyncService));
+  await app.close();
 });

@@ -443,7 +443,7 @@ export class BillingService {
       [firebaseId],
     );
     const earliest = monthsBefore(record?.firstDay ?? to, 12);
-    return { from: earliest, to, trial, mailFrom: record ? earliest : to.slice(0, 4) + '-01-01' };
+    return { from: earliest, to, trial, mailFrom: record ? earliest : [from, to.slice(0, 4) + '-01-01'].sort()[0] };
   }
 
   async previewCheckout(firebaseId: string, dto: CheckoutPreviewDto, actor?: BillingMutationActorContext) {
@@ -489,7 +489,7 @@ export class BillingService {
 
     const today = billingDate(new Date());
     return {
-      ...(subscription?.status === SubscriptionStatus.TRIAL ?
+      ...(subscription && [SubscriptionStatus.TRIAL,SubscriptionStatus.TRIAL_EXPIRED].includes(subscription.status) ?
         { nextBillingDate: nextBillingPeriod(today, Number(today.slice(8))) } : {}),
       originalAmountAgorot: pricing.originalAmountAgorot,
       discountAmountAgorot: pricing.discountAmountAgorot,
@@ -588,7 +588,7 @@ export class BillingService {
     }
 
     const plan = requestedPlan;
-    if (dto.startEnrollmentNow != null && (subscription.status !== SubscriptionStatus.TRIAL ||
+    if (dto.startEnrollmentNow != null && (![SubscriptionStatus.TRIAL,SubscriptionStatus.TRIAL_EXPIRED].includes(subscription.status) ||
         !plan.modules?.includes(ModuleName.OPEN_BANKING) || dto.recoveryOnly || dto.planChangeQuote)) {
       throw new ConflictException('לא ניתן להקדים את תחילת המנוי עבור תוכנית זו.');
     }
@@ -631,7 +631,7 @@ export class BillingService {
 
     if (dto.startEnrollmentNow != null || dto.confirmedAmountAgorot != null) {
       const today = billingDate(new Date());
-      if (subscription.status !== SubscriptionStatus.TRIAL || dto.confirmedAmountAgorot !== pricing.finalAmountAgorot ||
+      if (![SubscriptionStatus.TRIAL,SubscriptionStatus.TRIAL_EXPIRED].includes(subscription.status) || dto.confirmedAmountAgorot !== pricing.finalAmountAgorot ||
           dto.confirmedNextDate !== nextBillingPeriod(today, Number(today.slice(8)))) {
         throw new ConflictException('המחיר או מועד החיוב השתנו. יש לבדוק ולאשר מחדש.');
       }
@@ -1588,6 +1588,26 @@ export class BillingService {
 
   // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+  private async upgradeGuidance(subscription: Subscription, plan: SubscriptionPlan | null) {
+    if (subscription.status !== SubscriptionStatus.ACTIVE || !subscription.planId) return null;
+    try {
+      const [event] = await this.subscriptionRepo.manager.query(`
+        SELECT id FROM billing_event WHERE subscription_id = ? AND firebase_id = ?
+        AND (
+          (event_type = 'SUBSCRIPTION_ACTIVATED' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.planId')) = ?)
+          OR (event_type = 'PLAN_CHANGED' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.snapshot.action')) = 'UPGRADE'
+            AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.snapshot.targetPlanId')) = ?)
+          OR (event_type = 'PLAN_CHANGED' AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.policy')) = 'ZERO_PRICE_PERIOD_V1'
+            AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.initial')) = 'true'
+            AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.planId')) = ?))
+        ORDER BY id DESC LIMIT 1`, [subscription.id,subscription.firebaseId,subscription.planId,subscription.planId,subscription.planId]);
+      return event ? {id:Number(event.id),bankIncluded:!!plan?.modules?.includes(ModuleName.OPEN_BANKING)} : null;
+    } catch {
+      this.logger?.warn('Post-upgrade guidance is temporarily unavailable');
+      return null;
+    }
+  }
+
   private async buildBillingStateResponse(
     subscription: Subscription,
     plan: SubscriptionPlan | null,
@@ -1637,7 +1657,9 @@ export class BillingService {
     // Custom is a final price; suppress the separate discount so the client cannot subtract it twice.
     const discount = monthly?.source === 'CUSTOM' ? null : this.pricingService.resolveSubscriptionDiscount(subscription);
 
+    const upgradeNotice = isDelegatedAccess || isAdminImpersonation ? null : await this.upgradeGuidance(subscription,plan);
     return {
+      upgradeNotice,
       hasSubscription: true,
       billingBusinessType,
       effectiveMonthlyPriceBeforeVatAgorot,
