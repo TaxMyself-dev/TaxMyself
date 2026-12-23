@@ -1,3 +1,4 @@
+import { ContinuationComponent } from './continuation.component';
 import { CommonModule } from '@angular/common';
 import { InputTextComponent } from '../../components/input-text/input-text.component';
 import { FormsModule } from '@angular/forms';
@@ -124,7 +125,7 @@ export function filterPayments(rows: Payment[], filter: Filter) {
 @Component({
   selector: 'app-home-beta',
   standalone: true,
-  imports: [CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
+  imports: [ContinuationComponent, CommonModule, HomeClassificationComponent, InputTextComponent, FormsModule, SegmentedControlComponent, HomeCalculationComponent, ButtonComponent, MenuButtonComponent, DialogModule, DocumentFilePreviewComponent],
   templateUrl: './home-beta.component.html',
   styleUrls: ['./home-beta.component.scss'],
 })
@@ -157,6 +158,10 @@ export class HomeBetaComponent {
   readonly data = signal<Overview | null>(null);
   readonly showInvitation = computed(() => !!this.business()?.businessNumber &&
     (!this.bankConnected() || this.data()?.connected === false));
+  readonly continuationScope = computed(() => this.canConnect() && this.bankConnected() &&
+    this.agent.onboardingContext() === this.owner() && this.business()?.businessNumber
+    ? [JSON.stringify([this.owner(),this.business().businessNumber])] : []);
+
   canStartSetup(): boolean {
     return this.canConnect() && this.showInvitation() && this.agent.onboardingContext() === this.owner();
   }

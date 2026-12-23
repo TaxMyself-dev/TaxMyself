@@ -6,7 +6,8 @@ import { provideRouter, Router } from '@angular/router';
 import { fakeAsync, TestBed, tick } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { SetupCollectionJob, SetupCollectionService } from '../agent-setup/setup-collection.service';
-import { provideHttpClient } from '@angular/common/http';
+import { of } from 'rxjs';
+import { HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { GenericService } from '../../services/generic.service';
@@ -50,7 +51,8 @@ describe('Home beta', () => {
         provideRouter([]),
         { provide: SetupCollectionService, useValue: collection },
         { provide: MyAgentService, useValue: { onboardingContext: () => 'demo' } },
-        provideHttpClient(),
+        provideHttpClient(withInterceptors([(request, next) => request.url.endsWith('/agent-automation/continuation')
+          ? of(new HttpResponse({body:{count:0,batch:null}})) : next(request)])),
         provideHttpClientTesting(),
         provideNoopAnimations(),
         {

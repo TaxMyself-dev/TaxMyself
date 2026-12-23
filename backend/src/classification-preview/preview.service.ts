@@ -739,6 +739,7 @@ export class ClassificationPreviewService {
         : status === 404 ? 'ROW_NOT_FOUND'
         : status === 400 ? 'INVALID_REQUEST'
         : 'UNEXPECTED_ERROR';
+      classificationTelemetry()?.stage('row.' + stage, { ok: false, status, reason });
       this.logger.warn({
         event: 'ONBOARDING_CLASSIFICATION_NO_PROPOSAL',
         transactionId, stage, status, reason,
@@ -882,6 +883,7 @@ export class ClassificationPreviewService {
                 input: { ...input, ...(activityMap ? { activityMap } : {}), ...(automation && { allowPrivateOverride: true }) },
               })),
             );
+            trace?.stage('batch.planned', { groups: groups.length, rows: eligible.length });
             const plannedAt = trace?.clock() ?? 0;
             await forEachConcurrent(
               groups,
@@ -941,6 +943,7 @@ export class ClassificationPreviewService {
                       },
                     };
                   });
+                  trace?.stage('batch.validated', { rows: outputs.length, accepted: outputs.filter(row => row.status === 200).length });
                   deliver(outputs, group);
                 } catch (error) {
                   deliver(

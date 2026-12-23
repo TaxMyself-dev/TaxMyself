@@ -165,12 +165,17 @@ export class PurposePreviewModel {
     const serializedInput = JSON.stringify(input);
     if (serializedInput.length > MAX_PREVIEW_INPUT_CHARS)
       throw Error('PREVIEW_INPUT_TOO_LARGE');
+    const trace = classificationTelemetry();
+    trace?.stage('model.prepare', { operation: settings.operation });
     const model = getAgentModelId();
     const request = async (report?: (data: any) => Promise<void>) => {
+      trace?.stage('model.preflight');
       await live();
+      trace?.stage('quota.start');
       if (!process.env.OPENAI_API_KEY) throw Error('MODEL_NOT_CONFIGURED');
       const response = await createQuotaFetch('interactive', {
         beforeSend: live,
+        ...(trace && { onStage: (phase: 'quota.admitted' | 'provider.send') => trace.stage(phase) }),
         ...(settings.coordinator && { coordinator: settings.coordinator }),
       })('https://api.openai.com/v1/responses', {
         method: 'POST',
@@ -201,22 +206,27 @@ export class PurposePreviewModel {
           },
         }),
       });
-      if (!response.ok)
+      trace?.stage('provider.http', { status: response.status, ok: response.ok });
+      if (!response.ok) {
+        // Only inspect the discarded error response. Never await or log its free text.
+        if (trace) void logProviderFailure(response, trace);
         throw Object.assign(Error('PREVIEW_MODEL_UNAVAILABLE'), {
           providerHttpStatus: response.status,
         });
+      }
       const body = (await timed('provider.body', () => response.json())) as any;
-      const trace = classificationTelemetry();
       trace?.providerResponse(settings.operation);
       if (trace && Number.isSafeInteger(body.usage?.input_tokens))
         trace.count('model_input_tokens', body.usage.input_tokens);
       if (trace && Number.isSafeInteger(body.usage?.output_tokens))
         trace.count('model_output_tokens', body.usage.output_tokens);
+      trace?.stage('cost.report');
       if (report)
         await report({
           units: openAiUnits(body.usage, false, model),
           requestId: body.id,
         });
+      trace?.stage('model.recheck');
       await live();
       const messages =
         body.output?.filter((item: any) => item.type === 'message') || [];
@@ -246,8 +256,10 @@ export class PurposePreviewModel {
         .filter((c: any) => c.type === 'output_text')
         .map((c: any) => c.text || '')
         .join('');
+      trace?.stage('model.parse');
       const raw = JSON.parse(text);
       try {
+        trace?.stage('model.validate');
         return settings.validate(raw);
       } catch (error) {
         // Only guarded local diagnostics inspect this; HTTP service masks provider errors.
@@ -256,6 +268,7 @@ export class PurposePreviewModel {
         throw error;
       }
     };
+    trace?.stage('cost.begin', { enabled: !!(this.costs && owner) });
     return this.costs && owner
       ? this.costs.measure(
           owner,
@@ -270,4 +283,18 @@ export class PurposePreviewModel {
         )
       : request();
   }
+}
+
+const providerCodes = new Set([
+  'rate_limit_exceeded', 'rate_limit_error', 'insufficient_quota', 'credit_balance_exhausted',
+  'organization_spend_limit_exceeded', 'project_spend_limit_exceeded', 'api_key_spend_limit_exceeded',
+  'slow_down', 'invalid_api_key', 'invalid_request_error', 'invalid_json_schema',
+  'model_not_found', 'context_length_exceeded', 'server_error', 'billing_hard_limit_reached',
+]);
+async function logProviderFailure(response: Response, trace: ReturnType<typeof classificationTelemetry>) {
+  try {
+    const body = await response.json();
+    const code = [body?.error?.code, body?.error?.type].find(value => providerCodes.has(value));
+    trace?.stage('provider.error', { status: response.status, code: code ?? 'unknown' });
+  } catch { /* status already recorded; unreadable responses do not affect the original failure */ }
 }
