@@ -98,11 +98,6 @@
   justify-content: center;
   padding-block: 5rem;
 
-  // PrimeNG spinner size override
-  ::ng-deep .plans-spinner {
-    width: 52px !important;
-    height: 52px !important;
-  }
 }
 
 .plans-empty {

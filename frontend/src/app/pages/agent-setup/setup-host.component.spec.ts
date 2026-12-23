@@ -1,3 +1,4 @@
+import { environment } from 'src/environments/environment';
 import { SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { Component, OnDestroy, signal } from '@angular/core';
@@ -29,7 +30,10 @@ describe('AI-authorized onboarding host', () => {
   let uid: ReturnType<typeof signal<{uid:string}|null>>;
   let client: BehaviorSubject<string|null>;
   let profile: ReturnType<typeof signal<any>>;
+  const originalRollout = environment.enableAiOnboardingForAllEntitledOwners;
+  afterEach(() => { environment.enableAiOnboardingForAllEntitledOwners = originalRollout; });
   beforeEach(() => {
+    environment.enableAiOnboardingForAllEntitledOwners = false;
     created=destroyed=0;
     allowed=signal(false);
     uid=signal<{uid:string}|null>({uid:'owner'});
@@ -47,6 +51,13 @@ describe('AI-authorized onboarding host', () => {
     }).overrideComponent(SetupHostComponent,{set:{imports:[OnboardingProbe]}});
     fixture=TestBed.createComponent(SetupHostComponent);
     fixture.detectChanges();
+  });
+  it('opens setup for ordinary AI owners when the wider rollout is enabled', () => {
+    environment.enableAiOnboardingForAllEntitledOwners = true;
+    profile.set({firebaseId:'owner',role:['REGULAR'],isDemo:false});
+    allowed.set(true); fixture.detectChanges();
+    expect(mounted()).toBeTrue();
+    expect(routeAllowed()).toBeTrue();
   });
   const mounted=()=>!!fixture.nativeElement.querySelector('app-owner-setup');
   const routeAllowed=()=>TestBed.runInInjectionContext(()=>onboardingAccessGuard({} as any,{} as any));

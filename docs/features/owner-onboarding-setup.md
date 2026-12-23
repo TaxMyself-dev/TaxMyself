@@ -4,7 +4,7 @@ Status: implementation candidate on `codex/onboarding-setup`. Elazar explicitly 
 
 ## Experience
 
-`/agent/setup` opens the global owner-only modal. The four top steps cover the business, connections, named accounts/source assignments and explicit automation consent. Registration business name/type are read-only. Existing `/agent/onboarding` conversations remain available; ordinary entry points use the new setup.
+`/agent/setup` opens the full-page owner experience through the single global host. The top progress indicator follows business introduction, banking and assignments, results and required mailbox connection. Registration business name/type are read-only. Existing `/agent/onboarding` conversations remain available; ordinary entry points use the new setup.
 
 Five structured business answers are mandatory: activity, workplace, vehicle/main use, materials/details, and employees. Partial answers persist through the canonical profile memory service, including version checks, history and corrections. Existing facts that cannot be projected into a choice are preserved rather than silently overwritten. There is no parallel profile store. A separate explicit preview action can invoke the shared configured model for analysis; its derived facts are not committed or used by automation.
 
@@ -12,7 +12,7 @@ Banking and mailbox connections retain owner/business/initiating route context. 
 
 Accounts use the existing Bill domain and permanent Source IDs. Names are suggested from business/owner/spouse data and confirmed by the user. Purpose is explicit business/home/mixed; legacy accounts default to unknown and names never imply purpose. Creation is scoped and retry-safe, editing checks duplicates, assignment checks ownership. Unassigned sources cannot enable automation and remain visible in exit warnings. Readiness and consent are server-enforced; source/account context is rechecked before classification writes.
 
-Incomplete setup reappears on a fresh authenticated owner session. Identity changes clear drafts and prevent late responses from exposing another owner's state. The modal waits for existing startup overlays; no side chat is rendered. Report ZIPs and tax planning remain outside this setup. The results card estimates potential deductions from saved expense classifications. For VAT-exempt businesses it estimates expenses deductible from income using the saved tax recognition shares. For VAT-registered businesses it estimates input VAT using the saved VAT recognition shares and the rate for each transaction year. The VAT estimate is shown before document verification.
+An eligible owner without saved answers or completed introduction steps sees the original welcome page, even after opening the questionnaire and leaving it blank. Browser history does not determine progress. Returning owners see a summary for the resolved step in header order (business, banking, results, mail). The primary action reveals the already selected business, step and question group. Active provider returns open their destinations directly. The home-beta business hint selects the initial owned business without forcing a step. Explicit deferral is stored against the authenticated owner. Selecting “אמשיך אחר כך” saves partial answers before leaving. If the save fails, the form stays open. Deferral shows a dismissible reminder on subsequent visits. Without explicit deferral, an interrupted setup resumes from server-confirmed prerequisites and the first incomplete question group. Unsubmitted keystrokes are not guaranteed to survive a browser close. Provider callbacks and explicit entries take precedence over deferral. Identity changes clear drafts and prevent late responses from exposing another owner's state. The page waits for existing startup overlays; no side chat is rendered. Report ZIPs and tax planning remain outside this setup. The results card estimates potential deductions from saved expense classifications. For VAT-exempt businesses it estimates expenses deductible from income using the saved tax recognition shares. For VAT-registered businesses it estimates input VAT using the saved VAT recognition shares and the rate for each transaction year. The VAT estimate is shown before document verification.
 
 ## Approved development schema
 
@@ -60,10 +60,8 @@ transaction insertion. A separately owner/fixture/generation-gated collection
 endpoint performs the existing idempotent import at the final action. Settings
 origin demo behavior retains its original import contract.
 
-An incomplete-setup reminder with a reopen action remains visible outside the
-modal on eligible owner pages; metadata/status refreshes continue after closing.
-The agent settings section always exposes the setup entry point, including after
-setup completion. Incomplete owners still receive the modal on a fresh login.
+The AI assistant on the dashboard is the sole reminder for deferred onboarding.
+Agent settings retain manual setup access, including after completion.
 
 ## Source activity display — 2026-12-03
 
@@ -120,10 +118,11 @@ The existing canonical text fields store the exact trimmed custom text with an O
 
 The global app shell mounts SetupHostComponent, which creates the onboarding component only when MyAgentService.context() confirms current-owner AI-module access. Missing/loading AI entitlement, sign-out and represented-client contexts do not instantiate onboarding or its timers/dialogs. Revoking AI destroys the component and runs its existing teardown; granting access can create it normally. This uses the existing AccessService/BillingState permission source, not the automation-enabled flag or an admin-role bypass. Existing AI route/settings guards and server AgentAiGuard remain in place.
 
-## Dismissible incomplete-setup reminder — 2026-12-05
+## Dashboard reminder and saved position
 
-The small completion reminder has an accessible shared icon-only X button. Dismissal is owner-scoped in sessionStorage for the current browser tab, with in-memory fallback if storage is unavailable. It survives normal navigation/status refresh/reload in that tab and does not carry to another owner. It does not complete onboarding, alter readiness/consent, hide collection progress or remove manual setup access. Closing the main dialog and initial-login prompting retain their existing behavior.
+While setup is closed, the owner setup host offers the reminder for explicit deferrals with a saved position or outstanding requirements. This includes choosing Later after verifying the mailbox but before Finish. Top navigation verifies the signed-in owner and displays the existing AI invitation on the dashboard at most once per owner login in the tab. Dismissing the invitation preserves the saved position. “שנמשיך?” opens /agent/setup directly. The home-beta shortcut uses the same resume decision as the AI invitation. With the introduction approved and no bank connected, the return screen offers banking even if there is no stored position.
 
+“אמשיך אחר כך” sends the step and questionnaire section to the entry endpoint. The owner profile stores the verified business number, step and section under the reserved field_states key _setupResume in the same update as setup_deferred. No migration is required. For deferred owners the Continue button clears both markers after a confirmed server write. Refreshing the welcome screen retains the position. A blank questionnaire still displays the original welcome, then opens the saved section (including the collapsed state). A failed write leaves the welcome page open for retry. Removed businesses and older deferrals without a position fall back to the first unmet requirement. Active provider callbacks keep their original destination. A stored step cannot bypass missing prerequisites or authorize a connection.
 
 ## Confirmed understanding to persisted classification — 2026-12-08
 The four steps are now: business introduction, banking/accounts/payment assignments, mailboxes, and recognized expense results. Development navigation remains unrestricted as explicitly requested; incomplete navigation does not satisfy write/consent/readiness gates.
@@ -402,8 +401,14 @@ Existing owner-wide background scans cover the other approved profiles.
 
 Before connecting Gmail or Outlook the user chooses an owned business. That
 selection also targets direct Drive uploads. It is cleared on re-entry, including
-after provider return, and does not change the introduction form. Mail remains
-optional. No database, permission, provider API or classification rule changes.
+after provider return, and does not change the introduction form. One verified Gmail or Outlook mailbox is required per owner, including for owners with multiple businesses. The target for a new mailbox must still be selected explicitly.
+
+
+## Entry decisions and required mail — 2026-12-23
+
+While the global host checks the owner, the workspace and navigation are hidden. The router may mount the home component in the background. The existing startup modal and provider callback rules still apply. Without a deferral, if the business, banking, assignment and automation prerequisites are satisfied but no active mailbox is verified, entry opens mail directly. The initial in-session path still shows classification results before mail. The final action checks the owner’s mailbox again before starting the import. A disconnected account, pending disconnect or unverified demo connection cannot complete setup. Connecting mail is required to finish setup, not to use independent banking functions.
+
+After saving partial answers, the guarded POST /api/agent-setup/entry accepts a businessNumber and action later or resume. Only the owner’s personal profile invitation changes to setup_deferred. The legacy invitation API reports deferred. Profile writes preserve this marker, manual resumption clears it, and full reset removes it. The existing invitation column is used without a migration. The old browser-only later flag cannot override the account decision. A new deferral is required to save a previous browser-only choice on the server.
 
 ## Shared home and mixed accounts (2026-12-23)
 

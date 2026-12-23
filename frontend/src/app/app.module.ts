@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { AiChatComponent } from './components/ai-chat/ai-chat.component';
 import { BankingToastContentComponent } from './components/open-banking-management/banking-toast-content.component';
 import { SetupHostComponent } from './pages/agent-setup/setup-host.component';
@@ -42,6 +43,7 @@ import { PwaBannersComponent } from './components/pwa-banners/pwa-banners.compon
   declarations: [AppComponent],
   bootstrap: [AppComponent],
   imports: [
+    ScreenLoaderComponent,
     NgxEchartsModule.forRoot({
       echarts: () => import('echarts')
     }),

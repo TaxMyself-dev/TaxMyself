@@ -16,10 +16,11 @@ import { StartupService } from "../../services/startup.service";
 import { IntegrationsService } from "../../services/integrations.service";
 import { captureSetupBankReturn } from "../../services/owner-setup-return";
 
-describe("owner setup actual modal composition", () => {
+describe("owner setup full page composition", () => {
   let bodyDisplay: string;
   let bodyPriority: string;
   beforeEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     bodyDisplay = document.body.style.getPropertyValue("display");
     bodyPriority = document.body.style.getPropertyPriority("display");
     // Component tests do not bootstrap Ionic's app shell. The shared test body's
@@ -27,6 +28,7 @@ describe("owner setup actual modal composition", () => {
     document.body.style.setProperty("display", "block", "important");
   });
   afterEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.bank-return");
     if (bodyDisplay)
@@ -60,7 +62,7 @@ describe("owner setup actual modal composition", () => {
             context: () => "owner",
             reply: jasmine.createSpy('reply').and.resolveTo(),
             status: async () => ({
-              connected: true,
+              connected: false,
               enabled: false,
               businesses: [],
             }),
@@ -71,7 +73,17 @@ describe("owner setup actual modal composition", () => {
     });
     const fixture = TestBed.createComponent(SetupComponent),
       http = TestBed.inject(HttpTestingController);
+    // Mirror the shell so the test checks actual home visibility, not just spinner presence.
+    const root = document.createElement("app-root");
+    const workspace = document.createElement("div");
+    workspace.className = "app-workspace";
+    const originalParent = fixture.nativeElement.parentNode;
+    originalParent.appendChild(root);
+    root.append(workspace, fixture.nativeElement);
     fixture.detectChanges();
+    fixture.detectChanges();
+    expect(root.querySelector(".setup-resolving")).not.toBeNull();
+    expect(getComputedStyle(workspace).display).toBe("none");
     http
       .expectOne((r) => r.url.endsWith("/api/agent-setup"))
       .flush({
@@ -97,10 +109,26 @@ describe("owner setup actual modal composition", () => {
     await fixture.whenStable();
     fixture.detectChanges();
     await fixture.whenStable();
-    const modal = document.querySelector(".owner-setup-dialog") as HTMLElement;
+    const modal = document.querySelector(".owner-setup-page") as HTMLElement;
     expect(modal)
-      .withContext("actual shared dialog must be visible")
+      .withContext("full setup page must be visible")
       .toBeTruthy();
+    expect(root.querySelector(".setup-resolving")).toBeNull();
+    expect(getComputedStyle(workspace).display).toBe("none");
+    originalParent.appendChild(fixture.nativeElement);
+    expect(getComputedStyle(workspace).display).not.toBe("none");
+    root.remove();
+    const welcome = modal.querySelector<HTMLElement>(".welcome")!;
+    expect(welcome.querySelector("#welcome-title")?.textContent).toContain("איזה כיף שהצטרפת");
+    expect(welcome.clientWidth).toBeGreaterThan(300);
+    expect(welcome.scrollWidth).toBeLessThanOrEqual(welcome.clientWidth + 1);
+    expect(modal.querySelector("#setup-activity")).toBeNull();
+    welcome.querySelector<HTMLButtonElement>("button")!.click();
+    fixture.detectChanges();
+    expect(modal.querySelector("#setup-activity")).not.toBeNull();
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    http.expectNone(r => r.method === "POST");
+    fixture.componentInstance.status.update(status => ({...status!, connected:true}));
     expect(modal.querySelector(".business-picker")).toBeNull();
     const original = fixture.componentInstance.state()!;
     const multi = { ...original, businesses: [...original.businesses, {number:'b',name:'צילום',type:'EXEMPT',introductionReady:false}] };
@@ -117,6 +145,21 @@ describe("owner setup actual modal composition", () => {
     fixture.detectChanges();
     expect(modal.querySelector<HTMLButtonElement>('.outlook-action button')!.disabled).toBeFalse();
     expect(modal.querySelector<HTMLButtonElement>('button.channel')!.disabled).toBeFalse();
+    const mail = modal.querySelector<HTMLElement>('.mail-step-content')!;
+    const centerX = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    };
+    const screenCenter = centerX(modal);
+    expect(Math.abs(centerX(mail) - screenCenter)).toBeLessThan(10);
+    for (const selector of ['h1', '.lead', 'h2', '.mailbox-connection p', '.muted']) {
+      expect(getComputedStyle(mail.querySelector(selector)!).textAlign).withContext(selector).toBe('center');
+    }
+    expect(Math.abs(centerX(mail.querySelector('.setup-business-choice')!) - screenCenter)).toBeLessThan(10);
+    const mailButtons = Array.from(mail.querySelectorAll('.choices button'), b => b.getBoundingClientRect());
+    expect(mailButtons.length).toBe(2);
+    const groupCenter = (Math.min(...mailButtons.map(b => b.left)) + Math.max(...mailButtons.map(b => b.right))) / 2;
+    expect(Math.abs(groupCenter - screenCenter)).toBeLessThan(10);
     expect(modal.querySelector('.mail-step')!.scrollWidth).toBeLessThanOrEqual(modal.querySelector('.mail-step')!.clientWidth + 1);
     const view = fixture.componentInstance;
     view.step.set(3);
@@ -166,7 +209,7 @@ describe("owner setup actual modal composition", () => {
     const stepMap = modal.querySelector<HTMLElement>('nav.steps')!;
     expect(stepMap.querySelectorAll('.step').length).toBe(4);
     expect(stepMap.querySelector('[aria-current="step"]')?.textContent).toContain('העסק שלך');
-    expect(getComputedStyle(stepMap).backgroundColor).toBe('rgb(32, 79, 86)');
+    expect(getComputedStyle(stepMap.querySelector('.active .number')!).backgroundColor).toBe('rgb(235, 253, 113)');
     const heading = modal.querySelector<HTMLButtonElement>('.introduction-heading')!;
     expect(heading.getAttribute('aria-expanded')).toBe('false');
     heading.click();
@@ -176,10 +219,11 @@ describe("owner setup actual modal composition", () => {
     expect(workplaceIcons.length).toBe(3);
     await Promise.all(workplaceIcons.map(icon => icon.decode()));
     expect(workplaceIcons.every(icon => icon.naturalWidth > 0 && icon.getBoundingClientRect().width > 0)).toBeTrue();
-    if (window.innerWidth > 760) {
-      expect(stepMap.getBoundingClientRect().width).toBeCloseTo(278, 0);
-      expect(stepMap.getBoundingClientRect().right).toBeLessThan(heading.getBoundingClientRect().left);
-    }
+    expect(stepMap.getBoundingClientRect().bottom).toBeLessThanOrEqual(heading.getBoundingClientRect().top);
+    expect(modal.getBoundingClientRect().width).toBe(document.documentElement.clientWidth);
+    expect(modal.getBoundingClientRect().height).toBe(document.documentElement.clientHeight);
+    expect(modal.closest('.p-dialog-mask')).toBeNull();
+    expect(modal.querySelector('.setup-top button')?.textContent).toContain('אמשיך אחר כך');
     expect(modal.querySelector("app-dev-agent")).toBeNull();
     expect(modal.querySelector(".identity")).toBeNull();
     const bounds = modal.getBoundingClientRect();
@@ -236,6 +280,19 @@ describe("owner setup actual modal composition", () => {
     expect(component.value('workplace')).toBe('home');
     component.step.set(1);fixture.detectChanges();expect(modal.textContent).toContain('נחבר את הבנקאות הפתוחה');expect(modal.textContent).not.toContain('תיבות אימייל');
     expect(modal.textContent).not.toContain('מה תרצה לנהל כאן');expect(modal.textContent).not.toContain('החשבונות במערכת');
+    const markers = Array.from(stepMap.querySelectorAll<HTMLElement>('.number'));
+    expect(markers.length).toBe(4);
+    const check = stepMap.querySelector<HTMLImageElement>('.completed .number img')!;
+    await check.decode();
+    expect(check.src).toContain('assets/owner-onboarding/step-done.svg');
+    expect(getComputedStyle(markers[0]).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(markers[2]).backgroundColor).toBe('rgb(70, 116, 120)');
+    for (const marker of [...markers, check]) {
+      const bounds = marker.getBoundingClientRect();
+      expect(bounds.width).toBe(29);
+      expect(bounds.height).toBe(29);
+    }
+    expect(stepMap.scrollWidth).toBeLessThanOrEqual(stepMap.clientWidth + 1);
     component.state.set({...component.state()!,bills:[{id:2,name:'עסק',businessNumber:'biz',usageType:'business'}],sources:[{id:7,name:'1234',type:'CREDIT_CARD',active:true,billId:2},{id:8,name:'1235678',type:'BANK_ACCOUNT',active:false,billId:null},{id:9,name:'9999',type:'CREDIT_CARD',active:true,billId:null}],unassigned:[]});
     fixture.detectChanges();
     expect(modal.textContent).not.toContain('טוען את שמות הבנקים');
@@ -301,7 +358,7 @@ describe("owner setup actual modal composition", () => {
     expect(picker.getBoundingClientRect().width).toBeGreaterThan(100);
     expect(picker.getBoundingClientRect().right).toBeLessThanOrEqual(window.innerWidth+1);
     const footerButtons = Array.from(modal.querySelectorAll<HTMLButtonElement>('.footer button'));
-    expect(footerButtons.map(button => button.textContent?.trim())).toEqual(['', 'אשלים בהמשך', 'התחל סיווג']);
+    expect(footerButtons.map(button => button.textContent?.trim())).toEqual(['', 'התחל סיווג']);
     expect(footerButtons[0].getAttribute('aria-label')).toBe('חזרה');
     const centers = footerButtons.map(button => {
       const rect = button.getBoundingClientRect();
@@ -645,12 +702,8 @@ describe("owner setup actual modal composition", () => {
     expect(component.classificationActive()).toBeFalse();
     component.state.set(stateBeforeClassification);
     component.dismiss();fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();
-    const closeReminder=fixture.nativeElement.querySelector('.setup-reminder .reminder-close button') as HTMLButtonElement;
-    expect(closeReminder).withContext('reminder must have an actual shared close button').toBeTruthy();
-    closeReminder.click();fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.setup-reminder')).toBeNull();
     expect(component.state()!.missing.length).toBeGreaterThan(0);
-    sessionStorage.removeItem('keepintax.setup.reminder.dismissed:owner');
     http.verify();
   });
 });

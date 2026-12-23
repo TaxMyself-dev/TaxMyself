@@ -1,3 +1,4 @@
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { Component, HostListener, inject, OnInit, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
@@ -10,7 +11,7 @@ import { Router } from '@angular/router';
 @Component({
   standalone: true,
   selector: 'app-billing-recovery',
-  imports: [ButtonComponent],
+  imports: [ScreenLoaderComponent, ButtonComponent],
   template: `
     <main dir="rtl" class="recovery-shell">
       <section class="recovery-card">
@@ -22,7 +23,7 @@ import { Router } from '@angular/router';
 
         @if (loading()) {
           <div class="recovery-state" role="status">
-            <i class="pi pi-spin pi-spinner" aria-hidden="true"></i>
+            <app-screen-loader label="טוענים את פרטי התשלום" />
             <span>טוענים את פרטי התשלום…</span>
           </div>
         } @else if (pendingPayment()) {
@@ -83,7 +84,7 @@ import { Router } from '@angular/router';
       border-radius: 16px; background: #fff7df; color: #9a6700; font-size: 25px; font-weight: 700; }
     h1 { margin: 0; font-size: clamp(26px, 4vw, 34px); line-height: 1.2; }
     .recovery-header p { margin: 10px 0 0; color: #667085; font-size: 16px; }
-    .recovery-state { min-height: 180px; display: flex; align-items: center; justify-content: center; gap: 10px; color: #667085; }
+    .recovery-state { min-height: 180px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #667085; }
     .recovery-error { margin-top: 28px; padding: 16px; border-radius: 12px; background: #fef3f2; color: #b42318; text-align: center; }
     .pending-payment { margin-top: 28px; padding: 18px; display: flex; align-items: flex-start; justify-content: center; gap: 10px;
       border-radius: 14px; background: #f2f4f7; color: #344054; text-align: right; }

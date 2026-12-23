@@ -1,3 +1,4 @@
+import { SetupReminderService } from './setup-reminder.service';
 import { ConnectionUpdate, SetupConnectionUpdates } from './setup-connection-updates.service';
 import { EMPTY as noConnectionUpdates } from 'rxjs';
 import { signal } from "@angular/core";
@@ -47,9 +48,8 @@ describe("owner setup state and tenant boundaries", () => {
     unassigned: [7],
   });
   beforeEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     sessionStorage.removeItem("keepintax.setup.return");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
     owner = signal<string | null>("owner");
     consent = jasmine.createSpy().and.resolveTo({});
     TestBed.overrideProvider(SetupConnectionUpdates, {useValue:{watch:()=>noConnectionUpdates}});
@@ -92,16 +92,17 @@ describe("owner setup state and tenant boundaries", () => {
     fixture.detectChanges();
   });
   afterEach(() => {
+    localStorage.removeItem("keepintax.setup.entry:owner");
     http.verify();
     sessionStorage.removeItem("keepintax.setup.return");
     sessionStorage.removeItem("keepintax.setup.bank-return");
     localStorage.removeItem("keepintax.setup.pending-bank-return:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:owner");
-    sessionStorage.removeItem("keepintax.setup.reminder.dismissed:other");
   });
   async function load() {
     http.expectOne(base).flush(data());
     await fixture.whenStable();
+    fixture.detectChanges();
+    if (component.welcome()) await component.beginSetup();
     fixture.detectChanges();
   }
   it("renders the mailbox conflict on the email step", async () => {
@@ -150,7 +151,7 @@ describe("owner setup state and tenant boundaries", () => {
     captureBankCallback();
     expect(component.bankReturn()?.phase).toBe("waiting");
     fixture.detectChanges();
-    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    expect(document.querySelector(".owner-setup-page p-progressSpinner")).not.toBeNull();
     initialRequest.flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
@@ -170,7 +171,7 @@ describe("owner setup state and tenant boundaries", () => {
     component = fixture.componentInstance;
     fixture.detectChanges();
     const initialRequest = http.expectOne(req => req.url === base && req.params.get("businessNumber") === "biz");
-    expect(document.querySelector(".owner-setup-dialog p-progressSpinner")).not.toBeNull();
+    expect(document.querySelector(".owner-setup-page p-progressSpinner")).not.toBeNull();
     initialRequest.flush(data());
     await fixture.whenStable();
     fixture.detectChanges();
@@ -195,24 +196,60 @@ describe("owner setup state and tenant boundaries", () => {
     issues: [],
     question: null,
   });
-  it("starts at the introduction for the selected home business, preserving saved answers", async () => {
+  it("keeps the selected home business and proceeds to banking after approval without a stored step", async () => {
     await load();
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
     component.visible.set(false);
     Object.defineProperty(TestBed.inject(Router), "url", {
       value: "/agent/setup?from=home-beta&businessNumber=second", configurable: true,
     });
     const opening = component.maybeOpen();
     http.expectOne(r => r.url === base && r.params.get("businessNumber") === "second").flush({
-      ...data(), businessNumber: "second", businessUnderstood: true, missing: [], unassigned: [],
+      ...data(), businessNumber: "second", businessUnderstood: true, missing: [], unassigned: [], sources: [],
       businesses: [{ number: "second", name: "עסק נוסף", type: "LICENSED" }],
       answers: { ...data().answers, activity: "צילום" },
     });
     await opening;
-    expect(component.step()).toBe(0);
+    expect(component.step()).toBe(1);
+    expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
     expect(component.form.get("activity")?.value).toBe("צילום");
     expect(component.state()?.businessNumber).toBe("second");
     expect(consent).not.toHaveBeenCalled();
   });
+  for (const path of ["/agent/setup?from=home-beta&businessNumber=biz", "/agent/setup"]) {
+    it("keeps the bank step after deferring without connecting and continuing from " + path, async () => {
+      owner.set(null); fixture.detectChanges();
+      http.expectOne(base).flush(data());
+      spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+      owner.set("owner"); fixture.detectChanges();
+      const approved = {...data(), businessUnderstood:true, missing:[], unassigned:[], sources:[],
+        answers:{...data().answers,activity:"צילום"}};
+      http.expectOne(base).flush(approved);
+      await fixture.whenStable();
+      await component.beginSetup();
+      expect(component.step()).toBe(1);
+      const closing = component.close();
+      await Promise.resolve();
+      const later = http.expectOne(base+"/entry");
+      expect(later.request.body.step).toBe(1);
+      later.flush({setupDeferred:true});
+      await closing;
+      expect(component.visible()).toBeFalse();
+      Object.defineProperty(TestBed.inject(Router),"url",{value:path,configurable:true});
+      const opening = component.maybeOpen();
+      http.expectOne(req => req.url===base).flush({...approved,setupDeferred:true,
+        setupResume:{businessNumber:"biz",step:later.request.body.step,section:0}});
+      await opening; fixture.detectChanges();
+      expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
+      expect(component.stepIndex()).toBe(1);
+      fixture.nativeElement.querySelector(".welcome button").click();
+      http.expectOne(base+"/entry").flush({setupDeferred:false});
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".bank-step")).toBeTruthy();
+      expect(fixture.nativeElement.querySelector("#setup-activity")).toBeNull();
+      expect(consent).not.toHaveBeenCalled();
+    });
+  }
   it("does not auto-open over the classification experiment and routes only saved demo state to it", async () => {
     await load();
     const router = TestBed.inject(Router),
@@ -385,41 +422,324 @@ describe("owner setup state and tenant boundaries", () => {
     component.confirmBank();
     expect(bank).toHaveBeenCalled();
   });
-  it("dismisses the small reminder for this tab without completing setup or saving anything", async () => {
+  it("retries a failed direct entry and leaves for home on explicit deferral", async () => {
     await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
-    component.dismissReminder();
-    expect(component.showReminder()).toBeFalse();
-    expect(component.state()!.missing.length).toBeGreaterThan(0);
-    expect(component.canEnable()).toBeFalse();
-    expect(consent).not.toHaveBeenCalled();
-    http.expectNone((r) => r.method === "POST");
-    const refresh = (component as any).load();
+    fixture.destroy();
+    const router = TestBed.inject(Router);
+    Object.defineProperty(router, "url", {value:"/agent/setup", configurable:true});
+    const navigate = spyOn(router, "navigateByUrl").and.resolveTo(true);
+    fixture = TestBed.createComponent(SetupComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    http.expectOne(base).flush({}, {status:503, statusText:"Unavailable"});
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain("ניסיון נוסף");
+    component.retryEntry();
+    await load();
+    expect(component.error()).toBe("");
+    const closing = component.close();
+    await Promise.resolve();
+    http.expectOne(base + "/entry").flush({setupDeferred:true});
+    await closing;
+    expect(navigate).toHaveBeenCalledWith("/my-account", {replaceUrl:true});
+  });
+  it("resumes at banking for one approved business without a connection", async () => {
+    owner.set(null); fixture.detectChanges();
     http.expectOne(base).flush(data());
-    await refresh;
-    expect(component.showReminder()).toBeFalse();
+    spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo({connected:false, enabled:false, businesses:[]} as any);
+    owner.set("owner"); fixture.detectChanges();
+    http.expectOne(base).flush({...data(), businessUnderstood:true, missing:[], sources:[], unassigned:[]});
+    await fixture.whenStable();
+    expect(component.step()).toBe(1);
+    expect(component.welcome()).toBeTrue();
+    expect(component.returnScreen()).toBeTruthy();
   });
-  it("scopes reminder dismissal to its owner and restores it on returning to that owner", async () => {
+  it("keeps answers visible and does not defer on a failed save", async () => {
     await load();
-    component.dismiss();
-    component.dismissReminder();
-    owner.set("other");
+    component.form.controls.activity.setValue("צילום");
+    const closing = component.close();
+    http.expectOne(base + "/profile").flush({}, {status:500, statusText:"Error"});
+    await closing;
+    expect(component.visible()).toBeTrue();
+    expect(component.form.controls.activity.value).toBe("צילום");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    expect(component.error()).toContain("לא הצלחנו לשמור");
+  });
+  it("defers only after a successful save and offers a reminder on re-entry", async () => {
+    await load();
+    component.form.controls.activity.setValue("צילום");
+    const closing = component.close();
+    const save = http.expectOne(base + "/profile");
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    save.flush({...data(), answers:{...data().answers,activity:"צילום"}});
+    await Promise.resolve(); await Promise.resolve();
+    const entry = http.expectOne(base + "/entry");
+    expect(entry.request.body).toEqual({action:"later",businessNumber:"biz",step:0,section:component.introductionSection()});
+    entry.flush({setupDeferred:true});
+    await closing;
+    expect(component.visible()).toBeFalse();
+    expect(localStorage.getItem("keepintax.setup.entry:owner")).toBeNull();
+    owner.set(null); fixture.detectChanges();
+    owner.set("owner"); fixture.detectChanges();
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(component.visible()).toBeFalse();
+    expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
+  });
+  it("keeps setup open on a failed preference write", async () => {
+    await load();
+    const closing = component.close();
+    await Promise.resolve();
+    http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
+    await closing;
+    expect(component.visible()).toBeTrue();
+    expect(component.error()).toContain("לא הצלחנו לשמור");
+  });
+  it("keeps the original welcome after starting and deferring without any answers", async () => {
+    localStorage.setItem("keepintax.setup.entry:owner", "started");
+    const blank = {...data(), sources:[], unassigned:[], setupDeferred:true,
+      answers:{...data().answers,activity:"   "},setupResume:{businessNumber:"biz",step:0,section:2}};
+    http.expectOne(base).flush(blank);
+    await fixture.whenStable();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush(blank);
+    await opening; fixture.detectChanges();
+    expect(component.returnScreen()).toBeNull();
+    expect(fixture.nativeElement.querySelector('#welcome-title').textContent).toContain('איזה כיף שהצטרפת');
+    expect(component.introductionSection()).toBe(2);
+    const failed = component.beginSetup();
+    http.expectOne(base+"/entry").flush({}, {status:503,statusText:"Unavailable"});
+    await failed; fixture.detectChanges();
+    expect(component.welcome()).toBeTrue();
+    expect(fixture.nativeElement.querySelector('.welcome [role="alert"]')).toBeTruthy();
+    const retry = component.beginSetup();
+    http.expectOne(base+"/entry").flush({setupDeferred:false});
+    await retry; fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#setup-intro-2')).toBeTruthy();
+  });
+  it("shows the four return screens in navigation order and continues without changing steps", async () => {
+    http.expectOne(base).flush({...data(),answers:{...data().answers,activity:"צילום"}});
+    await fixture.whenStable();
+    const actions = ["ממשיכים להיכרות","ממשיכים לחיבור הבנק","ממשיכים לתוצאות","ממשיכים לחיבור המייל"];
+    for (const [i,step] of [0,1,3,2].entries()) {
+      component.step.set(step);
+      component.welcome.set(true);
+      fixture.detectChanges();
+      const page: HTMLElement = fixture.nativeElement;
+      const welcome = page.querySelector<HTMLElement>(".welcome")!;
+      expect(welcome.querySelector("h1")!.textContent).toContain("איזה כיף שחזרת!");
+      expect(welcome.querySelector(".hello")!.textContent).toContain("שלב "+(i+1)+" מתוך 4");
+      expect(page.querySelectorAll(".step.completed").length).toBe(i);
+      expect(welcome.querySelectorAll(".current-benefit").length).toBe(1);
+      expect(welcome.querySelectorAll("article")[[0,1,1,2][i]].classList.contains("current-benefit")).toBeTrue();
+      expect(welcome.querySelector(".privacy")!.textContent).toContain("כל מה שמילאת נשמר");
+      const button = welcome.querySelector("button")!;
+      expect(button.textContent).toContain(actions[i]);
+      expect(parseFloat(getComputedStyle(button).borderTopLeftRadius)).toBeGreaterThanOrEqual(29);
+      http.expectNone(r => r.url.endsWith('/feezback/source-identities'));
+      button.click(); fixture.detectChanges();
+      if (step === 1) http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+      expect(page.querySelector(".welcome")).toBeNull();
+      expect(component.step()).toBe(step);
+    }
+    expect(component.value("activity")).toBe("צילום");
+    expect(consent).not.toHaveBeenCalled();
+  });
+  it("resumes deferred setup explicitly and clears the account preference", async () => {
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable();
+    expect(component.visible()).toBeFalse();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    await opening; fixture.detectChanges();
+    expect(component.state()?.setupDeferred).toBeTrue();
+    http.expectNone(base+"/entry");
+    const continuing = component.beginSetup();
+    const entry=http.expectOne(base+"/entry");
+    expect(entry.request.body.action).toBe("resume");
+    entry.flush({setupDeferred:false});
+    await continuing;
+    expect(component.visible()).toBeTrue();
+    expect(component.state()?.setupDeferred).toBeFalse();
+  });
+  for (const account of [null, {provider:"GOOGLE",connected:false}, {provider:"MICROSOFT",connected:true,remoteDisconnectPending:true},
+      {provider:"GOOGLE",connected:true}, {provider:"MICROSOFT",connected:true}]) {
+    it("decides home versus required mail before revealing the workspace for "+JSON.stringify(account), async () => {
+      await load(); fixture.destroy();
+      spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+      spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:account?[account]:[]} as any));
+      fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;
+      fixture.detectChanges();fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeTruthy();
+      http.expectOne(base).flush({...data(),businessUnderstood:true,missing:[],unassigned:[]});
+      await fixture.whenStable();fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector(".setup-resolving")).toBeNull();
+      const expected = !account?.connected || !!account.remoteDisconnectPending;
+      expect(component.visible()).toBe(expected);
+      if (expected) {
+        expect(component.step()).toBe(2);
+        expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור המייל");
+        await component.beginSetup(); fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector(".footer app-p-button:last-child button").disabled).toBeTrue();
+      }
+    });
+  }
+  it("waits for demo verification before deciding whether setup is complete", async () => {
+    await load(); fixture.destroy();
+    spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
+    spyOn(TestBed.inject(OnboardingDemoConnector),"current").and.resolveTo({mailboxes:[{provider:"gmail",authorization:"verified"}]});
+    fixture=TestBed.createComponent(SetupComponent);component=fixture.componentInstance;fixture.detectChanges();
+    http.expectOne(base).flush({...data(),syntheticConnections:true,businessUnderstood:true,missing:[],unassigned:[]});
+    await fixture.whenStable();
+    expect(component.hasConnectedMail()).toBeTrue();
+    expect(component.visible()).toBeFalse();
+  });
+  it("rechecks the mailbox before finishing even after an earlier success", async () => {
+    await load();
+    component.state.set({...data(),missing:[],unassigned:[]});
+    component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
+    const start=spyOn(component.collection,"start");
+    await component.finish();
+    expect(component.step()).toBe(2);
+    expect(component.visible()).toBeTrue();
+    expect(component.hasConnectedMail()).toBeFalse();
+    expect(start).not.toHaveBeenCalled();
+    expect(consent).not.toHaveBeenCalled();
+  });
+  it("opens the first unfinished section for a partially saved business", async () => {
+    http.expectOne(base).flush({...data(), answers:{...data().answers,activity:"צילום",workplace:"home",vehicle:"no"}});
+    await fixture.whenStable();
+    expect(component.welcome()).toBeTrue();
+    expect(component.returnScreen()).toBeTruthy();
+    expect(component.introductionSection()).toBe(1);
+  });
+  it("keeps the AI reminder hidden when all requirements have been met since deferral", async () => {
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
+    component.state.update(state=>({...state!,businessUnderstood:true,missing:[],sources:[],unassigned:[]}));
+    component.status.update(status=>({...status!,connected:true,enabled:true}));
+    component.mailStatus.set({accounts:[{provider:"GOOGLE",connected:true}]} as any);
     fixture.detectChanges();
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
-    owner.set("owner");
-    fixture.detectChanges();
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeFalse();
+    expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
   });
-  it("keeps a persistent completion reminder after the modal is dismissed", async () => {
-    await load();
-    component.dismiss();
-    expect(component.showReminder()).toBeTrue();
+  it("only offers the AI reminder for an incomplete deferred owner and clears it on sign out", async () => {
+    const reminder = TestBed.inject(SetupReminderService);
+    http.expectOne(base).flush({...data(),setupDeferred:true});
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(reminder.owner()).toBe("owner");
+    owner.set(null); fixture.detectChanges();
+    expect(reminder.owner()).toBeNull();
   });
+  for (const path of ["/agent/setup", "/agent/setup?from=home-beta&businessNumber=biz"]) {
+    for (const [step, section, selector] of [
+      [0, -1, ".introduction-heading"], [0, 0, "#setup-intro-0"],
+      [0, 1, "#setup-intro-1"], [0, 2, "#setup-intro-2"],
+      [1, 0, ".bank-step"], [3, 0, ".results-step"], [2, 0, ".mail-step"],
+      [2, 0, ".mail-step-content"],
+    ] as const) {
+      const verified = selector === ".mail-step-content";
+      it(`restores ${selector} after Later and a fresh setup host via ${path}`, async () => {
+        await load();
+        const profile = {
+          ...data(), answers: {...data().answers, activity:"צילום"},
+          businessUnderstood: step !== 0, missing: [], sources: [], unassigned: [],
+        };
+        component.state.set(profile);
+        component.step.set(step);
+        component.introductionSection.set(section);
+        const status = {connected: step !== 1, enabled: step === 2, businesses: []};
+        const mail = {accounts: verified ? [{provider:"GOOGLE", connected:true}] : []};
+        component.status.set(status as any);
+        component.mailStatus.set(mail as any);
+        fixture.detectChanges();
+        fixture.nativeElement.querySelector(".setup-top button").click();
+        await Promise.resolve();
+        const later = http.expectOne(base + "/entry");
+        expect(later.request.body).toEqual({businessNumber:"biz", action:"later", step, section});
+        const {action, ...setupResume} = later.request.body;
+        later.flush({setupDeferred:true});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.visible()).toBeFalse();
+        expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
+        fixture.destroy();
+
+        spyOn(TestBed.inject(MyAgentService), "status").and.resolveTo(status as any);
+        spyOn(TestBed.inject(IntegrationsService), "getGmailSyncStatus").and.returnValue(of(mail as any));
+        Object.defineProperty(TestBed.inject(Router), "url", {value:path, configurable:true});
+        fixture = TestBed.createComponent(SetupComponent);
+        component = fixture.componentInstance;
+        spyOn(component as any, "readResults").and.resolveTo();
+        fixture.detectChanges();
+        http.expectOne(req => req.url === base).flush({...profile, setupDeferred:true, setupResume});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.stepIndex()).toBe([0,1,3,2].indexOf(step));
+        http.expectNone(base + "/entry");
+        fixture.nativeElement.querySelector(".welcome button").click();
+        const resume = http.expectOne(base + "/entry");
+        expect(resume.request.body).toEqual({businessNumber:"biz", action:"resume"});
+        resume.flush({setupDeferred:false});
+        await fixture.whenStable(); fixture.detectChanges();
+        expect(component.step()).toBe(step);
+        expect(fixture.nativeElement.querySelector(selector)).toBeTruthy();
+        if (step === 0) expect(component.introductionSection()).toBe(section);
+        expect(consent).not.toHaveBeenCalled();
+      });
+    }
+  }
+  it("resumes the saved section of the second business after a fresh load", async () => {
+    const saved = {...data(),setupDeferred:true,setupResume:{businessNumber:"second",step:0,section:2},
+      businesses:[{...data().businesses[0],introductionReady:true},{number:"second",name:"צילום",type:"LICENSED"}]};
+    http.expectOne(base).flush(saved);
+    await fixture.whenStable();
+    Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+    const opening = component.maybeOpen();
+    http.expectOne(base).flush(saved);
+    await new Promise(resolve=>setTimeout(resolve,0));
+    http.expectOne(r=>r.url===base && r.params.get("businessNumber")==="second").flush({...saved,businessNumber:"second"});
+    await new Promise(resolve=>setTimeout(resolve,0));
+    await opening; fixture.detectChanges();
+    expect(component.returnScreen()?.action).toBe("ממשיכים להיכרות");
+    const continuing = component.beginSetup();
+    const resume=http.expectOne(base+"/entry");
+    expect(resume.request.body).toEqual({action:"resume",businessNumber:"second"});
+    resume.flush({setupDeferred:false});
+    await continuing; fixture.detectChanges();
+    expect(component.step()).toBe(0);
+    expect(component.introductionSection()).toBe(2);
+    expect(component.state()?.businessNumber).toBe("second");
+    expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
+  });
+  for (const step of [1,2,3]) {
+    it("restores saved step "+step+" when earlier requirements are met", async () => {
+      const saved = {...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[],
+        setupDeferred:true,setupResume:{businessNumber:"biz",step,section:0}};
+      http.expectOne(base).flush(saved);
+      await fixture.whenStable(); fixture.detectChanges();
+      if (step === 2) sessionStorage.setItem("keepintax.setup.bank-return", JSON.stringify({
+        owner:"owner", business:"biz", attempt:"previous", phase:"ready", sources:[], returnedAt:Date.now()
+      }));
+      expect(TestBed.inject(SetupReminderService).owner()).toBe("owner");
+      Object.defineProperty(TestBed.inject(Router),"url",{value:"/agent/setup",configurable:true});
+      spyOn(component as any,"readResults").and.resolveTo();
+      const opening = component.maybeOpen();
+      http.expectOne(base).flush(saved);
+      await new Promise(resolve=>setTimeout(resolve,0));
+      await opening; fixture.detectChanges();
+      expect(component.welcome()).toBeTrue();
+      http.expectNone(base+"/entry");
+      const button = fixture.nativeElement.querySelector('.welcome button');
+      button.click();
+      http.expectOne(base+"/entry").flush({setupDeferred:false});
+      await fixture.whenStable(); fixture.detectChanges();
+      expect(component.welcome()).toBeFalse();
+      expect(component.step()).toBe(step);
+      expect(component.visible()).toBeTrue();
+    });
+  }
   it("routes an eligible bank demo through the guarded provider and retains its origin", async () => {
     await load();
     component.state.update((state) => ({
@@ -568,6 +888,7 @@ describe("owner setup state and tenant boundaries", () => {
     component.state.set({ ...data(), missing: [], unassigned: [] });
     spyOn<any>(component, "saveProfile").and.resolveTo();
     spyOn(component, "authorizeAutomation").and.resolveTo();
+    spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"GOOGLE",connected:true}]} as any));
     const collection = spyOn(component.collection, "start").and.returnValue(new Promise(() => {}));
     const navigate = spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
 
@@ -584,6 +905,7 @@ describe("owner setup state and tenant boundaries", () => {
     spyOn<any>(component, "saveProfile").and.resolveTo();
     spyOn(component, "authorizeAutomation").and.resolveTo();
     spyOn(TestBed.inject(Router), "navigate").and.resolveTo(true);
+    spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:[{provider:"MICROSOFT",connected:true}]} as any));
     const mailJob = { kind: "mail" as const, key: "mail:1", label: "Gmail", startedAt: "2026-12-21T22:00:00Z" };
     component.collection.jobs.set([{ ...mailJob, state: "failed" }]);
     const start = spyOn(component.collection, "start").and.resolveTo();
@@ -1219,6 +1541,7 @@ describe("owner setup state and tenant boundaries", () => {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     http.match(r => r.url.endsWith('/onboarding/result')).forEach(r => r.flush({rows:[]}));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
+    expect(component.returnScreen()?.action).toBe('ממשיכים לתוצאות');
     expect(component.state()!.sources[0].billId).toBe(2);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
     expect(component.canEnable()).toBeTrue();
@@ -1335,7 +1658,7 @@ describe("owner setup state and tenant boundaries", () => {
       expect(component.classificationRequested()).toBeTrue();
       expect(component.error()).toBe('');
       expect(component.incompleteBankImportFor()).toBe(incomplete ? 'biz' : null);
-      const warning = document.querySelector('.owner-setup-dialog .notice.warning');
+      const warning = document.querySelector('.owner-setup-page .notice.warning');
       expect(warning?.textContent ?? '').not.toContain('הסיווג יכלול את התנועות הזמינות');
     });
   }

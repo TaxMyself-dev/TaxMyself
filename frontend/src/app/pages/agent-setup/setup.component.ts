@@ -1,3 +1,6 @@
+import { returnScreens, welcomeBenefits } from './setup-welcome';
+import { SetupReminderService } from './setup-reminder.service';
+import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
 import { SetupBankConsentComponent } from "./setup-bank-consent.component";
 import { SetupResultProgressComponent } from './setup-result-progress.component';
@@ -123,6 +126,8 @@ function formatTotals(
   return [...cents].map(([currency, amount]) => formatAmount(amount / 100, currency)).join(' + ');
 }
 interface SetupState {
+  setupDeferred?: boolean;
+  setupResume?: { businessNumber: string; step: number; section: number };
   businessUnderstood?: boolean;
   syntheticConnections?: boolean;
   devExperiment?: boolean;
@@ -177,7 +182,7 @@ const empty = (): Answers => ({
 });
 const RESULTS_REFRESH_ERROR = "לא הצלחנו לעדכן את התוצאות כרגע";
 const RETURN_KEY = "keepintax.setup.return";
-const REMINDER_DISMISSED_KEY = "keepintax.setup.reminder.dismissed:";
+
 /** Browser callbacks are presentation hints only; readiness always comes from the server. */
 export function connectionReturnMessage(url: string): string {
   const params = new URLSearchParams((url.split("?")[1] || "").split("#")[0]);
@@ -186,10 +191,10 @@ export function connectionReturnMessage(url: string): string {
     params.get("googleIntegration") ||
     params.get("outlookIntegration");
   if (result === "error" && !params.has("feezbackStatus") && params.get("reason") === "account_conflict") {
-    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או להמשיך בינתיים.";
+    return "לא ניתן לחבר את התיבה. ייתכן שהיא מחוברת למשתמש אחר, שנבחרה תיבה אחרת או שמתבצע סנכרון. אפשר לנסות שוב או לבחור ספק אחר.";
   }
   if (result === "failure" || result === "error")
-    return "החיבור לא הושלם. אפשר לנסות שוב או להמשיך בינתיים.";
+    return "החיבור לא הושלם. אפשר לנסות שוב או לבחור ספק אחר.";
   return result === "success"
     ? "חזרת מהחיבור. מצב המקורות מתעדכן לפי האימות בשרת."
     : "";
@@ -198,6 +203,7 @@ export function connectionReturnMessage(url: string): string {
   selector: "app-owner-setup",
   standalone: true,
   imports: [
+    ScreenLoaderComponent,
     NgTemplateOutlet,
     SetupDictationComponent,
     SetupResultProgressComponent,
@@ -215,7 +221,7 @@ export function connectionReturnMessage(url: string): string {
     InputSelectComponent,
   ],
   templateUrl: "./setup.component.html",
-  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss"],
+  styleUrls: ["./setup.component.scss", "./setup-payment-purposes.scss", "./setup-page.scss"],
 })
 export class SetupComponent implements OnDestroy {
   private http = inject(HttpClient);
@@ -350,31 +356,71 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation)) this.bankConnecting.set(false);
     }
   }
-  readonly reminderDismissed = signal(false);
-  dismissReminder() {
-    if (!this.owner) return;
-    this.reminderDismissed.set(true);
-    try {
-      sessionStorage.setItem(REMINDER_DISMISSED_KEY + this.owner, "1");
-    } catch {
-      /* Keep dismissal in memory if storage is unavailable. */
+  readonly welcome = signal(false);
+  readonly resolvingEntry = signal(false);
+  readonly welcomeBenefits = welcomeBenefits;
+  readonly benefitIcons = ['pi-briefcase', 'pi-credit-card', 'pi-search'];
+  readonly returnScreen = computed(() => {
+    const profile = this.state();
+    if (!this.welcome() || !profile) return null;
+    const started = this.step() !== 0 || profile.businessUnderstood ||
+      profile.businesses.some(b => b.introductionReady) ||
+      Object.values(profile.answers).some(value => value?.trim());
+    return started ? returnScreens[this.stepIndex()] : null;
+  });
+
+  private async saveEntry(action: "later" | "resume", owner: string, generation: number) {
+    const businessNumber = this.state()?.businessNumber;
+    if (!businessNumber || !this.valid(owner, generation)) return;
+    const position = action === "later"
+      ? {businessNumber, step: this.step(), section: this.introductionSection()}
+      : undefined;
+    const result = await firstValueFrom(this.http.post<{setupDeferred:boolean}>(
+      this.base + "/entry", {
+        businessNumber, action, ...position,
+      }
+    ));
+    if (result.setupDeferred !== (action === "later")) throw new Error("Entry preference not saved");
+    if (this.valid(owner, generation))
+      this.state.update(state => state && {...state, setupDeferred:result.setupDeferred, setupResume:position});
+  }
+
+  async beginSetup() {
+    const owner = this.owner, generation = this.generation;
+    if (!owner || !this.welcome() || this.busy()) return;
+    this.error.set("");
+    if (this.state()?.setupDeferred) {
+      this.busy.set(true);
+      try {
+        await this.saveEntry("resume", owner, generation);
+      } catch {
+        if (this.valid(owner, generation)) this.error.set("לא הצלחנו להמשיך כרגע. נסו שוב.");
+        return;
+      } finally {
+        if (this.valid(owner, generation)) this.busy.set(false);
+      }
+      if (!this.valid(owner, generation)) return;
     }
+    this.welcome.set(false);
+    this.focusStep();
   }
-  showReminder() {
-    return (
-      !this.reminderDismissed() &&
-      !!this.owner &&
-      this.allowed() &&
-      !!this.state() &&
-      !this.visible() &&
-      this.incomplete()
-    );
+
+  private focusStep() {
+    requestAnimationFrame(() => {
+      const body = this.setupHost.nativeElement.querySelector(".setup-content") as HTMLElement | null;
+      body?.scrollTo({ top: 0 });
+      body?.focus({ preventScroll: true });
+    });
   }
+
   readonly collectionFailed = (job: { state: string }) =>
     job.state === "failed" || job.state === "partial";
   showCollection() { return false; }
-  openSetup() {
-    void this.router.navigateByUrl("/agent/setup");
+  retryEntry() {
+    if (this.busy() || this.state()) return;
+    this.visible.set(false);
+    this.error.set("");
+    void this.maybeOpen();
   }
   retryCollection() {
     if (this.owner && this.canEnable())
@@ -398,8 +444,16 @@ export class SetupComponent implements OnDestroy {
   }
   hasMailbox(provider: "GOOGLE" | "MICROSOFT") {
     return this.connectedMailboxes().some(
-      (m: any) => m.provider === provider && m.connected
+      (m: any) => (m.provider ?? "GOOGLE") === provider && m.connected === true && !m.remoteDisconnectPending
     );
+  }
+  hasConnectedMail() {
+    return this.hasMailbox("GOOGLE") || this.hasMailbox("MICROSOFT");
+  }
+  private async readMail(synthetic: boolean) {
+    if (synthetic) return { demo: await this.demo.current().catch(() => null), mail: null };
+    const mail = await firstValueFrom(this.integrations.getGmailSyncStatus().pipe(timeout(15000))).catch(() => null);
+    return { demo: null, mail };
   }
   readonly demoConnections = signal<any>(null);
   readonly mailStatus = signal<GmailSyncStatus | null>(null);
@@ -1253,6 +1307,7 @@ export class SetupComponent implements OnDestroy {
   private poll?: ReturnType<typeof setInterval>;
   private resultPoll?: ReturnType<typeof setInterval>;
   private pollGeneration = 0;
+  private readonly reminder = inject(SetupReminderService);
   private reminderPoll?: ReturnType<typeof setInterval>;
   private readSerial = 0;
   private dirty = false;
@@ -1263,12 +1318,18 @@ export class SetupComponent implements OnDestroy {
         this.dirty = true;
       })
     );
+    effect(() => {
+      const owner = this.agent.context();
+      const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
+        !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
+      this.reminder.owner.set(eligible ? owner : null);
+    });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
       setInterval(() => {
         if (
           this.owner &&
           this.allowed() &&
-          this.state() &&
+          this.state()?.setupDeferred &&
           !this.visible() &&
           !this.busy() &&
           !this.dirty
@@ -1301,6 +1362,7 @@ export class SetupComponent implements OnDestroy {
         this.bankServerReady = false;
         this.checkingBank.set(false);
         if (this.visible() && this.state()?.businessNumber === flow.business && !this.pendingIntroduction()) {
+          this.welcome.set(false);
           this.step.set(1);
           this.startPolling();
         } else if (this.busy() && !this.state() && this.bankWaiting()) {
@@ -1348,16 +1410,10 @@ export class SetupComponent implements OnDestroy {
     this.bankCollectionStarted = false;
     this.awaitingBankReturn = false;
     this.mailCollectionStarted = false;
-    try {
-      this.reminderDismissed.set(
-        !!owner &&
-          sessionStorage.getItem(REMINDER_DISMISSED_KEY + owner) === "1"
-      );
-    } catch {
-      this.reminderDismissed.set(false);
-    }
     ++this.generation;
     this.prompted = false;
+    this.welcome.set(false);
+    this.resolvingEntry.set(false);
     this.busy.set(false);
     this.error.set("");
     this.connectionFeedback.set("");
@@ -1432,7 +1488,9 @@ export class SetupComponent implements OnDestroy {
         !(manual && marker?.step === 2))
     )
       return;
-    const bankReturn = readSetupBankReturn(owner);
+    const storedBankReturn = readSetupBankReturn(owner);
+    // A completed return can remain in the tab after the owner moves on to mail.
+    const bankReturn = storedBankReturn?.phase === "ready" ? null : storedBankReturn;
     if (this.prompted && !manual && !marker) return;
     this.bankReturn.set(bankReturn);
     // A provider return must always resume its original owner-bound step.
@@ -1440,6 +1498,7 @@ export class SetupComponent implements OnDestroy {
     const homeBusiness = entry?.get("from") === "home-beta" ? entry.get("businessNumber")?.trim() : undefined;
     const generation = this.generation;
     this.busy.set(true);
+    this.resolvingEntry.set(true);
     if (!this.state() && this.bankWaiting()) {
       this.step.set(1);
       this.openWhenClear();
@@ -1457,34 +1516,58 @@ export class SetupComponent implements OnDestroy {
       }
       const currentBankReturn = this.bankReturn();
       this.prompted = true;
-      if (!manual && !marker && !currentBankReturn && !this.incomplete()) return;
-      this.step.set(
+      if (!manual && !marker && !currentBankReturn &&
+          (!this.incomplete() || this.state()?.setupDeferred)) return;
+      const deferred = this.state()?.setupDeferred;
+      // Home selects the initial business, not the step. A saved position belongs
+      // to the owner and can point to another owned business.
+      const resume = deferred && !marker && !currentBankReturn
+        ? this.state()?.setupResume : undefined;
+      if (resume && resume.businessNumber !== this.state()?.businessNumber) {
+        if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
+      }
+      const showWelcome = !marker && !currentBankReturn && (!!resume || this.incomplete());
+      if (deferred && !showWelcome) {
+        await this.saveEntry("resume", owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
+      const resolveStep = () =>
         currentBankReturn && currentBankReturn.phase !== 'ready' ? 1 : marker
           ? marker.step ?? 1
-          : (homeBusiness && !currentBankReturn) || this.state()!.businessUnderstood === false ||
+          : resume?.step === 0 ? 0
+          : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : this.needsSourceAssignment() || (this.state()!.businesses.length > 1 && !this.status()?.connected)
+          : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
           ? 1
-          : 3
-      );
+          : resume ? resume.step
+          : !currentBankReturn && this.status()?.enabled && !this.hasConnectedMail()
+          ? 2
+          : 3;
+      this.step.set(resolveStep());
       const pending = this.pendingIntroduction();
-      if (homeBusiness && !currentBankReturn) {
-        await this.startIntroduction(owner, generation);
-        if (!this.valid(owner, generation)) return;
-      } else if (pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
+      if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
         await this.redirectToPendingIntroduction(owner, generation);
         if (!this.valid(owner, generation)) return;
       }
       if (this.step() > 0 && this.state()?.accountsNeedSetup) {
         try {
           await this.ensureAccounts();
+          if (!this.valid(owner, generation)) return;
+          // Consolidation may have replaced stale bill IDs used to choose the entry step.
+          this.step.set(resolveStep());
         } catch (error) {
           if (!this.valid(owner, generation)) return;
           this.step.set(1);
           this.error.set(this.accountError(error));
         }
         if (!this.valid(owner, generation)) return;
+      }
+      this.welcome.set(showWelcome);
+      if (showWelcome && this.step() === 0) {
+        const savedSection = resume?.step === 0 ? resume.section : undefined;
+        this.introductionSection.set(savedSection ??
+          [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
       }
       if (this.step() === 3 && this.state()?.businessUnderstood === true) void this.readResults();
       if (this.visible()) this.startPolling();
@@ -1507,7 +1590,10 @@ export class SetupComponent implements OnDestroy {
         this.visible.set(true);
       }
     } finally {
-      if (this.valid(owner, generation)) this.busy.set(false);
+      if (this.valid(owner, generation)) {
+        this.resolvingEntry.set(false);
+        this.busy.set(false);
+      }
     }
   }
   private captureReturnFeedback(url: string) {
@@ -1547,6 +1633,7 @@ export class SetupComponent implements OnDestroy {
       return;
     }
     this.visible.set(true);
+    this.focusStep();
     if (marker) this.clearReturn();
     if (this.state()) this.startPolling();
     else this.startBankDeadline();
@@ -1565,13 +1652,11 @@ export class SetupComponent implements OnDestroy {
     // and its connection status are read at the same point in the return flow.
     let state: SetupState;
     let status: Awaited<ReturnType<MyAgentService['status']>>;
-    let mail: ReturnType<typeof this.mailStatus>;
+    let mail: Awaited<ReturnType<SetupComponent["readMail"]>>;
     const requestState = () => firstValueFrom(this.http.get<SetupState>(this.base, {
       params: business ? { businessNumber: business } : {},
     }));
-    const requestMail = (current: SetupState) => current.syntheticConnections
-      ? Promise.resolve(null)
-      : firstValueFrom(this.integrations.getGmailSyncStatus()).catch(() => null);
+    const requestMail = (current: SetupState) => this.readMail(!!current.syntheticConnections);
     if (revealBankSources) {
       // Use the live status after the source read for this callback.
       state = await requestState();
@@ -1584,14 +1669,7 @@ export class SetupComponent implements OnDestroy {
     if (!this.valid(owner, generation)) return false;
     if (serial !== this.readSerial || (revealBankSources &&
         (!this.visible() || this.step() !== 1 || this.bankReturn()?.attempt !== revealAttempt))) return false;
-    if (state.syntheticConnections) {
-      void this.demo.current().then(demoState => {
-        if (this.valid(owner, generation) && serial === this.readSerial)
-          this.demoConnections.set(demoState);
-      }).catch(() => undefined);
-    } else {
-      this.demoConnections.set(null);
-    }
+    this.demoConnections.set(mail.demo);
     const banking = this.bankReturn();
     const preserveSources = !revealBankSources && banking?.business === state.businessNumber && banking.phase !== 'ready';
     if (preserveSources) {
@@ -1602,7 +1680,7 @@ export class SetupComponent implements OnDestroy {
       state = { ...state, sources, unassigned: sources.filter(row=>row.active && row.billId == null).map(row=>row.id) };
     }
     this.status.set(preserveSources ? { ...status, connected: banking.connected } : status);
-    this.mailStatus.set(mail);
+    this.mailStatus.set(mail.mail);
     if (this.dirty || connectionsOnly) {
       // Keep unsaved answers while accepting server-owned connection metadata.
       this.state.update(current => current?.businessNumber === state.businessNumber
@@ -1717,7 +1795,8 @@ export class SetupComponent implements OnDestroy {
       !!this.status()?.businesses?.some((b) => b.missing.length) ||
       this.needsSourceAssignment() ||
       !this.status()?.connected ||
-      !this.status()?.enabled
+      !this.status()?.enabled ||
+      !this.hasConnectedMail()
     );
   }
   canEnable() {
@@ -1898,7 +1977,7 @@ export class SetupComponent implements OnDestroy {
       this.introductionNotice.set(current.businessUnderstood && !current.missing.length
         ? `מעולה, סיימנו את ההיכרות עם ״${previousName}״. עכשיו נכיר את ״${next.name}״.`
         : '');
-      this.setupHost.nativeElement.querySelector('.owner-setup-dialog .body')?.scrollTo({ top: 0 });
+      this.setupHost.nativeElement.querySelector('.owner-setup-page .body')?.scrollTo({ top: 0 });
     }
     return true;
   }
@@ -1979,6 +2058,7 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
         if (next === 2) this.mailBusinessForm.reset();
         this.step.set(next);
+        this.focusStep();
         if (next !== 1) this.stopBankWatch();
         if (next === 1) {
           if (!this.state()?.syntheticConnections || this.state()?.accountsNeedSetup) {
@@ -2006,8 +2086,12 @@ export class SetupComponent implements OnDestroy {
     try {
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
-      if (this.incomplete()) this.warning.set(true);
-      else this.dismiss();
+      // A verified mailbox can satisfy the last prerequisite before the user presses Finish.
+      if (this.state()) {
+        await this.saveEntry("later", owner, generation);
+        if (!this.valid(owner, generation)) return;
+      }
+      this.dismiss();
     } catch {
       if (this.valid(owner, generation))
         this.error.set("לא הצלחנו לשמור. הפרטים נשארו בטופס.");
@@ -2020,6 +2104,7 @@ export class SetupComponent implements OnDestroy {
     this.voice.cancel();
     this.warning.set(false);
     this.visible.set(false);
+    this.welcome.set(false);
     this.stopBankWatch();
     if (!this.classificationActive()) this.stopPolling();
     if (completed) {
@@ -2027,7 +2112,7 @@ export class SetupComponent implements OnDestroy {
         queryParams: { onboarding: "documents", businessNumber: this.state()?.businessNumber },
       });
     } else if (this.router.url.startsWith("/agent/setup")) {
-      void this.router.navigateByUrl("/ai");
+      void this.router.navigateByUrl("/my-account", { replaceUrl: true });
     }
   }
   openClassificationPreview() {
@@ -2052,11 +2137,7 @@ export class SetupComponent implements OnDestroy {
   async finish() {
     const owner = this.owner,
       generation = this.generation;
-    if (!owner) return;
-    if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
-      this.dismiss(true);
-      return;
-    }
+    if (!owner || this.busy()) return;
     this.error.set("");
     if (!this.canEnable()) {
       this.warning.set(true);
@@ -2064,6 +2145,19 @@ export class SetupComponent implements OnDestroy {
     }
     this.busy.set(true);
     try {
+      const verified = await this.readMail(!!this.state()?.syntheticConnections);
+      if (!this.valid(owner, generation)) return;
+      this.demoConnections.set(verified.demo);
+      this.mailStatus.set(verified.mail);
+      if (!this.hasConnectedMail()) {
+        this.step.set(2);
+        this.error.set("כדי לסיים את ההיכרות צריך לחבר תיבת Gmail או Outlook פעילה.");
+        return;
+      }
+      if (this.mailCollectionStarted && !this.collection.mailRetryable()) {
+        this.dismiss(true);
+        return;
+      }
       await this.saveProfile();
       if (!this.valid(owner, generation)) return;
       await this.authorizeAutomation();
@@ -2338,7 +2432,7 @@ export class SetupComponent implements OnDestroy {
     } catch {
       if (this.valid(owner, generation))
         this.error.set(
-          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או להמשיך בינתיים."
+          "לא ניתן להתחיל את חיבור המייל. אפשר לנסות שוב או לבחור ספק אחר."
         );
     } finally {
       if (this.valid(owner, generation)) {
@@ -2497,6 +2591,7 @@ export class SetupComponent implements OnDestroy {
     clearTimeout(this.nextResultTimer);
     this.clearUnderstanding();
     this.voice.cancel();
+    this.reminder.owner.set(null);
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();
