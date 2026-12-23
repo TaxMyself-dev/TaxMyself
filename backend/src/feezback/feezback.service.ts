@@ -2757,6 +2757,22 @@ export class FeezbackService {
   }
 
   async triggerFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual'): Promise<void> {
+    const run = await this.scheduleFullSync(firebaseId, triggeredBy);
+    await run?.completion;
+  }
+
+  async syncIfTransactionCacheEmpty(firebaseId: string): Promise<boolean> {
+    const run = await this.scheduleFullSync(firebaseId, 'login', true);
+    if (!run) return false;
+    void run.completion.catch(error => this.logger.error('Home cache recovery sync failed', error?.stack));
+    return true;
+  }
+
+  private async scheduleFullSync(
+    firebaseId: string,
+    triggeredBy: 'login' | 'webhook' | 'manual',
+    onlyIfCacheEmpty = false,
+  ): Promise<{ completion: Promise<void> } | undefined> {
     // The browser may sign in again on its way back from the provider. Keep
     // that login from starting a yearly pull or overwriting the bounded run.
     if (triggeredBy === 'login' && onboardingBankingBlocksClassification(firebaseId)) return;
@@ -2777,9 +2793,8 @@ export class FeezbackService {
     const existing = this.runningFullSyncByUser.get(firebaseId);
     if (existing) {
       console.log(`⏭️  [FullSync] Skipped — already running, reusing in-flight promise | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`);
-      return existing;
+      return { completion: existing };
     }
-
 
     // Capture sync state BEFORE markSyncRunning overwrites it so doFullSync can
     // correctly determine whether the cache was empty at the time sync was triggered.
@@ -2797,7 +2812,16 @@ export class FeezbackService {
     // a single Node process. If another process (or pod) already holds the
     // lock, bail out instead of running a duplicate sync.
     const lockResult = await this.withConnectedUserLock<{acquired:boolean;runId?:string}>(firebaseId,
-      () => this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy), async () => ({ acquired: false }))
+      async () => {
+        if (onlyIfCacheEmpty) {
+          // A Home visit must not take over a long-running pull on another replica.
+          const current = await this.userSyncStateService.getSyncState(firebaseId);
+          if (current?.fullProcessStatus === 'running' || await this.processingService.hasTransactionCache(firebaseId)) {
+            return { acquired: false };
+          }
+        }
+        return this.userSyncStateService.markSyncRunning(firebaseId, triggeredBy);
+      }, async () => ({ acquired: false }))
       .catch(err => {
         this.logger.error(
           `[FullSync] Failed to acquire DB lock | firebaseId=${masked} | error=${err?.message}`,
@@ -2807,18 +2831,18 @@ export class FeezbackService {
       });
     if (!lockResult.acquired) {
       console.log(
-        `⏭️  [FullSync] Skipped — another instance already holds the DB lock | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`,
+        `⏭️  [FullSync] Skipped — no new sync acquired | triggeredBy=${triggeredBy} | firebaseId=${masked}\n`,
       );
       return;
     }
 
     if (devExperimentEnabled()) changeExperiment(firebaseId, {pullStartedAt:Date.now(), pullStatus:'running', pullRunId:lockResult.runId});
-    const promise = this.pullRunScope.run(lockResult.runId,()=>this.doFullSync(firebaseId, triggeredBy, masked, preSyncState, lockResult.runId)).finally(() => {
+    const promise = this.pullRunScope.run(lockResult.runId,()=>this.doFullSync(firebaseId, triggeredBy, masked, preSyncState, lockResult.runId, onlyIfCacheEmpty)).finally(() => {
       this.runningFullSyncByUser.delete(firebaseId);
     });
 
     this.runningFullSyncByUser.set(firebaseId, promise);
-    return promise;
+    return { completion: promise };
   }
 
   /** Builds a SourceResult[] from the raw bank + card fetch responses. */
@@ -3134,7 +3158,7 @@ export class FeezbackService {
       cardErrors: type === 'card' ? failed : [], processingError };
   }
 
-  private async doFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual', masked: string, preSyncState?: UserSyncState | null, runId?: string): Promise<void> {
+  private async doFullSync(firebaseId: string, triggeredBy: 'login' | 'webhook' | 'manual', masked: string, preSyncState?: UserSyncState | null, runId?: string, cacheWasEmpty = false): Promise<void> {
     try {
       // Gate — requires BOTH: subscription plan includes OPEN_BANKING, AND
       // the user has actually completed OB onboarding (connected a bank
@@ -3159,11 +3183,13 @@ export class FeezbackService {
       const NON_FRESH_STATUSES = ['completed', 'running', 'failed'];
       const syncHasRun = !!syncState &&
         NON_FRESH_STATUSES.includes(syncState.fullProcessStatus as string);
-      // Only LOGIN respects the cache: if a prior sync exists it either retries
+      // Ordinary LOGIN uses the recorded state. Home cache recovery has already
+      // verified that no rows exist, so an old completed state cannot skip it.
+      // If a prior ordinary login sync exists it either retries
       // pending sources or skips. MANUAL always runs a fresh full sync
       // regardless of cache (explicit user intent). WEBHOOK always forces a
       // fresh sync (Feezback signaled new data is ready).
-      if (syncHasRun && triggeredBy === 'login') {
+      if (syncHasRun && triggeredBy === 'login' && !cacheWasEmpty) {
         const sourceRows = await this.userSyncStateService.getSourceResults(firebaseId);
         const pendingSources = sourceRows.filter(
           s => FeezbackService.hasStoredConsent(s) && FeezbackService.isRetryablePendingStatus(s.status) && !/\|(?:401|403|404)$/.test(s.error ?? '') && !/^OB-0[24]\|/.test(s.error ?? ''),

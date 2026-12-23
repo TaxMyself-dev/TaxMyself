@@ -620,6 +620,23 @@ export class MyAccountPage implements OnInit {
     this.traceBanking('dialog_state', { syncStatus: this.syncProcessStatus() });
   });
 
+  private readonly syncNewHomeCacheOnEntry = effect(onCleanup => {
+    const request = this.checkNewHomeCache();
+    if (request) onCleanup(() => request.unsubscribe());
+  });
+
+  private checkNewHomeCache(): Subscription | undefined {
+    if (!this.directNoticeActive() || !this.hasOpenBanking() || !this.showNewHome() ||
+        this.isDelegatedClientView() || this.authService.isViewingAsClient()) return undefined;
+
+    return this.syncStatusService.syncIfCacheEmpty().subscribe({
+      next: ({ syncing }) => {
+        if (syncing) this.startSyncStatusPolling();
+      },
+      error: error => console.warn('[MyAccount] Home cache check failed', error?.status),
+    });
+  }
+
   ngOnInit() {
     console.log("MyAccountPage initialized");
 
