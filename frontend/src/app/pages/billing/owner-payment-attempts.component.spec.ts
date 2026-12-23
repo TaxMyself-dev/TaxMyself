@@ -50,7 +50,7 @@ describe('owner payment status UI', () => {
   });
   it('shows the persisted failed check after reloading the page',()=>{
     page.rows.set([{...payment(),lastCheckOutcome:'UNAVAILABLE'}]);fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('article .check-result').textContent).toContain('הבדיקה האחרונה מול CardCom נכשלה');
+    expect(fixture.nativeElement.querySelector('article .check-result').textContent).toContain('הבדיקה האחרונה נכשלה');
   });
   it('keeps a successful cancellation result visible in the compact panel',async()=>{
     fixture.componentRef.setInput('compact',true);
@@ -58,14 +58,14 @@ describe('owner payment status UI', () => {
     await page.act({...payment(),canCancel:true},'CANCEL');fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('article .check-result').textContent).toContain('תהליך התשלום בוטל');
   });
-  it('shows the provider code and description and requires confirmation before canceling not-found',async()=>{
+  it('shows a customer explanation without provider details and requires confirmation before canceling not-found',async()=>{
     const notFound={...payment(),lastCheckOutcome:'NOT_FOUND',providerResponseCode:9998,
       providerDescription:'ExternalUniqTranId not found',canCancel:true};
     api.act.and.resolveTo([notFound]);
     await page.act(payment(),'CHECK');fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('לא נמצאה עסקה מוצלחת');
-    expect(fixture.nativeElement.textContent).toContain('9998');
-    expect(fixture.nativeElement.textContent).toContain('ExternalUniqTranId not found');
+    expect(fixture.nativeElement.textContent).toContain('לא נמצא תשלום עבור הניסיון הזה');
+    expect(fixture.nativeElement.textContent).not.toContain('9998');
+    expect(fixture.nativeElement.textContent).not.toContain('ExternalUniqTranId not found');
     page.openCancellation(5);fixture.detectChanges();
     let confirm=[...fixture.nativeElement.querySelectorAll('button')].find((b:any)=>b.textContent.includes('אישור ביטול הניסיון')) as any;
     expect(confirm.disabled).toBeTrue();
@@ -79,12 +79,20 @@ describe('owner payment status UI', () => {
     expect(api.act).toHaveBeenCalledWith(jasmine.objectContaining({id:5}),'CANCEL');
     expect(fixture.nativeElement.textContent).toContain('תהליך התשלום בוטל באפליקציה');
   });
-  it('renders an unfamiliar provider response without mislabeling it as a decline',()=>{
+  it('keeps unfamiliar provider response details out of customer copy',()=>{
     page.rows.set([{...payment(),providerResponseCode:123456,providerDescription:'Provider explanation'}]);
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('123456');
-    expect(fixture.nativeElement.textContent).toContain('Provider explanation');
+    expect(fixture.nativeElement.textContent).not.toContain('123456');
+    expect(fixture.nativeElement.textContent).not.toContain('Provider explanation');
     expect(fixture.nativeElement.textContent).not.toContain('התשלום נדחה');
+  });
+  it('never promises a cancellation button when cancellation is unavailable',async()=>{
+    api.act.and.resolveTo([{...payment(),lastCheckOutcome:'NOT_FOUND',canCancel:false}]);
+    await page.act(payment(),'CHECK');fixture.detectChanges();
+    const text=fixture.nativeElement.textContent;
+    expect(text).toContain('לא ניתן לבטל כרגע');
+    expect(text).not.toContain('באמצעות הכפתור');
+    expect([...fixture.nativeElement.querySelectorAll('button')].some((b:any)=>b.textContent.includes('ביטול'))).toBeFalse();
   });
   it('asks for cancellation confirmation and explains late payments',()=>{
     page.rows.set([{...payment(),canCancel:true,isHosted:true}]);fixture.detectChanges();

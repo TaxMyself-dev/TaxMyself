@@ -25,14 +25,7 @@ import { BillingStateService } from '../../services/billing-state.service';
             <div><dt>מספר פנייה</dt><dd>{{ payment.id }}</dd></div>
             <div><dt>בדיקה אחרונה</dt><dd>{{ payment.lastCheckedAt ? date(payment.lastCheckedAt) : 'טרם בוצעה בדיקה' }}</dd></div>
           </dl>
-          <p>{{ explanation(payment) }}</p>
-          @if (payment.providerResponseCode != null || payment.providerDescription) {
-            <div class="provider-response">
-              <strong>תשובת CardCom</strong>
-              @if (payment.providerResponseCode != null) { <p>קוד תשובה {{ payment.providerResponseCode }}</p> }
-              @if (payment.providerDescription) { <p dir="auto">{{ payment.providerDescription }}</p> }
-            </div>
-          }
+          @if (!results()[payment.id]) { <p>{{ explanation(payment) }}</p> }
           @if (results()[payment.id]; as result) {
             <div class="check-result" [class.check-result--success]="result.success" role="status"
               aria-live="polite" tabindex="-1" [id]="'payment-result-' + payment.id">
@@ -41,8 +34,8 @@ import { BillingStateService } from '../../services/billing-state.service';
             </div>
           } @else if (payment.lastCheckOutcome === 'UNAVAILABLE') {
             <div class="check-result" role="status">
-              <strong>הבדיקה האחרונה מול CardCom נכשלה</strong>
-              <p>לא התקבלה תוצאה שמאפשרת לאמת אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.</p>
+              <strong>הבדיקה האחרונה נכשלה</strong>
+              <p>לא התקבלה תשובה שמאפשרת לדעת אם התשלום בוצע. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.</p>
             </div>
           }
           @if (payment.needsSupport) {
@@ -61,10 +54,10 @@ import { BillingStateService } from '../../services/billing-state.service';
           </div>
           @if (cancelId() === payment.id) {
             <div class="confirmation" role="group" aria-label="אישור ביטול תהליך">
-              @if (payment.isHosted) { <p>יש לסגור את חלון התשלום של CardCom לפני הביטול.</p> }
+              @if (payment.isHosted) { <p>יש לסגור את חלון התשלום לפני הביטול.</p> }
               <p>הביטול סוגר את התהליך באפליקציה ואינו החזר כספי. תשלום שכבר בוצע עדיין ייבדק ויטופל.</p>
               @if (payment.lastCheckOutcome === 'NOT_FOUND') {
-                <p>לא נמצאה עסקה מוצלחת במסוף שנבדק. זו אינה הוכחה שלא בוצע תשלום במסוף אחר.</p>
+                <p>לא נמצא תשלום עבור הניסיון הזה. יש לוודא שלא שילמתם בדרך אחרת לפני הביטול.</p>
                 <label><input type="checkbox" [checked]="confirmNotFound()" (change)="confirmNotFound.set($any($event.target).checked)" />
                   בדקתי שלא שילמתי בדרך אחרת ואני מאשר לסגור את הניסיון הזה.</label>
               }
@@ -129,7 +122,9 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
   }
   openCancellation(id: number) { this.confirmNotFound.set(false); this.cancelId.set(id); }
   explanation(p: OwnerPaymentAttempt) {
-    if (p.lastCheckOutcome === 'NOT_FOUND' && p.active) return 'CardCom לא מצאה עסקה מוצלחת במסוף שנבדק. אפשר לבצע בדיקה עדכנית ולבטל את הניסיון לאחר אישור שלא שולם בדרך אחרת.';
+    if (p.lastCheckOutcome === 'NOT_FOUND' && p.active) return p.canCancel
+      ? 'לא נמצא תשלום עבור הניסיון הזה. אפשר לבטל את הניסיון לאחר אישור שלא שילמתם בדרך אחרת.'
+      : 'לא נמצא תשלום עבור הניסיון הזה, אך לא ניתן לבטל אותו כרגע. אפשר לבדוק שוב את מצב התשלום או לפנות לתמיכה.';
 
     if (p.status === 'COMPLETED') return 'הטיפול בתשלום הושלם.';
     if (p.status === 'CAPTURED') return 'התשלום כבר התקבל. אפשר להשלים את הפעלת המנוי ללא חיוב נוסף.';
@@ -155,9 +150,11 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
         : current?.status === 'DECLINED'
         ? {title:'התשלום נדחה',detail:'התקבלה תשובה שהתשלום נדחה. אפשר לחזור לבחירת מסלול ולנסות שוב.',success:false}
         : current?.lastCheckOutcome === 'NOT_FOUND'
-        ? {title:'לא נמצאה עסקה מוצלחת ב־CardCom', detail:'לא נמצאה עסקה במסוף שנבדק עבור הניסיון הזה. לאחר בדיקה שלא שילמתם בדרך אחרת, אפשר לבטל את הניסיון באמצעות הכפתור בכרטיס התשלום ולחזור לבחירת מסלול.',success:false}
+        ? {title:'לא נמצא תשלום עבור הניסיון הזה', detail:current.canCancel
+          ? 'אפשר לבטל את הניסיון באמצעות הכפתור למטה, לאחר אישור שלא שילמתם בדרך אחרת, ואז לחזור לבחירת מסלול.'
+          : 'לא ניתן לבטל כרגע. אפשר לבדוק שוב את מצב התשלום או לפנות לתמיכה עם מספר הפנייה.',success:false}
         : current?.lastCheckOutcome === 'UNAVAILABLE'
-        ? {title:'בדיקת מצב התשלום נכשלה',detail:'לא הצלחנו לקבל תשובה מאומתת מ־CardCom. עדיין לא ידוע אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.',success:false}
+        ? {title:'בדיקת מצב התשלום נכשלה',detail:'לא הצלחנו לקבל תשובה מאומתת לגבי התשלום. עדיין לא ידוע אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.',success:false}
         : current?.status === 'CAPTURED'
         ? {title:'התשלום התקבל, השלמת המנוי עדיין ממתינה',detail:'אין צורך לשלם שוב. אפשר להשלים את הטיפול בתשלום באמצעות הכפתור שמופיע כאן, או לפנות לתמיכה אם ההמתנה נמשכת.',success:false}
         : {title:'עדיין לא ניתן לקבוע אם התשלום הושלם',detail:'הבדיקה לא סיפקה תוצאה סופית. אין לבצע תשלום נוסף. יש לפנות לתמיכה עם מספר הפנייה כדי לברר את הגבייה.',success:false});

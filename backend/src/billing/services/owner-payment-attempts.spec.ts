@@ -30,6 +30,14 @@ describe('owner payment investigation',()=>{
     expect(view).not.toHaveProperty('paymentMethodId');
     expect(view).not.toHaveProperty('cardcomExternalUniqTranId');
   });
+  it('offers cancellation immediately when a database timestamp rounded up to the next second',async()=>{
+    const now=new Date('2026-12-23T19:20:41.800Z');jest.useFakeTimers().setSystemTime(now);
+    try {
+      const {service}=fixture(row({failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,
+        lastReconciledAt:new Date('2026-12-23T19:20:42Z')}));
+      expect((await service.list(actor))[0].canCancel).toBe(true);
+    } finally {jest.useRealTimers();}
+  });
   it('offers an explicit not-found outcome and local cancellation while retaining provider details',async()=>{
     const {service}=fixture(row({failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,
       providerDescription:'ExternalUniqTranId not found',lastReconciledAt:new Date()}));
@@ -111,6 +119,15 @@ describe('owner checkout cancellation',()=>{
     await expect(service.cancelOwnerCheckout('owner',5,2)).rejects.toThrow();
     expect(manager.save).not.toHaveBeenCalledWith(BillingAttempt,expect.anything());
   });
+  it('accepts a rounded-up lookup time under the cancellation lock',async()=>{
+    const now=new Date('2026-12-23T19:20:41.800Z');jest.useFakeTimers().setSystemTime(now);
+    try {
+      const {service,attempt}=cancelFixture({chargeMode:M.TOKEN_TRANSACTION,status:S.MANUAL_REVIEW,
+        failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,lastReconciledAt:new Date('2026-12-23T19:20:42Z')});
+      await service.cancelOwnerCheckout('owner',5,2,true);
+      expect(attempt.status).toBe(S.CANCELED);
+    } finally {jest.useRealTimers();}
+  });
   it('allows local cancellation after a fresh exact not-found reply and explicit confirmation',async()=>{
     const {service,attempt,debts}=cancelFixture({chargeMode:M.TOKEN_TRANSACTION,status:S.MANUAL_REVIEW,
       failureCategory:'LOOKUP_NOT_FOUND',providerResponseCode:9998,lastReconciledAt:new Date()});
@@ -119,6 +136,7 @@ describe('owner checkout cancellation',()=>{
   });
   it.each([
     {lastReconciledAt:new Date(Date.now()-11*60000)},
+    {lastReconciledAt:new Date(Date.now()+60000)},
     {failureCategory:'RECONCILIATION_ERROR'},
     {failureCategory:'LOOKUP_PROVIDER_ERROR'},
     {providerResponseCode:999},
