@@ -64,6 +64,7 @@ export interface PreviewRow {
   id: number;
   externalId: string;
   merchant: string;
+  sourceType?: string | null;
   note: string | null;
   amount: number;
   currency: string;
@@ -211,7 +212,7 @@ export class ClassificationPreviewService {
         'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
       );
     const rows = await this.db.query(
-      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
+      `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
           ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
@@ -226,6 +227,7 @@ export class ClassificationPreviewService {
         id: Number(r.id),
         externalId: r.externalTransactionId,
         merchant: r.merchantName,
+        sourceType: r.sourceType ?? null,
         note: r.note,
         amount: Number(r.amount),
         currency: r.currency || 'ILS',
@@ -581,6 +583,7 @@ export class ClassificationPreviewService {
         text:
           'שם החשבון: ' +
           row.accountName +
+          '\nסוג מקור התנועה: ' + (row.sourceType ?? 'unknown') +
           '; אופי פעילות שהמשתמש בחר: ' +
           row.accountPurpose,
       },

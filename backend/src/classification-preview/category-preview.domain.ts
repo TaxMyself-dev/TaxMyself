@@ -1,3 +1,5 @@
+import { MONTHLY_CARD_CHARGE } from '../transactions/card-charge';
+
 export interface CategoryOption {
   revision?: string;
   subCategoryId: number;
@@ -21,20 +23,21 @@ export interface CategoryProposal {
   reportScope?: string | null;
 }
 export function categoryMatchesPurpose(
-  option: Pick<CategoryOption, 'isPrivate' | 'mappingStatus' | 'reportScope'>,
+  option: Pick<CategoryOption, 'isPrivate' | 'mappingStatus' | 'reportScope'> & Partial<Pick<CategoryOption, 'subCategoryName'>>,
   purpose: string,
   allowPrivateOverride = false,
 ): boolean {
   if (purpose === 'business') return !option.isPrivate;
   return purpose === 'private' && (
     option.isPrivate || (
-      allowPrivateOverride && option.mappingStatus === 'ready' && option.reportScope === 'pnl'
+      allowPrivateOverride && option.mappingStatus === 'ready' && (option.reportScope === 'pnl' ||
+        (option.reportScope === 'technical' && option.subCategoryName === MONTHLY_CARD_CHARGE))
     )
   );
 }
 
 export const PRIVATE_OVERRIDE_INSTRUCTIONS =
-  'For private choose the most specific matching private option or ordinary mapped P&L expense option. The expense label does not change the private purpose. Options marked missingMapping and technical or annual-only options are not private substitutes.';
+  'For private choose the most specific matching private option or ordinary mapped P&L expense option. The expense label does not change the private purpose. Options marked missingMapping and annual-only options are not private substitutes. The monthly card settlement category is the only technical option eligible for a private override.';
 
 export function categorySchema(options: CategoryOption[]) {
   return {

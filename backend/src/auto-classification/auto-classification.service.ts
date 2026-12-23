@@ -35,6 +35,7 @@ import {
 } from './demo-classification-reset';
 import { Optional, Inject, forwardRef } from '@nestjs/common';
 import { ClassificationPreviewService } from '../classification-preview/preview.service';
+import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from '../transactions/card-charge';
 import { categoryMatchesPurpose } from '../classification-preview/category-preview.domain';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { APPROVED_BUSINESS_PREFIX } from '../agent-onboarding/setup.domain';
@@ -1678,6 +1679,11 @@ export class AutoClassificationService {
               !proposal.question && !choice.question ? 'technical' : 'question');
             return;
           }
+          if (hasDebitCardEvidence(row.merchant, row.note) &&
+              choice?.subCategoryName === MONTHLY_CARD_CHARGE) {
+            await saveClarification('זוהה חיוב דביט', 'מה הייתה העסקה שבוצעה בכרטיס הדביט?');
+            return;
+          }
           if (!isClassification(entry)) {
             const question =
               proposal.question ||
@@ -1703,6 +1709,7 @@ export class AutoClassificationService {
                   isPrivate: target.isPrivate,
                   mappingStatus: mapped && target.account?.isActive ? 'ready' : 'missing_mapping',
                   reportScope: target.account?.reportScope ?? null,
+                  subCategoryName: target.name,
                 }, proposal.purpose, true)) throw new ConflictException('CATEGORY_CHANGED');
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
                 if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;

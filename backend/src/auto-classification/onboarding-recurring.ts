@@ -1,6 +1,9 @@
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 
+import { hasDebitCardEvidence } from '../transactions/card-charge';
+
 export function recurringCharge(row: FullTransactionCache, answer?: string) {
+  if (hasDebitCardEvidence(row.merchantName, row.note)) return null;
   const amount = -Number(row.amount);
   const date = new Date(row.transactionDate);
   const note = row.note;

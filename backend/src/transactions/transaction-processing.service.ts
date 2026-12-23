@@ -1,3 +1,4 @@
+import { hasDebitCardEvidence, MONTHLY_CARD_CHARGE } from './card-charge';
 import { MatchingService } from '../reports/matching.service';
 import { cashflowExcludedSql } from './cashflow-exclusion';
 import {
@@ -1902,7 +1903,9 @@ export class TransactionProcessingService {
     if (!tx.billId) return null;
 
     // Step 1: full match filter.
+    const debitCard = hasDebitCardEvidence(tx.merchantName, tx.note);
     const matching = rules.filter((rule) => {
+      if (debitCard && rule.subCategory === MONTHLY_CARD_CHARGE) return false;
       if (rule.billId !== tx.billId) return false;
       if (rule.transactionName !== tx.merchantName) return false;
       if (rule.privateOverride && !(tx.amount < 0)) return false;

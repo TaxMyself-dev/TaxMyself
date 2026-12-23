@@ -65,6 +65,11 @@ describe('catalog proposal integrity', () => {
       { ...catalog[0], mappingStatus: 'missing_mapping' as const },
     ]) expect(() => validateCategory(selected(), [option], 'private', true)).toThrow('CATEGORY_PURPOSE_MISMATCH');
   });
+  it('allows a mapped technical monthly card settlement for private automation', () => {
+    const option = { ...catalog[0], subCategoryName: 'חיוב אשראי חודשי', reportScope: 'technical' };
+    expect(validateCategory(selected(), [option], 'private', true)).toMatchObject({ subCategoryId: 11 });
+    expect(() => validateCategory(selected(), [option], 'private')).toThrow('CATEGORY_PURPOSE_MISMATCH');
+  });
   it('accepts private ID for private purpose', () =>
     expect(
       validateCategory({ ...selected(), subCategoryId: 12 }, catalog, 'private')
