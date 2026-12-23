@@ -22,3 +22,7 @@ Pending explicit local main integration approval. No remote push.
 Build checks on the final executable files
 - Frontend: NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=6144 npm run build -- --configuration production --progress=false passed (ffd9c3e1839980c5, 291634 ms). Angular warnings included mailbox stylesheet 8.16 kB vs 6 kB warning / 16 kB error, initial bundle 3.95 MB vs 2 MB warning, unused imports and CommonJS. No thresholds changed.
 - Backend: npm run build passed. git diff --check passed.
+
+## Follow-up: distinguish scanned messages from imported documents
+On top of 3bdd1ab9, show six counts including zeroes. Count SCANNED messages only and distinguish unavailable historic source totals from zero. Only completed scans without candidates or unresolved issues use the empty-search headline. No changes to collection or processing.
+Frontend: npm test -- --watch=false --browsers=ChromeHeadless --ts-config=tsconfig.gmail-status.spec.json --include=src/app/pages/settings/gmail-integration/gmail-integration.component.spec.ts --progress=false — 38/38 passed, including rendered empty, duplicate/filtered, blocked and partial results. git diff --check passed. No live mailbox calls or full release build for this component-only update.

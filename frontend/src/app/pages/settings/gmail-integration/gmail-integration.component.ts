@@ -98,6 +98,14 @@ export class GmailIntegrationComponent implements OnInit {
   }
   resultLabel(run: GmailDurableRun): string {
     const count = run.attachments?.['IMPORTED'] ?? 0;
+    const scanned = run.messages['SCANNED'] ?? 0;
+    if (run.scan_state === 'DONE' && run.pull_state === 'COMPLETE' && run.processing_state === 'COMPLETE'
+        && run.sourceCounts?.attachments === 0 && run.sourceCounts.links === 0
+        && !Object.values(run.attachments).some(Boolean) && !run.issues?.length
+        && !run.messages['BLOCKED'] && !run.messages['RETRY'] && !run.messages['DISCOVERED']) {
+      if (scanned === 1) return 'נסרקה הודעת מייל אחת ולא נמצאו מסמכים לייבוא.';
+      if (scanned > 1) return 'נסרקו ' + scanned + ' הודעות מייל ולא נמצאו מסמכים לייבוא.';
+    }
     if (count === 1) return 'נקלט מסמך חדש אחד';
     return count ? 'נקלטו ' + count + ' מסמכים חדשים' : 'לא נקלטו מסמכים חדשים';
   }
@@ -131,9 +139,6 @@ export class GmailIntegrationComponent implements OnInit {
   activeRunsFor(id: number): GmailDurableRun[] {
     return (this.syncState.status()?.runs ?? []).filter(run => run.integrationId === id &&
       (['RUNNING', 'RETRY'].includes(run.pull_state) || run.processing_state === 'RUNNING'));
-  }
-  totalCount(counts: Record<string, number>): number {
-    return Object.values(counts ?? {}).reduce((sum, count) => sum + count, 0);
   }
   readonly connectingProvider = signal<'GOOGLE' | 'MICROSOFT' | null>(null);
   readonly connecting = computed(() => this.connectingProvider() !== null);

@@ -149,9 +149,15 @@
                 @if (run.startedAt) { <span>התחלה: {{run.startedAt | date:'dd/MM/yyyy HH:mm'}}</span> }
                 <span>משיכה: {{pullLabel(run)}}</span>
                 <span>עיבוד: {{analysisLabel(run.processing_state)}}</span>
-                <span>כמות הודעות: {{totalCount(run.messages)}}</span>
-                <span>כפילויות: {{run.attachments['DUPLICATE'] || 0}}</span>
               </div>
+              <dl class="mail-counts">
+                <div><dt>הודעות מייל שנסרקו</dt><dd>{{run.messages['SCANNED'] ?? 0}}</dd></div>
+                <div><dt>קבצים מצורפים שנמצאו</dt><dd>{{run.sourceCounts?.attachments ?? 'לא ידוע'}}</dd></div>
+                <div><dt>קישורים למסמכים שנמצאו</dt><dd>{{run.sourceCounts?.links ?? 'לא ידוע'}}</dd></div>
+                <div class="imported"><dt>מסמכים חדשים שנקלטו</dt><dd>{{run.attachments['IMPORTED'] ?? 0}}</dd></div>
+                <div><dt>מסמכים כפולים</dt><dd>{{run.attachments['DUPLICATE'] ?? 0}}</dd></div>
+                <div><dt>מסמכים שלא נקלטו עקב תקלה</dt><dd>{{run.attachments['BLOCKED'] ?? 0}}</dd></div>
+              </dl>
               <ul>
                 @for (issue of issueLines(run); track issue.label) { <li>{{issue.count}} — {{issue.label}}</li> }
               </ul>

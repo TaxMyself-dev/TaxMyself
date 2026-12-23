@@ -276,6 +276,12 @@
 }
 
 .gmail-run-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 10px; font-size: .85rem; }
+.mail-counts {
+  margin: 12px 0 0;
+  div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border-bottom: 1px solid var(--new-stroke, #ebebeb); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .imported { font-weight: 700; color: var(--new-text, #363636); }
+}
 .gmail-run-diagnostics { margin-top: 12px; overflow-wrap: anywhere; }
 
 .gmail-run-diagnostics pre { white-space: pre-wrap; direction: ltr; text-align: left; }

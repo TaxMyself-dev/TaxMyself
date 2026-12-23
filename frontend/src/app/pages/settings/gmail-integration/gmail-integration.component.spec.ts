@@ -364,8 +364,9 @@ describe('Latest Gmail pull presentation',()=>{
     expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים מהמייל מתבצעת כעת.');
     status.set({runs:[run]});fixture.detectChanges();
     expect(host.querySelector('.gmail-running')?.textContent).toContain('משיכת המסמכים הסתיימה. ניתוח המסמכים מתבצע כעת.');
-    expect(details.querySelectorAll('.gmail-run-summary span').length).toBe(4);
-    expect(details.textContent).toContain('כמות הודעות: 9');expect(details.textContent).toContain('כפילויות: 1');
+    const counts = () => Array.from(details.querySelectorAll('.mail-counts dd'), cell => cell.textContent?.trim());
+    // Only the seven scanned messages count, not the two blocked messages.
+    expect(counts()).toEqual(['7','לא ידוע','לא ידוע','4','1','0']);
     expect(host.querySelector('.gmail-run-diagnostics')).toBeNull();
     details.open=true;fixture.detectChanges();expect(details.open).toBeTrue();
     expect(host.querySelector('app-email-pipeline')).toBeNull();
@@ -382,11 +383,25 @@ describe('Latest Gmail pull presentation',()=>{
     expect(host.textContent).not.toContain('נסה שוב לעבד מסמכים');
     status.set({runs:[{...run,scan_state:'DONE',pull_state:'PARTIAL',processing_state:'ATTENTION',error_code:null,attachments:{BLOCKED:2},documents:{PASSWORD_REQUIRED:1},issues:[{scope:'link',state:'BLOCKED',code:'LINK_ACCESS_REQUIRED',count:2}]}]});
     fixture.detectChanges();
+    expect(counts()[5]).toBe('2');
     expect(details.textContent).toContain('נדרשת התחברות או הרשאה');
     expect(details.textContent).toContain('מסמכים מוגנים בסיסמה');
     expect(details.textContent).not.toContain('כשלים:');
     expect(host.textContent).toContain('סריקת המיילים הסתיימה');
     expect(Array.from(details.querySelectorAll('button')).some(b=>b.textContent?.includes('נסה שוב לעבד'))).toBeFalse();
+    const empty = {...run, scan_state:'DONE', processing_state:'COMPLETE', error_code:'TRANSIENT',
+      messages:{SCANNED:6}, sourceCounts:{attachments:0,links:0}, attachments:{}, documents:{}, issues:[]};
+    status.set({runs:[empty]});fixture.detectChanges();
+    expect(host.textContent).toContain('נסרקו 6 הודעות מייל ולא נמצאו מסמכים לייבוא.');
+    expect(counts()).toEqual(['6','0','0','0','0','0']);
+    status.set({runs:[{...empty, sourceCounts:{attachments:2,links:1}, attachments:{DUPLICATE:2,FILTERED:1}}]});
+    fixture.detectChanges();
+    expect(counts()).toEqual(['6','2','1','0','2','0']);
+    expect(host.textContent).not.toContain('לא נמצאו מסמכים לייבוא');
+    status.set({runs:[{...empty, messages:{SCANNED:1}}]});fixture.detectChanges();
+    expect(host.textContent).toContain('נסרקה הודעת מייל אחת ולא נמצאו מסמכים לייבוא.');
+    status.set({runs:[{...empty, pull_state:'PARTIAL'}]});fixture.detectChanges();
+    expect(host.textContent).not.toContain('לא נמצאו מסמכים לייבוא');
     fixture.destroy();
   });
 });
