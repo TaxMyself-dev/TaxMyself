@@ -1,5 +1,6 @@
 import { betaEligible, HomeBetaController } from './home-beta.controller';
 import { homePeriod, summarizeHome, safeHomeFiles } from './home-beta.model';
+
 import { saveHomeRule } from './home-beta.rules';
 import { loadItemOverrides, applyReviewOverrides } from './home-beta.overrides';
 import { calculateHome } from './home-beta.calculation';
@@ -16,6 +17,20 @@ const demo = { email: DEMO_PROFILES[0].email, role: ['REGULAR'] } as any;
 const ordinary = { email: 'ordinary@example.invalid', role: ['REGULAR'] } as any;
 const req = { user: { role: 'user', firebaseId: 'demo' } } as any;
 describe('home beta', () => {
+  it('exposes a distinct shekel fee without its stale purchase currency', () => {
+    const shared = { currency: 'ILS', originalAmount: 13.8, originalCurrency: 'EUR' };
+    const overview = summarizeHome([
+      { ...shared, merchantName: 'עמלת עסקאות מט"ח בחו"ל', amount: -1.47 },
+      { ...shared, merchantName: 'GOOGLE*WORKSPACE', amount: -48.86 },
+    ] as any, []);
+    expect(overview.rows[0]).toMatchObject({
+      amount: -1.47, ils: -1.47, originalAmount: null, originalCurrency: null, cardFxFee: true,
+    });
+    expect(overview.rows[1]).toMatchObject({
+      amount: -48.86, originalAmount: 13.8, originalCurrency: 'EUR', cardFxFee: false,
+    });
+  });
+
   it('allows owners with AI access and keeps delegated and impersonation boundaries', async () => {
     const admin = { ...req, user: { role: 'agent' }, isAdminImpersonation: true };
     const aiDenied = jest.fn().mockResolvedValue(false);

@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isCardFxFee } from '../transactions/utils/card-fx-fee';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { SlimTransaction } from '../transactions/slim-transaction.entity';
 import { SubCategory } from '../bookkeeping/sub-category.entity';
@@ -38,6 +39,7 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
   };
   const rows = payments.map((c) => {
     const s = c.slim;
+    const cardFxFee = isCardFxFee(c.merchantName);
     const scope = s?.reportScope ?? c.reportScope;
     const blocked = !!(
       s?.isRejected ||
@@ -74,8 +76,9 @@ export function summarizeHome(payments: HomePayment[], documents: ExtractedDocum
       subCategory: s?.subCategory ?? c.subCategory,
       amount: Number(c.amount),
       currency: c.currency || 'ILS',
-      originalAmount: c.originalAmount == null ? null : Number(c.originalAmount),
-      originalCurrency: c.originalCurrency ?? null,
+      originalAmount: cardFxFee || c.originalAmount == null ? null : Number(c.originalAmount),
+      originalCurrency: cardFxFee ? null : c.originalCurrency ?? null,
+      cardFxFee,
       billName: c.billName,
       billId: c.billId,
       paymentIdentifier: c.paymentIdentifier,

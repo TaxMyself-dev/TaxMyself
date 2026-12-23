@@ -38,6 +38,7 @@ export interface Payment {
   ils?: number | null;
   originalAmount?: number | null;
   originalCurrency?: string | null;
+  cardFxFee?: boolean;
   currency: string;
   kind: Filter;
   annual: boolean;
@@ -379,7 +380,7 @@ export class HomeBetaComponent {
       r.evidence==='missing' && this.documentFitsPayment(doc, r));
   }
   private documentFitsPayment(doc: Evidence, row: Payment): boolean {
-    if (doc.amount == null) return false;
+    if (doc.amount == null || (row.cardFxFee && doc.currency !== 'ILS')) return false;
     const cents = (amount: number) => Math.round(Math.abs(amount) * 100);
     if (row.originalCurrency === doc.currency && row.originalAmount != null) {
       return cents(doc.amount) === cents(row.originalAmount);

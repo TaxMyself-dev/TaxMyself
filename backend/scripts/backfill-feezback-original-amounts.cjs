@@ -20,6 +20,10 @@ async function loadPurchases(directory, userId) {
     const snapshot = JSON.parse(await fs.readFile(path.join(directory, file), 'utf8'));
     if (!snapshotOwners.has(snapshot.metadata?.firebaseId)) continue;
     for (const transaction of snapshot.transactions ?? []) {
+      // A fee row may repeat the purchase amount carried by a different transaction.
+      if ([transaction.cardAcceptorName, transaction.cardAcceptorId, transaction.transactionDetails].some(
+        label => typeof label === 'string' && /^עמלת\s+עסקאות\s+מט["״']?ח\s+בחו["״']?ל$/u.test(label.trim()),
+      )) continue;
       const id = transaction.cardTransactionId;
       const billed = money(transaction.transactionAmount);
       const original = money(transaction.originalAmount);

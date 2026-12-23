@@ -4,6 +4,8 @@ Feezback can report a card purchase in its original currency alongside the bille
 
 Home displays the foreign purchase amount with the shekel charge in parentheses when both are available. Manual document suggestions compare the original amount in the document's currency. Automatic matching prefers an exact match in the original currency and retains the existing three-day date window. If two transactions are equally suitable for a foreign document, the user chooses the link. The matcher uses the existing shekel tolerance when a direct currency comparison is unavailable and both shekel amounts are known.
 
+Feezback may repeat a purchase’s original amount on the separately billed foreign transaction fee. Home shows the fee’s billed amount, and foreign invoices compare with the purchase row. This also applies to fee rows already carrying the repeated original amount.
+
 ## Existing transactions
 
 Apply the two additive columns documented at the end of [cutover.sql](../redesign/cutover.sql) before running the updated application. Existing Feezback date-range pulls can populate them when the provider returns the original pair.
