@@ -1,27 +1,38 @@
 <main class="status-shell" dir="rtl">
-  <section class="status-card" aria-live="polite">
-    <span class="status-icon" aria-hidden="true">₪</span>
-    @if (terminal() === 'UNPAID') {
+  <section class="status-card" [class.status-card--active]="progress()?.subscriptionActive" aria-live="polite">
+    <span class="status-icon" aria-hidden="true">{{ progress()?.subscriptionActive ? '✓' : '₪' }}</span>
+    @if (terminal() === 'ACTIVE_RECEIPT_PENDING' || terminal() === 'ACTIVATION_PENDING') {
+      <h1>{{ progressMessage()?.title }}</h1>
+      <p>{{ progressMessage()?.detail }}</p>
+      @if (progress()?.subscriptionActive) {
+        <app-p-button [buttonText]="'כניסה למערכת'" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="goHome()" />
+      }
+      <app-p-button [buttonText]="progress()?.subscriptionActive ? 'בדיקת מצב הקבלה' : 'בדיקת מצב המנוי'"
+        [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
+      <p>אם העיכוב נמשך, אפשר לפנות לתמיכה עם מספר הפנייה שמופיע בפרטי התשלום.</p>
+    } @else if (terminal() === 'NOT_FOUND') {
+      <h1>לא נמצא תהליך תשלום לבדיקה</h1>
+      <p>לא מצאנו תהליך תשלום שתואם לפנייה הזו. אם כבר שילמתם, אין לשלם שוב. אפשר לבדוק את התשלומים בחשבון או לפנות לתמיכה.</p>
+    } @else if (terminal() === 'UNPAID') {
       <h1>התשלום לא הושלם</h1>
       <p>לא התקבל אישור תשלום לעמוד הזה. אפשר לחזור ולפתוח עמוד תשלום חדש.</p>
       <app-p-button [buttonText]="'חזרה לתשלום'" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="continueToPayment()" />
     } @else if (terminal() === 'UNAVAILABLE') {
       <h1>לא ניתן לאמת את התשלום כרגע</h1>
-      <p>אפשר לבדוק שוב. אם לא השלמת תשלום, ניתן לחזור ולפתוח עמוד חדש.</p>
+      <p>לא הצלחנו לקבל תשובה מאומתת לגבי התשלום. אפשר לבדוק שוב או לפנות לתמיכה. אם כבר שילמתם, אין לבצע תשלום נוסף.</p>
       <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
-      <app-p-button [buttonText]="'חזרה לתשלום'" [buttonColor]="buttonColor.BLACK" (onButtonClicked)="continueToPayment()" />
     } @else if (terminal() === 'REVIEW') {
-      <h1>התשלום נמצא בבדיקה</h1>
-      <p>לא ניתן לקבוע כרגע אם התשלום הושלם. אין לבצע תשלום נוסף. יש לפנות לתמיכה.</p>
+      <h1>{{ progress()?.paymentConfirmed ? 'התשלום התקבל ונדרשת בדיקה נוספת' : 'התשלום נמצא בבדיקה' }}</h1>
+      <p>{{ progress()?.paymentConfirmed ? 'התשלום אומת, אך נדרש בירור נוסף של פרטיו. יש לפנות לתמיכה דרך פרטי התשלום. אין לבצע תשלום נוסף.' : 'לא ניתן לקבוע כרגע אם התשלום הושלם. אין לבצע תשלום נוסף. יש לפנות לתמיכה.' }}</p>
       <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
     } @else if (terminal() === 'SUCCESS_BLOCKED') {
       <h1>התשלום הושלם</h1>
-      <p>התשלום אומת, אך עדיין נדרשת השלמה של מצב המנוי. אין לבצע תשלום נוסף.</p>
+      <p>התשלום אומת. מצב החשבון עדיין דורש בירור. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה שבפרטי התשלום. אין לבצע תשלום נוסף.</p>
       <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
     } @else {
       <h1>מאמתים את התשלום</h1>
       @if (delayed()) {
-        <p>התשלום התקבל והשלמת המנוי מתעכבת. אפשר לבדוק שוב. אין צורך בתשלום נוסף.</p>
+        <p>הבדיקה מתעכבת ועדיין אין לנו תשובה סופית. אפשר לבדוק שוב או לפנות לתמיכה. אם כבר שילמתם, אין לבצע תשלום נוסף.</p>
         <app-p-button [buttonText]="'בדיקה מחדש'" [buttonColor]="buttonColor.BLACK" [disabled]="checking()" [isLoading]="checking()" (onButtonClicked)="checkNow()" />
       } @else {
         @if (paymentPending()) {

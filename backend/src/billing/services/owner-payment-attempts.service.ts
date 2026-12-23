@@ -1,3 +1,4 @@
+import { readPaymentProgress } from '../utils/payment-progress';
 import { hasFreshNotFoundLookup } from '../utils/owner-payment-lookup';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
@@ -57,8 +58,10 @@ export class OwnerPaymentAttemptsService {
   }
 
   async list(actor: BillingMutationActorContext) {
-    const { rows } = await this.attempts(actor);
-    return rows.map(row => this.view(row));
+    const { sub, rows } = await this.attempts(actor);
+    return Promise.all(rows.map(async row => ({...this.view(row),
+      ...(['CAPTURED','MANUAL_REVIEW','COMPLETED'].includes(row.status) && row.capturedAt && row.cardcomTransactionId
+        ? {progress:await readPaymentProgress(this.db.manager,sub,row)} : {})})));
   }
 
   async act(actor: BillingMutationActorContext, attemptId: number,

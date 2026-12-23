@@ -1,3 +1,4 @@
+import { PaymentProgress, readPaymentProgress } from '../utils/payment-progress';
 import { monthsBefore, onboardingWindow } from '../../shared/onboarding-window';
 import { TrialActivation } from './trial-activation';
 import { paymentHistoryEvidence, PaymentHistoryBreakdown } from '../domain/payment-history-breakdown';
@@ -857,7 +858,7 @@ export class BillingService {
    */
   async getCheckoutResolution(actor: BillingMutationActorContext, lowProfileId?: string): Promise<{
     status: 'NONE' | 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW';
-    flow: 'PLANS' | 'RECOVERY'; lowProfileId: string | null;
+    flow: 'PLANS' | 'RECOVERY'; lowProfileId: string | null; progress?: PaymentProgress;
   }> {
     assertBillingOwnerMutation(actor);
     if (!this.billingLifecycleService || !this.hostedCompletion) throw new ConflictException('Checkout resolution is not configured');
@@ -868,8 +869,11 @@ export class BillingService {
     if (matches.length !== 1) return { status: 'REVIEW', flow: 'PLANS', lowProfileId: null };
     let current = matches[0];
     const flow = current.trigger === BillingAttemptTrigger.RECOVERY ? 'RECOVERY' as const : 'PLANS' as const;
-    const result = (status: 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW') =>
-      ({ status, flow, lowProfileId: current.cardcomLowProfileId });
+    const result = async (status: 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW') => {
+      const refreshed = await this.subscriptionRepo.findOne({where:{firebaseId:actor.subjectFirebaseId}}) ?? sub;
+      const progress = await readPaymentProgress(this.subscriptionRepo.manager, refreshed, current);
+      return { status, flow, lowProfileId: current.cardcomLowProfileId, ...(progress ? {progress} : {}) };
+    };
     if (current.status === BillingAttemptStatus.COMPLETED) return result('COMPLETED');
     if (current.status === BillingAttemptStatus.MANUAL_REVIEW && current.capturedAt) return result('REVIEW');
     // Only an explicit return from this page asks the provider to verify payment.
@@ -883,7 +887,10 @@ export class BillingService {
         firebaseId: actor.subjectFirebaseId, subscriptionId: sub.id, planId: current.planId,
         billingAttemptId: current.id, terminalNumber: Number(this.cardcomService.getApiCredentials().terminalNumber),
       });
-      if ('reason' in capture) return result([5118, 5119].includes(Number(verified.ResponseCode)) ? 'UNPAID' : 'UNAVAILABLE');
+      if ('reason' in capture) {
+        const lookupFailed = [401,403,404,408,429].includes(verified.LookupHttpStatus) || verified.LookupHttpStatus >= 500;
+        return result(!lookupFailed && [5118,5119].includes(Number(verified.ResponseCode)) ? 'UNPAID' : 'UNAVAILABLE');
+      }
       current = await this.billingLifecycleService.applyHostedWebhookOutcome(actor, current.id,
         { kind: 'CAPTURED', cardcomTransactionId: capture.transactionId }, 'checkout-return');
     }
@@ -930,11 +937,15 @@ export class BillingService {
     return query.getMany();
   }
 
-  private async pendingHostedCheckout(subscriptionId: number, firebaseId: string) {
+  private async pendingHostedCheckout(subscriptionId: number, firebaseId: string, subscription?: Subscription) {
     const attempts = await this.findHostedCheckoutAttempts(subscriptionId, firebaseId);
     if (attempts.length === 0) return null;
     if (attempts.length !== 1) return { status: 'REVIEW' as const, flow: 'PLANS' as const };
     const attempt = attempts[0];
+    if (subscription) {
+      const progress = await readPaymentProgress(this.subscriptionRepo.manager, subscription, attempt);
+      if (progress?.subscriptionActive && progress.stage !== 'REVIEW') return null;
+    }
     return {
       status: attempt.status === BillingAttemptStatus.MANUAL_REVIEW ? 'REVIEW' as const : 'PENDING' as const,
       flow: attempt.trigger === BillingAttemptTrigger.RECOVERY ? 'RECOVERY' as const : 'PLANS' as const,
@@ -1612,7 +1623,7 @@ export class BillingService {
         : Promise.resolve(null),
       isDelegatedAccess || isAdminImpersonation
         ? Promise.resolve(null)
-        : this.pendingHostedCheckout(subscription.id, firebaseId),
+        : this.pendingHostedCheckout(subscription.id, firebaseId, subscription),
     ]);
 
     // Monthly plan price effective for the user's billing business type, BEFORE

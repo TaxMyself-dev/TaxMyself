@@ -18,7 +18,7 @@ describe('hosted checkout return verification', () => {
     Object.assign(service, { cardcomService: provider, billingLifecycleService: lifecycle, hostedCompletion: completion,
       logger: { warn: jest.fn() }, subscriptionRepo: {
         findOne: jest.fn().mockResolvedValue({ id: 7, firebaseId: 'owner' }),
-        manager: { findOne: jest.fn(async () => row) },
+        manager: { findOne: jest.fn(async () => row), query:jest.fn().mockResolvedValue([{}]) },
       } });
     const lookup = jest.spyOn(service as any, 'findHostedCheckoutAttempts').mockResolvedValue([row]);
     const success = { ResponseCode: 0, LowProfileId: 'lp-41', TerminalNumber: 1000, TranzactionId: 123,
@@ -26,6 +26,25 @@ describe('hosted checkout return verification', () => {
       ReturnValue: JSON.stringify({ intent: 'CHECKOUT', firebaseId: 'owner', subscriptionId: 7, planId: 2, billingAttemptId: 41 }) };
     return { service, row, provider, lifecycle, completion, lookup, success };
   }
+  it('reports an active subscription with a receipt still being prepared',async()=>{
+    const f=fixture();const capturedAt=new Date('2026-12-23T19:30:32Z');
+    Object.assign(f.row,{status:Status.CAPTURED,capturedAt,cardcomTransactionId:'123',failureCategory:'POST_CAPTURE:RECEIPT_STEP_FAILED:26'});
+    (f.service as any).subscriptionRepo.findOne.mockResolvedValue({id:7,firebaseId:'owner',status:'ACTIVE',planId:2,currentPeriodStart:capturedAt});
+    f.completion.completeCapturedHostedAttempt.mockImplementation(async()=>{});
+    const result=await f.service.getCheckoutResolution(actor,'lp-41');
+    expect(result).toMatchObject({status:'PENDING',progress:{paymentConfirmed:true,subscriptionActive:true,stage:'RECEIPT_PREPARING'}});
+    expect(f.provider.getLowProfileResult).not.toHaveBeenCalled();
+    expect(await (f.service as any).pendingHostedCheckout(7,'owner',{status:'ACTIVE',planId:2,currentPeriodStart:capturedAt})).toBeNull();
+  });
+  it('continues blocking navigation when the purchased subscription is not yet activated',async()=>{
+    const f=fixture();Object.assign(f.row,{status:Status.CAPTURED,capturedAt:new Date(),cardcomTransactionId:'123'});
+    expect(await (f.service as any).pendingHostedCheckout(7,'owner',{status:'TRIAL',planId:2})).toMatchObject({status:'PENDING'});
+  });
+  it.each([401,403,429,500])('does not label an HTTP %s lookup failure as unpaid',async httpStatus=>{
+    const f=fixture();f.provider.getLowProfileResult.mockResolvedValue({ResponseCode:5118,LookupHttpStatus:httpStatus});
+    await expect(f.service.getCheckoutResolution(actor,'lp-41')).resolves.toMatchObject({status:'UNAVAILABLE'});
+    expect(f.lifecycle.applyHostedWebhookOutcome).not.toHaveBeenCalled();
+  });
   it.each([5118, 5119])('returns an unpaid page for %s without changing the attempt', async code => {
     const f = fixture(); f.provider.getLowProfileResult.mockResolvedValue({ ResponseCode: code });
     await expect(f.service.getCheckoutResolution(actor, 'lp-41')).resolves.toMatchObject({ status: 'UNPAID' });

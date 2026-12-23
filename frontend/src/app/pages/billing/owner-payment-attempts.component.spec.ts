@@ -102,9 +102,18 @@ describe('owner payment status UI', () => {
     expect(fixture.nativeElement.textContent).toContain('אינו החזר כספי');
     expect(fixture.nativeElement.textContent).toContain('סגרתי את חלון התשלום');
   });
+  it('describes an active subscription with a delayed receipt without claiming activation is pending',()=>{
+    page.rows.set([{...payment(),status:'CAPTURED',canComplete:true,canCheck:false,
+      progress:{paymentConfirmed:true,subscriptionActive:true,stage:'RECEIPT_PREPARING'}}] as any);
+    fixture.detectChanges();
+    const text=fixture.nativeElement.textContent;
+    expect(text).toContain('המנוי שלך פעיל');expect(text).toContain('הכנת הקבלה');
+    expect(text).toContain('ניסיון נוסף להשלמת הטיפול');
+    expect(text).not.toContain('השלמת הפעלת המנוי');
+  });
   it('exposes completion only for verified funds',()=>{
     page.rows.set([{...payment(),status:'CAPTURED',canComplete:true,canCheck:false}]);fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('השלמת הפעלת המנוי');
+    expect(fixture.nativeElement.textContent).toContain('השלמת הטיפול בתשלום');
     expect(fixture.nativeElement.textContent).toContain('ללא חיוב נוסף');
   });
   it('disables duplicate actions while a check is pending',async()=>{

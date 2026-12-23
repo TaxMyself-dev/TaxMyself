@@ -1,3 +1,4 @@
+import { paymentProgressMessage } from './payment-progress-message';
 import { Component, OnInit, computed, inject, input, output, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -18,7 +19,7 @@ import { BillingStateService } from '../../services/billing-state.service';
       @for (payment of displayed(); track payment.id) {
         <article [attr.aria-busy]="busy() === payment.id">
           <header><h2>{{ payment.active ? 'תהליך תשלום שטרם נסגר' : 'ניסיון תשלום' }}</h2>
-            <span class="badge">{{ label(payment.status) }}</span></header>
+            <span class="badge">{{ payment.progress ? paymentProgressMessage(payment.progress).title : label(payment.status) }}</span></header>
           <dl>
             <div><dt>סכום כולל מע״מ</dt><dd>{{ payment.amountAgorot / 100 | number:'1.2-2' }} {{ payment.currency === 'ILS' ? '₪' : payment.currency }}</dd></div>
             <div><dt>תאריך התחלה</dt><dd>{{ date(payment.createdAt) }}</dd></div>
@@ -46,7 +47,7 @@ import { BillingStateService } from '../../services/billing-state.service';
               <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'CHECK')">{{ busy() === payment.id ? 'בודקים את מצב התשלום…' : 'בדיקת מצב תשלום' }}</button>
             }
             @if (payment.canComplete) {
-              <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'COMPLETE')">השלמת הפעלת המנוי</button>
+              <button type="button" [disabled]="busy() !== null" (click)="act(payment, 'COMPLETE')">{{ payment.progress?.subscriptionActive ? 'ניסיון נוסף להשלמת הטיפול' : payment.progress ? 'השלמת הפעלת המנוי' : 'השלמת הטיפול בתשלום' }}</button>
             }
             @if (payment.canCancel) {
               <button class="secondary" type="button" [disabled]="busy() !== null" (click)="openCancellation(payment.id)">ביטול תהליך התשלום</button>
@@ -90,6 +91,7 @@ import { BillingStateService } from '../../services/billing-state.service';
   `]
 })
 export class OwnerPaymentAttemptsComponent implements OnInit {
+  readonly paymentProgressMessage = paymentProgressMessage;
   readonly compact = input(false);
   readonly stateChanged = output<void>();
   readonly rows = signal<OwnerPaymentAttempt[]>([]);
@@ -117,17 +119,18 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
   label(status: string) {
     return ({CREATED:'נוצר',AWAITING_CUSTOMER:'ממתין לתשלום',PROCESSING:'בבדיקה',
       UNKNOWN:'תוצאת התשלום אינה ידועה',MANUAL_REVIEW:'נדרשת בדיקה',
-      CAPTURED:'התשלום התקבל, הפעלת המנוי טרם הושלמה',COMPLETED:'הושלם',
+      CAPTURED:'התשלום התקבל, הטיפול טרם הושלם',COMPLETED:'הושלם',
       DECLINED:'התשלום נדחה',CANCELED:'התהליך בוטל',EXPIRED:'התהליך פג'} as Record<string,string>)[status] ?? 'נדרשת בדיקה';
   }
   openCancellation(id: number) { this.confirmNotFound.set(false); this.cancelId.set(id); }
   explanation(p: OwnerPaymentAttempt) {
+    if (p.progress) return paymentProgressMessage(p.progress).detail;
     if (p.lastCheckOutcome === 'NOT_FOUND' && p.active) return p.canCancel
       ? 'לא נמצא תשלום עבור הניסיון הזה. אפשר לבטל את הניסיון לאחר אישור שלא שילמתם בדרך אחרת.'
       : 'לא נמצא תשלום עבור הניסיון הזה, אך לא ניתן לבטל אותו כרגע. אפשר לבדוק שוב את מצב התשלום או לפנות לתמיכה.';
 
     if (p.status === 'COMPLETED') return 'הטיפול בתשלום הושלם.';
-    if (p.status === 'CAPTURED') return 'התשלום כבר התקבל. אפשר להשלים את הפעלת המנוי ללא חיוב נוסף.';
+    if (p.status === 'CAPTURED') return 'התשלום כבר התקבל. אפשר להשלים את הטיפול בתשלום ללא חיוב נוסף.';
     if (['CANCELED','DECLINED','EXPIRED'].includes(p.status)) return 'התהליך נסגר. ניתן לחזור לבחירת מסלול.';
     if (p.status === 'AWAITING_CUSTOMER') return 'טרם התקבל אישור תשלום. אפשר לבדוק אם התשלום הושלם.';
     return 'עדיין אין תוצאה סופית ומאומתת לתהליך הזה. יש לבדוק את מצב התשלום לפני ביצוע תשלום נוסף.';
@@ -155,8 +158,10 @@ export class OwnerPaymentAttemptsComponent implements OnInit {
           : 'לא ניתן לבטל כרגע. אפשר לבדוק שוב את מצב התשלום או לפנות לתמיכה עם מספר הפנייה.',success:false}
         : current?.lastCheckOutcome === 'UNAVAILABLE'
         ? {title:'בדיקת מצב התשלום נכשלה',detail:'לא הצלחנו לקבל תשובה מאומתת לגבי התשלום. עדיין לא ידוע אם הכסף נגבה. אין לבצע תשלום נוסף. אפשר לבדוק שוב או לפנות לתמיכה עם מספר הפנייה.',success:false}
+        : current?.progress
+        ? {...paymentProgressMessage(current.progress), success:current.progress.subscriptionActive}
         : current?.status === 'CAPTURED'
-        ? {title:'התשלום התקבל, השלמת המנוי עדיין ממתינה',detail:'אין צורך לשלם שוב. אפשר להשלים את הטיפול בתשלום באמצעות הכפתור שמופיע כאן, או לפנות לתמיכה אם ההמתנה נמשכת.',success:false}
+        ? {title:'התשלום התקבל, הטיפול טרם הושלם',detail:'אין צורך לשלם שוב. אפשר להשלים את הטיפול בתשלום באמצעות הכפתור שמופיע כאן, או לפנות לתמיכה אם ההמתנה נמשכת.',success:false}
         : {title:'עדיין לא ניתן לקבוע אם התשלום הושלם',detail:'הבדיקה לא סיפקה תוצאה סופית. אין לבצע תשלום נוסף. יש לפנות לתמיכה עם מספר הפנייה כדי לברר את הגבייה.',success:false});
       this.stateChanged.emit();
       await this.billing.refreshBillingState().catch(() => undefined);

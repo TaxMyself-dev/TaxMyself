@@ -52,3 +52,23 @@ Explicit owner payment actions render their outcome inside the affected payment 
 Structured nonzero ResponseCode and Description values from CardCom read endpoints are retained for HTTP errors as well as successful HTTP requests. Unknown business codes remain unresolved. Provider codes and descriptions are retained for diagnostics, while customer screens show only Hebrew status guidance. HTTP authentication, permission, rate-limit and server errors remain failed checks, with the response details where available. Network failures and malformed bodies remain unavailable. Code zero on an HTTP error cannot certify payment. Successful lookups still require exact amount, terminal, currency and transaction verification. Only the exact known external-ID-not-found reply enables the time-limited token cancellation option; an unrelated code 9998 does not.
 
 Official API contract https://secure.cardcom.solutions/api/v11/docs and external-ID lookup documentation https://kb.cardcom.solutions/apijosn/en/articles/515/query-transaction-by-external-transaction-id were consulted.
+
+## Accurate post-payment customer messages
+
+The checkout status and payment history separate verified capture, activation of the purchased plan, preparation of the receipt PDF, and delivery email. Progress reads use the captured transaction, current subscription period/plan, activation event and existing receipt/email records. Internal failure strings are never rendered.
+
+| Persisted condition | Customer guidance | Available next step |
+| --- | --- | --- |
+| No matching checkout | No matching payment process was found; do not pay again if already paid | Open payment details or contact support |
+| Unverified provider response or transport failure | Payment cannot be verified yet | Check again; avoid another payment |
+| Provider page has no payment confirmation | The page has no payment confirmation | Return to checkout |
+| Captured payment awaiting activation | Payment received; activation remains pending | Check subscription status or contact support |
+| Purchased subscription active, PDF missing | Subscription active; receipt preparation and sending are delayed | Enter the app, check receipt status |
+| PDF ready, email not sent | Subscription active; sending the receipt is delayed | Enter the app, check delivery status |
+| Missing recipient email | Subscription active; an email address is needed | Update account details or contact support |
+| Receipt sent, finalization pending | Subscription active; final payment record update remains pending | Continue using the app, check later |
+| Progress read unavailable but activation independently known | Subscription active; receipt status cannot be loaded | Continue using the app, check later |
+| Captured payment in manual review | Payment received; further investigation is needed | Open payment details and contact support |
+| Complete | Payment handling complete | Enter the app when billing access allows |
+
+An active, verified purchased subscription with only receipt/finalization pending no longer triggers the global payment-status navigation gate. Unactivated, unverified or ambiguous captured attempts retain the gate. The explicit status screen stops its fast polling once a verified payment's stage is known and offers manual checks. Entry clears the stale checkout-return context. Receipt completion, retries, charges and ledger rules remain unchanged.

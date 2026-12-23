@@ -1,9 +1,11 @@
+import type { PaymentProgress } from './billing-state.service';
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 
 export interface OwnerPaymentAttempt {
+  progress?: PaymentProgress;
   id: number; amountAgorot: number; currency: string; createdAt: string; status: string;
   lastCheckOutcome?: 'PAID' | 'DECLINED' | 'UNAVAILABLE' | 'UNCONFIRMED' | 'NOT_FOUND' | null;
   providerResponseCode?: number | null; providerDescription?: string | null;

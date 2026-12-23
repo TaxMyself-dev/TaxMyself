@@ -141,3 +141,6 @@ Unknown responses without a URL fail locally without navigation.
 
 
 The plans page embeds OwnerPaymentAttemptsComponent for active reservations and links to /billing/payment-attempts for recent history and all active attempts. The payment-status page also links there. Reads are side-effect-free. Actions and their availability come from the direct-owner API. Checks never open a new charge. Verified-capture completion is labeled separately from payment. Cancellation requires an explicit confirmation that the provider page was closed and explains that it is not a refund. Uncertain token charges show support guidance and no cancellation. A successful action refreshes billing state and clears the stale plans feedback.
+
+
+Post-payment copy uses the server's payment progress projection and the shared payment-progress-message helper. An active purchased plan with receipt work pending displays a successful active state, app entry and receipt-status actions. PDF preparation and email delivery are separate messages. Never infer missing activation merely from CAPTURED or a generic receipt failure. Unknown payment, missing checkout and an unavailable status read have separate guidance. The owner attempt panel uses the same mapping. Billing admission excludes receipt-only pending work after verified activation.

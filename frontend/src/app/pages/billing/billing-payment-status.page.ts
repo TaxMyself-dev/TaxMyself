@@ -1,6 +1,7 @@
+import { paymentProgressMessage } from './payment-progress-message';
 import { Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { BillingStateService, CheckoutResolutionStatus } from '../../services/billing-state.service';
+import { BillingStateService, CheckoutResolutionStatus, PaymentProgress } from '../../services/billing-state.service';
 
 import { ButtonComponent } from '../../components/button/button.component';
 import { ButtonColor } from '../../components/button/button.enum';
@@ -13,11 +14,13 @@ import { ButtonColor } from '../../components/button/button.enum';
   styleUrl: './billing-payment-status.page.scss',
 })
 export class BillingPaymentStatusPage implements OnInit {
+  readonly progressMessage = () => this.progress() ? paymentProgressMessage(this.progress()!) : null;
   readonly buttonColor = ButtonColor;
   readonly checking = signal(true);
   readonly paymentPending = signal(false);
   readonly delayed = signal(false);
-  readonly terminal = signal<'UNPAID' | 'UNAVAILABLE' | 'REVIEW' | 'SUCCESS_BLOCKED' | null>(null);
+  readonly terminal = signal<'UNPAID' | 'UNAVAILABLE' | 'REVIEW' | 'SUCCESS_BLOCKED' | 'ACTIVE_RECEIPT_PENDING' | 'ACTIVATION_PENDING' | 'NOT_FOUND' | null>(null);
+  readonly progress = signal<PaymentProgress | null>(null);
   readonly flow = signal<'PLANS' | 'RECOVERY'>('PLANS');
   private readonly billing = inject(BillingStateService);
   private readonly route = inject(ActivatedRoute);
@@ -59,11 +62,18 @@ export class BillingPaymentStatusPage implements OnInit {
   }
 
   private async applyResult(result: CheckoutResolutionStatus): Promise<void> {
+    this.progress.set(result.progress ?? null);
     this.paymentPending.set(result.status === 'PENDING');
     this.flow.set(result.flow);
     if (result.lowProfileId) {
       this.lowProfileId = result.lowProfileId;
       sessionStorage.setItem('tm.checkoutLowProfileId', result.lowProfileId);
+    }
+    if (result.progress?.paymentConfirmed && result.progress.stage !== 'REVIEW' &&
+        result.progress.stage !== 'COMPLETED') {
+      await this.billing.refreshBillingState().catch(() => undefined);
+      this.terminal.set(result.progress.subscriptionActive ? 'ACTIVE_RECEIPT_PENDING' : 'ACTIVATION_PENDING');
+      return;
     }
     if (result.status === 'COMPLETED') {
       sessionStorage.removeItem('tm.checkoutLowProfileId');
@@ -79,7 +89,7 @@ export class BillingPaymentStatusPage implements OnInit {
     if (result.status === 'UNPAID' || result.status === 'NONE') {
       sessionStorage.removeItem('tm.checkoutLowProfileId');
       await this.billing.refreshBillingState();
-      this.terminal.set('UNPAID');
+      this.terminal.set(result.status === 'NONE' ? 'NOT_FOUND' : 'UNPAID');
       return;
     }
     if (result.status === 'UNAVAILABLE') {
@@ -98,6 +108,13 @@ export class BillingPaymentStatusPage implements OnInit {
     if (this.stopped || this.terminal() || this.delayed()) return;
     const delay = 3_000;
     this.timer = setTimeout(() => void this.checkNow(), delay);
+  }
+
+  goHome(): void {
+    if (!this.progress()?.subscriptionActive) return;
+    sessionStorage.removeItem('tm.checkoutLowProfileId');
+    this.billing.setCheckoutReturnContext(null);
+    void this.router.navigate(['/my-account'], {replaceUrl:true});
   }
 
   continueToPayment(): void {

@@ -29,6 +29,27 @@ describe('BillingPaymentStatusPage', () => {
     TestBed.resetTestingModule();
   });
 
+  for (const stage of ['RECEIPT_PREPARING','RECEIPT_DELIVERY_PENDING','FINALIZING'] as const) {
+    it('opens the active subscription immediately while ' + stage,async()=>{
+      const page=create();
+      billing.getCheckoutResolution.and.resolveTo({status:'PENDING',flow:'PLANS',lowProfileId:'lp-1',
+        progress:{paymentConfirmed:true,subscriptionActive:true,stage}});
+      await page.checkNow();
+      expect(page.terminal()).toBe('ACTIVE_RECEIPT_PENDING');
+      expect(page.progressMessage()?.title).toContain('פעיל');
+      expect((page as any).timer).toBeNull();
+      page.goHome();
+      expect(router.navigate).toHaveBeenCalledWith(['/my-account'],{replaceUrl:true});
+    });
+  }
+  it('keeps activation pending distinct and does not offer access before activation',async()=>{
+    const page=create();
+    billing.getCheckoutResolution.and.resolveTo({status:'PENDING',flow:'PLANS',lowProfileId:'lp-1',
+      progress:{paymentConfirmed:true,subscriptionActive:false,stage:'ACTIVATION_PENDING'}});
+    await page.checkNow();page.goHome();
+    expect(page.terminal()).toBe('ACTIVATION_PENDING');
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
   it('checks the exact returned checkout and stays off the dashboard while pending', async () => {
     const page = create({ lowprofilecode: 'lp-1' });
     expect(page.paymentPending()).toBeFalse();

@@ -950,3 +950,8 @@ Main integration and push remain separately gated.
 ## Owner payment attempt UI
 
 Owner-only GET /billing/payment-attempts returns sanitized recent attempts plus all active reservations. POST /billing/payment-attempts/:id/action accepts CHECK, COMPLETE or CANCEL with expectedStateVersion. Reads do not contact CardCom. Explicit checks reuse lookup-only reconciliation and captured completion, with OWNER_BILLING_RESOLUTION audit metadata. No owner can attest to no charge. Old hosted reservations and old never-submitted CREATED token reservations can be locally canceled under the existing subscription/attempt locks, keeping provider correlation and the late-capture path. Ambiguous submitted token charges require support except for a fresh (under ten minutes) exact external-ID-not-found response (9998 plus matching description), where the owner can explicitly confirm a local cancellation. This never overrides captured funds or asserts no charge on another terminal. Full status/description handling is documented in docs/features/trial-history.md. No billing, receipt, VAT, debt or refund semantics are bypassed.
+
+
+## Verified payment progress and navigation
+
+Read-only payment progress separates verified capture, activation of the purchased plan, PDF preparation and receipt email delivery. Checkout status and owner attempt views expose sanitized phases. The global pendingCheckout navigation gate excludes a verified active purchased subscription when only receipt/finalization remains pending. Unverified, unactivated and ambiguous attempts stay gated. Receipt failures must never be described as missing activation when activation is independently confirmed. Receipt generation, delivery retries and monetary completion invariants remain unchanged.

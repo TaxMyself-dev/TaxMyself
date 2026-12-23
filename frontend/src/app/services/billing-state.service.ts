@@ -179,7 +179,13 @@ export interface ChangePaymentMethodStatus {
   reconciled: boolean;
 }
 
+export interface PaymentProgress {
+  paymentConfirmed: boolean; subscriptionActive: boolean;
+  stage: 'ACTIVATION_PENDING' | 'RECEIPT_PREPARING' | 'RECEIPT_DELIVERY_PENDING' |
+    'RECEIPT_CONTACT_REQUIRED' | 'FINALIZING' | 'DETAILS_UNAVAILABLE' | 'COMPLETED' | 'REVIEW';
+}
 export interface CheckoutResolutionStatus {
+  progress?: PaymentProgress;
   status: 'NONE' | 'PENDING' | 'COMPLETED' | 'UNPAID' | 'UNAVAILABLE' | 'REVIEW';
   flow: 'PLANS' | 'RECOVERY';
   lowProfileId: string | null;
