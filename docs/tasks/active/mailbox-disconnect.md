@@ -23,3 +23,11 @@ node node_modules/jest/bin/jest.js --runInBand --runTestsByPath src/integrations
 ```
 
 79 tests passed across four suites with exit 0. Jest PID 18276, process session 88150. The run finished at 13:24:13 +02:00. No live connections were changed during verification. The API contract and schema are unchanged. Untracked provider connections are outside the scope of this confirmation check.
+
+## Provider connections missing from KeepinTax
+
+Disconnection scans every page for the same Composio user and configured Gmail or Outlook integration. It identifies untracked connections by the provider's stable mailbox ID. The backend saves verified matches in the existing retired connections field before attempting deletion. Each deletion must pass the direct absence check. A second scan after deleting untracked connections detects matches that appeared during cleanup.
+
+A connection whose identity cannot be verified stays untouched and keeps disconnection pending. This includes expired entries that cannot return a profile. Connections belonging to another user or a different mailbox remain outside the cleanup. The existing API response and schema are sufficient for this flow.
+
+The same four-suite Jest command above passed with 82 tests on 2026-12-23 on base 779caf241 plus the discovery change. Run started at 09:48:08 +02:00, Jest PID 19972, session 32866. Exit 0 at 09:49:28 +02:00. The DEV MySQL read-only probe confirmed the JSON merge handles both empty and populated values. The end-to-end disconnect was not run against live Composio for this revision.

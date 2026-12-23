@@ -6,6 +6,7 @@ import { OauthStateService } from './oauth-state.service';
 import { UserIntegrationsService } from './user-integrations.service';
 import { IntegrationProvider, IntegrationStatus, IntegrationSyncStatus } from '../enums/integrations.enums';
 import { EmailAccountContext } from '../providers/email-provider';
+import { EmailProviderError } from '../providers/email-provider.error';
 
 @Injectable()
 export class EmailConnectionsService {
@@ -68,8 +69,17 @@ export class EmailConnectionsService {
     const account = { firebaseId, connectedAccountId: integration.connectedAccountId, environment: this.composio.environment(), ...(integration.provider === IntegrationProvider.MICROSOFT ? { toolkit: 'outlook' as const } : {}) };
     // Local revocation stops new reads immediately. Remote failure remains retryable via DELETE.
     await this.integrations.disconnect(integrationId);
-    await this.composio.remove(account);
-    for (const id of integration.retiredConnectedAccountIds || []) await this.composio.remove({ ...account, connectedAccountId: id });
+    if (!integration.accountId) throw new EmailProviderError('ACCESS');
+    const knownIds = new Set([account.connectedAccountId, ...(integration.retiredConnectedAccountIds || [])]);
+    for (const id of knownIds) await this.composio.remove({ ...account, connectedAccountId: id });
+
+    let remaining = await this.composio.findMailboxConnections(account, integration.accountId, knownIds);
+    if (remaining.ids.length) {
+      await this.integrations.rememberDisconnectConnections(integrationId, account.connectedAccountId, remaining.ids);
+      for (const id of remaining.ids) await this.composio.remove({ ...account, connectedAccountId: id });
+      remaining = await this.composio.findMailboxConnections(account, integration.accountId, new Set());
+    }
+    if (remaining.ids.length || remaining.unresolved) throw new EmailProviderError('TRANSIENT');
     await this.integrations.clearRetiredConnections(integrationId, account.connectedAccountId);
     await this.integrations.finishRemoteDisconnect(integrationId);
   }

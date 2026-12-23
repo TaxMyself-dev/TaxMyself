@@ -151,6 +151,25 @@ describe('Composio read-only SDK boundary', () => {
     await expect(service.remove(account)).rejects.toMatchObject({ category: 'TRANSIENT', details: { httpStatus: 503 } });
   });
 
+  it('finds matching provider subjects across pages within the owner and toolkit', async () => {
+    (sdk.connectedAccounts.list as jest.Mock)
+      .mockResolvedValueOnce({ items: [active, { ...active, id: 'ca-other' }], nextCursor: 'next' })
+      .mockResolvedValueOnce({ items: [{ ...active, id: 'ca-orphan' }, { ...active, id: 'ca-expired', status: 'EXPIRED' }] });
+    (sdk.tools.execute as jest.Mock)
+      .mockResolvedValueOnce({ successful: true, data: { data: { sub: 'other', email: 'same@example.com' } } })
+      .mockResolvedValueOnce({ successful: true, data: { data: { sub: 'target', email: 'different@example.com' } } })
+      .mockResolvedValueOnce({ successful: false, error: 'invalid_grant' });
+    await expect(service.findMailboxConnections(account, 'target', new Set(['ca-a'])))
+      .resolves.toEqual({ ids: ['ca-orphan'], unresolved: true });
+    expect(sdk.connectedAccounts.list).toHaveBeenLastCalledWith(expect.objectContaining({
+      userIds: [service.userId('user-a')], authConfigIds: ['ac-dev'], toolkitSlugs: ['gmail'], cursor: 'next',
+    }));
+    expect(sdk.tools.execute).toHaveBeenCalledTimes(3);
+    expect(sdk.tools.execute).toHaveBeenCalledWith('GMAIL_WHO_AM_I', expect.objectContaining({
+      connectedAccountId: 'ca-orphan', userId: service.userId('user-a'),
+    }), expect.anything());
+  });
+
   it('bounds rate-limit retries and only retries the allowlisted read', async () => {
     jest.useFakeTimers();
     (sdk.tools.execute as jest.Mock).mockRejectedValue({ status: 429, message: 'signed-secret' });

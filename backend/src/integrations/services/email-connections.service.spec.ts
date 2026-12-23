@@ -9,9 +9,9 @@ describe('Email connection lifecycle without a live mailbox', () => {
   const attempt = { firebaseId: 'user-a', connectedAccountId: 'ca-a', targetIntegrationId: null };
   beforeEach(() => {
     process.env.COMPOSIO_GMAIL_CALLBACK_URL = 'http://localhost:3000/integrations/google/callback';
-    composio = { assertEnabled: jest.fn(), environment: jest.fn().mockReturnValue('dev'), link: jest.fn().mockResolvedValue({ id: 'ca-a', redirectUrl: 'https://connect.composio.dev/link/test' }), assertAccount: jest.fn(), execute: jest.fn().mockResolvedValue({ data: { sub: 'google-sub', email: 'test@example.com' } }), remove: jest.fn() };
+    composio = { assertEnabled: jest.fn(), environment: jest.fn().mockReturnValue('dev'), link: jest.fn().mockResolvedValue({ id: 'ca-a', redirectUrl: 'https://connect.composio.dev/link/test' }), assertAccount: jest.fn(), execute: jest.fn().mockResolvedValue({ data: { sub: 'google-sub', email: 'test@example.com' } }), remove: jest.fn(), findMailboxConnections: jest.fn().mockResolvedValue({ ids: [], unresolved: false }) };
     states = { createState: jest.fn().mockResolvedValue('single-use'), bindConnection: jest.fn(), consumeState: jest.fn().mockResolvedValue(attempt) };
-    integrations = { upsertIntegration: jest.fn().mockResolvedValue({ id: 1 }), findOwnedByIdOrThrow: jest.fn(), disconnect: jest.fn(), finishRemoteDisconnect: jest.fn(), clearRetiredConnections: jest.fn() };
+    integrations = { upsertIntegration: jest.fn().mockResolvedValue({ id: 1 }), findOwnedByIdOrThrow: jest.fn(), disconnect: jest.fn(), finishRemoteDisconnect: jest.fn(), clearRetiredConnections: jest.fn(), rememberDisconnectConnections: jest.fn() };
     service = new EmailConnectionsService(composio, states, integrations);
   });
   it('binds a server-created request to the connection attempt', async () => {
@@ -83,11 +83,37 @@ describe('Email connection lifecycle without a live mailbox', () => {
     expect(composio.assertAccount).not.toHaveBeenCalled();
   });
   it('stops local reads even when remote revocation fails', async () => {
-    integrations.findOwnedByIdOrThrow.mockResolvedValue({ provider: IntegrationProvider.GOOGLE, connectedAccountId: 'ca-a' });
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({ provider: IntegrationProvider.GOOGLE, connectedAccountId: 'ca-a', accountId: 'google-sub' });
     composio.remove.mockRejectedValue(new Error('transient'));
     await expect(service.disconnect('user-a', 1)).rejects.toThrow();
     expect(integrations.disconnect).toHaveBeenCalledWith(1);
   });
+  it('records and removes discovered matches, then verifies the mailbox again before completing', async () => {
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({
+      provider: IntegrationProvider.GOOGLE, connectedAccountId: 'ca-a', accountId: 'google-sub',
+      retiredConnectedAccountIds: ['ca-retired'],
+    });
+    composio.findMailboxConnections.mockResolvedValueOnce({ ids: ['ca-orphan'], unresolved: false });
+    await service.disconnect('user-a', 1);
+    expect(integrations.rememberDisconnectConnections).toHaveBeenCalledWith(1, 'ca-a', ['ca-orphan']);
+    expect(composio.remove.mock.calls.map(([account]) => account.connectedAccountId))
+      .toEqual(['ca-a', 'ca-retired', 'ca-orphan']);
+    expect(composio.findMailboxConnections).toHaveBeenNthCalledWith(2, expect.anything(), 'google-sub', new Set());
+    expect(integrations.finishRemoteDisconnect).toHaveBeenCalledWith(1);
+  });
+
+  it('removes verified matches but keeps an unreadable connection pending', async () => {
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({
+      provider: IntegrationProvider.GOOGLE, connectedAccountId: 'ca-a', accountId: 'google-sub',
+    });
+    composio.findMailboxConnections.mockResolvedValueOnce({ ids: ['ca-orphan'], unresolved: true })
+      .mockResolvedValueOnce({ ids: [], unresolved: true });
+    await expect(service.disconnect('user-a', 1)).rejects.toMatchObject({ category: 'TRANSIENT' });
+    expect(composio.remove).toHaveBeenCalledWith(expect.objectContaining({ connectedAccountId: 'ca-orphan' }));
+    expect(integrations.finishRemoteDisconnect).not.toHaveBeenCalled();
+    expect(integrations.clearRetiredConnections).not.toHaveBeenCalled();
+  });
+
   it('creates provider-bound Outlook OAuth and saves verified Microsoft identity', async () => {
     process.env.COMPOSIO_OUTLOOK_CALLBACK_URL = 'http://localhost:3000/integrations/outlook/callback';
     await service.connect('user-a', undefined, undefined, IntegrationProvider.MICROSOFT);
@@ -105,7 +131,7 @@ describe('Email connection lifecycle without a live mailbox', () => {
     expect(composio.link).not.toHaveBeenCalled();
   });
   it('revokes Outlook using its own toolkit context', async () => {
-    integrations.findOwnedByIdOrThrow.mockResolvedValue({provider:IntegrationProvider.MICROSOFT,connectedAccountId:'ca-ms'});
+    integrations.findOwnedByIdOrThrow.mockResolvedValue({provider:IntegrationProvider.MICROSOFT,connectedAccountId:'ca-ms',accountId:'ms-sub'});
     await service.disconnect('user-a',1);
     expect(composio.remove).toHaveBeenCalledWith(expect.objectContaining({toolkit:'outlook',connectedAccountId:'ca-ms'}));
   });

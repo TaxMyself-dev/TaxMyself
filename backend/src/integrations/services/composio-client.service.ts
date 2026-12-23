@@ -214,6 +214,50 @@ export class ComposioClientService {
     });
   }
 
+  async findMailboxConnections(account: EmailAccountContext, mailboxId: string, knownIds: ReadonlySet<string>): Promise<{ ids: string[]; unresolved: boolean }> {
+    if (account.environment !== this.environment() || !mailboxId) throw new EmailProviderError('ACCESS');
+    const toolkit = account.toolkit || 'gmail';
+    const authConfigId = this.authConfigId(toolkit);
+    const microsoft = toolkit === 'outlook';
+    const version = process.env[microsoft ? 'COMPOSIO_OUTLOOK_TOOLKIT_VERSION' : 'COMPOSIO_GMAIL_TOOLKIT_VERSION'];
+    if (!version || !/^\d{8}_\d+$/.test(version)) throw new EmailProviderError('CONFIG');
+    const matches = new Set<string>();
+    let unresolved = false;
+    const cursors = new Set<string>();
+    let cursor: string | undefined;
+    do {
+      const page = await this.client().connectedAccounts.list({
+        userIds: [this.userId(account.firebaseId)], authConfigIds: [authConfigId],
+        toolkitSlugs: [toolkit], cursor, limit: 100,
+      }).catch(error => { throw this.safeError(error); });
+      for (const candidate of page.items) {
+        if (knownIds.has(candidate.id)) continue;
+        if (candidate.toolkit.slug !== toolkit || candidate.authConfig.id !== authConfigId ||
+            !candidate.authConfig.isComposioManaged) throw new EmailProviderError('ACCESS');
+        // The scoped list proves ownership. Try the identity tool even on inactive
+        // entries, since an unreadable entry cannot be ruled out as this mailbox.
+        try {
+          const response = await this.fetchTool(
+            { ...account, connectedAccountId: candidate.id }, toolkit,
+            microsoft ? 'OUTLOOK_GET_PROFILE' : 'GMAIL_WHO_AM_I', version,
+            microsoft ? { select: ['id'] } : {},
+          );
+          const subject = microsoft ? response.id : objectValue(response.data).sub;
+          if (typeof subject !== 'string' || !subject) throw new EmailProviderError('CONTRACT');
+          if (subject === mailboxId) matches.add(candidate.id);
+        } catch {
+          unresolved = true;
+        }
+      }
+      cursor = page.nextCursor || undefined;
+      if (cursor) {
+        if (cursors.has(cursor)) throw new EmailProviderError('CONTRACT');
+        cursors.add(cursor);
+      }
+    } while (cursor);
+    return { ids: [...matches], unresolved };
+  }
+
   async remove(account: EmailAccountContext): Promise<void> {
     const owned = await this.assertAccount(account, false);
     const accounts = this.client().connectedAccounts;
