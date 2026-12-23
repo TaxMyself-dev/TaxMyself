@@ -566,9 +566,31 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.visible()).toBeTrue();
     expect(component.state()?.setupDeferred).toBeFalse();
   });
+  it("opens payment methods for an existing bank connection and waits for the start button", async () => {
+    const dispatch = spyOn(component, "collectAndClassify").and.resolveTo();
+    const move = spyOn(component, "move").and.resolveTo();
+    http.expectOne(base).flush({
+      ...data(), businessUnderstood: true, missing: [], unassigned: [],
+      sources: [{ ...data().sources[0], billId: 2 }],
+    });
+    await fixture.whenStable();
+    expect(component.step()).toBe(1);
+    expect(dispatch).not.toHaveBeenCalled();
+    http.expectNone(r => r.url.endsWith("/onboarding/result"));
+
+    await component.beginSetup();
+    fixture.detectChanges();
+    http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+    const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
+    expect(start.textContent).toContain("התחל סיווג");
+    expect(start.disabled).toBeFalse();
+    start.click();
+    expect(dispatch).toHaveBeenCalledOnceWith(true);
+    expect(move).toHaveBeenCalledOnceWith(3);
+  });
   for (const account of [null, {provider:"GOOGLE",connected:false}, {provider:"MICROSOFT",connected:true,remoteDisconnectPending:true},
       {provider:"GOOGLE",connected:true}, {provider:"MICROSOFT",connected:true}]) {
-    it("decides home versus required mail before revealing the workspace for "+JSON.stringify(account), async () => {
+    it("decides home versus incomplete setup before revealing the workspace for "+JSON.stringify(account), async () => {
       await load(); fixture.destroy();
       spyOn(TestBed.inject(MyAgentService),"status").and.resolveTo({enabled:true,connected:true,businesses:[]} as any);
       spyOn(TestBed.inject(IntegrationsService),"getGmailSyncStatus").and.returnValue(of({accounts:account?[account]:[]} as any));
@@ -581,10 +603,13 @@ describe("owner setup state and tenant boundaries", () => {
       const expected = !account?.connected || !!account.remoteDisconnectPending;
       expect(component.visible()).toBe(expected);
       if (expected) {
-        expect(component.step()).toBe(2);
-        expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור המייל");
+        expect(component.step()).toBe(1);
+        expect(component.returnScreen()?.action).toBe("ממשיכים לחיבור הבנק");
         await component.beginSetup(); fixture.detectChanges();
-        expect(fixture.nativeElement.querySelector(".footer app-p-button:last-child button").disabled).toBeTrue();
+        http.expectOne(r => r.url.endsWith('/feezback/source-identities')).flush([]);
+        const start: HTMLButtonElement = fixture.nativeElement.querySelector(".footer app-p-button:last-child button");
+        expect(start.textContent).toContain("התחל סיווג");
+        expect(start.disabled).toBeFalse();
       }
     });
   }
@@ -1540,9 +1565,8 @@ describe("owner setup state and tenant boundaries", () => {
     http.expectOne(base+'/accounts/defaults').flush({...prior,accountsNeedSetup:false,
       sources:[{...prior.sources[0],billId:2}]});
     await new Promise<void>(resolve => setTimeout(resolve, 0));
-    http.match(r => r.url.endsWith('/onboarding/result')).forEach(r => r.flush({rows:[]}));
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
-    expect(component.returnScreen()?.action).toBe('ממשיכים לתוצאות');
+    http.expectNone(r => r.url.endsWith('/onboarding/result'));
+    expect(component.step()).toBe(1);
     expect(component.state()!.sources[0].billId).toBe(2);
     expect(component.sourcePurpose(component.state()!.sources[0])).toBe('home');
     expect(component.canEnable()).toBeTrue();

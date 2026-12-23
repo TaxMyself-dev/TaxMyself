@@ -1540,10 +1540,7 @@ export class SetupComponent implements OnDestroy {
           ? 0
           : resume?.step === 1 || this.needsSourceAssignment() || !this.status()?.connected
           ? 1
-          : resume ? resume.step
-          : !currentBankReturn && this.status()?.enabled && !this.hasConnectedMail()
-          ? 2
-          : 3;
+          : resume?.step ?? 1;
       this.step.set(resolveStep());
       const pending = this.pendingIntroduction();
       if (resume?.step !== 0 && pending && (this.step() !== 0 || pending.number !== this.state()?.businessNumber)) {
