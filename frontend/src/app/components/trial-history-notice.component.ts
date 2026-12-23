@@ -11,14 +11,15 @@ import { BillingStateService } from '../services/billing-state.service';
       <aside dir="rtl">
         <i class="pi pi-calendar" aria-hidden="true"></i>
         <span>
+          <strong>רוצים לראות את התמונה המלאה?</strong>
           @if (kind() === 'mail') {
-            בתקופת הניסיון אפשר למשוך מסמכים מהחודש הנוכחי ומשני החודשים הקודמים.
+            בתקופת הניסיון אנחנו מביאים לכם מסמכים מהחודש הנוכחי ומשני החודשים הקודמים.
           } @else {
-            @if (kind() === 'flow') { <strong>ייתכן שחלק מהתקופה חסר.</strong> }
-            בתקופת הניסיון הסנכרון הבנקאי כולל את החודש הנוכחי ושני החודשים הקודמים.
+            בתקופת הניסיון אנחנו מביאים לכם תנועות מהחודש הנוכחי ומשני החודשים הקודמים.
           }
+          שדרגו למנוי וגלו מה קרה גם בחודשים שלפני כן.
         </span>
-        <a routerLink="/billing/plans">להרחבת טווח הסנכרון</a>
+        <a routerLink="/billing/plans">לשדרוג ולתמונה המלאה</a>
       </aside>
     }`,
   styles: [`
