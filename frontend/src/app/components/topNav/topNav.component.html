@@ -52,12 +52,14 @@
         </div>
       }
       <ul class="mobile-navigation-list">
-        @for (item of menuItems(); track item.routerLink ?? item.label) {
-          <li>
+        @for (item of navigationItems(); track item.routerLink ?? item.label) {
+          <li [class.setup-resume-mobile]="item.routerLink === onboardingPath">
             @if (item.routerLink) {
-              <a [routerLink]="item.routerLink" routerLinkActive="mobile-navigation-current"
+              <a [routerLink]="item.routerLink" [queryParams]="item.queryParams" routerLinkActive="mobile-navigation-current"
                 [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page"
-                (click)="mobileNavigationOpen.set(false)">{{ item.label }}</a>
+                (click)="mobileNavigationOpen.set(false)">{{ item.label }}
+                @if (item.routerLink === onboardingPath) { <i class="pi pi-arrow-left" aria-hidden="true"></i> }
+              </a>
             } @else {
               <app-p-button [buttonText]="item.label" variant="text"
                 (onButtonClicked)="mobileNavigationOpen.set(false); item.command?.($event)" />
@@ -79,7 +81,7 @@
     </nav>
   </p-drawer>
 } @else {
-<p-menubar [model]="menuItems()">
+<p-menubar [model]="navigationItems()">
     <ng-template pTemplate="start">
       <div class="top-nav-brand">
         <img class="top-nav-logo" src="../../../assets/logo.svg" alt="Logo" height="40">

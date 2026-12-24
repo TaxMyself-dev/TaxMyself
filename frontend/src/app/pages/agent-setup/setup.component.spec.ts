@@ -776,6 +776,58 @@ describe("owner setup state and tenant boundaries", () => {
     expect(component.state()?.businessNumber).toBe("second");
     expect(TestBed.inject(SetupReminderService).owner()).toBeNull();
   });
+  it("offers navigation for unfinished setup even before deferral and clears it on completion", async () => {
+    await load();
+    const reminder = TestBed.inject(SetupReminderService);
+    component.visible.set(false);
+    fixture.detectChanges();
+    expect(reminder.owner()).toBeNull();
+    expect(reminder.unfinishedOwner()).toBe("owner");
+
+    component.state.set({
+      ...data(), businessUnderstood: true, missing: [], unassigned: [], sources: [],
+    });
+    component.status.set({ connected: true, enabled: true, businesses: [] } as any);
+    component.mailStatus.set({ accounts: [{provider: "GOOGLE", connected: true}] } as any);
+    fixture.detectChanges();
+    expect(reminder.unfinishedOwner()).toBeNull();
+  });
+  for (const step of [0, 1, 2, 3]) {
+    it(`returns straight to saved step ${step} from the navigation button`, async () => {
+      const section = step === 0 ? 2 : 0;
+      const saved = {
+        ...data(), businessUnderstood: step !== 0, missing: [], unassigned: [], sources: [],
+        setupDeferred: true, setupResume: { businessNumber: "biz", step, section },
+      };
+      http.expectOne(base).flush(saved);
+      await fixture.whenStable();
+      fixture.detectChanges();
+      if (step === 0) spyOn(TestBed.inject(MyAgentService), "context").and.returnValue(null);
+      expect(TestBed.inject(SetupReminderService).unfinishedOwner()).toBe("owner");
+
+      Object.defineProperty(TestBed.inject(Router), "url", {
+        value: "/agent/setup?from=resume-nav", configurable: true,
+      });
+      const readResults = spyOn(component, "readResults").and.resolveTo();
+      const opening = component.maybeOpen();
+      http.expectOne(base).flush(saved);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      const resume = http.expectOne(base + "/entry");
+      expect(resume.request.body).toEqual({ businessNumber: "biz", action: "resume" });
+      resume.flush({ setupDeferred: false });
+      await opening;
+      fixture.detectChanges();
+
+      expect(component.visible()).toBeTrue();
+      expect(component.welcome()).toBeFalse();
+      expect(component.step()).toBe(step);
+      if (step === 0) expect(component.introductionSection()).toBe(section);
+      if (step === 3) expect(readResults).toHaveBeenCalled();
+      else expect(readResults).not.toHaveBeenCalled();
+      expect(consent).not.toHaveBeenCalled();
+      expect(TestBed.inject(SetupReminderService).unfinishedOwner()).toBeNull();
+    });
+  }
   for (const step of [1,2]) {
     it("restores saved step "+step+" when earlier requirements are met", async () => {
       const saved = {...data(),businessUnderstood:true,missing:[],unassigned:[],sources:[],
