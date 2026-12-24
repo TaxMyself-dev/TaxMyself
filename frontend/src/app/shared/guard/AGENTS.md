@@ -81,3 +81,9 @@ This supersedes the earlier all-AI-owners onboarding rollout.
 After login and MFA checks, the two reserved webinar owners are redirected
 from live banking enrollment and management to their settings demo controls,
 and from the model experiment to setup. This routing grants no backend access.
+
+The admin demo tab starts with empty session storage. Keep the setup
+onboardingAccessGuard on a child route after the parent authentication,
+billing and AI module guards. Angular subscribes to guards on the same
+route concurrently. The demo business list can load after those checks
+when the initial shell request skipped the empty profile.

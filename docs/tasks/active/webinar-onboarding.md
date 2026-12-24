@@ -35,3 +35,26 @@ Backend commands below use npm test -- --runInBand --runTestsByPath followed by 
 - Combined chat read path with additional test coverage. From backend, `npm test -- --runInBand --runTestsByPath src/agent-harness/agent-books.service.spec.ts` passed 42/42, including missing sync, tenant filtering, personal spending and document evidence.
 - From frontend on 3850cf2c, `NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false` passed, hash b2541e62e894b862. Nonfatal warnings included CommonJS dependencies, unused component, style budgets and 3.96 MB initial bundle over the 2 MB warning threshold.
 - `git diff --exit-code codex/webinar-ui -- frontend` and `git diff --check b85a9569` passed. Main integration and publication remain unapproved.
+
+## Admin entry follow-up after f9670af6
+
+The fresh admin tab has no cached profile. The synchronous onboarding guard
+previously ran alongside asynchronous auth and module guards and could choose
+the dashboard before they finished. Run the onboarding check on the empty
+child route and populate a missing webinar business list after acceptance.
+No new entitlement, backend, billing or reset action. Existing trial profiles
+still require the documented explicit admin reset for a clean rehearsal.
+
+ChromeHeadless passed 22/22 with the existing authentication tests and
+the setup host using the real Angular router, delayed test guards and a
+mock business loader. Both webinar owners entered setup and represented
+clients were refused. The original signed-in browser tab was unavailable.
+From frontend with local isolated Karma and tsconfig files:
+
+```sh
+NG_BUILD_MAX_WORKERS=2 ./node_modules/.bin/ng test --watch=false --source-map=false --progress=false --browsers=ChromeHeadless --ts-config=.test-tmp/entry.json --karma-config=.test-tmp/karma-entry.cjs --include=src/app/pages/agent-setup/setup-host.component.spec.ts --include=src/app/shared/guard/auth.guard.spec.ts
+```
+
+Production compilation passed with hash d33ec68f9dbfba01 using
+`NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false`.
+The existing 3.96 MB initial bundle warning remains. No deployment.
