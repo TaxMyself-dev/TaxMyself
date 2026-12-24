@@ -54,7 +54,7 @@ const { presenting = false } = Astro.props;
             title: 'ביטוח לאומי ובריאות',
             max: 18,
             initial: presenting ? 0 : 18,
-            choices: [0, 7.7, 12, 18],
+            choices: [0, 7.7, 12.09, 12.17, 18],
           },
         ].map(({ id, title, max, initial, choices }) => (
           <div class="rate-control">
@@ -109,16 +109,6 @@ const { presenting = false } = Astro.props;
     </section>
   </div>
   <p id="calcError" class="calc-warning" role="alert"></p>
-  <div class="calc-foot">
-    <details class="assumptions">
-      <summary>הנחות וגבולות החישוב</summary><p>
-        הדוגמה מניחה הוצאה מוכרת במלואה, מע״מ של 18% וקיזוז מלא של המע״מ לעוסק מורשה. האומדן מניח רווח חייב
-        מספיק ותחולה של השיעורים שנבחרו על מלוא הסכום המוכר. הוא אינו מביא בחשבון מעבר בין מדרגות, תקרות,
-        מינימום או הטבות אישיות ואינו מיועד למסלול הניכוי הקבוע של עסק זעיר או לחברה.
-      </p>
-    </details>
-    <button type="button" class="outline small" id="reset">איפוס הדוגמה</button>
-  </div>
 </section>
 <script>
   import './expense.js';
@@ -209,7 +199,7 @@ const { presenting = false } = Astro.props;
     padding: 3px 8px;
   }
   .rate-header input {
-    width: 3.8ch;
+    width: 5ch;
     min-width: 0;
     background: transparent;
     border: 0;
@@ -251,10 +241,11 @@ const { presenting = false } = Astro.props;
   }
   .shortcuts {
     display: flex;
+    flex-wrap: wrap;
     gap: 5px;
   }
   .shortcuts button {
-    flex: 1;
+    flex: 1 0 auto;
     color: var(--navy);
     font-size: 16px;
     font-weight: bold;
@@ -275,12 +266,6 @@ const { presenting = false } = Astro.props;
   .result-total {
     text-align: right;
     font-size: clamp(40px, 4.4vw, 72px);
-  }
-  .calc-foot {
-    align-items: center;
-  }
-  .assumptions {
-    margin: 0;
   }
   .calc-warning:empty {
     display: none;
@@ -307,9 +292,6 @@ const { presenting = false } = Astro.props;
     .calc-grid,
     .result {
       grid-template-columns: 1fr;
-    }
-    .calc-foot {
-      flex-wrap: wrap;
     }
     .panel,
     .rate-panel {

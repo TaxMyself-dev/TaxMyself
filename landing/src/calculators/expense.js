@@ -68,11 +68,5 @@ if (document.getElementById('expenses')) {
     webinarAmount.set(amount, range.value);
     render();
   });
-  byId('reset').addEventListener('click', () => {
-    businessType = 'authorized';
-    webinarAmount.set(amount, amount.defaultValue);
-    controls.forEach(({ field }) => webinarAmount.set(field, field.defaultValue));
-    render();
-  });
   render();
 }
