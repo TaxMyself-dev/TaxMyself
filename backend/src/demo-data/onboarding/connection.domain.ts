@@ -19,6 +19,7 @@ export interface DemoAttempt {
   from?: string;
   to?: string;
   documents?: number[];
+  progress?: { completed: number; total: number; matched: number; review: number };
 }
 /** Requires the caller to supply DB-verified identity, never an HTTP body. */
 export function assertDemoIdentity(

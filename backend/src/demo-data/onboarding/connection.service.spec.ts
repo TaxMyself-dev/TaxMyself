@@ -104,18 +104,21 @@ describe('server-side synthetic fixture capabilities', () => {
     const {service}=fixture();
     const m:any={
       findOne:jest.fn(async(entity:any)=>entity===Subscription?{status:'TRIAL',trialEnd:new Date('2099-01-01')}:entity===Source?{id:123,userId:'pinned',sourceName:'99410001',bill:null}:null),
-      insert:jest.fn(),save:jest.fn(async(_entity:any,row:any)=>row),update:jest.fn(),count:jest.fn(async()=>0),create:jest.fn((_entity:any,row:any)=>row),
+      find:jest.fn(async()=>[]),insert:jest.fn(),save:jest.fn(async(_entity:any,row:any)=>row),update:jest.fn(),count:jest.fn(async()=>0),create:jest.fn((_entity:any,row:any)=>row),
     };
     const payload:any={selection:['99410001'],origin:'onboarding',imported:'not_started'};
     await (service as any).activateBank(m,{owner_uid:'pinned',fixture_key:'exempt',generation:1},payload,false,true);
     expect(payload.availability).toBe('available');expect(payload.imported).toBe('not_started');
     expect(m.insert).not.toHaveBeenCalled();
     await (service as any).activateBank(m,{owner_uid:'pinned',fixture_key:'exempt',generation:1},payload,false);
+    expect(payload.imported).toBe('running');expect(payload.progress.completed).toBe(15);
+    await (service as any).activateBank(m,{owner_uid:'pinned',fixture_key:'exempt',generation:1},payload,false);
     expect(payload.imported).toBe('completed');expect(m.insert).toHaveBeenCalled();
   });
   it('never replaces real source provenance with a synthetic permission', async () => {
     const { service } = fixture();
     const m = {
+      find: jest.fn(async () => []),
       findOne: jest.fn(async (entity: any) => {
         if (entity === Subscription)
           return { status: 'TRIAL', trialEnd: new Date('2099-01-01') };

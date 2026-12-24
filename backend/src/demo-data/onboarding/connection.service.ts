@@ -9,7 +9,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource, EntityManager } from 'typeorm';
+import { webinar, webinarMonth, batch } from './webinar-scenario';
+import { webinarLinks } from './webinar-links';
+import { DataSource, EntityManager, In } from 'typeorm';
 import { randomUUID } from 'crypto';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { User } from 'src/users/user.entity';
@@ -157,6 +159,11 @@ export class OnboardingDemoConnections {
           throw new ConflictException('DEMO_REQUEST_ID_REUSED');
         return this.view(existing);
       }
+      const meta = decodeDemoPayload(root);
+      if(meta.webinarGeneration!==root.generation || !meta.webinarMonth){
+        await m.query('UPDATE demo_connection_attempt SET payload=? WHERE id=? AND owner_uid=? AND generation=?',[
+          JSON.stringify({...meta,webinarGeneration:root.generation,webinarMonth:webinarMonth(root)}), root.id,root.owner_uid,root.generation]);
+      }
       const payload: DemoAttempt = {
         provider: body.provider,
         origin: body.origin,
@@ -223,7 +230,7 @@ export class OnboardingDemoConnections {
             root,
             payload,
             body.importFailure === true,
-            payload.origin === 'onboarding',
+            true,
           );
         if (
           payload.authorization === 'verified' &&
@@ -261,18 +268,21 @@ export class OnboardingDemoConnections {
         !['pending', 'verified'].includes(payload.authorization)
       )
         throw new ConflictException('NO_PENDING_DEMO_VERIFICATION');
+      if(payload.authorization==='verified')return this.view(row);
       payload.authorization = 'verified';
-      await this.activateBank(m, root, payload, importFailure, payload.origin === 'onboarding');
+      await this.activateBank(m, root, payload, importFailure, true);
       await this.save(m, row, payload);
       return this.view({ ...row, payload });
     });
   }
   async collectBank(request: AuthenticatedRequest, id: string) {
-    return this.withOwner(request, async (m, root) => {
+    return this.withOwner(request, async (m, root,user) => {
       const row = await this.attempt(m, root, id), payload = decodeDemoPayload(row);
       if (payload.provider !== 'bank' || payload.authorization !== 'verified')
         throw new ConflictException('DEMO_BANK_NOT_VERIFIED');
+      if(payload.imported==='completed') return this.view(row);
       await this.activateBank(m, root, payload, false);
+      if(payload.imported==='completed')await webinarLinks(m,root,user.index,{automatic:true});
       await this.save(m, row, payload);
       return this.view({ ...row, payload });
     });
@@ -286,6 +296,12 @@ export class OnboardingDemoConnections {
   ) {
     await this.assertBankAccess(m, root);
     const fixture = selectedBankFixture(root.fixture_key, payload.selection);
+    const selected=webinar(root).payments.filter(p=>payload.selection.includes(p.paymentIdentifier));
+    const start=payload.progress?.completed??0;
+    const progress=batch(selected.length,start);
+    const page=deferImport||fail?[]:selected.slice(start,progress.completed);
+    const existingIds=new Set(page.length?(await m.find(FullTransactionCache,{select:{externalTransactionId:true},where:{
+        userId:root.owner_uid,externalTransactionId:In(page.map(p=>p.fixtureId))}})).map(t=>t.externalTransactionId):[]);
     for (const input of fixture.sources) {
       const identity = {
         userId: root.owner_uid,
@@ -317,18 +333,8 @@ export class OnboardingDemoConnections {
         throw new ConflictException('SYNTHETIC_SOURCE_PROVENANCE_CONFLICT');
       if (source.bill && source.bill.userId !== root.owner_uid)
         throw new ConflictException('SOURCE_ACCOUNT_OWNER_CONFLICT');
-      const payments = fixture.payments.filter(
-        (p) => p.paymentIdentifier === source.sourceName,
-      );
-      for (const payment of fail || deferImport ? [] : payments) {
-        const existing = await m.findOne(FullTransactionCache, {
-          where: {
-            userId: root.owner_uid,
-            externalTransactionId: payment.fixtureId,
-          },
-        });
-        if (existing) continue; // Preserve tester associations/classifications.
-        await m.insert(FullTransactionCache, {
+      const pending=page.filter(p=>p.paymentIdentifier===source.sourceName&&!existingIds.has(p.fixtureId));
+      if(pending.length) await m.insert(FullTransactionCache,pending.map(payment=>({
           userId: root.owner_uid,
           externalTransactionId: payment.fixtureId,
           sourceRecordId: source.id,
@@ -343,8 +349,7 @@ export class OnboardingDemoConnections {
           note: 'SYNTHETIC ONBOARDING FIXTURE — NOT PROVIDER DATA',
           confirmed: false,
           isRecognized: false,
-        });
-      }
+        })));
       const sync = await m.findOne(UserSourceSyncState, {
         where: { userId: root.owner_uid, sourceRecordId: source.id },
       });
@@ -375,7 +380,9 @@ export class OnboardingDemoConnections {
     );
     payload.availability = 'available';
     if (deferImport) { payload.imported = 'not_started'; return; }
-    payload.imported = fail ? 'failed' : 'completed';
+    if(!fail)payload.progress=progress;
+    payload.imported = fail ? 'failed' : progress.completed<progress.total?'running':'completed';
+    if(payload.imported==='running')return;
     const state = await m.findOne(UserSyncState, {
       where: { userId: root.owner_uid },
     });

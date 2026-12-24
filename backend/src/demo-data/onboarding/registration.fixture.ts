@@ -82,8 +82,8 @@ export function onboardingRegistration(
     businesses: [
       {
         businessName: licensed
-          ? 'עמית — שירותי מחשוב (הדגמה)'
-          : 'תמר — עריכה לשונית (הדגמה)',
+          ? 'עמית — פיתוח תוכנה (הדגמה)'
+          : 'תמר — עיצוב גרפי (הדגמה)',
         businessNumber: identity.id,
         businessType: licensed ? BusinessType.LICENSED : BusinessType.EXEMPT,
         proprietorRole: BusinessProprietorRole.PRIMARY,
