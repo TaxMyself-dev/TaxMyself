@@ -1,7 +1,7 @@
 ## Purpose
 
-The two pinned onboarding DEV fixtures skip real Drive provisioning only when
-both Firebase UID and fixture email match in keepintax-dev. Their synthetic
+The two pinned onboarding Firebase UIDs skip real Drive provisioning in all
+environments, including while disabled or awaiting fixture repair. Their synthetic
 documents have no Drive folders. Preserve ordinary signin timestamp bookkeeping
 and normal provisioning/locks for all other identities; a demo-looking email alone
 does not grant this exception. See users.onboarding-demo-drive.spec.ts.

@@ -1,5 +1,6 @@
+import { onboardingDemoKey } from '../../demo-data/onboarding/access';
 import { FeezbackHttpError } from '../core/feezback-errors';
-import { Injectable, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
 import { FeezbackHttpClient } from '../core/feezback-http.client';
 import type { FeezbackDebugHttpCall } from '../core/feezback-http.client';
 import { FeezbackAuthService } from '../core/feezback-auth.service';
@@ -16,6 +17,7 @@ export class FeezbackApiService {
   ) { }
 
   async createConsentLink(firebaseId: string, spouse = false, attempt?: string): Promise<any> {
+    if (onboardingDemoKey(firebaseId)) throw new ForbiddenException('SYNTHETIC_OPEN_BANKING');
     const token = await (attempt ? this.feezbackJwtService.generateConsentJwt(firebaseId, spouse, attempt) : this.feezbackJwtService.generateConsentJwt(firebaseId, spouse));
     // this.logger.debug(`Requesting consent link for firebaseId=${firebaseId}`);
     return this.httpClient.post(this.authService.getLgsUrl(), { token });
