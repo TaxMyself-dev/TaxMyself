@@ -47,11 +47,11 @@ import Expense from '../../calculators/Expense.astro';
             ><b>03</b><span>איך KeepInTax עוזרת למצוא מה חסר? הדגמה</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="7"
             ><b>04</b><span>התוכניות והמחירים של KeepInTax</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="8"
+          ><button type="button" data-goto="9"
             ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="11"
+          ><button type="button" data-goto="12"
             ><b>06</b><span>תרגיל קצר לאיתור חשבוניות חסרות</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="14"
+          ><button type="button" data-goto="15"
             ><b>07</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button>
         </nav>
       </section>
@@ -60,8 +60,15 @@ import Expense from '../../calculators/Expense.astro';
       <ExpenseJourney />
       <ExpenseSolution />
       <WebinarPricing />
+      <section class="slide hero offer" data-slide="8" hidden aria-labelledby="offerTitle">
+        <div class="coverCopy">
+          <p class="eyebrow">הטבת סוף השנה של KeepInTax</p>
+          <h2 id="offerTitle">חודש חינם<br /><span class="highlight">ו־<bdi dir="ltr">30%</bdi> הנחה לשנה</span></h2>
+          <p class="coverTime">ל־25 המצטרפים הראשונים עד <bdi dir="ltr">31.12.2026</bdi></p>
+        </div>
+      </section>
       <Insurance presenting /><Study presenting /><Pension presenting />
-      <section class="slide" data-slide="11" hidden aria-labelledby="accountantTitle">
+      <section class="slide" data-slide="12" hidden aria-labelledby="accountantTitle">
         <p class="eyebrow">תרגיל לסוף השנה · איסוף מסמכים</p><h2 id="accountantTitle">
           איך אתם מתנהלים היום<br />מול רואה החשבון?
         </h2><p class="lead">כתבו בצ׳אט מספר אחד: מה הכי דומה לשגרה שלכם?</p><div class="audience-grid">
@@ -74,7 +81,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div><div class="question-strip">בחרו חיוב קבוע אחד ובדקו אם יש לכם חשבונית לכל חודש.</div>
       </section>
-      <section class="slide mail-story" data-slide="12" hidden aria-labelledby="title2">
+      <section class="slide mail-story" data-slide="13" hidden aria-labelledby="title2">
         <p class="eyebrow">דוגמה בדויה · חיוב קטן, מסמך שנשכח</p><h2 id="title2">
           שילמתם על התוכנה.<br /><span class="highlight">החשבונית נשארה במייל.</span>
         </h2><p class="sub">נועה שלחה את המסמכים שאספה. חשבונית המנוי החודשי נשארה מאחור.</p><div
@@ -125,7 +132,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div>
       </section>
-      <section class="slide" data-slide="13" hidden aria-labelledby="title4">
+      <section class="slide" data-slide="14" hidden aria-labelledby="title4">
         <p class="eyebrow">תרגיל לסוף השנה · בדיקת חיובים</p><h2 id="title4">
           מתשלום למסמך.<br />ממסמך לבדיקה מסודרת.
         </h2><p class="lead">כך תוכלו לבדוק גם את החיובים שלכם לפני שסוגרים את השנה.</p><div class="step-list">
@@ -138,7 +145,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div>
       </section>
-      <section class="slide" data-slide="14" hidden aria-labelledby="title3">
+      <section class="slide" data-slide="15" hidden aria-labelledby="title3">
         <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
           class="check-grid"
         >
@@ -157,7 +164,7 @@ import Expense from '../../calculators/Expense.astro';
           </div>
         </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
       </section>
-      <section class="slide closing" data-slide="15" hidden aria-labelledby="title5">
+      <section class="slide closing" data-slide="16" hidden aria-labelledby="title5">
         <p class="eyebrow">הצעד הראשון שלכם</p><h2 id="title5">
           חודש אחד.<br />שלושה תשלומים.<br /><span class="highlight">מה עוד חסר?</span>
         </h2><p class="lead">מתחילים בקטן: בוחרים תקופה, בודקים מסמכים ומרכזים את מה שצריך להשלים.</p><div
