@@ -1,10 +1,10 @@
 # Webinar onboarding
-- Status: APPROVED
+- Status: INTEGRATED_LOCALLY
 - Task manager: Codex
 - Branch: codex/webinar-onboarding
 - Base commit: b85a9569776ea950eb1a6dfadf2407fd5b4993e3
 ## Business outcome and acceptance
-From admin, run the approved Tamar and Amit webinar scenarios, synthetic connections and progressive classification, matching and clarification, real saved data, settings and chat, reset and repeat. No automated external processing. Verify 120/180 transactions and 30/45 documents, isolation and negative cases.
+From admin, run the approved Tamar and Amit webinar scenarios, synthetic connections and progressive classification, matching and clarification, real saved data, settings and chat, reset and repeat. No automated external processing. Verify 126/183 transactions and 36/51 documents, isolation and negative cases.
 ## Scope
 Task branches webinar-access (gating, provisioning, isolation), webinar-classification (classification, replies, onboarding AI), webinar-ui (frontend), and webinar-onboarding (fixtures, collection, matching, integration). No production access, main changes, push or deployment. Focused tests and compilation per QUALITY_GATES.
 ## Handoff
@@ -93,4 +93,28 @@ const mysql=require('mysql2/promise'); (async()=>{const socketPath=process.env.W
 JS
 node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath src/auto-classification/auto-classification.mysql.spec.ts src/demo-data/onboarding/webinar.mysql.spec.ts
 )
+```
+
+## Local integration — 2026-12-24
+
+Base main 9abe3d0b, fetched origin/main 15bc6eca, candidate 8ece4ffa including 897cd12a. Resolved the dashboard cache conflict by requiring overview permission and excluding webinar owners. Local start configuration verified via node frontend/scripts/start-local.js --print-config, environment.ts, backend PORT and process overrides. Frontend 4200, backend 3000, API http://localhost:3000/.
+
+The first focused run passed 356/357 backend tests. The remaining regression fixture referenced obsolete graphic-design IDs. Only that test changed. It passed with the four webinar MySQL cases on the isolated rerun (87 filtered, including 14 non-webinar SQL cases). ChromeHeadless passed 127/127 including home access and demo cache guards. Nest and Angular production compilation passed (Angular 2fb5b9fe17de11ac, nonfatal bundle size, unused import and CommonJS warnings). Nest reformats the JSON asset, so deep equality of parsed data was checked. No live providers, manual walkthrough, push or deployment.
+
+Verification commands (each block starts from repository root, with the same disposable MySQL setup as above). The isolated browser config included src/test.ts, src/polyfills.ts, declarations and the selected specs, with Karma port 9897.
+
+```bash
+git diff --name-only 9abe3d0b...897cd12a | sort > /tmp/wb-mergepaths
+cd backend && node_modules/.bin/jest --runInBand --runTestsByPath $(sed -n '/^backend\/.*\.spec\.ts$/ { /mysql/!s@^backend/@@p; }' /tmp/wb-mergepaths)
+```
+
+```bash
+node_modules/.bin/jest --runInBand --testNamePattern='webinar' --runTestsByPath src/auto-classification/auto-classification.service.spec.ts src/auto-classification/auto-classification.mysql.spec.ts src/demo-data/onboarding/webinar.mysql.spec.ts
+```
+
+```bash
+(cd backend && npm run build && node -e "require('assert').deepStrictEqual(require('./src/demo-data/onboarding/webinar.json'),require('./dist/demo-data/onboarding/webinar.json'))")
+cd frontend
+NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=4608 ./node_modules/.bin/ng test --watch=false --source-map=false --progress=false --browsers=ChromeHeadless --ts-config=.test-tmp/webinar-integration.json --karma-config=.test-tmp/karma-webinar-integration.cjs $(node -e 'console.log(require("./.test-tmp/webinar-integration.json").include.slice(1).map(x=>"--include="+x.slice(3)).join(" "))')
+NG_BUILD_MAX_WORKERS=2 NODE_OPTIONS=--max-old-space-size=5120 npm run build -- --configuration production --progress=false
 ```

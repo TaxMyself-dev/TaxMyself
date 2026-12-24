@@ -1,5 +1,12 @@
 # Primary manager state
 
+## Webinar onboarding — 2026-12-24
+
+Local integration of 897cd12a with 9abe3d0b and origin/main 15bc6eca.
+Keep overview permission checks and skip live cache recovery for webinar owners.
+127 Chrome tests, 357 Jest cases across focused runs and four isolated MySQL
+cases passed. Both package builds passed. No push, deployment or live account reset.
+
 ## Trial open banking — 2026-12-24
 
 Local fast-forward from 61192556 to 4dffdfd1. Eligible trial owners can connect
