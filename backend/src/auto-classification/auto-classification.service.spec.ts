@@ -1073,6 +1073,35 @@ describe('standing-consent classifier', () => {
       modelPurpose: 'private', modelReason: 'software', rule: { id: 501, action: 'created' },
     });
   });
+  it('saves a validated monthly card settlement with its technical category and no private override', async () => {
+    const f = progressive();
+    f.catalogFor.mockResolvedValue([{
+      id: 5,
+      name: 'חיוב אשראי חודשי',
+      category: { name: 'בנק, אשראי ותנועות' },
+      isPrivate: false,
+      approvalStatus: 'APPROVED',
+      account: { reportScope: 'technical', isActive: true },
+    }]);
+    (f.service as any).preview = {
+      readForAutomation: async () => ({ rows: f.rows }),
+      bulkForAutomation: async (_user, _body, admission) => {
+        const entry = f.entry(1);
+        entry.result.decision.purpose = 'private';
+        await admission.onGroup([entry], async () => {});
+        return { results: [entry] };
+      },
+    };
+
+    await f.service.processApprovedBatch('owner', 'biz', 1);
+
+    expect(f.committed).toEqual(['tx-1']);
+    expect(f.caches[0].privateOverride).toBeUndefined();
+    expect(f.effects[0].args).toContain('חיוב אשראי חודשי');
+    expect(f.effects[0].args).toContain('private');
+    expect(f.states.get('tx-1')).toBe('classified');
+  });
+
   it('stores an evidence rejection for manual review without classifying the transaction', async () => {
     const f = progressive();
     const entry = { transactionId: 1, status: 503, manualEvidenceReview: true };

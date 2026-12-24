@@ -63,7 +63,7 @@ import {
 import { CatalogContextService } from '../bookkeeping/catalog-context.service';
 import { CatalogService } from '../bookkeeping/catalog.service';
 import { BillingService } from '../billing/services/billing.service';
-import { ApprovalStatus, ModuleName, VAT_RATES } from '../enum';
+import { ApprovalStatus, ExpenseReportScope, ModuleName, VAT_RATES } from '../enum';
 import { User } from '../users/user.entity';
 import { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
 import { ClassifiedTransactions } from '../transactions/classified-transactions.entity';
@@ -1793,7 +1793,10 @@ export class AutoClassificationService {
                   if (reported) throw new ConflictException('ANNUAL_REPORT_ALREADY_REPORTED');
                 }
                 const dto = buildAgentClassificationDto(row.externalId, business, target);
-                if (proposal.purpose === 'private' && !target.isPrivate) dto.privateOverride = true;
+                if (proposal.purpose === 'private' && !target.isPrivate &&
+                    target.account?.reportScope === ExpenseReportScope.PNL) {
+                  dto.privateOverride = true;
+                }
                 await timed('write.update_status', () => manager.query(
                   "UPDATE agent_auto_items SET state='classified',reason=?,question=NULL,category=?,sub_category=?,display_json=JSON_SET(COALESCE(display_json,JSON_OBJECT()),'$.onboardingModelLabel',?),read_at=NULL,updated_at=NOW(3) WHERE owner_uid=? AND external_id=? AND state IN ('pending','retry')",
                   [
