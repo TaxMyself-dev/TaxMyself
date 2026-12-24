@@ -1,7 +1,7 @@
 ---
 import './expense-intro.css';
 import { calculateExpenseSavings } from '../../../frontend/src/app/shared/calculators/expense-savings';
-const example = { expenses: 1180, taxPercent: 20, insurancePercent: 0, vatEligible: true };
+const example = { expenses: 1180, taxPercent: 0, insurancePercent: 0, vatEligible: true };
 const plans = (['exempt', 'authorized'] as const).map((businessType) => ({
   title: businessType === 'exempt' ? 'עוסק פטור' : 'עוסק מורשה',
   ...calculateExpenseSavings({ ...example, businessType }),
@@ -53,25 +53,11 @@ const money = (amount: number) => '₪ ' + amount.toLocaleString('he-IL', { max
                   </dd>
                 </>
               </div>
-              <div>
-                <>
-                  <dt>חיסכון במס הכנסה ({example.taxPercent}%)</dt>
-                  <dd>
-                    <bdi dir="ltr">{money(plan.tax)}</bdi>
-                  </dd>
-                </>
-              </div>
             </dl>
-            <div class="total">
-              סה״כ חיסכון בדוגמה <bdi dir="ltr">{money(plan.total)}</bdi>
-            </div>
           </article>
         ))
       }
     </div>
-    <small
-      >דוגמה בדויה בהנחת הוצאה עסקית מוכרת במלואה, חשבונית מס תקינה וזכאות לקיזוז מלא לעוסק מורשה.<br />הנחנו
-      רווח חייב מספיק ומס שולי של 20% על כל ההפחתה. החישוב אינו כולל ביטוח לאומי ודמי בריאות.</small
-    >
+    <small>דוגמה בהנחה שההוצאה מוכרת במלואה ושלעוסק המורשה יש חשבונית מס תקינה וזכאות לקיזוז מלא של המע״מ.</small>
   </div>
 </section>

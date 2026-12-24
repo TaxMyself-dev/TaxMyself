@@ -70,9 +70,9 @@
   margin: 0;
 }
 .expense-intro dl {
-  margin: 12px 0 16px;
+  margin: 14px 0 0;
 }
-.expense-intro dl div, .expense-intro .total {
+.expense-intro dl div {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -84,15 +84,14 @@
   margin: 0;
   font-weight: bold;
 }
-.expense-intro .total {
+.expense-intro dl div + div {
   border-top: 1px solid #84959870;
-  font-weight: bold;
-  padding: 14px 0 0;
 }
-.expense-intro .total bdi {
-  font-size: clamp(32px, 3.3vw, 48px);
+.expense-intro dd bdi {
+  font-size: clamp(24px, 2.4vw, 36px);
+  white-space: nowrap;
 }
-.expense-intro article + article .total bdi {
+.expense-intro article + article dd {
   color: var(--mint);
 }
 @media (max-width: 760px) {
