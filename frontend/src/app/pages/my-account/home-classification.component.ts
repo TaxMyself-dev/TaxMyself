@@ -119,6 +119,7 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
   readonly row = input.required<Payment>();
   readonly options = input.required<ClassificationOption[]>();
   readonly sourceVat = input.required<boolean>();
+  readonly income = computed(() => this.row().kind === 'income');
   readonly exception = input<{ tax: number; vat: number | null } | null>(null);
   readonly busy = input(false);
   readonly save = output<ClassificationChange>();
@@ -147,7 +148,8 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
     tax: percent(),
   });
   readonly available = computed(() =>
-    (this.moving() ? this.destination()?.options ?? [] : this.options()).filter((o) => this.type() === 'private' || !o.private)
+    (this.moving() ? this.destination()?.options ?? [] : this.options())
+      .filter((o) => this.income() || this.type() === 'private' || !o.private)
   );
   readonly groups = computed(() =>
     [...new Set(this.available().map((o) => o.category))].map((name) => ({ name, value: name }))
@@ -195,7 +197,7 @@ export class HomeClassificationComponent implements OnInit, OnDestroy {
     if (!this.moving()) return restore();
     this.catalogLoading.set(true);
     this.catalogRequest = this.http.get<{options: ClassificationOption[]; showVat: boolean}>(
-      environment.apiUrl + 'home-beta/classification-options', {params: {business}}
+      environment.apiUrl + 'home-beta/classification-options', {params: {business, ...(this.income() ? { kind: 'income' } : {})}}
     ).subscribe({
       next: result => { this.destination.set(result); restore(); },
       error: () => { this.catalogError.set(true); this.catalogLoading.set(false); }

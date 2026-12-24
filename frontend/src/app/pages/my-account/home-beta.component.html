@@ -306,9 +306,11 @@
         <div [hidden]="selecting()">
           @if(row.editable && row.billId==null) {
             <app-p-button buttonText="שיוך חשבון" [buttonSize]="size.AUTO" (onButtonClicked)="edit(row)" />
-          } @else if(row.editable && row.amount<0 && data()?.classificationOptions?.length){
+          } @else if(row.editable && (row.kind==='income' ? data()?.incomeClassificationOptions != null : row.amount<0 && data()?.classificationOptions?.length)){
             <app-home-classification [row]="row" [businesses]="businesses()" [source]="business().businessNumber"
-              (moveChange)="movingDraft.set($event)" [options]="data().classificationOptions" [sourceVat]="data().calculation?.showVat"
+              (moveChange)="movingDraft.set($event)"
+              [options]="row.kind==='income' ? data().incomeClassificationOptions : data().classificationOptions"
+              [sourceVat]="data().calculation?.showVat"
               [exception]="exception()" (privateChange)="privateDraft.set($event)" [busy]="busy() || loading()" (save)="saveClassification(row,$event)" (cancel)="closeDetail()" />
           } @else {
             <p role="status">צפייה בלבד@if(row.readOnlyReason; as reason){ · {{readOnlyLabels[reason]}}}</p>

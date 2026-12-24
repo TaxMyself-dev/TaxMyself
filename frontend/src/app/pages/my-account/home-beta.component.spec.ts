@@ -780,6 +780,38 @@ describe('Home beta', () => {
     expect(f.nativeElement.textContent).not.toContain('לבדיקה ואישור הוצאות');
     http.verify();
   });
+  it('edits an income with its own catalog and loads the destination income options', async () => {
+    const { f, overview, view, http } = setup(true);
+    const income = { id: 7, category: 'הכנסות אחרות', name: 'קצבה', private: false, vat: null, tax: null };
+    const expense = { id: 6, category: 'תחבורה', name: 'דלק', private: false, vat: 25, tax: 34 };
+    const row = { ...view.rows[0], kind: 'income', amount: 334, editable: true, billId: 4,
+      category: income.category, subCategory: income.name, subId: income.id };
+    const data = { ...view, classificationOptions: [expense], incomeClassificationOptions: [income], rows: [row] };
+    overview.flush(data);
+    f.componentInstance.openPayment(row as any);
+    f.detectChanges();
+    const root = f.nativeElement as HTMLElement;
+    const editor = f.debugElement.query(By.css('app-home-classification')).componentInstance;
+    expect(root.querySelector('.transaction-title')?.textContent).toContain('334');
+    expect(editor.available()).toEqual([income]);
+    expect(root.querySelector('.payment-readonly')).toBeNull();
+    const target = editor.businessItems().find((item: {value: string}) => item.value !== '123').value;
+    editor.form.controls.business.setValue(target);
+    editor.selectBusiness();
+    const catalog = http.expectOne(r => r.url.endsWith('/classification-options'));
+    expect(catalog.request.params.get('kind')).toBe('income');
+    expect(catalog.request.params.get('business')).toBe(target);
+    catalog.flush({ options: [{ ...income, id: 8 }], showVat: false });
+    editor.submit();
+    const save = http.expectOne(r => r.url.endsWith('/classify'));
+    expect(save.request.body).toEqual(jasmine.objectContaining({
+      id: row.id, targetBusiness: target, subId: 8, applyToMerchant: false, vat: null, tax: null,
+    }));
+    save.flush({ ok: true });
+    http.expectOne(r => r.url.endsWith('/overview')).flush(data);
+    http.verify();
+  });
+
   it('uses the same inline editor from the calculation and submits the same-bill rule with the row identity',async()=>{
     const {f,overview,view,http}=setup();
     const data = {...view,classificationOptions:[

@@ -357,9 +357,17 @@ export class CatalogService {
    * dropdown list.
    */
   async getMergedExpenseCatalog(ctx: CatalogContext): Promise<SubCategory[]> {
+    return this.getMergedTransactionCatalog(ctx, CategoryType.EXPENSE);
+  }
+
+  async getMergedIncomeCatalog(ctx: CatalogContext): Promise<SubCategory[]> {
+    return this.getMergedTransactionCatalog(ctx, CategoryType.INCOME);
+  }
+
+  private async getMergedTransactionCatalog(ctx: CatalogContext, type: CategoryType): Promise<SubCategory[]> {
     const chartOwnerKeys = this.chartOwnerKeysFor(ctx);
     const categories = await this.categoryRepo.find({
-      where: { chartOwnerKey: In(chartOwnerKeys), isActive: true, type: CategoryType.EXPENSE },
+      where: { chartOwnerKey: In(chartOwnerKeys), isActive: true, type },
     });
     const categoryIds = [...new Set(categories.map((c) => c.id))];
     if (categoryIds.length === 0) return [];
