@@ -1,3 +1,6 @@
+import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
+import { webinarDecision } from './webinar-decisions';
+import { classificationDateSql, classificationWindow } from './classification-window';
 import { Change, Submission, overview, queueAnswers, readItems, saveDraft } from './continuation';
 import { fullSyncCoverage } from '../shared/full-sync-coverage';
 import { onboardingBankingBlocksClassification, releaseOnboardingClassification } from '../feezback/onboarding-banking-progress';
@@ -6,8 +9,8 @@ import { UserSourceSyncState } from '../transactions/user-source-sync-state.enti
 import { OnboardingRuleClaims, onboardingRuleGroupKey } from './onboarding-recurring';
 import { loadWindowRules, windowRuleKey } from './window-rules';
 import {
-  onboardingDateSql,
   onboardingIncludes,
+  transactionWithinWindow,
   onboardingWindow,
 } from '../shared/onboarding-window';
 import { diagnosticCode, timed, withPerformanceProbe } from '../shared/performance-probe';
@@ -560,6 +563,10 @@ export class AutoClassificationService {
         [user.firebaseId],
       );
     });
+    if (onboardingDemoKey(user.firebaseId)) {
+      this.continuationWakeups.add(user.firebaseId);
+      this.dispatchContinuation();
+    }
     return { queued: true };
   }
   private dispatchContinuation() {
@@ -637,6 +644,20 @@ export class AutoClassificationService {
           await this.pause(owner, 'BANKING_REQUIRED');
           return;
         }
+        const demo = await verifiedDemoOwner(this.db, owner);
+        if (demo) {
+          // Manual classification is performed by the normal transaction screen.
+          // Retire an outstanding question once that owner has made a choice.
+          await this.db.query(
+            `UPDATE agent_auto_items i JOIN slim_transactions s
+               ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id
+              SET i.state='resolved', i.question=NULL, i.reason='התנועה סווגה ידנית',
+                  i.read_at=COALESCE(i.read_at,NOW(3)),i.updated_at=NOW(3)
+              WHERE i.owner_uid=? AND i.state IN ('waiting','pending','retry','failed')
+                AND s.classificationType IS NOT NULL AND s.classificationSource='USER'`,
+            [owner],
+          );
+        }
         if (this.preview) {
           const approved = await this.db.query(
             "SELECT p.scope_key,MAX(f.value_text) AS value_text FROM agent_onboarding_profiles p JOIN agent_onboarding_facts f ON f.profile_id=p.id WHERE p.owner_uid=? AND p.scope_key<>'' AND f.status='active' AND f.statement LIKE ? GROUP BY p.scope_key ORDER BY p.scope_key LIMIT 10",
@@ -709,6 +730,9 @@ export class AutoClassificationService {
             return;
           }
         }
+        // Synthetic accounts without approved understanding must wait, never
+        // fall back to the legacy model or infer consent from registration.
+        if (demo) return;
         const handled = await this.db.query(
           `SELECT i.id FROM agent_auto_items i JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id
           WHERE i.owner_uid=? AND s.classificationType IS NOT NULL AND i.state IN ('pending','retry','waiting','failed') ORDER BY i.id LIMIT 100`,
@@ -807,6 +831,7 @@ export class AutoClassificationService {
     consentVersion: number,
     ruleOnly = false,
   ): Promise<'model' | 'skip'> {
+    if (onboardingDemoKey(owner)) return 'skip';
     const user = autoIdentity(owner);
     await this.check(user);
     const cache = await this.db
@@ -1203,11 +1228,12 @@ export class AutoClassificationService {
     )
       throw new BadRequestException('נדרש עסק');
     await this.domain.resolveBusiness(user, business);
+    const demo = await verifiedDemoOwner(this.db, user.firebaseId, business);
     const resultScope = JSON.stringify([user.firebaseId, business]);
     const analysis = this.onboardingAnalyses.get(resultScope);
     const rows = await this.db.query(
       "SELECT c.id,i.id AS itemId,i.state,i.question,i.updated_at AS activityAt,c.ilsAmount,COALESCE(src.sourceName,c.billName) AS paymentSource,JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel')) AS modelLabel,s.sub_category_id AS subCategoryId,s.privateOverride,c.merchantName,c.amount,c.currency,c.transactionDate,s.category,s.subCategory,s.taxPercent,s.vatPercent FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id LEFT JOIN slim_transactions s ON s.userId=i.owner_uid AND s.externalTransactionId=i.external_id LEFT JOIN source src ON src.id=c.sourceRecordId AND src.userId=c.userId WHERE i.owner_uid=? AND i.business_number=? AND c.businessNumber=i.business_number AND ((i.state='classified' AND c.amount<0 AND s.businessNumber=i.business_number AND s.isRejected=false AND s.classificationSource='SYSTEM') OR (i.state='waiting' AND s.classificationType IS NULL AND JSON_UNQUOTE(JSON_EXTRACT(i.display_json,'$.onboardingModelLabel'))='clarification')) " +
-        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.transactionDate DESC,c.id DESC',
       [user.firebaseId, business],
     );
@@ -1217,13 +1243,13 @@ export class AutoClassificationService {
     const allowed = new Set(catalog.filter(recognizedOnboardingCategory).map(category => category.id));
     const counts = await this.db.query(
       'SELECT i.state,COUNT(*) AS count FROM agent_auto_items i JOIN full_transactions_cache c ON c.userId=i.owner_uid AND c.externalTransactionId=i.external_id WHERE i.owner_uid=? AND i.business_number=? ' +
-        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
         ' GROUP BY i.state',
       [user.firebaseId, business],
     );
     const [pending] = await this.db.query(
       "SELECT COUNT(*) AS count FROM full_transactions_cache c LEFT JOIN slim_transactions s ON s.userId=c.userId AND s.externalTransactionId=c.externalTransactionId LEFT JOIN agent_auto_items i ON i.owner_uid=c.userId AND i.external_id=c.externalTransactionId WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='') AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))" +
-        (onboardingDateSql() + experimentDateSql(user.firebaseId)),
+        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
       [user.firebaseId, business],
     );
     const importedRows = Number(pending.count) > 0 ? await this.db.query(
@@ -1236,7 +1262,7 @@ export class AutoClassificationService {
         WHERE c.userId=? AND c.businessNumber=? AND c.amount<0 AND c.confirmed=false
           AND c.isLocked=false AND c.billId IS NOT NULL AND (c.category IS NULL OR c.category='')
           AND s.classificationType IS NULL AND (i.id IS NULL OR i.state IN ('pending','retry'))` +
-        (onboardingDateSql() + experimentDateSql(user.firebaseId)) +
+        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)) +
         ' ORDER BY c.id DESC LIMIT 5',
       [user.firebaseId, business],
     ) : [];
@@ -1296,13 +1322,13 @@ export class AutoClassificationService {
         LEFT JOIN slim_transactions manual ON manual.userId=c.userId
           AND manual.externalTransactionId=c.externalTransactionId AND manual.businessNumber=c.businessNumber
         WHERE c.userId=? AND c.businessNumber=? AND c.sourceRecordId IS NOT NULL` +
-        (onboardingDateSql() + experimentDateSql(user.firebaseId)),
+        (classificationDateSql(demo) + experimentDateSql(user.firebaseId)),
       [...respondedIds, user.firebaseId, business],
     );
     return {
       rows: recognized,
       vatRatesByYear: VAT_RATES,
-      window: experiment?.window ?? onboardingWindow(),
+      window: experiment?.window ?? classificationWindow(demo),
       importedRows,
       importedCount: Number(imports?.count ?? 0),
       importedOutgoingCount: Number(imports?.outgoingCount ?? 0),
@@ -1344,6 +1370,9 @@ export class AutoClassificationService {
     const profile = await this.profile(owner, business);
     if (profile.missing.length) return;
     if (!experimentClassificationReady(owner, business)) return;
+    const demo = await verifiedDemoOwner(this.db, owner, business);
+    const window = demo && classificationWindow(demo);
+    const includes = (date: Date | string) => window ? transactionWithinWindow(date, window) : onboardingIncludes(date);
     const excluded = analysis && [...analysis.visited];
     const snapshot = await timed('prepare.snapshot', () => excluded?.length
       ? this.preview.readForAutomation(user, business, excluded)
@@ -1365,7 +1394,7 @@ export class AutoClassificationService {
     const eligible = snapshot.rows
       .filter(
         (r) =>
-          onboardingIncludes(r.date) &&
+          includes(r.date) &&
           r.amount < 0 &&
           !r.currentCategory &&
           r.accountId &&
@@ -1421,7 +1450,7 @@ export class AutoClassificationService {
       if (!cache || cache.userId !== owner) continue;
       const rules = preparedRules.get(windowRuleKey(cache));
       if (!rules) throw Error('MISSING_PREPARED_RULES');
-      if (!continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
+      if (!demo && !continuationAnswers.has(row.id) && this.processing.automaticRule(cache, rules)) {
         trace?.count('rule_rows');
         if (analysis) {
           analysis.writes.push(() => this.process(owner, row.id, consentVersion, true));
@@ -1504,6 +1533,11 @@ export class AutoClassificationService {
     for (const request of requests) {
       const cache = caches.get(request.transactionId)!;
       const row = byId.get(request.transactionId)!;
+      if (demo) {
+        policyIds.add(row.id);
+        policyEntries.push(webinarDecision(demo.key, cache, catalog, request.answer));
+        continue;
+      }
       // This import has no transaction-level link to the purchase underlying the fee.
       if (feeTarget && !request.answer &&
           row.sourceType === 'CREDIT_CARD' && row.accountPurpose === 'business' &&
@@ -1632,6 +1666,8 @@ export class AutoClassificationService {
           lockedOwner: User | null,
           overlap = false,
         ) => {
+          if (demo && (await verifiedDemoOwner(manager, owner, business))?.generation !== demo.generation)
+            throw new ConflictException('WEBINAR_RESET');
           const [pref] = await timed('write.lock_consent', () => manager.query(
             'SELECT * FROM agent_auto_preferences WHERE owner_uid=? FOR UPDATE',
             [owner],
@@ -1645,7 +1681,7 @@ export class AutoClassificationService {
             Number(current.amount) >= 0 ||
             current.isLocked ||
             current.category ||
-            !onboardingIncludes(current.transactionDate) ||
+            !includes(current.transactionDate) ||
             !experimentIncludes(owner, current.transactionDate) ||
             fingerprint(current) !== fingerprint(cache)
           ) {
@@ -1655,7 +1691,7 @@ export class AutoClassificationService {
               classified: !!slim, businessMatches: current.businessNumber === business,
               hasBill: !!current.billId, outgoing: Number(current.amount) < 0,
               locked: !!current.isLocked, categorized: !!current.category,
-              onboardingDate: onboardingIncludes(current.transactionDate),
+              onboardingDate: includes(current.transactionDate),
               experimentDate: experimentIncludes(owner, current.transactionDate),
               snapshotMatches: fingerprint(current) === fingerprint(cache),
             }));
@@ -2067,9 +2103,15 @@ export class AutoClassificationService {
       await acceptGroup(expand(batch.results.filter(entry => !handed.has(entry.transactionId))));
     };
     try {
-      await acceptGroup(policyEntries);
+      if (demo) {
+        // Publish only a small window at once. Show open questions last in the
+        // inbox and never manufacture a model audit event or a permanent rule.
+        for (let i = 0; i < policyEntries.length; i += 12)
+          await acceptGroup(policyEntries.slice(i, i + 12).filter(isClassification));
+        await acceptGroup(policyEntries.filter(entry => !isClassification(entry)));
+      } else await acceptGroup(policyEntries);
       await acceptGroup(reused);
-      await classify(leaders.sort((a, b) => a.transactionId - b.transactionId));
+      if (!demo) await classify(leaders.sort((a, b) => a.transactionId - b.transactionId));
     } finally {
       try {
         await draining;

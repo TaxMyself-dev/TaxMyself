@@ -1,3 +1,7 @@
+import * as access from '../demo-data/onboarding/access';
+import scenarios = require('../demo-data/onboarding/webinar.json');
+import { ClassificationPreviewService } from '../classification-preview/preview.service';
+import { SYSTEM_SUB_CATEGORIES } from '../bookkeeping/catalog.seed';
 import { DataSource, Table } from 'typeorm';
 import { join } from 'path';
 import { readFileSync } from 'fs';
@@ -39,8 +43,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     processing: TransactionProcessingService,
     service: AutoClassificationService,
     model: any;
-  const owner = 'auto-qa-owner',
-    business = 'qa-business';
+  let owner = 'auto-qa-owner', business = 'qa-business';
   let billId: number, sourceId: number;
   const category: any = {
     id: 5,
@@ -153,6 +156,7 @@ suite('automatic classifier on disposable real MySQL', () => {
     db = new DataSource({
       type: 'mysql',
       url,
+      socketPath: process.env.AUTO_CLASSIFICATION_TEST_MYSQL_SOCKET,
       entities: [join(__dirname, '../**/*.entity.ts')],
       synchronize: false,
       timezone: 'Z',
@@ -284,7 +288,9 @@ suite('automatic classifier on disposable real MySQL', () => {
       model,
     );
   }, 60000);
-  beforeEach(async () => {
+  async function registerOwner(uid: string, businessNumber: string) {
+    owner = uid;
+    business = businessNumber;
     for (const table of [
       'agent_auto_audit_events',
       'agent_auto_items',
@@ -348,10 +354,76 @@ suite('automatic classifier on disposable real MySQL', () => {
       reason: 'מנוי תוכנה עסקי שנמסר במפורש',
       question: null,
     }));
-  });
+  }
+  beforeEach(async () => registerOwner('auto-qa-owner', 'qa-business'));
   afterAll(async () => {
     if (db?.isInitialized) await db.destroy();
   });
+  it.each(['exempt', 'licensed'] as const)('webinar %s saves every approved decision, keeps links, resolves replies and never calls AI', async key => {
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const number = access.ONBOARDING_IDENTITIES[key].id;
+    const rows = scenarios[key === 'exempt' ? 0 : 1].transactions;
+    // The disposable schema is deliberately outside the admin allowlist. Isolate
+    // that boundary while exercising real persistence, worker and preview SQL.
+    const gate = jest.spyOn(access, 'verifiedDemoOwner').mockImplementation(async (_db, user, bn) => {
+      if (user !== uid || (bn && bn !== number)) throw Error('wrong tenant');
+      return { key, generation: 1, webinarMonth: '2026-12' };
+    });
+    const worker = service as any;
+    const saved = { billing: worker.billing, preview: worker.preview, catalog: worker.catalog };
+    const preventAutomaticWake = jest.spyOn(worker, 'dispatchContinuation').mockImplementation(() => {});
+    const live = jest.fn(() => { throw new Error('model called'); });
+    try {
+      await registerOwner(uid, number);
+      await db.query(
+        `INSERT INTO agent_onboarding_facts(id,profile_id,scope_kind,statement,value_text,answer_state,change_kind,date_precision,evidence,change_id)
+         SELECT ?,id,'business',?,'approved','known','assert','unknown','synthetic',?
+         FROM agent_onboarding_profiles WHERE owner_uid=? AND scope_key=?`,
+        [randomUUID(), APPROVED_BUSINESS_PREFIX + 'test', randomUUID(), uid, number],
+      );
+      worker.billing = { ...worker.billing, hasModulesAccess: async () => true };
+      const categories = SYSTEM_SUB_CATEGORIES.map((row, i) => ({
+        ...category, name: row.name, category: { name: row.category }, id: i + 1,
+        isPrivate: !!row.isPrivate, account: row.isPrivate ? undefined : { ...category.account, isActive: true, reportScope: 'pnl' },
+      }));
+      worker.catalog = { getMergedExpenseCatalog: async () => categories };
+      worker.preview = new ClassificationPreviewService(db, worker.domain,
+        { activityMap: live, decideMany: live, decide: live } as any, { read: async () => [] } as any);
+      for (const row of rows) await transaction(row.id, {
+        merchantName: row.merchant, paymentIdentifier: row.source, amount: row.amount,
+        transactionDate: new Date(row.date), currency: 'ILS',
+      });
+      const linked = rows.find(row => row.classification === 'אוטומטי' && row.document);
+      await seed(SlimTransaction, { userId: uid, externalTransactionId: linked.id, billId,
+        classificationType: null, matchedDocumentId: 43, businessNumber: number });
+      await service.tick(uid);
+      const user = autoIdentity(uid);
+      const initial = await service.onboardingResult(user, number);
+      expect(initial.importedCount).toBe(rows.length);
+      expect(initial.pending).toBe(0);
+      expect(initial.respondedOutgoingCount).toBe(rows.filter(row => row.amount < 0).length);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 108 : 162);
+      expect((await db.getRepository(SlimTransaction).findOneBy({userId: uid, externalTransactionId: linked.id})).matchedDocumentId).toBe(43);
+      const waiting = await db.query("SELECT id, external_id FROM agent_auto_items WHERE owner_uid=? AND state='waiting'", [uid]);
+      expect(waiting).toHaveLength(3);
+      for (const item of waiting) {
+        const row = rows.find(t => t.id === item.external_id);
+        if (row.answer) await service.reply(user, item.id, row.answer);
+        else await processing.classifyManually(uid, { externalTransactionId: row.id, ...law } as any, true);
+      }
+      await service.tick(uid);
+      expect(await db.query("SELECT id FROM agent_auto_items WHERE state='waiting' OR state='pending'")).toEqual([]);
+      expect(await db.getRepository(SlimTransaction).count()).toBe(key === 'exempt' ? 111 : 165);
+      expect(await db.getRepository(ClassifiedTransactions).count()).toBe(0);
+      expect(live).not.toHaveBeenCalled();
+      expect(model.decide).not.toHaveBeenCalled();
+    } finally {
+      Object.assign(worker, saved);
+      worker.continuationWakeups.clear();
+      preventAutomaticWake.mockRestore();
+      gate.mockRestore();
+    }
+  }, 120000);
   it('home continuation persists private drafts, rolls back stale batches and accepts a double click once', async () => {
     const user = autoIdentity(owner);
     await db.query(

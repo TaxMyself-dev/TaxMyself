@@ -64,3 +64,11 @@ rows by requiring them to remain pending at final return; the worker instead doe
 fresh per-write guarded validation and saved-only result reads. Never turn this
 into an ignore-external-change flag, auth TTL, or acceptance of arbitrary client IDs.
 Failed publications reject after all active work drains, leaving earlier commits.
+
+## Webinar profiles
+
+The reserved webinar owners cannot use live model preview, prewarming or bulk
+inference, even with a disabled flag. readForAutomation remains a scoped
+database snapshot only, using a verified owner's reset calendar. Synthetic
+decisions are implemented in auto-classification/webinar-decisions.ts. Use an
+ordinary authorized DEV owner to test live model diagnostics.

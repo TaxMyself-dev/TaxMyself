@@ -1,7 +1,8 @@
 import { forEachConcurrent } from '../shared/for-each-concurrent';
 import { timed } from '../shared/performance-probe';
 import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
-import { onboardingDateSql } from '../shared/onboarding-window';
+import { classificationDateSql } from '../auto-classification/classification-window';
+import { onboardingDemoKey, verifiedDemoOwner } from '../demo-data/onboarding/access';
 import {
   devExperimentEnabled,
   experimentWindow,
@@ -128,6 +129,8 @@ export class ClassificationPreviewService {
     excluded: readonly number[] = [],
   ): Promise<PreviewSnapshot> {
     assertSelf(user);
+    if (!automation && onboardingDemoKey(user.firebaseId))
+      throw new NotFoundException('LIVE_PREVIEW_DISABLED_FOR_DEMO');
     if (!automation && process.env.DB_DATABASE !== 'keepintax-dev')
       throw new NotFoundException('ניסוי הסיווג אינו פעיל בסביבה הזאת');
     if (
@@ -213,10 +216,11 @@ export class ClassificationPreviewService {
       throw new BadRequestException(
         'הקטלוג גדול מדי לניסוי; לא נשלח מידע חלקי',
       );
+    const demo = await verifiedDemoOwner(this.db, user.firebaseId, businessNumber);
     const rows = await this.db.query(
       `SELECT c.id,c.externalTransactionId,c.merchantName,c.note,c.amount,c.currency,DATE_FORMAT(c.transactionDate,'%Y-%m-%d') AS date,s.id AS sourceId,s.sourceType AS sourceType,b.id AS accountId,b.billName AS accountName,b.usageType AS accountPurpose,b.businessNumber AS accountBusiness,c.category AS currentCategory,c.subCategory AS currentSubCategory FROM full_transactions_cache c LEFT JOIN source s ON s.id=c.sourceRecordId AND s.userId=c.userId LEFT JOIN bill b ON b.id=s.billId AND b.userId=c.userId WHERE c.userId=? AND (b.businessNumber=? OR b.businessNumber IS NULL) ${
         automation
-          ? `${onboardingDateSql()} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
+          ? `${classificationDateSql(demo)} AND c.amount<0 AND c.confirmed=false AND c.isLocked=false AND (c.category IS NULL OR c.category='') AND NOT EXISTS (SELECT 1 FROM slim_transactions finished WHERE finished.userId=c.userId AND finished.externalTransactionId=c.externalTransactionId AND finished.classificationType IS NOT NULL) AND NOT EXISTS (SELECT 1 FROM agent_auto_items item WHERE item.owner_uid=c.userId AND item.external_id=c.externalTransactionId AND item.state NOT IN ('pending','retry'))`
           : ''
       } ${
         automation ? experimentDateSql(user.firebaseId) : ''
@@ -272,6 +276,7 @@ export class ClassificationPreviewService {
     businessNumber: string,
   ): Promise<void> {
     assertSelf(user);
+    if (onboardingDemoKey(user.firebaseId)) return Promise.resolve();
     const pending = this.prewarms.get(user.firebaseId);
     if (pending) return pending;
     const work = this.exclusive(user, async () => {
@@ -782,6 +787,7 @@ export class ClassificationPreviewService {
     admission: AutomationBulkAdmission = {},
   ) {
     assertSelf(user);
+    if (onboardingDemoKey(user.firebaseId)) throw new NotFoundException('LIVE_PREVIEW_DISABLED_FOR_DEMO');
     const { body, requests } = this.batchRequest(raw, automation ? 300 : 54);
     const diagnostic = automation
       ? classificationDiagnostic(user.firebaseId, body.businessNumber)

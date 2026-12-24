@@ -2,8 +2,8 @@ import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { bulkInput, MAX_PREVIEW_INPUT_CHARS } from './bulk-preview.domain';
 import { ClassificationPreviewService } from './preview.service';
 const user = {
-  firebaseId: 'onboarding-demo-exempt-v1',
-  actorFirebaseId: 'onboarding-demo-exempt-v1',
+  firebaseId: 'preview-test-owner',
+  actorFirebaseId: 'preview-test-owner',
   businessNumber: null,
   delegationScopes: [],
   isDelegatedAccess: false,
@@ -112,7 +112,17 @@ const request = (snapshot: any) => ({
   transactionId: snapshot.rows[0].id,
   snapshotId: snapshot.rows[0].snapshotId,
 });
-describe('demo purpose preview isolation', () => {
+describe('purpose preview isolation', () => {
+  it.each(['exempt', 'licensed'])('never calls a live model for %s webinar sessions', async key => {
+    const f = fixture();
+    const uid = 'onboarding-demo-' + key + '-v1';
+    const demo = { ...user, firebaseId: uid, actorFirebaseId: uid };
+    await f.service.prewarmForOnboarding(demo, '999410012');
+    await expect(f.service.read(demo)).rejects.toThrow('LIVE_PREVIEW_DISABLED_FOR_DEMO');
+    await expect(f.service.bulkForAutomation(demo, {})).rejects.toThrow('LIVE_PREVIEW_DISABLED_FOR_DEMO');
+    expect(f.model.activityMap).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     process.env.DB_DATABASE = 'keepintax-dev';
     process.env.ONBOARDING_DEMO_ENABLED = 'true';

@@ -1,0 +1,79 @@
+import type { OnboardingDemoKey } from '../demo-data/onboarding/access';
+import scenarios = require('../demo-data/onboarding/webinar.json');
+import { ApprovalStatus, ExpenseReportScope } from '../enum';
+import type { FullTransactionCache } from '../transactions/full-transaction-cache.entity';
+
+type Fixture = typeof scenarios[number]['transactions'][number];
+const byId = new Map(scenarios.flatMap(profile => profile.transactions.map(row => [row.id, row] as const)));
+
+// Resolve names against the same current, authorized catalog as ordinary classifications.
+// Never reuse a decision for another purchase by the same merchant.
+const names: Record<string, string> = {
+  שכירות: 'שכירות משרד', מנויים: 'תוכנות', תקשורת: 'אינטרנט', שירותים: 'הנהלת חשבונות',
+  חשמל: 'חשמל', הפקה: 'ספקים', ציוד: 'הוצאות משרד', תשתיות: 'תוכנות',
+  'קבלני משנה': 'ספקים', נסיעות: 'תחבורה ציבורית', משלוח: 'שליחויות',
+  דיור: 'שכירות', חשבונות: 'חשמל', בריאות: 'פארם', ספורט: 'ספורט', פנאי: 'בילויים',
+  מזון: 'סופרמרקט', תחבורה: 'תחבורה ציבורית', מסעדות: 'מסעדות', בית: 'כללי', ילדים: 'חוגים',
+};
+function subCategory(row: Fixture) {
+  switch (row.merchant) {
+    case 'ביטוח בריאות': case 'מוזיקה': case 'טלפון אישי': case 'פז': case 'חניון העיר':
+      return { 'ביטוח בריאות': 'ביטוח בריאות', מוזיקה: 'שירותי סטרימינג',
+        'טלפון אישי': 'פלאפון', פז: 'דלק', 'חניון העיר': 'חניה' }[row.merchant];
+    default: return names[row.category];
+  }
+}
+interface CatalogItem {
+  id: number; name: string; isPrivate: boolean; approvalStatus: string;
+  account?: { isActive: boolean; reportScope: string };
+}
+
+export function webinarDecision(
+  key: OnboardingDemoKey,
+  cache: Pick<FullTransactionCache, 'id' | 'externalTransactionId' | 'merchantName' | 'amount' | 'paymentIdentifier' | 'currency'>,
+  catalog: readonly CatalogItem[],
+  answer?: string,
+): {
+  transactionId: number;
+  manualEvidenceReview?: boolean;
+  status?: number;
+  result?: { decision: {
+    purpose: string;
+    reason: string;
+    question?: string;
+    classification?: { status: 'selected'; subCategoryId: number };
+  } };
+} {
+  const row = byId.get(cache.externalTransactionId);
+  const transactionId = cache.id;
+  const manual = { transactionId, manualEvidenceReview: true };
+  if (!row || !row.id.startsWith(key === 'exempt' ? 'T' : 'A') ||
+      row.amount >= 0 || Number(cache.amount) !== row.amount || row.merchant !== cache.merchantName ||
+      row.source !== cache.paymentIdentifier || cache.currency !== 'ILS' || row.classification === 'ידני')
+    return manual;
+  let purpose = row.kind === 'פרטי' ? 'private' : 'business';
+  let name = subCategory(row);
+  if (row.classification === 'שאלת הבהרה') {
+    if (!answer?.trim()) {
+      const question = 'הרכישה אצל ' + row.merchant + ' הייתה לצורכי העסק או לשימוש פרטי? מה נרכש?';
+      return { transactionId, status: 200, result: { decision: {
+        purpose: 'clarify', question, reason: 'יש לברר את מטרת הקנייה בכרטיס המעורב',
+      } } };
+    }
+    const home = /פרטי|לבית|משפח|אישי|לילד/.test(answer);
+    const work = /עסק|למשרד|לעבודה|פיתוח|סטודיו|הגהות|לקוח|תחנת עגינה/.test(answer);
+    if (home === work || /(^|\s)(לא|אולי|ספק|איני|גם|מעורב|חלק|אין)(\s|$)/.test(answer)) return manual;
+    purpose = home ? 'private' : 'business';
+    if (home && row.kind !== 'פרטי') name = 'כללי';
+    if (work && row.kind === 'פרטי') name = 'הוצאות משרד';
+  }
+  const matches = catalog.filter(c => c.name === name && (
+    c.isPrivate ? purpose === 'private' :
+      c.approvalStatus === ApprovalStatus.APPROVED && c.account?.isActive && c.account.reportScope === ExpenseReportScope.PNL
+  ));
+  if (matches.length !== 1) return manual;
+  return { transactionId, status: 200, result: { decision: {
+    purpose, reason: answer ? 'לפי תשובת המשתמש' : 'לפי נתוני ההדגמה של הרכישה',
+    classification: { status: 'selected', subCategoryId: matches[0].id },
+  } } };
+}

@@ -1,3 +1,5 @@
+import * as access from '../demo-data/onboarding/access';
+import scenarios = require('../demo-data/onboarding/webinar.json');
 import { TransactionProcessingService } from '../transactions/transaction-processing.service';
 import { onboardingWindow } from '../shared/onboarding-window';
 import { UserSyncState } from '../transactions/user-sync-state.entity';
@@ -864,7 +866,7 @@ describe('standing-consent classifier', () => {
             { ...cache },
             committed.includes(tx) ? {} : null,
             manager,
-            { firebaseId: 'owner', hasOpenBanking: bankConnected },
+            { firebaseId: _owner, hasOpenBanking: bankConnected },
           );
           for (const effect of staged) {
             effects.push(effect);
@@ -937,6 +939,41 @@ describe('standing-consent classifier', () => {
       },
     };
   }
+  it('persists webinar outcomes through owner-locked one-time writes without model or recurring rules', async () => {
+    const f = progressive();
+    const owner = 'onboarding-demo-exempt-v1', business = '999410012';
+    jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'exempt', generation: 1, webinarMonth: '2026-12' });
+    const ids = ['T1-05', 'T3-12', 'T3-13', 'T3-25'];
+    f.caches.forEach((c, i) => {
+      const t = scenarios[0].transactions.find(x => x.id === ids[i]);
+      Object.assign(c, { externalTransactionId: t.id, merchantName: t.merchant, amount: t.amount,
+        paymentIdentifier: t.source, transactionDate: new Date(t.date), currency: 'ILS',
+        businessNumber: business, userId: owner });
+      Object.assign(f.rows[i], { externalId: t.id, merchant: t.merchant, amount: t.amount, date: t.date });
+      f.states.set(t.id, 'pending');
+    });
+    const template = (await f.catalogFor.getMockImplementation()())[0];
+    f.catalogFor.mockResolvedValue([{ ...template, name: 'תוכנות' }, { ...template, id: 6, name: 'הוצאות משרד' }]);
+    const bulkForAutomation = jest.fn();
+    (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual(['T1-05']);
+    expect(f.effects.filter(effect => effect.args.includes('manual'))).toHaveLength(1);
+    expect(f.effects.filter(effect => effect.args.includes('question'))).toHaveLength(2);
+    expect(f.savedRules()).toHaveLength(0);
+    const query = f.db.query.getMockImplementation();
+    f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
+      ? [{ id: 2, state: 'pending', answer: 'נייר להגהות של הספר' }] : query(sql, args));
+    f.states.set('T3-12', 'pending');
+    await f.service.processApprovedBatch(owner, business, 1);
+    expect(f.committed).toEqual(['T1-05', 'T3-12']);
+    expect(f.savedRules()).toHaveLength(0);
+    expect(await f.service.process(owner, 1, 1)).toBe('skip');
+    expect(bulkForAutomation).not.toHaveBeenCalled();
+    expect(f.model.decide).not.toHaveBeenCalled();
+    expect(f.processing.automaticRule).not.toHaveBeenCalled();
+  });
+
   it('returns full charged amounts for qualifying saved results and separates pending examples', async () => {
     const f = progressive();
     let resultReads = 0;
