@@ -419,14 +419,15 @@ export class ClientPanelPage implements OnInit {
 
   private deleteClient(clientId: string): void {
     this.clientService.deleteClient(clientId).subscribe({
-      next: () => {
+      next: (result) => {
         this.clientService.clearClientsCache();
         this.fetchClients();
         this.messageService.add({
-          severity: 'success',
-          summary: 'הצלחה',
-          detail: 'הלקוח הוסר מהרשימה',
-          life: 3000,
+          severity: result.driveStatus === 'COMPLETE' ? 'success' : 'warn',
+          summary: 'הלקוח הוסר מהרשימה',
+          detail: result.message + (result.driveStatus === 'PENDING' ? ' ניתן לנסות שוב ממסך ההרשאות של הלקוח.' : ''),
+          sticky: result.driveStatus === 'PENDING',
+          life: 5000,
           key: 'br',
         });
       },

@@ -12,7 +12,7 @@ import { AuthService } from 'src/app/services/auth.service';
 import { GenericService } from 'src/app/services/generic.service';
 import { AccessService } from 'src/app/services/access.service';
 import { ModuleName } from 'src/app/shared/access-control';
-import { MyPermissionsService } from 'src/app/services/my-permissions.service';
+import { MyPermissionsService, OwnerPermission } from 'src/app/services/my-permissions.service';
 import { IUserData, Business, IChild, IColumnDataTable, IMobileCardConfig, IRowDataTable } from 'src/app/shared/interface';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { familyStatusOptionsList, employmentTypeOptionsList, businessTypeOptionsList, companyBusinessTypeOptionsList, businessFieldTypeOptionsList, BusinessProprietorRole, isExemptBusinessType, paymentIdentifierType, VATReportingType, TaxReportingType, inputsSize } from 'src/app/shared/enums';
@@ -142,9 +142,11 @@ export class SettingsFormBase implements OnInit {
   businessesFormArray = this.fb.array<FormGroup>([]);
 
   /** ההרשאות שלי */
-  myPermissions = signal<{ id: number; agentId: string; email: string; fullName: string; scopes: string[] }[]>([]);
+  myPermissions = signal<OwnerPermission[]>([]);
   permissionsLoading = signal(false);
+  permissionsError = signal('');
   revokingPermissionId = signal<number | null>(null);
+  private permissionsRequestId = 0;
 
   /** Account sources (credit cards + bank accounts) from backend `transactions/source` table. */
   @ViewChild('bankingManagement') bankingManagement?: OpenBankingManagementComponent;
@@ -739,15 +741,20 @@ export class SettingsFormBase implements OnInit {
   }
 
   fetchMyPermissions(): void {
+    const requestId = ++this.permissionsRequestId;
+    const ownerId = this.authService.getCurrentAuthUser()?.uid;
     this.permissionsLoading.set(true);
+    this.permissionsError.set('');
     this.myPermissionsService.getMyPermissions().subscribe({
       next: (list) => {
+        if (requestId !== this.permissionsRequestId || this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
         this.myPermissions.set(list ?? []);
         this.permissionsLoading.set(false);
       },
       error: () => {
+        if (requestId !== this.permissionsRequestId || this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
         this.permissionsLoading.set(false);
-        this.myPermissions.set([]);
+        this.permissionsError.set('לא ניתן לבדוק את ההרשאות כעת. יש לנסות שוב.');
       }
     });
   }
@@ -798,8 +805,9 @@ export class SettingsFormBase implements OnInit {
   }
 
   confirmRevokePermission(p: { id: number; fullName: string; email: string }): void {
+    if (this.revokingPermissionId() !== null) return;
     this.confirmationService.confirm({
-      message: 'האם אתה בטוח שברצונך לבטל את ההרשאה?',
+      message: 'לבטל את ההרשאה לכל העסקים של החשבון? הגישה במערכת תיחסם ויתבצע ניסיון להסיר גם את השיתוף במסמכי Drive.',
       header: 'אישור ביטול הרשאה',
       icon: 'pi pi-exclamation-triangle',
       acceptLabel: 'בטל הרשאה',
@@ -808,23 +816,49 @@ export class SettingsFormBase implements OnInit {
     });
   }
 
-  private doRevokePermission(delegationId: number): void {
+  retryDriveRevocation(permission: OwnerPermission): void {
+    if (permission.status === 'REVOKED') this.doRevokePermission(permission.id, true);
+  }
+
+  private doRevokePermission(delegationId: number, retryOnly = false): void {
+    if (this.revokingPermissionId() !== null) return;
+    const ownerId = this.authService.getCurrentAuthUser()?.uid;
+    ++this.permissionsRequestId; // Ignore a list request started before this change.
+    this.permissionsLoading.set(false);
+    this.permissionsError.set('');
     this.revokingPermissionId.set(delegationId);
-    this.myPermissionsService.revokePermission(delegationId).subscribe({
-      next: () => {
+    const request = retryOnly ? this.myPermissionsService.retryDriveRevocation(delegationId)
+      : this.myPermissionsService.revokePermission(delegationId);
+    request.subscribe({
+      next: (result) => {
+        if (this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
         this.revokingPermissionId.set(null);
-        this.myPermissions.set(this.myPermissions().filter(p => p.id !== delegationId));
+        this.myPermissions.update(list => list.map(p => p.id === delegationId ? { ...p, ...result } : p));
         this.messageService.add({
-          severity: 'success',
-          summary: 'הצלחה',
-          detail: 'ההרשאה בוטלה בהצלחה',
-          life: 3000,
+          severity: result.driveStatus === 'COMPLETE' ? 'success' : 'warn',
+          summary: result.driveStatus === 'PENDING' ? 'נדרש המשך טיפול' : 'ההרשאה במערכת בוטלה',
+          detail: result.message,
+          sticky: result.driveStatus === 'PENDING',
+          life: 5000,
           key: 'br'
+        });
+        // Refresh represented/unrepresented capabilities without signing in again.
+        this.authService.refreshOwnerProfile().pipe(take(1)).subscribe({
+          next: profile => {
+            if (this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
+            if (profile) this.userData = profile;
+            else this.messageService.add({ severity: 'warn', summary: 'רענון החשבון',
+              detail: 'ההרשאה במערכת בוטלה. לרענון אפשרויות הפעולה בחשבון יש לטעון מחדש את העמוד.', key: 'br' });
+          },
         });
       },
       error: (err) => {
+        if (this.authService.getCurrentAuthUser()?.uid !== ownerId) return;
         this.revokingPermissionId.set(null);
-        const msg = err?.error?.message ?? 'אירעה שגיאה בביטול ההרשאה. נסה שוב.';
+        // A dropped response does not prove local revocation failed. Reload its
+        // saved state and inspect Drive instead of silently restoring ACTIVE.
+        this.fetchMyPermissions();
+        const msg = err?.error?.message ?? 'לא התקבלה תוצאה מלאה. מצב ההרשאה נבדק מחדש; יש לעיין בתוצאה ברשימה.';
         this.messageService.add({
           severity: 'error',
           summary: 'שגיאה',

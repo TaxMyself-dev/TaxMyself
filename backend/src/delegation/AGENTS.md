@@ -27,11 +27,24 @@ Manages accountant-client relationships ("delegations"): granting/viewing permis
   registration flow. Retirement does not change active grants or the separately
   planned consent wording.
 - `GET /delegations/users-for-agent/:agentId` — list of users (with business rows) delegated to a given agent/accountant; backend requires the real actor to be an ACCOUNTANT querying themself or an ADMIN.
-- `GET /delegations/my-permissions` (auth) — list of agents who have permission on the current user's data.
+- `GET /delegations/my-permissions` (real owner only, no-store) — active and revoked
+  permissions. Revoked entries receive fresh read-only Drive verification; failures
+  stay PENDING. Page reads never remove external access.
 - `POST /delegations/grant-view` (auth) — grant `DOCUMENTS_READ` scope to another user by email, with a notification email.
 - Former `create-client` provisioning is retained internally but is not reachable
   through its retired HTTP endpoint (see above).
-- `DELETE /delegations/client/:clientId` (auth, accountant-only) — removes the delegation link (not the user) and revokes the accountant's Google Drive access.
+- Owner revoke persists REVOKED before provider work. `PATCH :id/retry-drive`
+  accepts only already-revoked records and rechecks under the Drive provisioning
+  lock. Results distinguish COMPLETE, PENDING and independently RETAINED access.
+- `DELETE /delegations/client/:clientId` (real authenticated accountant) uses the
+  same lifecycle, keeps the revoked row, and returns HTTP 200 with its outcome.
+  It no longer returns 204 or launches fire-and-forget removal.
+- Explicit owner email/referral consent can reactivate a revoked row under the
+  same lock; a stale Drive retry cannot revoke that new grant. Existing flow
+  scope sets are unchanged. These changes require no schema updates.
+- Drive outcomes are not stored: current email/folder references are checked on
+  each owner visit/retry. Legacy shares to changed addresses/folders or previously
+  deleted links need separate operator review. See the active security-drive-revocation task.
 
 - `FirebaseAuthGuard` enforces owner-side separation of duties: while an
   ACTIVE accountant delegation exists, direct owner requests to routes marked

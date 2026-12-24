@@ -32,6 +32,13 @@ Shared account/settings logic and domain components used by the canonical screen
 
 ## Main flows
 
+- Permission revocation retains the row and shows the backend's Drive outcome.
+  PENDING offers owner-only retry; COMPLETE and independently RETAINED access are
+  distinguished. Refresh reads current Drive status without deleting shares.
+  Failed list loads are errors, never an apparently empty permission list.
+  Revocation refreshes owner profile capabilities; older list responses cannot
+  overwrite its result. No durable Drive-result history or schema change.
+
 - The Direct-card cashflow setting appears only when cashflow-preferences returns
   hasDirectCard=true from an owned CREDIT_CARD source with isDirect=true. Hiding
   the control does not reset a saved exclusion preference. The dashboard popup

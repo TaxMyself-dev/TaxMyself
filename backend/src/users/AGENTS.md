@@ -45,6 +45,13 @@ Owns the user account entity/lifecycle (signup, signin, profile update, children
 - `GET /signin` — loads user by `firebaseId`, rolls `lastLoginAt` → `previousLoginAt`.
 - `PATCH /update-user`, `/children` — profile edits.
 - Drive provisioning: `provisionDriveStructure`/`auditDriveShares`/`revokeAccountantDriveAccess`/`getDriveProvisioningStatus` — creates and audits the per-user Google Drive folder structure and accountant sharing.
+- Additional accountant shares are revalidated against current ACTIVE grants
+  under the user Drive lock. `revokeAccountantDriveAccess` uses that same lock
+  and returns explicit pending and independently retained folder IDs; callers
+  must not interpret a resolved promise as unconditional removal.
+  `inspectAccountantDriveAccess` performs read-only fresh verification for revoked
+  rows; ownership/other active grants retain access explicitly. Owner retry state
+  uses existing REVOKED records, with no schema or persisted result history.
 - User-root Drive provisioning persists the folder ID with a constrained
   `UPDATE`, never `save(entity)`: if concurrent account cleanup removed the
   user, the newly created folder is deleted and the stale entity cannot be

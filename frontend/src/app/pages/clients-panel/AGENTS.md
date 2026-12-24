@@ -9,6 +9,10 @@ Accountant-facing panel: onboard clients through a referral link, manage client 
 ## Main flows
 - Fetch and list clients grouped by user with their linked businesses (`groupedClients`); onboard through the existing referral link or remove a client link (`confirmDeleteClient`/`deleteClient`). Each business row has its own Drive-upload action, passing both that business's `businessNumber` and its owner's firebase id explicitly to the shared quick-upload dialog.
 - Onboarding offers referral link copy, loading and retry states. The accountant-created-account form and legacy invitation client methods were removed after Elazar approved retirement. The page never sends an invitation email automatically. The shared ID/phone tests retain current registration/settings coverage; obsolete create-client-form cases were removed with that form.
+- Client removal consumes the HTTP 200 revocation result. It removes the client
+  from the active list but warns when Drive cleanup is pending or independent
+  access remains. Pending cleanup can be retried by the owner in settings; the
+  server retains the revoked record instead of deleting the retry anchor.
 - "Enter" a client's account (impersonation-like view-as) — sets selected client + active business number, then navigates to `/my-account`.
 - Tasks tab: fetch/filter accountant tasks by status/business/type/year, add a manual task, toggle completion, delete/hide auto-generated tasks, manually trigger the periodic task generator (`runGeneration`).
 - For report-workflow-backed tasks (VAT/advance-tax/annual): mark/unmark as "reported", view the stored report file, or jump into the client's `/annual-report` page.

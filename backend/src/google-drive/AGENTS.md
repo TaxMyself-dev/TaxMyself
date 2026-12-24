@@ -11,6 +11,11 @@ Wraps the Google Drive API (service-account auth) to provision and manage the pe
 - Folder provisioning (called by other modules, not exposed directly here): `createUserFolder` → `ensureBusinessFolder` → `ensureInboxAndProcessed`, idempotent find-or-create at each level.
 - File lifecycle: `uploadFile` (with quota-error signaling for manual-drop fallback), `listFolderFiles` (with md5 checksum for dedup), `moveFile` (inbox → processed), `deleteFile`, `downloadFile`.
 - Access control: `shareFolder`/`revokeFolderAccess`/`listFolderPermissions` — used e.g. when delegating/un-delegating an accountant's access to a client's folders.
+- Revocation verifies absence after deleting matching user grants. A folder that
+  cannot be read (including 404), a remaining grant or an ownership grant is not
+  reported as successfully revoked. A concurrent permission-delete 404 requires
+  a subsequent successful permissions read. Caller-visible retry and fresh
+  verification are documented in `docs/tasks/active/security-drive-revocation.md`.
 
 ## Related topics
 - users (`User` entity — stores `driveFolderId`; `UsersService.provisionDriveStructure`/`revokeAccountantDriveAccess` build on this service)

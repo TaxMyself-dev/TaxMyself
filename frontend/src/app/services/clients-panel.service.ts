@@ -5,6 +5,7 @@ import { LoadingController } from '@ionic/angular';
 import { Observable, BehaviorSubject, of, map, catchError } from 'rxjs';
 import { TransactionCacheService } from './transaction-cache.service';
 import { AuthService } from './auth.service';
+import type { PermissionRevocationResult } from './my-permissions.service';
 
 /** Client row for accountant panel (from getUsersForAgent). One row per (user, business). */
 export interface Client {
@@ -145,9 +146,9 @@ export class ClientPanelService {
   }
 
   /** Remove client from accountant's list (deletes delegation only). */
-  deleteClient(clientId: string): Observable<void> {
+  deleteClient(clientId: string): Observable<PermissionRevocationResult> {
     const url = `${environment.apiUrl}delegations/client/${encodeURIComponent(clientId)}`;
-    return this.http.delete<void>(url);
+    return this.http.delete<PermissionRevocationResult>(url);
   }
 
 }

@@ -232,6 +232,25 @@ describe('FirebaseAuthGuard', () => {
   // DelegationScope's doc comment. Applied per-route via
   // @RequiredDelegationScope, which overrides the generic per-verb default.
   describe('EXPENSES_APPROVE scope', () => {
+    it('restores owner approval only after the last active accountant is revoked, while keeping revoked rows', async () => {
+      const grants = [
+        { userId: AGENT, agentId: 'first-accountant', status: DelegationStatus.REVOKED },
+        { userId: AGENT, agentId: 'second-accountant', status: DelegationStatus.ACTIVE },
+      ];
+      delegationRepo.find.mockImplementation(async ({ where }: any) =>
+        grants.filter(row => Object.entries(where).every(([key, value]) => (row as any)[key] === value)));
+      userRepo.findOne.mockImplementation(async ({ where }: any) => ({
+        firebaseId: where.firebaseId,
+        role: where.firebaseId.endsWith('accountant') ? [UserRole.ACCOUNTANT] : [UserRole.REGULAR],
+      }));
+      await expect(guard.canActivate(makeContext('PATCH', false, DelegationScope.EXPENSES_APPROVE).context))
+        .rejects.toThrow(ForbiddenException);
+      grants[1].status = DelegationStatus.REVOKED;
+      await expect(guard.canActivate(makeContext('PATCH', false, DelegationScope.EXPENSES_APPROVE).context))
+        .resolves.toBe(true);
+      expect(delegationRepo.find).toHaveBeenCalledWith({ where: { userId: AGENT, status: DelegationStatus.ACTIVE } });
+    });
+
     it('blocks a represented client self-request from an approval endpoint', async () => {
       delegationRepo.find.mockResolvedValue([
         { userId: AGENT, agentId: 'accountant-uid', status: DelegationStatus.ACTIVE },

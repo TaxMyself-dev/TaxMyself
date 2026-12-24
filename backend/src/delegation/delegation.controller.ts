@@ -20,6 +20,7 @@ import { UsersService } from 'src/users/users.service';
 import { FirebaseAuthGuard } from 'src/guards/firebase-auth.guard';
 import { AuthenticatedRequest } from 'src/interfaces/authenticated-request.interface';
 import { CreateClientByAccountantDto } from './dtos/create-client-by-accountant.dto';
+import { DelegationRevocationResponse } from './delegation-revocation';
 
 @Controller('delegations')
 export class DelegationController {
@@ -74,7 +75,9 @@ export class DelegationController {
    */
   @Get('my-permissions')
   @UseGuards(FirebaseAuthGuard)
+  @Header('Cache-Control', 'no-store')
   async getMyPermissions(@Req() request: AuthenticatedRequest): Promise<any> {
+    this.requireOwner(request);
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     return this.delegationService.getDelegationsForOwner(firebaseId);
@@ -113,14 +116,27 @@ export class DelegationController {
   async revokeDelegation(
     @Req() request: AuthenticatedRequest,
     @Param('id', ParseIntPipe) id: number,
-  ): Promise<{ message: string }> {
-    if (request.user?.role === 'agent') {
-      throw new ForbiddenException('לרואה חשבון אין הרשאה לבטל הרשאות');
-    }
+  ): Promise<DelegationRevocationResponse> {
+    this.requireOwner(request);
     const firebaseId = request.user?.firebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
-    await this.delegationService.revokeDelegation(firebaseId, id);
-    return { message: 'ההרשאה בוטלה בהצלחה' };
+    return this.delegationService.revokeDelegation(firebaseId, id);
+  }
+
+  @Patch(':id/retry-drive')
+  @UseGuards(FirebaseAuthGuard)
+  async retryDriveRevocation(
+    @Req() request: AuthenticatedRequest,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<DelegationRevocationResponse> {
+    this.requireOwner(request);
+    return this.delegationService.revokeDelegation(request.user.firebaseId, id, true);
+  }
+
+  private requireOwner(request: AuthenticatedRequest): void {
+    if (!request.user?.firebaseId || request.user.role === 'agent' || request.user.actorFirebaseId !== request.user.firebaseId) {
+      throw new ForbiddenException('פעולה זו זמינה לבעל החשבון בלבד');
+    }
   }
 
   /**
@@ -181,21 +197,21 @@ export class DelegationController {
   }
 
   /**
-   * Remove a client from the accountant's list (delete delegation only).
-   * Only the accountant who owns the delegation can delete it.
+   * Remove a client from the real accountant's list, preserving the revoked
+   * record for owner retry. Return the actual Drive outcome rather than 204.
    */
   @Delete('client/:clientId')
   @UseGuards(FirebaseAuthGuard)
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   async deleteClient(
     @Req() request: AuthenticatedRequest,
     @Param('clientId') clientId: string,
-  ): Promise<void> {
-    const firebaseId = request.user?.firebaseId;
+  ): Promise<DelegationRevocationResponse> {
+    const firebaseId = request.user?.actorFirebaseId;
     if (!firebaseId) throw new ForbiddenException('לא אותחל משתמש');
     const isAccountant = await this.usersService.isAccountant(firebaseId);
     if (!isAccountant) throw new ForbiddenException('גישה מותרת רק לרואה חשבון');
-    await this.delegationService.deleteClientByAccountant(firebaseId, clientId);
+    return this.delegationService.deleteClientByAccountant(firebaseId, clientId);
   }
 
   /**

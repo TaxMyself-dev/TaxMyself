@@ -48,6 +48,10 @@ See `docs/tasks/active/settings-personal-redesign.md` for validation and limits.
   separate from the personal group's account/business links. Lazy connection
   activation must retain the existing module gate for bank-source reads.
 - Reuse Gmail/inbound-email components and inherited permission/SHAAM handlers.
+- Permission rows distinguish active from revoked grants, show fresh Drive
+  outcomes, and offer explicit retry for PENDING plus read-only refresh. Use
+  shared app-p-button controls. Retained independent access is not labeled as
+  fully removed. Server lookup failure has a visible retry state.
   Keep OpenBankingManagementComponent's saved reads and verified cancellation
   previews; do not call provider refresh or disconnect on page entry.
 - See `docs/tasks/active/settings-subscription-redesign.md` for verification.
