@@ -38,7 +38,6 @@ interface Batch {
 interface Status {
   count: number;
   drafts: number;
-  retryable: number;
   manualReview?: { id: string; merchant: string; date: string }[];
   active: boolean;
   paused: boolean;
@@ -149,7 +148,8 @@ export class ContinuationComponent implements OnInit, OnDestroy {
         !next.batch.pending &&
         (old?.batch?.pending || (old?.batch?.run !== next.batch.run && old))
       ) {
-        this.completed.set(next.batch);
+        const { business, private: privateCount, waiting } = next.batch;
+        this.completed.set(business || privateCount || waiting ? next.batch : null);
         clearTimeout(this.dismissTimer);
         this.dismissTimer = this.zone.runOutsideAngular(() =>
           setTimeout(() => this.zone.run(() => this.completed.set(null)), 15000)
@@ -278,22 +278,20 @@ export class ContinuationComponent implements OnInit, OnDestroy {
       this.busy.set(false);
     }
   }
-  async submit(retry = false) {
-    if (this.busy() || this.voice.active || (!retry && (!this.answered || this.conflict()))) return;
+  async submit() {
+    if (this.busy() || this.voice.active || !this.answered || this.conflict()) return;
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');
     try {
-      if (!retry) {
-        await this.persist();
-        if (!this.live() || this.dirty.size || this.conflict()) return;
-      }
+      await this.persist();
+      if (!this.live() || this.dirty.size || this.conflict()) return;
       const items = this.items.filter((q) => q.draft.trim()).map(({ id, version }) => ({ id, version }));
       const result = await firstValueFrom(
         this.http
           .post<{ run: string; queued: number; skipped: number }>(
-            this.url + (retry ? '/retry' : '/submit'),
-            retry ? {} : { items },
+            this.url + '/submit',
+            { items },
             { params: this.params }
           )
           .pipe(timeout(30000))

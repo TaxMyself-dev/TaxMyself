@@ -27,7 +27,7 @@ describe('home clarification dialog', () => {
     date: '2026-11-15',
     rounds: 0,
   });
-  function setup(manualReview = false) {
+  function setup(initial?: Record<string, unknown>) {
     document.documentElement.classList.add('hydrated');
     const changed = jasmine.createSpy();
     const agent = { onboardingContext: () => 'owner', inbox: jasmine.createSpy().and.resolveTo({}) };
@@ -50,13 +50,10 @@ describe('home clarification dialog', () => {
       http.expectOne((r) => r.url.endsWith('/' + path) && r.params.get('business') === '123');
     const c = f.componentInstance;
     f.detectChanges();
-    request().flush(manualReview ? {
-      count: 0, retryable: 0, batch: null,
-      manualReview: [{ id: 'manual-1', merchant: 'פיזבק טכנולו-י', date: '2026-11-30' }],
-    } : { count: 2, batch: null, active: true });
+    request().flush(initial ?? { count: 2, batch: null, active: true });
     flushMicrotasks();
     f.detectChanges();
-    if (manualReview) return { f, c, request, http, changed, agent };
+    if (initial) return { f, c, request, http, changed, agent };
     c.open();
     request().flush({ count: 2, batch: null, active: true, items: [question('a'), question('b')] });
     flushMicrotasks();
@@ -65,7 +62,10 @@ describe('home clarification dialog', () => {
     return { f, c, request, http, changed, agent };
   }
   it('opens manual review with the saved notice and offers no retry for it', fakeAsync(() => {
-    const { f, http } = setup(true);
+    const { f, http } = setup({
+      count: 0, batch: null,
+      manualReview: [{ id: 'manual-1', merchant: 'פיזבק טכנולו-י', date: '2026-11-30' }],
+    });
     const root: HTMLElement = f.nativeElement;
     const link = root.querySelector('a')!;
     expect(link.getAttribute('href')).toBe('/agent/chat?classificationNotice=manual-1');
@@ -84,6 +84,29 @@ describe('home clarification dialog', () => {
     http.verify();
     f.destroy();
   }));
+  for (const count of [0, 11]) {
+    it(`hides unresolved outcomes while retaining ${count} unanswered questions`, fakeAsync(() => {
+      const batch = { run: 'r', pending: 23, total: 23, business: 0, private: 0, waiting: 0 };
+      const { f, request, http } = setup({ count, batch });
+      tick(4000);
+      request().flush({ count, retryable: 23, batch: { ...batch, pending: 0 } });
+      flushMicrotasks();
+      f.detectChanges();
+      const root: HTMLElement = f.nativeElement;
+      expect(root.textContent).not.toContain('הבדיקה הסתיימה');
+      expect(root.textContent).not.toContain('הבדיקה לא הושלמה');
+      expect(root.textContent).not.toContain('תנועות השתנו או לא סווגו');
+      expect(root.textContent).not.toContain('בדיקה חוזרת');
+      if (count) {
+        expect(root.querySelector('.card')?.textContent).toContain('נשארו 11 תנועות להבהרה');
+        expect(root.querySelector('.card button')?.textContent).toContain('המשך סיווג');
+      } else {
+        expect(root.querySelector('.card')).toBeNull();
+      }
+      f.destroy();
+      http.verify();
+    }));
+  }
   it('saves even unfinished text on X and restores the cursor without submitting', fakeAsync(() => {
     const { f, c, request, http } = setup();
     c.move(1, true);
@@ -154,12 +177,15 @@ describe('home clarification dialog', () => {
     expect(f.nativeElement.querySelector('.checking').textContent).toContain('הסוכן בודק');
     changed.calls.reset();
     tick(4000);
-    request().flush({ count: 2, batch: { run: 'r', pending: 0, total: 1, business: 1 } });
+    request().flush({ count: 2, retryable: 1,
+      batch: { run: 'r', pending: 0, total: 2, business: 1, private: 0, waiting: 0 } });
     flushMicrotasks();
     expect(changed).toHaveBeenCalledOnceWith('owner');
     expect(c.completed()?.business).toBe(1);
     f.detectChanges();
     expect(f.nativeElement.querySelector('.checking')).toBeNull();
+    expect(f.nativeElement.querySelector('.card').textContent).toContain('עסקיות 1');
+    expect(f.nativeElement.querySelector('.card').textContent).not.toContain('תנועות השתנו או לא סווגו');
     f.destroy();
     http.verify();
   }));

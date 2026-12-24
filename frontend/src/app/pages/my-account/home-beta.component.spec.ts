@@ -389,6 +389,23 @@ describe('Home beta', () => {
     http.verify();
   });
 
+  it('keeps a payment without a category visible under unclassified', () => {
+    const { f, overview, view, http } = setup();
+    const unresolved = { id: 'unresolved', name: 'תנועה ללא קטגוריה', kind: 'unclassified',
+      amount: -24, currency: 'ILS', date: '2026-11-10' };
+    overview.flush({ ...view, rows: [...view.rows, unresolved] });
+    f.detectChanges();
+    const root: HTMLElement = f.nativeElement;
+    const tab = Array.from(root.querySelectorAll<HTMLButtonElement>('.compact [role="radio"]'))
+      .find(button => button.textContent.includes('טרם סווגו'))!;
+    expect(tab.textContent).toContain('1');
+    tab.click();
+    f.detectChanges();
+    expect(root.querySelectorAll('.payment').length).toBe(1);
+    expect(root.querySelector('.payment')?.textContent).toContain(unresolved.name);
+    http.verify();
+  });
+
   it('searches beyond the first page within the selected filter and resets on owner change', () => {
     const { f, overview, view, http } = setup();
     const income = { ...view.rows[0], name: 'Studio', kind: 'income', amount: 1234 };

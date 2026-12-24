@@ -1,6 +1,6 @@
 @if (disconnected()) {
 <p role="status">לא ניתן לעדכן כרגע את מצב ההבהרות. ננסה שוב אוטומטית.</p>
-} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.retryable || s.manualReview?.length ||
+} @if (status(); as s) { @if (s.count || s.batch?.pending || s.active || completed() || s.manualReview?.length ||
 notice() || error()) {
 <section class="card" dir="rtl" aria-label="המשך סיווג">
   <i class="pi pi-sparkles" aria-hidden="true"></i>
@@ -22,16 +22,13 @@ notice() || error()) {
     } @else { @if (completed(); as done) {
     <strong>הבדיקה הסתיימה</strong>
     <span>עסקיות {{ done.business }} · פרטיות {{ done.private }} · נדרשת הבהרה נוספת {{ done.waiting }}</span>
-    @if (done.total > done.business + done.private + done.waiting) {
-    <span>{{ done.total - done.business - done.private - done.waiting }} תנועות השתנו או לא סווגו.</span>
-    } } @if (s.count) {
+    } @if (s.count) {
     <strong>{{ s.count === 1 ? 'נשארה תנועה אחת להבהרה' : 'נשארו ' + s.count + ' תנועות להבהרה' }}</strong>
     <span>{{
       s.drafts ? 'תשובות שנשמרו כטיוטה · ' + s.drafts : 'כמה תשובות קצרות יעזרו לסוכן להשלים את הסיווג.'
     }}</span>
-    } @else if (s.active) { <span>סיווג התנועות עדיין מתבצע. שאלות שיישמרו יופיעו כאן.</span> } @if
-    (s.retryable) { <span>הבדיקה לא הושלמה עבור {{ s.retryable }} תנועות.</span> } } @if (s.paused && (s.count
-    || s.batch?.pending || s.retryable)) {
+    } @else if (s.active) { <span>סיווג התנועות עדיין מתבצע. שאלות שיישמרו יופיעו כאן.</span> }
+    } @if (s.paused && (s.count || s.batch?.pending)) {
     <a routerLink="/settings" [queryParams]="{ section: 'agent' }">הסיווג מושהה. מעבר להגדרות הסוכן</a>
     }
     @for (item of s.manualReview; track item.id) {
@@ -42,15 +39,7 @@ notice() || error()) {
     @if (notice()) { <span>{{ notice() }}</span> } @if (!visible() && error()) {
     <span role="alert">{{ error() }}</span> }
   </div>
-  @if (!s.batch?.pending) { @if (s.retryable && !s.paused) {
-  <app-p-button
-    buttonText="בדיקה חוזרת"
-    variant="text"
-    [buttonSize]="size.AUTO"
-    [disabled]="busy()"
-    (onButtonClicked)="submit(true)"
-  />
-  } @if (s.count) {
+  @if (!s.batch?.pending && s.count) {
   <app-p-button
     buttonText="המשך סיווג"
     icon="pi pi-arrow-left"
@@ -59,7 +48,7 @@ notice() || error()) {
     [isLoading]="busy()"
     (onButtonClicked)="open()"
   />
-  } }
+  }
 </section>
 } } @if (visible()) {
 <p-dialog
