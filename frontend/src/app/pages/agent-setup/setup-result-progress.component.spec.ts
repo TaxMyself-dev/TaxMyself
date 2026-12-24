@@ -29,7 +29,8 @@ it('keeps measured progress accurate through completion, dismissal and restart',
   fixture.detectChanges();
   expect(host.querySelector('.pi-spin')).not.toBeNull();
   expect(host.querySelector('button')).toBeNull();
-  expect(host.querySelector('bdi')?.textContent).toBe('100%');
+  expect(host.querySelector('bdi')).toBeNull();
+  expect(host.querySelector('progress')?.position).toBe(-1);
 
   fixture.componentRef.setInput('progress', {completed: 43, total: 50, percent: 86});
   fixture.componentRef.setInput('finished', true);

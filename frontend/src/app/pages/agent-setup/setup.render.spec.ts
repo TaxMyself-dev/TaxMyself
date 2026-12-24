@@ -190,6 +190,16 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelectorAll('.additional-group').length).toBe(1);
     expect(modal.querySelectorAll('.additional-group article').length).toBe(2);
     expect(view.resultProgress()).toEqual({total:4,completed:4,percent:100});
+    const mixedRuns = view.readResults();
+    http.expectOne(r => r.url.endsWith('/onboarding/result') && r.params.get('businessNumber') === 'biz')
+      .flush({classificationOutgoingCount:2, respondedOutgoingCount:2, pending:0});
+    http.expectOne(r => r.url.endsWith('/onboarding/result') && r.params.get('businessNumber') === 'b')
+      .flush({classificationOutgoingCount:2, respondedOutgoingCount:2, pending:2,
+        analysis:{runId:'other', status:'complete', saving:true}});
+    await mixedRuns;
+    expect(view.classificationActive()).toBeTrue();
+    expect(view.classificationInProgress()).toBeFalse();
+    expect(view.resultProgressFinished()).toBeTrue();
     view.results.set(null);
     fixture.componentInstance.step.set(0);
     fixture.componentInstance.state.set(original);
@@ -434,8 +444,37 @@ describe("owner setup full page composition", () => {
     component.results.set({pending:0,rows:[]});
     component.step.set(3);fixture.detectChanges();
     const emptyResults = component.results();
-    component.results.set({pending:0, rows:[], importedOutgoingCount:253, classificationOutgoingCount:245,
-      respondedOutgoingCount:245, analysis:{runId:'previous', status:'complete', saving:false}});
+    const fullCount = {pending:245, rows:[], importedOutgoingCount:253, classificationOutgoingCount:245,
+      respondedOutgoingCount:245, analysis:{runId:'previous', status:'running', saving:false}};
+    component.results.set(fullCount);
+    fixture.detectChanges();
+    expect(modal.querySelector('[data-result-progress] bdi')).toBeNull();
+    expect(modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')?.position).toBe(-1);
+    component.step.set(2);
+    fixture.detectChanges();
+    const statusLine = modal.querySelector<HTMLElement>('.classification-background-status')!;
+    const spinner = statusLine.querySelector('.pi-spin')!.getBoundingClientRect();
+    expect(statusLine.getAttribute('role')).toBe('status');
+    expect(statusLine.textContent?.trim()).toBe('הסיווג ממשיך ברקע');
+    expect(getComputedStyle(statusLine).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+    expect(getComputedStyle(statusLine).borderTopWidth).toBe('0px');
+    expect(statusLine.getBoundingClientRect().height).toBeLessThan(28);
+    expect(spinner.width).toBeGreaterThan(0);
+    expect(spinner.width).toBeLessThanOrEqual(14);
+    expect(spinner.right).toBeLessThanOrEqual(window.innerWidth + 1);
+    expect(spinner.left).toBeGreaterThanOrEqual(0);
+    console.log('CLASSIFICATION_STATUS_VERIFIED', window.innerWidth, spinner.width, statusLine.getBoundingClientRect().height);
+    const savingOnly = {...fullCount, analysis:{...fullCount.analysis, status:'complete', saving:true}};
+    component.results.set(savingOnly);
+    fixture.detectChanges();
+    expect(component.classificationActive()).toBeTrue();
+    expect(modal.querySelector('.classification-background-status')).toBeNull();
+
+    component.step.set(3);
+    component.results.set({...savingOnly, analysis:{...savingOnly.analysis, incomplete:true}});
+    fixture.detectChanges();
+    expect(modal.querySelector('[data-result-progress] bdi')).toBeNull();
+    component.results.set(savingOnly);
     fixture.detectChanges();
     expect(modal.querySelector('.lead')?.textContent).toContain('253 תנועות');
     expect(modal.querySelector('.lead')?.textContent).toContain('8 כבר סווגו ידנית');
@@ -616,7 +655,7 @@ describe("owner setup full page composition", () => {
       .flush({...component.results(),pending:36,decisions:[savedQuestion],analysis:{runId,status:'complete',saving:true,lastRowId:45}});
     await settled;
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('750');
     expect(modal.querySelector('.classification-total')?.textContent).toContain('2 הוצאות');
     expectTiming('first_model_label_rendered');
@@ -647,7 +686,7 @@ describe("owner setup full page composition", () => {
     expect(savings.querySelector('bdi')?.textContent).toBe(ils.format(40));
     component.results.set(whileSaving);
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')).toBeNull();
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
     const completeBar = modal.querySelector<HTMLProgressElement>('[data-result-progress] progress')!;
     expect(completeBar.position).toBe(20 / 65);
     expect(progress.textContent).toContain('30.7%');
@@ -658,7 +697,7 @@ describe("owner setup full page composition", () => {
     expect(modal.querySelector<HTMLElement>('[data-result-progress]')?.hidden).toBeTrue();
     component.results.update(result => ({ ...result, analysis: { ...result.analysis, saving: false } }));
     fixture.detectChanges();
-    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('סיימנו');
+    expect(modal.querySelector('[data-analysis-complete]')?.textContent).toContain('תוצאות הסיווג שהתקבלו עד כה');
     expectTiming('completed_rendered');
     const additionalBusiness = {id:71, merchantName:'ספק עסקי לבדיקה', amount:-9, currency:'ILS', label:'business'};
     component.results.set({ ...component.results(), analysis: null, decisions:[...component.results().decisions,additionalBusiness] });

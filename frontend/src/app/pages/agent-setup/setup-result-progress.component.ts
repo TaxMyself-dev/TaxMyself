@@ -1,11 +1,11 @@
-import { Component, effect, input, signal } from '@angular/core';
+import { Component, computed, effect, input, signal } from '@angular/core';
 
 @Component({
   selector: 'app-setup-result-progress',
   standalone: true,
   host: {'[hidden]': 'finished() && dismissed()'},
   template: `
-    @let value = progress();
+    @let value = visibleProgress();
     <div class="progress-caption">
       <span class="progress-status">
         @if (!finished()) { <i class="pi pi-spinner pi-spin" aria-hidden="true"></i> }
@@ -49,12 +49,15 @@ export class SetupResultProgressComponent {
   readonly loading = input(false);
   readonly finished = input(false);
   readonly dismissed = signal(false);
+  readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
+  readonly visibleProgress = computed(() => {
+    const value = this.progress();
+    return value?.percent === 100 && !this.finished() ? null : value;
+  });
 
   constructor() {
     effect(() => {
       if (!this.finished()) this.dismissed.set(false);
     });
   }
-
-  readonly progress = input<{ completed: number; total: number; percent: number } | null>(null);
 }

@@ -73,7 +73,12 @@
   <div class="body setup-content" tabindex="-1" [attr.aria-label]="steps[step()]" [class.bank-step]="step() === 1" [class.mail-step]="step() === 2" [class.results-step]="step() === 3" dir="rtl" [attr.aria-busy]="busy()">
   @if (state(); as data) {
     @if (results()?.experiment; as experiment) {<div class="notice" role="status"><strong>ניסוי DEV · {{experiment.window?.from}} עד {{experiment.window?.to}} · ללא משיכה שנתית</strong>@if (experiment.run; as run) {<p>משיכה ושמירה: {{duration(run.pullMs)}} · סיווג: {{duration(run.classificationMs)}} · זמן כולל: {{duration(run.totalMs)}}</p><p>סיווג ראשון: {{duration(run.firstClassifiedMs)}} · הוצאה עסקית ראשונה: {{duration(run.firstRecognizedMs)}}</p><p>תנועות בטווח: {{run.counts?.imported || 0}} · סווגו בריצה: {{run.counts?.classified || 0}} · ממתינות: {{run.counts?.pending || 0}} · להבהרה: {{run.counts?.waiting || 0}} · חסומות/נכשלו: {{run.counts?.unresolved || 0}}</p><p>קריאות ספק: {{duration(run.samples?.['provider.pull'] || 0)}} · שמירה: {{duration(run.samples?.['database.ingest'] || 0)}} · המתנת מכסה: {{duration(run.samples?.['quota.wait'] || 0)}}</p><p>מצב משיכה: {{run.pullStatus || 'ממתינה'}}. זמני הסיום נצפים במחזור עדכון; סיווג ראשון אינו בהכרח הוצאה מוכרת. אין זמן סיום שנתי בניסוי זה.</p>}</div>}
-    @if (step() !== 1 && step() !== 3 && classificationActive()) {<div class="notice" role="status"><p-progressSpinner ariaLabel="הסיווג ממשיך ברקע" [style]="{width:'36px',height:'36px'}"/><span>הסיווג ממשיך ברקע. ההוצאות שיימצאו יופיעו אוטומטית במסך התוצאות.</span></div>}
+    @if (step() !== 1 && step() !== 3 && classificationInProgress()) {
+      <div class="classification-background-status" role="status">
+        <i class="pi pi-spinner pi-spin" aria-hidden="true"></i>
+        <span>הסיווג ממשיך ברקע</span>
+      </div>
+    }
     @switch (step()) {
       @case (0) {
         @if (understandingDialog()) {
@@ -255,7 +260,7 @@
         }
       }
       @case (3) {
-        @let active = classificationActive();
+        @let active = classificationInProgress();
         @let summary = resultSummary();
         @let multiple = data.businesses.length > 1;
         <h1>{{active ? 'אנחנו כבר על זה.' : (results() ? (multiple ? 'מצאנו את ההוצאות של העסקים שלך' : 'מצאנו את ההוצאות של העסק') : 'תוצאות הסיווג')}}</h1>
@@ -307,7 +312,7 @@
               </article>
             }
             </div>
-          } @else if (results() && !classificationActive()) {
+          } @else if (results() && !active) {
             <p>עדיין אין תוצאות סיווג להצגה.</p>
           }
           @if (summary.groups.length || summary.additionalGroups.length) {
@@ -359,12 +364,18 @@
               </ng-template>
             </details>
           }
-          @if (!classificationActive() && (summary.classified.length || analysis()?.status === 'failed')) {
+          @if (!active && (summary.classified.length || analysis()?.status === 'failed')) {
             <div class="classification-state" role="status">
               @if (analysis()?.status === 'failed') {
                 הניתוח הופסק. מוצגות התוצאות שהתקבלו עד כה.
               } @else {
-                <span data-analysis-complete>סיימנו לבדוק את התנועות.</span>
+                <span data-analysis-complete>
+                  @if (analysis()?.incomplete || results()?.otherIncomplete || (progress && progress.percent < 100)) {
+                    מוצגות תוצאות הסיווג שהתקבלו עד כה.
+                  } @else {
+                    סיימנו לבדוק את התנועות.
+                  }
+                </span>
               }
             </div>
           }

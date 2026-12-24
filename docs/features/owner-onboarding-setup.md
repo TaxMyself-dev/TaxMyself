@@ -351,7 +351,7 @@ The expense and deduction cards share the same recognized rows. During explicit 
 
 While waiting for the first result, the screen shows the progress bar without placeholder transactions. Previously saved results remain visible during a new run.
 
-The import summary includes all imported outgoing transactions. The progress denominator excludes transactions already classified manually for this owner and business. The numerator counts distinct results in that same set, including clarification questions. The bar and percentage use the same ratio even when analysis ends with partial results. Saving continues independently.
+The import summary includes all imported outgoing transactions. The progress denominator excludes transactions already classified manually for this owner and business. The numerator counts distinct results in that same set, including clarification questions. The bar and percentage use the same ratio, including when analysis ends with partial results. A full count is shown as 100% only after classification finishes without an incomplete outcome. While classification continues outside the results step, a compact status shows its activity. Saving continues independently without keeping the classification indicator active.
 
 On return from banking with automation already enabled or a prior classification request, check current results for the selected business. Reuse saved results when there are imported outgoing transactions and no pending work. An active analysis or save continues without another dispatch. A failed refresh leaves the user on the banking step so they can retry. A completed historical analysis does not wait for a new rendering milestone. Bank import coverage is evaluated independently from classification progress.
 

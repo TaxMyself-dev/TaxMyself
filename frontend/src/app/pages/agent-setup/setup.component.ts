@@ -482,9 +482,22 @@ export class SetupComponent implements OnDestroy {
     if (analysis) return analysis.status === 'running' || analysis.saving ||
       (analysis.status === 'complete' && this.requestedAnalysis() === analysis.runId &&
         this.step() === 3 && this.renderedAnalysis() !== analysis.runId);
-    if(this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
+    return this.fallbackClassificationActive();
+  }
+  classificationInProgress() {
+    if (this.results()?.otherClassifying) return true;
+    const analysis = this.analysis();
+    if (analysis) return analysis.status === 'running';
+    const result = this.results();
+    return this.fallbackClassificationActive(result?.byBusiness?.get(this.state()?.businessNumber) ?? result);
+  }
+  private hasPendingClassification(result: {pending?: number} | null) {
+    return Number(result?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled);
+  }
+  private fallbackClassificationActive(result = this.results()) {
+    if (this.results()?.experiment?.run?.pullStatus === 'failed') return this.processing();
     return this.processing() || this.collection.jobs().some(j => j.kind === 'bank' && j.state === 'running') ||
-      (Number(this.results()?.pending || 0) > 0 && (this.classificationRequested() || !!this.status()?.enabled)) ||
+      this.hasPendingClassification(result) ||
       (this.classificationRequested() && !this.results());
   }
   readonly results = signal<any>(null);
@@ -498,12 +511,12 @@ export class SetupComponent implements OnDestroy {
   });
   readonly resultProgressFinished = computed(() => {
     const result = this.results();
-    if (!result || result.otherActive || result.experiment?.run?.pullStatus === 'failed') return false;
+    if (!result || this.classificationInProgress() || result.experiment?.run?.pullStatus === 'failed') return false;
     const analysis = this.analysis();
-    if (analysis) return analysis.status === 'complete' &&
-      (this.requestedAnalysis() !== analysis.runId || this.renderedAnalysis() === analysis.runId);
-    if (this.classificationActive()) return false;
-    return this.resultProgress()?.percent === 100 ||
+    const percent = this.resultProgress()?.percent;
+    if (percent === 100 && (analysis?.incomplete || result.otherIncomplete)) return false;
+    if (analysis) return analysis.status === 'complete';
+    return percent === 100 ||
       (this.classificationRequested() && !this.error() && Number(result.pending ?? 0) === 0);
   });
   private readonly requestedAnalysis = signal<string | null>(null);
@@ -1186,6 +1199,7 @@ export class SetupComponent implements OnDestroy {
       if (this.valid(owner, generation) && key === scopeKey(this.state())) {
         const byBusiness = new Map(numbers.map((number, i) => [number, parts[i]]));
         const selected = byBusiness.get(s.businessNumber);
+        const otherResults = parts.filter(part => part !== selected);
         const sum = (field: string) => parts.reduce((n, part) => n + Number(part[field] ?? 0), 0);
         const result = parts.length === 1 ? selected : {
           ...selected, byBusiness,
@@ -1196,8 +1210,11 @@ export class SetupComponent implements OnDestroy {
           classificationOutgoingCount: sum('classificationOutgoingCount'),
           respondedOutgoingCount: sum('respondedOutgoingCount'),
           pending: sum('pending'),
-          otherActive: parts.some(part => part !== selected && (part.analysis?.status === 'running' ||
-            part.analysis?.saving || (part.pending > 0 && (this.status()?.enabled || this.classificationRequested())))),
+          otherActive: otherResults.some(part => part.analysis?.status === 'running' ||
+            part.analysis?.saving || this.hasPendingClassification(part)),
+          otherClassifying: otherResults.some(part => part.analysis
+            ? part.analysis.status === 'running' : this.hasPendingClassification(part)),
+          otherIncomplete: otherResults.some(part => part.analysis?.status === 'failed' || part.analysis?.incomplete),
         };
         const signature = JSON.stringify(parts.map((part, i) => [numbers[i], part.counts, part.rows]));
         if (timing && this.classificationTiming === timing && timing.business === s.businessNumber)

@@ -121,6 +121,18 @@ p {
 }
 .classification-label[data-label='business'] { background: #e4f3d6; }
 .classification-label[data-label='clarification'] { background: #edf0fa; }
+.classification-background-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 8px 12px;
+  color: #204f56;
+  font-size: 12px;
+}
+.classification-background-status i { color: #23846d; font-size: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .classification-background-status i { animation: none; }
+}
 .classification-state {
   margin-block: 12px;
   color: #516761;
