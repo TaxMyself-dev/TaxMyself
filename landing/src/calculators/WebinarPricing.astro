@@ -2,7 +2,7 @@
   <div class="wrap">
     <h2 id="pricingTitle">בחרו את התוכנית שמתאימה לכם</h2>
     <section aria-label="תוכניות המנוי">
-      <article>
+      <article class="start">
         <div><h3 dir="ltr"><span>KeepInTax</span> Start</h3></div><div class="prices"></div><dl
           class="limits"
         >
@@ -22,7 +22,7 @@
           </li>
         </ul><button>לבחירה ב־Smart</button>
       </article>
-      <article>
+      <article class="pro">
         <div><h3 dir="ltr"><span>KeepInTax</span> Pro</h3></div><div class="prices"></div><dl class="limits">
         </dl>
         <ul class="highlights">
@@ -32,12 +32,10 @@
     </section>
     <aside aria-label="ייצוג מלא">
       <div class="fee">
-        <strong>ייצוג מלא בתשלום נפרד לרואה החשבון</strong>
+        <strong>ייצוג מטעם <bdi>KeepInTax</bdi></strong>
         <span>עוסק פטור <bdi dir="ltr">₪ 180</bdi> לחודש</span>
         <span>עוסק מורשה <bdi dir="ltr">₪ 400</bdi> לחודש</span>
       </div>
-      <p><b>הייצוג כולל</b> הכנה והגשה של הדוח השנתי, דיווחי מקדמות לפי הצורך, דוחות מע״מ לעוסק מורשה, ייצוג מול מס הכנסה וביטוח לאומי ומענה מקצועי שוטף.</p>
-      <small>הייצוג לעסק אחד. הצהרת הון וייצוג לעסק נוסף בתשלום נפרד.</small>
     </aside>
     <details>
       <summary>להשוואה המלאה</summary>
@@ -94,7 +92,7 @@
   }
   aside {
     margin-top: 16px;
-    background: #e7f6f0;
+    background: #edf1f5;
     border-radius: 16px;
     padding: 12px 16px;
     line-height: 1.35;
@@ -112,14 +110,12 @@
     color: #09644f;
     white-space: nowrap;
   }
-  aside p {
-    font-size: 16px;
-    margin: 5px auto 2px;
-    text-wrap: balance;
+  .fee span {
+    white-space: nowrap;
   }
-  aside small {
-    font-size: 14px;
-    color: #425769;
+  .fee span + span {
+    border-inline-start: 1px solid #87b9ae;
+    padding-inline-start: 20px;
   }
   summary {
     cursor: pointer;
@@ -140,11 +136,18 @@
     align-items: stretch;
     justify-content: start;
     position: relative;
-    background: white;
-    border: 1px solid #e0e5e6;
+    border: 1px solid transparent;
     border-radius: 22px;
     box-shadow: 0 6px 24px #15244205;
     padding: 24px 22px 20px;
+  }
+  .start {
+    background: #aff2dc;
+    border-color: #70d9ba;
+  }
+  .pro {
+    background: #bfdcff;
+    border-color: #8dbaf0;
   }
   .smart {
     background: #111b3e;
@@ -347,6 +350,10 @@
     }
     .wrap {
       max-width: 480px;
+    }
+    .fee span + span {
+      padding-inline-start: 0;
+      border: none;
     }
     .fee strong {
       width: 100%;
