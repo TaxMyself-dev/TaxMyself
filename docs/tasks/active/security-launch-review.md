@@ -20,7 +20,26 @@
 | S5 | `delegation.service.ts:revokeDelegation` saves REVOKED but never revokes Drive shares. `revokeAccountantDriveAccess` also swallows per-folder failures when called by other paths. | High where direct Drive shares exist: UI success does not mean all access ended. | Local schema-free correction implemented per Elazar: preserve REVOKED, verified managed-share removal, fresh owner reads, truthful pending/retained UI and retry, provisioning lock coordination. Tests/build deferred; not deployed. Historical shares to changed emails/folders or deleted links require separate review. See `security-drive-revocation.md`. |
 | S6 | `delegation.controller.ts:ApproveDelegation` is a public mutating GET; service grants access from the invitation alone, without an authenticated owner action. | High: opening a link can grant access without the agreed explicit owner approval. | Locally retired after Elazar's approval: legacy invite and approval routes return 410, service helpers removed, client panel uses the existing referral link. Tests/build deliberately deferred to the combined pass; not deployed. See `security-legacy-invitation-retirement.md`. |
 | S7 | `delegation.service.ts:createClientByAccountant` derives the initial password from contact information. | High: predictable initial credentials; existing affected account population unknown. | Elazar approved temporary retirement. HTTP route returns 410 before provisioning; local client panel now offers the existing referral link instead of the creation form. The dormant service is not reachable from this route. Existing affected users still require an operator-led assessment and credential-reset plan; no existing credentials accessed. Latest UI change awaits combined verification. |
-| S8 | `app.controller.ts:triggerDailyTask` is public and invokes expiry/cache maintenance. | High operational abuse potential. Existing cloud scheduler contract is unknown. | Open: identify scheduler and require verified machine identity or a real-admin manual route. No scheduler/settings changes made. |
+| S8 | `app.controller.ts:triggerDailyTask` is public and invokes expiry/cache maintenance. | High operational abuse potential. Existing cloud scheduler contract is unknown. | Open, explicitly deferred by Elazar pending scheduler identification. No route protection or scheduler/settings changes made. See follow-up below. |
+
+### S8 deferred follow-up
+
+Elazar does not currently know where the daily maintenance schedule is configured
+and asked to leave this item open and continue to the next finding. Local source
+and documentation searches did not identify the caller of `/daily-task`; the
+document-AI scheduler configuration is not evidence of this route's caller.
+
+- Owner follow-up: inspect scheduler configuration read-only. Record job name,
+  region, target URL (omit sensitive query parameters), HTTP method, schedule,
+  timezone, enabled state, last execution result and authentication type. If
+  applicable, record service-account email and audience; never collect tokens,
+  credentials or authorization-header values.
+- After identifying the caller, prepare authentication compatible with the
+  actual automatic invocation and focused regression coverage. Do not assume
+  that a Firebase administrator session authenticates a scheduled machine call.
+- Deferral does not resolve or downgrade the finding. No live inspection,
+  schema change, code change, scheduler change or test execution was performed
+  for this item.
 
 ## Additional checks required before launch
 
