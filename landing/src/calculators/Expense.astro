@@ -2,7 +2,7 @@
 const { presenting = false } = Astro.props;
 ---
 
-<section class="slide" data-slide={presenting ? '7' : undefined} hidden={presenting} aria-labelledby="title1">
+<section class="slide" data-slide={presenting ? '4' : undefined} hidden={presenting} aria-labelledby="title1">
   <p class="eyebrow">מבינים את המשמעות</p><h2 id="title1">כמה ההוצאה הזאת באמת שווה?</h2><p class="sub">
     משנים נתון אחד ורואים איך אומדן החיסכון משתנה.
   </p>
@@ -45,7 +45,7 @@ const { presenting = false } = Astro.props;
             min="0"
             max="18"
             step="0.1"
-            value="18"
+            value={presenting ? 0 : 18}
           /></label>
       </div><p class="hint">השיעורים הם הנחות לדוגמה, לא קביעה של השיעור האישי שלכם. אין חבות? בחרו 0%.</p><p
         id="calcError"

@@ -4,6 +4,7 @@ import Insurance from '../../calculators/Insurance.astro';
 import Study from '../../calculators/Study.astro';
 import Pension from '../../calculators/Pension.astro';
 import WebinarPricing from '../../calculators/WebinarPricing.astro';
+import ExpenseIntro from '../../calculators/ExpenseIntro.astro';
 import Expense from '../../calculators/Expense.astro';
 ---
 
@@ -37,11 +38,11 @@ import Expense from '../../calculators/Expense.astro';
           aria-label="תוכן הוובינר"
         >
           <button type="button" data-goto="2"
-            ><b>01</b><span>מהי הוצאה מוכרת ואיך היא משפיעה על המס?</span><i aria-hidden="true">←</i></button
+            ><b>01</b><span>מה זו הוצאה מוכרת וכמה היא שווה לנו?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="4"
-            ><b>02</b><span>ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="7"
-            ><b>03</b><span>כמה שווה הוצאה? נחשב יחד במחשבון</span><i aria-hidden="true">←</i></button
+            ><b>02</b><span>מחשבון הוצאה מוכרת</span><i aria-hidden="true">←</i></button
+          ><button type="button" data-goto="5"
+            ><b>03</b><span>ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="8"
             ><b>04</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="9"
@@ -52,54 +53,8 @@ import Expense from '../../calculators/Expense.astro';
             ><b>07</b><span>חבילות, מחירים ושאלות</span><i aria-hidden="true">←</i></button>
         </nav>
       </section>
-      <section class="slide" data-slide="2" hidden aria-labelledby="expenseBasicsTitle">
-        <p class="eyebrow">כמה דקות של יסודות</p><h2 id="expenseBasicsTitle">
-          מה זו בעצם<br /><span class="highlight">הוצאה מוכרת?</span>
-        </h2><p class="lead">
-          הוצאה לצורך ייצור הכנסה בעסק, שמותר להפחית מההכנסות לצורך חישוב המס — בהתאם לכללים החלים עליה.
-        </p><div class="check-grid">
-          <div class="check-card">
-            <div class="index">01</div><h3>הקשר לעסק</h3><p>
-              בודקים למה ההוצאה נועדה ואיך היא קשורה לפעילות העסקית.
-            </p>
-          </div><div class="check-card">
-            <div class="index">02</div><h3>החלק שמוכר</h3><p>
-              יש הוצאות שמוכרות במלואן ויש כאלה שרק חלק מהן מותר בניכוי.
-            </p>
-          </div><div class="check-card">
-            <div class="index">03</div><h3>התיעוד והבדיקה</h3><p>
-              אוספים את המסמך ובודקים את פרטי ההוצאה ואת הטיפול המתאים לה.
-            </p>
-          </div>
-        </div><p class="check-footer">
-          ההסבר כאן מתייחס למסלול הוצאות בפועל. במסלול ״בעל עסק זעיר״ חלים כללים אחרים.
-        </p>
-      </section>
-      <section class="slide" data-slide="3" hidden aria-labelledby="expenseEffectTitle">
-        <p class="eyebrow">העיקרון במספרים פשוטים</p><h2 id="expenseEffectTitle">
-          הוצאה מוכרת מקטינה את הרווח<br />שעליו מחשבים מס.
-        </h2><p class="sub">דוגמה בדויה ומפושטת · מס הכנסה בלבד · לפני התאמות אחרות</p><div class="equation">
-          <div>
-            <span>הכנסות</span><strong class="number"><bdi dir="ltr">₪&nbsp;10,000</bdi></strong>
-          </div><span class="operator" aria-hidden="true">−</span><div>
-            <span>הוצאות מוכרות</span><strong class="number"><bdi dir="ltr">₪&nbsp;2,000</bdi></strong>
-          </div><span class="operator" aria-hidden="true">=</span><div class="profit">
-            <span>רווח בדוגמה</span><strong class="number"><bdi dir="ltr">₪&nbsp;8,000</bdi></strong>
-          </div>
-        </div><div class="extra-expense">
-          <div>
-            <span class="tag">מצאנו עוד הוצאה מוכרת של <bdi dir="ltr">₪&nbsp;1,000</bdi></span><h3>
-              הרווח בדוגמה יורד ל־<bdi dir="ltr">₪&nbsp;7,000</bdi>
-            </h3><p>אם שיעור המס השולי על כל ההפחתה הוא 20%:</p>
-          </div><div class="tax-effect">
-            <strong class="number"><bdi dir="ltr">₪&nbsp;200</bdi></strong><span>פחות מס הכנסה בדוגמה</span>
-          </div>
-        </div><p class="qualification" style="margin-top:23px">
-          הנחות: ההוצאה הנוספת מוכרת במלואה ובאותה שנה, יש די רווח חייב והמס השולי חל על כל ההפחתה. שיעור 20%
-          נבחר להמחשה. התוצאה האישית תלויה בנתוני העסק והאדם.
-        </p>
-      </section>
-      <Insurance presenting /><Study presenting /><Pension presenting /><Expense presenting />
+      <ExpenseIntro />
+      <Expense presenting /><Insurance presenting /><Study presenting /><Pension presenting />
       <section class="slide" data-slide="8" hidden aria-labelledby="title3">
         <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
           class="check-grid"

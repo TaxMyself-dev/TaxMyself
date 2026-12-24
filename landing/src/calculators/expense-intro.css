@@ -1,0 +1,126 @@
+.slide.expense-intro {
+  display: grid;
+  align-items: center;
+  text-align: center;
+  padding: clamp(20px, 4vh, 50px) 4vw;
+}
+.slide.expense-intro > div {
+  width: min(100%, 1080px);
+  margin: auto;
+}
+.expense-intro h2 {
+  font-size: clamp(36px, 4.8vw, 70px);
+  line-height: 1.18;
+  margin: 0 0 24px;
+}
+.expense-intro p {
+  font-size: clamp(21px, 2.2vw, 31px);
+  line-height: 1.4;
+  max-width: 810px;
+  margin: 0 auto;
+}
+.expense-intro .profit-formula {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  gap: 12px;
+  background: var(--navy);
+  color: white;
+  border-radius: 22px;
+  font-size: clamp(22px, 2.6vw, 36px);
+  margin: 34px auto;
+  padding: 30px 18px;
+}
+.expense-intro .profit-formula b {
+  color: var(--mint);
+}
+.expense-intro .profit-formula strong {
+  color: var(--lime);
+}
+.expense-intro .takeaway {
+  font-weight: bold;
+  font-size: clamp(20px, 2vw, 27px);
+}
+.expense-intro small {
+  display: block;
+  margin-top: 20px;
+  color: var(--muted);
+  line-height: 1.4;
+  font-size: clamp(15px, 1.25vw, 19px);
+}
+.expense-intro .compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin: 26px 0 0;
+}
+.expense-intro article {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 24px;
+  text-align: right;
+  padding: 24px 30px;
+}
+.expense-intro article + article {
+  background: var(--navy);
+  color: white;
+}
+.expense-intro h3 {
+  font-size: clamp(26px, 2.5vw, 36px);
+  margin: 0;
+}
+.expense-intro dl {
+  margin: 12px 0 16px;
+}
+.expense-intro dl div, .expense-intro .total {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(18px, 1.75vw, 25px);
+  padding: 8px 0;
+}
+.expense-intro dd {
+  margin: 0;
+  font-weight: bold;
+}
+.expense-intro .total {
+  border-top: 1px solid #84959870;
+  font-weight: bold;
+  padding: 14px 0 0;
+}
+.expense-intro .total bdi {
+  font-size: clamp(32px, 3.3vw, 48px);
+}
+.expense-intro article + article .total bdi {
+  color: var(--mint);
+}
+@media (max-width: 760px) {
+  .expense-intro .compare {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .expense-intro article {
+    padding: 16px;
+  }
+  .expense-intro .profit-formula {
+    flex-wrap: nowrap;
+    font-size: 18px;
+    padding: 18px 10px;
+    gap: 6px;
+  }
+
+  .expense-intro dl {
+    margin: 6px 0;
+  }
+  .expense-intro dl div {
+    padding: 4px 0;
+  }
+}
+@media (max-width: 540px) {
+  .expense-intro .profit-formula {
+    flex-direction: column;
+    margin-block: 18px;
+    gap: 3px;
+  }
+}

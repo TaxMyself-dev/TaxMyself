@@ -10,7 +10,7 @@ if (document.getElementById('expenses')) {
       businessType: 'authorized',
       expenses: 1180,
       taxPercent: 20,
-      insurancePercent: 18,
+      insurancePercent: Number(byId('insurancePercent').defaultValue),
       vatEligible: true,
       items: [{ amount: 1180, taxRecognition: 100, vatRecognition: 100 }],
       lastSaving: null,
