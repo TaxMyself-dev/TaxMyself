@@ -48,11 +48,7 @@ import Expense from '../../calculators/Expense.astro';
           ><button type="button" data-goto="7"
             ><b>04</b><span>התוכניות והמחירים של KeepInTax</span><i aria-hidden="true">←</i></button
           ><button type="button" data-goto="9"
-            ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="15"
-            ><b>06</b><span>תרגיל קצר לאיתור חשבוניות חסרות</span><i aria-hidden="true">←</i></button
-          ><button type="button" data-goto="18"
-            ><b>07</b><span>מה כדאי לבדוק לפני שסוגרים את 2026?</span><i aria-hidden="true">←</i></button>
+            ><b>05</b><span>טיפים לסוף השנה · ביטוח לאומי, קרן השתלמות ופנסיה</span><i aria-hidden="true">←</i></button>
         </nav>
       </section>
       <ExpenseIntro />
@@ -128,110 +124,10 @@ import Expense from '../../calculators/Expense.astro';
         </div>
       </section>
       <Insurance presenting /><Study presenting /><Pension presenting />
-      <section class="slide" data-slide="15" hidden aria-labelledby="accountantTitle">
-        <p class="eyebrow">תרגיל לסוף השנה · איסוף מסמכים</p><h2 id="accountantTitle">
-          איך אתם מתנהלים היום<br />מול רואה החשבון?
-        </h2><p class="lead">כתבו בצ׳אט מספר אחד: מה הכי דומה לשגרה שלכם?</p><div class="audience-grid">
-          <div class="audience-card">
-            <b>1</b><h3>שולחים תוך כדי</h3><p>מייל, WhatsApp או העלאה לאפליקציה, כשמסמך מגיע.</p>
-          </div><div class="audience-card">
-            <b>2</b><h3>מרכזים לפני הדיווח</h3><p>עוברים על התיקיות והמייל ואוספים את מה שמוצאים.</p>
-          </div><div class="audience-card">
-            <b>3</b><h3>מחכים לתזכורת</h3><p>מישהו במשרד מבקש חומר — ואז מתחילים לחפש.</p>
-          </div>
-        </div><div class="question-strip">בחרו חיוב קבוע אחד ובדקו אם יש לכם חשבונית לכל חודש.</div>
-      </section>
-      <section class="slide mail-story" data-slide="16" hidden aria-labelledby="title2">
-        <p class="eyebrow">דוגמה בדויה · חיוב קטן, מסמך שנשכח</p><h2 id="title2">
-          שילמתם על התוכנה.<br /><span class="highlight">החשבונית נשארה במייל.</span>
-        </h2><p class="sub">נועה שלחה את המסמכים שאספה. חשבונית המנוי החודשי נשארה מאחור.</p><div
-          class="mail-scene"
-        >
-          <div class="mail-window">
-            <div class="mail-window-bar">
-              <span>תיבת הדואר של נועה</span><div class="window-dots" aria-hidden="true">
-                <i></i><i></i><i></i>
-              </div>
-            </div><div class="mail-row">
-              <span class="mail-avatar" aria-hidden="true">✉</span><div>
-                <b>לקוח: אפשר לדבר מחר?</b><p>יום עבודה רגיל, עוד הודעה לטיפול</p>
-              </div>
-            </div><div class="mail-row forgotten">
-              <span class="mail-avatar" aria-hidden="true">₪</span><div>
-                <b>ענן משרד — החשבונית שלך</b><p>מנוי חודשי · <bdi dir="ltr">₪&nbsp;129</bdi> · קובץ מצורף</p>
-              </div>
-            </div><div class="mail-row">
-              <span class="mail-avatar" aria-hidden="true">✉</span><div>
-                <b>עדכון לגבי הפגישה</b><p>בינתיים, עוד מיילים נכנסים…</p>
-              </div>
-            </div>
-          </div><div class="mail-arrow" aria-hidden="true">
-            <strong>←</strong><span>שולחים את<br />מה שאספנו</span><div class="missing-mini">
-              <b class="number"><bdi dir="ltr">₪&nbsp;129</bdi></b><small>נשאר במייל</small>
-            </div>
-          </div><div
-            class="folder-stage"
-            role="img"
-            aria-label="תיק החומר שנשלח לרואה החשבון, ללא חשבונית התוכנה"
-          >
-            <div class="file-back"></div><div class="file-back two"></div><div class="accountant-folder">
-              <strong>החומר לרואה החשבון</strong><span>העברנו. אבל האם הכול כאן?</span>
-            </div>
-          </div>
-        </div><div class="story-action">
-          <button class="primary" id="revealDocument" aria-expanded="false" aria-controls="documentDetails"
-            >בואו נמצא את המסמך ←</button
-          ><span id="storyStatus">יש תשלום בכרטיס. המסמך עדיין לא בתיק.</span><div
-            id="documentDetails"
-            hidden
-          >
-            <p>
-              <strong>מצאנו: ענן משרד · <bdi dir="ltr">₪&nbsp;129</bdi>.</strong> עכשיו משווים ספק, תאריך וסכום
-              לתשלום.
-            </p><small>המחשה בדויה של התהליך — ללא חיבור למייל או פעולה באפליקציה.</small>
-          </div>
-        </div>
-      </section>
-      <section class="slide" data-slide="17" hidden aria-labelledby="title4">
-        <p class="eyebrow">תרגיל לסוף השנה · בדיקת חיובים</p><h2 id="title4">
-          מתשלום למסמך.<br />ממסמך לבדיקה מסודרת.
-        </h2><p class="lead">כך תוכלו לבדוק גם את החיובים שלכם לפני שסוגרים את השנה.</p><div class="step-list">
-          <div class="step-row">
-            <div><h3>מזהים תנועה שחסר לה מסמך</h3><p>מתחילים מהתשלום שאנחנו רוצים לבדוק.</p></div>
-          </div><div class="step-row">
-            <div><h3>פותחים ובודקים את המסמך</h3><p>משווים ספק, סכום ותאריך.</p></div>
-          </div><div class="step-row">
-            <div><h3>מקשרים ומשאירים פערים לבירור</h3><p>בודקים מה הושלם ומה דורש המשך טיפול.</p></div>
-          </div>
-        </div>
-      </section>
-      <section class="slide" data-slide="18" hidden aria-labelledby="title3">
-        <p class="eyebrow">סוגרים את 2026</p><h2 id="title3">שלוש שאלות לקחת<br />לבדיקת סוף השנה</h2><div
-          class="check-grid"
-        >
-          <div class="check-card">
-            <div class="index">01</div><h3>מה עוד לא אספנו?</h3><p>
-              תשלומים בלי מסמך, מנויים חוזרים וחשבוניות שנשארו במייל.
-            </p>
-          </div><div class="check-card">
-            <div class="index">02</div><h3>מה עוד צריך בירור?</h3><p>
-              פערים בסכומים, מסמכים חלקיים ושאלות על אופן הטיפול בהוצאה.
-            </p>
-          </div><div class="check-card">
-            <div class="index">03</div><h3>מה לבדוק לפני 31.12?</h3><p>
-              מרכזים אישורי הפקדות ושואלים את רואה החשבון אילו בדיקות או השלמות רלוונטיות למצב האישי.
-            </p>
-          </div>
-        </div><p class="check-footer">מסיימים עם רשימת פעולות ברורה: מה להשלים, מה לברר ומי מטפל.</p>
-      </section>
-      <section class="slide closing" data-slide="19" hidden aria-labelledby="title5">
-        <p class="eyebrow">הצעד הראשון שלכם</p><h2 id="title5">
-          חודש אחד.<br />שלושה תשלומים.<br /><span class="highlight">מה עוד חסר?</span>
-        </h2><p class="lead">מתחילים בקטן: בוחרים תקופה, בודקים מסמכים ומרכזים את מה שצריך להשלים.</p><div
-          class="steps"
-        >
-          <span>בוחרים חודש</span><span>בודקים 3 תשלומים</span><span>מרכזים השלמות</span>
-        </div><p class="end">איזה חיוב תבדקו ראשון?</p>
+      <section class="slide webinar-thanks" data-slide="15" hidden aria-labelledby="thanksTitle">
+        <h2 id="thanksTitle">תודה רבה<span>!</span></h2>
+        <strong dir="ltr">KeepInTax</strong>
+        <p>ידע <span>·</span> קהילה <span>·</span> טכנולוגיה.</p>
       </section>
     </main>
     <footer class="nav">

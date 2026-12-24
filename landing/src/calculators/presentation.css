@@ -1583,15 +1583,6 @@ footer.nav {
 .receipt-heading {
   font-size: 18px;
 }
-.slide[data-slide='15'] {
-  background: var(--mint);
-}
-.slide[data-slide='15'] .eyebrow:before {
-  background: var(--navy);
-}
-.slide[data-slide='15'] .eyebrow {
-  color: var(--navy);
-}
 .audience-grid {
   gap: 0;
   border-top: 2px solid var(--navy);
@@ -2834,3 +2825,37 @@ footer.nav {
   .ni-steps { min-height: auto; flex-direction: column; align-items: stretch; gap: .35em; }
   .ni-chart .ni-group .ni-steps figure > div, .ni-chart .ni-group:last-child .ni-steps figure > div { min-height: auto; border-radius: 12px; }
 }
+
+.slide.webinar-thanks {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background:
+    radial-gradient(circle at 0% 100%, transparent 13vw, #4ce0b520 13.1vw 17vw, transparent 17.1vw),
+    radial-gradient(circle at 100% 0%, transparent 9vw, #e3ff471a 9.1vw 12vw, transparent 12.1vw),
+    var(--navy);
+  color: white;
+}
+.webinar-thanks h2 {
+  margin: 0;
+  font-size: clamp(54px, min(13vw, 22vh), 230px);
+  line-height: 1.15;
+  color: white;
+}
+.webinar-thanks span { color: var(--lime); }
+.webinar-thanks strong {
+  margin-top: 5vh;
+  color: var(--mint);
+  font-size: clamp(32px, min(5.4vw, 9vh), 100px);
+  font-weight: 900;
+  letter-spacing: -.035em;
+  line-height: 1.1;
+}
+.webinar-thanks p {
+  margin: .4em 0 0;
+  font-size: clamp(19px, min(2.5vw, 5vh), 48px);
+  color: white;
+}
+.webinar-thanks p span { margin-inline: .3em; }

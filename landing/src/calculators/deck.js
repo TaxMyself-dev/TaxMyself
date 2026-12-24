@@ -15,11 +15,7 @@ const labels = [
   'מחשבון ביטוח לאומי',
   'קרן השתלמות',
   'קרן פנסיה',
-  'איך אתם עובדים היום?',
-  'דוגמת המסמך שנשכח',
-  'בדיקת חיובים',
-  'סגירת שנה',
-  'סיום',
+  'תודה רבה!',
 ];
 let index = 0;
 document
@@ -70,13 +66,5 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     go(index - 1);
   }
-});
-byId('revealDocument').addEventListener('click', () => {
-  byId('documentDetails').hidden = false;
-  byId('revealDocument').hidden = true;
-  byId('revealDocument').setAttribute('aria-expanded', 'true');
-  byId('storyStatus').textContent = 'נמצא מסמך — עכשיו בודקים התאמה';
-  byId('storyStatus').classList.add('found');
-  document.querySelector('.mail-story').classList.add('is-found');
 });
 go(0);

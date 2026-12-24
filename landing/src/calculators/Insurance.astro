@@ -66,8 +66,8 @@ const { presenting = false } = Astro.props;
       >
         <thead><tr><th>מדרגה</th><th>סכום שנתי במדרגה</th><th>שיעור</th><th>לתשלום</th></tr></thead><tbody
           id="niRate"></tbody>
-      </table><div class="niSum"><b>סה״כ לשנת 2026</b><strong id="niTotal">—</strong></div><p id="niDelta">
-      </p><p id="niBase"></p>
+      </table><div class="niSum"><b>סה״כ לשנת 2026</b><strong id="niTotal">—</strong></div><p id="niDelta" hidden={presenting}>
+      </p><p id="niBase" hidden={presenting}></p>
     </article>
   </div>
 </section>
