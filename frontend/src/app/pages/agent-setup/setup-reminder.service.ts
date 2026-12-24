@@ -4,4 +4,5 @@ import { Injectable, signal } from '@angular/core';
 @Injectable({ providedIn: 'root' })
 export class SetupReminderService {
   readonly owner = signal<string | null>(null);
+  readonly unfinishedOwner = signal<string | null>(null);
 }

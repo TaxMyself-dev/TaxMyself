@@ -1,4 +1,5 @@
 import { returnScreens, welcomeBenefits } from './setup-welcome';
+import { ONBOARDING_RESUME_NAV_SOURCE } from '../agent-onboarding/onboarding-navigation';
 import { SetupReminderService } from './setup-reminder.service';
 import { ScreenLoaderComponent } from 'src/app/components/screen-loader/screen-loader.component';
 import { SetupDocumentChannelsComponent } from "./setup-document-channels.component";
@@ -1363,9 +1364,11 @@ export class SetupComponent implements OnDestroy {
     );
     effect(() => {
       const owner = this.agent.setupOwnerContext();
-      const eligible = this.state()?.setupDeferred && owner && owner === this.owner &&
-        !this.resolvingEntry() && !this.visible() && (this.state()?.setupResume || this.incomplete());
-      this.reminder.owner.set(eligible ? owner : null);
+      const state = this.state();
+      const unfinished = state && owner && owner === this.owner &&
+        !this.resolvingEntry() && !this.visible() && (state.setupResume || this.incomplete());
+      this.reminder.unfinishedOwner.set(unfinished ? owner : null);
+      this.reminder.owner.set(unfinished && state?.setupDeferred ? owner : null);
     });
     this.reminderPoll = this.zone.runOutsideAngular(() =>
       setInterval(() => {
@@ -1572,8 +1575,10 @@ export class SetupComponent implements OnDestroy {
       if (resume && resume.businessNumber !== this.state()?.businessNumber) {
         if (!await this.load(resume.businessNumber, owner, generation) || !this.valid(owner, generation)) return;
       }
-      const showWelcome = !marker && !currentBankReturn && (!!resume || this.incomplete());
-      if (deferred && !showWelcome) {
+      const navResume = entry?.get("from") === ONBOARDING_RESUME_NAV_SOURCE && !!resume;
+      const showWelcome = !navResume && !marker && !currentBankReturn && (!!resume || this.incomplete());
+      const resumeRequiresAi = !this.hasAiAccess() && !!resume?.step;
+      if (deferred && !showWelcome && !resumeRequiresAi) {
         await this.saveEntry("resume", owner, generation);
         if (!this.valid(owner, generation)) return;
       }
@@ -1584,8 +1589,9 @@ export class SetupComponent implements OnDestroy {
           : this.state()!.businessUnderstood === false ||
             this.state()!.missing.length
           ? 0
-          : resume?.step === 2 && !this.needsSourceAssignment() && this.status()?.connected
-          ? 2
+          : (resume?.step === 2 || (navResume && resume?.step === 3)) &&
+            !this.needsSourceAssignment() && this.status()?.connected
+          ? resume.step
           : 1;
       this.step.set(resolveStep());
       const pending = this.pendingIntroduction();
@@ -1607,7 +1613,7 @@ export class SetupComponent implements OnDestroy {
         if (!this.valid(owner, generation)) return;
       }
       this.welcome.set(showWelcome);
-      if (showWelcome && this.step() === 0) {
+      if (this.step() === 0 && (showWelcome || resume?.step === 0)) {
         const savedSection = resume?.step === 0 ? resume.section : undefined;
         this.introductionSection.set(savedSection ??
           [0, 1, 2].find(i => this.missingIntroduction(i).length) ?? 0);
@@ -2649,6 +2655,7 @@ export class SetupComponent implements OnDestroy {
     this.clearUnderstanding();
     this.voice.cancel();
     this.reminder.owner.set(null);
+    this.reminder.unfinishedOwner.set(null);
     if (this.reminderPoll) clearInterval(this.reminderPoll);
     ++this.generation;
     this.stopPolling();
