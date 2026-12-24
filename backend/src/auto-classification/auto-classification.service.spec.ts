@@ -943,7 +943,7 @@ describe('standing-consent classifier', () => {
     const f = progressive();
     const owner = 'onboarding-demo-exempt-v1', business = '999410012';
     jest.spyOn(access, 'verifiedDemoOwner').mockResolvedValue({ key: 'exempt', generation: 1, webinarMonth: '2026-12' });
-    const ids = ['T1-05', 'T3-12', 'T3-13', 'T3-25'];
+    const ids = ['AV1-05', 'AV3-12', 'AV3-13', 'AV3-25'];
     f.caches.forEach((c, i) => {
       const t = scenarios[0].transactions.find(x => x.id === ids[i]);
       Object.assign(c, { externalTransactionId: t.id, merchantName: t.merchant, amount: t.amount,
@@ -957,16 +957,16 @@ describe('standing-consent classifier', () => {
     const bulkForAutomation = jest.fn();
     (f.service as any).preview = { readForAutomation: async () => ({ rows: f.rows }), bulkForAutomation };
     await f.service.processApprovedBatch(owner, business, 1);
-    expect(f.committed).toEqual(['T1-05']);
+    expect(f.committed).toEqual(['AV1-05']);
     expect(f.effects.filter(effect => effect.args.includes('manual'))).toHaveLength(1);
     expect(f.effects.filter(effect => effect.args.includes('question'))).toHaveLength(2);
     expect(f.savedRules()).toHaveLength(0);
     const query = f.db.query.getMockImplementation();
     f.db.query.mockImplementation(async (sql, args) => sql.startsWith('SELECT c.id,t.id')
-      ? [{ id: 2, state: 'pending', answer: 'נייר להגהות של הספר' }] : query(sql, args));
-    f.states.set('T3-12', 'pending');
+      ? [{ id: 2, state: 'pending', answer: 'כבל למסך בעמדת העריכה' }] : query(sql, args));
+    f.states.set('AV3-12', 'pending');
     await f.service.processApprovedBatch(owner, business, 1);
-    expect(f.committed).toEqual(['T1-05', 'T3-12']);
+    expect(f.committed).toEqual(['AV1-05', 'AV3-12']);
     expect(f.savedRules()).toHaveLength(0);
     expect(await f.service.process(owner, 1, 1)).toBe('skip');
     expect(bulkForAutomation).not.toHaveBeenCalled();
