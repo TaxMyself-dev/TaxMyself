@@ -1,5 +1,16 @@
 ## Purpose
 
+Both POST webhook ingress routes (`/feezback/webhook` and `/feezback/webhook-router`)
+must call the shared `assertFeezbackWebhookAuthentication` before ACK, forwarding,
+payload logging or processing. Missing/blank `FEEZBACK_WEBHOOK_SECRET` fails closed
+with 503 (configuration error); missing/invalid `x-feezback-secret` fails with 401.
+Rejection logs are static and contain no credentials or payload fields. No
+environment bypass exists. GET verification remains public and side-effect-free.
+Before deployment, an authorized operator must confirm sender/router/receiver
+credential compatibility and provider retry behavior; local changes do not verify
+live configuration. Email/WhatsApp alerts are deferred. See
+`docs/tasks/active/security-feezback-webhook-authentication.md` at repository root.
+
 Legacy admin diagnostics (debug token, dated pull, account read, source refresh and
 source pull) authorize `actorFirebaseId`, falling back only for older direct-user
 contexts. A delegation to an administrator's account cannot confer admin authority.

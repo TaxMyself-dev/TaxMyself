@@ -50,9 +50,13 @@ document-AI scheduler configuration is not evidence of this route's caller.
 - Legacy Feezback/transaction/user/demo admin checks used the effective impersonated
   UID. Locally corrected to the actual actor; regression checks cover the
   non-admin-delegated-to-admin case and legitimate admin view-as behavior.
-- Feezback webhook authentication is skipped when its configured secret is absent.
-  The actual setting is unknown because environment files/production are out of
-  scope. Fail-closed behavior and supplier compatibility need resolution.
+- Feezback webhook authentication previously skipped validation when its configured
+  secret was absent. Local fail-closed authentication now protects both processing
+  and forwarding ingress routes: configuration errors return 503, invalid caller
+  credentials return 401, with safe failure logs before side effects. Tests/build
+  remain deferred. Actual settings and provider/router compatibility must be
+  verified before deployment; email/WhatsApp alerts remain a separate open task.
+  See `security-feezback-webhook-authentication.md`.
 - Consent wording and additional-business/account acknowledgement remain agreed
   product tasks. Current consent records and rollout for existing clients are not
   yet implemented by this security patch.

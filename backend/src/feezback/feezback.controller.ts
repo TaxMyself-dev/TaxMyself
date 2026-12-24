@@ -18,6 +18,7 @@ import { log } from 'node:console';
 import * as fs from 'fs';
 import * as path from 'path';
 import { FeezbackWebhookRouterService } from './router/feezback-webhook-router.service';
+import { assertFeezbackWebhookAuthentication } from './webhook/feezback-webhook-auth';
 import { UserSyncStateService } from '../transactions/user-sync-state.service';
 import { OpenBankingEnrollmentService } from '../billing/services/open-banking-enrollment.service';
 import { Optional } from '@nestjs/common';
@@ -39,6 +40,7 @@ export class FeezbackController {
 
   @Post('webhook-router')
   handleWebhookRouter(@Req() req: Request, @Res() res: Response): void {
+    assertFeezbackWebhookAuthentication(req.headers['x-feezback-secret'], this.logger);
     // Return 200 immediately (do not block)
     res.status(200).json({ received: true });
 
