@@ -27,9 +27,7 @@ const money = (amount: number) => '₪ ' + amount.toLocaleString('he-IL', { max
   <div>
     <h2 id="expenseEffectTitle">אותה חשבונית. <span class="highlight">מה ההבדל?</span></h2>
     <p>
-      שילמנו <bdi dir="ltr">{money(example.expenses)}</bdi> על פרסום לעסק, כולל <bdi dir="ltr"
-        >{money(plans[1].vat)}</bdi
-      > מע״מ (18%).
+      שילמנו <bdi dir="ltr">{money(example.expenses)}</bdi> על פרסום לעסק, כולל מע״מ (18%).
     </p>
     <div class="compare">
       {
@@ -58,6 +56,5 @@ const money = (amount: number) => '₪ ' + amount.toLocaleString('he-IL', { max
         ))
       }
     </div>
-    <small>דוגמה בהנחה שההוצאה מוכרת במלואה ושלעוסק המורשה יש חשבונית מס תקינה וזכאות לקיזוז מלא של המע״מ.</small>
   </div>
 </section>
