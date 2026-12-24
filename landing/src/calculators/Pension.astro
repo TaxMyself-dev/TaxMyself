@@ -4,11 +4,11 @@ const { presenting = false } = Astro.props;
 
 <section
   class="slide tips pensionTip fund"
-  data-slide={presenting ? '14' : undefined}
+  data-slide={presenting ? '16' : undefined}
   hidden={presenting}
   aria-labelledby="pensionHeading"
 >
-  <p class="eyebrow">{presenting && 'טיפ 3 מתוך 3 · '}קרן פנסיה לעצמאים · 2026</p>
+  {!presenting && <p class="eyebrow">קרן פנסיה לעצמאים · 2026</p>}
   <h2 id="pensionHeading">כמה אני חייב להפריש לפנסיה כעצמאי?</h2>
   <div class="fundInputs">
     <label

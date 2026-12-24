@@ -4,11 +4,11 @@ const { presenting = false } = Astro.props;
 
 <section
   class="slide tips studyTip fund"
-  data-slide={presenting ? '13' : undefined}
+  data-slide={presenting ? '14' : undefined}
   hidden={presenting}
   aria-labelledby="studyHeading"
 >
-  <p class="eyebrow">{presenting && 'טיפ 2 מתוך 3 · '}קרן השתלמות לעצמאים · 2026</p>
+  {!presenting && <p class="eyebrow">קרן השתלמות לעצמאים · 2026</p>}
   <h2 id="studyHeading">כמה כדאי לי להפריש לקרן השתלמות כעצמאי?</h2>
   <div class="fundInputs">
     <label

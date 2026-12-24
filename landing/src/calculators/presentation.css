@@ -1883,9 +1883,7 @@ footer.nav {
 .step-list {
   gap: 0;
 }
-.slide[data-slide='17'] {
-  background: linear-gradient(115deg, var(--paper) 0 67%, #d4f5df 67%);
-}
+
 .plan {
   border: 2px solid var(--navy);
   border-radius: 5px 24px 5px 24px;
@@ -2157,9 +2155,7 @@ footer.nav {
   .tax-effect strong {
     font-size: 59px;
   }
-  .slide[data-slide='17'] {
-    background: var(--paper);
-  }
+
 }
 @media (prefers-reduced-motion: reduce) {
   .mail-story.is-found .missing-mini {
@@ -2859,3 +2855,9 @@ footer.nav {
   color: white;
 }
 .webinar-thanks p span { margin-inline: .3em; }
+
+.fund-intro .ni-example { margin-top: 1vh; }
+.fund-intro .ni-example > div { padding: 1.5em 1.2em; gap: .85em; }
+.fund-intro .ni-example strong { font-size: 2em; }
+.fund-intro .ni-example p { font: inherit; color: inherit; margin: 0 auto; max-width: 32ch; text-wrap: pretty; }
+.fund-intro .fund-note { font-size: clamp(16px, 1.6vw, 30px); margin: 3vh 0 0; text-align: center; }
