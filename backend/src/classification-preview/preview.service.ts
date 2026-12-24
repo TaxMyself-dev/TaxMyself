@@ -1,6 +1,6 @@
 import { forEachConcurrent } from '../shared/for-each-concurrent';
 import { timed } from '../shared/performance-probe';
-import { classificationTelemetry } from '../auto-classification/classification-telemetry';
+import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
 import { onboardingDateSql } from '../shared/onboarding-window';
 import {
   devExperimentEnabled,
@@ -781,6 +781,9 @@ export class ClassificationPreviewService {
   ) {
     assertSelf(user);
     const { body, requests } = this.batchRequest(raw, automation ? 300 : 54);
+    const diagnostic = automation
+      ? classificationDiagnostic(user.firebaseId, body.businessNumber)
+      : undefined;
     if (!automation && (admission.onGroup || admission.groundedResponse))
       throw new BadRequestException('INTERNAL_HANDOFF_ONLY');
     return this.exclusive(user, async () => {
@@ -805,13 +808,14 @@ export class ClassificationPreviewService {
         for (const request of requests) {
           try {
             const prepared = this.prepareRow(snapshot, request);
-            if (prepared.blocked)
+            if (prepared.blocked) {
+              diagnostic?.('preview.row_blocked', () => ({ request, result: prepared.blocked }));
               results.push({
                 transactionId: request.transactionId,
                 status: 200,
                 result: prepared.blocked,
               });
-            else {
+            } else {
               const members: PreviewRow[] = [];
               for (const request of admission.groupMembers?.get(prepared.row.id) ?? []) {
                 const member = this.prepareRow(snapshot, this.request({ ...request, businessNumber: body.businessNumber }));
@@ -827,6 +831,9 @@ export class ClassificationPreviewService {
               eligible.push({ row: prepared.row, input: prepared.input, members });
             }
           } catch (error) {
+            diagnostic?.('preview.prepare_row_failed', () => ({
+              request, ...classificationDiagnosticError(error),
+            }));
             results.push(this.failure(request.transactionId, error, automation ? 'prepare_row' : undefined));
           }
         }
@@ -883,6 +890,9 @@ export class ClassificationPreviewService {
             mapReady = true;
           } catch (error) {
             trace?.count('activity_map_errors');
+            diagnostic?.('preview.activity_map_failed', () => ({
+              transactions: eligible.map(entry => entry.row.id), ...classificationDiagnosticError(error),
+            }));
             for (const e of eligible)
               results.push(this.failure(e.row.id, error, automation ? 'activity_map' : undefined));
           }
@@ -971,8 +981,12 @@ export class ClassificationPreviewService {
                     };
                   });
                   trace?.stage('batch.validated', { rows: outputs.length, accepted: outputs.filter(row => row.status === 200).length });
+                  diagnostic?.('preview.group_validated', () => ({ outputs }));
                   deliver(outputs, group);
                 } catch (error) {
+                  diagnostic?.('preview.group_failed', () => ({
+                    transactions: group.map(entry => entry.row.id), ...classificationDiagnosticError(error),
+                  }));
                   deliver(
                     group.map((e) => this.failure(e.row.id, error, automation ? 'model_batch' : undefined)),
                     group,

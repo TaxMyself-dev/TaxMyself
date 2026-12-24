@@ -183,3 +183,20 @@ classification uncertainty checks are unchanged; answers stay local to the notic
 The bell highlights hovered/focused rows and closes on outside click/focus or
 Escape. Toolbar visual order from the left is document creation, borderless settings,
 then the bell; the existing optional PWA refresh action remains available.
+
+## Private classification diagnostics in local development
+
+Set both `CLASSIFICATION_DIAGNOSTIC_OWNER` (Firebase UID) and
+`CLASSIFICATION_DIAGNOSTIC_BUSINESS` (business number) in the backend's ignored
+local environment before restarting the development backend. The diagnostic
+sink requires `DB_DATABASE=keepintax-dev` and a local non-production process.
+Use the normal authorized classification flow. Existing technical waiting
+items need the normal re-approval or retry path to yield new diagnostic events.
+
+Read `Keepintax/logs/classification-private-dev/YYYY-MM-DD.jsonl` under
+`LOCALAPPDATA` on Windows, or under `~/.local/state` otherwise. Use `runId`,
+`group`, and transaction IDs to correlate the provider request and response,
+recurring-group expansion, validation, and write results. The file may contain
+financial data, onboarding evidence and full model output. Keep it private and
+remove the two settings and local trace files when the investigation is done.
+The existing routine logs stay separate.

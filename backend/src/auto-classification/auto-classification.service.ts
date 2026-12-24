@@ -12,7 +12,7 @@ import {
 } from '../shared/onboarding-window';
 import { diagnosticCode, timed, withPerformanceProbe } from '../shared/performance-probe';
 import { appendClassificationAudit } from './classification-audit';
-import { CLASSIFICATION_RUN_ID, ClassificationTelemetry, classificationTelemetry, emitClassification } from './classification-telemetry';
+import { CLASSIFICATION_RUN_ID, ClassificationTelemetry, classificationDiagnostic, classificationDiagnosticError, classificationTelemetry, emitClassification } from './classification-telemetry';
 import {
   experimentReadyOwners,
   devExperimentEnabled,
@@ -1394,6 +1394,7 @@ export class AutoClassificationService {
     const experiment = experimentRun(owner);
     if (experiment && !experiment.classificationStartedAt)
       changeExperiment(owner, { classificationStartedAt: Date.now() });
+    const diagnostic = classificationDiagnostic(owner, business);
     const caches = new Map<number, FullTransactionCache>();
     const ruleSnapshots = new Map<number, string>();
     const requests = [];
@@ -1538,6 +1539,9 @@ export class AutoClassificationService {
           continue;
         }
         const [leader, ...followers] = unmatched;
+        diagnostic?.('recurring.group', () => ({
+          key, leader: leader.transactionId, followers: followers.map(row => row.transactionId),
+        }));
         const groupState = { key, leaderId: leader.transactionId };
         recurring.set(key, groupState);
         for (const { transactionId } of unmatched) chargeById.set(transactionId, groupState);
@@ -1579,6 +1583,11 @@ export class AutoClassificationService {
       return purpose === 'private' || purpose === 'annual' ? purpose : 'business';
     };
     const persistEntry = async (entry: any) => {
+      diagnostic?.('write.input', () => ({
+        entry, transaction: snapshot.rows.find(row => row.id === entry.transactionId),
+        note: caches.get(entry.transactionId)?.note,
+        leader: chargeById.get(entry.transactionId)?.leaderId,
+      }));
         if (entry.deferred) return;
         const row = snapshot.rows.find((r) => r.id === entry.transactionId),
           cache = row && caches.get(row.id);
@@ -1608,8 +1617,19 @@ export class AutoClassificationService {
             !onboardingIncludes(current.transactionDate) ||
             !experimentIncludes(owner, current.transactionDate) ||
             fingerprint(current) !== fingerprint(cache)
-          )
+          ) {
+            diagnostic?.('write.stale_checks', () => ({
+              transactionId: row.id,
+              consentEnabled: !!pref?.enabled, consentMatches: Number(pref?.version) === consentVersion,
+              classified: !!slim, businessMatches: current.businessNumber === business,
+              hasBill: !!current.billId, outgoing: Number(current.amount) < 0,
+              locked: !!current.isLocked, categorized: !!current.category,
+              onboardingDate: onboardingIncludes(current.transactionDate),
+              experimentDate: experimentIncludes(owner, current.transactionDate),
+              snapshotMatches: fingerprint(current) === fingerprint(cache),
+            }));
             throw new ConflictException('CLASSIFICATION_STALE');
+          }
           if (lockedOwner?.firebaseId !== owner || !lockedOwner.hasOpenBanking)
             throw new ConflictException('BANKING_CHANGED');
           if (!(await timed('write.check_modules', () => this.billing.hasModulesAccess(owner, [ModuleName.AI, ModuleName.OPEN_BANKING]))))
@@ -1695,6 +1715,7 @@ export class AutoClassificationService {
             { oneTime: true },
           );
           trace?.count('waiting');
+          diagnostic?.('write.waiting', () => ({ transactionId: row.id, kind, reason, question }));
         };
         // One stale/error row must not discard later valid neighbors in the group.
         try {
@@ -1803,8 +1824,14 @@ export class AutoClassificationService {
             if (createRule && shared) shared.ruleId = saved.ruleId;
             trace?.count('classified');
             trace?.firstSave();
+            diagnostic?.('write.classified', () => ({
+              transactionId: row.id, subCategoryId: choice.subCategoryId, ruleId: saved.ruleId,
+            }));
           } catch (error) {
             trace?.failed('write.classification', error);
+            diagnostic?.('write.classification_failed', () => ({
+              transactionId: row.id, ...classificationDiagnosticError(error),
+            }));
             trace?.count('classification_write_rejected');
             await saveClarification(
               'הנתונים השתנו או שהסיווג מחייב בדיקה',
@@ -1813,6 +1840,9 @@ export class AutoClassificationService {
           }
         } catch (error) {
           trace?.failed('write.outcome', error);
+          diagnostic?.('write.outcome_failed', () => ({
+            transactionId: row.id, ...classificationDiagnosticError(error),
+          }));
           // External edits/revocation remain authoritative; never overwrite them with an outcome.
           trace?.count('write_errors');
           this.logger.warn('AUTO_CLASSIFICATION_OUTCOME_STALE');
@@ -1895,6 +1925,9 @@ export class AutoClassificationService {
               }
               resolve();
             } catch (error) {
+              diagnostic?.('write.group_failed', () => ({
+                transactions: rows.map(row => row.transactionId), ...classificationDiagnosticError(error),
+              }));
               for (const row of rows) clearPending(row.transactionId);
               reject(error);
             }
@@ -1934,6 +1967,7 @@ export class AutoClassificationService {
     const classify = async (selected: typeof requests) => {
       if (!selected.length) return;
       trace?.count('requested_model_rows', selected.length);
+      diagnostic?.('preview.request', () => ({ requests: selected }));
       const batch = await withPerformanceProbe(
         (sample) => experimentSample(owner, sample.phase, sample.ms),
         () =>
@@ -1975,6 +2009,7 @@ export class AutoClassificationService {
           ),
       ).catch((error: unknown) => {
         trace?.failed('batch.rejected', error);
+        diagnostic?.('batch.rejected', () => classificationDiagnosticError(error));
         if (error instanceof ForbiddenException || error instanceof ConflictException ||
             error instanceof NotFoundException || error instanceof BadRequestException) throw error;
         trace?.count('model_batch_errors');

@@ -14,7 +14,7 @@ import {
   categorySchema,
 } from './category-preview.domain';
 import { timed } from '../shared/performance-probe';
-import { classificationTelemetry } from '../auto-classification/classification-telemetry';
+import { classificationDiagnostic, classificationDiagnosticError, classificationTelemetry } from '../auto-classification/classification-telemetry';
 import {
   ActivityMap,
   ACTIVITY_MAP_INSTRUCTIONS,
@@ -163,6 +163,11 @@ export class PurposePreviewModel {
       validate: (raw: unknown) => T;
     },
   ): Promise<T> {
+    const diagnostic = classificationDiagnostic(owner?.owner, owner?.business);
+    diagnostic?.('model.input', () => ({
+      operation: settings.operation, input, instructions: settings.instructions,
+      schema: settings.schema,
+    }));
     const serializedInput = JSON.stringify(input);
     if (serializedInput.length > MAX_PREVIEW_INPUT_CHARS)
       throw Error('PREVIEW_INPUT_TOO_LARGE');
@@ -208,14 +213,25 @@ export class PurposePreviewModel {
         }),
       });
       trace?.stage('provider.http', { status: response.status, ok: response.ok });
+      diagnostic?.('provider.http', () => ({
+        operation: settings.operation, model, status: response.status,
+        requestId: response.headers.get('x-request-id'),
+      }));
       if (!response.ok) {
         // Only inspect the discarded error response. Never await or log its free text.
-        if (trace) void logProviderFailure(response, trace);
+        if (diagnostic) {
+          void Promise.resolve().then(() => response.text()).then(body => {
+            diagnostic('provider.error_body', () => ({ operation: settings.operation, body }));
+          }).catch(error => {
+            diagnostic('provider.error_body_failed', () => classificationDiagnosticError(error));
+          });
+        } else if (trace) void logProviderFailure(response, trace);
         throw Object.assign(Error('PREVIEW_MODEL_UNAVAILABLE'), {
           providerHttpStatus: response.status,
         });
       }
       const body = (await timed('provider.body', () => response.json())) as any;
+      diagnostic?.('provider.response', () => ({ operation: settings.operation, model, body }));
       trace?.providerResponse(settings.operation);
       if (trace && Number.isSafeInteger(body.usage?.input_tokens))
         trace.count('model_input_tokens', body.usage.input_tokens);
@@ -261,7 +277,9 @@ export class PurposePreviewModel {
       const raw = JSON.parse(text);
       try {
         trace?.stage('model.validate');
-        return settings.validate(raw);
+        const validated = settings.validate(raw);
+        diagnostic?.('model.validated', () => ({ operation: settings.operation, validated }));
+        return validated;
       } catch (error) {
         // Only guarded local diagnostics inspect this; HTTP service masks provider errors.
         if (error instanceof Error)
@@ -270,19 +288,26 @@ export class PurposePreviewModel {
       }
     };
     trace?.stage('cost.begin', { enabled: !!(this.costs && owner) });
-    return this.costs && owner
-      ? this.costs.measure(
-          owner,
-          {
-            feature: 'classification_preview',
-            service: 'language_model',
-            operation: settings.operation,
-            provider: 'openai',
-            model,
-          },
-          (report) => request(report),
-        )
-      : request();
+    try {
+      return await (this.costs && owner
+        ? this.costs.measure(
+            owner,
+            {
+              feature: 'classification_preview',
+              service: 'language_model',
+              operation: settings.operation,
+              provider: 'openai',
+              model,
+            },
+            (report) => request(report),
+          )
+        : request());
+    } catch (error) {
+      diagnostic?.('model.failed', () => ({
+        operation: settings.operation, ...classificationDiagnosticError(error),
+      }));
+      throw error;
+    }
   }
 }
 

@@ -19,6 +19,7 @@ let localWrites = Promise.resolve();
 let pendingLocalWrites = 0;
 let localLogWarning = false;
 let readyDirectory: string | undefined;
+let readyPrivateDirectory: string | undefined;
 
 function warnLocalLog() {
   if (localLogWarning) return;
@@ -26,7 +27,7 @@ function warnLocalLog() {
   try { console.warn('ONBOARDING_CLASSIFICATION_LOCAL_LOG_UNAVAILABLE'); } catch { /* best effort */ }
 }
 
-function appendLocalLog(line: string, utcDate: string) {
+function appendLocalLog(line: string, utcDate: string, privateLog = false) {
   if (process.env.DB_DATABASE !== 'keepintax-dev' || process.env.K_SERVICE ||
       process.env.NODE_ENV === 'test') return;
   if (pendingLocalWrites >= 2048) {
@@ -34,18 +35,55 @@ function appendLocalLog(line: string, utcDate: string) {
     return;
   }
   const stateHome = process.env.LOCALAPPDATA || join(homedir(), '.local', 'state');
-  const directory = join(stateHome, 'Keepintax', 'logs', 'classification-dev');
+  const directory = join(stateHome, 'Keepintax', 'logs',
+    privateLog ? 'classification-private-dev' : 'classification-dev');
   pendingLocalWrites++;
   localWrites = localWrites.then(async () => {
-    if (readyDirectory !== directory) {
+    if ((privateLog ? readyPrivateDirectory : readyDirectory) !== directory) {
       await mkdir(directory, { recursive: true, mode: 0o700 });
-      readyDirectory = directory;
+      if (privateLog) readyPrivateDirectory = directory;
+      else readyDirectory = directory;
     }
     await appendFile(join(directory, utcDate + '.jsonl'), line + '\n', { mode: 0o600 });
   }).catch(() => {
-    readyDirectory = undefined;
+    if (privateLog) readyPrivateDirectory = undefined;
+    else readyDirectory = undefined;
     warnLocalLog();
   }).finally(() => { pendingLocalWrites--; });
+}
+
+export function classificationDiagnostic(owner: string | undefined, business: string | undefined) {
+  if (!owner || !business || process.env.DB_DATABASE !== 'keepintax-dev' ||
+      process.env.K_SERVICE || process.env.NODE_ENV === 'production' ||
+      process.env.NODE_ENV === 'test' ||
+      owner !== process.env.CLASSIFICATION_DIAGNOSTIC_OWNER ||
+      business !== process.env.CLASSIFICATION_DIAGNOSTIC_BUSINESS) return undefined;
+
+  return (phase: string, data: () => Record<string, unknown>) => {
+    try {
+      const at = new Date().toISOString();
+      const line = JSON.stringify({
+        at, phase, runId: classificationTelemetry()?.runId,
+        group: groupScope.getStore(), owner, business, ...data(),
+      });
+      appendLocalLog(line, at.slice(0, 10), true);
+    } catch {
+      warnLocalLog();
+    }
+  };
+}
+
+export function classificationDiagnosticError(error: unknown) {
+  if (!(error instanceof Error)) return { code: diagnosticCode(error) };
+  const details = error as Error & {
+    code?: string; errno?: number; sqlState?: string;
+    providerHttpStatus?: number; providerOutcome?: string;
+  };
+  return {
+    name: error.name, message: error.message, code: details.code ?? diagnosticCode(error),
+    errno: details.errno, sqlState: details.sqlState,
+    providerHttpStatus: details.providerHttpStatus, providerOutcome: details.providerOutcome,
+  };
 }
 
 export function emitClassification(fields: Record<string, unknown>) {
